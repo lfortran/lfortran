@@ -5446,3 +5446,12 @@ contains
         end type
     end subroutine
 end subroutine
+
+! PRESENT of a procedure that is not a dummy argument (#9445).
+subroutine cc1_present_nondummy_function()
+    print *, present(cc1_pnf_f)  ! {Error} Argument to 'present' must be an optional dummy argument
+contains
+    integer function cc1_pnf_f()
+        cc1_pnf_f = 1
+    end function
+end subroutine
