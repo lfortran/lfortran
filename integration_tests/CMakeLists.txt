@@ -3425,6 +3425,7 @@ RUN(NAME forall_10 LABELS llvm) # GFortran evaluates these vector subscripts one
 RUN(NAME forall_11 LABELS gfortran llvm)
 RUN(NAME forall_12 LABELS llvm EXTRA_ARGS --realloc-lhs-arrays) # GFortran does not reallocate these components in a FORALL
 RUN(NAME forall_14 LABELS gfortran llvm)
+RUN(NAME forall_15 LABELS gfortran llvm)
 RUN(NAME forall_associate_01 LABELS gfortran llvm)
 RUN(NAME forall_associate_02 LABELS llvm) # GFortran misses FORALL dependency through ASSOCIATE
 
@@ -6222,6 +6223,7 @@ RUN(NAME array_section_45 LABELS gfortran llvm cpp)
 RUN(NAME array_section_46 LABELS gfortran llvm)
 RUN(NAME array_section_46_legacy FILE array_section_46 LABELS llvm ISOLATE_MODULES
     EXTRA_ARGS --legacy-array-sections)
+RUN(NAME array_section_47 LABELS gfortran llvm)
 
 RUN(NAME nested_vars_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc llvmStackArray)
 RUN(NAME nested_vars_02 LABELS gfortran llvm)

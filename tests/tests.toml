@@ -6651,6 +6651,26 @@ filename = "errors/array_bounds_check_39.f90"
 run = true
 
 [[test]]
+filename = "errors/array_bounds_check_40.f90"
+run = true
+
+[[test]]
+filename = "errors/array_bounds_check_41.f90"
+run = true
+
+[[test]]
+filename = "errors/array_bounds_check_42.f90"
+run = true
+
+[[test]]
+filename = "errors/array_bounds_check_43.f90"
+run = true
+
+[[test]]
+filename = "errors/array_bounds_check_44.f90"
+run = true
+
+[[test]]
 filename = "../integration_tests/statement_01.f90"
 asr_implicit_interface_and_typing = true
 
