@@ -3332,6 +3332,8 @@ class ASRToLLVMVisitor;
          * F2018 7.5.6.3 p7: a nonpointer, nonallocatable INTENT(OUT) array
          * dummy argument `ptr` is finalized when the procedure is invoked.
          * The intent_out_deallocate pass handles component cleanup.
+         * Also used for an array component that is overwritten by an
+         * intrinsic assignment of its structure (F2018 7.5.6.3 p1).
          */
         void call_array_final_of_intent_out(llvm::Value* const ptr,
                 ASR::ttype_t* const arr_type, ASR::Struct_t* const struct_sym) {
@@ -3340,6 +3342,28 @@ class ASRToLLVMVisitor;
                 call_final_procedure(select_final_procedure(level, rank),
                     ptr, arr_type, struct_sym, level);
             }
+        }
+
+        /**
+         * Whether finalizing an array of `struct_sym` with rank `rank` calls
+         * other final subroutines than finalizing its elements as scalars.
+         */
+        bool array_final_differs_from_scalar(ASR::Struct_t* const struct_sym, int rank) {
+            for (auto* level = struct_sym; level; level = get_parent_struct(level)) {
+                if (select_final_procedure(level, rank) != select_final_procedure(level, 0)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        /// Whether `struct_sym` or an ancestor has a final subroutine that
+        /// applies to a scalar.
+        bool chain_has_scalar_final(ASR::Struct_t* const struct_sym) {
+            for (auto* level = struct_sym; level; level = get_parent_struct(level)) {
+                if (select_final_procedure(level, 0) != nullptr) return true;
+            }
+            return false;
         }
 
         /**
