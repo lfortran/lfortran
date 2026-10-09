@@ -9540,6 +9540,60 @@ semantic error: array mold of `transfer` must not have a storage size of zero wh
 7967 |     print *, size(transfer([1, 2], e, 2))  ! {Error} array mold of `transfer` must not have a storage size of zero when the source has a storage size greater than zero
      |                                    ^ 
 
+semantic error: actual argument for pointer dummy argument 'w' must be a pointer
+    --> tests/errors/continue_compilation_1.f90:8018:26
+     |
+8018 |     call pda_class_inout(x)  ! {Error} actual argument for pointer dummy argument 'w' must be a pointer
+     |                          ^ a non-pointer actual argument is allowed only when the dummy argument has intent(in)
+
+semantic error: actual argument for pointer dummy argument 'w' must be a pointer
+    --> tests/errors/continue_compilation_1.f90:8019:24
+     |
+8019 |     call pda_type_none(x)  ! {Error} actual argument for pointer dummy argument 'w' must be a pointer
+     |                        ^ a non-pointer actual argument is allowed only when the dummy argument has intent(in)
+
+semantic error: actual argument for pointer dummy argument 'w' must be a pointer
+    --> tests/errors/continue_compilation_1.f90:8020:26
+     |
+8020 |     call pda_class_inout(ca)  ! {Error} actual argument for pointer dummy argument 'w' must be a pointer
+     |                          ^^ a non-pointer actual argument is allowed only when the dummy argument has intent(in)
+
+semantic error: actual argument for pointer dummy argument 'w' must be a pointer
+    --> tests/errors/continue_compilation_1.f90:8021:24
+     |
+8021 |     call pda_int_inout(it)  ! {Error} actual argument for pointer dummy argument 'w' must be a pointer
+     |                        ^^ a non-pointer actual argument is allowed only when the dummy argument has intent(in)
+
+semantic error: actual argument for pointer dummy argument 'w' must be a pointer or a valid target
+    --> tests/errors/continue_compilation_1.f90:8022:21
+     |
+8022 |     call pda_int_in(n)  ! {Error} actual argument for pointer dummy argument 'w' must be a pointer or a valid target
+     |                     ^ it is neither a pointer nor a valid target for a pointer assignment
+
+semantic error: actual argument for pointer dummy argument 'w' must be a pointer or a valid target
+    --> tests/errors/continue_compilation_1.f90:8023:23
+     |
+8023 |     call pda_class_in(pda_t(1))  ! {Error} actual argument for pointer dummy argument 'w' must be a pointer or a valid target
+     |                       ^^^^^^^^ it is neither a pointer nor a valid target for a pointer assignment
+
+semantic error: Arguments do not match for any generic procedure, pda_gen
+    --> tests/errors/continue_compilation_1.f90:8024:5
+     |
+8024 |     call pda_gen(r)  ! {Error} Arguments do not match for any generic procedure, pda_gen
+     |     ^^^^^^^^^^^^^^^ 
+
+semantic error: actual argument for pointer dummy argument 'w' must be a pointer
+    --> tests/errors/continue_compilation_1.f90:8025:19
+     |
+8025 |     call x%pda_tb(it)  ! {Error} actual argument for pointer dummy argument 'w' must be a pointer
+     |                   ^^ a non-pointer actual argument is allowed only when the dummy argument has intent(in)
+
+semantic error: actual argument for pointer dummy argument 'w' must be a pointer or a valid target
+    --> tests/errors/continue_compilation_1.f90:8026:22
+     |
+8026 |     k = pda_int_in_f(n)  ! {Error} actual argument for pointer dummy argument 'w' must be a pointer or a valid target
+     |                      ^ it is neither a pointer nor a valid target for a pointer assignment
+
 semantic error: branch to label 20 enters a DO loop from outside it
     --> tests/errors/continue_compilation_1.f90:4024:9
      |
