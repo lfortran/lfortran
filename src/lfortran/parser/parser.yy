@@ -2398,19 +2398,19 @@ select_type
 select_type_body_statements_end
     : end_select_stmt {
             $$ = SELECT_BODY_END_EMPTY($1, @1); }
-    | select_type_body_statements KW_TYPE KW_IS "(" TK_NAME ")" sep statements
-        end_select_stmt {
+    | select_type_body_statements KW_TYPE KW_IS "(" id ")" sep statements
+        end_select_stmt %dprec 1 {
             $$ = SELECT_BODY_END($1,
                 TYPE_STMTNAME($5, TRIVIA_AFTER($7, SPAN(@2, @8)), $8, SPAN(@2, @8)),
                 $9, @9); }
-    | select_type_body_statements KW_TYPE KW_IS "(" TK_NAME "(" kind_arg_list ")" ")" sep statements
-        end_select_stmt {
+    | select_type_body_statements KW_TYPE KW_IS "(" id "(" kind_arg_list ")" ")" sep statements
+        end_select_stmt %dprec 1 {
             $$ = SELECT_BODY_END($1,
-                TYPE_STMTVAR(ATTR_TYPE_NAME_KIND(Type, SYMBOL($5, @5), $7, SPAN(@2, @11)),
+                TYPE_STMTVAR(ATTR_TYPE_NAME_KIND(Type, $5, $7, SPAN(@2, @11)),
                     TRIVIA_AFTER($10, SPAN(@2, @11)), $11, SPAN(@2, @11)),
                 $12, @12); }
     | select_type_body_statements KW_TYPE KW_IS "(" var_type ")" sep statements
-        end_select_stmt {
+        end_select_stmt %dprec 2 {
             $$ = SELECT_BODY_END($1,
                 TYPE_STMTVAR($5, TRIVIA_AFTER($7, SPAN(@2, @8)), $8, SPAN(@2, @8)),
                 $9, @9); }
@@ -2439,11 +2439,11 @@ select_type_body_statements
     ;
 
 select_type_body_statement
-    : KW_TYPE KW_IS "(" TK_NAME ")" sep statements { $$ = TYPE_STMTNAME($4, TRIVIA_AFTER($6, @$), $7, @$); }
-    | KW_TYPE KW_IS "(" TK_NAME "(" kind_arg_list ")" ")" sep statements {
-            $$ = TYPE_STMTVAR(ATTR_TYPE_NAME_KIND(Type, SYMBOL($4, @4), $6, @$),
+    : KW_TYPE KW_IS "(" id ")" sep statements %dprec 1 { $$ = TYPE_STMTNAME($4, TRIVIA_AFTER($6, @$), $7, @$); }
+    | KW_TYPE KW_IS "(" id "(" kind_arg_list ")" ")" sep statements %dprec 1 {
+            $$ = TYPE_STMTVAR(ATTR_TYPE_NAME_KIND(Type, $4, $6, @$),
                 TRIVIA_AFTER($9, @$), $10, @$); }
-    | KW_TYPE KW_IS "(" var_type ")" sep statements { $$ = TYPE_STMTVAR($4, TRIVIA_AFTER($6, @$), $7, @$); }
+    | KW_TYPE KW_IS "(" var_type ")" sep statements %dprec 2 { $$ = TYPE_STMTVAR($4, TRIVIA_AFTER($6, @$), $7, @$); }
     | KW_CLASS KW_IS "(" id ")" sep statements { $$ = CLASS_STMT($4, TRIVIA_AFTER($6, @$), $7, @$); }
     | KW_CLASS KW_IS "(" id "(" kind_arg_list ")" ")" sep statements {
             $$ = TYPE_STMTVAR(ATTR_TYPE_NAME_KIND(Class, $4, $6, SPAN(@4, @7)),
