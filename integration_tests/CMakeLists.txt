@@ -2090,6 +2090,7 @@ RUN(NAME format_129 LABELS gfortran llvm) # F, EN, G editing round the exact dec
 RUN(NAME format_130 LABELS gfortran llvm) # F0.d omits leading zero for zero when d > 0 (#18351, #18604, #18940)
 RUN(NAME format_131 LABELS gfortran llvm) # trailing positioning edit descriptors (nX, TR, T) with advance='no'
 RUN(NAME format_133 LABELS gfortran llvm GFORTRAN_ARGS -std=legacy) # scale factors with more than one digit
+RUN(NAME format_134 LABELS gfortran llvm)
 RUN(NAME format_132 LABELS gfortran llvm GFORTRAN_ARGS -std=legacy) # omitted comma adjacent to quoted string edit descriptors
 RUN(NAME format_g_width_01 LABELS gfortran llvm) # Gw.d with F editing: optional leading zero and asterisks in w-4 columns
 RUN(NAME format_g_width_02 LABELS gfortran llvm) # the same for Gw.dE0
