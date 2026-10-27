@@ -1931,6 +1931,11 @@ RUN(NAME submodule_58 LABELS gfortran llvm)
 RUN(NAME submodule_59 LABELS gfortran llvm EXTRA_ARGS --implicit-typing) # IMPLICIT of a submodule ends with it
 RUN(NAME submodule_60 LABELS gfortran llvm EXTRA_ARGS --implicit-typing) # IMPLICIT of a separate module procedure
 RUN(NAME submodule_61 LABELS gfortran llvm) # private binding to a separate module procedure declared in a named generic interface (#5393)
+# The program is compiled before the submodules (#14167)
+RUN(NAME submodule_64 FILE submodule_64d LABELS gfortran llvm_submodule llvm_single_invocation
+    EXTRAFILES submodule_64a.f90 submodule_64b.f90 submodule_64c.f90)
+RUN(NAME submodule_65 FILE submodule_65b LABELS gfortran llvm llvm_submodule llvm_single_invocation
+    EXTRAFILES submodule_65a.f90)
 RUN(NAME procedure_pointer_12 LABELS gfortran llvm)
 RUN(NAME procedure_pointer_13 LABELS gfortran llvm)
 RUN(NAME procedure_pointer_14 LABELS gfortran llvm)
