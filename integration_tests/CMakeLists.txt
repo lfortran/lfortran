@@ -1945,6 +1945,9 @@ RUN(NAME submodule_64 FILE submodule_64d LABELS gfortran llvm_submodule llvm_sin
     EXTRAFILES submodule_64a.f90 submodule_64b.f90 submodule_64c.f90)
 RUN(NAME submodule_65 FILE submodule_65b LABELS gfortran llvm llvm_submodule llvm_single_invocation
     EXTRAFILES submodule_65a.f90)
+# The submodules' own object files set up their variables (#14167)
+RUN(NAME submodule_66 FILE submodule_66d LABELS gfortran llvm_submodule llvm_single_invocation
+    EXTRAFILES submodule_66a.f90 submodule_66b.f90 submodule_66c.f90)
 RUN(NAME procedure_pointer_12 LABELS gfortran llvm)
 RUN(NAME procedure_pointer_13 LABELS gfortran llvm)
 RUN(NAME procedure_pointer_14 LABELS gfortran llvm)
