@@ -1939,6 +1939,15 @@ RUN(NAME submodule_65 FILE submodule_65b LABELS gfortran llvm llvm_submodule llv
 # The submodules' own object files set up their variables (#14167)
 RUN(NAME submodule_66 FILE submodule_66d LABELS gfortran llvm_submodule llvm_single_invocation
     EXTRAFILES submodule_66a.f90 submodule_66b.f90 submodule_66c.f90)
+# The submodules' object files define the modules only they use (#14167).
+# NO_LLVM_GOC: under separate compilation nothing sets up the members of the
+# derived type variable of a module the program does not use (#13233).
+RUN(NAME submodule_67 FILE submodule_67d LABELS gfortran llvm_submodule llvm_single_invocation
+    NO_LLVM_GOC EXTRAFILES submodule_67a.f90 submodule_67b.f90 submodule_67c.f90)
+RUN(NAME submodule_68 FILE submodule_68e LABELS gfortran llvm_submodule llvm_single_invocation
+    EXTRAFILES submodule_68a.f90 submodule_68b.f90 submodule_68c.f90 submodule_68d.f90)
+RUN(NAME submodule_69 FILE submodule_69e LABELS gfortran llvm_submodule llvm_single_invocation
+    EXTRAFILES submodule_69a.f90 submodule_69b.f90 submodule_69c.f90 submodule_69d.f90)
 RUN(NAME procedure_pointer_12 LABELS gfortran llvm)
 RUN(NAME procedure_pointer_13 LABELS gfortran llvm)
 RUN(NAME procedure_pointer_14 LABELS gfortran llvm)

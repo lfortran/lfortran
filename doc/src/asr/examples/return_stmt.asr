@@ -47,6 +47,7 @@
         :intrinsic false
         :has_submodules false
         :host_only_object false
+        :weak_definition false
         :global_init nil
       )
       "main" (Program

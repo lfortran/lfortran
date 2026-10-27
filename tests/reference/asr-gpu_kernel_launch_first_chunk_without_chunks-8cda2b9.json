@@ -2,7 +2,7 @@
     "basename": "asr-gpu_kernel_launch_first_chunk_without_chunks-8cda2b9",
     "cmd": "lfortran --show-asr --no-color {infile} -o {outfile}",
     "infile": "tests/asr/verify/gpu_kernel_launch_first_chunk_without_chunks.asr",
-    "infile_hash": "d96423b8ec9773f9dd27dcbda019a95bf1e64379c8998a857727ee6b",
+    "infile_hash": "2bceb185d7c8dba6871004a3eea8daa02e52d18c81e72fabd86047de",
     "outfile": null,
     "outfile_hash": null,
     "stdout": null,

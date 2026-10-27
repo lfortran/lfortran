@@ -2,12 +2,12 @@
     "basename": "asr-call_statement_names_a_function-0110532",
     "cmd": "lfortran --show-asr --no-color {infile} -o {outfile}",
     "infile": "tests/asr/verify/call_statement_names_a_function.asr",
-    "infile_hash": "3a8ae56253fe02a3fa37c0b1369ea5196462af31495f9160e45c0a82",
+    "infile_hash": "b90ba24c6fd6972695cd1932b6b196bb548147fddd3e4ec995a51fdd",
     "outfile": null,
     "outfile_hash": null,
     "stdout": null,
     "stdout_hash": null,
     "stderr": "asr-call_statement_names_a_function-0110532.stderr",
-    "stderr_hash": "17140e080fb52b7ad389ee693f317a076e0053d0575f9b00f81ba972",
+    "stderr_hash": "4bc26e4e0fa6a65ad9568f91cd3dc2c2bf7ab8d381f8aa5bf6866eb6",
     "returncode": 2
 }

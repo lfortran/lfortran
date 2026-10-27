@@ -7,6 +7,7 @@
 #include <memory>
 #include <set>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 
 #include <llvm/ADT/STLExtras.h>
@@ -9658,6 +9659,8 @@ public:
     }
 
     void visit_Module(const ASR::Module_t &x) {
+        std::unordered_set<llvm::GlobalValue*> defined_before;
+        if (x.m_weak_definition) defined_before = definitions();
         SymbolTable* current_scope_copy = current_scope;
         current_scope = x.m_symtab;
         mangle_prefix = ASRUtils::cell_prefix(x.m_symtab) + "__module_" + std::string(x.m_name) + "_";
@@ -9723,6 +9726,31 @@ public:
         visit_procedures(x);
         mangle_prefix = ASRUtils::cell_prefix(current_scope_copy);
         current_scope = current_scope_copy;
+        if (x.m_weak_definition) make_weak(defined_before);
+    }
+
+    // The globals and procedures this translation unit defines.
+    std::unordered_set<llvm::GlobalValue*> definitions() {
+        std::unordered_set<llvm::GlobalValue*> defined;
+        for (llvm::GlobalValue &gv : module->global_values()) {
+            if (!gv.isDeclaration()) defined.insert(&gv);
+        }
+        return defined;
+    }
+
+    // Every exported definition made since `defined_before` belongs to a
+    // module that other object files may define as well. Weak linkage lets
+    // the linker keep any one copy, or the one strong definition of a program
+    // that uses the module itself. Unlike `weak_odr` it also keeps every call
+    // and access going to that copy rather than inlining this one, which has
+    // its own saved variables and descriptors.
+    void make_weak(const std::unordered_set<llvm::GlobalValue*> &defined_before) {
+        for (llvm::GlobalValue &gv : module->global_values()) {
+            if (!gv.isDeclaration() && gv.hasExternalLinkage()
+                    && defined_before.find(&gv) == defined_before.end()) {
+                gv.setLinkage(llvm::GlobalValue::WeakAnyLinkage);
+            }
+        }
     }
 
 #ifdef HAVE_TARGET_WASM

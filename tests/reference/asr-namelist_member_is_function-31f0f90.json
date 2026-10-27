@@ -2,12 +2,12 @@
     "basename": "asr-namelist_member_is_function-31f0f90",
     "cmd": "lfortran --show-asr --no-color {infile} -o {outfile}",
     "infile": "tests/asr/verify/namelist_member_is_function.asr",
-    "infile_hash": "ef51830e294a73c75b0826bf161d79a6d8bed9591c5f07083e12d538",
+    "infile_hash": "489a4393085f711d601ca60067fe30311561a5f6bf08c6b106275e32",
     "outfile": null,
     "outfile_hash": null,
     "stdout": null,
     "stdout_hash": null,
     "stderr": "asr-namelist_member_is_function-31f0f90.stderr",
-    "stderr_hash": "63887aeb63ecd3d10136f099d6ca696d6cc3829e704816f3846fb559",
+    "stderr_hash": "2f3eae51b21f2b408e1531bbba2e72e3371c1d01f6bbcd762501def5",
     "returncode": 2
 }

@@ -2,12 +2,12 @@
     "basename": "asr-module_procedure_argument_type-14bc8ae",
     "cmd": "lfortran --show-asr --no-color {infile} -o {outfile}",
     "infile": "tests/asr/verify/module_procedure_argument_type.asr",
-    "infile_hash": "9bfbbdcbcdb5895d9e6d2e61971468e6268327807ccba0cd2b238b90",
+    "infile_hash": "cdf85a8e5e6ef6218cc11f9a18cd157bc0b51b23034888434c91cb25",
     "outfile": null,
     "outfile_hash": null,
     "stdout": null,
     "stdout_hash": null,
     "stderr": "asr-module_procedure_argument_type-14bc8ae.stderr",
-    "stderr_hash": "f1321e31b82ab6cc6b1f57a983f9c6f3bcb2ff640fc9bc7e7b0628f5",
+    "stderr_hash": "0482ab4419e40d8fef2cb078cfb51023478ba3eb9d38ece9e3426a76",
     "returncode": 2
 }

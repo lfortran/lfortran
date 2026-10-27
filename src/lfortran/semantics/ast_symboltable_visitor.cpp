@@ -1119,7 +1119,7 @@ public:
                                                 nullptr,
                                                 0,
                                                 false, false, false,
-                                                host_only_object, nullptr);
+                                                host_only_object, false, nullptr);
             std::set<std::string> submodule_proc_names;
             for (size_t i = 0; i < x.n_contains; i++) {
                 AST::program_unit_t *pu = x.m_contains[i];
@@ -1167,7 +1167,7 @@ public:
                                                 nullptr,
                                                 0,
                                                 false, false, false,
-                                                host_only_object, nullptr);
+                                                host_only_object, false, nullptr);
         }
         current_module_sym = ASR::down_cast<ASR::symbol_t>(tmp0);
         for (size_t i=0; i<x.n_items; i++) {

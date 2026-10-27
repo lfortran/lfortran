@@ -412,6 +412,7 @@ def module(symtab_id, name, symbols, dependencies=(), parent_module=None,
         f":intrinsic false "
         f":has_submodules {'true' if has_submodules else 'false'} "
         f":host_only_object false "
+        f":weak_definition false "
         f":global_init nil)"
     )
 
