@@ -357,6 +357,17 @@ if (WITH_LLVM AND (NOT EMSCRIPTEN OR LFORTRAN_BUILD_TO_WASM))
                 --lfortran $<TARGET_FILE:lfortran>
                 --workdir ${PROJECT_BINARY_DIR}/color-output
         )
+        # Recompiling only a submodule and relinking must run its new code,
+        # which needs a toolchain that links executables.
+        if (NOT WIN32)
+            add_test(
+                NAME test_submodule_object_files
+                COMMAND ${LFORTRAN_TEST_PYTHON}
+                    ${CMAKE_CURRENT_SOURCE_DIR}/test_submodule_object_files.py
+                    --lfortran $<TARGET_FILE:lfortran>
+                    --workdir ${PROJECT_BINARY_DIR}/submodule-object-files
+            )
+        endif()
         add_test(
             NAME test_asr_llvm_constructor_coverage
             COMMAND ${LFORTRAN_TEST_PYTHON}
