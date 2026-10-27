@@ -2,7 +2,7 @@
     "basename": "asr-sequence_type_extended-2ad0b60",
     "cmd": "lfortran --show-asr --no-color {infile} -o {outfile}",
     "infile": "tests/asr/verify/sequence_type_extended.asr",
-    "infile_hash": "e72c5c38a86d41d60fc1265fa33206f892a729be911b93c11a1cf14b",
+    "infile_hash": "1e3165a118e8bdb7b90d717c4ed2237484e75f782082e86862f0abd6",
     "outfile": null,
     "outfile_hash": null,
     "stdout": null,

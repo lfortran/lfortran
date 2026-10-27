@@ -81,6 +81,7 @@
         false
         true
         false
+        false
         nil
       )
       "s" (Module
@@ -191,6 +192,7 @@
         "s"
         "m"
         []
+        false
         false
         false
         false

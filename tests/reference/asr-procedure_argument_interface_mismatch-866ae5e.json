@@ -2,12 +2,12 @@
     "basename": "asr-procedure_argument_interface_mismatch-866ae5e",
     "cmd": "lfortran --show-asr --no-color {infile} -o {outfile}",
     "infile": "tests/asr/verify/procedure_argument_interface_mismatch.asr",
-    "infile_hash": "1a937a37e06f7c673341219a75706c8fa8c7ee6231f63ddc1274d03d",
+    "infile_hash": "13bda4fb04b6c8b65da6ec11333cd576e0e03fa267003c6b16ac8121",
     "outfile": null,
     "outfile_hash": null,
     "stdout": null,
     "stdout_hash": null,
     "stderr": "asr-procedure_argument_interface_mismatch-866ae5e.stderr",
-    "stderr_hash": "90c523ddd6c94e876240440087d99fa718f935beab4556f1adf5fba1",
+    "stderr_hash": "281ff7845f262d65bf092e7c288b823a5ebaa48f1b90a413ba0c5c11",
     "returncode": 2
 }

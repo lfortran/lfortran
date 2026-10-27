@@ -2,7 +2,7 @@
     "basename": "asr-struct_kind_template_is_function-f2f1582",
     "cmd": "lfortran --show-asr --no-color {infile} -o {outfile}",
     "infile": "tests/asr/verify/struct_kind_template_is_function.asr",
-    "infile_hash": "0c1b539dd90b7d1407c2ecedf64eb69fd23adc559cbbc6416b959437",
+    "infile_hash": "8d5e14886cd5be8f4528e8125182ad6d3001e95867a2411599f192f9",
     "outfile": null,
     "outfile_hash": null,
     "stdout": null,

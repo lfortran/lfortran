@@ -2,12 +2,12 @@
     "basename": "asr-allocate_unrelated_dynamic_type-4e638cf",
     "cmd": "lfortran --show-asr --no-color {infile} -o {outfile}",
     "infile": "tests/asr/verify/allocate_unrelated_dynamic_type.asr",
-    "infile_hash": "73a3284ba4d68eadd81ae3cf9c18bcb41d287384c2eea556f110cf9e",
+    "infile_hash": "19525273a9d10be8672c725b2167804cca77da54f111edad4e75b3d6",
     "outfile": null,
     "outfile_hash": null,
     "stdout": null,
     "stdout_hash": null,
     "stderr": "asr-allocate_unrelated_dynamic_type-4e638cf.stderr",
-    "stderr_hash": "aa62c72d8c32c992fa2e1308b8b1a2e2ffe6470f652539f6eddc44af",
+    "stderr_hash": "bc4ed72b0521602c4aaa513d5e85b49d32e01e61e9643e8622281399",
     "returncode": 2
 }

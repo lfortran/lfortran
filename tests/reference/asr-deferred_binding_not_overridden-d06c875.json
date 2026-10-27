@@ -2,7 +2,7 @@
     "basename": "asr-deferred_binding_not_overridden-d06c875",
     "cmd": "lfortran --show-asr --no-color {infile} -o {outfile}",
     "infile": "tests/asr/verify/deferred_binding_not_overridden.asr",
-    "infile_hash": "d2c5a07b248df72254c6e0b6938063f7f4c364f057f379ce53e3241f",
+    "infile_hash": "d959a6faec6b8b459f092eacd1dfb0c4dfc465e3e69b5f58f371573b",
     "outfile": null,
     "outfile_hash": null,
     "stdout": null,

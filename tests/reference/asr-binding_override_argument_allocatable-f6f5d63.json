@@ -2,7 +2,7 @@
     "basename": "asr-binding_override_argument_allocatable-f6f5d63",
     "cmd": "lfortran --show-asr --no-color {infile} -o {outfile}",
     "infile": "tests/asr/verify/binding_override_argument_allocatable.asr",
-    "infile_hash": "f69158d2bb727430bbb0470ec78a06fda19a81a1ab016f19fb334391",
+    "infile_hash": "00781e08258399d41c36807b3f5ed7bbb8a1d4fef82b98ac489aba1c",
     "outfile": null,
     "outfile_hash": null,
     "stdout": null,

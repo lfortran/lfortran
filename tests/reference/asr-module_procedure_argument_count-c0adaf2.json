@@ -2,12 +2,12 @@
     "basename": "asr-module_procedure_argument_count-c0adaf2",
     "cmd": "lfortran --show-asr --no-color {infile} -o {outfile}",
     "infile": "tests/asr/verify/module_procedure_argument_count.asr",
-    "infile_hash": "4062029e69dbc4b670befcd471b65307102322281bb047fbd23859b3",
+    "infile_hash": "d32979116dbb8735f773d915d7147efeef904f6446d4040b7057c570",
     "outfile": null,
     "outfile_hash": null,
     "stdout": null,
     "stdout_hash": null,
     "stderr": "asr-module_procedure_argument_count-c0adaf2.stderr",
-    "stderr_hash": "026a5de9f2a06c46cd6e07ffcf2fe28820badf524274f6b01fc0ffc8",
+    "stderr_hash": "b4f2698aaac8da28805009901479eadaa6376bedc4cd4d7774d301d8",
     "returncode": 2
 }

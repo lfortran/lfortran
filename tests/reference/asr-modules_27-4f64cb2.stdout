@@ -94,6 +94,7 @@
                     .false.
                     .false.
                     .false.
+                    .false.
                     ()
                 ),
             tomlf_build_array:
@@ -596,6 +597,7 @@
                     .false.
                     .false.
                     .false.
+                    .false.
                     ()
                 ),
             tomlf_build_keyval:
@@ -868,6 +870,7 @@
                     ()
                     []
                     .true.
+                    .false.
                     .false.
                     .false.
                     .false.

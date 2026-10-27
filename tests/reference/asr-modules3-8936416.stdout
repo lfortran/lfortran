@@ -25,6 +25,7 @@
                     .false.
                     .false.
                     .false.
+                    .false.
                     ()
                 ),
             tomlf_structure_base:
@@ -185,6 +186,7 @@
                     .false.
                     .false.
                     .false.
+                    .false.
                     ()
                 ),
             tomlf_type:
@@ -265,6 +267,7 @@
                     [tomlf_type_array
                     tomlf_structure_base
                     tomlf_type_value]
+                    .false.
                     .false.
                     .false.
                     .false.
@@ -694,6 +697,7 @@
                     .false.
                     .false.
                     .false.
+                    .false.
                     ()
                 ),
             tomlf_type_value:
@@ -847,6 +851,7 @@
                     ()
                     []
                     .true.
+                    .false.
                     .false.
                     .false.
                     .false.

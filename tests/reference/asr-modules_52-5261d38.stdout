@@ -185,6 +185,7 @@
                     .false.
                     .false.
                     .false.
+                    .false.
                     ()
                 ),
             module_52_tomlf_de:
@@ -539,6 +540,7 @@
                     .false.
                     .false.
                     .false.
+                    .false.
                     ()
                 ),
             module_52_tomlf_error:
@@ -636,6 +638,7 @@
                     ()
                     []
                     .true.
+                    .false.
                     .false.
                     .false.
                     .false.
@@ -744,6 +747,7 @@
                     ()
                     []
                     .true.
+                    .false.
                     .false.
                     .false.
                     .false.

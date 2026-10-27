@@ -2,7 +2,7 @@
     "basename": "asr-struct_parent_is_function-f4da41c",
     "cmd": "lfortran --show-asr --no-color {infile} -o {outfile}",
     "infile": "tests/asr/verify/struct_parent_is_function.asr",
-    "infile_hash": "885af7bbc731b520bc400fa1167e2f6bb81d47cafc0b1cab749f0a3b",
+    "infile_hash": "7a9839639765aa07b38ae045a5b7e49a5270bb6104ea27749edabedf",
     "outfile": null,
     "outfile_hash": null,
     "stdout": null,

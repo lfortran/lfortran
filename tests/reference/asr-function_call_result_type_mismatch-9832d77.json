@@ -2,12 +2,12 @@
     "basename": "asr-function_call_result_type_mismatch-9832d77",
     "cmd": "lfortran --show-asr --no-color {infile} -o {outfile}",
     "infile": "tests/asr/verify/function_call_result_type_mismatch.asr",
-    "infile_hash": "aea31a7f749d56b931ca33ed28a6aa99ed61074cba57a383aa8b1991",
+    "infile_hash": "5e261ae79ecc39c0ff987a4737bb7bf89f33e9ddf024a3da601d6e83",
     "outfile": null,
     "outfile_hash": null,
     "stdout": null,
     "stdout_hash": null,
     "stderr": "asr-function_call_result_type_mismatch-9832d77.stderr",
-    "stderr_hash": "b5a728f530db493326debbd60e627537dd1cc1b2afcfb0039871713e",
+    "stderr_hash": "d788574c90d24af09d55c2bdbab39acd067fe761a97ac72e4bc5ebde",
     "returncode": 2
 }
