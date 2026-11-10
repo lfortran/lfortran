@@ -1371,7 +1371,7 @@ RUN(NAME array_constructor_17 FILE array_constructor_15 LABELS gfortran llvm EXT
 RUN(NAME array_constructor_18 LABELS gfortran llvm) # real(16) arrays from default-real, real(8) and integer constants
 RUN(NAME array_constructor_20 LABELS gfortran llvm) # implied-do over derived-type function result nested in a function argument
 RUN(NAME array_constructor_char_len_01 LABELS gfortran llvm) # a character type-spec cuts or pads every element
-RUN(NAME array_constructor_char_len_03 LABELS gfortran llvm EXTRA_ARGS --realloc-lhs-arrays) # first element trim(s) sets the element length
+RUN(NAME array_constructor_char_len_03 LABELS gfortran llvm EXTRA_ARGS --realloc-lhs-arrays) # a deferred-length first element such as trim(s) sets the element length
 RUN(NAME array_constant_char_assumed_len_01 LABELS gfortran llvm) # constant array assigned to an explicit-shape character(len=*) dummy
 RUN(NAME array_constructor_22 LABELS gfortran llvm) # [pts%x] with pts not starting at 1 (#17259)
 RUN(NAME allocatble_c_ptr LABELS gfortran llvm llvm_wasm llvm_wasm_emcc fortran)
