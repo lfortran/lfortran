@@ -3712,7 +3712,12 @@ RUN(NAME c_pointer_host_reference_01 LABELS gfortran llvm c)
 RUN(NAME c_pointer_allocatable_derived_01 LABELS gfortran llvm c)
 RUN(NAME c_pointer_associated_empty_01 LABELS gfortran c) # LLVM zero-sized TARGET bug: #14340
 RUN(NAME c_associated_fixed_component_01 LABELS gfortran llvm c)
+RUN(NAME c_reset_character_component_01 LABELS gfortran llvm c)
+RUN(NAME c_character_dummy_length_01 LABELS gfortran llvm c)
+RUN(NAME c_character_select_case_01 LABELS gfortran llvm c)
 RUN(NAME c_scalar_allocatable_dummy_01 LABELS gfortran llvm c)
+RUN(NAME c_character_storage_01 LABELS c
+    EXTRAFILES intent_out_inherited_alloc_cleanup_02c.c) # GNU does not use LFortran's allocator
 RUN(NAME derived_types_263 LABELS gfortran llvm) # substring of a character component of an array of derived-type objects, also as an ASSOCIATE selector
 # Pointer components of depth 10 must not expand into a huge .mod (#19495).
 # The size check is LFortran's module format; GFortran's .mod is unrelated.
