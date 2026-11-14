@@ -3405,6 +3405,9 @@ RUN(NAME pdt_29 LABELS llvm) # final subroutines of the specializations of a typ
 # GFortran 15.3 rejects TYPE IS with the type parameter values of a type that
 # has only kind type parameters
 RUN(NAME pdt_30 LABELS llvm) # specialization made in the module of the type, used in a program
+RUN(NAME pdt_31 LABELS gfortran llvm)
+# GFortran 16.2 fails to restore defaulted extension components on CLASS INTENT(OUT).
+RUN(NAME pdt_32 LABELS llvm)
 
 RUN(NAME derived_types_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME derived_types_02 LABELS gfortran llvm)
