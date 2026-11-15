@@ -26725,6 +26725,14 @@ public:
         }
         ASR::ttype_t* associated_type_ = ASRUtils::TYPE(ASR::make_Logical_t(
                                             al, loc, compiler_options.po.default_integer_kind));
+        if (tgt_ == nullptr && ASRUtils::is_pointer(ptr_type)) {
+            // C_ASSOCIATED tests the value of a c_ptr. For a c_ptr with the
+            // POINTER attribute that is its target, not its association.
+            ASR::expr_t* null_cptr = ASRUtils::EXPR(ASR::make_PointerNullConstant_t(
+                al, loc, ptr_cptr_type, nullptr));
+            return ASR::make_CPtrCompare_t(al, loc, ptr_, ASR::cmpopType::NotEq,
+                null_cptr, associated_type_, nullptr);
+        }
         ASR::expr_t* associated_value = nullptr;
         if (ASR::expr_t* ptr_value = ASRUtils::expr_value(ptr_)) {
             if (ASR::is_a<ASR::PointerNullConstant_t>(*ptr_value)) {
