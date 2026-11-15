@@ -5106,6 +5106,7 @@ RUN(NAME class_array_deepcopy_01 LABELS gfortran llvm)
 RUN(NAME class_array_deepcopy_02 LABELS gfortran llvm)
 RUN(NAME class_nominal_separate_01 LABELS gfortran llvm llvm2
     EXTRAFILES class_nominal_separate_01_a.f90 class_nominal_separate_01_b.f90)
+RUN(NAME class_array_stride_01 LABELS gfortran llvm llvm_wasm_emcc) # class array dummy elements strided by the dynamic type size
 RUN(NAME intent_out_finalize_01 LABELS gfortran llvm)
 RUN(NAME intent_out_finalize_02 LABELS gfortran llvm)
 RUN(NAME intent_out_finalize_03 LABELS llvm) # does not work with GFortran version at CI
