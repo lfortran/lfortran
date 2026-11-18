@@ -526,6 +526,26 @@ class ASRToLLVMVisitor;
 
             void start_new_block(llvm::BasicBlock *bb);
 
+            /*
+             * Set while an ALLOCATE statement is lowered: the block that
+             * handles a failed allocation of the storage of one of its
+             * allocate-objects (it assigns STAT= or initiates error
+             * termination), and the variable that holds the requested
+             * number of bytes. `allocate_failure_bb` is nullptr elsewhere.
+             */
+            llvm::BasicBlock* allocate_failure_bb = nullptr;
+            llvm::Value* allocate_failure_size = nullptr;
+
+            /*
+             * Branches to `allocate_failure_bb` when `ptr`, the result of
+             * an allocation of `size` bytes, is null although `size` is not
+             * zero. Does nothing outside an ALLOCATE statement.
+             * `on_failure`, if given, is emitted on the failure path before
+             * that branch, to undo what was stored before the allocation.
+             */
+            void check_allocation(llvm::Value* ptr, llvm::Value* size,
+                const std::function<void()>& on_failure = nullptr);
+
             llvm::Value* lfortran_str_cmp(llvm::Value* left_arg, llvm::Value* right_arg,
                                           std::string runtime_func_name, llvm::Module& module);
 
@@ -873,7 +893,8 @@ class ASRToLLVMVisitor;
             void init_mold_upoly_array_data(
                 llvm::Value* wrapper, llvm::Value* mold_vptr_or_wrapper,
                 llvm::Type* class_type, llvm::Value* num_elements,
-                bool mold_is_static_vptr = false);
+                bool mold_is_static_vptr = false,
+                const std::function<void()>& on_allocation_failure = nullptr);
 
             // Initialize string descriptors in a pre-allocated data buffer.
             // Allocates contiguous char data (filled with spaces) and sets
