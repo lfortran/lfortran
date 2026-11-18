@@ -7353,6 +7353,8 @@ RUN(NAME separate_compilation_78 LABELS gfortran llvm EXTRAFILES separate_compil
 RUN(NAME separate_compilation_79 LABELS gfortran llvm EXTRAFILES separate_compilation_79a.f90 separate_compilation_79b.f90 EXTRA_ARGS --separate-compilation --mangle-underscore) # helpers for the declarations of a used module's procedure in two object files link (#19708)
 RUN(NAME separate_compilation_80 LABELS gfortran llvm EXTRAFILES separate_compilation_80a.f90) # reload modfile with imported stat=/errmsg= in deallocate (#20002)
 RUN(NAME separate_compilation_81 LABELS gfortran llvm EXTRAFILES separate_compilation_81a.f90 EXTRA_ARGS --separate-compilation --fast) # local PARAMETER in .mod procedure under --separate-compilation --fast (#19964)
+RUN(NAME separate_compilation_82 LABELS gfortran llvm EXTRAFILES separate_compilation_82a.f90 EXTRA_ARGS --separate-compilation --module-mangling) # module names do not depend on the unit compiled with --module-mangling (#17306)
+RUN(NAME separate_compilation_83 LABELS gfortran llvm EXTRAFILES separate_compilation_83a.f90 separate_compilation_83b.f90 EXTRA_ARGS --separate-compilation --all-mangling) # global names do not depend on the unit compiled with --all-mangling (#17306)
 
 RUN(NAME no_explicit_return_type_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc
     EXTRA_ARGS --implicit-typing)
