@@ -1149,11 +1149,11 @@ class PRIFInterface {
             SymbolTable *fn_symtab = al.make_new<SymbolTable>(global_scope);
             ASRUtils::ASRBuilder b(al, loc);
             ASR::ttype_t *int32_type = int32;
-            // exit_code: integer(c_int), intent(out), optional
+            // stat: integer(c_int), intent(out), optional (since PRIF 0.9)
             ASR::symbol_t *ec_sym = declare_variable(
                 fn_symtab, loc, "stat", int32_type, ASR::intentType::Out, nullptr,
                 ASR::abiType::Source, ASR::accessType::Public,
-                ASR::presenceType::Required, false);
+                ASR::presenceType::Optional, false);
             ASR::expr_t *ec_expr = ASRUtils::EXPR(ASR::make_Var_t(al, loc, ec_sym));
             Vec<ASR::expr_t*> args; args.reserve(al, 1);
             args.push_back(al, ec_expr);
