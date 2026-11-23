@@ -24387,9 +24387,13 @@ public:
         int kind = compiler_options.po.default_real_kind;
         ASR::ttype_t *to_elem = ASRUtils::TYPE(ASR::make_Real_t(al, loc, kind));
         ASR::ttype_t *to_type = to_elem;
-        if (ASR::is_a<ASR::Array_t>(*ASRUtils::type_get_past_allocatable(type))) {
-            ASR::Array_t *arr = ASR::down_cast<ASR::Array_t>(
-                ASRUtils::type_get_past_allocatable(type));
+        // Pointer wraps the array. Peel it before allocatable, then take
+        // the dimensions, the same order as extract_type. SNGL is elemental,
+        // so the result is an array value, not a pointer.
+        ASR::ttype_t *arr_type = ASRUtils::type_get_past_allocatable(
+            ASRUtils::type_get_past_pointer(type));
+        if (ASR::is_a<ASR::Array_t>(*arr_type)) {
+            ASR::Array_t *arr = ASR::down_cast<ASR::Array_t>(arr_type);
             to_type = ASRUtils::make_Array_t_util(al, loc, to_elem,
                 arr->m_dims, arr->n_dims);
         }
