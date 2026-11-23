@@ -301,7 +301,7 @@ namespace LCompilers::CommandLineInterface {
         CLI::Option *undefine_option = app.add_option("-U", undefines, "Undefine <macro>; -D and -U options apply in command line order")->allow_extra_args(false);
         app.add_flag("--version", opts.arg_version, "Display compiler version information");
         app.add_option("-W", opts.linker_flags, "Linker flags")->allow_extra_args(false);
-        app.add_option("-f", opts.f_flags, "All `-f*` flags (only -fPIC, -fPIE, -fdefault-integer-8, -fdefault-real-8 & -fdefault-double-8 supported for now)")->allow_extra_args(false);
+        app.add_option("-f", opts.f_flags, "All `-f*` flags (only -fPIC, -fPIE, -fdefault-integer-8, -fdefault-real-8, -fdefault-double-8 & -ffixed-line-length-N|none supported for now)")->allow_extra_args(false);
         app.add_option("-O", opts.O_flags, "Optimization level (ignored for now)")->allow_extra_args(false);
         app.add_option("--fpe-trap", fpe_traps_str, "Enable floating point exception trapping. Comma-separated list of: invalid, zero, overflow, underflow, inexact, denormal");
 
@@ -731,6 +731,21 @@ namespace LCompilers::CommandLineInterface {
                 // stays kind 8. -fdefault-real-8 does not promote it to
                 // kind 16.
                 compiler_options.po.default_double_kind = 8;
+            } else if (lc::startswith(f_flag, "fixed-line-length-")) {
+                // Same spelling and meaning as gfortran: the last column that
+                // holds code in fixed-form source; `none` or 0 for no limit
+                std::string n = f_flag.substr(std::string("fixed-line-length-").size());
+                if (n == "none" || n == "0") {
+                    compiler_options.fixed_form_line_length = 0;
+                } else if (!n.empty() && n.size() <= 9
+                        && n.find_first_not_of("0123456789") == std::string::npos) {
+                    compiler_options.fixed_form_line_length = std::stoi(n);
+                } else {
+                    throw lc::LCompilersException(
+                        "Invalid value in `-f" + f_flag + "`: expected a "
+                        "number or `none`"
+                    );
+                }
             } else {
                 throw lc::LCompilersException(
                     "The flag `-f" + f_flag + "` is not supported"
