@@ -504,6 +504,9 @@ RUN(NAME default_real_8_04 LABELS gfortran llvm
 RUN(NAME default_real_8_05 LABELS gfortran llvm
     EXTRA_ARGS -fdefault-real-8
     GFORTRAN_ARGS -fdefault-real-8)
+RUN(NAME default_real_8_06 LABELS gfortran llvm
+    EXTRA_ARGS -fdefault-real-8
+    GFORTRAN_ARGS -fdefault-real-8)
 RUN(NAME stack_array_function_temporaries LABELS gfortran llvm
     EXTRA_ARGS --stack-arrays GFORTRAN_ARGS -fstack-arrays)
 RUN(NAME stack_array_polymorphic_results LABELS gfortran llvm

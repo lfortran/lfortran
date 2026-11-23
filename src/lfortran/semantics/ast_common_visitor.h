@@ -24371,8 +24371,10 @@ public:
         return asr_node;
     }
 
-    // Cast a real argument to the default real kind. A non-real argument
-    // returns nullptr so the intrinsic registry reports the error.
+    // SNGL(A) is an elemental value of the default real kind, not A.
+    // A non-real argument returns nullptr so the intrinsic registry
+    // reports the error. Do not return A and do not build a Cast:
+    // both are definable actuals, and a same-kind RealToReal does not copy.
     ASR::asr_t* handle_intrinsic_sngl(Allocator &al, Vec<ASR::call_arg_t> args,
             const Location &loc) {
         if (args.size() != 1 || args[0].m_value == nullptr) {
@@ -24397,18 +24399,22 @@ public:
             to_type = ASRUtils::make_Array_t_util(al, loc, to_elem,
                 arr->m_dims, arr->n_dims);
         }
-        if (ASRUtils::extract_kind_from_ttype_t(elem) == kind) {
-            return (ASR::asr_t *) arg;
-        }
         ASR::expr_t *value = nullptr;
-        if (ASR::expr_t *arg_value = ASRUtils::expr_value(arg)) {
-            if (ASR::is_a<ASR::RealConstant_t>(*arg_value)) {
-                double dval = ASR::down_cast<ASR::RealConstant_t>(arg_value)->m_r;
-                value = ASRUtils::EXPR(ASR::make_RealConstant_t(al, loc, dval, to_elem));
+        if (!ASRUtils::is_array(to_type)) {
+            if (ASR::expr_t *arg_value = ASRUtils::expr_value(arg)) {
+                if (ASR::is_a<ASR::RealConstant_t>(*arg_value)) {
+                    double dval = ASR::down_cast<ASR::RealConstant_t>(arg_value)->m_r;
+                    value = ASRUtils::EXPR(ASR::make_RealConstant_t(
+                        al, loc, dval, to_elem));
+                }
             }
         }
-        return (ASR::asr_t *) ASRUtils::EXPR(ASR::make_Cast_t(
-            al, loc, arg, ASR::cast_kindType::RealToReal, to_type, value, nullptr));
+        Vec<ASR::expr_t*> sngl_args;
+        sngl_args.reserve(al, 1);
+        sngl_args.push_back(al, arg);
+        return ASR::make_IntrinsicElementalFunction_t(al, loc,
+            static_cast<int64_t>(ASRUtils::IntrinsicElementalFunctions::Sngl),
+            sngl_args.p, sngl_args.n, 0, to_type, value);
     }
 
     ASR::asr_t* handle_intrinsic_dble(Allocator &al, Vec<ASR::call_arg_t> args,

@@ -4744,7 +4744,9 @@ namespace Sngl {
         declare_basic_variables("_lcompilers_sngl_" + type_to_str_python_expr(arg_types[0], new_args[0].m_value));
         fill_func_arg("a", arg_types[0]);
         auto result = declare(fn_name, return_type, ReturnVar);
-        body.push_back(al, b.Assignment(result, b.r2r_t(args[0], real32)));
+        // The result kind is the default real kind, not always real32.
+        body.push_back(al, b.Assignment(result,
+            b.r2r_t(args[0], ASRUtils::extract_type(return_type))));
 
         ASR::symbol_t *f_sym = make_ASR_Function_t(fn_name, fn_symtab, dep, args,
             body, result, ASR::abiType::Source, ASR::deftypeType::Implementation, nullptr);

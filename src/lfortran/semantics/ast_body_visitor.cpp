@@ -4990,6 +4990,16 @@ public:
         }
         tmp = nullptr;
         ASR::ttype_t* value_type = ASRUtils::expr_type(value);
+        // An elemental intrinsic is a value. Pointer assignment needs a
+        // pointer or a target, so this must not associate.
+        if (ASR::is_a<ASR::IntrinsicElementalFunction_t>(*value) &&
+                !ASRUtils::is_pointer(value_type)) {
+            diag.semantic_error_label(
+                "target expression in pointer assignment must deliver a pointer result",
+                {value->base.loc},
+                "the intrinsic result is a value, not a pointer");
+            throw SemanticAbort();
+        }
         bool is_target_pointer = ASRUtils::is_pointer(target_type);
         if (ASR::is_a<ASR::ArraySection_t>(*target)) {
             ASR::ArraySection_t* array_section = ASR::down_cast<ASR::ArraySection_t>(target);
