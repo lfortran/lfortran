@@ -23576,9 +23576,12 @@ public:
             }
         } else if (intrinsic_name == "real") {
             if (args[1] == nullptr) {
+                // ASRUtils::is_complex unwraps arrays, allocatables, and pointers.
+                // Integer and real arguments keep default_real_kind.
+                ASR::ttype_t *arg_type = ASRUtils::expr_type(args[0]);
                 int kind = compiler_options.po.default_real_kind;
-                if (is_complex(*ASRUtils::expr_type(args[0]))) {
-                    kind = ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(args[0]));
+                if (ASRUtils::is_complex(*arg_type)) {
+                    kind = ASRUtils::extract_kind_from_ttype_t(arg_type);
                 }
                 ASR::expr_t* val = ASRUtils::EXPR(
                     ASR::make_IntegerConstant_t(al, loc, kind, int_type));
