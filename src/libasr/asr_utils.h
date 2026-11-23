@@ -3334,7 +3334,8 @@ inline std::string remove_trailing_white_spaces(std::string str) {
 
 bool is_same_type_pointer(ASR::ttype_t* source, ASR::ttype_t* dest);
 
-int extract_kind_str(char* m_n, char *&kind_str);
+int extract_kind_str(char* m_n, char *&kind_str, int default_kind = 4,
+        int double_kind = 8);
 
 // True if `v` is a deferred constant, i.e. a named constant that is a
 // deferred argument of a template, templated procedure or requirement. The

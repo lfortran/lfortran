@@ -491,6 +491,13 @@ RUN(NAME ilp64_complex_literal_01 LABELS gfortran llvm EXTRA_ARGS -fdefault-inte
 RUN(NAME ilp64_logical_compare_01 LABELS gfortran llvm EXTRA_ARGS -fdefault-integer-8 GFORTRAN_ARGS -fdefault-integer-8)
 RUN(NAME ilp64_logical_compare_02 LABELS gfortran llvm EXTRA_ARGS -fdefault-integer-8 GFORTRAN_ARGS -fdefault-integer-8)
 RUN(NAME fpie_flag_01 LABELS gfortran llvm EXTRA_ARGS -fPIE GFORTRAN_ARGS -fPIE)
+RUN(NAME default_real_8_01 LABELS gfortran llvm
+    EXTRA_ARGS --implicit-typing -fdefault-real-8 -fdefault-double-8
+    GFORTRAN_ARGS -fdefault-real-8 -fdefault-double-8)
+RUN(NAME default_real_8_02 LABELS gfortran llvm)
+RUN(NAME default_real_8_03 FILE default_real_8_02 LABELS gfortran llvm
+    EXTRA_ARGS -fdefault-double-8
+    GFORTRAN_ARGS -fdefault-double-8)
 RUN(NAME stack_array_function_temporaries LABELS gfortran llvm
     EXTRA_ARGS --stack-arrays GFORTRAN_ARGS -fstack-arrays)
 RUN(NAME stack_array_polymorphic_results LABELS gfortran llvm

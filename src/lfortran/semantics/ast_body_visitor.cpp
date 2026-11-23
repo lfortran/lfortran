@@ -5524,6 +5524,8 @@ public:
                 int64_t kind = 4;
                 if( type_name == "integer" ) {
                     kind = compiler_options.po.default_integer_kind;
+                } else if( type_name == "real" || type_name == "complex" ) {
+                    kind = compiler_options.po.default_real_kind;
                 }
                 if (func_call_t->n_args == 1 && func_call_t->m_args[0].m_end) {
                     kind = evaluate_type_spec_kind(func_call_t->m_args[0].m_end);
@@ -5564,10 +5566,10 @@ public:
                     loc, compiler_options.po.default_integer_kind));
             } else if( name_lower == "real" ) {
                 alloc_arg.m_type = ASRUtils::TYPE(ASR::make_Real_t(al,
-                    loc, 4));
+                    loc, compiler_options.po.default_real_kind));
             } else if( name_lower == "complex" ) {
                 alloc_arg.m_type = ASRUtils::TYPE(ASR::make_Complex_t(al,
-                    loc, 4));
+                    loc, compiler_options.po.default_real_kind));
             } else if( name_lower == "logical" ) {
                 alloc_arg.m_type = ASRUtils::TYPE(ASR::make_Logical_t(al,
                     loc, 4));
