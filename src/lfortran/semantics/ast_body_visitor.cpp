@@ -6967,6 +6967,16 @@ public:
         bool is_assumed_size_selector = ASR::is_a<ASR::Var_t>(*m_selector) &&
             assumed_size_selectors.find(ASR::down_cast<ASR::Var_t>(m_selector)->m_v) !=
                 assumed_size_selectors.end();
+        if (is_assumed_size_selector && selector_variable_type != nullptr &&
+                ASRUtils::is_class_type(ASRUtils::extract_type(selector_variable_type)) &&
+                !ASRUtils::is_unlimited_polymorphic_type(selector_variable_type)) {
+            diag.add(Diagnostic(
+                "select type on a class selector is not supported in a `rank (*)` block yet",
+                Level::Error, Stage::Semantic, {
+                    Label("", {x.m_selector->base.loc})
+                }));
+            throw SemanticAbort();
+        }
         for( size_t i = 0; i < x.n_body; i++ ) {
             SymbolTable* parent_scope = current_scope;
             current_scope = al.make_new<SymbolTable>(parent_scope);
