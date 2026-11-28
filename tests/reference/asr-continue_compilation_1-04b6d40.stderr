@@ -6569,6 +6569,18 @@ semantic error: 'target' argument of 'associated' intrinsic must be a pointer or
 5328 |     if (associated(a, 11)) print *, "bad"  ! {Error} 'target' argument of 'associated' intrinsic must be a pointer or target variable or function
      |         ^^^^^^^^^^^^^^^^^ 
 
+semantic error: an assumed-size character array cannot be passed to the class(*) dummy 'b' yet
+    --> tests/errors/continue_compilation_1.f90:5344:25
+     |
+5344 |     call cc1_asccs_sink(cc1_asccs_a)  ! {Error} an assumed-size character array cannot be passed to the class(*) dummy 'b' yet
+     |                         ^^^^^^^^^^^ 
+
+semantic error: an assumed-size character array cannot be passed to the class(*) dummy 'b' yet
+    --> tests/errors/continue_compilation_1.f90:5345:27
+     |
+5345 |     print *, cc1_asccs_fn(cc1_asccs_a)  ! {Error} an assumed-size character array cannot be passed to the class(*) dummy 'b' yet
+     |                           ^^^^^^^^^^^ 
+
 semantic error: branch to label 20 enters a DO loop from outside it
     --> tests/errors/continue_compilation_1.f90:4024:9
      |

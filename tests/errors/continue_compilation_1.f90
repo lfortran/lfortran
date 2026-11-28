@@ -5327,3 +5327,20 @@ subroutine associated_target_not_variable_in_continue_compilation_1()
     a => null()
     if (associated(a, 11)) print *, "bad"  ! {Error} 'target' argument of 'associated' intrinsic must be a pointer or target variable or function
 end subroutine
+
+! A `class(*)` dummy holds each character element on its own, which needs the
+! number of elements. An assumed-size array does not have it.
+subroutine cc1_assumed_size_character_to_class_star(cc1_asccs_a)
+    implicit none
+    character(*) :: cc1_asccs_a(*)
+    interface
+        subroutine cc1_asccs_sink(b)
+            class(*) :: b(..)
+        end subroutine
+        integer function cc1_asccs_fn(b)
+            class(*) :: b(..)
+        end function
+    end interface
+    call cc1_asccs_sink(cc1_asccs_a)  ! {Error} an assumed-size character array cannot be passed to the class(*) dummy 'b' yet
+    print *, cc1_asccs_fn(cc1_asccs_a)  ! {Error} an assumed-size character array cannot be passed to the class(*) dummy 'b' yet
+end subroutine
