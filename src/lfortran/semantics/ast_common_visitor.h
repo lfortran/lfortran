@@ -20392,6 +20392,7 @@ public:
             ASR::call_arg_t* call_args = args.p + 1;
             size_t n_call_args = args.size() - 1;
             ASRUtils::insert_self_arg(al, v, call_args, n_call_args, dt);
+            check_assumed_size_actuals(v, call_args, n_call_args);
             return ASRUtils::make_FunctionCall_t_util(al, loc, v, nullptr,
                 call_args, n_call_args, return_type, nullptr, dt, current_scope, current_function_dependencies,
                 compiler_options.implicit_argument_casting);
