@@ -1300,6 +1300,7 @@ RUN(NAME select_rank_57 LABELS gfortran llvm EXTRAFILES select_rank_57c.c) # ass
 RUN(NAME select_rank_58 LABELS gfortran llvm) # sections of a character selector in rank (*)
 RUN(NAME select_rank_59 LABELS llvm) # the rank (*) selector passed by keyword; GFortran 15 passes its descriptor
 RUN(NAME select_rank_60 LABELS llvm) # select type with an associate name in rank (*); GFortran 15 rejects select rank on class(*)
+RUN(NAME select_rank_61 LABELS gfortran llvm) # component of an element of the selector in rank (*)
 RUN(NAME select_rank_logical_01 LABELS gfortran llvm)
 RUN(NAME select_rank_logical_02 LABELS llvm)
 RUN(NAME select_rank_component_01 LABELS gfortran llvm)
