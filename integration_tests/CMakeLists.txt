@@ -1298,6 +1298,7 @@ RUN(NAME select_rank_55 LABELS gfortran llvm) # rank (*) with an assumed-size ac
 RUN(NAME select_rank_56 LABELS llvm) # the rank (*) selector passed on as a whole array; GFortran 15 passes its descriptor
 RUN(NAME select_rank_57 LABELS gfortran llvm EXTRAFILES select_rank_57c.c) # assumed-size arrays and C descriptors with extent -1
 RUN(NAME select_rank_58 LABELS gfortran llvm) # sections of a character selector in rank (*)
+RUN(NAME select_rank_59 LABELS llvm) # the rank (*) selector passed by keyword; GFortran 15 passes its descriptor
 RUN(NAME select_rank_logical_01 LABELS gfortran llvm)
 RUN(NAME select_rank_logical_02 LABELS llvm)
 RUN(NAME select_rank_component_01 LABELS gfortran llvm)
