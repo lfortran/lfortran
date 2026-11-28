@@ -6569,6 +6569,12 @@ semantic error: 'target' argument of 'associated' intrinsic must be a pointer or
 5328 |     if (associated(a, 11)) print *, "bad"  ! {Error} 'target' argument of 'associated' intrinsic must be a pointer or target variable or function
      |         ^^^^^^^^^^^^^^^^^ 
 
+semantic error: the argument of `loc` must be a variable or a procedure
+    --> tests/errors/continue_compilation_1.f90:5335:18
+     |
+5335 |     print *, loc(cc1_loe_x + 1)  ! {Error} the argument of `loc` must be a variable or a procedure
+     |                  ^^^^^^^^^^^^^ this expression has no address
+
 semantic error: branch to label 20 enters a DO loop from outside it
     --> tests/errors/continue_compilation_1.f90:4024:9
      |

@@ -5327,3 +5327,10 @@ subroutine associated_target_not_variable_in_continue_compilation_1()
     a => null()
     if (associated(a, 11)) print *, "bad"  ! {Error} 'target' argument of 'associated' intrinsic must be a pointer or target variable or function
 end subroutine
+
+! The argument of `loc` must be something that has an address.
+subroutine cc1_loc_of_expression()
+    integer :: cc1_loe_x
+    cc1_loe_x = 1
+    print *, loc(cc1_loe_x + 1)  ! {Error} the argument of `loc` must be a variable or a procedure
+end subroutine
