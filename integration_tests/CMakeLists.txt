@@ -1294,6 +1294,8 @@ RUN(NAME select_rank_51 LABELS gfortran llvm)
 RUN(NAME select_rank_52 LABELS gfortran llvm EXTRAFILES select_rank_52c.c)
 RUN(NAME select_rank_53 LABELS gfortran llvm)
 RUN(NAME select_rank_54 LABELS gfortran llvm)
+RUN(NAME select_rank_55 LABELS gfortran llvm) # rank (*) with an assumed-size actual
+RUN(NAME select_rank_56 LABELS llvm) # the rank (*) selector passed on as a whole array; GFortran 15 passes its descriptor
 RUN(NAME select_rank_logical_01 LABELS gfortran llvm)
 RUN(NAME select_rank_logical_02 LABELS llvm)
 RUN(NAME select_rank_component_01 LABELS gfortran llvm)
