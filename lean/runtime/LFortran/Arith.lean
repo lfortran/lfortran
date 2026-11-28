@@ -10,8 +10,9 @@ class it needs:
   is what a proof instantiates (`ℤ` and an `FPModel` on `ℝ`,
   `LFortran/Arith/Model.lean`).
 * `[FKindsMath K]`: also `sqrt`, `exp`, `sin`, ... (`FRealMath`).
-* `[FKindsIO K]`: also formatting of reals for `print`. The machine
-  instance uses Lean's `toString`, not Fortran list-directed output.
+* `[FKindsIO K]`: also formatting of reals for `print`, and the
+  conversions formatted I/O uses. The machine instance prints with Lean's
+  `toString`, not Fortran list-directed output.
 
 The executable instance is `LFortran.machine` (`LFortran/Runtime.lean`):
 `Int8`…`Int64`, `Float32`, `Float`. A program's `main` is one line:
@@ -118,14 +119,20 @@ class FKindsMath (K : Kinds) extends FKinds K where
 
 attribute [instance_reducible, instance] FKindsMath.m4 FKindsMath.m8
 
-/-- `FKindsMath` with formatting of reals for `print`.
+/-- `FKindsMath` with formatting of reals for `print`, and the conversions
+formatted I/O uses.
 
-`LFortran.machine` uses Lean's `toString`: six digits after the decimal,
-so `0.1` prints as `0.100000` and `1e-9` prints as `0.000000`. That is
-not Fortran list-directed output. -/
+`LFortran.machine` prints with Lean's `toString`: six digits after the
+decimal, so `0.1` prints as `0.100000` and `1e-9` prints as `0.000000`.
+That is not Fortran list-directed output. `toFloatR4`/`ofFloatR4` and
+`toFloatR8`/`ofFloatR8` feed `FFmt` and `FRead`. -/
 class FKindsIO (K : Kinds) extends FKindsMath K where
   fmtR4 : K.R4 → String
   fmtR8 : K.R8 → String
+  toFloatR4 : K.R4 → Float
+  toFloatR8 : K.R8 → Float
+  ofFloatR4 : Float → K.R4
+  ofFloatR8 : Float → K.R8
 
 instance {K : Kinds} [FKinds K] : Inhabited K.I1 := ⟨FInt.ofInt 0⟩
 instance {K : Kinds} [FKinds K] : Inhabited K.I2 := ⟨FInt.ofInt 0⟩
