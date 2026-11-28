@@ -10221,8 +10221,31 @@ namespace Loc {
                 + std::to_string(args.size()), loc);
             return nullptr;
         }
+        ASR::expr_t* arg = args[0];
+        switch (arg->type) {
+            case ASR::exprType::Var:
+            case ASR::exprType::ArrayItem:
+            case ASR::exprType::ArraySection:
+            case ASR::exprType::StructInstanceMember:
+            case ASR::exprType::StringItem:
+            case ASR::exprType::StringSection:
+            case ASR::exprType::ComplexRe:
+            case ASR::exprType::ComplexIm:
+                break;
+            default:
+                diag.semantic_error_label(
+                    "the argument of `loc` must be a variable or a procedure",
+                    {arg->base.loc}, "this expression has no address");
+                return nullptr;
+        }
+        // As for c_loc: a pointer already holds the address of its target
+        if (!ASRUtils::is_pointer(ASRUtils::expr_type(arg))) {
+            ASR::ttype_t* ptr_type = ASRUtils::make_Pointer_t_util(al, loc,
+                ASRUtils::type_get_past_allocatable(ASRUtils::expr_type(arg)));
+            arg = ASRUtils::EXPR(ASR::make_GetPointer_t(al, loc, arg, ptr_type, nullptr));
+        }
         ASR::ttype_t* int64_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 8));
-        return ASR::make_Cast_t(al, loc, args[0], ASR::cast_kindType::PointerToInteger,
+        return ASR::make_Cast_t(al, loc, arg, ASR::cast_kindType::PointerToInteger,
             int64_type, nullptr, nullptr);
     }
 

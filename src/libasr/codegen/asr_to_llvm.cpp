@@ -13109,23 +13109,28 @@ public:
             builder->CreateBitCast(value, box_type->getPointerTo()));
     }
 
-    void visit_PointerToCPtr(const ASR::PointerToCPtr_t& x) {
+    // The address held by `arg`: a pointer, or the GetPointer of an object
+    llvm::Value* pointer_address(ASR::expr_t* arg) {
         int64_t ptr_loads_copy = ptr_loads;
         ptr_loads = 0;
-        this->visit_expr(*x.m_arg);
+        this->visit_expr(*arg);
         ptr_loads = ptr_loads_copy;
-        if( !ASR::is_a<ASR::GetPointer_t>(*x.m_arg) ) {
+        if( !ASR::is_a<ASR::GetPointer_t>(*arg) ) {
             note_address_taken(tmp);
-            tmp = GetPointerCPtrUtil(tmp, x.m_arg);
-        } else if(ASRUtils::is_character(*expr_type(x.m_arg))
+            tmp = GetPointerCPtrUtil(tmp, arg);
+        } else if(ASRUtils::is_character(*expr_type(arg))
                 // An inline bind(C)/SEQUENCE member already points to its bytes
                 && !ASRUtils::is_inline_character_struct_member(
-                    ASR::down_cast<ASR::GetPointer_t>(x.m_arg)->m_arg)){ // Targetted physicalType is `char*`
-            tmp = llvm_utils->get_string_data(ASRUtils::get_string_type(x.m_arg), tmp);
+                    ASR::down_cast<ASR::GetPointer_t>(arg)->m_arg)){ // Targetted physicalType is `char*`
+            tmp = llvm_utils->get_string_data(ASRUtils::get_string_type(arg), tmp);
         } else {
-            tmp = assumed_type_actual_address(x.m_arg, tmp);
+            tmp = assumed_type_actual_address(arg, tmp);
         }
-        tmp = builder->CreateBitCast(tmp,
+        return tmp;
+    }
+
+    void visit_PointerToCPtr(const ASR::PointerToCPtr_t& x) {
+        tmp = builder->CreateBitCast(pointer_address(x.m_arg),
                     llvm::Type::getVoidTy(context)->getPointerTo());
     }
 
@@ -21335,18 +21340,6 @@ public:
         }
     }
 
-    llvm::Value* get_pointer_to_variable(ASR::expr_t* var) {
-        if (llvm_symtab.find((uint64_t)var) != llvm_symtab.end()) {
-            return llvm_symtab[(uint64_t)var];
-        }
-        this->visit_expr_wrapper(var, true);
-        llvm::Value *val = tmp;
-        llvm::AllocaInst *alloc = builder->CreateAlloca(val->getType(), nullptr);
-        builder->CreateStore(val, alloc);
-        llvm_symtab[(uint64_t)var] = alloc;
-        return alloc;
-    }
-
     // The address of procedure `fn`, typed by its own ASR signature. The
     // LLVM function that owns the link name may have been declared with
     // another signature, e.g. a definition in this file for an external
@@ -21446,12 +21439,14 @@ public:
         }
         // Visit with appropriate load. An allocatable scalar, like a pointer,
         // is held through a pointer that must be loaded to get its value.
-        // ClassToClass, ClassToStruct, and ClassToIntrinsic re-visit x.m_arg
-        // with ptr_loads=0 in their switch cases; skip pre-loading here to
-        // avoid dead loads and dereferencing an unassociated pointer selector.
+        // ClassToClass, ClassToStruct, ClassToIntrinsic and PointerToInteger
+        // re-visit x.m_arg with ptr_loads=0 in their switch cases; skip
+        // pre-loading here to avoid dead loads and dereferencing an
+        // unassociated pointer.
         if (x.m_kind != ASR::cast_kindType::ClassToClass &&
                 x.m_kind != ASR::cast_kindType::ClassToStruct &&
-                x.m_kind != ASR::cast_kindType::ClassToIntrinsic) {
+                x.m_kind != ASR::cast_kindType::ClassToIntrinsic &&
+                x.m_kind != ASR::cast_kindType::PointerToInteger) {
             ASR::ttype_t* arg_type = expr_type(x.m_arg);
             if (ASRUtils::is_string_only(arg_type)) {
                 this->visit_expr_load_wrapper(x.m_arg, 0);
@@ -21944,17 +21939,8 @@ public:
                 break;
             }
             case (ASR::cast_kindType::PointerToInteger): {
-                llvm::Value *ptr = nullptr;
-                if (ASR::is_a<ASR::Var_t>(*x.m_arg)) {
-                    ptr = get_pointer_to_variable(x.m_arg);
-                } else {
-                    this->visit_expr(*x.m_arg);
-                    llvm::Value *val = tmp;
-                    llvm::AllocaInst *alloc = builder->CreateAlloca(val->getType(), nullptr);
-                    builder->CreateStore(val, alloc);
-                    ptr = alloc;
-                }
-                tmp = builder->CreatePtrToInt(ptr, llvm::Type::getInt64Ty(context));
+                tmp = builder->CreatePtrToInt(pointer_address(x.m_arg),
+                    llvm::Type::getInt64Ty(context));
                 break;
             }
             case (ASR::cast_kindType::ClassToStruct): {
