@@ -6575,6 +6575,30 @@ semantic error: the argument of `loc` must be a variable or a procedure
 5335 |     print *, loc(cc1_loe_x + 1)  ! {Error} the argument of `loc` must be a variable or a procedure
      |                  ^^^^^^^^^^^^^ this expression has no address
 
+semantic error: the argument of `loc` must be a variable or a procedure
+    --> tests/errors/continue_compilation_1.f90:5348:18
+     |
+5348 |     print *, loc(cc1_lnc_n)  ! {Error} the argument of `loc` must be a variable or a procedure
+     |                  ^^^^^^^^^ this expression has no address
+
+semantic error: the argument of `loc` must be a variable or a procedure
+    --> tests/errors/continue_compilation_1.f90:5349:18
+     |
+5349 |     print *, loc(cc1_lnc_a(2))  ! {Error} the argument of `loc` must be a variable or a procedure
+     |                  ^^^^^^^^^^^^ this expression has no address
+
+semantic error: `loc` of a `class(*)` object is supported only inside `select type`
+    --> tests/errors/continue_compilation_1.f90:5350:18
+     |
+5350 |     print *, loc(cc1_lnc_u)  ! {Error} `loc` of a `class(*)` object is supported only inside `select type`
+     |                  ^^^^^^^^^ 
+
+semantic error: `loc` of a polymorphic array is not supported yet
+    --> tests/errors/continue_compilation_1.f90:5351:18
+     |
+5351 |     print *, loc(cc1_lnc_o)  ! {Error} `loc` of a polymorphic array is not supported yet
+     |                  ^^^^^^^^^ take `loc` of its first element
+
 semantic error: branch to label 20 enters a DO loop from outside it
     --> tests/errors/continue_compilation_1.f90:4024:9
      |

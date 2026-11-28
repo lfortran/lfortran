@@ -5334,3 +5334,19 @@ subroutine cc1_loc_of_expression()
     cc1_loe_x = 1
     print *, loc(cc1_loe_x + 1)  ! {Error} the argument of `loc` must be a variable or a procedure
 end subroutine
+
+! A named constant, a `class(*)` object outside `select type` and a
+! polymorphic array are not accepted by `loc`.
+subroutine cc1_loc_of_named_constant(cc1_lnc_u, cc1_lnc_o)
+    type :: cc1_lnc_t
+        integer :: i
+    end type
+    class(*), intent(in) :: cc1_lnc_u
+    class(cc1_lnc_t), intent(in) :: cc1_lnc_o(:)
+    integer, parameter :: cc1_lnc_n = 5
+    integer, parameter :: cc1_lnc_a(2) = [1, 2]
+    print *, loc(cc1_lnc_n)  ! {Error} the argument of `loc` must be a variable or a procedure
+    print *, loc(cc1_lnc_a(2))  ! {Error} the argument of `loc` must be a variable or a procedure
+    print *, loc(cc1_lnc_u)  ! {Error} `loc` of a `class(*)` object is supported only inside `select type`
+    print *, loc(cc1_lnc_o)  ! {Error} `loc` of a polymorphic array is not supported yet
+end subroutine
