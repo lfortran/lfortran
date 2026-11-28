@@ -5344,3 +5344,81 @@ subroutine cc1_assumed_size_character_to_class_star(cc1_asccs_a)
     call cc1_asccs_sink(cc1_asccs_a)  ! {Error} an assumed-size character array cannot be passed to the class(*) dummy 'b' yet
     print *, cc1_asccs_fn(cc1_asccs_a)  ! {Error} an assumed-size character array cannot be passed to the class(*) dummy 'b' yet
 end subroutine
+
+! An assumed-size character array for a `class(*)` dummy is rejected for every
+! form of subroutine call, and so is an assumed-size array for an
+! assumed-shape dummy.
+module cc1_assumed_size_call_forms_m
+    implicit none
+    type :: cc1_ascf_t
+        procedure(cc1_ascf_sink), pointer, nopass :: pc => null()
+    contains
+        procedure :: tbs => cc1_ascf_bound
+        procedure, nopass :: nps => cc1_ascf_sink
+        generic :: gs => tbs
+    end type
+    interface cc1_ascf_gen
+        module procedure cc1_ascf_sink
+    end interface
+    interface cc1_ascf_gen_shape
+        module procedure cc1_ascf_shape
+    end interface
+contains
+    subroutine cc1_ascf_sink(b)
+        class(*), intent(in) :: b(..)
+    end subroutine
+    subroutine cc1_ascf_bound(self, b)
+        class(cc1_ascf_t), intent(in) :: self
+        class(*), intent(in) :: b(..)
+    end subroutine
+    subroutine cc1_ascf_shape(b)
+        integer, intent(in) :: b(:)
+    end subroutine
+    subroutine cc1_ascf_calls(a, n, dp)
+        character(*), intent(in) :: a(*)
+        integer, intent(in) :: n(*)
+        procedure(cc1_ascf_sink) :: dp
+        procedure(cc1_ascf_sink), pointer :: pp
+        type(cc1_ascf_t) :: ob
+        pp => cc1_ascf_sink
+        call cc1_ascf_gen(a)  ! {Error} an assumed-size character array cannot be passed to the class(*) dummy 'b' yet
+        call ob%tbs(a)  ! {Error} an assumed-size character array cannot be passed to the class(*) dummy 'b' yet
+        call ob%tbs(b=a)  ! {Error} an assumed-size character array cannot be passed to the class(*) dummy 'b' yet
+        call ob%gs(a)  ! {Error} an assumed-size character array cannot be passed to the class(*) dummy 'b' yet
+        call ob%nps(a)  ! {Error} an assumed-size character array cannot be passed to the class(*) dummy 'b' yet
+        call ob%pc(a)  ! {Error} an assumed-size character array cannot be passed to the class(*) dummy 'b' yet
+        call pp(a)  ! {Error} an assumed-size character array cannot be passed to the class(*) dummy 'b' yet
+        call dp(a)  ! {Error} an assumed-size character array cannot be passed to the class(*) dummy 'b' yet
+        call cc1_ascf_gen_shape(n)  ! {Error} actual argument for 'b' cannot be an assumed-size array
+    end subroutine
+end module
+
+! In a `rank (*)` block `select type` on a `class(t)` selector is not supported.
+subroutine cc1_select_type_class_in_rank_star(cc1_stcrs_x)
+    use cc1_assumed_size_call_forms_m, only: cc1_ascf_t
+    implicit none
+    class(cc1_ascf_t), intent(in) :: cc1_stcrs_x(..)
+    select rank (cc1_stcrs_x)
+    rank (*)
+        select type (cc1_stcrs_x)  ! {Error} select type on a class selector is not supported in a `rank (*)` block yet
+        type is (cc1_ascf_t)
+            print *, "t"
+        end select
+    end select
+end subroutine
+
+! The same for a function called through a procedure pointer component.
+subroutine cc1_assumed_size_to_component_function(cc1_astcf_a)
+    implicit none
+    character(*), intent(in) :: cc1_astcf_a(*)
+    abstract interface
+        integer function cc1_astcf_fn(b)
+            class(*), intent(in) :: b(..)
+        end function
+    end interface
+    type :: cc1_astcf_t
+        procedure(cc1_astcf_fn), pointer, nopass :: pf => null()
+    end type
+    type(cc1_astcf_t) :: cc1_astcf_ob
+    print *, cc1_astcf_ob%pf(cc1_astcf_a)  ! {Error} an assumed-size character array cannot be passed to the class(*) dummy 'b' yet
+end subroutine

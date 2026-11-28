@@ -6581,6 +6581,72 @@ semantic error: an assumed-size character array cannot be passed to the class(*)
 5345 |     print *, cc1_asccs_fn(cc1_asccs_a)  ! {Error} an assumed-size character array cannot be passed to the class(*) dummy 'b' yet
      |                           ^^^^^^^^^^^ 
 
+semantic error: an assumed-size character array cannot be passed to the class(*) dummy 'b' yet
+    --> tests/errors/continue_compilation_1.f90:5384:27
+     |
+5384 |         call cc1_ascf_gen(a)  ! {Error} an assumed-size character array cannot be passed to the class(*) dummy 'b' yet
+     |                           ^ 
+
+semantic error: an assumed-size character array cannot be passed to the class(*) dummy 'b' yet
+    --> tests/errors/continue_compilation_1.f90:5385:21
+     |
+5385 |         call ob%tbs(a)  ! {Error} an assumed-size character array cannot be passed to the class(*) dummy 'b' yet
+     |                     ^ 
+
+semantic error: an assumed-size character array cannot be passed to the class(*) dummy 'b' yet
+    --> tests/errors/continue_compilation_1.f90:5386:23
+     |
+5386 |         call ob%tbs(b=a)  ! {Error} an assumed-size character array cannot be passed to the class(*) dummy 'b' yet
+     |                       ^ 
+
+semantic error: an assumed-size character array cannot be passed to the class(*) dummy 'b' yet
+    --> tests/errors/continue_compilation_1.f90:5387:20
+     |
+5387 |         call ob%gs(a)  ! {Error} an assumed-size character array cannot be passed to the class(*) dummy 'b' yet
+     |                    ^ 
+
+semantic error: an assumed-size character array cannot be passed to the class(*) dummy 'b' yet
+    --> tests/errors/continue_compilation_1.f90:5388:21
+     |
+5388 |         call ob%nps(a)  ! {Error} an assumed-size character array cannot be passed to the class(*) dummy 'b' yet
+     |                     ^ 
+
+semantic error: an assumed-size character array cannot be passed to the class(*) dummy 'b' yet
+    --> tests/errors/continue_compilation_1.f90:5389:20
+     |
+5389 |         call ob%pc(a)  ! {Error} an assumed-size character array cannot be passed to the class(*) dummy 'b' yet
+     |                    ^ 
+
+semantic error: an assumed-size character array cannot be passed to the class(*) dummy 'b' yet
+    --> tests/errors/continue_compilation_1.f90:5390:17
+     |
+5390 |         call pp(a)  ! {Error} an assumed-size character array cannot be passed to the class(*) dummy 'b' yet
+     |                 ^ 
+
+semantic error: an assumed-size character array cannot be passed to the class(*) dummy 'b' yet
+    --> tests/errors/continue_compilation_1.f90:5391:17
+     |
+5391 |         call dp(a)  ! {Error} an assumed-size character array cannot be passed to the class(*) dummy 'b' yet
+     |                 ^ 
+
+semantic error: actual argument for 'b' cannot be an assumed-size array
+    --> tests/errors/continue_compilation_1.f90:5392:33
+     |
+5392 |         call cc1_ascf_gen_shape(n)  ! {Error} actual argument for 'b' cannot be an assumed-size array
+     |                                 ^ 
+
+semantic error: select type on a class selector is not supported in a `rank (*)` block yet
+    --> tests/errors/continue_compilation_1.f90:5403:22
+     |
+5403 |         select type (cc1_stcrs_x)  ! {Error} select type on a class selector is not supported in a `rank (*)` block yet
+     |                      ^^^^^^^^^^^ 
+
+semantic error: an assumed-size character array cannot be passed to the class(*) dummy 'b' yet
+    --> tests/errors/continue_compilation_1.f90:5423:30
+     |
+5423 |     print *, cc1_astcf_ob%pf(cc1_astcf_a)  ! {Error} an assumed-size character array cannot be passed to the class(*) dummy 'b' yet
+     |                              ^^^^^^^^^^^ 
+
 semantic error: branch to label 20 enters a DO loop from outside it
     --> tests/errors/continue_compilation_1.f90:4024:9
      |
