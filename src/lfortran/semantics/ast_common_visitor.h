@@ -20725,6 +20725,8 @@ public:
                 ASR::asr_t* v_var = ASR::make_Var_t(al, loc, v);
                 if (dt_struct_n_args == 0) {
                     v_var = &resolve_selector_object(ASRUtils::EXPR(v_var), loc)->base;
+                } else {
+                    v_var = &cast_assumed_size_selector(ASRUtils::EXPR(v_var))->base;
                 }
                 make_ArrayItem_from_struct_m_args(
                     dt_struct_m_args, dt_struct_n_args, ASRUtils::EXPR(v_var), v_var, loc);
