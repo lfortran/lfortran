@@ -6573,6 +6573,21 @@ public:
                            a_body_vec.size(), def_body.p, def_body.size(), false);
     }
 
+    // Keeps a name in `assumed_size_selectors` while a block is visited, if `enable` is true.
+    struct AssumedSizeSelectorScope {
+        std::set<std::string> &names;
+        std::string name;
+        bool inserted;
+        AssumedSizeSelectorScope(std::set<std::string> &all_names,
+            const std::string &selector_name, bool enable) : names{all_names},
+            name{selector_name}, inserted{enable && names.insert(name).second} {}
+        ~AssumedSizeSelectorScope() {
+            if (inserted) {
+                names.erase(name);
+            }
+        }
+    };
+
     void visit_SelectRank(const AST::SelectRank_t& x) {
         all_loops_blocks_nesting++;
         if ( !x.m_selector ) {
@@ -6746,21 +6761,8 @@ public:
                         assumed_size_name = to_lower(x.m_assoc_name);
                         rank_body.push_back(al, declare_assumed_rank_alias());
                     }
-                    struct AssumedSizeSelectorScope {
-                        std::set<std::string> &names;
-                        std::string name;
-                        bool inserted;
-                        AssumedSizeSelectorScope(std::set<std::string> &all_names,
-                            const std::string &selector_name) : names{all_names}, name{selector_name},
-                            inserted{names.insert(name).second} {}
-                        ~AssumedSizeSelectorScope() {
-                            if (inserted) {
-                                names.erase(name);
-                            }
-                        }
-                    };
                     AssumedSizeSelectorScope assumed_size_scope{
-                        assumed_size_selectors, assumed_size_name};
+                        assumed_size_selectors, assumed_size_name, true};
                     std::string block_name = parent_scope->get_unique_name("~select_rank_block_");
                     ASR::symbol_t* block_sym = ASR::down_cast<ASR::symbol_t>(ASR::make_Block_t(al,
                         rank_star->base.base.loc, current_scope, s2c(al, block_name),
@@ -6961,6 +6963,11 @@ public:
             return result;
         };
 
+        // The associate name of the selector of a `rank (*)` block is that assumed-size array too.
+        AssumedSizeSelectorScope assumed_size_assoc{assumed_size_selectors,
+            select_assoc_name ? std::string(select_assoc_name) : std::string(),
+            select_assoc_name && selector_variable && assumed_size_selectors.find(
+                selector_variable->m_name) != assumed_size_selectors.end()};
         for( size_t i = 0; i < x.n_body; i++ ) {
             SymbolTable* parent_scope = current_scope;
             current_scope = al.make_new<SymbolTable>(parent_scope);
