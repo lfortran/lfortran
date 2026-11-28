@@ -6622,6 +6622,25 @@ public:
         Vec<ASR::stmt_t*> select_rank_default;
         select_rank_body.reserve(al, x.n_body);
         select_rank_default.reserve(al, 1);
+        // Declares the associate name as an assumed-rank alias of the selector; returns their Associate.
+        auto declare_assumed_rank_alias = [&]() -> ASR::stmt_t* {
+            ASR::ttype_t* target_type = ASRUtils::type_get_past_allocatable(selector_type);
+            if (!ASR::is_a<ASR::Pointer_t>(*target_type)) {
+                target_type = ASRUtils::make_Pointer_t_util(al, m_selector->base.loc, target_type);
+            }
+            ASR::symbol_t* type_decl = nullptr;
+            if (ASR::is_a<ASR::StructType_t>(*ASRUtils::extract_type(selector_type))) {
+                type_decl = ASRUtils::get_struct_sym_from_struct_expr(m_selector);
+            }
+            char* assoc_name = s2c(al, to_lower(x.m_assoc_name));
+            ASR::symbol_t* assoc_sym = ASR::down_cast<ASR::symbol_t>(ASRUtils::make_Variable_t_util(al, x.base.base.loc,
+                current_scope, assoc_name, nullptr, 0, ASR::intentType::Local,
+                nullptr, nullptr, ASR::storage_typeType::Default, target_type, type_decl,
+                ASR::abiType::Source, ASR::accessType::Public, ASR::presenceType::Required, false));
+            current_scope->add_symbol(assoc_name, assoc_sym);
+            return ASRUtils::STMT(ASRUtils::make_Associate_t_util(al, x.base.base.loc,
+                ASRUtils::EXPR(ASR::make_Var_t(al, x.base.base.loc, assoc_sym)), m_selector));
+        };
         for(size_t i=0; i<x.n_body; i++) {
             SymbolTable* parent_scope = current_scope;
             current_scope = al.make_new<SymbolTable>(parent_scope);
@@ -6699,25 +6718,8 @@ public:
                         transform_stmts(select_rank_default, rank_default->n_body, rank_default->m_body);
                         break;
                     }
-                    // The associate name is an assumed-rank entity that
-                    // aliases the selector (F2018 11.1.10.3).
-                    ASR::ttype_t* target_type = ASRUtils::type_get_past_allocatable(selector_type);
-                    if (!ASR::is_a<ASR::Pointer_t>(*target_type)) {
-                        target_type = ASRUtils::make_Pointer_t_util(al, m_selector->base.loc, target_type);
-                    }
-                    ASR::symbol_t* type_decl = nullptr;
-                    if (ASR::is_a<ASR::StructType_t>(*ASRUtils::extract_type(selector_type))) {
-                        type_decl = ASRUtils::get_struct_sym_from_struct_expr(m_selector);
-                    }
-                    char* assoc_name = s2c(al, to_lower(x.m_assoc_name));
-                    ASR::symbol_t* assoc_sym = ASR::down_cast<ASR::symbol_t>(ASRUtils::make_Variable_t_util(al, x.base.base.loc,
-                        current_scope, assoc_name, nullptr, 0, ASR::intentType::Local,
-                        nullptr, nullptr, ASR::storage_typeType::Default, target_type, type_decl,
-                        ASR::abiType::Source, ASR::accessType::Public, ASR::presenceType::Required, false));
-                    current_scope->add_symbol(assoc_name, assoc_sym);
                     Vec<ASR::stmt_t*> default_body; default_body.reserve(al, rank_default->n_body + 1);
-                    default_body.push_back(al, ASRUtils::STMT(ASRUtils::make_Associate_t_util(al, x.base.base.loc,
-                        ASRUtils::EXPR(ASR::make_Var_t(al, x.base.base.loc, assoc_sym)), m_selector)));
+                    default_body.push_back(al, declare_assumed_rank_alias());
                     std::string block_name = parent_scope->get_unique_name("~select_rank_block_");
                     ASR::symbol_t* block_sym = ASR::down_cast<ASR::symbol_t>(ASR::make_Block_t(al,
                         rank_default->base.base.loc, current_scope, s2c(al, block_name),
@@ -6733,7 +6735,46 @@ public:
                 }
 
                 case AST::rank_stmtType::RankStar: {
-                    // rank (*)
+                    // rank (*): here the selector is a rank 1 assumed-size array (F2018 11.1.10.3).
+                    AST::RankStar_t* rank_star = AST::down_cast<AST::RankStar_t>(x.m_body[i]);
+                    if (!array_var_name.empty()) {
+                        assumed_rank_arrays.erase(array_var_name);
+                    }
+                    Vec<ASR::stmt_t*> rank_body; rank_body.reserve(al, rank_star->n_body + 1);
+                    std::string assumed_size_name = array_var_name;
+                    if (x.m_assoc_name) {
+                        assumed_size_name = to_lower(x.m_assoc_name);
+                        rank_body.push_back(al, declare_assumed_rank_alias());
+                    }
+                    struct AssumedSizeSelectorScope {
+                        std::set<std::string> &names;
+                        std::string name;
+                        bool inserted;
+                        AssumedSizeSelectorScope(std::set<std::string> &all_names,
+                            const std::string &selector_name) : names{all_names}, name{selector_name},
+                            inserted{names.insert(name).second} {}
+                        ~AssumedSizeSelectorScope() {
+                            if (inserted) {
+                                names.erase(name);
+                            }
+                        }
+                    };
+                    AssumedSizeSelectorScope assumed_size_scope{
+                        assumed_size_selectors, assumed_size_name};
+                    std::string block_name = parent_scope->get_unique_name("~select_rank_block_");
+                    ASR::symbol_t* block_sym = ASR::down_cast<ASR::symbol_t>(ASR::make_Block_t(al,
+                        rank_star->base.base.loc, current_scope, s2c(al, block_name),
+                        nullptr, 0));
+                    ASR::Block_t* block_t = ASR::down_cast<ASR::Block_t>(block_sym);
+                    parent_scope->add_symbol(block_name, block_sym);
+                    transform_stmts(rank_body, rank_star->n_body, rank_star->m_body);
+                    block_t->m_body = rank_body.p;
+                    block_t->n_body = rank_body.size();
+                    Vec<ASR::stmt_t*> block_call_stmt; block_call_stmt.reserve(al, 1);
+                    block_call_stmt.push_back(al, ASRUtils::STMT(ASR::make_BlockCall_t(al, rank_star->base.base.loc, -1, block_sym)));
+                    select_rank_body.push_back(al, ASR::down_cast<ASR::rank_stmt_t>(ASR::make_RankStar_t(al, rank_star->base.base.loc,
+                        block_call_stmt.p, block_call_stmt.size())));
+                    break;
                 }
             }
             current_scope = parent_scope;

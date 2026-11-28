@@ -1991,6 +1991,8 @@ public:
     ASRUtils::pending_implicit_dummy_fn pending_implicit_dummy_procedure;
     std::map<std::string, std::vector<ASR::Variable_t*>> vars_with_deferred_struct_declaration;
     std::map<std::string, int> assumed_rank_arrays;
+    // The selector, or its associate name, of the `rank (*)` block being visited.
+    std::set<std::string> assumed_size_selectors;
     std::map<AST::operatorType, std::string> binop2str = {
         {AST::operatorType::Mul, "~mul"},
         {AST::operatorType::Add, "~add"},
@@ -17589,7 +17591,19 @@ public:
             ASRUtils::symbol_type(v));
         size_t n_dims = ASRUtils::extract_n_dims_from_ttype(root_v_type);
         bool is_assumed_rank = false;
-        if (ASRUtils::is_assumed_rank_array(root_v_type)) {
+        // The selector of a `rank (*)` block, as a rank 1 assumed-size array.
+        ASR::expr_t* assumed_size_selector = nullptr;
+        if (!v_expr && ASRUtils::is_assumed_rank_array(root_v_type)) {
+            ASR::expr_t* selector = ASRUtils::EXPR(ASR::make_Var_t(al, loc, v));
+            ASR::expr_t* selector_view = cast_assumed_size_selector(selector);
+            if (selector_view != selector) {
+                assumed_size_selector = selector_view;
+            }
+        }
+        if (assumed_size_selector) {
+            root_v_type = ASRUtils::expr_type(assumed_size_selector);
+            n_dims = 1;
+        } else if (ASRUtils::is_assumed_rank_array(root_v_type)) {
             is_assumed_rank = true;
             std::string var_name = ASRUtils::symbol_name(v);
             if (assumed_rank_arrays.find(var_name) == assumed_rank_arrays.end()) {
@@ -17634,6 +17648,8 @@ public:
                     v_Var, ASR::array_physical_typeType::AssumedRankArray, ASR::array_physical_typeType::DescriptorArray, 
                     root_v_type, nullptr));
                 v_Var = cast_expr;
+            } else if (assumed_size_selector) {
+                v_Var = assumed_size_selector;
             }
         }
         for (size_t i=0; i<n_args; i++) {
@@ -21155,7 +21171,7 @@ public:
             LCOMPILERS_ASSERT(x.m_args[i].m_end != nullptr);
             AST::expr_t* arg_expr = x.m_args[i].m_end;
             this->visit_expr(*x.m_args[i].m_end);
-            ASR::expr_t* temp = ASRUtils::EXPR(tmp);
+            ASR::expr_t* temp = cast_assumed_size_selector(ASRUtils::EXPR(tmp));
             if (ASRUtils::is_assumed_rank_array(ASRUtils::expr_type(temp))) {
                 ASR::Var_t* var = ASR::down_cast<ASR::Var_t>(temp);
                 if (ASR::is_a<ASR::Variable_t>(*var->m_v)) {
@@ -28912,6 +28928,31 @@ public:
             current_module_dependencies, diag);
     }
 
+    // The selector of a `rank (*)` block as a rank 1 assumed-size array; any other `expr` unchanged.
+    ASR::expr_t* cast_assumed_size_selector(ASR::expr_t* expr) {
+        if (!ASR::is_a<ASR::Var_t>(*expr) ||
+                !ASRUtils::is_assumed_rank_array(ASRUtils::expr_type(expr)) ||
+                assumed_size_selectors.find(ASRUtils::symbol_name(
+                    ASR::down_cast<ASR::Var_t>(expr)->m_v)) ==
+                    assumed_size_selectors.end()) {
+            return expr;
+        }
+        Vec<ASR::dimension_t> dims; dims.reserve(al, 1);
+        ASR::dimension_t dim;
+        dim.loc = expr->base.loc;
+        dim.m_start = nullptr;
+        dim.m_length = nullptr;
+        dims.push_back(al, dim);
+        ASR::ttype_t* assumed_size_type = ASRUtils::TYPE(ASR::make_Array_t(al,
+            expr->base.loc, ASRUtils::extract_type(ASRUtils::expr_type(expr)),
+            dims.p, dims.size(), ASR::array_physical_typeType::UnboundedPointerArray,
+            ASR::memory_spaceType::Global));
+        return ASRUtils::EXPR(ASRUtils::make_ArrayPhysicalCast_t_util(al,
+            expr->base.loc, expr, ASR::array_physical_typeType::AssumedRankArray,
+            ASR::array_physical_typeType::UnboundedPointerArray,
+            assumed_size_type, nullptr));
+    }
+
     // Inside a `select rank` block the selector is known to have a specific
     // rank, so a reference to it takes part in expressions as a descriptor
     // array of that rank rather than as an assumed rank array. `expr` is
@@ -30218,7 +30259,7 @@ public:
             this->visit_expr(*ast_list[i].m_end);
             current_variable_type_ = prev_variable_type;
             current_struct_type_var_expr = prev_struct_type_var_expr;
-            ASR::expr_t *expr = ASRUtils::EXPR(tmp);
+            ASR::expr_t *expr = cast_assumed_size_selector(ASRUtils::EXPR(tmp));
             if (ASR::is_a<ASR::Var_t>(*expr) &&
                     ASRUtils::is_assumed_rank_array(ASRUtils::expr_type(expr))) {
                 std::string var_name = ASRUtils::symbol_name(

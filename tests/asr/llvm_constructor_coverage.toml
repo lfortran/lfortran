@@ -80,6 +80,7 @@
 "type_stmt.ClassStmt" = "helper:select type"
 "type_stmt.TypeStmtType" = "helper:select type"
 "rank_stmt.RankExpr" = "helper:select rank"
+"rank_stmt.RankStar" = "helper:select rank"
 "require_instantiation.Require" = "non-executable"
 
 "omp_clause.OMPPrivate" = "lowered:openmp"

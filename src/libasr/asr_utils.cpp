@@ -13336,8 +13336,15 @@ ASR::asr_t* make_ArrayPhysicalCast_t_util(Allocator &al, const Location &a_loc,
     ASR::ttype_t* a_type, ASR::expr_t* a_value) {
     if( ASR::is_a<ASR::ArrayPhysicalCast_t>(*a_arg) ) {
         ASR::ArrayPhysicalCast_t* a_arg_ = ASR::down_cast<ASR::ArrayPhysicalCast_t>(a_arg);
-        a_arg = a_arg_->m_arg;
-        a_old = ASRUtils::extract_physical_type(ASRUtils::expr_type(a_arg_->m_arg));
+        // A descriptor made from the selector of a `rank (*)` block keeps its rank 1 assumed-size shape.
+        bool is_assumed_size_view =
+            a_arg_->m_old == ASR::array_physical_typeType::AssumedRankArray &&
+            a_arg_->m_new == ASR::array_physical_typeType::UnboundedPointerArray &&
+            a_new == ASR::array_physical_typeType::DescriptorArray;
+        if( !is_assumed_size_view ) {
+            a_arg = a_arg_->m_arg;
+            a_old = ASRUtils::extract_physical_type(ASRUtils::expr_type(a_arg_->m_arg));
+        }
     }
 
     LCOMPILERS_ASSERT(ASRUtils::extract_physical_type(ASRUtils::expr_type(a_arg)) == a_old);

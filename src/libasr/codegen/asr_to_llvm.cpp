@@ -18222,10 +18222,35 @@ public:
         }
     }
 
+    // Whether the last extent in the assumed-rank descriptor `desc` is -1 (an assumed-size array).
+    llvm::Value* is_assumed_size_descriptor(llvm::Type* desc_type, llvm::Value* desc,
+            llvm::Value* rank) {
+        llvm::Function* fn = builder->GetInsertBlock()->getParent();
+        llvm::BasicBlock* startBB = builder->GetInsertBlock();
+        llvm::BasicBlock* checkBB = llvm::BasicBlock::Create(context, "assumed_size.check", fn);
+        llvm::BasicBlock* endBB = llvm::BasicBlock::Create(context, "assumed_size.end", fn);
+        builder->CreateCondBr(builder->CreateICmpSGT(rank,
+            llvm::ConstantInt::get(rank->getType(), 0)), checkBB, endBB);
+        builder->SetInsertPoint(checkBB);
+        llvm::Value* last_extent = arr_descr->get_dimension_size(
+            arr_descr->get_pointer_to_dimension_descriptor_array(desc_type, desc),
+            builder->CreateSub(rank, llvm::ConstantInt::get(rank->getType(), 1)));
+        llvm::Value* is_minus_one = builder->CreateICmpEQ(last_extent,
+            llvm::ConstantInt::get(last_extent->getType(), -1, true));
+        builder->CreateBr(endBB);
+        builder->SetInsertPoint(endBB);
+        llvm::PHINode* is_assumed_size = builder->CreatePHI(
+            llvm::Type::getInt1Ty(context), 2);
+        is_assumed_size->addIncoming(llvm::ConstantInt::getFalse(context), startBB);
+        is_assumed_size->addIncoming(is_minus_one, checkBB);
+        return is_assumed_size;
+    }
+
     void visit_SelectRank(const ASR::SelectRank_t& x) {
         LCOMPILERS_ASSERT(ASR::is_a<ASR::Var_t>(*x.m_selector));
         std::vector<ASR::rank_stmt_t*> rank_stmts;
         fill_rank_stmt(x, rank_stmts, ASR::rank_stmtType::RankExpr);
+        fill_rank_stmt(x, rank_stmts, ASR::rank_stmtType::RankStar);
         LCOMPILERS_ASSERT(x.n_body == rank_stmts.size());
         ASR::Var_t* selector_var = ASR::down_cast<ASR::Var_t>(x.m_selector);
         std::string selector_var_name = ASRUtils::symbol_name(selector_var->m_v);
@@ -18253,6 +18278,13 @@ public:
         }
 
         llvm::Value* rank = arr_descr->get_rank(llvm_selector_type_, llvm_selector);
+        // A pointer or allocatable dummy is never associated with an assumed-size array.
+        llvm::Value* is_assumed_size = llvm::ConstantInt::getFalse(context);
+        if( !(ASRUtils::is_allocatable_or_pointer(ASRUtils::expr_type(x.m_selector)) &&
+              ASRUtils::is_arg_dummy(ASRUtils::EXPR2VAR(x.m_selector)->m_intent)) ) {
+            is_assumed_size = is_assumed_size_descriptor(
+                llvm_selector_type_, llvm_selector, rank);
+        }
         for( size_t i = 0; i < rank_stmts.size(); i++ ) {
             llvm::Function* fn = builder->GetInsertBlock()->getParent();
             llvm::BasicBlock *thenBB = llvm::BasicBlock::Create(context, "then", fn);
@@ -18267,10 +18299,19 @@ public:
                     llvm::Value* rank_value = nullptr;
                     this->visit_expr_wrapper(rank_expr->m_rank, false);
                     rank_value = tmp;
-                    cond = builder->CreateICmpEQ(rank, rank_value);
+                    // `rank (n)` does not match an assumed-size array (F2018 11.1.10.3).
+                    cond = builder->CreateAnd(builder->CreateICmpEQ(rank, rank_value),
+                        builder->CreateNot(is_assumed_size));
 
                     rank_block = rank_expr->m_body;
                     n_rank_block = rank_expr->n_body;
+                    break;
+                }
+                case ASR::rank_stmtType::RankStar: {
+                    ASR::RankStar_t* rank_star = ASR::down_cast<ASR::RankStar_t>(rank_stmts[i]);
+                    cond = is_assumed_size;
+                    rank_block = rank_star->m_body;
+                    n_rank_block = rank_star->n_body;
                     break;
                 }
                 default: {
