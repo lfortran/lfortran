@@ -20086,6 +20086,45 @@ public:
         }
     }
 
+    // Rejects each assumed-size actual argument in `args` that its dummy in `callee` cannot take.
+    void check_assumed_size_actuals(ASR::symbol_t* callee, ASR::call_arg_t* args,
+            size_t n_args) {
+        if (ASRUtils::get_FunctionType(callee)->n_arg_types == 0) {
+            return;
+        }
+        ASR::Function_t* func = ASRUtils::get_function(callee);
+        for (size_t i = 0; func != nullptr && i < n_args && i < func->n_args; i++) {
+            if (args[i].m_value == nullptr || !ASR::is_a<ASR::Var_t>(*func->m_args[i])) {
+                continue;
+            }
+            ASR::symbol_t* dummy_sym = ASRUtils::symbol_get_past_external(
+                ASR::down_cast<ASR::Var_t>(func->m_args[i])->m_v);
+            if (!ASR::is_a<ASR::Variable_t>(*dummy_sym)) {
+                continue;
+            }
+            ASR::Variable_t* dummy = ASR::down_cast<ASR::Variable_t>(dummy_sym);
+            ASR::ttype_t* dummy_type = dummy->m_type;
+            ASR::ttype_t* actual_type = ASRUtils::expr_type(args[i].m_value);
+            if (ASRUtils::is_array(actual_type) && ASRUtils::is_array(dummy_type) &&
+                    ASRUtils::extract_physical_type(actual_type) ==
+                        ASR::array_physical_typeType::UnboundedPointerArray &&
+                    (ASRUtils::is_pointer(dummy_type) ||
+                     ASRUtils::is_allocatable(dummy_type) ||
+                     (ASRUtils::is_dimension_empty(dummy_type) &&
+                      ASRUtils::extract_physical_type(dummy_type) ==
+                          ASR::array_physical_typeType::DescriptorArray))) {
+                diag.add(diag::Diagnostic(
+                    "actual argument for '" + std::string(dummy->m_name) +
+                    "' cannot be an assumed-size array",
+                    diag::Level::Error, diag::Stage::Semantic, {
+                        diag::Label("", {args[i].m_value->base.loc})}));
+                throw SemanticAbort();
+            }
+            reject_assumed_size_character_for_class_star(actual_type, dummy,
+                args[i].m_value->base.loc);
+        }
+    }
+
     void validate_missing_required_arguments(const Location &loc,
                 Vec<ASR::call_arg_t>& args, ASR::Function_t* func,
                 ASR::expr_t* dt=nullptr, bool nopass=false) {

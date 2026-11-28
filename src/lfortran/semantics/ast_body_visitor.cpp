@@ -10724,8 +10724,6 @@ public:
                             {args[i].m_value->base.loc}, "");
                         throw SemanticAbort();
                     }
-                    reject_assumed_size_character_for_class_star(actual_type,
-                        dummy_var, args[i].m_value->base.loc);
                     if (ASRUtils::is_allocatable(dummy_type)) {
                         ASR::ttype_t* dummy_type_unwrapped = ASRUtils::type_get_past_array(
                             ASRUtils::type_get_past_allocatable(dummy_type));
@@ -11174,6 +11172,7 @@ public:
             throw SemanticAbort();
         }
         ASRUtils::insert_self_arg(al, final_sym, call_args, n_call_args, v_expr);
+        check_assumed_size_actuals(final_sym, call_args, n_call_args);
         tmp = ASRUtils::make_SubroutineCall_t_util(al, x.base.base.loc,
                 final_sym, original_sym, call_args, n_call_args, v_expr, &cast_stmt, compiler_options.implicit_argument_casting, current_scope, current_function_dependencies);
         if (component_procedure != nullptr) {
