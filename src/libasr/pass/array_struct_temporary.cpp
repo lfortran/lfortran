@@ -397,6 +397,13 @@ class ArrayVarCollector: public ASR::BaseWalkVisitor<ArrayVarCollector> {
 
     }
 
+    // LOC of an array is a scalar; its argument is not an operand.
+    void visit_Cast(const ASR::Cast_t& x) {
+        if( x.m_kind != ASR::cast_kindType::PointerToInteger ) {
+            ASR::BaseWalkVisitor<ArrayVarCollector>::visit_Cast(x);
+        }
+    }
+
 };
 
 /**
