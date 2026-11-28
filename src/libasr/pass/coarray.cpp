@@ -489,9 +489,8 @@ class PRIFInterface {
                 ASR::symbol_t *hsym_use = get_symbol_in_scope(orig_scope, current_scope, hsym_orig, loc);
                 return ASRUtils::EXPR(ASR::make_Var_t(al, loc, hsym_use));
             }
-            LCOMPILERS_ASSERT_MSG(false,
-                "Coarray variable used before prif_allocate_coarray initialization");
-            return nullptr;
+            throw LCompilersException(
+                "make_prif_handle_expr not yet implemented for non-Var_t expressions");
         }
 
         ASR::expr_t* get_handle_base_expr(ASR::expr_t *expr) {
