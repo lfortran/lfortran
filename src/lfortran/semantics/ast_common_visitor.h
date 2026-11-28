@@ -1992,7 +1992,7 @@ public:
     std::map<std::string, std::vector<ASR::Variable_t*>> vars_with_deferred_struct_declaration;
     std::map<std::string, int> assumed_rank_arrays;
     // The selector, or its associate name, of the `rank (*)` block being visited.
-    std::set<std::string> assumed_size_selectors;
+    std::set<ASR::symbol_t*> assumed_size_selectors;
     std::map<AST::operatorType, std::string> binop2str = {
         {AST::operatorType::Mul, "~mul"},
         {AST::operatorType::Add, "~add"},
@@ -28958,8 +28958,7 @@ public:
     ASR::expr_t* cast_assumed_size_selector(ASR::expr_t* expr) {
         if (!ASR::is_a<ASR::Var_t>(*expr) ||
                 !ASRUtils::is_assumed_rank_array(ASRUtils::expr_type(expr)) ||
-                assumed_size_selectors.find(ASRUtils::symbol_name(
-                    ASR::down_cast<ASR::Var_t>(expr)->m_v)) ==
+                assumed_size_selectors.find(ASR::down_cast<ASR::Var_t>(expr)->m_v) ==
                     assumed_size_selectors.end()) {
             return expr;
         }
