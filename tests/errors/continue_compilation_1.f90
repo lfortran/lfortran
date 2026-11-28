@@ -5350,3 +5350,13 @@ subroutine cc1_loc_of_named_constant(cc1_lnc_u, cc1_lnc_o)
     print *, loc(cc1_lnc_u)  ! {Error} `loc` of a `class(*)` object is supported only inside `select type`
     print *, loc(cc1_lnc_o)  ! {Error} `loc` of a polymorphic array is not supported yet
 end subroutine
+
+! `loc` of an array-valued pointer function has its own error.
+subroutine cc1_loc_of_array_pointer_function()
+    print *, loc(cc1_lapf_f())  ! {Error} `loc` of an array-valued pointer function is not supported yet
+contains
+    function cc1_lapf_f() result(cc1_lapf_r)
+        integer, pointer :: cc1_lapf_r(:)
+        cc1_lapf_r => null()
+    end function
+end subroutine

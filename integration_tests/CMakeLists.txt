@@ -2238,6 +2238,7 @@ RUN(NAME loc_04 LABELS gfortran llvm) # loc of class objects, select type select
 RUN(NAME loc_05 LABELS gfortran llvm) # loc of array sections and of the left side of an array assignment
 RUN(NAME loc_06 LABELS gfortran llvm) # loc of a dummy in a function that --fast inlines
 RUN(NAME loc_07 LABELS gfortran llvm) # c_loc and loc of a contiguous array section (#17170)
+RUN(NAME loc_08 LABELS gfortran llvm) # loc and c_loc of an allocatable scalar
 RUN(NAME intrinsics_390 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc) # c_f_ptr
 RUN(NAME intrinsics_391 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc) # sum, selected_real_kind, minloc, merge
 RUN(NAME intrinsics_392 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc) # present

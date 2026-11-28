@@ -6599,6 +6599,12 @@ semantic error: `loc` of a polymorphic array is not supported yet
 5351 |     print *, loc(cc1_lnc_o)  ! {Error} `loc` of a polymorphic array is not supported yet
      |                  ^^^^^^^^^ take `loc` of its first element
 
+semantic error: `loc` of an array-valued pointer function is not supported yet
+    --> tests/errors/continue_compilation_1.f90:5356:18
+     |
+5356 |     print *, loc(cc1_lapf_f())  ! {Error} `loc` of an array-valued pointer function is not supported yet
+     |                  ^^^^^^^^^^^^ 
+
 semantic error: branch to label 20 enters a DO loop from outside it
     --> tests/errors/continue_compilation_1.f90:4024:9
      |
