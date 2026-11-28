@@ -1465,12 +1465,24 @@ public:
 
     void fill_array_details(llvm::Type* arr_ty, llvm::Value* arr, llvm::Type* llvm_data_type,
                             ASR::dimension_t* m_dims, int n_dims, bool is_data_only=false,
-                            bool reserve_data_memory=true) {
+                            bool reserve_data_memory=true, bool is_assumed_size=false) {
         std::vector<std::pair<llvm::Value*, llvm::Value*>> llvm_dims;
         int64_t ptr_loads_copy = ptr_loads;
         ptr_loads = 2;
         for( int r = 0; r < n_dims; r++ ) {
             ASR::dimension_t m_dim = m_dims[r];
+            if( is_assumed_size && r == n_dims - 1 ) {
+                // The last extent is not known; the caller sets it afterwards.
+                llvm::Type* index_type = arr_descr->get_index_type();
+                llvm::Value* start = llvm::ConstantInt::get(index_type, 1);
+                if( m_dim.m_start != nullptr ) {
+                    visit_expr_wrapper(m_dim.m_start, true);
+                    start = tmp;
+                }
+                llvm_dims.push_back(std::make_pair(start,
+                    llvm::ConstantInt::get(index_type, 0)));
+                continue;
+            }
             LCOMPILERS_ASSERT(m_dim.m_start != nullptr);
             // Use visit_expr_wrapper with load_ref=true so that ArrayItem and
             // similar reference expressions are loaded with the correct
@@ -17465,7 +17477,18 @@ public:
         int n_dims = checked_integer_cast<int>(ASRUtils::extract_dimensions_from_ttype(m_type_for_dimensions, m_dims));
         llvm::Type* llvm_typ = llvm_utils->get_type_from_ttype_t_util(expr,
             ASRUtils::type_get_past_allocatable(m_type), module.get());
-        fill_array_details(llvm_typ, target, llvm_data_type, m_dims, n_dims, false, false);
+        bool is_assumed_size = n_dims > 0 && m_dims[n_dims - 1].m_length == nullptr &&
+            ASRUtils::is_assumed_size_array(ASRUtils::expr_type(expr));
+        fill_array_details(llvm_typ, target, llvm_data_type, m_dims, n_dims, false, false,
+            is_assumed_size);
+        if( is_assumed_size ) {
+            // The last extent of an assumed-size array is -1 (F2018 8.5.8.7).
+            llvm::Value* last_extent = arr_descr->get_dimension_size(
+                arr_descr->get_pointer_to_dimension_descriptor_array(target_type, target),
+                llvm::ConstantInt::get(context, llvm::APInt(32, n_dims - 1)), false);
+            builder->CreateStore(llvm::ConstantInt::get(
+                arr_descr->get_index_type(), -1, true), last_extent);
+        }
         // Set CFI descriptor fields (elem_len, type, attribute)
         ASR::ttype_t* elem_asr_type = ASRUtils::extract_type(array_ttype);
         llvm::DataLayout data_layout(module->getDataLayout());
