@@ -2235,6 +2235,7 @@ RUN(NAME loc_01 LABELS gfortran llvm) # loc is integer(8) and has no compile-tim
 RUN(NAME loc_02 LABELS gfortran llvm) # loc gives the address of its argument, not of a copy (#17256)
 RUN(NAME loc_03 LABELS gfortran llvm) # loc of a whole array inside an array expression is one address
 RUN(NAME loc_04 LABELS gfortran llvm) # loc of class objects, select type selectors and pointer function results
+RUN(NAME loc_05 LABELS gfortran llvm) # loc of array sections and of the left side of an array assignment
 RUN(NAME intrinsics_390 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc) # c_f_ptr
 RUN(NAME intrinsics_391 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc) # sum, selected_real_kind, minloc, merge
 RUN(NAME intrinsics_392 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc) # present
