@@ -12991,12 +12991,12 @@ public:
         // If the input is a simple variable and not a pointer
         // then this check will fail and load will not happen
         // (which is what we want for simple variables).
-        // For pointers, the actual LLVM variable will be a
-        // double pointer, so we need to load one time and then
-        // use it later on.
+        // For pointers and allocatables, the actual LLVM variable
+        // will be a double pointer, so we need to load one time and
+        // then use it later on. An allocatable string is held directly.
         ASR::ttype_t* asr_type = ASRUtils::expr_type(asr_expr);
         if((ASR::is_a<ASR::Pointer_t>(*asr_type) || ASR::is_a<ASR::Allocatable_t>(*asr_type)) &&
-            (LLVM::is_llvm_pointer(*ASRUtils::type_get_past_allocatable_pointer(asr_type))
+            (LLVM::is_llvm_pointer(*asr_type)
              || ASR::is_a<ASR::Array_t>(*ASRUtils::type_get_past_allocatable_pointer(asr_type))
              || ASR::is_a<ASR::Pointer_t>(*asr_type))) {
             ASR::ttype_t* contained_type = ASRUtils::type_get_past_allocatable_pointer(asr_type);

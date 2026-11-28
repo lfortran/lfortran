@@ -10293,6 +10293,13 @@ namespace Loc {
         // The value of a scalar pointer function is the address of its target
         bool is_pointer_function = ASR::is_a<ASR::FunctionCall_t>(*arg) &&
             ASRUtils::is_pointer(arg_type) && !ASRUtils::is_array(arg_type);
+        if (ASR::is_a<ASR::FunctionCall_t>(*arg) && ASRUtils::is_pointer(arg_type)
+                && !is_pointer_function) {
+            diag.semantic_error_label(
+                "`loc` of an array-valued pointer function is not supported yet",
+                {arg->base.loc}, "");
+            return nullptr;
+        }
         bool part_of_section = false;
         if (!is_pointer_function && !is_object_designator(arg, part_of_section)) {
             diag.semantic_error_label(
