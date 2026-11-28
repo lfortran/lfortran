@@ -40,7 +40,7 @@ ROOT = Path(__file__).resolve().parents[2]
 LEAN = ROOT / "lean" / "examples"
 RUNTIME_DIR = ROOT / "lean" / "runtime"
 TOOLCHAIN = (RUNTIME_DIR / "lean-toolchain").read_text().strip()
-RUNTIME_MODULES = ["Arith", "Arr", "Fmt", "Runtime"]
+RUNTIME_MODULES = ["Arith", "Arr", "Fmt", "FileIO", "Runtime"]
 
 
 def prepare_runtime(toolchain):
