@@ -17985,6 +17985,10 @@ public:
             if (ASR::is_a<ASR::Pointer_t>(*v_type)) {
                 v_type = ASR::down_cast<ASR::Pointer_t>(v_type)->m_type;
             }
+            if (assumed_size_selector) {
+                // The selector is an array here, though its declared type has no dimensions.
+                v_type = root_v_type;
+            }
             if (ASRUtils::is_character(*v_type)) {
                 int dims = ASRUtils::extract_n_dims_from_ttype(
                         ASRUtils::type_get_past_allocatable(v_type));
