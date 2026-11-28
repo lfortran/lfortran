@@ -10213,11 +10213,17 @@ namespace Huge {
 
 namespace Loc {
 
-    static ASR::expr_t* eval_Loc(Allocator &al, const Location &loc,
-            ASR::ttype_t* /*arg_type*/, Vec<ASR::expr_t*> &args, diag::Diagnostics& /*diag*/) {
-        ASR::expr_t* arg = args[0];
+    // The address is known only at run time, so the result has no value
+    static inline ASR::asr_t* create_Loc(Allocator& al, const Location& loc,
+            Vec<ASR::expr_t*>& args, diag::Diagnostics& diag) {
+        if (args.size() != 1) {
+            append_error(diag, "Unexpected number of args, Loc takes 1 arguments, found "
+                + std::to_string(args.size()), loc);
+            return nullptr;
+        }
         ASR::ttype_t* int64_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 8));
-        return ASRUtils::EXPR(ASR::make_Cast_t(al, loc, arg, ASR::cast_kindType::PointerToInteger, int64_type, nullptr, nullptr));
+        return ASR::make_Cast_t(al, loc, args[0], ASR::cast_kindType::PointerToInteger,
+            int64_type, nullptr, nullptr);
     }
 
 }   // namespace Loc

@@ -804,7 +804,7 @@ namespace IntrinsicElementalFunctionRegistry {
                 {"new_line", {&NewLine::create_NewLine, &NewLine::eval_NewLine}},
                 {"conjg", {&Conjg::create_Conjg, &Conjg::eval_Conjg}},
                 {"huge", {&Huge::create_Huge, &Huge::eval_Huge}},
-                {"loc", {&Loc::create_Loc, &Loc::eval_Loc}},
+                {"loc", {&Loc::create_Loc, nullptr}},
                 {"Symbol", {&SymbolicSymbol::create_SymbolicSymbol, &SymbolicSymbol::eval_SymbolicSymbol}},
                 {"SymbolicAdd", {&SymbolicAdd::create_SymbolicAdd, &SymbolicAdd::eval_SymbolicAdd}},
                 {"SymbolicSub", {&SymbolicSub::create_SymbolicSub, &SymbolicSub::eval_SymbolicSub}},
@@ -1020,7 +1020,6 @@ namespace IntrinsicElementalFunctionRegistry {
             case IntrinsicElementalFunctions::NewLine: return &NewLine::eval_NewLine;
             case IntrinsicElementalFunctions::Conjg: return &Conjg::eval_Conjg;
             case IntrinsicElementalFunctions::Huge: return &Huge::eval_Huge;
-            case IntrinsicElementalFunctions::Loc: return &Loc::eval_Loc;
             case IntrinsicElementalFunctions::Popcnt: return &Popcnt::eval_Popcnt;
             case IntrinsicElementalFunctions::Poppar: return &Poppar::eval_Poppar;
             case IntrinsicElementalFunctions::Real: return &Real::eval_Real;
@@ -1063,6 +1062,7 @@ namespace IntrinsicElementalFunctionRegistry {
             case IntrinsicElementalFunctions::IsContiguous:
             case IntrinsicElementalFunctions::CommandArgumentCount:
             case IntrinsicElementalFunctions::Rand:
+            case IntrinsicElementalFunctions::Loc:
                 return nullptr;
             default: {
                 LCOMPILERS_ASSERT(false);
