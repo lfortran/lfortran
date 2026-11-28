@@ -1,0 +1,13 @@
+{
+    "basename": "asr-repeated_kind_01-4616bf7",
+    "cmd": "lfortran --semantics-only --continue-compilation --no-color {infile}",
+    "infile": "tests/errors/repeated_kind_01.f90",
+    "infile_hash": "d213404dcbd3ccf1ff947c2951e9c2a3d2d452f96485e03b053bab56",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "asr-repeated_kind_01-4616bf7.stderr",
+    "stderr_hash": "432bb4eada5a90baa655b2f2dc02a932dd098e66c67153f5e09f542b",
+    "returncode": 1
+}

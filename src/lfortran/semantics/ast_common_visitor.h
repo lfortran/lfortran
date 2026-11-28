@@ -15004,6 +15004,17 @@ public:
         // "Character" declaration or a parameterized derived type
         if (sym_type->m_type != AST::decl_typeType::TypeCharacter &&
             sym_type->m_type != AST::decl_typeType::TypeType &&
+            sym_type->m_type != AST::decl_typeType::TypeClass &&
+            sym_type->n_kind > 1) {
+            diag.add(Diagnostic(
+                "Only one kind specifier is allowed",
+                Level::Error, Stage::Semantic, {
+                    Label("", {sym_type->m_kind[1].loc})
+                }));
+            throw SemanticAbort();
+        }
+        if (sym_type->m_type != AST::decl_typeType::TypeCharacter &&
+            sym_type->m_type != AST::decl_typeType::TypeType &&
             sym_type->m_kind != nullptr
         ) {
             if (sym_type->m_kind->m_value) {
