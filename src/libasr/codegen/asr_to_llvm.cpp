@@ -4027,17 +4027,12 @@ public:
                     tmp = llvm_utils->CreateLoad2(
                         llvm_utils->string_descriptor->getPointerTo(), tmp);
                 }
-                if (ASRUtils::is_pointer(cur_type) && ASRUtils::is_array(cur_type)
+                if (ASRUtils::is_array(cur_type)
                         && ASRUtils::extract_physical_type(cur_type)
                             == ASR::array_physical_typeType::DescriptorArray) {
-                    // A disassociated pointer has no data.
+                    // An unallocated array or a disassociated pointer has no data.
                     llvm::Value* desc = tmp;
-                    llvm::Type* str_desc_type = llvm_utils->get_type_from_ttype_t_util(
-                        tmp_expr, ASRUtils::extract_type(cur_type), module.get());
-                    llvm::Value* str_desc = llvm_utils->CreateLoad2(str_desc_type->getPointerTo(),
-                        arr_descr->get_pointer_to_data(tmp_expr, cur_type, desc, module.get()));
-                    llvm_utils->create_if_else(builder->CreateIsNotNull(llvm_utils->CreateLoad2(
-                            llvm_utils->i8_ptr, llvm_utils->create_gep2(str_desc_type, str_desc, 0))), [&]() {
+                    llvm_utils->create_if_else(arr_descr->get_is_allocated_flag(desc, tmp_expr), [&]() {
                         llvm_utils->free_strings(tmp_expr, desc);
                     }, set_stat_not_allocated);
                 } else {
