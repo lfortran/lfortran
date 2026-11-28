@@ -3347,6 +3347,9 @@ class ASRToWASMVisitor : public ASR::BaseVisitor<ASRToWASMVisitor> {
             this->visit_expr(*x.m_value);
             return;
         }
+        if (x.m_kind == ASR::cast_kindType::PointerToInteger) {
+            throw CodeGenError("Cast kind not implemented");
+        }
         this->visit_expr(*x.m_arg);
         switch (x.m_kind) {
             case (ASR::cast_kindType::IntegerToReal): {

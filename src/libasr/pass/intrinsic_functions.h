@@ -10213,6 +10213,68 @@ namespace Huge {
 
 namespace Loc {
 
+    // Whether `e` names storage: a variable that is not a named constant, a
+    // part of one, or a procedure. `part_of_section` is set when a component
+    // is taken of every element of an array section.
+    static inline bool is_object_designator(ASR::expr_t* e, bool& part_of_section) {
+        bool below_component = false;
+        while (true) {
+            switch (e->type) {
+                case ASR::exprType::Var: {
+                    ASR::symbol_t* sym = ASRUtils::symbol_get_past_external(
+                        ASR::down_cast<ASR::Var_t>(e)->m_v);
+                    return !ASR::is_a<ASR::Variable_t>(*sym) ||
+                        ASR::down_cast<ASR::Variable_t>(sym)->m_storage
+                            != ASR::storage_typeType::Parameter;
+                }
+                case ASR::exprType::ArrayItem: {
+                    e = ASR::down_cast<ASR::ArrayItem_t>(e)->m_v;
+                    break;
+                }
+                case ASR::exprType::ArraySection: {
+                    part_of_section = part_of_section || below_component;
+                    e = ASR::down_cast<ASR::ArraySection_t>(e)->m_v;
+                    break;
+                }
+                case ASR::exprType::StructInstanceMember: {
+                    below_component = true;
+                    e = ASR::down_cast<ASR::StructInstanceMember_t>(e)->m_v;
+                    break;
+                }
+                case ASR::exprType::StringItem: {
+                    e = ASR::down_cast<ASR::StringItem_t>(e)->m_arg;
+                    break;
+                }
+                case ASR::exprType::StringSection: {
+                    e = ASR::down_cast<ASR::StringSection_t>(e)->m_arg;
+                    break;
+                }
+                case ASR::exprType::ComplexRe: {
+                    e = ASR::down_cast<ASR::ComplexRe_t>(e)->m_arg;
+                    break;
+                }
+                case ASR::exprType::ComplexIm: {
+                    e = ASR::down_cast<ASR::ComplexIm_t>(e)->m_arg;
+                    break;
+                }
+                case ASR::exprType::Cast: {
+                    // The view of a selector inside `select type`
+                    ASR::Cast_t* cast = ASR::down_cast<ASR::Cast_t>(e);
+                    if (cast->m_kind != ASR::cast_kindType::ClassToStruct &&
+                            cast->m_kind != ASR::cast_kindType::ClassToClass &&
+                            cast->m_kind != ASR::cast_kindType::ClassToIntrinsic) {
+                        return false;
+                    }
+                    e = cast->m_arg;
+                    break;
+                }
+                default: {
+                    return false;
+                }
+            }
+        }
+    }
+
     // The address is known only at run time, so the result has no value
     static inline ASR::asr_t* create_Loc(Allocator& al, const Location& loc,
             Vec<ASR::expr_t*>& args, diag::Diagnostics& diag) {
@@ -10222,26 +10284,55 @@ namespace Loc {
             return nullptr;
         }
         ASR::expr_t* arg = args[0];
-        switch (arg->type) {
-            case ASR::exprType::Var:
-            case ASR::exprType::ArrayItem:
-            case ASR::exprType::ArraySection:
-            case ASR::exprType::StructInstanceMember:
-            case ASR::exprType::StringItem:
-            case ASR::exprType::StringSection:
-            case ASR::exprType::ComplexRe:
-            case ASR::exprType::ComplexIm:
-                break;
-            default:
+        // A `class is` view of an object is the object itself
+        if (ASR::is_a<ASR::Cast_t>(*arg) && ASR::down_cast<ASR::Cast_t>(arg)->m_kind
+                == ASR::cast_kindType::ClassToClass) {
+            arg = ASR::down_cast<ASR::Cast_t>(arg)->m_arg;
+        }
+        ASR::ttype_t* arg_type = ASRUtils::expr_type(arg);
+        // The value of a scalar pointer function is the address of its target
+        bool is_pointer_function = ASR::is_a<ASR::FunctionCall_t>(*arg) &&
+            ASRUtils::is_pointer(arg_type) && !ASRUtils::is_array(arg_type);
+        bool part_of_section = false;
+        if (!is_pointer_function && !is_object_designator(arg, part_of_section)) {
+            diag.semantic_error_label(
+                "the argument of `loc` must be a variable or a procedure",
+                {arg->base.loc}, "this expression has no address");
+            return nullptr;
+        }
+        if (part_of_section) {
+            diag.semantic_error_label(
+                "`loc` of a component of an array section is not supported yet",
+                {arg->base.loc}, "");
+            return nullptr;
+        }
+        if (ASRUtils::is_class_type(ASRUtils::extract_type(arg_type)) &&
+                !ASRUtils::is_assumed_type_dummy(arg)) {
+            if (ASRUtils::is_unlimited_polymorphic_type(arg)) {
                 diag.semantic_error_label(
-                    "the argument of `loc` must be a variable or a procedure",
-                    {arg->base.loc}, "this expression has no address");
+                    "`loc` of a `class(*)` object is supported only inside `select type`",
+                    {arg->base.loc}, "");
                 return nullptr;
+            }
+            if (ASRUtils::is_array(arg_type)) {
+                diag.semantic_error_label(
+                    "`loc` of a polymorphic array is not supported yet",
+                    {arg->base.loc}, "take `loc` of its first element");
+                return nullptr;
+            }
+            // The address of the object, not of the class wrapper around it
+            arg = ASRUtils::EXPR(ASR::make_Cast_t(al, loc, arg,
+                ASR::cast_kindType::ClassToStruct,
+                ASRUtils::make_StructType_t_util(al, loc,
+                    ASRUtils::symbol_get_past_external(
+                        ASRUtils::get_struct_sym_from_struct_expr(arg)), true),
+                nullptr, nullptr));
+            arg_type = ASRUtils::expr_type(arg);
         }
         // As for c_loc: a pointer already holds the address of its target
-        if (!ASRUtils::is_pointer(ASRUtils::expr_type(arg))) {
+        if (!ASRUtils::is_pointer(arg_type)) {
             ASR::ttype_t* ptr_type = ASRUtils::make_Pointer_t_util(al, loc,
-                ASRUtils::type_get_past_allocatable(ASRUtils::expr_type(arg)));
+                ASRUtils::type_get_past_allocatable(arg_type));
             arg = ASRUtils::EXPR(ASR::make_GetPointer_t(al, loc, arg, ptr_type, nullptr));
         }
         ASR::ttype_t* int64_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 8));

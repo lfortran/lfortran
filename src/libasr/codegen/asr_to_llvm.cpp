@@ -13115,7 +13115,10 @@ public:
         ptr_loads = 0;
         this->visit_expr(*arg);
         ptr_loads = ptr_loads_copy;
-        if( !ASR::is_a<ASR::GetPointer_t>(*arg) ) {
+        if( ASR::is_a<ASR::FunctionCall_t>(*arg) &&
+                !ASRUtils::is_array(expr_type(arg)) ) {
+            // A scalar pointer function returns the address itself
+        } else if( !ASR::is_a<ASR::GetPointer_t>(*arg) ) {
             note_address_taken(tmp);
             tmp = GetPointerCPtrUtil(tmp, arg);
         } else if(ASRUtils::is_character(*expr_type(arg))
