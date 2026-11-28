@@ -20068,6 +20068,24 @@ public:
             ASR::arraystorageType::ColMajor, nullptr));
     }
 
+    // A `class(*)` dummy holds one descriptor per character element, so it needs the element count.
+    void reject_assumed_size_character_for_class_star(ASR::ttype_t* actual_type,
+            ASR::Variable_t* dummy, const Location& loc) {
+        if (ASRUtils::is_array(actual_type) && ASRUtils::is_array(dummy->m_type) &&
+                ASRUtils::extract_physical_type(actual_type) ==
+                    ASR::array_physical_typeType::UnboundedPointerArray &&
+                ASRUtils::is_character(*ASRUtils::extract_type(actual_type)) &&
+                ASRUtils::is_unlimited_polymorphic_type(dummy->m_type) &&
+                !ASRUtils::is_assumed_type_dummy(dummy)) {
+            diag.add(diag::Diagnostic(
+                "an assumed-size character array cannot be passed to the class(*) dummy '" +
+                std::string(dummy->m_name) + "' yet",
+                diag::Level::Error, diag::Stage::Semantic, {
+                    diag::Label("", {loc})}));
+            throw SemanticAbort();
+        }
+    }
+
     void validate_missing_required_arguments(const Location &loc,
                 Vec<ASR::call_arg_t>& args, ASR::Function_t* func,
                 ASR::expr_t* dt=nullptr, bool nopass=false) {
@@ -20115,6 +20133,8 @@ public:
                                 diag::Label("", {args[i].m_value->base.loc})}));
                         throw SemanticAbort();
                     }
+                    reject_assumed_size_character_for_class_star(actual_type,
+                        dummy_var, args[i].m_value->base.loc);
                 }
             } else if (ASR::is_a<ASR::Function_t>(*dummy_sym)) {
                 dummy_name = ASR::down_cast<ASR::Function_t>(dummy_sym)->m_name;
