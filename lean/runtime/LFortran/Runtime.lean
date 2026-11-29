@@ -140,7 +140,6 @@ instance : FRealMath Float where
   cos := Float.cos
   tan := Float.tan
   atan := Float.atan
-  pow := Float.pow
 
 instance : FRealMath Float32 where
   sqrt := Float32.sqrt
@@ -150,7 +149,6 @@ instance : FRealMath Float32 where
   cos := Float32.cos
   tan := Float32.tan
   atan := Float32.atan
-  pow := Float32.pow
 
 /-- The kinds of a compiled program. -/
 abbrev machine : Kinds where

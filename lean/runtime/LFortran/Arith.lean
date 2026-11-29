@@ -75,8 +75,6 @@ class FRealMath (α : Type) where
   cos : α → α
   tan : α → α
   atan : α → α
-  /-- `x ** y` for real `y`. -/
-  pow : α → α → α
 
 /-- One Lean type per Fortran kind. -/
 structure Kinds where

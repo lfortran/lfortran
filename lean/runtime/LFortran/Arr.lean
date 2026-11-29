@@ -23,16 +23,10 @@ structure Arr (α : Type) where
   exts : Array Nat
   data : Array α
 
-instance {α : Type} : Inhabited (Arr α) where
-  default := { lbs := #[], exts := #[], data := #[] }
-
 namespace Arr
 
 def map {α β : Type} (f : α → β) (a : Arr α) : Arr β :=
   { lbs := a.lbs, exts := a.exts, data := a.data.map f }
-
-def zipWith {α β γ : Type} (f : α → β → γ) (a : Arr α) (b : Arr β) : Arr γ :=
-  { lbs := a.lbs, exts := a.exts, data := Array.zipWith f a.data b.data }
 
 def offset (lbs : Array Int) (exts : Array Nat) (idxs : Array Int) : Nat := Id.run do
   let mut off : Nat := 0
