@@ -156,6 +156,22 @@ jobs:
             set -e
             exit $EXIT_CODE
 
+      # Programs labeled `lean` are translated with --backend=lean and executed
+      # by `lean --run`.
+      - name: Test Lean backend execution
+        shell: bash -e {0}
+        if: contains(matrix.os, 'ubuntu') && contains(matrix.llvm-version, '11')
+        run: |
+            if ! command -v elan >/dev/null 2>&1; then
+                curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh \
+                    | sh -s -- -y --default-toolchain none
+            fi
+            export PATH="$HOME/.elan/bin:$PATH"
+            export PYTHONUNBUFFERED=1
+            # Two Lean processes fit in the hosted runner's memory. Four of them
+            # made the runner lose contact before the step finished.
+            pixi run -e llvm11 python lean/run_integration_tests.py --timeout 120 --jobs 2
+
       - name: Test GFortran, Debug Build, Fortran, OpenMP, C/C++ backend, Upload Tarball, CPP Build, WASM - Test integration_tests with GFortran
         shell: bash -e {0}
         if: contains(matrix.os, 'ubuntu') && contains(matrix.llvm-version, '11')
