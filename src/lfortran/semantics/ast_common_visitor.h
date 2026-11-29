@@ -24510,7 +24510,30 @@ public:
                     al, loc, arg, ASR::cast_kindType::RealToReal,
                     to_type, value, nullptr));
             }
-            return (ASR::asr_t *)arg;
+            // Same kind as default double. Do not return the argument and
+            // do not build a same-kind cast: the cast does not copy.
+            ASR::ttype_t *result_type = to_type;
+            ASR::ttype_t *arr_type = ASRUtils::type_get_past_allocatable(
+                ASRUtils::type_get_past_pointer(type));
+            if (ASR::is_a<ASR::Array_t>(*arr_type) && !ASRUtils::is_array(result_type)) {
+                ASR::Array_t *arr = ASR::down_cast<ASR::Array_t>(arr_type);
+                ASR::ttype_t *to_elem = ASRUtils::TYPE(ASR::make_Real_t(al, loc, dkind));
+                result_type = ASRUtils::make_Array_t_util(al, loc, to_elem,
+                    arr->m_dims, arr->n_dims);
+            }
+            ASR::expr_t *folded = nullptr;
+            if (ASR::expr_t *arg_value = ASRUtils::expr_value(arg)) {
+                if (ASR::is_a<ASR::RealConstant_t>(*arg_value)
+                        || ASR::is_a<ASR::ArrayConstant_t>(*arg_value)) {
+                    folded = arg_value;
+                }
+            }
+            Vec<ASR::expr_t*> dble_args;
+            dble_args.reserve(al, 1);
+            dble_args.push_back(al, arg);
+            return ASR::make_IntrinsicElementalFunction_t(al, loc,
+                static_cast<int64_t>(ASRUtils::IntrinsicElementalFunctions::Dble),
+                dble_args.p, dble_args.n, 0, result_type, folded);
         } else if (ASRUtils::is_complex(*type)) {
             return (ASR::asr_t *)ASR::down_cast<ASR::expr_t>(ASR::make_Cast_t(
                     al, loc, arg, ASR::cast_kindType::ComplexToReal,
