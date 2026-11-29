@@ -24,6 +24,7 @@ class RuntimeCheckVisitor : public PassUtils::PassVisitor<RuntimeCheckVisitor>
 public:
     bool in_host = true;
     bool collecting = false;
+    bool logical_short_circuit = false;
     bool emit_here = true;
     bool rewrite_lists = true;
     Vec<ASR::stmt_t*> pending;
@@ -190,8 +191,11 @@ public:
     void visit_LogicalBinOp(const ASR::LogicalBinOp_t &x) {
         this->visit_expr(*x.m_left);
         bool saved = collecting;
-        if (x.m_op == ASR::logicalbinopType::And
-                || x.m_op == ASR::logicalbinopType::Or) {
+        // Without --logical-short-circuit both operands are evaluated, so the
+        // check can stand in front of the statement. With it, the right
+        // operand is skipped when the left one decides the result.
+        if (logical_short_circuit && (x.m_op == ASR::logicalbinopType::And
+                || x.m_op == ASR::logicalbinopType::Or)) {
             collecting = false;
         }
         this->visit_expr(*x.m_right);
@@ -809,6 +813,7 @@ void pass_runtime_check(Allocator &al, ASR::TranslationUnit_t &unit,
         return;
     }
     RuntimeCheckVisitor visitor(al);
+    visitor.logical_short_circuit = pass_options.logical_short_circuit;
     visitor.visit_TranslationUnit(unit);
 }
 
