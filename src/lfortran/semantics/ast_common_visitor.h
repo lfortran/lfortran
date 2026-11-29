@@ -18562,6 +18562,50 @@ public:
         return total;
     }
 
+    // The constant length of `x` when the ASR has it, LEN(x) otherwise
+    ASR::expr_t* get_scalar_string_length(ASR::expr_t* x) {
+        const Location& loc = x->base.loc;
+        ASR::ttype_t* int_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
+        int64_t type_len = 0;
+        if (ASRUtils::extract_value(ASRUtils::get_string_type(x)->m_len, type_len)) {
+            return ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, type_len, int_type));
+        }
+        ASR::expr_t* len = ASRUtils::EXPR(create_StringLen_from_expr(x, int_type, loc));
+        if (ASRUtils::expr_value(len) != nullptr) {
+            len = ASRUtils::expr_value(len);
+        }
+        return len;
+    }
+
+    // Give `type` the length of `first`, the first element of a constructor
+    // without a type-spec, unless that length uses an implied-do variable or
+    // calls a function
+    ASR::ttype_t* get_element_type_with_length(ASR::ttype_t* type, ASR::expr_t* first) {
+        if (!ASR::is_a<ASR::String_t>(*type) ||
+                ASR::down_cast<ASR::String_t>(type)->m_len != nullptr ||
+                ASR::is_a<ASR::ImpliedDoLoop_t>(*first) ||
+                ASRUtils::is_array(ASRUtils::expr_type(first))) {
+            return type;
+        }
+        ASR::expr_t* len = get_scalar_string_length(first);
+        PassUtils::FunctionCallFinder function_call_finder;
+        function_call_finder.visit_expr(*len);
+        if (function_call_finder.found) {
+            return type;
+        }
+        for (const std::string &name : implied_do_variables) {
+            ASR::symbol_t* loop_variable = current_scope->resolve_symbol(name);
+            if (loop_variable != nullptr &&
+                    ASRUtils::expr_references_symbol(len, loop_variable)) {
+                return type;
+            }
+        }
+        ASR::String_t* string_type = ASR::down_cast<ASR::String_t>(type);
+        return ASRUtils::TYPE(ASR::make_String_t(al, first->base.loc, string_type->m_kind,
+            len, ASR::string_length_kindType::ExpressionLength,
+            string_type->m_physical_type));
+    }
+
     void visit_ArrayInitializer(const AST::ArrayInitializer_t &x) {
         Vec<ASR::expr_t*> body;
         body.reserve(al, x.n_args);
@@ -18808,6 +18852,10 @@ public:
             if (!push_constant_elements(expr)) {
                 body.push_back(al, expr);
             }
+        }
+
+        if (is_type_spec_ommitted && body.size() > 0) {
+            type = get_element_type_with_length(type, body[0]);
         }
 
         ASR::dimension_t dim;
