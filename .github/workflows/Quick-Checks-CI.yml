@@ -162,9 +162,9 @@ jobs:
         shell: bash -e {0}
         if: contains(matrix.os, 'ubuntu') && contains(matrix.llvm-version, '11')
         run: |
-            # Tests of lean/run_integration_tests.py, the tool that labels the
-            # tests this backend runs.
-            pixi run -e llvm11 python lean/tests/test_run_integration_tests.py
+            # Tests of lean/label_tests.py, the tool that labels the tests
+            # this backend runs.
+            pixi run -e llvm11 python lean/tests/test_label_tests.py
             # Lean is not a Pixi dependency here: the programs are built with the
             # one toolchain that lean/runtime/lean-toolchain names, and conda-forge
             # does not have that release (its newest lean4 was 4.33.0 in November
