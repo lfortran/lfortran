@@ -4035,6 +4035,15 @@ public:
                     llvm_utils->create_if_else(arr_descr->get_is_allocated_flag(desc, tmp_expr), [&]() {
                         llvm_utils->free_strings(tmp_expr, desc);
                     }, set_stat_not_allocated);
+                } else if (ASRUtils::is_string_only(cur_type)) {
+                    // An unallocated string or a disassociated pointer has no data.
+                    llvm::Value* str = tmp;
+                    llvm::Value* data = str_type->m_physical_type == ASR::string_physical_typeType::CChar
+                        ? llvm_utils->CreateLoad2(character_type, str)
+                        : llvm_utils->get_string_data(str_type, str);
+                    llvm_utils->create_if_else(builder->CreateIsNotNull(data), [&]() {
+                        llvm_utils->free_strings(tmp_expr, str);
+                    }, set_stat_not_allocated);
                 } else {
                     llvm_utils->free_strings(tmp_expr, tmp);
                 }
