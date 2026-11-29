@@ -1,5 +1,6 @@
 #include <libasr/asr.h>
 #include <libasr/asr_utils.h>
+#include <libasr/asr_builder.h>
 #include <libasr/containers.h>
 #include <libasr/exception.h>
 #include <libasr/pass/array_struct_temporary.h>
@@ -29,6 +30,12 @@ Scalars of intrinsic type, including character, are left as IfExp. The
 backends lower those directly, and they must: the standard requires that the
 arm which is not chosen is never evaluated (10.1.4 NOTE 3), which the
 generated If statement preserves here and a real branch preserves there.
+A scalar IfExp is still lowered here when an arm holds an intrinsic array
+function such as SUM: later passes evaluate that into a temporary in front
+of the statement, which would evaluate both arms.
+
+In the test of a DO WHILE, the If goes at the head of the loop, because the
+test is evaluated before every iteration.
 */
 
 namespace LCompilers {
@@ -63,6 +70,28 @@ static bool contains_lowered_conditional_expr(ASR::expr_t* x) {
         return false;
     }
     ConditionalExprCollector collector;
+    collector.visit_expr(*x);
+    return collector.found;
+}
+
+class IntrinsicArrayFunctionCollector:
+        public ASR::BaseWalkVisitor<IntrinsicArrayFunctionCollector> {
+public:
+    bool found;
+
+    IntrinsicArrayFunctionCollector(): found(false) {}
+
+    void visit_IntrinsicArrayFunction(const ASR::IntrinsicArrayFunction_t& /*x*/) {
+        found = true;
+    }
+};
+
+// Whether `x` holds an intrinsic array function, such as SUM
+static bool contains_intrinsic_array_function(ASR::expr_t* x) {
+    if (x == nullptr) {
+        return false;
+    }
+    IntrinsicArrayFunctionCollector collector;
     collector.visit_expr(*x);
     return collector.found;
 }
@@ -124,7 +153,9 @@ public:
         if (current_body == nullptr
                 || (!requires_temporary(x->m_type)
                     && !contains_lowered_conditional_expr(x->m_body)
-                    && !contains_lowered_conditional_expr(x->m_orelse))) {
+                    && !contains_lowered_conditional_expr(x->m_orelse)
+                    && !contains_intrinsic_array_function(x->m_body)
+                    && !contains_intrinsic_array_function(x->m_orelse))) {
             ASR::expr_t** arms_copy = current_expr;
             current_expr = &(x->m_body);
             replace_expr(x->m_body);
@@ -141,8 +172,12 @@ public:
             temporary_type = ASRUtils::duplicate_type_with_empty_dims(al,
                 temporary_type);
         }
-        temporary_type = ASRUtils::TYPE(ASRUtils::make_Allocatable_t_util(al,
-            loc, temporary_type));
+        // A scalar of a fixed size needs no allocatable temporary
+        if (requires_temporary(temporary_type)
+                || ASRUtils::is_character(*temporary_type)) {
+            temporary_type = ASRUtils::TYPE(ASRUtils::make_Allocatable_t_util(al,
+                loc, temporary_type));
+        }
         ASR::expr_t* temporary_var = PassUtils::create_var(counter++,
             "conditional_expr", loc, temporary_type, al, current_scope,
             x->m_body);
@@ -187,6 +222,48 @@ public:
         m_body = current_body_vec.p;
         n_body = current_body_vec.size();
         current_body = current_body_copy;
+    }
+
+    // The If made for the test goes at the head of the loop
+    void visit_WhileLoop(const ASR::WhileLoop_t& x) {
+        ASR::WhileLoop_t& xx = const_cast<ASR::WhileLoop_t&>(x);
+        Vec<ASR::stmt_t*>* current_body_copy = current_body;
+        Vec<ASR::stmt_t*> test_body;
+        test_body.reserve(al, 0);
+        current_body = &test_body;
+        ASR::expr_t** current_expr_copy = current_expr;
+        current_expr = &(xx.m_test);
+        call_replacer();
+        current_expr = current_expr_copy;
+        if (xx.m_test && visit_expr_after_replacement) {
+            visit_expr(*xx.m_test);
+        }
+        current_body = current_body_copy;
+        transform_stmts(xx.m_body, xx.n_body);
+        transform_stmts(xx.m_orelse, xx.n_orelse);
+        if (test_body.empty()) {
+            return;
+        }
+        const Location& loc = x.base.base.loc;
+        ASRUtils::ASRBuilder builder(al, loc);
+        Vec<ASR::stmt_t*> exit_body;
+        exit_body.reserve(al, x.n_orelse + 1);
+        for (size_t i = 0; i < x.n_orelse; i++) {
+            exit_body.push_back(al, x.m_orelse[i]);
+        }
+        exit_body.push_back(al, ASRUtils::STMT(ASR::make_Exit_t(al, loc,
+            x.m_name)));
+        test_body.push_back(al, ASRUtils::STMT(ASR::make_If_t(al, loc,
+            nullptr, builder.Not(xx.m_test), exit_body.p, exit_body.size(),
+            nullptr, 0)));
+        for (size_t i = 0; i < x.n_body; i++) {
+            test_body.push_back(al, x.m_body[i]);
+        }
+        xx.m_test = builder.logical_true();
+        xx.m_body = test_body.p;
+        xx.n_body = test_body.size();
+        xx.m_orelse = nullptr;
+        xx.n_orelse = 0;
     }
 };
 
