@@ -28753,6 +28753,13 @@ public:
                 call_sym = ASRUtils::import_type_bound_specific(al, current_scope,
                     proc, to_lower(new_op));
             }
+            // A polymorphic passed object calls the binding of its dynamic type
+            ASR::expr_t* dispatch_obj = ASRUtils::polymorphic_passed_object(
+                gen_proc->m_procs[i], a_args.p, a_args.size());
+            if (dispatch_obj != nullptr) {
+                call_sym = ASRUtils::import_class_procedure(al, loc,
+                    gen_proc->m_procs[i], current_scope);
+            }
 
             if (ASRUtils::symbol_parent_symtab(call_sym)->get_counter()
                     != current_scope->get_counter()) {
@@ -28760,7 +28767,9 @@ public:
                     current_scope, call_sym, current_function_dependencies, s2c(al, func_name)
                 );
             }
-            tmp = ASRUtils::make_FunctionCall_t_util(al, loc, call_sym, op_sym, a_args.p, a_args.size(), return_type, nullptr, nullptr, current_scope, current_function_dependencies,
+            tmp = ASRUtils::make_FunctionCall_t_util(al, loc, call_sym,
+                dispatch_obj != nullptr ? nullptr : op_sym, a_args.p, a_args.size(),
+                return_type, nullptr, dispatch_obj, current_scope, current_function_dependencies,
                 compiler_options.implicit_argument_casting);
             matched = true;
             break;
@@ -28823,13 +28832,21 @@ public:
                     std::string func_name = to_lower(func->m_name);
                     ASR::symbol_t* call_sym = ASRUtils::import_type_bound_specific(al,
                         current_scope, proc, to_lower(new_op));
+                    ASR::expr_t* dispatch_obj = ASRUtils::polymorphic_passed_object(
+                        rhs_gen_proc->m_procs[i], a_args.p, a_args.size());
+                    if (dispatch_obj != nullptr) {
+                        call_sym = ASRUtils::import_class_procedure(al, loc,
+                            rhs_gen_proc->m_procs[i], current_scope);
+                    }
                     if (ASRUtils::symbol_parent_symtab(call_sym)->get_counter()
                             != current_scope->get_counter()) {
                         ADD_ASR_DEPENDENCIES_WITH_NAME(
                             current_scope, call_sym, current_function_dependencies, s2c(al, func_name)
                         );
                     }
-                    tmp = ASRUtils::make_FunctionCall_t_util(al, loc, call_sym, op_sym, a_args.p, a_args.size(), return_type, nullptr, nullptr, current_scope, current_function_dependencies,
+                    tmp = ASRUtils::make_FunctionCall_t_util(al, loc, call_sym,
+                        dispatch_obj != nullptr ? nullptr : op_sym, a_args.p, a_args.size(),
+                        return_type, nullptr, dispatch_obj, current_scope, current_function_dependencies,
                         compiler_options.implicit_argument_casting);
                     matched = true;
                     break;

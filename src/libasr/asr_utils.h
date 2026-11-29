@@ -5417,6 +5417,14 @@ bool binding_overrides(const ASR::StructMethodDeclaration_t *x,
 ASR::StructMethodDeclaration_t* type_bound_specific_binding(
     ASR::symbol_t *specific, ASR::Struct_t *type);
 
+// A reference to a type-bound operator whose specific `specific` is a binding
+// with a passed-object dummy invokes the binding of the dynamic type of the
+// passed object (F2018 7.5.5). Returns the actual argument in `args` that is
+// that passed object when it is polymorphic, so the call has to dispatch on
+// it, else nullptr.
+ASR::expr_t* polymorphic_passed_object(ASR::symbol_t *specific,
+    const ASR::call_arg_t *args, size_t n_args);
+
 // Fortran 2018 7.5.7.3: an overriding type-bound procedure and the one it
 // overrides must have the same interface apart from the passed-object dummy
 // argument. Nothing downstream re-derives this, so a mismatch means a dispatch
