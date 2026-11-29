@@ -18566,7 +18566,7 @@ public:
     ASR::expr_t* get_scalar_string_length(ASR::expr_t* x) {
         const Location& loc = x->base.loc;
         ASR::ttype_t* int_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
-        int64_t type_len;
+        int64_t type_len = 0;
         if (ASRUtils::extract_value(ASRUtils::get_string_type(x)->m_len, type_len)) {
             return ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, type_len, int_type));
         }
