@@ -21375,6 +21375,33 @@ public:
             args.size(), result_type, ASR::arraystorageType::ColMajor);
     }
 
+    // The value of `lbound(v, dim + 1)` or `ubound(v, dim + 1)` if that dimension of `v` has constant bounds, else nullptr.
+    ASR::expr_t* get_constant_array_bound(ASR::expr_t* v, int64_t dim,
+            ASR::arrayboundType bound, ASR::ttype_t* type, const Location& loc) {
+        ASR::dimension_t* v_dims = nullptr;
+        int64_t v_n_dims = ASRUtils::extract_dimensions_from_ttype(
+            ASRUtils::expr_type(v), v_dims);
+        if( dim < 0 || dim >= v_n_dims || !v_dims[dim].m_start ||
+                !v_dims[dim].m_length ) {
+            return nullptr;
+        }
+        int64_t const_lbound = -1, const_length = -1;
+        if( !ASRUtils::extract_value(ASRUtils::expr_value(v_dims[dim].m_start), const_lbound) ||
+                !ASRUtils::extract_value(ASRUtils::expr_value(v_dims[dim].m_length), const_length) ) {
+            return nullptr;
+        }
+        // Per Fortran 2018 (16.9.109, 16.9.197), if the dimension has zero
+        // extent, LBOUND returns 1 and UBOUND returns 0 regardless of the
+        // declared bounds.
+        int64_t bound_val = 0;
+        if( bound == ASR::arrayboundType::LBound ) {
+            bound_val = (const_length == 0) ? 1 : const_lbound;
+        } else {
+            bound_val = (const_length == 0) ? 0 : const_lbound + const_length - 1;
+        }
+        return make_ConstantWithType(make_IntegerConstant_t, bound_val, type, loc);
+    }
+
     ASR::asr_t* create_ArrayBound(const AST::FuncCallOrArray_t& x, std::string& bound_name) {
         Vec<ASR::expr_t*> args;
         std::vector<std::string> kwarg_names = {"array", "dim", "kind"};
@@ -21421,10 +21448,32 @@ public:
                     continue;
                 }
                 arr_args.push_back(al, ASRUtils::EXPR(ASR::make_ArrayBound_t(al, x.base.base.loc, v_Var, dim_, type,
-                                      bound, bound_value)));
+                                      bound, get_constant_array_bound(v_Var, i - 1, bound, type,
+                                      x.base.base.loc))));
+            }
+            bool all_bounds_constant = !is_pointer_function_reference;
+            for (size_t i = 0; i < arr_args.size(); i++) {
+                all_bounds_constant = all_bounds_constant &&
+                    ASRUtils::expr_value(arr_args[i]) != nullptr;
+            }
+            ASR::ttype_t* result_type = type;
+            if( all_bounds_constant && n_dims > 0 ) {
+                // A constant result is a fixed size array, like the array constant it folds to.
+                Vec<ASR::dimension_t> result_dims;
+                result_dims.reserve(al, 1);
+                ASR::dimension_t result_dim;
+                result_dim.loc = x.base.base.loc;
+                result_dim.m_start = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al,
+                    x.base.base.loc, 1, int_type));
+                result_dim.m_length = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al,
+                    x.base.base.loc, n_dims, int_type));
+                result_dims.push_back(al, result_dim);
+                result_type = ASRUtils::make_Array_t_util(al, x.base.base.loc, type,
+                    result_dims.p, result_dims.size(), ASR::abiType::Source, false,
+                    ASR::array_physical_typeType::FixedSizeArray, true);
             }
             return ASRUtils::make_ArrayConstructor_t_util(al, x.base.base.loc, arr_args.p,
-                arr_args.size(), type, ASR::arraystorageType::ColMajor);
+                arr_args.size(), result_type, ASR::arraystorageType::ColMajor);
 
         }
 
@@ -21478,44 +21527,9 @@ public:
                         Label("", {x.base.base.loc})}));
                 throw SemanticAbort();
             }
-            const_dim = const_dim - 1;
-            if( !is_assumed_rank && v_Var_dims[const_dim].m_start &&
-                v_Var_dims[const_dim].m_length ) {
-                ASR::expr_t* v_Var_start = ASRUtils::expr_value(v_Var_dims[const_dim].m_start);
-                ASR::expr_t* v_Var_length = ASRUtils::expr_value(v_Var_dims[const_dim].m_length);
-                if( bound == ASR::arrayboundType::LBound &&
-                    ASRUtils::is_value_constant(v_Var_start) &&
-                    ASRUtils::is_value_constant(v_Var_length) ) {
-                    int64_t const_lbound = -1;
-                    if( !ASRUtils::extract_value(v_Var_start, const_lbound) ) {
-                        LCOMPILERS_ASSERT(false);
-                    }
-                    int64_t const_length = -1;
-                    if( !ASRUtils::extract_value(v_Var_length, const_length) ) {
-                        LCOMPILERS_ASSERT(false);
-                    }
-                    // Per Fortran 2018 (16.9.109), if DIM has zero extent,
-                    // LBOUND returns 1 regardless of the declared bounds.
-                    int64_t lb_val = (const_length == 0) ? 1 : const_lbound;
-                    bound_value = make_ConstantWithType(make_IntegerConstant_t,
-                                    lb_val, type, x.base.base.loc);
-                } else if( bound == ASR::arrayboundType::UBound &&
-                ASRUtils::is_value_constant(v_Var_start) &&
-                ASRUtils::is_value_constant(v_Var_length) ) {
-                    int64_t const_lbound = -1;
-                    if( !ASRUtils::extract_value(v_Var_start, const_lbound) ) {
-                        LCOMPILERS_ASSERT(false);
-                    }
-                    int64_t const_length = -1;
-                    if( !ASRUtils::extract_value(v_Var_length, const_length) ) {
-                        LCOMPILERS_ASSERT(false);
-                    }
-                    // Per Fortran 2018 (16.9.197), if DIM has zero extent,
-                    // UBOUND returns 0 regardless of the declared bounds.
-                    int64_t ub_val = (const_length == 0) ? 0 : const_lbound + const_length - 1;
-                    bound_value = make_ConstantWithType(make_IntegerConstant_t,
-                                    ub_val, type, x.base.base.loc);
-                }
+            if( !is_assumed_rank ) {
+                bound_value = get_constant_array_bound(v_Var, const_dim - 1,
+                    bound, type, x.base.base.loc);
             }
         }
         if( is_pointer_function_reference ) {
