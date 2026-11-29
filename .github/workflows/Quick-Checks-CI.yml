@@ -163,10 +163,14 @@ jobs:
         if: contains(matrix.os, 'ubuntu') && contains(matrix.llvm-version, '11')
         run: |
             pixi run -e llvm11 python lean/tests/test_run_integration_tests.py
-            if ! command -v elan >/dev/null 2>&1; then
-                curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh \
-                    | sh -s -- -y --default-toolchain none
-            fi
+            # Lean is not a Pixi dependency here: the programs are built with the
+            # one toolchain that lean/runtime/lean-toolchain names, and conda-forge
+            # does not have that release (its newest lean4 was 4.33.0 in November
+            # 2026). elan installs it, pinned to one elan release, because
+            # elan-init.sh always downloads the newest elan.
+            curl -sSfL https://github.com/leanprover/elan/releases/download/v4.4.0/elan-x86_64-unknown-linux-gnu.tar.gz \
+                | tar xz -C "$RUNNER_TEMP" elan-init
+            "$RUNNER_TEMP/elan-init" -y --default-toolchain none --no-modify-path
             export PATH="$HOME/.elan/bin:$PATH"
             export PYTHONUNBUFFERED=1
             # Two Lean processes fit in the hosted runner's memory. Four of them
