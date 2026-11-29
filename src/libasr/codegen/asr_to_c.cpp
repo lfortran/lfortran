@@ -1847,6 +1847,29 @@ R"(    // Initialise Numpy
     }
 
     void visit_ArraySize(const ASR::ArraySize_t& x) {
+        // A SIMD array is a hardware vector, not a descriptor, so its extent
+        // is the compile-time length. A shape check reads that extent.
+        if (ASRUtils::is_simd_array(x.m_v)) {
+            std::string result_type = CUtils::get_c_type_from_ttype_t(x.m_type);
+            ASR::dimension_t* m_dims = nullptr;
+            size_t n_dims = ASRUtils::extract_dimensions_from_ttype(
+                ASRUtils::expr_type(x.m_v), m_dims);
+            int64_t size = 0;
+            if (x.m_dim == nullptr) {
+                size = ASRUtils::get_fixed_size_of_array(m_dims, n_dims);
+            } else {
+                int64_t dim = 0;
+                if (!ASRUtils::extract_value(x.m_dim, dim) || dim < 1
+                        || static_cast<size_t>(dim) > n_dims
+                        || m_dims[dim - 1].m_length == nullptr
+                        || !ASRUtils::extract_value(m_dims[dim - 1].m_length, size)) {
+                    throw CodeGenError("SIMD array size is not a compile-time constant",
+                        x.base.base.loc);
+                }
+            }
+            src = "((" + result_type + ")" + std::to_string(size) + ")";
+            return;
+        }
         CHECK_FAST_C(compiler_options, x)
         visit_expr(*x.m_v);
         std::string var_name = src;
