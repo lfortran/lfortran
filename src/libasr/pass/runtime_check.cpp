@@ -17,14 +17,18 @@ using ASR::is_a;
 // Moves the bounds, unallocated and shape checks that the LLVM backend used
 // to invent into RuntimeCheck statements. The checks stay in front of the
 // statement that evaluates the index, and an allocatable descriptor is tested
-// for allocation before any bound of it is read. Items this pass does not
-// take over keep `m_in_bounds` false, so the backend still checks them.
+// for allocation before any bound of it is read. A check is not moved in
+// front of an index that another operand of the same statement can define.
+// Items this pass does not take over keep `m_in_bounds` false, so the
+// backend still checks them.
 class RuntimeCheckVisitor : public PassUtils::PassVisitor<RuntimeCheckVisitor>
 {
 public:
     bool in_host = true;
     bool collecting = false;
     bool logical_short_circuit = false;
+    // True when this statement evaluates a call that can define a variable.
+    bool defines_in_statement = false;
     bool emit_here = true;
     bool rewrite_lists = true;
     Vec<ASR::stmt_t*> pending;
@@ -98,6 +102,7 @@ public:
 
     void visit_stmt(const ASR::stmt_t &x) {
         if (!emit_here || !in_host) {
+            bool saved_defines = defines_in_statement;
             bool saved_collecting = collecting;
             bool saved_rewrite = rewrite_lists;
             collecting = false;
@@ -105,6 +110,7 @@ public:
             ASR::BaseVisitor<RuntimeCheckVisitor>::visit_stmt(x);
             collecting = saved_collecting;
             rewrite_lists = saved_rewrite;
+            defines_in_statement = saved_defines;
             return;
         }
         Vec<ASR::stmt_t*> saved_pending = pending;
@@ -112,6 +118,17 @@ public:
         bool saved_collecting = collecting;
         bool saved_emit = emit_here;
         bool saved_rewrite = rewrite_lists;
+        bool saved_defines = defines_in_statement;
+        // A call can be evaluated before the array element, in an order the
+        // statement does not fix. Learn about those calls before deciding
+        // which elements to lift.
+        defines_in_statement = false;
+        collecting = false;
+        emit_here = false;
+        rewrite_lists = false;
+        if (!ASR::is_a<ASR::DebugCheckArrayBounds_t>(x)) {
+            ASR::BaseVisitor<RuntimeCheckVisitor>::visit_stmt(x);
+        }
         collecting = true;
         // A statement visited directly, rather than as an element of a list,
         // must not be instrumented: its checks would be dropped when the
@@ -137,6 +154,19 @@ public:
             }
         }
         pending = saved_pending;
+        defines_in_statement = saved_defines;
+    }
+
+    void visit_FunctionCall(const ASR::FunctionCall_t &x) {
+        if (call_can_define(x.m_name)) {
+            defines_in_statement = true;
+        }
+        ASR::ASRPassBaseWalkVisitor<RuntimeCheckVisitor>::visit_FunctionCall(x);
+    }
+
+    void visit_IntrinsicImpureFunction(const ASR::IntrinsicImpureFunction_t &x) {
+        defines_in_statement = true;
+        ASR::ASRPassBaseWalkVisitor<RuntimeCheckVisitor>::visit_IntrinsicImpureFunction(x);
     }
 
     // The test is evaluated on every iteration. A check in front of the loop
@@ -293,7 +323,8 @@ public:
         for (size_t i = 0; i < x.n_args; i++) {
             this->visit_array_index(x.m_args[i]);
         }
-        if (collecting && !x.m_in_bounds) {
+        if (collecting && !x.m_in_bounds
+                && !(defines_in_statement && index_depends_on_definable(x))) {
             add_element_checks(const_cast<ASR::ArrayItem_t&>(x));
         }
     }
@@ -335,6 +366,64 @@ private:
             ASR::string_physical_typeType::DescriptorString));
         return ASRUtils::EXPR(ASR::make_StringConstant_t(
             al, loc, s2c(al, text), str_type));
+    }
+
+    // A call through this symbol can store into a variable the caller sees.
+    // A pure procedure, and a procedure that only reads its arguments and
+    // writes its own locals, cannot.
+    bool call_can_define(ASR::symbol_t *name) {
+        if (name == nullptr) {
+            return true;
+        }
+        ASR::symbol_t *sym = ASRUtils::symbol_get_past_external(name);
+        if (sym == nullptr || !ASR::is_a<ASR::Function_t>(*sym)) {
+            return true;
+        }
+        return !ASRUtils::is_side_effect_free_function(
+            *ASR::down_cast<ASR::Function_t>(sym));
+    }
+
+    // True when `expr` reads a variable a call in the same statement could
+    // define. A parameter cannot be defined.
+    bool expr_depends_on_definable(ASR::expr_t *expr) {
+        if (expr == nullptr || ASR::is_a<ASR::IntegerConstant_t>(*expr)) {
+            return false;
+        }
+        if (ASR::is_a<ASR::Var_t>(*expr)) {
+            ASR::symbol_t *sym = ASRUtils::symbol_get_past_external(
+                ASR::down_cast<ASR::Var_t>(expr)->m_v);
+            if (sym != nullptr && ASR::is_a<ASR::Variable_t>(*sym)) {
+                return ASR::down_cast<ASR::Variable_t>(sym)->m_storage
+                    != ASR::storage_typeType::Parameter;
+            }
+            return true;
+        }
+        if (ASR::is_a<ASR::IntegerBinOp_t>(*expr)) {
+            ASR::IntegerBinOp_t *op = ASR::down_cast<ASR::IntegerBinOp_t>(expr);
+            return expr_depends_on_definable(op->m_left)
+                || expr_depends_on_definable(op->m_right);
+        }
+        if (ASR::is_a<ASR::IntegerUnaryMinus_t>(*expr)) {
+            return expr_depends_on_definable(
+                ASR::down_cast<ASR::IntegerUnaryMinus_t>(expr)->m_arg);
+        }
+        if (ASR::is_a<ASR::Cast_t>(*expr)) {
+            ASR::Cast_t *cast = ASR::down_cast<ASR::Cast_t>(expr);
+            return cast->m_kind != ASR::cast_kindType::IntegerToInteger
+                || expr_depends_on_definable(cast->m_arg);
+        }
+        return true;
+    }
+
+    bool index_depends_on_definable(const ASR::ArrayItem_t &x) {
+        for (size_t i = 0; i < x.n_args; i++) {
+            if (expr_depends_on_definable(x.m_args[i].m_left)
+                    || expr_depends_on_definable(x.m_args[i].m_right)
+                    || expr_depends_on_definable(x.m_args[i].m_step)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     // True when evaluating `expr` twice (once in the check, once at the use)

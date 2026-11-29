@@ -1,0 +1,13 @@
+{
+    "basename": "run-runtime_check_call_order_01-8235f2d",
+    "cmd": "lfortran --no-color {infile}",
+    "infile": "tests/errors/runtime_check_call_order_01.f90",
+    "infile_hash": "979e49bcad61b83d2d3ab126b7522039ba22c1c8fc3b650a0b5277a6",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "run-runtime_check_call_order_01-8235f2d.stderr",
+    "stderr_hash": "654a2c80d307d397199d90511e1aeaad7c2e9dddb0519cdd23bca557",
+    "returncode": 1
+}
