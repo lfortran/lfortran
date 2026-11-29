@@ -518,7 +518,7 @@ class PRIFInterface {
                 return b.i2i_t(b.i32(0), int64_type);
             }
             else if (!ASR::is_a<ASR::ArrayItem_t>(*base_expr)) {
-                throw LCompilersException("compute_offset_bytes: unsupported coarray base expression");
+                throw LCompilersException("Coindexed array sections are not supported yet in the coarray pass");
             }
 
             ASR::ArrayItem_t *item = ASR::down_cast<ASR::ArrayItem_t>(base_expr);
