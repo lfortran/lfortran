@@ -6644,13 +6644,13 @@ namespace Cmplx {
         };
         if (is_integer(*arg_types[0])) {
             if (is_integer(*arg_types[1])) {
-                body.push_back(al, b.Assignment(result, EXPR(ASR::make_ComplexConstructor_t(al, loc, b.i2r_t(args[0], real32),  b.i2r_t(args[1], real32), return_type, nullptr))));
+                body.push_back(al, b.Assignment(result, EXPR(ASR::make_ComplexConstructor_t(al, loc, b.i2r_t(args[0], part_type),  b.i2r_t(args[1], part_type), return_type, nullptr))));
             } else if (is_real(*arg_types[1])) {
-                body.push_back(al, b.Assignment(result, EXPR(ASR::make_ComplexConstructor_t(al, loc, b.i2r_t(args[0], real32),  to_part(args[1], arg_types[1]), return_type, nullptr))));
+                body.push_back(al, b.Assignment(result, EXPR(ASR::make_ComplexConstructor_t(al, loc, b.i2r_t(args[0], part_type),  to_part(args[1], arg_types[1]), return_type, nullptr))));
             }
         } else if (is_real(*arg_types[0])) {
             if (is_integer(*arg_types[1])) {
-                body.push_back(al, b.Assignment(result, EXPR(ASR::make_ComplexConstructor_t(al, loc, to_part(args[0], arg_types[0]), b.i2r_t(args[1], real32), return_type, nullptr))));
+                body.push_back(al, b.Assignment(result, EXPR(ASR::make_ComplexConstructor_t(al, loc, to_part(args[0], arg_types[0]), b.i2r_t(args[1], part_type), return_type, nullptr))));
             } else if (is_real(*arg_types[0])) {
                 body.push_back(al, b.Assignment(result, EXPR(ASR::make_ComplexConstructor_t(al, loc, to_part(args[0], arg_types[0]),  to_part(args[1], arg_types[1]), return_type, nullptr))));
             }
