@@ -8055,6 +8055,11 @@ options = "--implicit-interface --implicit-typing"
 filename = "../integration_tests/type_bound_private_01.f90"
 fortran = true
 
+# A derived type in an ALLOCATE type-spec is printed as a bare type name.
+[[test]]
+filename = "allocate_derived_type_spec_01.f90"
+fortran = true
+
 # Passing a procedure to an external dummy inserts FunctionPointerCast.
 [[test]]
 filename = "../integration_tests/implicit_interface_114.f90"

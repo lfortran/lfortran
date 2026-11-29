@@ -1,0 +1,13 @@
+{
+    "basename": "fortran-allocate_derived_type_spec_01-fe4703a",
+    "cmd": "lfortran --show-fortran --no-color {infile} -o {outfile}",
+    "infile": "tests/allocate_derived_type_spec_01.f90",
+    "infile_hash": "5be4904a81cd9c61c9443e2fb37a95c96220accb84dd40377430ff6a",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": "fortran-allocate_derived_type_spec_01-fe4703a.f90",
+    "stdout_hash": "1d004fc5c4fa75e78fa451cc6bdd239b75b78c84dbed38b23ed5d304",
+    "stderr": null,
+    "stderr_hash": null,
+    "returncode": 0
+}
