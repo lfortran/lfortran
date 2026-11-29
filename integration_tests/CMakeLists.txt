@@ -2781,6 +2781,7 @@ RUN(NAME select_type_68 LABELS gfortran llvm)
 RUN(NAME select_type_69 LABELS gfortran llvm)
 RUN(NAME select_type_70 LABELS gfortran llvm)
 RUN(NAME select_type_71 LABELS gfortran llvm)
+RUN(NAME select_type_72 LABELS gfortran llvm) # assign an allocatable scalar component through a class(*) selector (#18716)
 
 
 RUN(NAME where_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc fortran)

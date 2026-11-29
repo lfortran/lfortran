@@ -15697,6 +15697,8 @@ public:
             ptr_loads = 2;  // load to value
             this->visit_expr_wrapper(x.m_value, true);
             llvm::Value* rhs_value = tmp;
+            load_non_array_non_character_pointers(x.m_value,
+                ASRUtils::expr_type(x.m_value), rhs_value);
 
             // 2. Evaluate LHS (the class(*) variable — NOT the Cast)
             ptr_loads = 0;  // get pointer to polymorphic wrapper
