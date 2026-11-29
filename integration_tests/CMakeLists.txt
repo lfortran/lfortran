@@ -8236,6 +8236,10 @@ if (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "x86_6
     RUN(NAME real10_real16_min_max_01 LABELS gfortran llvm)
     RUN(NAME real10_out_of_range_degrees_powi_fold_01 LABELS gfortran llvm)
     RUN(NAME real10_rank2_constant_kind_conversion_01 LABELS gfortran llvm)
+    # sngl of a real(10) or real(16) scalar constant under -fdefault-real-8
+    RUN(NAME default_real_8_11 LABELS gfortran llvm
+        EXTRA_ARGS -fdefault-real-8
+        GFORTRAN_ARGS -fdefault-real-8)
     # The value check waits on #17031.
     RUN(NAME separate_compilation_73 LABELS gfortran llvm
         EXTRAFILES separate_compilation_73a.f90) # real(10) constant round-trip through a mod file (#17032)

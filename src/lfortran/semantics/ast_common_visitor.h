@@ -24406,9 +24406,10 @@ public:
         if (ASR::expr_t *arg_value = ASRUtils::expr_value(arg)) {
             if (!ASRUtils::is_array(to_type)) {
                 if (ASR::is_a<ASR::RealConstant_t>(*arg_value)) {
-                    double dval = ASR::down_cast<ASR::RealConstant_t>(arg_value)->m_r;
-                    value = ASRUtils::EXPR(ASR::make_RealConstant_t(
-                        al, loc, dval, to_elem));
+                    double dval = ASRUtils::real_constant_get_double(
+                        ASR::down_cast<ASR::RealConstant_t>(arg_value));
+                    value = ASRUtils::make_RealConstant_util(
+                        al, loc, dval, to_elem);
                 }
             } else if (ASR::is_a<ASR::ArrayConstant_t>(*arg_value)) {
                 ASR::ArrayConstant_t *array = ASR::down_cast<ASR::ArrayConstant_t>(arg_value);
