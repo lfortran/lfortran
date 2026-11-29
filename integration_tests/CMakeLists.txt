@@ -2385,6 +2385,8 @@ RUN(NAME eoshift_default_boundary_complex_01 LABELS gfortran llvm) # eoshift of 
 RUN(NAME eoshift_default_boundary_char_01 LABELS gfortran llvm) # eoshift of a character array without BOUNDARY (#14677)
 RUN(NAME cshift_shift_kind_01 LABELS gfortran llvm) # cshift with a shift of kind 1, 2, 4 or 8 (#13509)
 RUN(NAME cshift_shift_kind_02 FILE cshift_shift_kind_01 LABELS llvm EXTRA_ARGS --descriptor-index-64) # the same with 64-bit array indices (#13509)
+RUN(NAME eoshift_shift_kind_01 LABELS gfortran llvm) # eoshift with a shift of kind 1, 2, 4 or 8 (#13509)
+RUN(NAME eoshift_shift_kind_02 FILE eoshift_shift_kind_01 LABELS llvm EXTRA_ARGS --descriptor-index-64) # the same with 64-bit array indices (#13509)
 RUN(NAME intrinsics_520 LABELS gfortran llvm) # x= keyword for sind and atand (#17843)
 RUN(NAME intrinsics_522 LABELS gfortran llvm) # pack/cshift/eoshift/maxval/transpose of characters of non-constant length
 RUN(NAME trig_degree_reduction_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc) # sind/cosd/tand exact argument reduction (#3912)
