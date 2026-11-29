@@ -18562,30 +18562,10 @@ public:
         return total;
     }
 
-    // The length of the scalar character expression `x`, as an integer(4):
-    // the sum of the lengths of the operands of a concatenation, the
-    // constant length of the type of `x` when it has one, and LEN(x)
-    // otherwise, which is LEN_TRIM(s) for TRIM(s). It is a constant when
-    // it can be folded.
+    // The constant length of `x` when the ASR has it, LEN(x) otherwise
     ASR::expr_t* get_scalar_string_length(ASR::expr_t* x) {
         const Location& loc = x->base.loc;
         ASR::ttype_t* int_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
-        if (ASR::is_a<ASR::IntrinsicElementalFunction_t>(*x) &&
-                ASR::down_cast<ASR::IntrinsicElementalFunction_t>(x)->m_intrinsic_id ==
-                    static_cast<int64_t>(ASRUtils::IntrinsicElementalFunctions::StringConcat)) {
-            ASR::IntrinsicElementalFunction_t* concat =
-                ASR::down_cast<ASR::IntrinsicElementalFunction_t>(x);
-            ASR::expr_t* left = get_scalar_string_length(concat->m_args[0]);
-            ASR::expr_t* right = get_scalar_string_length(concat->m_args[1]);
-            int64_t left_len, right_len;
-            if (ASRUtils::extract_value(left, left_len) &&
-                    ASRUtils::extract_value(right, right_len)) {
-                return ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc,
-                    left_len + right_len, int_type));
-            }
-            return ASRUtils::EXPR(ASR::make_IntegerBinOp_t(al, loc, left,
-                ASR::binopType::Add, right, int_type, nullptr));
-        }
         int64_t type_len;
         if (ASRUtils::extract_value(ASRUtils::get_string_type(x)->m_len, type_len)) {
             return ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, type_len, int_type));
