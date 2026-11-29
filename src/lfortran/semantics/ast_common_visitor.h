@@ -18597,16 +18597,9 @@ public:
         return len;
     }
 
-    // Without a type-spec, the elements of an array constructor have the
-    // length of its first element. When that element is a scalar whose type
-    // gives no length, such as TRIM(s), a concatenation with it or a
-    // deferred-length variable, return the element type with that length
-    // given explicitly; otherwise return `type`. A length that depends on the variable of an implied-do
-    // loop is left out: an implied-do loop as the first element, or this
-    // constructor in the values of one, whose type the enclosing constructor
-    // takes. So is a length that calls a function, such as LEN(d(f())): a
-    // type is an annotation, so the call would be made once more, apart
-    // from the element.
+    // Give `type` the length of `first`, the first element of a constructor
+    // without a type-spec, unless that length uses an implied-do variable or
+    // calls a function
     ASR::ttype_t* get_element_type_with_length(ASR::ttype_t* type, ASR::expr_t* first) {
         if (!ASR::is_a<ASR::String_t>(*type) ||
                 ASR::down_cast<ASR::String_t>(type)->m_len != nullptr ||

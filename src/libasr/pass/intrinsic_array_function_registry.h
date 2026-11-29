@@ -1240,20 +1240,15 @@ static inline ASR::asr_t* create_ArrIntrinsic(
         arr_intrinsic_args.p, arr_intrinsic_args.n, overload_id, return_type, value);
 }
 
-// Whether the length of a string type is not a constant: either deferred, or
-// an expression such as `n` or `len_trim(s)` of the caller's variables, which
-// a generated function cannot refer to.
+// A deferred length, or a length expression that is not a constant
 static inline bool has_non_constant_length(ASR::String_t* str_type) {
     return str_type->m_len_kind == ASR::string_length_kindType::DeferredLength
         || (str_type->m_len_kind == ASR::string_length_kindType::ExpressionLength
             && !ASRUtils::is_value_constant(str_type->m_len));
 }
 
-// A `DeferredLength` string is only a valid declaration for an allocatable or a
-// pointer variable, and a length expression of the caller cannot be used in a
-// generated function. A dummy argument of a generated array intrinsic is
-// neither allocatable nor a pointer, so it is declared with an assumed length
-// instead.
+// A dummy of a generated array intrinsic can have neither a deferred length
+// nor a length expression of the caller, so it gets an assumed length
 static inline ASR::ttype_t* assumed_length_if_not_constant(Allocator& al, ASR::ttype_t* type) {
     ASR::ttype_t* element_type = ASRUtils::extract_type(type);
     if (!ASR::is_a<ASR::String_t>(*element_type)) {
@@ -1721,12 +1716,8 @@ static inline ASR::expr_t* instantiate_ArrIntrinsic(Allocator &al,
             && (ASR::down_cast<ASR::String_t>(result_type)->m_len_kind ==
                     ASR::string_length_kindType::AssumedLength
                 || has_non_constant_length(ASR::down_cast<ASR::String_t>(result_type)))) {
-            // A scalar result whose length is not a constant (assumed,
-            // deferred or an expression) has a deferred length and must be
-            // allocatable; it is allocated to `len(array)` when the reduction
-            // is seeded. Arrays of all these lengths share one generated
-            // function, so a call of a function generated earlier has this
-            // type too.
+            // An allocatable, deferred-length result, allocated to `len(array)`
+            // when the reduction is seeded; all such arrays share one function
             ASR::String_t* str_type = ASR::down_cast<ASR::String_t>(result_type);
             return_type = b.allocatable(b.String(nullptr,
                 ASR::string_length_kindType::DeferredLength,
