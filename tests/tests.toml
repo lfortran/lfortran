@@ -755,6 +755,10 @@ obj = true
 pass = "global_stmts"
 
 [[test]]
+filename = "../examples/expr2.f90"
+lean = true
+
+[[test]]
 filename = "expr3.f90"
 interactive = true
 ast = true

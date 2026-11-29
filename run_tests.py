@@ -88,6 +88,7 @@ def single_test(test: Dict, verbose: bool, no_llvm: bool, skip_run_with_dbg: boo
     c = is_included("c")
     is_cumulative_pass = is_included("cumulative")
     julia = is_included("julia")
+    lean = is_included("lean")
     gpu_cuda_kernel = is_included("gpu_cuda_kernel")
     gpu_metal_kernel = is_included("gpu_metal_kernel")
     gpu_offload_cuda = is_included("gpu_offload_cuda")
@@ -718,6 +719,13 @@ def single_test(test: Dict, verbose: bool, no_llvm: bool, skip_run_with_dbg: boo
 
     if julia:
         run_test(filename, "julia", "lfortran --no-color --show-julia {infile}",
+                filename,
+                update_reference,
+                verify_hash,
+                extra_args)
+
+    if lean:
+        run_test(filename, "lean", "lfortran --no-color --show-lean {infile}",
                 filename,
                 update_reference,
                 verify_hash,
