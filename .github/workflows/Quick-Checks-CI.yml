@@ -162,6 +162,7 @@ jobs:
         shell: bash -e {0}
         if: contains(matrix.os, 'ubuntu') && contains(matrix.llvm-version, '11')
         run: |
+            pixi run -e llvm11 python lean/tests/test_run_integration_tests.py
             if ! command -v elan >/dev/null 2>&1; then
                 curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh \
                     | sh -s -- -y --default-toolchain none

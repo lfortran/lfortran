@@ -38,12 +38,17 @@ KEYWORDS = {
 
 
 def parse_runs(text):
+    """The `RUN(...)` entries, in file order. One that is commented out
+    (`# RUN(...)`) is a disabled test and is skipped."""
     runs = []
     i = 0
     while True:
         j = text.find("RUN(", i)
         if j < 0:
             break
+        if "#" in text[text.rfind("\n", 0, j) + 1:j]:
+            i = j + 4
+            continue
         depth = 0
         k = j + 3
         while k < len(text):
@@ -127,7 +132,9 @@ def run_one(task):
         src = TESTS / (task["file"] + ".f")
     if not src.is_file():
         return name, "missing", "source file is missing", task["fail"]
-    lean_file = Path(task["workdir"]) / (name + ".lean")
+    # A name can be registered in two platform-dependent branches; each
+    # attempt is translated to a file of its own.
+    lean_file = Path(task["workdir"]) / f"{name}_{task['index']}.lean"
     cmd = [task["lfortran"], "--backend=lean", str(src), "-o", str(lean_file)]
     cmd.extend(task["extra"])
     try:
@@ -239,9 +246,10 @@ def main():
     cache = prepare_runtime(TOOLCHAIN)
     work = Path(tempfile.mkdtemp(prefix="lfortran-lean-tests-"))
     tasks = []
-    for run in runs:
+    for index, run in enumerate(runs):
         tasks.append({
             "name": run["name"],
+            "index": index,
             "file": run["file"],
             "extra": run["extra"],
             "fail": run["fail"],
