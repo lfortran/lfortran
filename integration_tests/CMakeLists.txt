@@ -62,6 +62,42 @@ elseif (NOT LFORTRAN_BACKEND AND APPLE)
     endif()
 endif()
 
+# The `lean` backend translates each program with --backend=lean and runs the
+# Lean code with `lean --run`. elan provides the one toolchain that
+# lean/runtime/lean-toolchain names.
+if (LFORTRAN_BACKEND STREQUAL "lean")
+    set(lean_runtime_src "${CMAKE_CURRENT_SOURCE_DIR}/../lean/runtime")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+        "${lean_runtime_src}/lean-toolchain")
+    file(STRINGS "${lean_runtime_src}/lean-toolchain" LEAN_TOOLCHAIN)
+    find_program(ELAN_EXECUTABLE elan)
+    if (NOT ELAN_EXECUTABLE)
+        message(FATAL_ERROR "The lean backend needs elan on PATH: it installs the "
+            "toolchain ${LEAN_TOOLCHAIN} that lean/runtime/lean-toolchain names")
+    endif()
+    message(STATUS "Lean toolchain: ${LEAN_TOOLCHAIN} (${ELAN_EXECUTABLE})")
+
+    # The runtime of generated code, compiled once. `LFortran.Runtime`
+    # imports `LFortran.Arr` and `LFortran.Arith`; generated code finds the
+    # compiled modules through LEAN_PATH.
+    set(LEAN_RUNTIME_DIR "${CMAKE_CURRENT_BINARY_DIR}/lean")
+    file(MAKE_DIRECTORY "${LEAN_RUNTIME_DIR}/LFortran")
+    set(lean_oleans)
+    foreach(module Arith Arr Runtime)
+        add_custom_command(OUTPUT "${LEAN_RUNTIME_DIR}/LFortran/${module}.olean"
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "${lean_runtime_src}/LFortran/${module}.lean" "LFortran/${module}.lean"
+            COMMAND ${CMAKE_COMMAND} -E env "LEAN_PATH=${LEAN_RUNTIME_DIR}"
+                "${ELAN_EXECUTABLE}" run "${LEAN_TOOLCHAIN}" lean -o
+                "LFortran/${module}.olean" "LFortran/${module}.lean"
+            WORKING_DIRECTORY "${LEAN_RUNTIME_DIR}"
+            DEPENDS "${lean_runtime_src}/LFortran/${module}.lean" ${lean_oleans}
+            VERBATIM)
+        list(APPEND lean_oleans "${LEAN_RUNTIME_DIR}/LFortran/${module}.olean")
+    endforeach()
+    add_custom_target(lfortran_lean_runtime ALL DEPENDS ${lean_oleans})
+endif()
+
 macro(RUN_UTIL RUN_FAIL RUN_NAME RUN_FILE_NAME RUN_LABELS RUN_EXTRAFILES RUN_EXTRA_ARGS RUN_COPY_TO_BIN RUN_GFORTRAN_ARGS RUN_SHARED_LIBRARY_FILES RUN_STATIC_LIBRARY_FILES RUN_HOST_STATIC_LIBRARY)
     set(fail ${${RUN_FAIL}})
     set(name ${${RUN_NAME}})
@@ -174,6 +210,28 @@ macro(RUN_UTIL RUN_FAIL RUN_NAME RUN_FILE_NAME RUN_LABELS RUN_EXTRAFILES RUN_EXT
                 target_link_options(${name} PUBLIC --emcc-embed ${copy_to_bin})
             endif()
             add_test(${name} ${WASM_EXEC_RUNTIME} ${CURRENT_BINARY_DIR}/${name})
+        elseif (LFORTRAN_BACKEND STREQUAL "lean")
+            if (extra_files OR static_library_files)
+                message(FATAL_ERROR "${name}: the lean backend translates one source file; EXTRAFILES and STATIC_LIBRARY_FILES are not supported")
+            endif()
+            # The translation is built here; the test runs the Lean code.
+            set(lean_src "${CMAKE_CURRENT_SOURCE_DIR}/${file_name}.f90")
+            if (NOT EXISTS "${lean_src}")
+                set(lean_src "${CMAKE_CURRENT_SOURCE_DIR}/${file_name}.f")
+            endif()
+            add_custom_command(OUTPUT "${CURRENT_BINARY_DIR}/${name}.lean"
+                COMMAND lfortran ${extra_args} --backend=lean "${lean_src}"
+                    -o "${CURRENT_BINARY_DIR}/${name}.lean"
+                DEPENDS "${lean_src}" lfortran_lean_runtime
+                VERBATIM)
+            add_custom_target(${name} ALL DEPENDS "${CURRENT_BINARY_DIR}/${name}.lean")
+            add_test(NAME ${name} COMMAND "${ELAN_EXECUTABLE}" run "${LEAN_TOOLCHAIN}"
+                lean --run "${CURRENT_BINARY_DIR}/${name}.lean")
+            # Each `lean --run` takes a CI runner's memory: run the backend
+            # with -j2; four Lean processes at once made the runner fail.
+            set_tests_properties(${name} PROPERTIES
+                ENVIRONMENT "LEAN_PATH=${LEAN_RUNTIME_DIR}"
+                TIMEOUT 120)
         elseif (LFORTRAN_BACKEND STREQUAL "llvm2")
             add_executable(${name} ${file_name}.f90 ${extra_files})
             target_compile_options(${name} PUBLIC --separate-compilation ${extra_args})
@@ -459,7 +517,7 @@ endmacro(COMPILE)
 # mlir          --- generate mlir, convert to llvm ir and compile to binary
 # llvm_single_invocation --- compile all sources in a single LFortran invocation
 # lean          --- translate with --backend=lean and execute with `lean --run`
-#                 (lean/run_integration_tests.py; not selected by LFORTRAN_BACKEND)
+#                 (needs elan on PATH; run with -j2)
 
 # `reduce` is not supported by GFortran yet:
 # RUN(NAME doconcurrentloop_02 LABELS gfortran)
