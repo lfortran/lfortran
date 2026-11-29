@@ -39,6 +39,11 @@ class SmokeSelectionTests(unittest.TestCase):
             "    log.write(json.dumps(sys.argv[1:]) + '\\n')\n"
         )
         compiler.chmod(0o755)
+        # The lean backend finds elan when it is configured, and runs it only
+        # when its tests are built.
+        elan = cls.bin / "elan"
+        elan.write_text(f"#!{sys.executable}\nimport sys\nsys.exit(1)\n")
+        elan.chmod(0o755)
         cls.configurations = {}
         cls.targets = {}
 
@@ -108,6 +113,19 @@ class SmokeSelectionTests(unittest.TestCase):
                 self.assertTrue(expected <= smoke, smoke)
                 self.assertLess(len(smoke), 20)
                 self.assertGreater(len(full), 300)
+
+    def test_lean_backend_selects_its_label_or_the_one_given(self):
+        labeled, _ = self.configure("lean", smoke=False)
+        self.assertIn("stop_01", labeled)
+        self.assertNotIn("abort_01", labeled)
+        # Trying the tests of the llvm label: the others are selected too,
+        # and a test with several sources is left out, as lean translates one.
+        tried, _ = self.configure("lean", smoke=False,
+                                  flags=("-DLFORTRAN_SELECT_LABEL=llvm",))
+        self.assertTrue(labeled <= tried)
+        self.assertIn("abort_01", tried)
+        self.assertNotIn("intrinsics_483", tried)
+        self.assertGreater(len(tried), 10 * len(labeled))
 
     def test_option_suffixes_do_not_change_selection(self):
         names, _ = self.configure("llvm", flags=(
@@ -340,6 +358,46 @@ class RunnerTests(unittest.TestCase):
                     self.assertIn(shlex.quote("-DLFORTRAN_EXCLUDE_TESTS=a_01;b_02"), configure)
                 else:
                     self.assertNotIn("LFORTRAN_EXCLUDE_TESTS", configure)
+
+    def test_select_label_reaches_cmake_configure(self):
+        spec = importlib.util.spec_from_file_location(
+            "integration_runner", INTEGRATION / "run_tests.py"
+        )
+        runner = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(runner)
+        with patch.object(sys, "argv", ["run_tests.py", "-b", "lean",
+                                        "--select-label", "llvm"]):
+            self.assertEqual(runner.get_args().select_label, "llvm")
+        for select_label in (None, "llvm"):
+            with self.subTest(select_label=select_label), \
+                    tempfile.TemporaryDirectory() as build_dir, \
+                    patch.object(runner, "BUILD_DIR", Path(build_dir)), \
+                    patch.object(runner, "run_cmd") as command:
+                runner.run_test("lean", "lf", select_label=select_label)
+                configure = next(call.args[0] for call in command.call_args_list
+                                 if " cmake " in call.args[0])
+                self.assertEqual("-DLFORTRAN_SELECT_LABEL=llvm" in configure,
+                                 select_label == "llvm")
+
+    def test_keep_going_builds_the_rest_and_runs_every_test(self):
+        spec = importlib.util.spec_from_file_location(
+            "integration_runner", INTEGRATION / "run_tests.py"
+        )
+        runner = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(runner)
+        for keep_going in (False, True):
+            with self.subTest(keep_going=keep_going), \
+                    tempfile.TemporaryDirectory() as build_dir, \
+                    patch.object(runner, "BUILD_DIR", Path(build_dir)), \
+                    patch.object(runner, "run_cmd") as command:
+                runner.run_test("lean", "lf", keep_going=keep_going)
+                commands = [call.args[0] for call in command.call_args_list]
+                # Only the build may fail: configure and ctest are checked.
+                checks = [call.kwargs.get("check", True)
+                          for call in command.call_args_list]
+                self.assertEqual(commands[1], "make -j8 -k" if keep_going else "make -j8")
+                self.assertEqual(checks, [True, not keep_going, True])
+                self.assertTrue(commands[-1].startswith("ctest -j8"))
 
     def test_reference_build_dir_keeps_writes_out_of_source(self):
         sys.path.insert(0, str(ROOT / "src/libasr"))

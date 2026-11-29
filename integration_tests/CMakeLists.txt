@@ -16,6 +16,8 @@ if (LFORTRAN_SMOKE)
 endif()
 set(LFORTRAN_EXCLUDE_TESTS "" CACHE STRING
     "Registered test names (semicolon-separated) not to build or run in any mode")
+set(LFORTRAN_SELECT_LABEL "" CACHE STRING
+    "Select the tests with this label instead of the backend's own")
 set(LFORTRAN_REGISTERED_TESTS "")
 
 set(STD_F23 no CACHE BOOL "Run tests with --std-f23")
@@ -132,6 +134,10 @@ macro(RUN_UTIL RUN_FAIL RUN_NAME RUN_FILE_NAME RUN_LABELS RUN_EXTRAFILES RUN_EXT
     if (LFORTRAN_BACKEND STREQUAL "cuda_cpu" OR LFORTRAN_BACKEND STREQUAL "hip")
         set(label_backend cuda)
     endif()
+    # With `LFORTRAN_SELECT_LABEL`, a backend tries the tests of another label.
+    if (LFORTRAN_SELECT_LABEL)
+        set(label_backend ${LFORTRAN_SELECT_LABEL})
+    endif()
 
     if (LFORTRAN_BACKEND)
         if (${label_backend} IN_LIST labels)
@@ -156,6 +162,14 @@ macro(RUN_UTIL RUN_FAIL RUN_NAME RUN_FILE_NAME RUN_LABELS RUN_EXTRAFILES RUN_EXT
         set(ADD_TEST OFF)
     endif()
     if (RUN_SMOKE_NAME IN_LIST LFORTRAN_EXCLUDE_TESTS)
+        set(ADD_TEST OFF)
+    endif()
+
+    # The lean backend translates one source file. Trying the tests of another
+    # label, it leaves those with several out; labeled `lean`, they are errors.
+    if (ADD_TEST AND LFORTRAN_BACKEND STREQUAL "lean" AND LFORTRAN_SELECT_LABEL
+            AND (extra_files OR shared_library_files OR static_library_files))
+        list(APPEND lean_not_tried ${name})
         set(ADD_TEST OFF)
     endif()
 
@@ -214,7 +228,8 @@ macro(RUN_UTIL RUN_FAIL RUN_NAME RUN_FILE_NAME RUN_LABELS RUN_EXTRAFILES RUN_EXT
             if (extra_files OR static_library_files)
                 message(FATAL_ERROR "${name}: the lean backend translates one source file; EXTRAFILES and STATIC_LIBRARY_FILES are not supported")
             endif()
-            # The translation is built here; the test runs the Lean code.
+            # The translation is built here; the test runs the Lean code. An
+            # argument that a generator expression leaves empty is dropped.
             set(lean_src "${CMAKE_CURRENT_SOURCE_DIR}/${file_name}.f90")
             if (NOT EXISTS "${lean_src}")
                 set(lean_src "${CMAKE_CURRENT_SOURCE_DIR}/${file_name}.f")
@@ -223,7 +238,7 @@ macro(RUN_UTIL RUN_FAIL RUN_NAME RUN_FILE_NAME RUN_LABELS RUN_EXTRAFILES RUN_EXT
                 COMMAND lfortran ${extra_args} --backend=lean "${lean_src}"
                     -o "${CURRENT_BINARY_DIR}/${name}.lean"
                 DEPENDS "${lean_src}" lfortran_lean_runtime
-                VERBATIM)
+                VERBATIM COMMAND_EXPAND_LISTS)
             add_custom_target(${name} ALL DEPENDS "${CURRENT_BINARY_DIR}/${name}.lean")
             add_test(NAME ${name} COMMAND "${ELAN_EXECUTABLE}" run "${LEAN_TOOLCHAIN}"
                 lean --run "${CURRENT_BINARY_DIR}/${name}.lean")
@@ -8350,6 +8365,11 @@ if (LFORTRAN_SMOKE)
         message(FATAL_ERROR "No smoke tests selected for backend: ${LFORTRAN_BACKEND}")
     endif()
     message(STATUS "Selected ${smoke_count} smoke tests for ${LFORTRAN_BACKEND}")
+endif()
+
+if (LFORTRAN_SELECT_LABEL AND LFORTRAN_BACKEND STREQUAL "lean")
+    list(LENGTH lean_not_tried lean_not_tried_count)
+    message(STATUS "Not tried with the lean backend, several sources or libraries: ${lean_not_tried_count} tests")
 endif()
 
 foreach(name IN LISTS LFORTRAN_EXCLUDE_TESTS)
