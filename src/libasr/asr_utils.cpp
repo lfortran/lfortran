@@ -9167,7 +9167,8 @@ bool is_value_constant(ASR::expr_t *a_value) {
         case ASR::exprType::IntegerBinOp:
         case ASR::exprType::StructInstanceMember:
         case ASR::exprType::StringLen:
-        case ASR::exprType::ArrayItem: {
+        case ASR::exprType::ArrayItem:
+        case ASR::exprType::ArraySection: {
             return is_value_constant(expr_value(a_value));
         }
         case ASR::exprType::ArrayConstructor: {
