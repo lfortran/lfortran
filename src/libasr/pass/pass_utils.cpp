@@ -318,10 +318,8 @@ namespace LCompilers {
                     ASRUtils::struct_base_lending_shape(item) != nullptr ) {
                     ASR::expr_t* base =
                         ASRUtils::get_struct_member_chain_array_part(item->m_v);
-                    Vec<ASR::expr_t*> base_idx = subscripts_in_base(al, idx_vars,
-                        arr_expr, base);
                     ASR::expr_t* member = rebuild_struct_member_chain(al, item->m_v,
-                        base, create_array_ref(base, base_idx, al, current_scope,
+                        base, create_array_ref(base, idx_vars, al, current_scope,
                             false, cast_kind, nullptr));
                     if( member != nullptr ) {
                         ASR::expr_t* array_ref = ASRUtils::EXPR(
@@ -339,8 +337,16 @@ namespace LCompilers {
                     }
                 }
             }
-            ASR::expr_t* indexed_expr = arr_expr;
-            bool indexes_shape_base = false;
+            Vec<ASR::array_index_t> args;
+            args.reserve(al, 1);
+            for( size_t i = 0; i < idx_vars.size(); i++ ) {
+                ASR::array_index_t ai;
+                ai.loc = arr_expr->base.loc;
+                ai.m_left = nullptr;
+                ai.m_right = idx_vars[i];
+                ai.m_step = nullptr;
+                args.push_back(al, ai);
+            }
             ASR::expr_t* array_ref = nullptr;
             ASR::expr_t* arr_expr_copy = arr_expr;
             ASR::expr_t** original_arr_expr =&arr_expr_copy;
@@ -372,7 +378,6 @@ namespace LCompilers {
                    !inherits_shape_from_base){
                     arr_expr = tmp->m_v;
                     array_ref_container_node = &(tmp->m_v);
-                    indexes_shape_base = !ASRUtils::is_array(ASRUtils::symbol_type(tmp->m_m));
                 } else if (ASR::is_a<ASR::Array_t>(*ASRUtils::type_get_past_allocatable_pointer(ASRUtils::symbol_type(tmp->m_m))) && check_m_m){
                     array_ref_container_node = &arr_expr;
                 } else if(ASR::is_a<ASR::StructInstanceMember_t>(*tmp->m_v)){
@@ -381,18 +386,6 @@ namespace LCompilers {
                 } else {
                     break;
                 }
-            }
-            Vec<ASR::expr_t*> base_idx = indexes_shape_base ?
-                subscripts_in_base(al, idx_vars, indexed_expr, arr_expr) : idx_vars;
-            Vec<ASR::array_index_t> args;
-            args.reserve(al, 1);
-            for( size_t i = 0; i < base_idx.size(); i++ ) {
-                ASR::array_index_t ai;
-                ai.loc = arr_expr->base.loc;
-                ai.m_left = nullptr;
-                ai.m_right = base_idx[i];
-                ai.m_step = nullptr;
-                args.push_back(al, ai);
             }
             ASR::ttype_t* array_ref_type = ASRUtils::duplicate_type_without_dims(
                 al, ASRUtils::expr_type(arr_expr), arr_expr->base.loc);
@@ -1936,7 +1929,9 @@ namespace LCompilers {
                             // use element-by-element do-loops to flatten into the 1D result
                             Vec<ASR::expr_t*> idx_vars_local;
                             Vec<ASR::stmt_t*> doloop_body;
-                            create_do_loop(al, loc, n_dims, curr_init, idx_vars_local, doloop_body,
+                            // `pts%x` counts from 1, but the body indexes `pts`: loop over the bounds of `pts`.
+                            ASR::expr_t* loop_array = ASRUtils::get_struct_member_chain_array_part(curr_init);
+                            create_do_loop(al, loc, n_dims, loop_array, idx_vars_local, doloop_body,
                                 [=, &idx_vars_local, &doloop_body, &builder, &al, &perform_cast, &cast_kind, &casted_type] () {
                                 ASR::expr_t* ref = PassUtils::create_array_ref(curr_init, idx_vars_local, al,
                                     current_scope, perform_cast, cast_kind, casted_type);
