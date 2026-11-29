@@ -23542,6 +23542,60 @@ public:
         return name2signature[var_name];
     }
 
+    // Index of a MASK (also one in the DIM slot, as in `sum(a, m)`) that is an optional dummy, or -1
+    int maybe_absent_mask_index(Vec<ASR::expr_t*>& args,
+            const IntrinsicSignature& signature) {
+        for (size_t i = signature.positional_args; i < args.size() &&
+                i < signature.kwarg_names.size(); i++) {
+            const std::string& name = signature.kwarg_names[i];
+            if (args[i] == nullptr || (name != "mask" && name != "dim") ||
+                    !ASR::is_a<ASR::Var_t>(*args[i]) ||
+                    !ASRUtils::is_logical(*ASRUtils::expr_type(args[i]))) {
+                continue;
+            }
+            ASR::symbol_t* sym = ASRUtils::symbol_get_past_external(
+                ASR::down_cast<ASR::Var_t>(args[i])->m_v);
+            if (ASR::is_a<ASR::Variable_t>(*sym) &&
+                    ASR::down_cast<ASR::Variable_t>(sym)->m_presence ==
+                        ASR::presenceType::Optional) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    // Returns `(present(m) ? call : call without m)` for such a MASK `m`, else `call`
+    ASR::asr_t* select_on_maybe_absent_mask(
+            ASRUtils::create_intrinsic_function create_func,
+            const Location& loc, Vec<ASR::expr_t*>& args,
+            const IntrinsicSignature& signature, ASR::asr_t* call) {
+        int mask_index = maybe_absent_mask_index(args, signature);
+        if (mask_index < 0) {
+            return call;
+        }
+        ASRUtils::ExprStmtDuplicator duplicator(al);
+        Vec<ASR::expr_t*> args_without_mask;
+        args_without_mask.reserve(al, args.size());
+        for (size_t i = 0; i < args.size(); i++) {
+            args_without_mask.push_back(al, ((int) i == mask_index || args[i] == nullptr)
+                ? nullptr : duplicator.duplicate_expr(args[i]));
+        }
+        ASR::asr_t* call_without_mask = create_func(al, loc, args_without_mask, diag);
+        if (call_without_mask == nullptr) {
+            return call;
+        }
+        Vec<ASR::expr_t*> present_args;
+        present_args.reserve(al, 1);
+        present_args.push_back(al, duplicator.duplicate_expr(args[mask_index]));
+        ASR::expr_t* is_present = ASRUtils::EXPR(
+            ASRUtils::IntrinsicElementalFunctionRegistry::get_create_function(
+                "present")(al, loc, present_args, diag));
+        ASR::expr_t* with_mask = ASRUtils::EXPR(call);
+        return ASR::make_IfExp_t(al, loc, is_present, with_mask,
+            ASRUtils::EXPR(call_without_mask), ASRUtils::expr_type(with_mask),
+            nullptr);
+    }
+
     // Names in the shared intrinsic registries that are neither standard
     // Fortran intrinsics nor common vendor extensions: they implement
     // intrinsics of other frontends (symbolic and Python-style functions).
@@ -24190,6 +24244,10 @@ public:
                     ASRUtils::create_intrinsic_function create_func =
                         ASRUtils::IntrinsicArrayFunctionRegistry::get_create_function(var_name);
                     tmp = create_func(al, x.base.base.loc, args, diag);
+                    if (tmp != nullptr) {
+                        tmp = select_on_maybe_absent_mask(create_func,
+                            x.base.base.loc, args, signature, tmp);
+                    }
                 }
 
             } else if( ASRUtils::IntrinsicImpureFunctionRegistry::is_intrinsic_function(var_name) ) {
