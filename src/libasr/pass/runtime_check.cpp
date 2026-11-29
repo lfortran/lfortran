@@ -18,7 +18,8 @@ using ASR::is_a;
 // to invent into RuntimeCheck statements. The checks stay in front of the
 // statement that evaluates the index, and an allocatable descriptor is tested
 // for allocation before any bound of it is read. A check is not moved in
-// front of an index that another operand of the same statement can define.
+// front of an index that another operand of the same statement can define,
+// nor in front of an allocatable or pointer that such a call can reallocate.
 // Items this pass does not take over keep `m_in_bounds` false, so the
 // backend still checks them.
 class RuntimeCheckVisitor : public PassUtils::PassVisitor<RuntimeCheckVisitor>
@@ -323,8 +324,14 @@ public:
         for (size_t i = 0; i < x.n_args; i++) {
             this->visit_array_index(x.m_args[i]);
         }
+        // A defining call can also allocate or reallocate the array. The
+        // check reads that descriptor, so a constant subscript is not enough
+        // to make the lift safe. A fixed-size array's bounds are constants.
+        bool reads_movable_descriptor = ASRUtils::is_allocatable_or_pointer(
+            ASRUtils::expr_type(x.m_v));
         if (collecting && !x.m_in_bounds
-                && !(defines_in_statement && index_depends_on_definable(x))) {
+                && !(defines_in_statement && (index_depends_on_definable(x)
+                    || reads_movable_descriptor))) {
             add_element_checks(const_cast<ASR::ArrayItem_t&>(x));
         }
     }

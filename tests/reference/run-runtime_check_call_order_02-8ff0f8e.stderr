@@ -1,0 +1,5 @@
+runtime error: Array 'a' index out of bounds. Tried to access index 2 of dimension 1, but valid range is 1 to 1.
+ --> tests/errors/runtime_check_call_order_02.f90:7:26
+  |
+7 |     call show(shrink(a), a(2))
+  |                          ^^^^
