@@ -318,10 +318,10 @@ namespace LCompilers {
                 // actually comes from, and index that one instead.
                 bool inherits_shape_from_base =
                     ASR::is_a<ASR::StructInstanceMember_t>(*tmp->m_v) &&
-                    !ASR::is_a<ASR::Array_t>(*ASRUtils::type_get_past_allocatable(
+                    !ASR::is_a<ASR::Array_t>(*ASRUtils::type_get_past_allocatable_pointer(
                         ASRUtils::symbol_type(ASR::down_cast<ASR::StructInstanceMember_t>(
                             tmp->m_v)->m_m)));
-                if(ASR::is_a<ASR::Array_t>(*ASRUtils::type_get_past_allocatable(ASRUtils::expr_type(tmp->m_v))) &&
+                if(ASR::is_a<ASR::Array_t>(*ASRUtils::type_get_past_allocatable_pointer(ASRUtils::expr_type(tmp->m_v))) &&
                    !inherits_shape_from_base){
                     arr_expr = tmp->m_v;
                     array_ref_container_node = &(tmp->m_v);
@@ -1876,7 +1876,9 @@ namespace LCompilers {
                             // use element-by-element do-loops to flatten into the 1D result
                             Vec<ASR::expr_t*> idx_vars_local;
                             Vec<ASR::stmt_t*> doloop_body;
-                            create_do_loop(al, loc, n_dims, curr_init, idx_vars_local, doloop_body,
+                            // `pts%x` counts from 1, but the body indexes `pts`: loop over the bounds of `pts`.
+                            ASR::expr_t* loop_array = ASRUtils::get_struct_member_chain_array_part(curr_init);
+                            create_do_loop(al, loc, n_dims, loop_array, idx_vars_local, doloop_body,
                                 [=, &idx_vars_local, &doloop_body, &builder, &al, &perform_cast, &cast_kind, &casted_type] () {
                                 ASR::expr_t* ref = PassUtils::create_array_ref(curr_init, idx_vars_local, al,
                                     current_scope, perform_cast, cast_kind, casted_type);

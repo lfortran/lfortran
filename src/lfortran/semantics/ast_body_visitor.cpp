@@ -5351,7 +5351,7 @@ public:
                 ASR::dimension_t* selector_dims = nullptr;
                 size_t n_dims = ASRUtils::extract_dimensions_from_ttype(tmp_type, selector_dims);
                 if ( !ASRUtils::is_dimension_empty(selector_dims, n_dims) ) {
-                    Vec<ASR::dimension_t> dims = ASRUtils::make_complex_dimensions_bounds(
+                    Vec<ASR::dimension_t> dims = ASRUtils::make_dimensions_with_lower_bounds_one(
                         al, tmp_expr->base.loc, selector_dims, n_dims);
                     tmp_type = ASRUtils::duplicate_type(al,
                         ASRUtils::type_get_past_allocatable_pointer(tmp_type), &dims);

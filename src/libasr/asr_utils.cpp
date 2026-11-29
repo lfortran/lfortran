@@ -2710,8 +2710,9 @@ ASR::asr_t* getStructInstanceMember_t(Allocator& al, const Location& loc,
         if (base_is_parameter && ASRUtils::is_array(base_expr_type) &&
                 !ASRUtils::is_array(member_type)) {
             n_dims = ASRUtils::extract_dimensions_from_ttype(base_expr_type, m_dims);
-            Vec<ASR::dimension_t> m_dims_vec;
-            m_dims_vec.from_pointer_n(m_dims, n_dims);
+            // A component of an array is not a whole array, so its lower bounds are 1.
+            Vec<ASR::dimension_t> m_dims_vec = make_dimensions_with_lower_bounds_one(
+                al, loc, m_dims, n_dims);
             member_type = ASRUtils::duplicate_type(al, member_type, &m_dims_vec);
         }
 
@@ -11061,7 +11062,7 @@ bool is_aggregate_type(ASR::ttype_t* asr_type) {
               ASR::is_a<ASR::TypeParameter_t>(*asr_type));
 }
 
-Vec<ASR::dimension_t> make_complex_dimensions_bounds(Allocator& al,
+Vec<ASR::dimension_t> make_dimensions_with_lower_bounds_one(Allocator& al,
         const Location &loc, ASR::dimension_t* m_dims, int n_dims) {
     Vec<ASR::dimension_t> dim_vec;
     dim_vec.reserve(al, n_dims);

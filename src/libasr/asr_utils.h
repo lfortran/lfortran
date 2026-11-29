@@ -3149,9 +3149,9 @@ bool is_aggregate_type(ASR::ttype_t* asr_type);
 
 ASR::dimension_t* duplicate_dimensions(Allocator& al, ASR::dimension_t* m_dims, size_t n_dims);
 
-// Fortran array-valued complex part designators (%re, %im) have default
-// lower bound 1; preserve each dimension's length from the base array.
-Vec<ASR::dimension_t> make_complex_dimensions_bounds(Allocator& al,
+// A copy of `m_dims` with every lower bound 1 and the same lengths, for an
+// array that is not a whole array, such as `z%re` or `pts%x`.
+Vec<ASR::dimension_t> make_dimensions_with_lower_bounds_one(Allocator& al,
         const Location &loc, ASR::dimension_t* m_dims, int n_dims);
 
 ASR::ttype_t* duplicate_type(Allocator& al, const ASR::ttype_t* t,
