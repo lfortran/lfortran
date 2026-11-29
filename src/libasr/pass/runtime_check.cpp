@@ -168,6 +168,119 @@ public:
         this->visit_expr(*x.m_value);
     }
 
+    // A check has to run only when the element is evaluated. These nodes
+    // carry expressions that the backends do not evaluate at the point the
+    // walker reaches them, so the backend keeps the check.
+    void visit_BitCast(const ASR::BitCast_t &x) {
+        this->visit_expr(*x.m_source);
+        if (x.m_size) {
+            this->visit_expr(*x.m_size);
+        }
+    }
+
+    void visit_IfExp(const ASR::IfExp_t &x) {
+        this->visit_expr(*x.m_test);
+        bool saved = collecting;
+        collecting = false;
+        this->visit_expr(*x.m_body);
+        this->visit_expr(*x.m_orelse);
+        collecting = saved;
+    }
+
+    void visit_LogicalBinOp(const ASR::LogicalBinOp_t &x) {
+        this->visit_expr(*x.m_left);
+        bool saved = collecting;
+        if (x.m_op == ASR::logicalbinopType::And
+                || x.m_op == ASR::logicalbinopType::Or) {
+            collecting = false;
+        }
+        this->visit_expr(*x.m_right);
+        collecting = saved;
+    }
+
+    void visit_ImpliedDoLoop(const ASR::ImpliedDoLoop_t &x) {
+        bool saved = collecting;
+        collecting = false;
+        for (size_t i = 0; i < x.n_values; i++) {
+            this->visit_expr(*x.m_values[i]);
+        }
+        collecting = saved;
+        this->visit_expr(*x.m_var);
+        this->visit_expr(*x.m_start);
+        this->visit_expr(*x.m_end);
+        if (x.m_increment) {
+            this->visit_expr(*x.m_increment);
+        }
+    }
+
+    // A later allocate-object may index an object allocated earlier in the
+    // same statement. The backend checks each object as it allocates it.
+    void visit_Allocate(const ASR::Allocate_t &x) {
+        bool saved = collecting;
+        collecting = false;
+        for (size_t i = 0; i < x.n_args; i++) {
+            this->visit_alloc_arg(x.m_args[i]);
+        }
+        collecting = saved;
+        if (x.m_stat) {
+            this->visit_expr(*x.m_stat);
+        }
+        if (x.m_errmsg) {
+            this->visit_expr(*x.m_errmsg);
+        }
+        if (x.m_source) {
+            this->visit_expr(*x.m_source);
+        }
+    }
+
+    // A READ defines its items left to right, so a later subscript can use
+    // a variable defined by an earlier item. The backend checks each item
+    // as the item is read.
+    void visit_FileRead(const ASR::FileRead_t &x) {
+        if (x.m_unit) {
+            this->visit_expr(*x.m_unit);
+        }
+        if (x.m_fmt) {
+            this->visit_expr(*x.m_fmt);
+        }
+        if (x.m_iomsg) {
+            this->visit_expr(*x.m_iomsg);
+        }
+        if (x.m_iostat) {
+            this->visit_expr(*x.m_iostat);
+        }
+        if (x.m_advance) {
+            this->visit_expr(*x.m_advance);
+        }
+        if (x.m_size) {
+            this->visit_expr(*x.m_size);
+        }
+        if (x.m_id) {
+            this->visit_expr(*x.m_id);
+        }
+        if (x.m_pos) {
+            this->visit_expr(*x.m_pos);
+        }
+        bool saved = collecting;
+        collecting = false;
+        for (size_t i = 0; i < x.n_values; i++) {
+            this->visit_expr(*x.m_values[i]);
+        }
+        collecting = saved;
+        if (x.m_overloaded) {
+            this->visit_stmt(*x.m_overloaded);
+        }
+        if (x.m_rec) {
+            this->visit_expr(*x.m_rec);
+        }
+        if (x.m_pad) {
+            this->visit_expr(*x.m_pad);
+        }
+        if (x.m_decimal) {
+            this->visit_expr(*x.m_decimal);
+        }
+    }
+
     void visit_ArrayItem(const ASR::ArrayItem_t &x) {
         if (x.m_value) {
             return;
@@ -485,7 +598,12 @@ private:
         }
         const Location &loc = base->base.loc;
         std::string name = element_array_name(base);
-        bool allocatable_descriptor = descriptor && ASRUtils::is_allocatable(base_type);
+        // allocated() on a polymorphic descriptor does not read the flag the
+        // backend's own element check reads, so that check stays in the backend.
+        bool polymorphic = ASRUtils::is_class_type(ASRUtils::extract_type(base_type))
+            || ASRUtils::is_unlimited_polymorphic_type(base);
+        bool allocatable_descriptor = descriptor && ASRUtils::is_allocatable(base_type)
+            && !polymorphic;
         Vec<ASR::stmt_t*> built;
         built.reserve(al, n_dims + 1);
         if (allocatable_descriptor) {
