@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
-"""Run integration tests by translating them to Lean and executing them.
+"""Find the integration tests that the `lean` backend can run, and label them.
 
-`lfortran --backend=lean` writes the program as Lean templates over
-`K : Kinds` with a `main` that instantiates them at `LFortran.machine`. This script
-compiles the small runtime once, then for every selected test translates the
-Fortran and runs `lean --run`. A test passes when the program's exit code
-agrees with the RUN() entry: zero, unless the entry is marked FAIL.
+The `lean` backend of integration_tests (`pixi run -e llvm11
+integration_tests -b lean`) runs the tests labeled `lean`: CMake translates
+each with `lfortran --backend=lean`, and the test runs `lean --run`. This tool
+finds which tests that backend can run. Without CMake, it tries every
+integration test labeled `llvm` (the programs the host LLVM backend runs): it
+compiles the small runtime once, translates each test and runs `lean --run`.
+A test passes when the program's exit code agrees with the RUN() entry: zero,
+unless the entry is marked FAIL. It prints why the other tests are rejected.
 
-By default only tests labeled `lean` are run. `--all` tries every integration
-test labeled `llvm` (the programs the host LLVM backend runs) and prints why
-the others are rejected. `--apply` adds the `lean` label
-to tests that pass.
+`--apply` adds the `lean` label to tests that pass and removes it from the
+other tests that were tried.
 """
 
 import argparse
@@ -210,15 +211,13 @@ def apply_labels(text, runs, passed, attempted):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--all", action="store_true",
-                        help="try every integration test, not only lean-labeled ones")
     parser.add_argument("--apply", action="store_true",
                         help="add the lean label to tests that pass and "
-                             "remove it from attempted tests that fail")
+                             "remove it from the other tried tests")
     parser.add_argument("--jobs", type=int, default=os.cpu_count() or 4)
     parser.add_argument("--timeout", type=int, default=30)
     parser.add_argument("--only", action="append", default=[],
-                        help="run only these test names")
+                        help="try only these test names")
     parser.add_argument("--limit", type=int, default=0)
     args = parser.parse_args()
 
@@ -230,8 +229,6 @@ def main():
     if args.only:
         wanted = set(args.only)
         runs = [r for r in runs if r["name"] in wanted]
-    elif not args.all and not args.apply:
-        runs = [r for r in runs if "lean" in r["labels"]]
     else:
         # The programs the host LLVM backend runs: tests for other targets
         # (wasm32 ABI) or that need extra options (-fopenmp) are not tried.
@@ -280,11 +277,10 @@ def main():
                       flush=True)
     print("results:", ", ".join(f"{k} {v}" for k, v in sorted(counts.items())),
           flush=True)
-    if args.all or args.apply:
-        ranked = sorted(reasons.items(), key=lambda kv: -len(kv[1]))
-        print("top rejections:")
-        for reason, names in ranked[:25]:
-            print(f"  {len(names):5d}  {reason}")
+    ranked = sorted(reasons.items(), key=lambda kv: -len(kv[1]))
+    print("top rejections:")
+    for reason, names in ranked[:25]:
+        print(f"  {len(names):5d}  {reason}")
     if args.apply:
         # Re-parse so offsets match the file we write. Tests this run did
         # not attempt (a filtered run) keep whatever label they had.
@@ -296,8 +292,6 @@ def main():
               f"(added {added}, removed {removed})")
     shutil.rmtree(cache, ignore_errors=True)
     shutil.rmtree(work, ignore_errors=True)
-    if counts.get("pass", 0) != len(tasks) and not args.all and not args.apply:
-        sys.exit(1)
 
 
 if __name__ == "__main__":
