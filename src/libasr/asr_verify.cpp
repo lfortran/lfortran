@@ -3107,6 +3107,17 @@ public:
         BaseWalkVisitor<VerifyVisitor>::visit_DebugCheckArrayBounds(x);
     }
 
+    void visit_RuntimeCheck(const ASR::RuntimeCheck_t& x) {
+        if (check_external) {
+            require(x.m_cond != nullptr, "RuntimeCheck::m_cond must not be null");
+            ASR::ttype_t* cond_type = ASRUtils::expr_type(x.m_cond);
+            require(ASRUtils::is_logical(*cond_type) && !ASRUtils::is_array(cond_type),
+                "RuntimeCheck::m_cond must be a scalar logical");
+            require(x.m_message != nullptr, "RuntimeCheck::m_message must not be null");
+        }
+        BaseWalkVisitor<VerifyVisitor>::visit_RuntimeCheck(x);
+    }
+
     void visit_ArraySection(const ArraySection_t &x) {
         require(
             ASR::is_a<ASR::Array_t>(*x.m_type),

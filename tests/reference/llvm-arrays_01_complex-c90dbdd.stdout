@@ -73,44 +73,49 @@ define i32 @main(i32 %0, i8** %1) {
 do_loop.body:                                     ; preds = %do_loop.head, %.entry
   %2 = load i32, i32* %i, align 4
   %3 = sext i32 %2 to i64
-  %4 = sub i64 %3, 1
-  %5 = mul i64 1, %4
-  %6 = add i64 0, %5
-  %7 = icmp slt i64 %3, 1
-  %8 = icmp sgt i64 %3, 3
-  %9 = or i1 %7, %8
-  br i1 %9, label %then, label %ifcont
+  %4 = icmp slt i64 %3, 1
+  %5 = load i32, i32* %i, align 4
+  %6 = sext i32 %5 to i64
+  %7 = icmp sgt i64 %6, 3
+  %8 = or i1 %4, %7
+  %9 = load i32, i32* %i, align 4
+  br i1 %8, label %then, label %ifcont
 
 then:                                             ; preds = %do_loop.body
-  call void (i8*, ...) @_lcompilers_runtime_error_exit(i8* bitcast ({ i8*, { i8, i8*, { i8*, i32, i32, i32, i32 }*, i32 }*, i32 }* @6 to i8*), i8* getelementptr inbounds ([2 x i8], [2 x i8]* @0, i32 0, i32 0), i64 %3, i32 1, i64 1, i64 3)
+  call void (i8*, ...) @_lcompilers_runtime_error_exit(i8* bitcast ({ i8*, { i8, i8*, { i8*, i32, i32, i32, i32 }*, i32 }*, i32 }* @6 to i8*), i8* getelementptr inbounds ([2 x i8], [2 x i8]* @0, i32 0, i32 0), i32 %9, i32 1, i32 1, i32 3)
   unreachable
 
 ifcont:                                           ; preds = %do_loop.body
-  %10 = getelementptr [3 x %complex_4], [3 x %complex_4]* %a, i32 0, i64 %6
-  %11 = load i32, i32* %i, align 4
-  %12 = add i32 %11, 10
-  %13 = sitofp i32 %12 to float
-  %14 = insertvalue %complex_4 undef, float %13, 0
-  %15 = insertvalue %complex_4 %14, float 0.000000e+00, 1
-  store %complex_4 %15, %complex_4* %10, align 1
+  %10 = load i32, i32* %i, align 4
+  %11 = sext i32 %10 to i64
+  %12 = sub i64 %11, 1
+  %13 = mul i64 1, %12
+  %14 = add i64 0, %13
+  %15 = getelementptr [3 x %complex_4], [3 x %complex_4]* %a, i32 0, i64 %14
+  %16 = load i32, i32* %i, align 4
+  %17 = add i32 %16, 10
+  %18 = sitofp i32 %17 to float
+  %19 = insertvalue %complex_4 undef, float %18, 0
+  %20 = insertvalue %complex_4 %19, float 0.000000e+00, 1
+  store %complex_4 %20, %complex_4* %15, align 1
   br label %do_loop.head
 
 do_loop.head:                                     ; preds = %ifcont
-  %16 = load i32, i32* %i, align 4
-  %17 = add nsw i32 %16, 1
-  store i32 %17, i32* %i, align 4
-  %18 = icmp eq i32 %16, 3
-  br i1 %18, label %do_loop.end, label %do_loop.body
+  %21 = load i32, i32* %i, align 4
+  %22 = add nsw i32 %21, 1
+  store i32 %22, i32* %i, align 4
+  %23 = icmp eq i32 %21, 3
+  br i1 %23, label %do_loop.end, label %do_loop.body
 
 do_loop.end:                                      ; preds = %do_loop.head, %.entry
-  %19 = getelementptr [3 x %complex_4], [3 x %complex_4]* %a, i32 0, i64 0
-  %20 = load %complex_4, %complex_4* %19, align 1
-  %21 = extractvalue %complex_4 %20, 0
-  %22 = extractvalue %complex_4 %20, 1
-  %23 = fcmp one float %21, 1.100000e+01
-  %24 = fcmp one float %22, 0.000000e+00
-  %25 = or i1 %23, %24
-  br i1 %25, label %then1, label %else
+  %24 = getelementptr [3 x %complex_4], [3 x %complex_4]* %a, i32 0, i64 0
+  %25 = load %complex_4, %complex_4* %24, align 1
+  %26 = extractvalue %complex_4 %25, 0
+  %27 = extractvalue %complex_4 %25, 1
+  %28 = fcmp one float %26, 1.100000e+01
+  %29 = fcmp one float %27, 0.000000e+00
+  %30 = or i1 %28, %29
+  br i1 %30, label %then1, label %else
 
 then1:                                            ; preds = %do_loop.end
   call void (i8*, ...) @_lcompilers_print_error(i8* getelementptr inbounds ([5 x i8], [5 x i8]* @8, i32 0, i32 0), i8* getelementptr inbounds ([11 x i8], [11 x i8]* @"ERROR STOP", i32 0, i32 0), i8* getelementptr inbounds ([2 x i8], [2 x i8]* @7, i32 0, i32 0))
@@ -122,14 +127,14 @@ else:                                             ; preds = %do_loop.end
   br label %ifcont2
 
 ifcont2:                                          ; preds = %else, %then1
-  %26 = getelementptr [3 x %complex_4], [3 x %complex_4]* %a, i32 0, i64 1
-  %27 = load %complex_4, %complex_4* %26, align 1
-  %28 = extractvalue %complex_4 %27, 0
-  %29 = extractvalue %complex_4 %27, 1
-  %30 = fcmp one float %28, 1.200000e+01
-  %31 = fcmp one float %29, 0.000000e+00
-  %32 = or i1 %30, %31
-  br i1 %32, label %then3, label %else4
+  %31 = getelementptr [3 x %complex_4], [3 x %complex_4]* %a, i32 0, i64 1
+  %32 = load %complex_4, %complex_4* %31, align 1
+  %33 = extractvalue %complex_4 %32, 0
+  %34 = extractvalue %complex_4 %32, 1
+  %35 = fcmp one float %33, 1.200000e+01
+  %36 = fcmp one float %34, 0.000000e+00
+  %37 = or i1 %35, %36
+  br i1 %37, label %then3, label %else4
 
 then3:                                            ; preds = %ifcont2
   call void (i8*, ...) @_lcompilers_print_error(i8* getelementptr inbounds ([5 x i8], [5 x i8]* @10, i32 0, i32 0), i8* getelementptr inbounds ([11 x i8], [11 x i8]* @"ERROR STOP", i32 0, i32 0), i8* getelementptr inbounds ([2 x i8], [2 x i8]* @9, i32 0, i32 0))
@@ -141,14 +146,14 @@ else4:                                            ; preds = %ifcont2
   br label %ifcont5
 
 ifcont5:                                          ; preds = %else4, %then3
-  %33 = getelementptr [3 x %complex_4], [3 x %complex_4]* %a, i32 0, i64 2
-  %34 = load %complex_4, %complex_4* %33, align 1
-  %35 = extractvalue %complex_4 %34, 0
-  %36 = extractvalue %complex_4 %34, 1
-  %37 = fcmp one float %35, 1.300000e+01
-  %38 = fcmp one float %36, 0.000000e+00
-  %39 = or i1 %37, %38
-  br i1 %39, label %then6, label %else7
+  %38 = getelementptr [3 x %complex_4], [3 x %complex_4]* %a, i32 0, i64 2
+  %39 = load %complex_4, %complex_4* %38, align 1
+  %40 = extractvalue %complex_4 %39, 0
+  %41 = extractvalue %complex_4 %39, 1
+  %42 = fcmp one float %40, 1.300000e+01
+  %43 = fcmp one float %41, 0.000000e+00
+  %44 = or i1 %42, %43
+  br i1 %44, label %then6, label %else7
 
 then6:                                            ; preds = %ifcont5
   call void (i8*, ...) @_lcompilers_print_error(i8* getelementptr inbounds ([5 x i8], [5 x i8]* @12, i32 0, i32 0), i8* getelementptr inbounds ([11 x i8], [11 x i8]* @"ERROR STOP", i32 0, i32 0), i8* getelementptr inbounds ([2 x i8], [2 x i8]* @11, i32 0, i32 0))
@@ -164,46 +169,54 @@ ifcont8:                                          ; preds = %else7, %then6
   br i1 true, label %do_loop.body9, label %do_loop.end13
 
 do_loop.body9:                                    ; preds = %do_loop.head12, %ifcont8
-  %40 = load i32, i32* %i, align 4
-  %41 = sub i32 %40, 10
-  %42 = sext i32 %41 to i64
-  %43 = sub i64 %42, 1
-  %44 = mul i64 1, %43
-  %45 = add i64 0, %44
-  %46 = icmp slt i64 %42, 1
-  %47 = icmp sgt i64 %42, 4
-  %48 = or i1 %46, %47
-  br i1 %48, label %then10, label %ifcont11
+  %45 = load i32, i32* %i, align 4
+  %46 = sub i32 %45, 10
+  %47 = sext i32 %46 to i64
+  %48 = icmp slt i64 %47, 1
+  %49 = load i32, i32* %i, align 4
+  %50 = sub i32 %49, 10
+  %51 = sext i32 %50 to i64
+  %52 = icmp sgt i64 %51, 4
+  %53 = or i1 %48, %52
+  %54 = load i32, i32* %i, align 4
+  %55 = sub i32 %54, 10
+  br i1 %53, label %then10, label %ifcont11
 
 then10:                                           ; preds = %do_loop.body9
-  call void (i8*, ...) @_lcompilers_runtime_error_exit(i8* bitcast ({ i8*, { i8, i8*, { i8*, i32, i32, i32, i32 }*, i32 }*, i32 }* @16 to i8*), i8* getelementptr inbounds ([2 x i8], [2 x i8]* @13, i32 0, i32 0), i64 %42, i32 1, i64 1, i64 4)
+  call void (i8*, ...) @_lcompilers_runtime_error_exit(i8* bitcast ({ i8*, { i8, i8*, { i8*, i32, i32, i32, i32 }*, i32 }*, i32 }* @16 to i8*), i8* getelementptr inbounds ([2 x i8], [2 x i8]* @13, i32 0, i32 0), i32 %55, i32 1, i32 1, i32 4)
   unreachable
 
 ifcont11:                                         ; preds = %do_loop.body9
-  %49 = getelementptr [4 x %complex_4], [4 x %complex_4]* %b, i32 0, i64 %45
-  %50 = load i32, i32* %i, align 4
-  %51 = sitofp i32 %50 to float
-  %52 = insertvalue %complex_4 undef, float %51, 0
-  %53 = insertvalue %complex_4 %52, float 0.000000e+00, 1
-  store %complex_4 %53, %complex_4* %49, align 1
+  %56 = load i32, i32* %i, align 4
+  %57 = sub i32 %56, 10
+  %58 = sext i32 %57 to i64
+  %59 = sub i64 %58, 1
+  %60 = mul i64 1, %59
+  %61 = add i64 0, %60
+  %62 = getelementptr [4 x %complex_4], [4 x %complex_4]* %b, i32 0, i64 %61
+  %63 = load i32, i32* %i, align 4
+  %64 = sitofp i32 %63 to float
+  %65 = insertvalue %complex_4 undef, float %64, 0
+  %66 = insertvalue %complex_4 %65, float 0.000000e+00, 1
+  store %complex_4 %66, %complex_4* %62, align 1
   br label %do_loop.head12
 
 do_loop.head12:                                   ; preds = %ifcont11
-  %54 = load i32, i32* %i, align 4
-  %55 = add nsw i32 %54, 1
-  store i32 %55, i32* %i, align 4
-  %56 = icmp eq i32 %54, 14
-  br i1 %56, label %do_loop.end13, label %do_loop.body9
+  %67 = load i32, i32* %i, align 4
+  %68 = add nsw i32 %67, 1
+  store i32 %68, i32* %i, align 4
+  %69 = icmp eq i32 %67, 14
+  br i1 %69, label %do_loop.end13, label %do_loop.body9
 
 do_loop.end13:                                    ; preds = %do_loop.head12, %ifcont8
-  %57 = getelementptr [4 x %complex_4], [4 x %complex_4]* %b, i32 0, i64 0
-  %58 = load %complex_4, %complex_4* %57, align 1
-  %59 = extractvalue %complex_4 %58, 0
-  %60 = extractvalue %complex_4 %58, 1
-  %61 = fcmp one float %59, 1.100000e+01
-  %62 = fcmp one float %60, 0.000000e+00
-  %63 = or i1 %61, %62
-  br i1 %63, label %then14, label %else15
+  %70 = getelementptr [4 x %complex_4], [4 x %complex_4]* %b, i32 0, i64 0
+  %71 = load %complex_4, %complex_4* %70, align 1
+  %72 = extractvalue %complex_4 %71, 0
+  %73 = extractvalue %complex_4 %71, 1
+  %74 = fcmp one float %72, 1.100000e+01
+  %75 = fcmp one float %73, 0.000000e+00
+  %76 = or i1 %74, %75
+  br i1 %76, label %then14, label %else15
 
 then14:                                           ; preds = %do_loop.end13
   call void (i8*, ...) @_lcompilers_print_error(i8* getelementptr inbounds ([5 x i8], [5 x i8]* @18, i32 0, i32 0), i8* getelementptr inbounds ([11 x i8], [11 x i8]* @"ERROR STOP", i32 0, i32 0), i8* getelementptr inbounds ([2 x i8], [2 x i8]* @17, i32 0, i32 0))
@@ -215,14 +228,14 @@ else15:                                           ; preds = %do_loop.end13
   br label %ifcont16
 
 ifcont16:                                         ; preds = %else15, %then14
-  %64 = getelementptr [4 x %complex_4], [4 x %complex_4]* %b, i32 0, i64 1
-  %65 = load %complex_4, %complex_4* %64, align 1
-  %66 = extractvalue %complex_4 %65, 0
-  %67 = extractvalue %complex_4 %65, 1
-  %68 = fcmp one float %66, 1.200000e+01
-  %69 = fcmp one float %67, 0.000000e+00
-  %70 = or i1 %68, %69
-  br i1 %70, label %then17, label %else18
+  %77 = getelementptr [4 x %complex_4], [4 x %complex_4]* %b, i32 0, i64 1
+  %78 = load %complex_4, %complex_4* %77, align 1
+  %79 = extractvalue %complex_4 %78, 0
+  %80 = extractvalue %complex_4 %78, 1
+  %81 = fcmp one float %79, 1.200000e+01
+  %82 = fcmp one float %80, 0.000000e+00
+  %83 = or i1 %81, %82
+  br i1 %83, label %then17, label %else18
 
 then17:                                           ; preds = %ifcont16
   call void (i8*, ...) @_lcompilers_print_error(i8* getelementptr inbounds ([5 x i8], [5 x i8]* @20, i32 0, i32 0), i8* getelementptr inbounds ([11 x i8], [11 x i8]* @"ERROR STOP", i32 0, i32 0), i8* getelementptr inbounds ([2 x i8], [2 x i8]* @19, i32 0, i32 0))
@@ -234,14 +247,14 @@ else18:                                           ; preds = %ifcont16
   br label %ifcont19
 
 ifcont19:                                         ; preds = %else18, %then17
-  %71 = getelementptr [4 x %complex_4], [4 x %complex_4]* %b, i32 0, i64 2
-  %72 = load %complex_4, %complex_4* %71, align 1
-  %73 = extractvalue %complex_4 %72, 0
-  %74 = extractvalue %complex_4 %72, 1
-  %75 = fcmp one float %73, 1.300000e+01
-  %76 = fcmp one float %74, 0.000000e+00
-  %77 = or i1 %75, %76
-  br i1 %77, label %then20, label %else21
+  %84 = getelementptr [4 x %complex_4], [4 x %complex_4]* %b, i32 0, i64 2
+  %85 = load %complex_4, %complex_4* %84, align 1
+  %86 = extractvalue %complex_4 %85, 0
+  %87 = extractvalue %complex_4 %85, 1
+  %88 = fcmp one float %86, 1.300000e+01
+  %89 = fcmp one float %87, 0.000000e+00
+  %90 = or i1 %88, %89
+  br i1 %90, label %then20, label %else21
 
 then20:                                           ; preds = %ifcont19
   call void (i8*, ...) @_lcompilers_print_error(i8* getelementptr inbounds ([5 x i8], [5 x i8]* @22, i32 0, i32 0), i8* getelementptr inbounds ([11 x i8], [11 x i8]* @"ERROR STOP", i32 0, i32 0), i8* getelementptr inbounds ([2 x i8], [2 x i8]* @21, i32 0, i32 0))
@@ -253,14 +266,14 @@ else21:                                           ; preds = %ifcont19
   br label %ifcont22
 
 ifcont22:                                         ; preds = %else21, %then20
-  %78 = getelementptr [4 x %complex_4], [4 x %complex_4]* %b, i32 0, i64 3
-  %79 = load %complex_4, %complex_4* %78, align 1
-  %80 = extractvalue %complex_4 %79, 0
-  %81 = extractvalue %complex_4 %79, 1
-  %82 = fcmp one float %80, 1.400000e+01
-  %83 = fcmp one float %81, 0.000000e+00
-  %84 = or i1 %82, %83
-  br i1 %84, label %then23, label %else24
+  %91 = getelementptr [4 x %complex_4], [4 x %complex_4]* %b, i32 0, i64 3
+  %92 = load %complex_4, %complex_4* %91, align 1
+  %93 = extractvalue %complex_4 %92, 0
+  %94 = extractvalue %complex_4 %92, 1
+  %95 = fcmp one float %93, 1.400000e+01
+  %96 = fcmp one float %94, 0.000000e+00
+  %97 = or i1 %95, %96
+  br i1 %97, label %then23, label %else24
 
 then23:                                           ; preds = %ifcont22
   call void (i8*, ...) @_lcompilers_print_error(i8* getelementptr inbounds ([5 x i8], [5 x i8]* @24, i32 0, i32 0), i8* getelementptr inbounds ([11 x i8], [11 x i8]* @"ERROR STOP", i32 0, i32 0), i8* getelementptr inbounds ([2 x i8], [2 x i8]* @23, i32 0, i32 0))
@@ -276,64 +289,74 @@ ifcont25:                                         ; preds = %else24, %then23
   br i1 true, label %do_loop.body26, label %do_loop.end32
 
 do_loop.body26:                                   ; preds = %do_loop.head31, %ifcont25
-  %85 = load i32, i32* %i, align 4
-  %86 = sext i32 %85 to i64
-  %87 = sub i64 %86, 1
-  %88 = mul i64 1, %87
-  %89 = add i64 0, %88
-  %90 = icmp slt i64 %86, 1
-  %91 = icmp sgt i64 %86, 4
-  %92 = or i1 %90, %91
-  br i1 %92, label %then27, label %ifcont28
+  %98 = load i32, i32* %i, align 4
+  %99 = sext i32 %98 to i64
+  %100 = icmp slt i64 %99, 1
+  %101 = load i32, i32* %i, align 4
+  %102 = sext i32 %101 to i64
+  %103 = icmp sgt i64 %102, 4
+  %104 = or i1 %100, %103
+  %105 = load i32, i32* %i, align 4
+  br i1 %104, label %then27, label %ifcont28
 
 then27:                                           ; preds = %do_loop.body26
-  call void (i8*, ...) @_lcompilers_runtime_error_exit(i8* bitcast ({ i8*, { i8, i8*, { i8*, i32, i32, i32, i32 }*, i32 }*, i32 }* @27 to i8*), i8* getelementptr inbounds ([2 x i8], [2 x i8]* @13, i32 0, i32 0), i64 %86, i32 1, i64 1, i64 4)
+  call void (i8*, ...) @_lcompilers_runtime_error_exit(i8* bitcast ({ i8*, { i8, i8*, { i8*, i32, i32, i32, i32 }*, i32 }*, i32 }* @27 to i8*), i8* getelementptr inbounds ([2 x i8], [2 x i8]* @13, i32 0, i32 0), i32 %105, i32 1, i32 1, i32 4)
   unreachable
 
 ifcont28:                                         ; preds = %do_loop.body26
-  %93 = getelementptr [4 x %complex_4], [4 x %complex_4]* %b, i32 0, i64 %89
-  %94 = load i32, i32* %i, align 4
-  %95 = sext i32 %94 to i64
-  %96 = sub i64 %95, 1
-  %97 = mul i64 1, %96
-  %98 = add i64 0, %97
-  %99 = icmp slt i64 %95, 1
-  %100 = icmp sgt i64 %95, 3
-  %101 = or i1 %99, %100
-  br i1 %101, label %then29, label %ifcont30
+  %106 = load i32, i32* %i, align 4
+  %107 = sext i32 %106 to i64
+  %108 = icmp slt i64 %107, 1
+  %109 = load i32, i32* %i, align 4
+  %110 = sext i32 %109 to i64
+  %111 = icmp sgt i64 %110, 3
+  %112 = or i1 %108, %111
+  %113 = load i32, i32* %i, align 4
+  br i1 %112, label %then29, label %ifcont30
 
 then29:                                           ; preds = %ifcont28
-  call void (i8*, ...) @_lcompilers_runtime_error_exit(i8* bitcast ({ i8*, { i8, i8*, { i8*, i32, i32, i32, i32 }*, i32 }*, i32 }* @30 to i8*), i8* getelementptr inbounds ([2 x i8], [2 x i8]* @0, i32 0, i32 0), i64 %95, i32 1, i64 1, i64 3)
+  call void (i8*, ...) @_lcompilers_runtime_error_exit(i8* bitcast ({ i8*, { i8, i8*, { i8*, i32, i32, i32, i32 }*, i32 }*, i32 }* @30 to i8*), i8* getelementptr inbounds ([2 x i8], [2 x i8]* @0, i32 0, i32 0), i32 %113, i32 1, i32 1, i32 3)
   unreachable
 
 ifcont30:                                         ; preds = %ifcont28
-  %102 = getelementptr [3 x %complex_4], [3 x %complex_4]* %a, i32 0, i64 %98
-  %103 = load %complex_4, %complex_4* %102, align 1
-  %104 = extractvalue %complex_4 %103, 0
-  %105 = extractvalue %complex_4 %103, 1
-  %106 = fsub float %104, 1.000000e+01
-  %107 = fsub float %105, 0.000000e+00
-  %108 = insertvalue %complex_4 undef, float %106, 0
-  %109 = insertvalue %complex_4 %108, float %107, 1
-  store %complex_4 %109, %complex_4* %93, align 1
+  %114 = load i32, i32* %i, align 4
+  %115 = sext i32 %114 to i64
+  %116 = sub i64 %115, 1
+  %117 = mul i64 1, %116
+  %118 = add i64 0, %117
+  %119 = getelementptr [4 x %complex_4], [4 x %complex_4]* %b, i32 0, i64 %118
+  %120 = load i32, i32* %i, align 4
+  %121 = sext i32 %120 to i64
+  %122 = sub i64 %121, 1
+  %123 = mul i64 1, %122
+  %124 = add i64 0, %123
+  %125 = getelementptr [3 x %complex_4], [3 x %complex_4]* %a, i32 0, i64 %124
+  %126 = load %complex_4, %complex_4* %125, align 1
+  %127 = extractvalue %complex_4 %126, 0
+  %128 = extractvalue %complex_4 %126, 1
+  %129 = fsub float %127, 1.000000e+01
+  %130 = fsub float %128, 0.000000e+00
+  %131 = insertvalue %complex_4 undef, float %129, 0
+  %132 = insertvalue %complex_4 %131, float %130, 1
+  store %complex_4 %132, %complex_4* %119, align 1
   br label %do_loop.head31
 
 do_loop.head31:                                   ; preds = %ifcont30
-  %110 = load i32, i32* %i, align 4
-  %111 = add nsw i32 %110, 1
-  store i32 %111, i32* %i, align 4
-  %112 = icmp eq i32 %110, 3
-  br i1 %112, label %do_loop.end32, label %do_loop.body26
+  %133 = load i32, i32* %i, align 4
+  %134 = add nsw i32 %133, 1
+  store i32 %134, i32* %i, align 4
+  %135 = icmp eq i32 %133, 3
+  br i1 %135, label %do_loop.end32, label %do_loop.body26
 
 do_loop.end32:                                    ; preds = %do_loop.head31, %ifcont25
-  %113 = getelementptr [4 x %complex_4], [4 x %complex_4]* %b, i32 0, i64 0
-  %114 = load %complex_4, %complex_4* %113, align 1
-  %115 = extractvalue %complex_4 %114, 0
-  %116 = extractvalue %complex_4 %114, 1
-  %117 = fcmp one float %115, 1.000000e+00
-  %118 = fcmp one float %116, 0.000000e+00
-  %119 = or i1 %117, %118
-  br i1 %119, label %then33, label %else34
+  %136 = getelementptr [4 x %complex_4], [4 x %complex_4]* %b, i32 0, i64 0
+  %137 = load %complex_4, %complex_4* %136, align 1
+  %138 = extractvalue %complex_4 %137, 0
+  %139 = extractvalue %complex_4 %137, 1
+  %140 = fcmp one float %138, 1.000000e+00
+  %141 = fcmp one float %139, 0.000000e+00
+  %142 = or i1 %140, %141
+  br i1 %142, label %then33, label %else34
 
 then33:                                           ; preds = %do_loop.end32
   call void (i8*, ...) @_lcompilers_print_error(i8* getelementptr inbounds ([5 x i8], [5 x i8]* @32, i32 0, i32 0), i8* getelementptr inbounds ([11 x i8], [11 x i8]* @"ERROR STOP", i32 0, i32 0), i8* getelementptr inbounds ([2 x i8], [2 x i8]* @31, i32 0, i32 0))
@@ -345,14 +368,14 @@ else34:                                           ; preds = %do_loop.end32
   br label %ifcont35
 
 ifcont35:                                         ; preds = %else34, %then33
-  %120 = getelementptr [4 x %complex_4], [4 x %complex_4]* %b, i32 0, i64 1
-  %121 = load %complex_4, %complex_4* %120, align 1
-  %122 = extractvalue %complex_4 %121, 0
-  %123 = extractvalue %complex_4 %121, 1
-  %124 = fcmp one float %122, 2.000000e+00
-  %125 = fcmp one float %123, 0.000000e+00
-  %126 = or i1 %124, %125
-  br i1 %126, label %then36, label %else37
+  %143 = getelementptr [4 x %complex_4], [4 x %complex_4]* %b, i32 0, i64 1
+  %144 = load %complex_4, %complex_4* %143, align 1
+  %145 = extractvalue %complex_4 %144, 0
+  %146 = extractvalue %complex_4 %144, 1
+  %147 = fcmp one float %145, 2.000000e+00
+  %148 = fcmp one float %146, 0.000000e+00
+  %149 = or i1 %147, %148
+  br i1 %149, label %then36, label %else37
 
 then36:                                           ; preds = %ifcont35
   call void (i8*, ...) @_lcompilers_print_error(i8* getelementptr inbounds ([5 x i8], [5 x i8]* @34, i32 0, i32 0), i8* getelementptr inbounds ([11 x i8], [11 x i8]* @"ERROR STOP", i32 0, i32 0), i8* getelementptr inbounds ([2 x i8], [2 x i8]* @33, i32 0, i32 0))
@@ -364,14 +387,14 @@ else37:                                           ; preds = %ifcont35
   br label %ifcont38
 
 ifcont38:                                         ; preds = %else37, %then36
-  %127 = getelementptr [4 x %complex_4], [4 x %complex_4]* %b, i32 0, i64 2
-  %128 = load %complex_4, %complex_4* %127, align 1
-  %129 = extractvalue %complex_4 %128, 0
-  %130 = extractvalue %complex_4 %128, 1
-  %131 = fcmp one float %129, 3.000000e+00
-  %132 = fcmp one float %130, 0.000000e+00
-  %133 = or i1 %131, %132
-  br i1 %133, label %then39, label %else40
+  %150 = getelementptr [4 x %complex_4], [4 x %complex_4]* %b, i32 0, i64 2
+  %151 = load %complex_4, %complex_4* %150, align 1
+  %152 = extractvalue %complex_4 %151, 0
+  %153 = extractvalue %complex_4 %151, 1
+  %154 = fcmp one float %152, 3.000000e+00
+  %155 = fcmp one float %153, 0.000000e+00
+  %156 = or i1 %154, %155
+  br i1 %156, label %then39, label %else40
 
 then39:                                           ; preds = %ifcont38
   call void (i8*, ...) @_lcompilers_print_error(i8* getelementptr inbounds ([5 x i8], [5 x i8]* @36, i32 0, i32 0), i8* getelementptr inbounds ([11 x i8], [11 x i8]* @"ERROR STOP", i32 0, i32 0), i8* getelementptr inbounds ([2 x i8], [2 x i8]* @35, i32 0, i32 0))
@@ -383,48 +406,48 @@ else40:                                           ; preds = %ifcont38
   br label %ifcont41
 
 ifcont41:                                         ; preds = %else40, %then39
-  %134 = getelementptr [4 x %complex_4], [4 x %complex_4]* %b, i32 0, i64 3
-  %135 = getelementptr [4 x %complex_4], [4 x %complex_4]* %b, i32 0, i64 0
-  %136 = load %complex_4, %complex_4* %135, align 1
-  %137 = getelementptr [4 x %complex_4], [4 x %complex_4]* %b, i32 0, i64 1
-  %138 = load %complex_4, %complex_4* %137, align 1
-  %139 = extractvalue %complex_4 %136, 0
-  %140 = extractvalue %complex_4 %136, 1
-  %141 = extractvalue %complex_4 %138, 0
-  %142 = extractvalue %complex_4 %138, 1
-  %143 = fadd float %139, %141
-  %144 = fadd float %140, %142
-  %145 = insertvalue %complex_4 undef, float %143, 0
-  %146 = insertvalue %complex_4 %145, float %144, 1
-  %147 = getelementptr [4 x %complex_4], [4 x %complex_4]* %b, i32 0, i64 2
-  %148 = load %complex_4, %complex_4* %147, align 1
-  %149 = extractvalue %complex_4 %146, 0
-  %150 = extractvalue %complex_4 %146, 1
-  %151 = extractvalue %complex_4 %148, 0
-  %152 = extractvalue %complex_4 %148, 1
-  %153 = fadd float %149, %151
-  %154 = fadd float %150, %152
-  %155 = insertvalue %complex_4 undef, float %153, 0
-  %156 = insertvalue %complex_4 %155, float %154, 1
-  %157 = getelementptr [3 x %complex_4], [3 x %complex_4]* %a, i32 0, i64 0
-  %158 = load %complex_4, %complex_4* %157, align 1
-  %159 = extractvalue %complex_4 %156, 0
-  %160 = extractvalue %complex_4 %156, 1
-  %161 = extractvalue %complex_4 %158, 0
-  %162 = extractvalue %complex_4 %158, 1
-  %163 = fadd float %159, %161
-  %164 = fadd float %160, %162
-  %165 = insertvalue %complex_4 undef, float %163, 0
-  %166 = insertvalue %complex_4 %165, float %164, 1
-  store %complex_4 %166, %complex_4* %134, align 1
-  %167 = getelementptr [4 x %complex_4], [4 x %complex_4]* %b, i32 0, i64 3
-  %168 = load %complex_4, %complex_4* %167, align 1
-  %169 = extractvalue %complex_4 %168, 0
-  %170 = extractvalue %complex_4 %168, 1
-  %171 = fcmp one float %169, 1.700000e+01
-  %172 = fcmp one float %170, 0.000000e+00
-  %173 = or i1 %171, %172
-  br i1 %173, label %then42, label %else43
+  %157 = getelementptr [4 x %complex_4], [4 x %complex_4]* %b, i32 0, i64 3
+  %158 = getelementptr [4 x %complex_4], [4 x %complex_4]* %b, i32 0, i64 0
+  %159 = load %complex_4, %complex_4* %158, align 1
+  %160 = getelementptr [4 x %complex_4], [4 x %complex_4]* %b, i32 0, i64 1
+  %161 = load %complex_4, %complex_4* %160, align 1
+  %162 = extractvalue %complex_4 %159, 0
+  %163 = extractvalue %complex_4 %159, 1
+  %164 = extractvalue %complex_4 %161, 0
+  %165 = extractvalue %complex_4 %161, 1
+  %166 = fadd float %162, %164
+  %167 = fadd float %163, %165
+  %168 = insertvalue %complex_4 undef, float %166, 0
+  %169 = insertvalue %complex_4 %168, float %167, 1
+  %170 = getelementptr [4 x %complex_4], [4 x %complex_4]* %b, i32 0, i64 2
+  %171 = load %complex_4, %complex_4* %170, align 1
+  %172 = extractvalue %complex_4 %169, 0
+  %173 = extractvalue %complex_4 %169, 1
+  %174 = extractvalue %complex_4 %171, 0
+  %175 = extractvalue %complex_4 %171, 1
+  %176 = fadd float %172, %174
+  %177 = fadd float %173, %175
+  %178 = insertvalue %complex_4 undef, float %176, 0
+  %179 = insertvalue %complex_4 %178, float %177, 1
+  %180 = getelementptr [3 x %complex_4], [3 x %complex_4]* %a, i32 0, i64 0
+  %181 = load %complex_4, %complex_4* %180, align 1
+  %182 = extractvalue %complex_4 %179, 0
+  %183 = extractvalue %complex_4 %179, 1
+  %184 = extractvalue %complex_4 %181, 0
+  %185 = extractvalue %complex_4 %181, 1
+  %186 = fadd float %182, %184
+  %187 = fadd float %183, %185
+  %188 = insertvalue %complex_4 undef, float %186, 0
+  %189 = insertvalue %complex_4 %188, float %187, 1
+  store %complex_4 %189, %complex_4* %157, align 1
+  %190 = getelementptr [4 x %complex_4], [4 x %complex_4]* %b, i32 0, i64 3
+  %191 = load %complex_4, %complex_4* %190, align 1
+  %192 = extractvalue %complex_4 %191, 0
+  %193 = extractvalue %complex_4 %191, 1
+  %194 = fcmp one float %192, 1.700000e+01
+  %195 = fcmp one float %193, 0.000000e+00
+  %196 = or i1 %194, %195
+  br i1 %196, label %then42, label %else43
 
 then42:                                           ; preds = %ifcont41
   call void (i8*, ...) @_lcompilers_print_error(i8* getelementptr inbounds ([5 x i8], [5 x i8]* @38, i32 0, i32 0), i8* getelementptr inbounds ([11 x i8], [11 x i8]* @"ERROR STOP", i32 0, i32 0), i8* getelementptr inbounds ([2 x i8], [2 x i8]* @37, i32 0, i32 0))
@@ -436,18 +459,18 @@ else43:                                           ; preds = %ifcont41
   br label %ifcont44
 
 ifcont44:                                         ; preds = %else43, %then42
-  %174 = getelementptr [4 x %complex_4], [4 x %complex_4]* %b, i32 0, i64 3
-  %175 = getelementptr [3 x %complex_4], [3 x %complex_4]* %a, i32 0, i64 0
-  %176 = load %complex_4, %complex_4* %175, align 1
-  store %complex_4 %176, %complex_4* %174, align 1
-  %177 = getelementptr [4 x %complex_4], [4 x %complex_4]* %b, i32 0, i64 3
-  %178 = load %complex_4, %complex_4* %177, align 1
-  %179 = extractvalue %complex_4 %178, 0
-  %180 = extractvalue %complex_4 %178, 1
-  %181 = fcmp one float %179, 1.100000e+01
-  %182 = fcmp one float %180, 0.000000e+00
-  %183 = or i1 %181, %182
-  br i1 %183, label %then45, label %else46
+  %197 = getelementptr [4 x %complex_4], [4 x %complex_4]* %b, i32 0, i64 3
+  %198 = getelementptr [3 x %complex_4], [3 x %complex_4]* %a, i32 0, i64 0
+  %199 = load %complex_4, %complex_4* %198, align 1
+  store %complex_4 %199, %complex_4* %197, align 1
+  %200 = getelementptr [4 x %complex_4], [4 x %complex_4]* %b, i32 0, i64 3
+  %201 = load %complex_4, %complex_4* %200, align 1
+  %202 = extractvalue %complex_4 %201, 0
+  %203 = extractvalue %complex_4 %201, 1
+  %204 = fcmp one float %202, 1.100000e+01
+  %205 = fcmp one float %203, 0.000000e+00
+  %206 = or i1 %204, %205
+  br i1 %206, label %then45, label %else46
 
 then45:                                           ; preds = %ifcont44
   call void (i8*, ...) @_lcompilers_print_error(i8* getelementptr inbounds ([5 x i8], [5 x i8]* @40, i32 0, i32 0), i8* getelementptr inbounds ([11 x i8], [11 x i8]* @"ERROR STOP", i32 0, i32 0), i8* getelementptr inbounds ([2 x i8], [2 x i8]* @39, i32 0, i32 0))
@@ -467,73 +490,83 @@ do_loop.body48:                                   ; preds = %do_loop.head56, %if
   br i1 true, label %do_loop.body49, label %do_loop.end55
 
 do_loop.body49:                                   ; preds = %do_loop.head54, %do_loop.body48
-  %184 = load i32, i32* %i, align 4
-  %185 = load i32, i32* %j, align 4
-  %186 = sext i32 %184 to i64
-  %187 = sub i64 %186, 1
-  %188 = mul i64 1, %187
-  %189 = add i64 0, %188
-  %190 = icmp slt i64 %186, 1
-  %191 = icmp sgt i64 %186, 2
-  %192 = or i1 %190, %191
-  br i1 %192, label %then50, label %ifcont51
+  %207 = load i32, i32* %i, align 4
+  %208 = sext i32 %207 to i64
+  %209 = icmp slt i64 %208, 1
+  %210 = load i32, i32* %i, align 4
+  %211 = sext i32 %210 to i64
+  %212 = icmp sgt i64 %211, 2
+  %213 = or i1 %209, %212
+  %214 = load i32, i32* %i, align 4
+  br i1 %213, label %then50, label %ifcont51
 
 then50:                                           ; preds = %do_loop.body49
-  call void (i8*, ...) @_lcompilers_runtime_error_exit(i8* bitcast ({ i8*, { i8, i8*, { i8*, i32, i32, i32, i32 }*, i32 }*, i32 }* @44 to i8*), i8* getelementptr inbounds ([2 x i8], [2 x i8]* @41, i32 0, i32 0), i64 %186, i32 1, i64 1, i64 2)
+  call void (i8*, ...) @_lcompilers_runtime_error_exit(i8* bitcast ({ i8*, { i8, i8*, { i8*, i32, i32, i32, i32 }*, i32 }*, i32 }* @44 to i8*), i8* getelementptr inbounds ([2 x i8], [2 x i8]* @41, i32 0, i32 0), i32 %214, i32 1, i32 1, i32 2)
   unreachable
 
 ifcont51:                                         ; preds = %do_loop.body49
-  %193 = sext i32 %185 to i64
-  %194 = sub i64 %193, 1
-  %195 = mul i64 2, %194
-  %196 = add i64 %189, %195
-  %197 = icmp slt i64 %193, 1
-  %198 = icmp sgt i64 %193, 2
-  %199 = or i1 %197, %198
-  br i1 %199, label %then52, label %ifcont53
+  %215 = load i32, i32* %j, align 4
+  %216 = sext i32 %215 to i64
+  %217 = icmp slt i64 %216, 1
+  %218 = load i32, i32* %j, align 4
+  %219 = sext i32 %218 to i64
+  %220 = icmp sgt i64 %219, 2
+  %221 = or i1 %217, %220
+  %222 = load i32, i32* %j, align 4
+  br i1 %221, label %then52, label %ifcont53
 
 then52:                                           ; preds = %ifcont51
-  call void (i8*, ...) @_lcompilers_runtime_error_exit(i8* bitcast ({ i8*, { i8, i8*, { i8*, i32, i32, i32, i32 }*, i32 }*, i32 }* @44 to i8*), i8* getelementptr inbounds ([2 x i8], [2 x i8]* @41, i32 0, i32 0), i64 %193, i32 2, i64 1, i64 2)
+  call void (i8*, ...) @_lcompilers_runtime_error_exit(i8* bitcast ({ i8*, { i8, i8*, { i8*, i32, i32, i32, i32 }*, i32 }*, i32 }* @44 to i8*), i8* getelementptr inbounds ([2 x i8], [2 x i8]* @41, i32 0, i32 0), i32 %222, i32 2, i32 1, i32 2)
   unreachable
 
 ifcont53:                                         ; preds = %ifcont51
-  %200 = getelementptr [4 x %complex_4], [4 x %complex_4]* %c, i32 0, i64 %196
-  %201 = load i32, i32* %i, align 4
-  %202 = load i32, i32* %j, align 4
-  %203 = add i32 %201, %202
-  %204 = add i32 %203, 10
-  %205 = sitofp i32 %204 to float
-  %206 = insertvalue %complex_4 undef, float %205, 0
-  %207 = insertvalue %complex_4 %206, float 0.000000e+00, 1
-  store %complex_4 %207, %complex_4* %200, align 1
+  %223 = load i32, i32* %i, align 4
+  %224 = load i32, i32* %j, align 4
+  %225 = sext i32 %223 to i64
+  %226 = sub i64 %225, 1
+  %227 = mul i64 1, %226
+  %228 = add i64 0, %227
+  %229 = sext i32 %224 to i64
+  %230 = sub i64 %229, 1
+  %231 = mul i64 2, %230
+  %232 = add i64 %228, %231
+  %233 = getelementptr [4 x %complex_4], [4 x %complex_4]* %c, i32 0, i64 %232
+  %234 = load i32, i32* %i, align 4
+  %235 = load i32, i32* %j, align 4
+  %236 = add i32 %234, %235
+  %237 = add i32 %236, 10
+  %238 = sitofp i32 %237 to float
+  %239 = insertvalue %complex_4 undef, float %238, 0
+  %240 = insertvalue %complex_4 %239, float 0.000000e+00, 1
+  store %complex_4 %240, %complex_4* %233, align 1
   br label %do_loop.head54
 
 do_loop.head54:                                   ; preds = %ifcont53
-  %208 = load i32, i32* %j, align 4
-  %209 = add nsw i32 %208, 1
-  store i32 %209, i32* %j, align 4
-  %210 = icmp eq i32 %208, 2
-  br i1 %210, label %do_loop.end55, label %do_loop.body49
+  %241 = load i32, i32* %j, align 4
+  %242 = add nsw i32 %241, 1
+  store i32 %242, i32* %j, align 4
+  %243 = icmp eq i32 %241, 2
+  br i1 %243, label %do_loop.end55, label %do_loop.body49
 
 do_loop.end55:                                    ; preds = %do_loop.head54, %do_loop.body48
   br label %do_loop.head56
 
 do_loop.head56:                                   ; preds = %do_loop.end55
-  %211 = load i32, i32* %i, align 4
-  %212 = add nsw i32 %211, 1
-  store i32 %212, i32* %i, align 4
-  %213 = icmp eq i32 %211, 2
-  br i1 %213, label %do_loop.end57, label %do_loop.body48
+  %244 = load i32, i32* %i, align 4
+  %245 = add nsw i32 %244, 1
+  store i32 %245, i32* %i, align 4
+  %246 = icmp eq i32 %244, 2
+  br i1 %246, label %do_loop.end57, label %do_loop.body48
 
 do_loop.end57:                                    ; preds = %do_loop.head56, %ifcont47
-  %214 = getelementptr [4 x %complex_4], [4 x %complex_4]* %c, i32 0, i64 0
-  %215 = load %complex_4, %complex_4* %214, align 1
-  %216 = extractvalue %complex_4 %215, 0
-  %217 = extractvalue %complex_4 %215, 1
-  %218 = fcmp one float %216, 1.200000e+01
-  %219 = fcmp one float %217, 0.000000e+00
-  %220 = or i1 %218, %219
-  br i1 %220, label %then58, label %else59
+  %247 = getelementptr [4 x %complex_4], [4 x %complex_4]* %c, i32 0, i64 0
+  %248 = load %complex_4, %complex_4* %247, align 1
+  %249 = extractvalue %complex_4 %248, 0
+  %250 = extractvalue %complex_4 %248, 1
+  %251 = fcmp one float %249, 1.200000e+01
+  %252 = fcmp one float %250, 0.000000e+00
+  %253 = or i1 %251, %252
+  br i1 %253, label %then58, label %else59
 
 then58:                                           ; preds = %do_loop.end57
   call void (i8*, ...) @_lcompilers_print_error(i8* getelementptr inbounds ([5 x i8], [5 x i8]* @46, i32 0, i32 0), i8* getelementptr inbounds ([11 x i8], [11 x i8]* @"ERROR STOP", i32 0, i32 0), i8* getelementptr inbounds ([2 x i8], [2 x i8]* @45, i32 0, i32 0))
@@ -545,14 +578,14 @@ else59:                                           ; preds = %do_loop.end57
   br label %ifcont60
 
 ifcont60:                                         ; preds = %else59, %then58
-  %221 = getelementptr [4 x %complex_4], [4 x %complex_4]* %c, i32 0, i64 2
-  %222 = load %complex_4, %complex_4* %221, align 1
-  %223 = extractvalue %complex_4 %222, 0
-  %224 = extractvalue %complex_4 %222, 1
-  %225 = fcmp one float %223, 1.300000e+01
-  %226 = fcmp one float %224, 0.000000e+00
-  %227 = or i1 %225, %226
-  br i1 %227, label %then61, label %else62
+  %254 = getelementptr [4 x %complex_4], [4 x %complex_4]* %c, i32 0, i64 2
+  %255 = load %complex_4, %complex_4* %254, align 1
+  %256 = extractvalue %complex_4 %255, 0
+  %257 = extractvalue %complex_4 %255, 1
+  %258 = fcmp one float %256, 1.300000e+01
+  %259 = fcmp one float %257, 0.000000e+00
+  %260 = or i1 %258, %259
+  br i1 %260, label %then61, label %else62
 
 then61:                                           ; preds = %ifcont60
   call void (i8*, ...) @_lcompilers_print_error(i8* getelementptr inbounds ([5 x i8], [5 x i8]* @48, i32 0, i32 0), i8* getelementptr inbounds ([11 x i8], [11 x i8]* @"ERROR STOP", i32 0, i32 0), i8* getelementptr inbounds ([2 x i8], [2 x i8]* @47, i32 0, i32 0))
@@ -564,14 +597,14 @@ else62:                                           ; preds = %ifcont60
   br label %ifcont63
 
 ifcont63:                                         ; preds = %else62, %then61
-  %228 = getelementptr [4 x %complex_4], [4 x %complex_4]* %c, i32 0, i64 1
-  %229 = load %complex_4, %complex_4* %228, align 1
-  %230 = extractvalue %complex_4 %229, 0
-  %231 = extractvalue %complex_4 %229, 1
-  %232 = fcmp one float %230, 1.300000e+01
-  %233 = fcmp one float %231, 0.000000e+00
-  %234 = or i1 %232, %233
-  br i1 %234, label %then64, label %else65
+  %261 = getelementptr [4 x %complex_4], [4 x %complex_4]* %c, i32 0, i64 1
+  %262 = load %complex_4, %complex_4* %261, align 1
+  %263 = extractvalue %complex_4 %262, 0
+  %264 = extractvalue %complex_4 %262, 1
+  %265 = fcmp one float %263, 1.300000e+01
+  %266 = fcmp one float %264, 0.000000e+00
+  %267 = or i1 %265, %266
+  br i1 %267, label %then64, label %else65
 
 then64:                                           ; preds = %ifcont63
   call void (i8*, ...) @_lcompilers_print_error(i8* getelementptr inbounds ([5 x i8], [5 x i8]* @50, i32 0, i32 0), i8* getelementptr inbounds ([11 x i8], [11 x i8]* @"ERROR STOP", i32 0, i32 0), i8* getelementptr inbounds ([2 x i8], [2 x i8]* @49, i32 0, i32 0))
@@ -583,14 +616,14 @@ else65:                                           ; preds = %ifcont63
   br label %ifcont66
 
 ifcont66:                                         ; preds = %else65, %then64
-  %235 = getelementptr [4 x %complex_4], [4 x %complex_4]* %c, i32 0, i64 3
-  %236 = load %complex_4, %complex_4* %235, align 1
-  %237 = extractvalue %complex_4 %236, 0
-  %238 = extractvalue %complex_4 %236, 1
-  %239 = fcmp one float %237, 1.400000e+01
-  %240 = fcmp one float %238, 0.000000e+00
-  %241 = or i1 %239, %240
-  br i1 %241, label %then67, label %else68
+  %268 = getelementptr [4 x %complex_4], [4 x %complex_4]* %c, i32 0, i64 3
+  %269 = load %complex_4, %complex_4* %268, align 1
+  %270 = extractvalue %complex_4 %269, 0
+  %271 = extractvalue %complex_4 %269, 1
+  %272 = fcmp one float %270, 1.400000e+01
+  %273 = fcmp one float %271, 0.000000e+00
+  %274 = or i1 %272, %273
+  br i1 %274, label %then67, label %else68
 
 then67:                                           ; preds = %ifcont66
   call void (i8*, ...) @_lcompilers_print_error(i8* getelementptr inbounds ([5 x i8], [5 x i8]* @52, i32 0, i32 0), i8* getelementptr inbounds ([11 x i8], [11 x i8]* @"ERROR STOP", i32 0, i32 0), i8* getelementptr inbounds ([2 x i8], [2 x i8]* @51, i32 0, i32 0))

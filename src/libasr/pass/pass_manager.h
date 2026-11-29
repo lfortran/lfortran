@@ -34,6 +34,7 @@
 #include <libasr/pass/replace_intrinsic_function.h>
 #include <libasr/pass/replace_intrinsic_subroutine.h>
 #include <libasr/pass/loop_fusion.h>
+#include <libasr/pass/runtime_check.h>
 #include <libasr/pass/replace_sign_from_value.h>
 #include <libasr/pass/replace_class_constructor.h>
 #include <libasr/pass/unused_functions.h>
@@ -146,6 +147,7 @@ namespace LCompilers {
             {"unused_functions", &pass_unused_functions},
             {"div_to_mul", &pass_replace_div_to_mul},
             {"loop_fusion", &pass_loop_fusion},
+            {"runtime_check", &pass_runtime_check},
             {"sign_from_value", &pass_replace_sign_from_value},
             {"inline_function_calls", &pass_inline_function_calls},
             {"dead_code_removal", &pass_dead_code_removal},
@@ -555,6 +557,7 @@ namespace LCompilers {
                 {"inline_function_calls", RunFast},
                 {"promote_allocatable_to_nonallocatable", RunFast},
                 {"loop_fusion", RunFast},
+                {"runtime_check"},
             };
 
             // These are re-write passes which are already handled

@@ -1888,6 +1888,10 @@ R"(    // Initialise Numpy
     }
 
     void visit_ArrayBound(const ASR::ArrayBound_t& x) {
+        if (x.m_value) {
+            this->visit_expr(*x.m_value);
+            return;
+        }
         CHECK_FAST_C(compiler_options, x)
         visit_expr(*x.m_v);
         std::string var_name = src;

@@ -1008,6 +1008,10 @@ public:
         src = out;
     }
 
+    void visit_RuntimeCheck(const ASR::RuntimeCheck_t& /*x*/) {
+        src.clear();
+    }
+
     void visit_Assert(const ASR::Assert_t& x)
     {
         std::string indent(indentation_level * indentation_spaces, ' ');

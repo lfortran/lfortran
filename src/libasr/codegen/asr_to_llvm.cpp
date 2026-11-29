@@ -17132,6 +17132,55 @@ public:
         }
     }
 
+    llvm::Value* runtime_check_arg(ASR::expr_t* expr) {
+        if (ASR::is_a<ASR::StringConstant_t>(*expr)) {
+            return llvm_utils->get_runtime_error_string(
+                ASR::down_cast<ASR::StringConstant_t>(expr)->m_s);
+        }
+        this->visit_expr_wrapper(expr, true);
+        if (!tmp->getType()->isIntegerTy()) {
+            throw CodeGenError("RuntimeCheck argument must be a string or an integer",
+                expr->base.loc);
+        }
+        return builder->CreateSExtOrTrunc(tmp, llvm::Type::getInt32Ty(context));
+    }
+
+    void visit_RuntimeCheck(const ASR::RuntimeCheck_t &x) {
+        this->visit_expr_wrapper(x.m_cond, true);
+        llvm::Value* cond = llvm_utils->to_i1(tmp);
+        std::vector<llvm::Value*> args;
+        args.reserve(x.n_args);
+        for (size_t i = 0; i < x.n_args; i++) {
+            args.push_back(runtime_check_arg(x.m_args[i]));
+        }
+        std::vector<LLVMUtils::RuntimeLabel> labels;
+        labels.reserve(x.n_labels);
+        for (size_t i = 0; i < x.n_labels; i++) {
+            const ASR::runtime_check_label_t &label = x.m_labels[i];
+            std::vector<Location> locs;
+            locs.reserve(label.n_spans);
+            for (size_t j = 0; j < label.n_spans; j++) {
+                // A span names the source location. It is not evaluated.
+                locs.push_back(label.m_spans[j]->base.loc);
+            }
+            if (locs.empty()) {
+                locs.push_back(x.base.base.loc);
+            }
+            std::vector<llvm::Value*> label_args;
+            label_args.reserve(label.n_args);
+            for (size_t j = 0; j < label.n_args; j++) {
+                label_args.push_back(runtime_check_arg(label.m_args[j]));
+            }
+            labels.emplace_back(label.m_message ? label.m_message : "",
+                locs, label_args, label.m_primary);
+        }
+        if (labels.empty()) {
+            labels.emplace_back("", std::vector<Location>{x.base.base.loc});
+        }
+        llvm_utils->generate_runtime_error(cond, x.m_message, labels,
+            infile, location_manager, args);
+    }
+
     // Checks if target_expr is allocated and if not then allocate
     // Allocates the scalar `target_expr` unless it is allocated, and returns
     // whether it allocated it.

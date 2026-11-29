@@ -1757,6 +1757,10 @@ public:
         src = r;
     }
 
+    void visit_RuntimeCheck(const ASR::RuntimeCheck_t &/*x*/) {
+        src.clear();
+    }
+
     void visit_DebugCheckArrayBounds(const ASR::DebugCheckArrayBounds_t &x) {
         std::string r = indent;
         r += "! CheckBounds LHS = ";

@@ -117,6 +117,12 @@ stmt
     | Select(identifier? name, expr test, case_stmt* body, stmt* default, bool enable_fall_through)
     | Stop(expr? code)
     | Assert(expr test, expr? msg)
+    -- Stops the program when `cond` is true. `kind` records which check it
+    -- is. `message` is the printf format and `args` its values. Each label
+    -- is printed under the diagnostic; a span expression is not evaluated,
+    -- only its source location is. `var_name` is the user's name of the
+    -- variable, when the check has one.
+    | RuntimeCheck(expr cond, runtime_check_kind kind, identifier? var_name, string message, expr* args, runtime_check_label* labels)
     | SubroutineCall(symbol name, symbol? original_name, call_arg* args, expr? dt, bool strict_bounds_checking)
     | IntrinsicImpureSubroutine(int sub_intrinsic_id, expr* args, int overload_id)
     | Where(expr test, stmt* body, stmt* orelse)
@@ -454,6 +460,10 @@ tbind = Bind(string lang, string name)
 -- the i-th element of `components`; `left_extent` and `right_extent` are the
 -- integer(4) extents of arrays `left` and `right`.
 array_extent_check = (int left, int right, int dim, expr left_extent, expr right_extent)
+-- Which run-time check a RuntimeCheck statement is.
+runtime_check_kind = ArrayIndex | Unallocated | ShapeMismatch
+-- One source span printed under a RuntimeCheck. `spans` are not evaluated.
+runtime_check_label = (bool primary, string message, expr* spans, expr* args)
 array_index = (expr? left, expr? right, expr? step)
 coarray_index = (expr? index, codimension_type star)
 do_loop_head = (expr? v, expr? start, expr? end, expr? increment)

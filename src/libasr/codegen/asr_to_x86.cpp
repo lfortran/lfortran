@@ -491,6 +491,9 @@ public:
         m_a.add_label(".compareend" + id);
     }
 
+    void visit_RuntimeCheck(const ASR::RuntimeCheck_t &/*x*/) {
+    }
+
     void visit_Assignment(const ASR::Assignment_t &x) {
         this->visit_expr(*x.m_value);
         // RHS is in eax

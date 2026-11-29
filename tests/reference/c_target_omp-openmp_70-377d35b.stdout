@@ -59,6 +59,16 @@ int main(int argc, char* argv[])
 #pragma omp teams 
 #pragma omp distribute parallel for 
     for (i = 1; i <= 1000000; i++) {
+        if (i < 1 || i > 1 + 1000000 - 1) {
+            static const lfortran_runtime_error_label _lcompilers_rt_labels_0[] = {{1, "", NULL, 0}};
+            static const lfortran_runtime_error_info _lcompilers_rt_info_0 = {"Runtime error: Array '%s' index out of bounds. Tried to access index %d of dimension %d, but valid range is %d to %d.", _lcompilers_rt_labels_0, 1};
+            _lcompilers_runtime_error_exit(&_lcompilers_rt_info_0, "a", (int)(i), (int)(1), (int)(1), (int)(1 + 1000000 - 1));
+        }
+        if (i < 1 || i > 1 + 1000000 - 1) {
+            static const lfortran_runtime_error_label _lcompilers_rt_labels_1[] = {{1, "", NULL, 0}};
+            static const lfortran_runtime_error_info _lcompilers_rt_info_1 = {"Runtime error: Array '%s' index out of bounds. Tried to access index %d of dimension %d, but valid range is %d to %d.", _lcompilers_rt_labels_1, 1};
+            _lcompilers_runtime_error_exit(&_lcompilers_rt_info_1, "b", (int)(i), (int)(1), (int)(1), (int)(1 + 1000000 - 1));
+        }
         a->data[(0 + (1 * (i - 1)))] = (float)(i) + b->data[(0 + (1 * (i - 1)))]*(float)(340);
     }
 
