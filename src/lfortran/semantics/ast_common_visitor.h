@@ -17171,8 +17171,28 @@ public:
             ASR::ttype_t* member_target_type = ASRUtils::type_get_past_pointer(
                 member_var->m_type);
             ASR::ttype_t* arg_target_type = ASRUtils::type_get_past_pointer(arg_type);
-            if (!ASRUtils::check_equal_type(member_target_type, arg_target_type,
-                    nullptr, nullptr)) {
+            bool types_match = ASRUtils::check_equal_type(member_target_type,
+                arg_target_type, nullptr, nullptr);
+            if (!types_match &&
+                    ASR::is_a<ASR::StructType_t>(*ASRUtils::extract_type(member_var->m_type)) &&
+                    ASR::is_a<ASR::StructType_t>(*ASRUtils::extract_type(arg_type))) {
+                // CLASS(node) and TYPE(node) are the same declared type, but
+                // their structural ASR types differ in the polymorphic flag.
+                // A pointer component may be initialized from a pointer actual
+                // with that same declared type, so compare the type symbols.
+                ASR::symbol_t* member_sym = member_var->m_type_declaration
+                    ? ASRUtils::symbol_get_past_external(
+                        member_var->m_type_declaration) : nullptr;
+                ASR::symbol_t* arg_sym = ASRUtils::get_struct_sym_from_struct_expr(arg);
+                arg_sym = arg_sym ? ASRUtils::symbol_get_past_external(arg_sym) : nullptr;
+                types_match = member_sym && arg_sym
+                    && ASR::is_a<ASR::Struct_t>(*member_sym)
+                    && ASR::is_a<ASR::Struct_t>(*arg_sym)
+                    && ASRUtils::is_same_derived_type(
+                        ASR::down_cast<ASR::Struct_t>(member_sym),
+                        ASR::down_cast<ASR::Struct_t>(arg_sym));
+            }
+            if (!types_match) {
                 diag.add(Diagnostic("type mismatch in structure constructor: value of type "
                     + ASRUtils::type_to_str_with_kind(ASRUtils::expr_type(arg), arg)
                     + " cannot be the value of pointer component '"
