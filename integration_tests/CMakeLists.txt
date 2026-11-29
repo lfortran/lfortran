@@ -6024,6 +6024,9 @@ RUN(NAME optional_18 LABELS gfortran llvm)
 RUN(NAME optional_19 LABELS gfortran llvm)
 RUN(NAME optional_20 LABELS gfortran llvm)
 RUN(NAME optional_associate_01 LABELS gfortran llvm)
+RUN(NAME optional_mask_01 LABELS gfortran llvm)
+# GFortran 15 crashes in FINDLOC with an absent optional MASK
+RUN(NAME optional_mask_02 LABELS llvm)
 RUN(NAME optional_string_arg_01 LABELS gfortran llvm)
 RUN(NAME optional_string_arg_02 LABELS gfortran llvm)
 
