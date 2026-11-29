@@ -24399,13 +24399,53 @@ public:
             to_type = ASRUtils::make_Array_t_util(al, loc, to_elem,
                 arr->m_dims, arr->n_dims);
         }
+        // A scalar constant is a RealConstant. An array constant is an
+        // ArrayConstant of the default real kind, so a named constant can
+        // be initialized from sngl of a parameter array.
         ASR::expr_t *value = nullptr;
-        if (!ASRUtils::is_array(to_type)) {
-            if (ASR::expr_t *arg_value = ASRUtils::expr_value(arg)) {
+        if (ASR::expr_t *arg_value = ASRUtils::expr_value(arg)) {
+            if (!ASRUtils::is_array(to_type)) {
                 if (ASR::is_a<ASR::RealConstant_t>(*arg_value)) {
                     double dval = ASR::down_cast<ASR::RealConstant_t>(arg_value)->m_r;
                     value = ASRUtils::EXPR(ASR::make_RealConstant_t(
                         al, loc, dval, to_elem));
+                }
+            } else if (ASR::is_a<ASR::ArrayConstant_t>(*arg_value)) {
+                ASR::ArrayConstant_t *array = ASR::down_cast<ASR::ArrayConstant_t>(arg_value);
+                int64_t n = ASRUtils::get_fixed_size_of_array(array->m_type);
+                if (n >= 0) {
+                    Vec<ASR::expr_t*> elements;
+                    elements.reserve(al, static_cast<size_t>(n));
+                    bool folded = true;
+                    for (int64_t i = 0; i < n; i++) {
+                        ASR::expr_t *element = ASRUtils::fetch_ArrayConstant_value(
+                            al, array, i);
+                        if (element == nullptr
+                                || !ASR::is_a<ASR::RealConstant_t>(*element)) {
+                            folded = false;
+                            break;
+                        }
+                        double dval = ASRUtils::real_constant_get_double(
+                            ASR::down_cast<ASR::RealConstant_t>(element));
+                        elements.push_back(al, ASRUtils::make_RealConstant_util(
+                            al, loc, dval, to_elem));
+                    }
+                    if (folded) {
+                        ASR::ttype_t *src_type = ASRUtils::type_get_past_allocatable(
+                            ASRUtils::type_get_past_pointer(array->m_type));
+                        ASR::Array_t *src = ASR::down_cast<ASR::Array_t>(src_type);
+                        ASR::ttype_t *const_type = ASRUtils::TYPE(ASR::make_Array_t(
+                            al, loc, to_elem, src->m_dims, src->n_dims,
+                            ASR::array_physical_typeType::FixedSizeArray,
+                            ASR::memory_spaceType::Global));
+                        void *data = nullptr;
+                        if (n > 0) {
+                            data = ASRUtils::set_ArrayConstant_data(
+                                elements.p, elements.n, to_elem);
+                        }
+                        value = ASRUtils::EXPR(ASRUtils::make_ArrayConstant_t_util(
+                            al, loc, data, const_type, array->m_storage_format));
+                    }
                 }
             }
         }
