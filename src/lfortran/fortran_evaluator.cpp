@@ -1524,6 +1524,15 @@ static void relink_copied_symbols(Allocator &al, SymbolTable *scope,
                     st->m_parent = copy;
                 }
             }
+            // A kind specialization names its template in the same way.
+            if (st->m_kind_template != nullptr) {
+                ASR::symbol_t *copy = scope->resolve_symbol(
+                    ASRUtils::symbol_name(st->m_kind_template));
+                if (copy != nullptr && ASR::is_a<ASR::Struct_t>(
+                        *ASRUtils::symbol_get_past_external(copy))) {
+                    st->m_kind_template = copy;
+                }
+            }
             relink_copied_symbols(al, st->m_symtab, tu);
         } else if (ASR::is_a<ASR::Module_t>(*s)
                 || ASR::is_a<ASR::Program_t>(*s)

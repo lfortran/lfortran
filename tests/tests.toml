@@ -7531,6 +7531,10 @@ filename = "asr/verify/associate_block_call_target_is_function.asr"
 asr = true
 
 [[test]]
+filename = "asr/verify/struct_kind_template_is_function.asr"
+asr = true
+
+[[test]]
 filename = "asr/verify/struct_parent_is_function.asr"
 asr = true
 

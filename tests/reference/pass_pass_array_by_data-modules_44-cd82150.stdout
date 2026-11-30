@@ -310,6 +310,7 @@
                                     ()
                                     ()
                                     []
+                                    ()
                                 ),
                             fpm_new_settings:
                                 (Struct
@@ -366,6 +367,7 @@
                                     ()
                                     2 fpm_cmd_settings
                                     []
+                                    ()
                                 ),
                             warnwrite_string____1:
                                 (ExternalSymbol

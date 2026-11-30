@@ -5115,37 +5115,7 @@ public:
                 generate_MinMax(x.m_args, x.n_args, false);
                 break;
             }
-            case ASRUtils::IntrinsicElementalFunctions::SameTypeAs: {
-                if (x.m_value) {
-                    this->visit_expr(*x.m_value);
-                    break;
-                }
-                int64_t ptr_loads_copy = ptr_loads;
-                ptr_loads = 0;
-                this->visit_expr(*x.m_args[0]);
-                llvm::Value* arg0 = tmp;
-                this->visit_expr(*x.m_args[1]);
-                llvm::Value* arg1 = tmp;
-                ptr_loads = ptr_loads_copy;
-
-                ASR::symbol_t* struct_sym0 = ASRUtils::symbol_get_past_external(
-                    ASRUtils::get_struct_sym_from_struct_expr(x.m_args[0]));
-                ASR::symbol_t* struct_sym1 = ASRUtils::symbol_get_past_external(
-                    ASRUtils::get_struct_sym_from_struct_expr(x.m_args[1]));
-
-                llvm::Value* id0 = get_type_identifier(x.m_args[0], arg0, struct_sym0);
-                llvm::Value* id1 = get_type_identifier(x.m_args[1], arg1, struct_sym1);
-                if (compiler_options.new_classes) {
-                    // new_classes: compare vtable pointers
-                    tmp = builder->CreateICmpEQ(
-                        builder->CreatePtrToInt(id0, llvm::Type::getInt64Ty(context)),
-                        builder->CreatePtrToInt(id1, llvm::Type::getInt64Ty(context)));
-                } else {
-                    // old classes: compare integer type hashes
-                    tmp = builder->CreateICmpEQ(id0, id1);
-                }
-                break;
-            }
+            case ASRUtils::IntrinsicElementalFunctions::SameTypeAs:
             case ASRUtils::IntrinsicElementalFunctions::ExtendsTypeOf: {
                 if (x.m_value) {
                     this->visit_expr(*x.m_value);
@@ -5166,74 +5136,33 @@ public:
 
                 llvm::Value* id0 = get_type_identifier(x.m_args[0], arg0, struct_sym0);
                 llvm::Value* id1 = get_type_identifier(x.m_args[1], arg1, struct_sym1);
-
-                if (compiler_options.new_classes) {
-                    // new_classes: walk parent chain via TypeInfo
-                    // TypeInfo layout: { i8* name, i8* size, i8* parent_typeinfo }
-                    // vptr[-1] = TypeInfo pointer
-                    llvm::Type* i8_ptr = llvm::Type::getInt8Ty(context)->getPointerTo();
-                    llvm::Type* i64_type = llvm::Type::getInt64Ty(context);
-                    llvm::StructType* type_info_type = llvm::StructType::get(
-                        context, {i8_ptr, i8_ptr, i8_ptr}, false);
-
-                    // Get TypeInfo for MOLD (arg1)
-                    llvm::Value* vptr1_i8 = builder->CreateBitCast(id1, i8_ptr->getPointerTo());
-                    llvm::Value* ti1_ptr_ptr = llvm_utils->create_ptr_gep2(
-                        i8_ptr, vptr1_i8, llvm::ConstantInt::get(i64_type, -1, true));
-                    llvm::Value* ti_mold = llvm_utils->CreateLoad2(i8_ptr, ti1_ptr_ptr);
-
-                    // Get TypeInfo for A (arg0)
-                    llvm::Value* vptr0_i8 = builder->CreateBitCast(id0, i8_ptr->getPointerTo());
-                    llvm::Value* ti0_ptr_ptr = llvm_utils->create_ptr_gep2(
-                        i8_ptr, vptr0_i8, llvm::ConstantInt::get(i64_type, -1, true));
-                    llvm::Value* ti_a_init = llvm_utils->CreateLoad2(i8_ptr, ti0_ptr_ptr);
-
-                    // Create loop to walk A's parent chain
-                    llvm::Function* fn = builder->GetInsertBlock()->getParent();
-                    llvm::BasicBlock* loop_bb = llvm::BasicBlock::Create(context, "eto.loop", fn);
-                    llvm::BasicBlock* found_bb = llvm::BasicBlock::Create(context, "eto.found", fn);
-                    llvm::BasicBlock* not_found_bb = llvm::BasicBlock::Create(context, "eto.notfound", fn);
-                    llvm::BasicBlock* merge_bb = llvm::BasicBlock::Create(context, "eto.merge", fn);
-
-                    builder->CreateBr(loop_bb);
-                    builder->SetInsertPoint(loop_bb);
-                    llvm::PHINode* ti_current = builder->CreatePHI(i8_ptr, 2, "eto.ti");
-                    ti_current->addIncoming(ti_a_init, loop_bb->getSinglePredecessor());
-
-                    // Compare current TypeInfo with MOLD's TypeInfo
-                    llvm::Value* eq = builder->CreateICmpEQ(
-                        builder->CreatePtrToInt(ti_current, i64_type),
-                        builder->CreatePtrToInt(ti_mold, i64_type));
-                    builder->CreateCondBr(eq, found_bb, not_found_bb);
-
-                    // Not equal: check parent
-                    builder->SetInsertPoint(not_found_bb);
-                    llvm::Value* ti_cast = builder->CreateBitCast(
-                        ti_current, type_info_type->getPointerTo());
-                    llvm::Value* parent_ptr = llvm_utils->create_gep2(type_info_type, ti_cast, 2);
-                    llvm::Value* parent_ti = llvm_utils->CreateLoad2(i8_ptr, parent_ptr);
-                    llvm::Value* parent_null = builder->CreateICmpEQ(
-                        parent_ti, llvm::ConstantPointerNull::get(
-                            llvm::cast<llvm::PointerType>(i8_ptr)));
-                    // If parent is null, no more ancestors -> false
-                    // Otherwise, continue loop with parent
-                    builder->CreateCondBr(parent_null, merge_bb, loop_bb);
-                    ti_current->addIncoming(parent_ti, not_found_bb);
-
-                    // Found: result = true
-                    builder->SetInsertPoint(found_bb);
-                    builder->CreateBr(merge_bb);
-
-                    // Merge
-                    builder->SetInsertPoint(merge_bb);
-                    llvm::PHINode* result = builder->CreatePHI(
-                        llvm::Type::getInt1Ty(context), 2, "eto.result");
-                    result->addIncoming(llvm::ConstantInt::getTrue(context), found_bb);
-                    result->addIncoming(llvm::ConstantInt::getFalse(context), not_found_bb);
-                    tmp = result;
-                } else {
+                bool same_type = static_cast<ASRUtils::IntrinsicElementalFunctions>(
+                    x.m_intrinsic_id) == ASRUtils::IntrinsicElementalFunctions::SameTypeAs;
+                if (!compiler_options.new_classes) {
                     // old classes: compare integer type hashes
                     tmp = builder->CreateICmpEQ(id0, id1);
+                } else if (same_type &&
+                        x.m_overload_id == ASRUtils::SameTypeAs::exact_dynamic_type) {
+                    // The exact dynamic types, kind type parameters
+                    // included: compare vtable pointers.
+                    tmp = builder->CreateICmpEQ(
+                        builder->CreatePtrToInt(id0, llvm::Type::getInt64Ty(context)),
+                        builder->CreatePtrToInt(id1, llvm::Type::getInt64Ty(context)));
+                } else {
+                    // The runtime compares the dynamic types without their
+                    // kind type parameters, which the type-info objects
+                    // name as a type family, and walks the parents of the
+                    // first for EXTENDS_TYPE_OF.
+                    llvm::Function* fn = LLVM::get_or_declare_function(*module,
+                        same_type ? "_lfortran_same_type_as"
+                                  : "_lfortran_extends_type_of",
+                        llvm::Type::getInt32Ty(context),
+                        { llvm_utils->i8_ptr, llvm_utils->i8_ptr });
+                    llvm::Value* result = builder->CreateCall(fn, {
+                        builder->CreateBitCast(id0, llvm_utils->i8_ptr),
+                        builder->CreateBitCast(id1, llvm_utils->i8_ptr)});
+                    tmp = builder->CreateICmpNE(result,
+                        llvm::ConstantInt::get(llvm::Type::getInt32Ty(context), 0));
                 }
                 break;
             }

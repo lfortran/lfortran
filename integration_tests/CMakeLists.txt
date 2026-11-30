@@ -2531,6 +2531,7 @@ RUN(NAME extends_type_of_01 LABELS gfortran llvm)
 RUN(NAME extends_type_of_02 LABELS gfortran llvm) # polymorphic array arguments
 RUN(NAME same_type_as_01 LABELS gfortran llvm) # polymorphic array arguments
 RUN(NAME same_type_as_02 LABELS gfortran llvm) # assumed-rank polymorphic arguments
+RUN(NAME same_type_as_kind_01 LABELS llvm) # kind type parameters are not considered
 
 RUN(NAME la_constants LABELS gfortran llvm llvm_wasm llvm_wasm_emcc) # LAPACK constants
 

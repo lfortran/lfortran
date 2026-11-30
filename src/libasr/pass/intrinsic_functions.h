@@ -2002,6 +2002,12 @@ namespace Dprod {
 
 namespace SameTypeAs {
 
+    // The overload of SAME_TYPE_AS the compiler uses itself, as for the
+    // reallocation of a polymorphic variable in an assignment: whether the
+    // dynamic types are the same including their kind type parameters,
+    // which the intrinsic does not consider (16.9.183).
+    static constexpr int64_t exact_dynamic_type = 1;
+
     static ASR::expr_t *eval_SameTypeAs(Allocator &al, const Location &loc,
             ASR::ttype_t* return_type, Vec<ASR::expr_t*> &args, diag::Diagnostics& /*diag*/) {
         ASR::ttype_t *arg_type0 = ASRUtils::expr_type(args[0]);
@@ -2023,7 +2029,10 @@ namespace SameTypeAs {
             ASR::symbol_t *sym1 = ASRUtils::symbol_get_past_external(
                 ASRUtils::get_struct_sym_from_struct_expr(args[1]));
             if (sym0 && sym1 && ASR::is_a<ASR::Struct_t>(*sym0) && ASR::is_a<ASR::Struct_t>(*sym1)) {
-                return b.bool_t(sym0 == sym1, return_type);
+                // Kind type parameters are not considered (16.9.183).
+                return b.bool_t(ASRUtils::same_type_ignoring_kinds(
+                    ASR::down_cast<ASR::Struct_t>(sym0),
+                    ASR::down_cast<ASR::Struct_t>(sym1)), return_type);
             }
         }
 
@@ -2057,13 +2066,10 @@ namespace ExtendsTypeOf {
                 ASRUtils::get_struct_sym_from_struct_expr(args[1]));
             if (sym0 && sym1 &&
                 ASR::is_a<ASR::Struct_t>(*sym0) && ASR::is_a<ASR::Struct_t>(*sym1)) {
-                if (sym0 == sym1) {
-                    return b.bool_t(true, return_type);
-                }
-                bool extends = ASRUtils::is_parent(
-                    ASR::down_cast<ASR::Struct_t>(sym1),
-                    ASR::down_cast<ASR::Struct_t>(sym0));
-                return b.bool_t(extends, return_type);
+                // Kind type parameters are not considered (16.9.80).
+                return b.bool_t(ASRUtils::extends_type_ignoring_kinds(
+                    ASR::down_cast<ASR::Struct_t>(sym0),
+                    ASR::down_cast<ASR::Struct_t>(sym1)), return_type);
             }
         }
 

@@ -11,14 +11,14 @@ target datalayout = "..."
 %select_type_13_module.rectangle.6 = type { %select_type_13_module.shape.3, float, float }
 
 @_Name_shape = private unnamed_addr constant [6 x i8] c"shape\00", align 1
-@_Type_Info_select_type_13_module.shape = linkonce_odr unnamed_addr constant { i8*, i8*, i8* } { i8* getelementptr inbounds ([6 x i8], [6 x i8]* @_Name_shape, i32 0, i32 0), i8* null, i8* null }, align 8
-@_VTable_select_type_13_module.shape = linkonce_odr unnamed_addr constant { [8 x i8*] } { [8 x i8*] [i8* null, i8* bitcast ({ i8*, i8*, i8* }* @_Type_Info_select_type_13_module.shape to i8*), i8* bitcast (void (i8*, i8*, i1)* @_copy_select_type_13_module_shape to i8*), i8* bitcast (void (i8**)* @_allocate_struct_select_type_13_module_shape to i8*), i8* bitcast (void (i8*)* @finalize_StructType__shape_3_of_select_type_13_module_for_UPoly to i8*), i8* bitcast (void (i8*)* @finalize_StructType__shape_3_of_select_type_13_module_no_final_for_UPoly to i8*), i8* bitcast (void (%select_type_13_module.shape.3_class*)* @__libasr_intent_out_reset_shape to i8*), i8* null] }, align 8
+@_Type_Info_select_type_13_module.shape = linkonce_odr unnamed_addr constant { i8*, i8*, i8*, i8* } { i8* getelementptr inbounds ([6 x i8], [6 x i8]* @_Name_shape, i32 0, i32 0), i8* null, i8* null, i8* null }, align 8
+@_VTable_select_type_13_module.shape = linkonce_odr unnamed_addr constant { [8 x i8*] } { [8 x i8*] [i8* null, i8* bitcast ({ i8*, i8*, i8*, i8* }* @_Type_Info_select_type_13_module.shape to i8*), i8* bitcast (void (i8*, i8*, i1)* @_copy_select_type_13_module_shape to i8*), i8* bitcast (void (i8**)* @_allocate_struct_select_type_13_module_shape to i8*), i8* bitcast (void (i8*)* @finalize_StructType__shape_3_of_select_type_13_module_for_UPoly to i8*), i8* bitcast (void (i8*)* @finalize_StructType__shape_3_of_select_type_13_module_no_final_for_UPoly to i8*), i8* bitcast (void (%select_type_13_module.shape.3_class*)* @__libasr_intent_out_reset_shape to i8*), i8* null] }, align 8
 @_Name_circle = private unnamed_addr constant [7 x i8] c"circle\00", align 1
-@_Type_Info_select_type_13_module.circle = linkonce_odr unnamed_addr constant { i8*, i8*, i8* } { i8* getelementptr inbounds ([7 x i8], [7 x i8]* @_Name_circle, i32 0, i32 0), i8* inttoptr (i64 4 to i8*), i8* bitcast ({ i8*, i8*, i8* }* @_Type_Info_select_type_13_module.shape to i8*) }, align 8
-@_VTable_select_type_13_module.circle = linkonce_odr unnamed_addr constant { [8 x i8*] } { [8 x i8*] [i8* null, i8* bitcast ({ i8*, i8*, i8* }* @_Type_Info_select_type_13_module.circle to i8*), i8* bitcast (void (i8*, i8*, i1)* @_copy_select_type_13_module_circle to i8*), i8* bitcast (void (i8**)* @_allocate_struct_select_type_13_module_circle to i8*), i8* bitcast (void (i8*)* @finalize_StructType__circle_5_of_select_type_13_module_for_UPoly to i8*), i8* bitcast (void (i8*)* @finalize_StructType__circle_5_of_select_type_13_module_no_final_for_UPoly to i8*), i8* bitcast (void (%select_type_13_module.circle.5_class*)* @__libasr_intent_out_reset_circle to i8*), i8* bitcast (float (%select_type_13_module.circle.5_class*)* @__module_select_type_13_module_circle_area to i8*)] }, align 8
+@_Type_Info_select_type_13_module.circle = linkonce_odr unnamed_addr constant { i8*, i8*, i8*, i8* } { i8* getelementptr inbounds ([7 x i8], [7 x i8]* @_Name_circle, i32 0, i32 0), i8* inttoptr (i64 4 to i8*), i8* bitcast ({ i8*, i8*, i8*, i8* }* @_Type_Info_select_type_13_module.shape to i8*), i8* null }, align 8
+@_VTable_select_type_13_module.circle = linkonce_odr unnamed_addr constant { [8 x i8*] } { [8 x i8*] [i8* null, i8* bitcast ({ i8*, i8*, i8*, i8* }* @_Type_Info_select_type_13_module.circle to i8*), i8* bitcast (void (i8*, i8*, i1)* @_copy_select_type_13_module_circle to i8*), i8* bitcast (void (i8**)* @_allocate_struct_select_type_13_module_circle to i8*), i8* bitcast (void (i8*)* @finalize_StructType__circle_5_of_select_type_13_module_for_UPoly to i8*), i8* bitcast (void (i8*)* @finalize_StructType__circle_5_of_select_type_13_module_no_final_for_UPoly to i8*), i8* bitcast (void (%select_type_13_module.circle.5_class*)* @__libasr_intent_out_reset_circle to i8*), i8* bitcast (float (%select_type_13_module.circle.5_class*)* @__module_select_type_13_module_circle_area to i8*)] }, align 8
 @_Name_rectangle = private unnamed_addr constant [10 x i8] c"rectangle\00", align 1
-@_Type_Info_select_type_13_module.rectangle = linkonce_odr unnamed_addr constant { i8*, i8*, i8* } { i8* getelementptr inbounds ([10 x i8], [10 x i8]* @_Name_rectangle, i32 0, i32 0), i8* inttoptr (i64 8 to i8*), i8* bitcast ({ i8*, i8*, i8* }* @_Type_Info_select_type_13_module.shape to i8*) }, align 8
-@_VTable_select_type_13_module.rectangle = linkonce_odr unnamed_addr constant { [8 x i8*] } { [8 x i8*] [i8* null, i8* bitcast ({ i8*, i8*, i8* }* @_Type_Info_select_type_13_module.rectangle to i8*), i8* bitcast (void (i8*, i8*, i1)* @_copy_select_type_13_module_rectangle to i8*), i8* bitcast (void (i8**)* @_allocate_struct_select_type_13_module_rectangle to i8*), i8* bitcast (void (i8*)* @finalize_StructType__rectangle_6_of_select_type_13_module_for_UPoly to i8*), i8* bitcast (void (i8*)* @finalize_StructType__rectangle_6_of_select_type_13_module_no_final_for_UPoly to i8*), i8* bitcast (void (%select_type_13_module.rectangle.6_class*)* @__libasr_intent_out_reset_rectangle to i8*), i8* bitcast (float (%select_type_13_module.rectangle.6_class*)* @__module_select_type_13_module_rectangle_area to i8*)] }, align 8
+@_Type_Info_select_type_13_module.rectangle = linkonce_odr unnamed_addr constant { i8*, i8*, i8*, i8* } { i8* getelementptr inbounds ([10 x i8], [10 x i8]* @_Name_rectangle, i32 0, i32 0), i8* inttoptr (i64 8 to i8*), i8* bitcast ({ i8*, i8*, i8*, i8* }* @_Type_Info_select_type_13_module.shape to i8*), i8* null }, align 8
+@_VTable_select_type_13_module.rectangle = linkonce_odr unnamed_addr constant { [8 x i8*] } { [8 x i8*] [i8* null, i8* bitcast ({ i8*, i8*, i8*, i8* }* @_Type_Info_select_type_13_module.rectangle to i8*), i8* bitcast (void (i8*, i8*, i1)* @_copy_select_type_13_module_rectangle to i8*), i8* bitcast (void (i8**)* @_allocate_struct_select_type_13_module_rectangle to i8*), i8* bitcast (void (i8*)* @finalize_StructType__rectangle_6_of_select_type_13_module_for_UPoly to i8*), i8* bitcast (void (i8*)* @finalize_StructType__rectangle_6_of_select_type_13_module_no_final_for_UPoly to i8*), i8* bitcast (void (%select_type_13_module.rectangle.6_class*)* @__libasr_intent_out_reset_rectangle to i8*), i8* bitcast (float (%select_type_13_module.rectangle.6_class*)* @__module_select_type_13_module_rectangle_area to i8*)] }, align 8
 @0 = private unnamed_addr constant [2 x i8] c"\0A\00", align 1
 @string_const_data = private constant [20 x i8] c"Matched as rectangle"
 @string_const = private global %string_descriptor { i8* getelementptr inbounds ([20 x i8], [20 x i8]* @string_const_data, i32 0, i32 0), i64 20 }
@@ -215,14 +215,14 @@ then1:                                            ; preds = %.entry
   %25 = alloca i32 (...)**, align 8
   store i32 (...)** bitcast (i8** getelementptr inbounds ({ [8 x i8*] }, { [8 x i8*] }* @_VTable_select_type_13_module.shape, i32 0, i32 0, i32 2) to i32 (...)**), i32 (...)*** %25, align 8
   %26 = bitcast i32 (...)*** %25 to i8*
-  %27 = call i8* @__lfortran_dynamic_cast(i8* %26, i8* bitcast ({ i8*, i8*, i8* }* @_Type_Info_select_type_13_module.rectangle to i8*), i1 false)
+  %27 = call i8* @__lfortran_dynamic_cast(i8* %26, i8* bitcast ({ i8*, i8*, i8*, i8* }* @_Type_Info_select_type_13_module.rectangle to i8*), i1 false)
   %28 = icmp ne i8* %27, null
   store i1 %28, i1* %21, align 1
   br label %ifcont
 
 else:                                             ; preds = %.entry
   %29 = bitcast %select_type_13_module.shape.3_class* %22 to i8*
-  %30 = call i8* @__lfortran_dynamic_cast(i8* %29, i8* bitcast ({ i8*, i8*, i8* }* @_Type_Info_select_type_13_module.rectangle to i8*), i1 false)
+  %30 = call i8* @__lfortran_dynamic_cast(i8* %29, i8* bitcast ({ i8*, i8*, i8*, i8* }* @_Type_Info_select_type_13_module.rectangle to i8*), i1 false)
   %31 = icmp ne i8* %30, null
   store i1 %31, i1* %21, align 1
   br label %ifcont
@@ -256,14 +256,14 @@ then4:                                            ; preds = %else2
   %38 = alloca i32 (...)**, align 8
   store i32 (...)** bitcast (i8** getelementptr inbounds ({ [8 x i8*] }, { [8 x i8*] }* @_VTable_select_type_13_module.shape, i32 0, i32 0, i32 2) to i32 (...)**), i32 (...)*** %38, align 8
   %39 = bitcast i32 (...)*** %38 to i8*
-  %40 = call i8* @__lfortran_dynamic_cast(i8* %39, i8* bitcast ({ i8*, i8*, i8* }* @_Type_Info_select_type_13_module.circle to i8*), i1 false)
+  %40 = call i8* @__lfortran_dynamic_cast(i8* %39, i8* bitcast ({ i8*, i8*, i8*, i8* }* @_Type_Info_select_type_13_module.circle to i8*), i1 false)
   %41 = icmp ne i8* %40, null
   store i1 %41, i1* %34, align 1
   br label %ifcont6
 
 else5:                                            ; preds = %else2
   %42 = bitcast %select_type_13_module.shape.3_class* %35 to i8*
-  %43 = call i8* @__lfortran_dynamic_cast(i8* %42, i8* bitcast ({ i8*, i8*, i8* }* @_Type_Info_select_type_13_module.circle to i8*), i1 false)
+  %43 = call i8* @__lfortran_dynamic_cast(i8* %42, i8* bitcast ({ i8*, i8*, i8*, i8* }* @_Type_Info_select_type_13_module.circle to i8*), i1 false)
   %44 = icmp ne i8* %43, null
   store i1 %44, i1* %34, align 1
   br label %ifcont6
@@ -412,14 +412,14 @@ then19:                                           ; preds = %ifcont17
   %103 = alloca i32 (...)**, align 8
   store i32 (...)** bitcast (i8** getelementptr inbounds ({ [8 x i8*] }, { [8 x i8*] }* @_VTable_select_type_13_module.shape, i32 0, i32 0, i32 2) to i32 (...)**), i32 (...)*** %103, align 8
   %104 = bitcast i32 (...)*** %103 to i8*
-  %105 = call i8* @__lfortran_dynamic_cast(i8* %104, i8* bitcast ({ i8*, i8*, i8* }* @_Type_Info_select_type_13_module.circle to i8*), i1 false)
+  %105 = call i8* @__lfortran_dynamic_cast(i8* %104, i8* bitcast ({ i8*, i8*, i8*, i8* }* @_Type_Info_select_type_13_module.circle to i8*), i1 false)
   %106 = icmp ne i8* %105, null
   store i1 %106, i1* %99, align 1
   br label %ifcont21
 
 else20:                                           ; preds = %ifcont17
   %107 = bitcast %select_type_13_module.shape.3_class* %100 to i8*
-  %108 = call i8* @__lfortran_dynamic_cast(i8* %107, i8* bitcast ({ i8*, i8*, i8* }* @_Type_Info_select_type_13_module.circle to i8*), i1 false)
+  %108 = call i8* @__lfortran_dynamic_cast(i8* %107, i8* bitcast ({ i8*, i8*, i8*, i8* }* @_Type_Info_select_type_13_module.circle to i8*), i1 false)
   %109 = icmp ne i8* %108, null
   store i1 %109, i1* %99, align 1
   br label %ifcont21
@@ -453,14 +453,14 @@ then24:                                           ; preds = %else22
   %116 = alloca i32 (...)**, align 8
   store i32 (...)** bitcast (i8** getelementptr inbounds ({ [8 x i8*] }, { [8 x i8*] }* @_VTable_select_type_13_module.shape, i32 0, i32 0, i32 2) to i32 (...)**), i32 (...)*** %116, align 8
   %117 = bitcast i32 (...)*** %116 to i8*
-  %118 = call i8* @__lfortran_dynamic_cast(i8* %117, i8* bitcast ({ i8*, i8*, i8* }* @_Type_Info_select_type_13_module.rectangle to i8*), i1 false)
+  %118 = call i8* @__lfortran_dynamic_cast(i8* %117, i8* bitcast ({ i8*, i8*, i8*, i8* }* @_Type_Info_select_type_13_module.rectangle to i8*), i1 false)
   %119 = icmp ne i8* %118, null
   store i1 %119, i1* %112, align 1
   br label %ifcont26
 
 else25:                                           ; preds = %else22
   %120 = bitcast %select_type_13_module.shape.3_class* %113 to i8*
-  %121 = call i8* @__lfortran_dynamic_cast(i8* %120, i8* bitcast ({ i8*, i8*, i8* }* @_Type_Info_select_type_13_module.rectangle to i8*), i1 false)
+  %121 = call i8* @__lfortran_dynamic_cast(i8* %120, i8* bitcast ({ i8*, i8*, i8*, i8* }* @_Type_Info_select_type_13_module.rectangle to i8*), i1 false)
   %122 = icmp ne i8* %121, null
   store i1 %122, i1* %112, align 1
   br label %ifcont26

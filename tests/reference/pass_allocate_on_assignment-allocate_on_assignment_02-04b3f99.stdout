@@ -129,6 +129,7 @@
                                     ()
                                     ()
                                     []
+                                    ()
                                 )
                         })
                     allocate_on_assignment_02
@@ -271,6 +272,7 @@
                                     ()
                                     ()
                                     []
+                                    ()
                                 ),
                             t2:
                                 (Struct
@@ -323,6 +325,7 @@
                                     ()
                                     2 t
                                     []
+                                    ()
                                 )
                         })
                     allocate_on_assignment_02_m

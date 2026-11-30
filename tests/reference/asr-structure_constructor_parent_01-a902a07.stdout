@@ -88,6 +88,7 @@
                                     ()
                                     ()
                                     []
+                                    ()
                                 ),
                             e:
                                 (Variable
@@ -202,6 +203,7 @@
                                     ()
                                     2 e_t
                                     []
+                                    ()
                                 ),
                             e_t:
                                 (Struct
@@ -254,6 +256,7 @@
                                     ()
                                     2 base_t
                                     []
+                                    ()
                                 )
                         })
                     structure_constructor_parent_01
