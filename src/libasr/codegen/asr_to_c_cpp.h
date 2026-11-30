@@ -4238,9 +4238,6 @@ PyMODINIT_FUNC PyInit_lpython_module_)" + fn_name + R"((void) {
             labels += "}";
             n_labels = std::to_string(x.n_labels);
         }
-        std::string info = "&(const lfortran_runtime_error_info){\""
-            + str_escape_c(x.m_message) + "\", " + labels + ", " + n_labels
-            + "}";
         std::string args;
         auto emit_arg = [&](ASR::expr_t *arg) {
             this->visit_expr(*arg);
@@ -4258,6 +4255,24 @@ PyMODINIT_FUNC PyInit_lpython_module_)" + fn_name + R"((void) {
                 emit_arg(x.m_labels[i].m_args[j]);
             }
         }
+        // C++ has no compound literal. The helper builds the description
+        // as a local, so the exit call is not given the address of a
+        // temporary. An element check carries one label.
+        if (!is_c) {
+            const ASR::runtime_check_label_t *label =
+                x.n_labels > 0 ? &x.m_labels[0] : nullptr;
+            std::string primary = label != nullptr && label->m_primary
+                ? "1" : "0";
+            std::string label_message = label != nullptr && label->m_message
+                ? str_escape_c(label->m_message) : "";
+            return "_lcompilers_runtime_check((" + cond + "), \""
+                + str_escape_c(x.m_message) + "\", "
+                + std::to_string(x.n_labels > 0 ? 1 : 0) + ", " + primary
+                + ", \"" + label_message + "\"" + args + ")";
+        }
+        std::string info = "&(const lfortran_runtime_error_info){\""
+            + str_escape_c(x.m_message) + "\", " + labels + ", " + n_labels
+            + "}";
         return "((" + cond + ") ? (_lcompilers_runtime_error_exit(" + info
             + args + "), 0) : 0)";
     }
