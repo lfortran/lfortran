@@ -1,0 +1,13 @@
+{
+    "basename": "asr-external_intrinsic_conflict_01-84c20ce",
+    "cmd": "lfortran --semantics-only --continue-compilation --no-color {infile}",
+    "infile": "tests/errors/external_intrinsic_conflict_01.f90",
+    "infile_hash": "1161d49855bd8e763e81089906fa00f07f20486b0874f325341d6191",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "asr-external_intrinsic_conflict_01-84c20ce.stderr",
+    "stderr_hash": "152e869e0daf5dc24a577a0e9024776e1081900f9c04eedbcffdf83c",
+    "returncode": 1
+}

@@ -9918,6 +9918,14 @@ public:
                                     }
                                 } else if(sa->m_attr == AST::simple_attributeType
                                         ::AttrIntrinsic) {
+                                    if (std::find(external_procedures.begin(), external_procedures.end(), sym) != external_procedures.end()) {
+                                        diag.add(Diagnostic(
+                                            "`external` attribute conflicts with `intrinsic` attribute",
+                                            Level::Error, Stage::Semantic, {
+                                                Label("", {x.m_syms[i].loc})
+                                            }));
+                                        throw SemanticAbort();
+                                    }
                                     if (!reject_non_fortran_intrinsic_attribute(
                                             sym, x.m_syms[i].loc)) {
                                         explicit_intrinsic_procedures.push_back(sym);
@@ -9927,6 +9935,14 @@ public:
                                     }
                                 } else if (sa->m_attr == AST::simple_attributeType
                                         ::AttrExternal) {
+                                    if (std::find(explicit_intrinsic_procedures.begin(), explicit_intrinsic_procedures.end(), sym) != explicit_intrinsic_procedures.end()) {
+                                        diag.add(Diagnostic(
+                                            "`external` attribute conflicts with `intrinsic` attribute",
+                                            Level::Error, Stage::Semantic, {
+                                                Label("", {x.m_syms[i].loc})
+                                            }));
+                                        throw SemanticAbort();
+                                    }
                                     create_external_function(sym, x.m_syms[i].loc);
                                 } else if (sa->m_attr == AST::simple_attributeType
                                         ::AttrContiguous) {
@@ -11309,6 +11325,7 @@ public:
                 bool is_assumed_rank = false;
                 bool is_external = check_is_external(sym);
                 bool is_attr_external = false;
+                bool is_attr_intrinsic = false;
                 ASR::accessType s_access = dflt_access;
                 ASR::presenceType s_presence = dflt_presence;
                 ASR::storage_typeType storage_type = is_save ? ASR::storage_typeType::Save : dflt_storage;
@@ -11598,11 +11615,31 @@ public:
                                 value_attr = true;
                             } else if(sa->m_attr == AST::simple_attributeType
                                     ::AttrIntrinsic) {
+                                is_attr_intrinsic = true;
+                                if (is_attr_external ||
+                                        std::find(external_procedures.begin(), external_procedures.end(), sym) != external_procedures.end()) {
+                                    diag.add(Diagnostic(
+                                        "`external` attribute conflicts with `intrinsic` attribute",
+                                        Level::Error, Stage::Semantic, {
+                                            Label("", {s.loc})
+                                        }));
+                                    throw SemanticAbort();
+                                }
                                 if (!reject_non_fortran_intrinsic_attribute(sym, s.loc)) {
+                                    explicit_intrinsic_procedures.push_back(sym);
                                     excluded_from_symtab.push_back(sym);
                                 }
                             } else if(sa->m_attr == AST::simple_attributeType
                                     ::AttrExternal) {
+                                if (is_attr_intrinsic ||
+                                        std::find(explicit_intrinsic_procedures.begin(), explicit_intrinsic_procedures.end(), sym) != explicit_intrinsic_procedures.end()) {
+                                    diag.add(Diagnostic(
+                                        "`external` attribute conflicts with `intrinsic` attribute",
+                                        Level::Error, Stage::Semantic, {
+                                            Label("", {s.loc})
+                                        }));
+                                    throw SemanticAbort();
+                                }
                                 is_attr_external = true;
                                 // Do not force Public here: an external
                                 // procedure declared in a `private` module must

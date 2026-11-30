@@ -1,0 +1,5 @@
+semantic error: `external` attribute conflicts with `intrinsic` attribute
+ --> tests/errors/external_intrinsic_conflict_01.f90:4:16
+  |
+4 |    external :: sin
+  |                ^^^ 

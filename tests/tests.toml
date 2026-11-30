@@ -8159,3 +8159,9 @@ gpu_cuda_kernel = true
 filename = "../integration_tests/gpu_overlap_trigger_01.f90"
 gpu_cuda_kernel = true
 options = "--gpu-overlap"
+
+[[test]]
+filename = "errors/external_intrinsic_conflict_01.f90"
+asr = true
+semantics_only_cc = true
+options = "--implicit-interface"
