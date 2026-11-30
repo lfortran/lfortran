@@ -5787,8 +5787,11 @@ public:
     // resolves to, the template of a parameterized derived type.
     ASR::symbol_t* lower_allocate_derived_type_spec(AST::AttrType_t* spec,
             ASR::alloc_arg_t& alloc_arg, const Location& loc) {
-        ASR::symbol_t* sym = resolve_derived_type_spec(spec);
-        alloc_arg.m_type = ASRUtils::make_StructType_t_util(al, loc, sym, true);
+        Vec<ASR::type_param_value_t> len_values;
+        len_values.reserve(al, 0);
+        ASR::symbol_t* sym = resolve_derived_type_spec(spec, &len_values);
+        alloc_arg.m_type = attach_len_values(ASRUtils::make_StructType_t_util(al, loc, sym, true),
+            len_values.p, len_values.size());
         alloc_arg.m_sym_subclass = sym;
         return current_scope->resolve_symbol(to_lower(spec->m_name));
     }
@@ -5955,6 +5958,61 @@ public:
     }
 
     // The dynamic type that MOLD= gives a polymorphic `target`, when the
+    // The type `elem_type` of the objects an ALLOCATE with MOLD=`mold`
+    // creates, with the length type parameter values of the mold (9.7.1.2):
+    // inquiries of its parameters, or of those of its first element.
+    ASR::ttype_t* type_with_mold_len_values(ASR::ttype_t* elem_type, ASR::expr_t* mold) {
+        ASR::ttype_t* et = ASRUtils::type_get_past_array(
+            ASRUtils::type_get_past_allocatable_pointer(elem_type));
+        if (!ASR::is_a<ASR::StructType_t>(*et) || ASRUtils::is_class_type(et)) return elem_type;
+        ASR::symbol_t* ss = ASRUtils::get_struct_sym_from_struct_expr(mold);
+        if (!ss || !ASR::is_a<ASR::Struct_t>(*ASRUtils::symbol_get_past_external(ss))) return elem_type;
+        ASR::Struct_t* s = ASR::down_cast<ASR::Struct_t>(ASRUtils::symbol_get_past_external(ss));
+        if (!ASRUtils::has_len_type_params(s)) return elem_type;
+        {
+            // Values given by the declaration of the mold are used as they are.
+            ASR::StructType_t* st = ASR::down_cast<ASR::StructType_t>(et);
+            bool all_given = st->n_len_values > 0;
+            for (size_t i = 0; i < st->n_len_values; i++) {
+                all_given = all_given && st->m_len_values[i].m_kind ==
+                    ASR::string_length_kindType::ExpressionLength;
+            }
+            if (all_given) return elem_type;
+        }
+        const Location &loc = mold->base.loc;
+        ASR::expr_t* obj = mold;
+        ASR::ttype_t* mold_type = ASRUtils::type_get_past_allocatable_pointer(ASRUtils::expr_type(mold));
+        if (ASRUtils::is_array(mold_type)) {
+            ASR::ttype_t* int_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
+            size_t rank = ASRUtils::extract_n_dims_from_ttype(mold_type);
+            Vec<ASR::array_index_t> indices;
+            indices.reserve(al, rank);
+            for (size_t d = 0; d < rank; d++) {
+                ASR::array_index_t ai;
+                ai.loc = loc;
+                ai.m_left = nullptr;
+                ai.m_right = ASRUtils::EXPR(ASR::make_ArrayBound_t(al, loc, mold,
+                    ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, d + 1, int_type)),
+                    int_type, ASR::arrayboundType::LBound, nullptr));
+                ai.m_step = nullptr;
+                indices.push_back(al, ai);
+            }
+            obj = ASRUtils::EXPR(ASR::make_ArrayItem_t(al, loc, mold, indices.p, indices.size(),
+                ASRUtils::extract_type(mold_type), ASR::arraystorageType::ColMajor, nullptr, true));
+        }
+        Vec<ASR::type_param_value_t> values;
+        values.reserve(al, 1);
+        for (auto &param : ASRUtils::get_len_type_params(s)) {
+            ASR::type_param_value_t v;
+            v.loc = loc;
+            v.m_kind = ASR::string_length_kindType::ExpressionLength;
+            v.m_value = ASRUtils::EXPR(ASRUtils::getStructInstanceMember_t(al, loc,
+                (ASR::asr_t*) obj, nullptr, (ASR::symbol_t*) param.second, current_scope));
+            values.push_back(al, v);
+        }
+        return attach_len_values(ASRUtils::extract_type(elem_type), values.p, values.size());
+    }
+
     // mold is of a derived type known at compile time, as a type-spec does.
     // The dynamic type of a polymorphic mold is known only at run time.
     ASR::symbol_t* get_mold_subclass(ASR::expr_t* target, ASR::expr_t* mold) {
@@ -6134,6 +6192,7 @@ public:
                     // Each object gets its own copy of the type-spec
                     if( type_spec_arg.m_type ) {
                         new_arg.m_type = ASRUtils::duplicate_type(al, type_spec_arg.m_type);
+                        ASRUtils::copy_struct_len_values(type_spec_arg.m_type, new_arg.m_type);
                     }
                     if( type_spec_arg.m_len_expr ) {
                         ASRUtils::ExprStmtDuplicator duplicator(al);
@@ -6344,7 +6403,7 @@ public:
                                     new_arg.loc = alloc_args_vec[i].loc;
                                     new_arg.m_a = alloc_args_vec[i].m_a;
                                     new_arg.m_len_expr = len_expr;
-                                    new_arg.m_type = mold_elem_type;
+                                    new_arg.m_type = type_with_mold_len_values(mold_elem_type, mold);
                                     new_arg.m_sym_subclass = get_mold_subclass(alloc_args_vec[i].m_a, mold);
                                     new_arg.m_dims = mold_array_type->m_dims;
                                     new_arg.n_dims = mold_array_type->n_dims;
@@ -6388,7 +6447,7 @@ public:
                                     new_arg.loc = alloc_args_vec[i].loc;
                                     new_arg.m_a = alloc_args_vec[i].m_a;
                                     new_arg.m_len_expr = len_expr;
-                                    new_arg.m_type = mold_elem_type;
+                                    new_arg.m_type = type_with_mold_len_values(mold_elem_type, mold);
                                     new_arg.m_sym_subclass = get_mold_subclass(alloc_args_vec[i].m_a, mold);
                                     new_arg.m_dims = mold_dims_vec.p;
                                     new_arg.n_dims = mold_dims_vec.size();
@@ -6406,7 +6465,7 @@ public:
                                 new_arg.loc = alloc_args_vec[i].loc;
                                 new_arg.m_a = alloc_args_vec[i].m_a;
                                 new_arg.m_len_expr = nullptr;
-                                new_arg.m_type = mold_type;
+                                new_arg.m_type = type_with_mold_len_values(mold_type, mold);
                                 new_arg.m_sym_subclass = nullptr;
                                 new_arg.m_dims = nullptr;
                                 new_arg.n_dims = 0;

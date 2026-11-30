@@ -3332,11 +3332,14 @@ public:
 
                         x_arr = llvm_utils->CreateLoad2(llvm_arg_type->getPointerTo(), x_arr);
 
+                        // The length type parameter values of a type-spec
+                        // are those of the new object.
                         allocate_array_members_of_struct(
                             ASR::down_cast<ASR::Struct_t>(
                                 ASRUtils::symbol_get_past_external(ASRUtils::get_struct_sym_from_struct_expr(tmp_expr))),
                             x_arr,
-                            curr_arg_m_a_type);
+                            curr_arg.m_type && ASR::is_a<ASR::StructType_t>(*curr_arg.m_type)
+                                ? curr_arg.m_type : curr_arg_m_a_type);
                         if (m_source && !m_source_is_class && !curr_arg.m_type) {
                             if (source_is_allocatable_or_pointer) {
                                 tmp = visit_allocatable_or_pointer_source(m_source);
@@ -3501,7 +3504,21 @@ public:
                         }
 
                         if (ASR::is_a<ASR::StructType_t>(*dest_asr_type)) {
-                            allocate_array_members_of_struct(ASR::down_cast<ASR::Struct_t>(dest_class_sym), x_arr, ASRUtils::symbol_type(dest_class_sym));
+                            // The new object has the length type parameter
+                            // values of the type-spec.
+                            ASR::ttype_t* init_type = curr_arg.m_type &&
+                                    ASR::is_a<ASR::StructType_t>(*curr_arg.m_type)
+                                ? ASRUtils::make_StructType_t_util(al, curr_arg.m_type->base.loc,
+                                    dest_class_sym, true) : ASRUtils::symbol_type(dest_class_sym);
+                            if (curr_arg.m_type && ASR::is_a<ASR::StructType_t>(*curr_arg.m_type)) {
+                                ASR::StructType_t* spec = ASR::down_cast<ASR::StructType_t>(curr_arg.m_type);
+                                ASR::StructType_t* it = ASR::down_cast<ASR::StructType_t>(init_type);
+                                init_type = ASRUtils::TYPE(ASR::make_StructType_t(al, init_type->base.loc,
+                                    it->m_data_member_types, it->n_data_member_types,
+                                    it->m_member_function_types, it->n_member_function_types,
+                                    true, false, spec->m_len_values, spec->n_len_values));
+                            }
+                            allocate_array_members_of_struct(ASR::down_cast<ASR::Struct_t>(dest_class_sym), x_arr, init_type);
                         }
                         if (m_source && !m_source_is_class && !curr_arg.m_type) {
                             llvm::Value* src = nullptr; {
@@ -3744,7 +3761,8 @@ public:
                         llvm::Value* x_arr_ = llvm_utils->CreateLoad2(type->getPointerTo(), x_arr);
                         allocate_array_members_of_struct_arrays(
                             ASRUtils::get_struct_sym_from_struct_expr(tmp_expr), x_arr_,
-                            ASRUtils::expr_type(tmp_expr), allocated_subclass);
+                            ASRUtils::expr_type(tmp_expr), allocated_subclass,
+                            curr_arg.m_type ? ASRUtils::type_get_past_array(curr_arg.m_type) : nullptr);
                     }
                 };
                 if (m_stat && check_allocated && is_allocated != nullptr) {
@@ -9945,7 +9963,7 @@ public:
     // `element_type`, when given, is the type each element is created with,
     // such as that of the type-spec of an ALLOCATE statement.
     void allocate_array_members_of_struct_arrays(ASR::symbol_t* type_declaration, llvm::Value* ptr, ASR::ttype_t* v_m_type,
-            ASR::Struct_t* allocated_subclass = nullptr) {
+            ASR::Struct_t* allocated_subclass = nullptr, ASR::ttype_t* element_type = nullptr) {
         ASR::array_physical_typeType phy_type = ASRUtils::extract_physical_type(v_m_type);
         llvm::Type* el_type = llvm_utils->get_type_from_ttype_t_util(
             ASRUtils::extract_type(v_m_type), type_declaration, module.get());
@@ -10044,12 +10062,23 @@ public:
                     }
                 }
                 if (allocated_subclass) {
+                    // The type-spec gives the length type parameter values.
+                    ASR::ttype_t* subclass_type = ASRUtils::symbol_type(&allocated_subclass->base);
+                    if (element_type && ASR::is_a<ASR::StructType_t>(*element_type)) {
+                        ASR::StructType_t* spec = ASR::down_cast<ASR::StructType_t>(element_type);
+                        ASR::StructType_t* st = ASR::down_cast<ASR::StructType_t>(subclass_type);
+                        subclass_type = ASRUtils::TYPE(ASR::make_StructType_t(al, subclass_type->base.loc,
+                            st->m_data_member_types, st->n_data_member_types,
+                            st->m_member_function_types, st->n_member_function_types,
+                            true, false, spec->m_len_values, spec->n_len_values));
+                    }
                     allocate_array_members_of_struct(allocated_subclass, ptr_i,
-                        ASRUtils::symbol_type(&allocated_subclass->base), false, true, true);
+                        subclass_type, false, true, true);
                 } else {
                     allocate_array_members_of_struct(
                         ASR::down_cast<ASR::Struct_t>(ASRUtils::symbol_get_past_external(type_declaration)),
-                            ptr_i, ASRUtils::extract_type(v_m_type), false, true, true);
+                            ptr_i, element_type && ASR::is_a<ASR::StructType_t>(*element_type)
+                                ? element_type : ASRUtils::extract_type(v_m_type), false, true, true);
                 }
                 LLVM::CreateStore(*builder,
                     builder->CreateAdd(llvm_utils->CreateLoad2(t, llvmi),
