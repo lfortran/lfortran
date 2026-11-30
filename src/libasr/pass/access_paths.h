@@ -504,6 +504,7 @@ public:
             case ASR::stmtType::ReAlloc:
             case ASR::stmtType::Assignment:
             case ASR::stmtType::DebugCheckArrayBounds:
+            case ASR::stmtType::RuntimeCheck:
             case ASR::stmtType::Associate:
             case ASR::stmtType::Cycle:
             case ASR::stmtType::Exit:

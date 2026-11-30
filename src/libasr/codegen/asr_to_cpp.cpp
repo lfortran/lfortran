@@ -861,6 +861,7 @@ Kokkos::View<T*> from_std_vector(const std::vector<T> &v)
     }
 
     void visit_ArrayItem(const ASR::ArrayItem_t &x) {
+        std::string checks = element_runtime_checks_expression(x);
         this->visit_expr(*x.m_v);
         std::string array = src;
         std::string out = array;
@@ -884,6 +885,9 @@ Kokkos::View<T*> from_std_vector(const std::vector<T> &v)
         out += ")";
         last_expr_precedence = 2;
         src = out;
+        if (!checks.empty()) {
+            src = "(" + checks + ", " + src + ")";
+        }
     }
 
 };

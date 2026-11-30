@@ -458,6 +458,7 @@ void collect_evaluated_elements(ASR::stmt_t **body, size_t n,
             items->push_back(const_cast<ASR::ArrayItem_t*>(&x));
             ASR::BaseWalkVisitor<Evaluated>::visit_ArrayItem(x);
         }
+        void visit_RuntimeCheck(const ASR::RuntimeCheck_t &) {}
     };
     for (size_t i = 0; i < n && !stopped; i++) {
         ASR::stmt_t *s = body[i];
@@ -504,6 +505,7 @@ void collect_elements(ASR::stmt_t **body, size_t n,
             if (!k.empty()) keys->insert(k);
             ASRUtils::BlockBodyWalkVisitor<All>::visit_ArrayItem(x);
         }
+        void visit_RuntimeCheck(const ASR::RuntimeCheck_t &) {}
     } a;
     a.keys = &keys;
     for (size_t i = 0; i < n; i++) a.visit_stmt(*body[i]);

@@ -256,25 +256,25 @@ then27:                                           ; preds = %do_loop.body26
 ifcont28:                                         ; preds = %do_loop.body26
   %72 = load i32, i32* %i, align 4
   %73 = sext i32 %72 to i64
-  %74 = icmp slt i64 %73, 1
-  %75 = load i32, i32* %i, align 4
-  %76 = sext i32 %75 to i64
-  %77 = icmp sgt i64 %76, 3
-  %78 = or i1 %74, %77
-  %79 = load i32, i32* %i, align 4
-  br i1 %78, label %then29, label %ifcont30
+  %74 = sub i64 %73, 1
+  %75 = mul i64 1, %74
+  %76 = add i64 0, %75
+  %77 = getelementptr [4 x i32], [4 x i32]* %b, i32 0, i64 %76
+  %78 = load i32, i32* %i, align 4
+  %79 = sext i32 %78 to i64
+  %80 = icmp slt i64 %79, 1
+  %81 = load i32, i32* %i, align 4
+  %82 = sext i32 %81 to i64
+  %83 = icmp sgt i64 %82, 3
+  %84 = or i1 %80, %83
+  %85 = load i32, i32* %i, align 4
+  br i1 %84, label %then29, label %ifcont30
 
 then29:                                           ; preds = %ifcont28
-  call void (i8*, ...) @_lcompilers_runtime_error_exit(i8* bitcast ({ i8*, { i8, i8*, { i8*, i32, i32, i32, i32 }*, i32 }*, i32 }* @30 to i8*), i8* getelementptr inbounds ([2 x i8], [2 x i8]* @0, i32 0, i32 0), i32 %79, i32 1, i32 1, i32 3)
+  call void (i8*, ...) @_lcompilers_runtime_error_exit(i8* bitcast ({ i8*, { i8, i8*, { i8*, i32, i32, i32, i32 }*, i32 }*, i32 }* @30 to i8*), i8* getelementptr inbounds ([2 x i8], [2 x i8]* @0, i32 0, i32 0), i32 %85, i32 1, i32 1, i32 3)
   unreachable
 
 ifcont30:                                         ; preds = %ifcont28
-  %80 = load i32, i32* %i, align 4
-  %81 = sext i32 %80 to i64
-  %82 = sub i64 %81, 1
-  %83 = mul i64 1, %82
-  %84 = add i64 0, %83
-  %85 = getelementptr [4 x i32], [4 x i32]* %b, i32 0, i64 %84
   %86 = load i32, i32* %i, align 4
   %87 = sext i32 %86 to i64
   %88 = sub i64 %87, 1
@@ -283,7 +283,7 @@ ifcont30:                                         ; preds = %ifcont28
   %91 = getelementptr [3 x i32], [3 x i32]* %a, i32 0, i64 %90
   %92 = load i32, i32* %91, align 4
   %93 = sub i32 %92, 10
-  store i32 %93, i32* %85, align 4
+  store i32 %93, i32* %77, align 4
   br label %do_loop.head31
 
 do_loop.head31:                                   ; preds = %ifcont30

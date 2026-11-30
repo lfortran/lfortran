@@ -2291,10 +2291,10 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
         Vec<ASR::expr_t*> components;
         components.reserve(al, 1);
         components.push_back(al, result);
-        pass_result.push_back(al, ASRUtils::STMT(ASR::make_DebugCheckArrayBounds_t(
-            al, loc, duplicator.duplicate_expr(target),
+        ASRUtils::append_shape_runtime_checks(al, loc,
+            duplicator.duplicate_expr(target),
             components.p, components.size(), checks.p, checks.size(),
-            move_allocation, false)));
+            move_allocation, false, pass_result);
     }
 
     bool insert_realloc_for_indexed_value(ASR::expr_t* target,
@@ -3121,6 +3121,11 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
         (void)x;
     }
 
+    // A bounds check reads shapes. It is not an array operation to lower.
+    void visit_RuntimeCheck(const ASR::RuntimeCheck_t& x) {
+        (void)x;
+    }
+
     bool is_looping_necessary_for_bitcast(ASR::expr_t* value) {
         if (ASR::is_a<ASR::BitCast_t>(*value)) {
             ASR::BitCast_t* bit_cast = ASR::down_cast<ASR::BitCast_t>(value);
@@ -3449,8 +3454,9 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
                         ASRUtils::get_past_array_physical_cast(components[i]));
                 }
                 if (!have_same_compile_time_shape(components[0], components)) {
-                    pass_result.push_back(al, PassUtils::make_DebugCheckArrayBounds(al, loc,
-                        duplicator.duplicate_expr(components[0]), checked, false));
+                    PassUtils::append_array_shape_checks(al, loc,
+                        duplicator.duplicate_expr(components[0]), checked, false,
+                        pass_result);
                 }
             }
         }
@@ -3630,9 +3636,9 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
                 Vec<ASR::expr_t*> components;
                 components.reserve(al, 1);
                 components.push_back(al, checked_constructor);
-                stmts.push_back(al, PassUtils::make_DebugCheckArrayBounds(
+                PassUtils::append_array_shape_checks(
                     al, x.base.base.loc, expr_duplicator.duplicate_expr(xx.m_target),
-                    components, false));
+                    components, false, stmts);
                 if (pass_result.size() == 0 && !remove_original_stmt) {
                     stmts.push_back(al, const_cast<ASR::stmt_t*>(&x.base));
                 }
@@ -3784,8 +3790,9 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
 
             if (debug_inserted.find(&x) == debug_inserted.end()) {
                 if (!conforms_at_compile_time && vars.size() > 0) {
-                    pass_result.push_back(al, PassUtils::make_DebugCheckArrayBounds(al,
-                        x.base.base.loc, d_target, vars, x.m_move_allocation));
+                    PassUtils::append_array_shape_checks(al,
+                        x.base.base.loc, d_target, vars, x.m_move_allocation,
+                        pass_result);
                 }
                 // An array passed to an optional dummy has a shape only if
                 // it is present, and then it must conform too
@@ -3804,13 +3811,15 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
                     optional_vars.push_back(al, expr_duplicator.duplicate_expr(optional.array));
                     Vec<ASR::stmt_t*> check_body;
                     check_body.reserve(al, 1);
-                    check_body.push_back(al, PassUtils::make_DebugCheckArrayBounds(al,
+                    PassUtils::append_array_shape_checks(al,
                         x.base.base.loc, expr_duplicator.duplicate_expr(x.m_target),
-                        optional_vars, x.m_move_allocation));
-                    pass_result.push_back(al, ASRUtils::STMT(ASR::make_If_t(al,
-                        x.base.base.loc, nullptr,
-                        expr_duplicator.duplicate_expr(optional.is_present),
-                        check_body.p, check_body.size(), nullptr, 0)));
+                        optional_vars, x.m_move_allocation, check_body);
+                    if (check_body.size() > 0) {
+                        pass_result.push_back(al, ASRUtils::STMT(ASR::make_If_t(al,
+                            x.base.base.loc, nullptr,
+                            expr_duplicator.duplicate_expr(optional.is_present),
+                            check_body.p, check_body.size(), nullptr, 0)));
+                    }
                 }
                 if (!x.m_move_allocation) {
                     debug_inserted.insert(&x);
@@ -3836,9 +3845,9 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
                 Vec<ASR::expr_t*> check_components;
                 check_components.reserve(al, 1);
                 check_components.push_back(al, expr_duplicator.duplicate_expr(underlying_target));
-                pass_result.push_back(al, ASRUtils::STMT(ASR::make_DebugCheckArrayBounds_t(
-                    al, loc, d_target, check_components.p, check_components.size(),
-                    nullptr, 0, x.m_move_allocation, true)));
+                ASRUtils::append_shape_runtime_checks(al, loc, d_target,
+                    check_components.p, check_components.size(),
+                    nullptr, 0, x.m_move_allocation, true, pass_result);
                 debug_inserted.insert(&x);
             }
         }

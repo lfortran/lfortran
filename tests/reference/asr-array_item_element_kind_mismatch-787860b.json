@@ -2,7 +2,7 @@
     "basename": "asr-array_item_element_kind_mismatch-787860b",
     "cmd": "lfortran --show-asr --no-color {infile} -o {outfile}",
     "infile": "tests/asr/verify/array_item_element_kind_mismatch.asr",
-    "infile_hash": "f4596f1d01ed1fdeedfaa90d073590d6275421c45fa13c47f8bae75f",
+    "infile_hash": "a2b90b71365a2155fae7f5b768948cab0c4cbd36828446bc62446792",
     "outfile": null,
     "outfile_hash": null,
     "stdout": null,

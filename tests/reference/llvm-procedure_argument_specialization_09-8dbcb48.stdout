@@ -168,13 +168,13 @@ define internal void @host.__module_procedure_argument_specialization_09_host___
   %i = alloca i32, align 4
   %2 = load i32, i32* %1, align 1
   %3 = icmp eq i32 %2, 0
-  br i1 %3, label %then, label %else10
+  br i1 %3, label %then, label %else12
 
 then:                                             ; preds = %.entry
   store i32 1, i32* %i, align 4
   br label %loop.head
 
-loop.head:                                        ; preds = %ifcont6, %then
+loop.head:                                        ; preds = %ifcont8, %then
   %4 = load i32, i32* %i, align 4
   %5 = icmp sle i32 %4, 8
   %6 = load i32, i32* %1, align 1
@@ -223,57 +223,72 @@ else:                                             ; preds = %ifcont
 ifcont3:                                          ; preds = %else, %then2
   %29 = load i1, i1* %is_associated, align 1
   %30 = xor i1 %29, true
-  br i1 %30, label %then4, label %else5
+  br i1 %30, label %then4, label %else7
 
 then4:                                            ; preds = %ifcont3
   %31 = load i32, i32* %i, align 4
   %32 = sext i32 %31 to i64
-  %33 = sub i64 %32, 1
-  %34 = mul i64 1, %33
-  %35 = add i64 0, %34
-  %36 = getelementptr [8 x %procedure_argument_specialization_09_host.__lcompilers_frame_slot_host.19], [8 x %procedure_argument_specialization_09_host.__lcompilers_frame_slot_host.19]* @__module_procedure_argument_specialization_09_host_host.__lcompilers_frame_slots, i32 0, i64 %35
-  %37 = getelementptr %procedure_argument_specialization_09_host.__lcompilers_frame_slot_host.19, %procedure_argument_specialization_09_host.__lcompilers_frame_slot_host.19* %36, i32 0, i32 0
-  store %procedure_argument_specialization_09_host.__lcompilers_frame_host.18* %__lcompilers_frame, %procedure_argument_specialization_09_host.__lcompilers_frame_host.18** %37, align 8
+  %33 = icmp slt i64 %32, 1
+  %34 = load i32, i32* %i, align 4
+  %35 = sext i32 %34 to i64
+  %36 = icmp sgt i64 %35, 8
+  %37 = or i1 %33, %36
   %38 = load i32, i32* %i, align 4
-  store i32 %38, i32* %1, align 1
-  br label %ifcont6
+  br i1 %37, label %then5, label %ifcont6
 
-else5:                                            ; preds = %ifcont3
-  br label %ifcont6
+then5:                                            ; preds = %then4
+  call void (i8*, ...) @_lcompilers_runtime_error_exit(i8* bitcast ({ i8*, { i8, i8*, { i8*, i32, i32, i32, i32 }*, i32 }*, i32 }* @6 to i8*), i8* getelementptr inbounds ([25 x i8], [25 x i8]* @0, i32 0, i32 0), i32 %38, i32 1, i32 1, i32 8)
+  unreachable
 
-ifcont6:                                          ; preds = %else5, %then4
+ifcont6:                                          ; preds = %then4
   %39 = load i32, i32* %i, align 4
-  %40 = add i32 %39, 1
-  store i32 %40, i32* %i, align 4
+  %40 = sext i32 %39 to i64
+  %41 = sub i64 %40, 1
+  %42 = mul i64 1, %41
+  %43 = add i64 0, %42
+  %44 = getelementptr [8 x %procedure_argument_specialization_09_host.__lcompilers_frame_slot_host.19], [8 x %procedure_argument_specialization_09_host.__lcompilers_frame_slot_host.19]* @__module_procedure_argument_specialization_09_host_host.__lcompilers_frame_slots, i32 0, i64 %43
+  %45 = getelementptr %procedure_argument_specialization_09_host.__lcompilers_frame_slot_host.19, %procedure_argument_specialization_09_host.__lcompilers_frame_slot_host.19* %44, i32 0, i32 0
+  store %procedure_argument_specialization_09_host.__lcompilers_frame_host.18* %__lcompilers_frame, %procedure_argument_specialization_09_host.__lcompilers_frame_host.18** %45, align 8
+  %46 = load i32, i32* %i, align 4
+  store i32 %46, i32* %1, align 1
+  br label %ifcont8
+
+else7:                                            ; preds = %ifcont3
+  br label %ifcont8
+
+ifcont8:                                          ; preds = %else7, %ifcont6
+  %47 = load i32, i32* %i, align 4
+  %48 = add i32 %47, 1
+  store i32 %48, i32* %i, align 4
   br label %loop.head
 
 loop.end:                                         ; preds = %loop.head
-  %41 = load i32, i32* %1, align 1
-  %42 = icmp eq i32 %41, 0
-  br i1 %42, label %then7, label %else8
+  %49 = load i32, i32* %1, align 1
+  %50 = icmp eq i32 %49, 0
+  br i1 %50, label %then9, label %else10
 
-then7:                                            ; preds = %loop.end
-  %43 = load i8*, i8** getelementptr inbounds (%string_descriptor, %string_descriptor* @string_const, i32 0, i32 0), align 8
-  call void (i8*, ...) @_lcompilers_print_error(i8* getelementptr inbounds ([10 x i8], [10 x i8]* @8, i32 0, i32 0), i8* getelementptr inbounds ([11 x i8], [11 x i8]* @"ERROR STOP", i32 0, i32 0), i64 172, i8* %43, i8* getelementptr inbounds ([2 x i8], [2 x i8]* @7, i32 0, i32 0))
+then9:                                            ; preds = %loop.end
+  %51 = load i8*, i8** getelementptr inbounds (%string_descriptor, %string_descriptor* @string_const, i32 0, i32 0), align 8
+  call void (i8*, ...) @_lcompilers_print_error(i8* getelementptr inbounds ([10 x i8], [10 x i8]* @8, i32 0, i32 0), i8* getelementptr inbounds ([11 x i8], [11 x i8]* @"ERROR STOP", i32 0, i32 0), i64 172, i8* %51, i8* getelementptr inbounds ([2 x i8], [2 x i8]* @7, i32 0, i32 0))
   call void @_lfortran_internal_alloc_finalize()
   call void @exit(i32 1)
-  br label %ifcont9
-
-else8:                                            ; preds = %loop.end
-  br label %ifcont9
-
-ifcont9:                                          ; preds = %else8, %then7
   br label %ifcont11
 
-else10:                                           ; preds = %.entry
+else10:                                           ; preds = %loop.end
   br label %ifcont11
 
-ifcont11:                                         ; preds = %else10, %ifcont9
-  %44 = load i32, i32* %1, align 1
-  store i32 %44, i32* %index, align 1
+ifcont11:                                         ; preds = %else10, %then9
+  br label %ifcont13
+
+else12:                                           ; preds = %.entry
+  br label %ifcont13
+
+ifcont13:                                         ; preds = %else12, %ifcont11
+  %52 = load i32, i32* %1, align 1
+  store i32 %52, i32* %index, align 1
   br label %return
 
-return:                                           ; preds = %ifcont11
+return:                                           ; preds = %ifcont13
   br label %FINALIZE_SYMTABLE___lcompilers_acquire_frame_slot
 
 FINALIZE_SYMTABLE___lcompilers_acquire_frame_slot: ; preds = %return

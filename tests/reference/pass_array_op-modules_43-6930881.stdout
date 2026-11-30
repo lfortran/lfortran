@@ -454,6 +454,114 @@
                                                     RowMajor
                                                     ()
                                                     .false.
+                                                    [(RuntimeCheck
+                                                        (LogicalNot
+                                                            (IntrinsicImpureFunction
+                                                                Allocated
+                                                                [(Var 4 sources)]
+                                                                0
+                                                                (Logical 4)
+                                                                ()
+                                                            )
+                                                            (Logical 4)
+                                                            ()
+                                                        )
+                                                        Unallocated
+                                                        sources
+                                                        "Array '%s' is indexed but not allocated."
+                                                        [(StringConstant
+                                                            "sources"
+                                                            (String 1 (IntegerConstant 7 (Integer 8) Decimal) ExpressionLength DescriptorString)
+                                                        )]
+                                                        [(.true.
+                                                        ""
+                                                        [(Var 4 sources)]
+                                                        [])]
+                                                    )
+                                                    (RuntimeCheck
+                                                        (LogicalBinOp
+                                                            (IntegerCompare
+                                                                (Cast
+                                                                    (Var 4 __1__libasr_index_)
+                                                                    IntegerToInteger
+                                                                    (Integer 8)
+                                                                    ()
+                                                                    ()
+                                                                )
+                                                                Lt
+                                                                (ArrayBound
+                                                                    (Var 4 sources)
+                                                                    (IntegerConstant 1 (Integer 4) Decimal)
+                                                                    (Integer 8)
+                                                                    LBound
+                                                                    ()
+                                                                )
+                                                                (Logical 4)
+                                                                ()
+                                                            )
+                                                            Or
+                                                            (IntegerCompare
+                                                                (Cast
+                                                                    (Var 4 __1__libasr_index_)
+                                                                    IntegerToInteger
+                                                                    (Integer 8)
+                                                                    ()
+                                                                    ()
+                                                                )
+                                                                Gt
+                                                                (ArrayBound
+                                                                    (Var 4 sources)
+                                                                    (IntegerConstant 1 (Integer 4) Decimal)
+                                                                    (Integer 8)
+                                                                    UBound
+                                                                    ()
+                                                                )
+                                                                (Logical 4)
+                                                                ()
+                                                            )
+                                                            (Logical 4)
+                                                            ()
+                                                        )
+                                                        ArrayIndex
+                                                        sources
+                                                        "Array '%s' index out of bounds. Tried to access index %d of dimension %d, but valid range is %d to %d."
+                                                        [(StringConstant
+                                                            "sources"
+                                                            (String 1 (IntegerConstant 7 (Integer 8) Decimal) ExpressionLength DescriptorString)
+                                                        )
+                                                        (Var 4 __1__libasr_index_)
+                                                        (IntegerConstant 1 (Integer 4) Decimal)
+                                                        (Cast
+                                                            (ArrayBound
+                                                                (Var 4 sources)
+                                                                (IntegerConstant 1 (Integer 4) Decimal)
+                                                                (Integer 8)
+                                                                LBound
+                                                                ()
+                                                            )
+                                                            IntegerToInteger
+                                                            (Integer 4)
+                                                            ()
+                                                            ()
+                                                        )
+                                                        (Cast
+                                                            (ArrayBound
+                                                                (Var 4 sources)
+                                                                (IntegerConstant 1 (Integer 4) Decimal)
+                                                                (Integer 8)
+                                                                UBound
+                                                                ()
+                                                            )
+                                                            IntegerToInteger
+                                                            (Integer 4)
+                                                            ()
+                                                            ()
+                                                        )]
+                                                        [(.true.
+                                                        ""
+                                                        [(Var 4 sources)]
+                                                        [])]
+                                                    )]
                                                 )
                                                 (ArrayItem
                                                     (Var 4 sources)
@@ -475,6 +583,114 @@
                                                     RowMajor
                                                     ()
                                                     .false.
+                                                    [(RuntimeCheck
+                                                        (LogicalNot
+                                                            (IntrinsicImpureFunction
+                                                                Allocated
+                                                                [(Var 4 sources)]
+                                                                0
+                                                                (Logical 4)
+                                                                ()
+                                                            )
+                                                            (Logical 4)
+                                                            ()
+                                                        )
+                                                        Unallocated
+                                                        sources
+                                                        "Array '%s' is indexed but not allocated."
+                                                        [(StringConstant
+                                                            "sources"
+                                                            (String 1 (IntegerConstant 7 (Integer 8) Decimal) ExpressionLength DescriptorString)
+                                                        )]
+                                                        [(.true.
+                                                        ""
+                                                        [(Var 4 sources)]
+                                                        [])]
+                                                    )
+                                                    (RuntimeCheck
+                                                        (LogicalBinOp
+                                                            (IntegerCompare
+                                                                (Cast
+                                                                    (Var 4 __1_t)
+                                                                    IntegerToInteger
+                                                                    (Integer 8)
+                                                                    ()
+                                                                    ()
+                                                                )
+                                                                Lt
+                                                                (ArrayBound
+                                                                    (Var 4 sources)
+                                                                    (IntegerConstant 1 (Integer 4) Decimal)
+                                                                    (Integer 8)
+                                                                    LBound
+                                                                    ()
+                                                                )
+                                                                (Logical 4)
+                                                                ()
+                                                            )
+                                                            Or
+                                                            (IntegerCompare
+                                                                (Cast
+                                                                    (Var 4 __1_t)
+                                                                    IntegerToInteger
+                                                                    (Integer 8)
+                                                                    ()
+                                                                    ()
+                                                                )
+                                                                Gt
+                                                                (ArrayBound
+                                                                    (Var 4 sources)
+                                                                    (IntegerConstant 1 (Integer 4) Decimal)
+                                                                    (Integer 8)
+                                                                    UBound
+                                                                    ()
+                                                                )
+                                                                (Logical 4)
+                                                                ()
+                                                            )
+                                                            (Logical 4)
+                                                            ()
+                                                        )
+                                                        ArrayIndex
+                                                        sources
+                                                        "Array '%s' index out of bounds. Tried to access index %d of dimension %d, but valid range is %d to %d."
+                                                        [(StringConstant
+                                                            "sources"
+                                                            (String 1 (IntegerConstant 7 (Integer 8) Decimal) ExpressionLength DescriptorString)
+                                                        )
+                                                        (Var 4 __1_t)
+                                                        (IntegerConstant 1 (Integer 4) Decimal)
+                                                        (Cast
+                                                            (ArrayBound
+                                                                (Var 4 sources)
+                                                                (IntegerConstant 1 (Integer 4) Decimal)
+                                                                (Integer 8)
+                                                                LBound
+                                                                ()
+                                                            )
+                                                            IntegerToInteger
+                                                            (Integer 4)
+                                                            ()
+                                                            ()
+                                                        )
+                                                        (Cast
+                                                            (ArrayBound
+                                                                (Var 4 sources)
+                                                                (IntegerConstant 1 (Integer 4) Decimal)
+                                                                (Integer 8)
+                                                                UBound
+                                                                ()
+                                                            )
+                                                            IntegerToInteger
+                                                            (Integer 4)
+                                                            ()
+                                                            ()
+                                                        )]
+                                                        [(.true.
+                                                        ""
+                                                        [(Var 4 sources)]
+                                                        [])]
+                                                    )]
                                                 )
                                                 ()
                                                 .false.

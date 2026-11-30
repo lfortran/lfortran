@@ -62,7 +62,7 @@ void main2() {
     b->dims[0].length = 4;
     int32_t i;
     for (i = 1; i <= 3; i++) {
-        a->data->operator[](i - a->dims[0].lower_bound) = i + 10;
+        (((i < 1 || i > 3) ? (_lcompilers_runtime_error_exit(&(const lfortran_runtime_error_info){"Runtime error: Array '%s' index out of bounds. Tried to access index %d of dimension %d, but valid range is %d to %d.", (const lfortran_runtime_error_label[]){{1, "", nullptr, 0}}, 1}, "a", (int)(i), (int)(1), (int)(1), (int)(3)), 0) : 0), a->data->operator[](i - a->dims[0].lower_bound)) = i + 10;
     }
     if (a->data->operator[](1 - a->dims[0].lower_bound) != 11) {
         std::cerr << "ERROR STOP" << std::endl;
@@ -77,7 +77,7 @@ void main2() {
         exit(1);
     }
     for (i = 11; i <= 14; i++) {
-        b->data->operator[](i - 10 - b->dims[0].lower_bound) = i;
+        (((i - 10 < 1 || i - 10 > 4) ? (_lcompilers_runtime_error_exit(&(const lfortran_runtime_error_info){"Runtime error: Array '%s' index out of bounds. Tried to access index %d of dimension %d, but valid range is %d to %d.", (const lfortran_runtime_error_label[]){{1, "", nullptr, 0}}, 1}, "b", (int)(i - 10), (int)(1), (int)(1), (int)(4)), 0) : 0), b->data->operator[](i - 10 - b->dims[0].lower_bound)) = i;
     }
     if (b->data->operator[](1 - b->dims[0].lower_bound) != 11) {
         std::cerr << "ERROR STOP" << std::endl;
@@ -96,7 +96,7 @@ void main2() {
         exit(1);
     }
     for (i = 1; i <= 3; i++) {
-        b->data->operator[](i - b->dims[0].lower_bound) = a->data->operator[](i - a->dims[0].lower_bound) - 10;
+        (((i < 1 || i > 4) ? (_lcompilers_runtime_error_exit(&(const lfortran_runtime_error_info){"Runtime error: Array '%s' index out of bounds. Tried to access index %d of dimension %d, but valid range is %d to %d.", (const lfortran_runtime_error_label[]){{1, "", nullptr, 0}}, 1}, "b", (int)(i), (int)(1), (int)(1), (int)(4)), 0) : 0), b->data->operator[](i - b->dims[0].lower_bound)) = (((i < 1 || i > 3) ? (_lcompilers_runtime_error_exit(&(const lfortran_runtime_error_info){"Runtime error: Array '%s' index out of bounds. Tried to access index %d of dimension %d, but valid range is %d to %d.", (const lfortran_runtime_error_label[]){{1, "", nullptr, 0}}, 1}, "a", (int)(i), (int)(1), (int)(1), (int)(3)), 0) : 0), a->data->operator[](i - a->dims[0].lower_bound)) - 10;
     }
     if (b->data->operator[](1 - b->dims[0].lower_bound) != 1) {
         std::cerr << "ERROR STOP" << std::endl;

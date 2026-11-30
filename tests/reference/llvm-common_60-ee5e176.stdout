@@ -163,54 +163,50 @@ do_loop.body:                                     ; preds = %do_loop.head, %ifco
   %100 = getelementptr inbounds %dimension_descriptor, %dimension_descriptor* %99, i32 0
   %101 = getelementptr %dimension_descriptor, %dimension_descriptor* %100, i32 0, i32 0
   %102 = load i64, i64* %101, align 8
-  %103 = getelementptr %dimension_descriptor, %dimension_descriptor* %100, i32 0, i32 1
-  %104 = load i64, i64* %103, align 8
-  %105 = sext i32 %97 to i64
-  %106 = sub i64 %105, %102
-  %107 = getelementptr %dimension_descriptor, %dimension_descriptor* %100, i32 0, i32 2
-  %108 = load i64, i64* %107, align 8
-  %109 = mul i64 %108, %106
-  %110 = add i64 0, %109
-  %111 = getelementptr %array.1, %array.1* %array_descriptor_local, i32 0, i32 7
-  %112 = load i64, i64* %111, align 8
-  %113 = add i64 %110, %112
-  %114 = getelementptr %array.1, %array.1* %array_descriptor_local, i32 0, i32 0
-  %115 = load double*, double** %114, align 8
-  %116 = getelementptr inbounds double, double* %115, i64 %113
-  %117 = load i32, i32* %__libasr_index_0_1, align 4
-  %118 = getelementptr %array.1, %array.1* %array_descriptor_local, i32 0, i32 8
-  %119 = getelementptr [1 x %dimension_descriptor], [1 x %dimension_descriptor]* %118, i32 0, i32 0
-  %120 = getelementptr inbounds %dimension_descriptor, %dimension_descriptor* %119, i32 0
-  %121 = getelementptr %dimension_descriptor, %dimension_descriptor* %120, i32 0, i32 0
-  %122 = load i64, i64* %121, align 8
-  %123 = getelementptr %dimension_descriptor, %dimension_descriptor* %120, i32 0, i32 1
+  %103 = sext i32 %97 to i64
+  %104 = sub i64 %103, %102
+  %105 = getelementptr %dimension_descriptor, %dimension_descriptor* %100, i32 0, i32 2
+  %106 = load i64, i64* %105, align 8
+  %107 = mul i64 %106, %104
+  %108 = add i64 0, %107
+  %109 = getelementptr %array.1, %array.1* %array_descriptor_local, i32 0, i32 7
+  %110 = load i64, i64* %109, align 8
+  %111 = add i64 %108, %110
+  %112 = getelementptr %array.1, %array.1* %array_descriptor_local, i32 0, i32 0
+  %113 = load double*, double** %112, align 8
+  %114 = getelementptr inbounds double, double* %113, i64 %111
+  %115 = load i32, i32* %__libasr_index_0_1, align 4
+  %116 = getelementptr %array.1, %array.1* %array_descriptor_local, i32 0, i32 8
+  %117 = getelementptr [1 x %dimension_descriptor], [1 x %dimension_descriptor]* %116, i32 0, i32 0
+  %118 = getelementptr inbounds %dimension_descriptor, %dimension_descriptor* %117, i32 0
+  %119 = getelementptr %dimension_descriptor, %dimension_descriptor* %118, i32 0, i32 0
+  %120 = load i64, i64* %119, align 8
+  %121 = sext i32 %115 to i64
+  %122 = sub i64 %121, %120
+  %123 = getelementptr %dimension_descriptor, %dimension_descriptor* %118, i32 0, i32 2
   %124 = load i64, i64* %123, align 8
-  %125 = sext i32 %117 to i64
-  %126 = sub i64 %125, %122
-  %127 = getelementptr %dimension_descriptor, %dimension_descriptor* %120, i32 0, i32 2
+  %125 = mul i64 %124, %122
+  %126 = add i64 0, %125
+  %127 = getelementptr %array.1, %array.1* %array_descriptor_local, i32 0, i32 7
   %128 = load i64, i64* %127, align 8
-  %129 = mul i64 %128, %126
-  %130 = add i64 0, %129
-  %131 = getelementptr %array.1, %array.1* %array_descriptor_local, i32 0, i32 7
-  %132 = load i64, i64* %131, align 8
-  %133 = add i64 %130, %132
-  %134 = getelementptr %array.1, %array.1* %array_descriptor_local, i32 0, i32 0
-  %135 = load double*, double** %134, align 8
-  %136 = getelementptr inbounds double, double* %135, i64 %133
-  %137 = load double, double* %136, align 1
-  %138 = fadd double %137, 1.000000e+00
-  store double %138, double* %116, align 1
-  %139 = load i32, i32* %__libasr_index_0_1, align 4
-  %140 = add i32 %139, 1
-  store i32 %140, i32* %__libasr_index_0_1, align 4
+  %129 = add i64 %126, %128
+  %130 = getelementptr %array.1, %array.1* %array_descriptor_local, i32 0, i32 0
+  %131 = load double*, double** %130, align 8
+  %132 = getelementptr inbounds double, double* %131, i64 %129
+  %133 = load double, double* %132, align 1
+  %134 = fadd double %133, 1.000000e+00
+  store double %134, double* %114, align 1
+  %135 = load i32, i32* %__libasr_index_0_1, align 4
+  %136 = add i32 %135, 1
+  store i32 %136, i32* %__libasr_index_0_1, align 4
   br label %do_loop.head
 
 do_loop.head:                                     ; preds = %do_loop.body
-  %141 = load i32, i32* %__libasr_index_0_, align 4
-  %142 = add nsw i32 %141, 1
-  store i32 %142, i32* %__libasr_index_0_, align 4
-  %143 = icmp eq i32 %141, %95
-  br i1 %143, label %do_loop.end, label %do_loop.body
+  %137 = load i32, i32* %__libasr_index_0_, align 4
+  %138 = add nsw i32 %137, 1
+  store i32 %138, i32* %__libasr_index_0_, align 4
+  %139 = icmp eq i32 %137, %95
+  br i1 %139, label %do_loop.end, label %do_loop.body
 
 do_loop.end:                                      ; preds = %do_loop.head, %ifcont
   br label %return

@@ -2,12 +2,12 @@
     "basename": "asr-common_block_variable_bindc_name-ab22a7f",
     "cmd": "lfortran --show-asr --no-color {infile} -o {outfile}",
     "infile": "tests/asr/verify/common_block_variable_bindc_name.asr",
-    "infile_hash": "8782968dba69e38f3d297ad3db6703f1a3d22c622a60bb14ce477891",
+    "infile_hash": "325aaa81e20673db591668366073ad1ec69c496b6effd3e53575a164",
     "outfile": null,
     "outfile_hash": null,
     "stdout": null,
     "stdout_hash": null,
     "stderr": "asr-common_block_variable_bindc_name-ab22a7f.stderr",
-    "stderr_hash": "6f23c14f6bffe2d8517def3940f8cba589532e3e64b8a92422c57363",
+    "stderr_hash": "01aad1ff0229def5600e3c3bf6102f80ae1edf3b7556f56f8c37ebea",
     "returncode": 2
 }

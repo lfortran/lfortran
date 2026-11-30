@@ -903,6 +903,108 @@
                                     ColMajor
                                     ()
                                     .false.
+                                    [(RuntimeCheck
+                                        (LogicalBinOp
+                                            (IntegerCompare
+                                                (Cast
+                                                    (IntegerBinOp
+                                                        (Var 5 __gpu_slot)
+                                                        Add
+                                                        (IntegerConstant 1 (Integer 4) Decimal)
+                                                        (Integer 4)
+                                                        ()
+                                                    )
+                                                    IntegerToInteger
+                                                    (Integer 8)
+                                                    ()
+                                                    ()
+                                                )
+                                                Lt
+                                                (ArrayBound
+                                                    (Var 5 s)
+                                                    (IntegerConstant 1 (Integer 4) Decimal)
+                                                    (Integer 8)
+                                                    LBound
+                                                    ()
+                                                )
+                                                (Logical 4)
+                                                ()
+                                            )
+                                            Or
+                                            (IntegerCompare
+                                                (Cast
+                                                    (IntegerBinOp
+                                                        (Var 5 __gpu_slot)
+                                                        Add
+                                                        (IntegerConstant 1 (Integer 4) Decimal)
+                                                        (Integer 4)
+                                                        ()
+                                                    )
+                                                    IntegerToInteger
+                                                    (Integer 8)
+                                                    ()
+                                                    ()
+                                                )
+                                                Gt
+                                                (ArrayBound
+                                                    (Var 5 s)
+                                                    (IntegerConstant 1 (Integer 4) Decimal)
+                                                    (Integer 8)
+                                                    UBound
+                                                    ()
+                                                )
+                                                (Logical 4)
+                                                ()
+                                            )
+                                            (Logical 4)
+                                            ()
+                                        )
+                                        ArrayIndex
+                                        s
+                                        "Array '%s' index out of bounds. Tried to access index %d of dimension %d, but valid range is %d to %d."
+                                        [(StringConstant
+                                            "s"
+                                            (String 1 (IntegerConstant 1 (Integer 8) Decimal) ExpressionLength DescriptorString)
+                                        )
+                                        (IntegerBinOp
+                                            (Var 5 __gpu_slot)
+                                            Add
+                                            (IntegerConstant 1 (Integer 4) Decimal)
+                                            (Integer 4)
+                                            ()
+                                        )
+                                        (IntegerConstant 1 (Integer 4) Decimal)
+                                        (Cast
+                                            (ArrayBound
+                                                (Var 5 s)
+                                                (IntegerConstant 1 (Integer 4) Decimal)
+                                                (Integer 8)
+                                                LBound
+                                                ()
+                                            )
+                                            IntegerToInteger
+                                            (Integer 4)
+                                            ()
+                                            ()
+                                        )
+                                        (Cast
+                                            (ArrayBound
+                                                (Var 5 s)
+                                                (IntegerConstant 1 (Integer 4) Decimal)
+                                                (Integer 8)
+                                                UBound
+                                                ()
+                                            )
+                                            IntegerToInteger
+                                            (Integer 4)
+                                            ()
+                                            ()
+                                        )]
+                                        [(.true.
+                                        ""
+                                        [(Var 5 s)]
+                                        [])]
+                                    )]
                                 )
                                 (IntegerConstant 0 (Integer 4) Decimal)
                                 ()
@@ -2561,6 +2663,108 @@
                                 ColMajor
                                 ()
                                 .false.
+                                [(RuntimeCheck
+                                    (LogicalBinOp
+                                        (IntegerCompare
+                                            (Cast
+                                                (IntegerBinOp
+                                                    (Var 5 __gpu_slot)
+                                                    Add
+                                                    (IntegerConstant 1 (Integer 4) Decimal)
+                                                    (Integer 4)
+                                                    ()
+                                                )
+                                                IntegerToInteger
+                                                (Integer 8)
+                                                ()
+                                                ()
+                                            )
+                                            Lt
+                                            (ArrayBound
+                                                (Var 5 s)
+                                                (IntegerConstant 1 (Integer 4) Decimal)
+                                                (Integer 8)
+                                                LBound
+                                                ()
+                                            )
+                                            (Logical 4)
+                                            ()
+                                        )
+                                        Or
+                                        (IntegerCompare
+                                            (Cast
+                                                (IntegerBinOp
+                                                    (Var 5 __gpu_slot)
+                                                    Add
+                                                    (IntegerConstant 1 (Integer 4) Decimal)
+                                                    (Integer 4)
+                                                    ()
+                                                )
+                                                IntegerToInteger
+                                                (Integer 8)
+                                                ()
+                                                ()
+                                            )
+                                            Gt
+                                            (ArrayBound
+                                                (Var 5 s)
+                                                (IntegerConstant 1 (Integer 4) Decimal)
+                                                (Integer 8)
+                                                UBound
+                                                ()
+                                            )
+                                            (Logical 4)
+                                            ()
+                                        )
+                                        (Logical 4)
+                                        ()
+                                    )
+                                    ArrayIndex
+                                    s
+                                    "Array '%s' index out of bounds. Tried to access index %d of dimension %d, but valid range is %d to %d."
+                                    [(StringConstant
+                                        "s"
+                                        (String 1 (IntegerConstant 1 (Integer 8) Decimal) ExpressionLength DescriptorString)
+                                    )
+                                    (IntegerBinOp
+                                        (Var 5 __gpu_slot)
+                                        Add
+                                        (IntegerConstant 1 (Integer 4) Decimal)
+                                        (Integer 4)
+                                        ()
+                                    )
+                                    (IntegerConstant 1 (Integer 4) Decimal)
+                                    (Cast
+                                        (ArrayBound
+                                            (Var 5 s)
+                                            (IntegerConstant 1 (Integer 4) Decimal)
+                                            (Integer 8)
+                                            LBound
+                                            ()
+                                        )
+                                        IntegerToInteger
+                                        (Integer 4)
+                                        ()
+                                        ()
+                                    )
+                                    (Cast
+                                        (ArrayBound
+                                            (Var 5 s)
+                                            (IntegerConstant 1 (Integer 4) Decimal)
+                                            (Integer 8)
+                                            UBound
+                                            ()
+                                        )
+                                        IntegerToInteger
+                                        (Integer 4)
+                                        ()
+                                        ()
+                                    )]
+                                    [(.true.
+                                    ""
+                                    [(Var 5 s)]
+                                    [])]
+                                )]
                             )
                             (IntegerBinOp
                                 (ArrayItem
@@ -2578,6 +2782,108 @@
                                     ColMajor
                                     ()
                                     .false.
+                                    [(RuntimeCheck
+                                        (LogicalBinOp
+                                            (IntegerCompare
+                                                (Cast
+                                                    (IntegerBinOp
+                                                        (Var 5 __gpu_slot)
+                                                        Add
+                                                        (IntegerConstant 1 (Integer 4) Decimal)
+                                                        (Integer 4)
+                                                        ()
+                                                    )
+                                                    IntegerToInteger
+                                                    (Integer 8)
+                                                    ()
+                                                    ()
+                                                )
+                                                Lt
+                                                (ArrayBound
+                                                    (Var 5 s)
+                                                    (IntegerConstant 1 (Integer 4) Decimal)
+                                                    (Integer 8)
+                                                    LBound
+                                                    ()
+                                                )
+                                                (Logical 4)
+                                                ()
+                                            )
+                                            Or
+                                            (IntegerCompare
+                                                (Cast
+                                                    (IntegerBinOp
+                                                        (Var 5 __gpu_slot)
+                                                        Add
+                                                        (IntegerConstant 1 (Integer 4) Decimal)
+                                                        (Integer 4)
+                                                        ()
+                                                    )
+                                                    IntegerToInteger
+                                                    (Integer 8)
+                                                    ()
+                                                    ()
+                                                )
+                                                Gt
+                                                (ArrayBound
+                                                    (Var 5 s)
+                                                    (IntegerConstant 1 (Integer 4) Decimal)
+                                                    (Integer 8)
+                                                    UBound
+                                                    ()
+                                                )
+                                                (Logical 4)
+                                                ()
+                                            )
+                                            (Logical 4)
+                                            ()
+                                        )
+                                        ArrayIndex
+                                        s
+                                        "Array '%s' index out of bounds. Tried to access index %d of dimension %d, but valid range is %d to %d."
+                                        [(StringConstant
+                                            "s"
+                                            (String 1 (IntegerConstant 1 (Integer 8) Decimal) ExpressionLength DescriptorString)
+                                        )
+                                        (IntegerBinOp
+                                            (Var 5 __gpu_slot)
+                                            Add
+                                            (IntegerConstant 1 (Integer 4) Decimal)
+                                            (Integer 4)
+                                            ()
+                                        )
+                                        (IntegerConstant 1 (Integer 4) Decimal)
+                                        (Cast
+                                            (ArrayBound
+                                                (Var 5 s)
+                                                (IntegerConstant 1 (Integer 4) Decimal)
+                                                (Integer 8)
+                                                LBound
+                                                ()
+                                            )
+                                            IntegerToInteger
+                                            (Integer 4)
+                                            ()
+                                            ()
+                                        )
+                                        (Cast
+                                            (ArrayBound
+                                                (Var 5 s)
+                                                (IntegerConstant 1 (Integer 4) Decimal)
+                                                (Integer 8)
+                                                UBound
+                                                ()
+                                            )
+                                            IntegerToInteger
+                                            (Integer 4)
+                                            ()
+                                            ()
+                                        )]
+                                        [(.true.
+                                        ""
+                                        [(Var 5 s)]
+                                        [])]
+                                    )]
                                 )
                                 Add
                                 (Var 5 __gpu_accumulator)
@@ -4329,6 +4635,108 @@
                                         ColMajor
                                         ()
                                         .false.
+                                        [(RuntimeCheck
+                                            (LogicalNot
+                                                (IntrinsicImpureFunction
+                                                    Allocated
+                                                    [(Var 2 __gpu_red_s)]
+                                                    0
+                                                    (Logical 4)
+                                                    ()
+                                                )
+                                                (Logical 4)
+                                                ()
+                                            )
+                                            Unallocated
+                                            __gpu_red_s
+                                            "Array '%s' is indexed but not allocated."
+                                            [(StringConstant
+                                                "__gpu_red_s"
+                                                (String 1 (IntegerConstant 11 (Integer 8) Decimal) ExpressionLength DescriptorString)
+                                            )]
+                                            [(.true.
+                                            ""
+                                            [(Var 2 __gpu_red_s)]
+                                            [])]
+                                        )
+                                        (RuntimeCheck
+                                            (LogicalBinOp
+                                                (IntegerCompare
+                                                    (Var 2 __gpu_fold_i)
+                                                    Lt
+                                                    (ArrayBound
+                                                        (Var 2 __gpu_red_s)
+                                                        (IntegerConstant 1 (Integer 4) Decimal)
+                                                        (Integer 8)
+                                                        LBound
+                                                        ()
+                                                    )
+                                                    (Logical 4)
+                                                    ()
+                                                )
+                                                Or
+                                                (IntegerCompare
+                                                    (Var 2 __gpu_fold_i)
+                                                    Gt
+                                                    (ArrayBound
+                                                        (Var 2 __gpu_red_s)
+                                                        (IntegerConstant 1 (Integer 4) Decimal)
+                                                        (Integer 8)
+                                                        UBound
+                                                        ()
+                                                    )
+                                                    (Logical 4)
+                                                    ()
+                                                )
+                                                (Logical 4)
+                                                ()
+                                            )
+                                            ArrayIndex
+                                            __gpu_red_s
+                                            "Array '%s' index out of bounds. Tried to access index %d of dimension %d, but valid range is %d to %d."
+                                            [(StringConstant
+                                                "__gpu_red_s"
+                                                (String 1 (IntegerConstant 11 (Integer 8) Decimal) ExpressionLength DescriptorString)
+                                            )
+                                            (Cast
+                                                (Var 2 __gpu_fold_i)
+                                                IntegerToInteger
+                                                (Integer 4)
+                                                ()
+                                                ()
+                                            )
+                                            (IntegerConstant 1 (Integer 4) Decimal)
+                                            (Cast
+                                                (ArrayBound
+                                                    (Var 2 __gpu_red_s)
+                                                    (IntegerConstant 1 (Integer 4) Decimal)
+                                                    (Integer 8)
+                                                    LBound
+                                                    ()
+                                                )
+                                                IntegerToInteger
+                                                (Integer 4)
+                                                ()
+                                                ()
+                                            )
+                                            (Cast
+                                                (ArrayBound
+                                                    (Var 2 __gpu_red_s)
+                                                    (IntegerConstant 1 (Integer 4) Decimal)
+                                                    (Integer 8)
+                                                    UBound
+                                                    ()
+                                                )
+                                                IntegerToInteger
+                                                (Integer 4)
+                                                ()
+                                                ()
+                                            )]
+                                            [(.true.
+                                            ""
+                                            [(Var 2 __gpu_red_s)]
+                                            [])]
+                                        )]
                                     )
                                     (Integer 4)
                                     ()

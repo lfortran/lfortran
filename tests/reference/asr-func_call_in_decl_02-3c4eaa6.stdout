@@ -173,6 +173,7 @@
                                 ColMajor
                                 ()
                                 .true.
+                                []
                             )
                             NotEq
                             (StringConstant
@@ -199,6 +200,7 @@
                                 ColMajor
                                 ()
                                 .true.
+                                []
                             )
                             NotEq
                             (StringConstant

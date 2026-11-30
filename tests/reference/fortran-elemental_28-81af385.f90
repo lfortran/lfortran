@@ -20,7 +20,6 @@ subroutine e_exp(x, y)
     integer(4) :: __libasr_index_0_1
     real(4), dimension(:), intent(in) :: x
     real(4), dimension(:), intent(out) :: y
-    ! CheckBounds LHS = y, RHS = x, 
     __libasr_index_0_1 = lbound(x, 1)
     do __libasr_index_0_ = lbound(y, 1), ubound(y, 1)
         y(__libasr_index_0_) = Exp(-x(__libasr_index_0_1))
@@ -35,7 +34,6 @@ subroutine e_max(x, y, alpha)
     real(4), intent(in) :: alpha
     real(4), dimension(:), intent(in) :: x
     real(4), dimension(:), intent(out) :: y
-    ! CheckBounds LHS = y, RHS = x, x, 
     __libasr_index_0_1 = lbound(x, 1)
     __libasr_index_0_2 = lbound(x, 1)
     do __libasr_index_0_ = lbound(y, 1), ubound(y, 1)
@@ -50,7 +48,6 @@ subroutine e_nested(x, y)
     integer(4) :: __libasr_index_0_1
     real(4), dimension(:), intent(in) :: x
     real(4), dimension(:), intent(out) :: y
-    ! CheckBounds LHS = y, RHS = x, 
     __libasr_index_0_1 = lbound(x, 1)
     do __libasr_index_0_ = lbound(y, 1), ubound(y, 1)
         y(__libasr_index_0_) = Log(Exp(x(__libasr_index_0_1)) + real(1, kind=4))
@@ -65,7 +62,6 @@ subroutine e_rank2(x, y)
     integer(4) :: __libasr_index_1_1
     integer(4), dimension(:, :), intent(in) :: x
     real(4), dimension(:, :), intent(out) :: y
-    ! CheckBounds LHS = y, RHS = x, 
     __libasr_index_1_1 = lbound(x, 2)
     do __libasr_index_1_ = lbound(y, 2), ubound(y, 2)
         __libasr_index_0_1 = lbound(x, 1)
@@ -85,7 +81,6 @@ subroutine e_shift(x, y)
     real(4), dimension(:), intent(in) :: x
     real(4), dimension(:), intent(out) :: y
     __libasr_created__intrinsic_array_function_MaxVal = MaxVal(x)
-    ! CheckBounds LHS = y, RHS = x, 
     __libasr_index_0_1 = lbound(x, 1)
     do __libasr_index_0_ = lbound(y, 1), ubound(y, 1)
         y(__libasr_index_0_) = Exp(x(__libasr_index_0_1) - __libasr_created__intrinsic_array_function_MaxVal)
@@ -98,7 +93,6 @@ subroutine e_sin(x, y)
     integer(4) :: __libasr_index_0_1
     real(4), dimension(:), intent(in) :: x
     real(4), dimension(:), intent(out) :: y
-    ! CheckBounds LHS = y, RHS = x, 
     __libasr_index_0_1 = lbound(x, 1)
     do __libasr_index_0_ = lbound(y, 1), ubound(y, 1)
         y(__libasr_index_0_) = Exp(Sin(x(__libasr_index_0_1)))
@@ -112,7 +106,6 @@ subroutine e_sqrt(x, y, eps)
     real(4), intent(in) :: eps
     real(4), dimension(:), intent(in) :: x
     real(4), dimension(:), intent(out) :: y
-    ! CheckBounds LHS = y, RHS = x, 
     __libasr_index_0_1 = lbound(x, 1)
     do __libasr_index_0_ = lbound(y, 1), ubound(y, 1)
         y(__libasr_index_0_) = Sqrt(x(__libasr_index_0_1) + eps)
@@ -471,14 +464,12 @@ a(6) = 5.00000000e+00
 deallocate(__libasr_created_real_binop_left_1)
 allocate(__libasr_created_real_binop_left_1((5 - 1)/1 + 1))
 __libasr_created__array_section_pointer_ => a(1:5)
-! CheckBounds LHS = __libasr_created_real_binop_left_1, RHS = __libasr_created__array_section_pointer_, 
 __libasr_index_0_38 = lbound(__libasr_created__array_section_pointer_, 1)
 do __libasr_index_0_37 = lbound(__libasr_created_real_binop_left_1, 1), ubound(__libasr_created_real_binop_left_1, 1)
     __libasr_created_real_binop_left_1(__libasr_index_0_37) = __libasr_created__array_section_pointer_(__libasr_index_0_&
         38)
     __libasr_index_0_38 = __libasr_index_0_38 + 1
 end do
-! CheckBounds LHS = a(2:6), RHS = __libasr_created_real_binop_left_1, 
 __libasr_index_0_40 = lbound(__libasr_created_real_binop_left_1, 1)
 do __libasr_index_0_39 = 2, 6
     a(__libasr_index_0_39) = Sqrt(__libasr_created_real_binop_left_1(__libasr_index_0_40) + 1.00000000e+00)

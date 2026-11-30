@@ -388,6 +388,39 @@ public:
             && s->m_len && ASRUtils::is_value_constant(s->m_len);
     }
 
+    // `expr` is a designator whose subscripts were replaced. Each element
+    // along it gets checks for the subscripts it has now. The subscripts
+    // themselves already carry the checks they were created with.
+    static void rebuild_designator_element_checks(Allocator &al, ASR::expr_t *expr) {
+        while (expr) {
+            switch (expr->type) {
+                case ASR::exprType::ArrayItem: {
+                    ASR::ArrayItem_t *item = ASR::down_cast<ASR::ArrayItem_t>(expr);
+                    ASRUtils::rebuild_element_runtime_checks(al, item);
+                    expr = item->m_v;
+                    break;
+                }
+                case ASR::exprType::ArraySection:
+                    expr = ASR::down_cast<ASR::ArraySection_t>(expr)->m_v;
+                    break;
+                case ASR::exprType::StructInstanceMember:
+                    expr = ASR::down_cast<ASR::StructInstanceMember_t>(expr)->m_v;
+                    break;
+                case ASR::exprType::ArrayPhysicalCast:
+                    expr = ASR::down_cast<ASR::ArrayPhysicalCast_t>(expr)->m_arg;
+                    break;
+                case ASR::exprType::StringItem:
+                    expr = ASR::down_cast<ASR::StringItem_t>(expr)->m_arg;
+                    break;
+                case ASR::exprType::StringSection:
+                    expr = ASR::down_cast<ASR::StringSection_t>(expr)->m_arg;
+                    break;
+                default:
+                    return;
+            }
+        }
+    }
+
     // The subscript and substring bound expressions in `target`.
     static void collect_subscript_slots(ASR::expr_t *target,
             std::vector<ASR::expr_t**> &slots) {
@@ -839,6 +872,9 @@ public:
                 stored_subscript(), *slot, nullptr, false, false)));
             *slot = stored_subscript();
         }
+        // The store below uses the subscripts saved above. The checks still
+        // name the original subscripts, which a later iteration may change.
+        rebuild_designator_element_checks(al, target);
         evaluate_body.push_back(ASRUtils::STMT(ASRUtils::make_Assignment_t_util(al, loc,
             stored(rhs, position, asgn->m_target), value, nullptr, false, false)));
         result.push_back(al, b.Assignment(b.Var(position), b.i_t(0, int_type)));

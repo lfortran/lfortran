@@ -79,6 +79,15 @@ Result<ASR::TranslationUnit_t*> ast_to_asr(Allocator &al,
     // selected_real_kind folds constants here and instantiates the runtime
     // call later; both must see this compilation's long double kind.
     set_active_c_long_double_kind(compiler_options.po.c_long_double_kind);
+    // Every index this translation builds carries a bounds check when this
+    // compilation checks bounds. Restored when ast_to_asr returns; the pass
+    // manager sets it again for indexes created later.
+    RuntimeBoundsChecking bounds_checking_scope(
+        compiler_options.po.bounds_checking);
+    ASRVerifyOptions verify_options;
+    verify_options.check_external = true;
+    verify_options.bounds_checking = compiler_options.po.bounds_checking;
+    verify_options.enforce_runtime_checks = true;
     auto res = symbol_table_visitor(al, ast, diagnostics, symbol_table,
         compiler_options, implicit_mapping,
         external_procedures_mapping, procedure_references, explicit_intrinsic_procedures_mapping, instantiate_types,
@@ -116,7 +125,7 @@ Result<ASR::TranslationUnit_t*> ast_to_asr(Allocator &al,
     u.visit_TranslationUnit(*tu);
 #if defined(WITH_LFORTRAN_ASSERT)
     // After a reported error the ASR can hold the bad code, so skip verify.
-    if (!diagnostics.has_error() && !asr_verify(*tu, true, diagnostics)) {
+    if (!diagnostics.has_error() && !asr_verify(*tu, verify_options, diagnostics)) {
         return Error();
     };
 #endif
@@ -153,7 +162,7 @@ Result<ASR::TranslationUnit_t*> ast_to_asr(Allocator &al,
             outfile.close();
         }
 #if defined(WITH_LFORTRAN_ASSERT)
-        if (!diagnostics.has_error() && !asr_verify(*tu, true, diagnostics)) {
+        if (!diagnostics.has_error() && !asr_verify(*tu, verify_options, diagnostics)) {
             return Error();
         };
 #endif

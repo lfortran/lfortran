@@ -1441,6 +1441,10 @@ public:
     void visit_DebugCheckArrayBounds(const ASR::DebugCheckArrayBounds_t& x) {
         (void)x;
     }
+
+    void visit_RuntimeCheck(const ASR::RuntimeCheck_t& x) {
+        (void)x;
+    }
 };
 
 void pass_replace_array_passed_in_function_call(Allocator &al, ASR::TranslationUnit_t &unit,

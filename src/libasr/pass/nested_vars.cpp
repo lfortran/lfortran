@@ -2223,7 +2223,7 @@ public:
         ai.m_step = nullptr;
         indices.push_back(al, ai);
         ASR::Variable_t *slots = ASR::down_cast<ASR::Variable_t>(ps.slots);
-        ASR::expr_t *element = ASRUtils::EXPR(ASR::make_ArrayItem_t(al, loc,
+        ASR::expr_t *element = ASRUtils::EXPR(ASRUtils::make_ArrayItem_t_checked(al, loc,
             ASRUtils::EXPR(ASR::make_Var_t(al, loc, ps.slots)), indices.p,
             indices.size(), ASRUtils::make_StructType_t_util(al, loc,
                 slots->m_type_declaration, true),

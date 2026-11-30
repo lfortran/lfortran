@@ -149,7 +149,7 @@ private:
         ai.m_right = index;
         ai.m_step = nullptr;
         args.push_back(al, ai);
-        return ASRUtils::EXPR(ASR::make_ArrayItem_t(al, loc, var(status),
+        return ASRUtils::EXPR(ASRUtils::make_ArrayItem_t_checked(al, loc, var(status),
             args.p, args.n, int4, ASR::arraystorageType::ColMajor, nullptr,
             false));
     }
@@ -604,7 +604,7 @@ GpuDecline gpu_lower_device_stops(Allocator &al, const Location &loc,
         ai.m_right = b.i32(index);
         ai.m_step = nullptr;
         args.push_back(al, ai);
-        return ASRUtils::EXPR(ASR::make_ArrayItem_t(al, loc,
+        return ASRUtils::EXPR(ASRUtils::make_ArrayItem_t_checked(al, loc,
             b.Var(stops.host_status), args.p, args.n, int4,
             ASR::arraystorageType::ColMajor, nullptr, false));
     };

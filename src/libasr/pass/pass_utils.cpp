@@ -968,25 +968,28 @@ namespace LCompilers {
             }
         }
 
-        ASR::stmt_t* make_DebugCheckArrayBounds(Allocator &al, const Location &loc,
-                ASR::expr_t* target, Vec<ASR::expr_t*>& components, bool move_allocation) {
+        void append_array_shape_checks(Allocator &al, const Location &loc,
+                ASR::expr_t* target, Vec<ASR::expr_t*>& components,
+                bool move_allocation, Vec<ASR::stmt_t*>& out, bool scalar_rhs) {
             LCOMPILERS_ASSERT(components.size() > 0);
             Vec<ASR::array_extent_check_t> checks;
             checks.reserve(al, components.size());
-            // Each operand has the shape of the next one in every dimension,
-            // when they have the same rank
-            for (size_t i = 0; i + 1 < components.size(); i++) {
-                if (ASRUtils::extract_n_dims_from_ttype(ASRUtils::expr_type(components[i])) ==
-                        ASRUtils::extract_n_dims_from_ttype(ASRUtils::expr_type(components[i + 1]))) {
-                    add_extent_checks(al, checks, i + 1, components[i],
-                        i + 2, components[i + 1]);
+            if (!scalar_rhs) {
+                // Each operand has the shape of the next one in every dimension,
+                // when they have the same rank
+                for (size_t i = 0; i + 1 < components.size(); i++) {
+                    if (ASRUtils::extract_n_dims_from_ttype(ASRUtils::expr_type(components[i])) ==
+                            ASRUtils::extract_n_dims_from_ttype(ASRUtils::expr_type(components[i + 1]))) {
+                        add_extent_checks(al, checks, i + 1, components[i],
+                            i + 2, components[i + 1]);
+                    }
                 }
+                // and the first operand has the shape of the target
+                add_extent_checks(al, checks, 0, target, 1, components[0]);
             }
-            // and the first operand has the shape of the target
-            add_extent_checks(al, checks, 0, target, 1, components[0]);
-            return ASRUtils::STMT(ASR::make_DebugCheckArrayBounds_t(al, loc,
-                target, components.p, components.size(), checks.p, checks.size(),
-                move_allocation, false));
+            ASRUtils::append_shape_runtime_checks(al, loc, target, components.p,
+                components.size(), checks.p, checks.size(), move_allocation,
+                scalar_rhs, out);
         }
 
         ASR::expr_t* make_shape_differs(Allocator &al, const Location &loc,

@@ -702,8 +702,9 @@ namespace LCompilers {
                     section_first_indices.push_back(non_sliced_indices[i]);
                 }
             }
+            (void)lm;
             llvm::Value* target_offset = cmo_convertor_single_element(
-                value_type_llvm, value_desc, section_first_indices, value_rank, false, lm);
+                value_type_llvm, value_desc, section_first_indices, value_rank);
 
             if(ASRUtils::is_character(*value_type)){
                 LCOMPILERS_ASSERT_MSG(ASRUtils::is_descriptorString(value_type),
@@ -796,8 +797,9 @@ namespace LCompilers {
                     section_first_indices.push_back(non_sliced_indices[i]);
                 }
             }
+            (void)lm;
             llvm::Value* target_offset = cmo_convertor_single_element_data_only(
-                llvm_diminfo, section_first_indices, value_rank, false, lm);
+                llvm_diminfo, section_first_indices, value_rank);
             if(ASRUtils::is_character(*value_type)){
                 LCOMPILERS_ASSERT_MSG(ASRUtils::is_descriptorString(value_type),
                     "Only descriptor strings are supported for now");
@@ -923,7 +925,7 @@ namespace LCompilers {
 
         llvm::Value* SimpleCMODescriptor::cmo_convertor_single_element(
             llvm::Type* type, llvm::Value* arr, std::vector<llvm::Value*>& m_args,
-            int n_args, bool check_for_bounds, LocationManager& lm, std::string array_name, std::string infile, Location loc) {
+            int n_args) {
             unsigned index_bit_width = index_type->getIntegerBitWidth();
             llvm::Value* dim_des_arr_ptr = get_pointer_to_dimension_descriptor_array(type, arr);
             llvm::Value* idx = llvm::ConstantInt::get(context, llvm::APInt(index_bit_width, 0));
@@ -932,30 +934,9 @@ namespace LCompilers {
                 llvm::Value* curr_llvm_idx = req_idx;
                 llvm::Value* dim_des_ptr = llvm_utils->create_ptr_gep2(dim_des, dim_des_arr_ptr, r);
                 llvm::Value* lval = llvm_utils->CreateLoad2(index_type, llvm_utils->create_gep2(dim_des, dim_des_ptr, DIM_LOWER_BOUND));
-                llvm::Value* length = llvm_utils->CreateLoad2(index_type, llvm_utils->create_gep2(dim_des, dim_des_ptr, DIM_EXTENT));
                 // Cast req_idx to index_type
                 req_idx = builder->CreateSExtOrTrunc(req_idx, index_type);
                 curr_llvm_idx = builder->CreateSub(req_idx, lval);
-                if( check_for_bounds ) {
-                    llvm::Value* dimension = llvm::ConstantInt::get(llvm::Type::getInt32Ty(context), llvm::APInt(32, r + 1));
-                    llvm::Value* ubound = builder->CreateSub(builder->CreateAdd(lval, length),
-                                                            llvm::ConstantInt::get(context, llvm::APInt(index_bit_width, 1)));
-                    llvm::Value* lbound_check = builder->CreateICmpSLT(req_idx, lval);
-                    llvm::Value* ubound_check = builder->CreateICmpSGT(req_idx, ubound);
-
-                    llvm_utils->generate_runtime_error(builder->CreateOr(
-                                                            lbound_check,
-                                                            ubound_check),
-                                                "Array '%s' index out of bounds. Tried to access index %d of dimension %d, but valid range is %d to %d.",
-                                                {LLVMUtils::RuntimeLabel("", {loc})},
-                                                     infile,
-                                                     lm,
-                                                     llvm_utils->get_runtime_error_string(array_name),
-                                                     req_idx,
-                                                     dimension,
-                                                     lval,
-                                                     ubound);
-                }
                 llvm::Value* stride = llvm_utils->CreateLoad2(index_type, llvm_utils->create_gep2(dim_des, dim_des_ptr, DIM_STRIDE));
                 idx = builder->CreateAdd(idx, builder->CreateMul(stride, curr_llvm_idx));
             }
@@ -965,7 +946,7 @@ namespace LCompilers {
 
         llvm::Value* SimpleCMODescriptor::cmo_convertor_single_element_data_only(
             llvm::Value** llvm_diminfo, std::vector<llvm::Value*>& m_args,
-            int n_args, bool check_for_bounds,LocationManager& lm, bool is_unbounded_pointer_to_data, std::string array_name, std::string infile, Location loc) {
+            int n_args, bool is_unbounded_pointer_to_data) {
             unsigned index_bit_width = index_type->getIntegerBitWidth();
             llvm::Value* prod = llvm::ConstantInt::get(context, llvm::APInt(index_bit_width, 1));
             llvm::Value* idx = llvm::ConstantInt::get(context, llvm::APInt(index_bit_width, 0));
@@ -990,25 +971,6 @@ namespace LCompilers {
                     }
                     dim_size = builder->CreateSExtOrTrunc(dim_size, index_type);
                     r1 += 2;
-                    if( check_for_bounds ) {
-                        llvm::Value* dimension = llvm::ConstantInt::get(llvm::Type::getInt32Ty(context), llvm::APInt(32, r + 1));
-                        llvm::Value* ubound = builder->CreateSub(builder->CreateAdd(lval, dim_size),
-                                llvm::ConstantInt::get(context, llvm::APInt(index_bit_width, 1)));
-                        llvm::Value* lbound_check = builder->CreateICmpSLT(req_idx, lval);
-                        llvm::Value* ubound_check = builder->CreateICmpSGT(req_idx, ubound);
-                        llvm_utils->generate_runtime_error(builder->CreateOr(
-                                                                lbound_check,
-                                                                ubound_check),
-                                                "Runtime error: Array '%s' index out of bounds. Tried to access index %d of dimension %d, but valid range is %d to %d.",
-                                                        {LLVMUtils::RuntimeLabel("", {loc})},
-                                                        infile,
-                                                        lm,
-                                                        llvm_utils->get_runtime_error_string(array_name),
-                                                        req_idx,
-                                                        dimension,
-                                                        lval,
-                                                        ubound);
-                    }
                     prod = builder->CreateMul(prod, dim_size);
                 }
             }
@@ -1019,12 +981,13 @@ namespace LCompilers {
             std::vector<llvm::Value*>& m_args, int n_args, ASR::ttype_t* asr_type, ASR::expr_t* expr, LocationManager& lm,
             ASR::symbol_t* const variable_type_decl, bool data_only,
             bool is_fixed_size, llvm::Value** llvm_diminfo, bool polymorphic,
-            llvm::Type* polymorphic_type, bool is_unbounded_pointer_to_data, bool check_for_bounds, std::string array_name, std::string infile) {
+            llvm::Type* polymorphic_type, bool is_unbounded_pointer_to_data) {
+            (void)lm;
             llvm::Value* tmp = nullptr;
             llvm::Value* idx = nullptr;
             if( data_only || is_fixed_size ) {
                 LCOMPILERS_ASSERT(llvm_diminfo);
-                idx = cmo_convertor_single_element_data_only(llvm_diminfo, m_args, n_args, check_for_bounds, lm, is_unbounded_pointer_to_data, array_name, infile, expr->base.loc);
+                idx = cmo_convertor_single_element_data_only(llvm_diminfo, m_args, n_args, is_unbounded_pointer_to_data);
                 if(ASRUtils::is_character(*asr_type)){// Special handling for array of strings.
                     ASR::String_t* string_type = ASR::down_cast<ASR::String_t>(ASRUtils::extract_type(asr_type));
                     if (string_type->m_physical_type == ASR::string_physical_typeType::CChar) {
@@ -1048,7 +1011,7 @@ namespace LCompilers {
             } else {
                 llvm::Type* array_type = llvm_utils->get_type_from_ttype_t_util(
                     expr, ASRUtils::type_get_past_allocatable_pointer(asr_type), llvm_utils->module);
-                idx = cmo_convertor_single_element(array_type, array, m_args, n_args, check_for_bounds, lm, array_name, infile, expr->base.loc);
+                idx = cmo_convertor_single_element(array_type, array, m_args, n_args);
                 llvm::Value* ptr_to_data_ptr = get_pointer_to_data(
                     expr, ASRUtils::type_get_past_allocatable_pointer(asr_type), array, llvm_utils->module);
                 llvm::Value* full_array = nullptr;

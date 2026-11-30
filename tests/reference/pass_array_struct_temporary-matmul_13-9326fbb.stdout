@@ -787,47 +787,169 @@
                         (IntegerConstant 1 (Integer 4) Decimal)
                         (IntegerConstant 2 (Integer 4) Decimal)
                         (IntegerConstant 1 (Integer 4) Decimal))
-                        [(DebugCheckArrayBounds
-                            (Var 2 z)
-                            [(Var 2 b)]
-                            [(0
-                            1
-                            1
+                        [(RuntimeCheck
+                            (LogicalNot
+                                (IntrinsicImpureFunction
+                                    Allocated
+                                    [(Var 2 z)]
+                                    0
+                                    (Logical 4)
+                                    ()
+                                )
+                                (Logical 4)
+                                ()
+                            )
+                            Unallocated
+                            z
+                            "Array '%s' is not allocated. Allocate it manually or use the '--realloc-lhs-arrays' option to allocate it automatically."
+                            [(StringConstant
+                                "z"
+                                (String 1 (IntegerConstant 1 (Integer 8) Decimal) ExpressionLength DescriptorString)
+                            )]
+                            [(.true.
+                            "not allocated here"
+                            [(Var 2 z)]
+                            [])]
+                        )
+                        (RuntimeCheck
+                            (IntegerCompare
+                                (ArraySize
+                                    (Var 2 z)
+                                    (IntegerConstant 1 (Integer 4) Decimal)
+                                    (Integer 4)
+                                    ()
+                                )
+                                NotEq
+                                (ArraySize
+                                    (Var 2 b)
+                                    (IntegerConstant 1 (Integer 4) Decimal)
+                                    (Integer 4)
+                                    ()
+                                )
+                                (Logical 4)
+                                ()
+                            )
+                            ShapeMismatch
+                            z
+                            "Array shape mismatch in assignment to '%s'. Tried to match size %d of dimension %d of LHS with size %d of dimension %d of RHS. Use '--realloc-lhs-arrays' option to reallocate LHS automatically."
+                            [(StringConstant
+                                "z"
+                                (String 1 (IntegerConstant 1 (Integer 8) Decimal) ExpressionLength DescriptorString)
+                            )
                             (ArraySize
                                 (Var 2 z)
                                 (IntegerConstant 1 (Integer 4) Decimal)
                                 (Integer 4)
                                 ()
                             )
+                            (IntegerConstant 1 (Integer 4) Decimal)
                             (ArraySize
                                 (Var 2 b)
                                 (IntegerConstant 1 (Integer 4) Decimal)
                                 (Integer 4)
                                 ()
-                            ))]
-                            .false.
-                            .false.
-                        )
-                        (DebugCheckArrayBounds
-                            (Var 2 z)
+                            )
+                            (IntegerConstant 1 (Integer 4) Decimal)]
+                            [(.true.
+                            "LHS size is %d"
                             [(Var 2 z)]
-                            [(0
-                            1
-                            1
+                            [(ArraySize
+                                (Var 2 z)
+                                (IntegerConstant 1 (Integer 4) Decimal)
+                                (Integer 4)
+                                ()
+                            )])
+                            (.true.
+                            "RHS size is %d"
+                            [(Var 2 b)]
+                            [(ArraySize
+                                (Var 2 b)
+                                (IntegerConstant 1 (Integer 4) Decimal)
+                                (Integer 4)
+                                ()
+                            )])]
+                        )
+                        (RuntimeCheck
+                            (LogicalNot
+                                (IntrinsicImpureFunction
+                                    Allocated
+                                    [(Var 2 z)]
+                                    0
+                                    (Logical 4)
+                                    ()
+                                )
+                                (Logical 4)
+                                ()
+                            )
+                            Unallocated
+                            z
+                            "Array '%s' is not allocated. Allocate it manually or use the '--realloc-lhs-arrays' option to allocate it automatically."
+                            [(StringConstant
+                                "z"
+                                (String 1 (IntegerConstant 1 (Integer 8) Decimal) ExpressionLength DescriptorString)
+                            )]
+                            [(.true.
+                            "not allocated here"
+                            [(Var 2 z)]
+                            [])]
+                        )
+                        (RuntimeCheck
+                            (IntegerCompare
+                                (ArraySize
+                                    (Var 2 z)
+                                    (IntegerConstant 1 (Integer 4) Decimal)
+                                    (Integer 4)
+                                    ()
+                                )
+                                NotEq
+                                (ArraySize
+                                    (Var 2 w)
+                                    (IntegerConstant 2 (Integer 4) Decimal)
+                                    (Integer 4)
+                                    ()
+                                )
+                                (Logical 4)
+                                ()
+                            )
+                            ShapeMismatch
+                            z
+                            "Array shape mismatch in assignment to '%s'. Tried to match size %d of dimension %d of LHS with size %d of dimension %d of RHS. Use '--realloc-lhs-arrays' option to reallocate LHS automatically."
+                            [(StringConstant
+                                "z"
+                                (String 1 (IntegerConstant 1 (Integer 8) Decimal) ExpressionLength DescriptorString)
+                            )
                             (ArraySize
                                 (Var 2 z)
                                 (IntegerConstant 1 (Integer 4) Decimal)
                                 (Integer 4)
                                 ()
                             )
+                            (IntegerConstant 1 (Integer 4) Decimal)
                             (ArraySize
                                 (Var 2 w)
                                 (IntegerConstant 2 (Integer 4) Decimal)
                                 (Integer 4)
                                 ()
-                            ))]
-                            .false.
-                            .false.
+                            )
+                            (IntegerConstant 1 (Integer 4) Decimal)]
+                            [(.true.
+                            "LHS size is %d"
+                            [(Var 2 z)]
+                            [(ArraySize
+                                (Var 2 z)
+                                (IntegerConstant 1 (Integer 4) Decimal)
+                                (Integer 4)
+                                ()
+                            )])
+                            (.true.
+                            "RHS size is %d"
+                            [(Var 2 z)]
+                            [(ArraySize
+                                (Var 2 w)
+                                (IntegerConstant 2 (Integer 4) Decimal)
+                                (Integer 4)
+                                ()
+                            )])]
                         )
                         (Assignment
                             (Var 2 z)

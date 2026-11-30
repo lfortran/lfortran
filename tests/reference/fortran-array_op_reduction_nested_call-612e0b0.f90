@@ -35,7 +35,6 @@ subroutine array_op_reduction_nested_call(partials, factors, total, out_col, d)
     __libasr_created__function_call_widen => partials(d, lbound(partials, 2):ubound(partials, 2))
     __libasr_created__result_metadata_1 = size(__libasr_created__function_call_widen, 1)
     __libasr_reduction_acc = 0.00000000e+00
-    ! CheckBounds LHS = __libasr_created__function_call_widen, RHS = __libasr_created__function_call_widen, factors, 
     __libasr_index_0_1 = lbound(factors, 1)
     do __libasr_index_0_ = lbound(__libasr_created__function_call_widen, 1),&
          ubound(__libasr_created__function_call_widen, 1)

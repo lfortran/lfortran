@@ -38,8 +38,6 @@ subroutine array_op_same_element_section(scores, visible, total)
     m = MaxVal(__libasr_created__intrinsic_array_function_MaxVal)
     __libasr_created_real_binop_left_ => scores(lbound(scores, 1):visible)
     __libasr_created__array_section_subscript_ = visible
-    ! CheckBounds LHS = scores(lbound(scores, 1):__libasr_created__array_section_subscript_),&
-         RHS = __libasr_created_real_binop_left_, 
     __libasr_index_0_1 = lbound(__libasr_created_real_binop_left_, 1)
     do __libasr_index_0_ = lbound(scores, 1), __libasr_created__array_section_subscript_
         scores(__libasr_index_0_) = Exp(__libasr_created_real_binop_left_(__libasr_index_0_1) - m)
@@ -49,8 +47,6 @@ subroutine array_op_same_element_section(scores, visible, total)
     __libasr_created__result_metadata_ = size(__libasr_created_real_binop_left_1, 1)
     __libasr_created__array_section_subscript_1 = visible
     __libasr_created__result_metadata_1 = size(__libasr_created_real_binop_left_1, 1)
-    ! CheckBounds LHS = scores(lbound(scores, 1):__libasr_created__array_section_subscript_1),&
-         RHS = __libasr_created_real_binop_left_1, 
     __libasr_index_0_3 = lbound(__libasr_created_real_binop_left_1, 1)
     do __libasr_index_0_2 = lbound(scores, 1), __libasr_created__array_section_subscript_1
         scores(__libasr_index_0_2) = halve(__libasr_created_real_binop_left_1(__libasr_index_0_3)/total)
@@ -59,8 +55,6 @@ subroutine array_op_same_element_section(scores, visible, total)
     deallocate(__libasr_created__intrinsic_elemental_function_Exp)
     allocate(__libasr_created__intrinsic_elemental_function_Exp((visible - 1 - 1)/1 + 1))
     __libasr_created__array_section_pointer_ => scores(1:visible - 1)
-    ! CheckBounds LHS = __libasr_created__intrinsic_elemental_function_Exp,&
-         RHS = __libasr_created__array_section_pointer_, 
     __libasr_index_0_5 = lbound(__libasr_created__array_section_pointer_, 1)
     do __libasr_index_0_4 = lbound(__libasr_created__intrinsic_elemental_function_Exp, 1),&
          ubound(__libasr_created__intrinsic_elemental_function_Exp, 1)
@@ -69,8 +63,6 @@ subroutine array_op_same_element_section(scores, visible, total)
         __libasr_index_0_5 = __libasr_index_0_5 + 1
     end do
     __libasr_created__array_section_subscript_2 = visible
-    ! CheckBounds LHS = scores(2:__libasr_created__array_section_subscript_2),&
-         RHS = __libasr_created__intrinsic_elemental_function_Exp, 
     __libasr_index_0_7 = lbound(__libasr_created__intrinsic_elemental_function_Exp, 1)
     do __libasr_index_0_6 = 2, __libasr_created__array_section_subscript_2
         scores(__libasr_index_0_6) = Exp(__libasr_created__intrinsic_elemental_function_Exp(__libasr_index_0_7))

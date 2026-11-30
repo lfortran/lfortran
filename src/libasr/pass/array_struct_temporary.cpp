@@ -3988,7 +3988,7 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
         if( base == item->m_v ) {
             return designator;
         }
-        return ASRUtils::EXPR(ASR::make_ArrayItem_t(al, designator->base.loc,
+        return ASRUtils::EXPR(ASRUtils::make_ArrayItem_t_checked(al, designator->base.loc,
             base, item->m_args, item->n_args, item->m_type,
             item->m_storage_format, nullptr, false));
     }
@@ -4608,7 +4608,7 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
     // an index out of bounds of its internal result. The extents of the
     // result are those of the operands; the target, relocated to `matmul`,
     // stands for the result in the diagnostic.
-    ASR::stmt_t* make_matmul_result_shape_check(ASR::IntrinsicArrayFunction_t* matmul) {
+    void make_matmul_result_shape_check(ASR::IntrinsicArrayFunction_t* matmul) {
         const Location& loc = matmul->base.base.loc;
         ASRUtils::ExprStmtDuplicator duplicator(al);
         ASR::ttype_t* int32_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
@@ -4646,9 +4646,10 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
         Vec<ASR::expr_t*> components;
         components.reserve(al, 1);
         components.push_back(al, result);
-        return ASRUtils::STMT(ASR::make_DebugCheckArrayBounds_t(al, loc,
+        ASRUtils::append_shape_runtime_checks(al, loc,
             duplicator.duplicate_expr(matmul_target), components.p,
-            components.size(), checks.p, checks.size(), false, false));
+            components.size(), checks.p, checks.size(), false, false,
+            *current_body);
     }
 
     ASR::expr_t* visit_BinOp_expr(ASR::expr_t* expr, const std::string& name_hint, ASR::exprType allowed_expr) {
@@ -4669,11 +4670,11 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
                 for( ASR::expr_t* operand: matmul_target_shape_check ) {
                     operands.push_back(al, duplicator.duplicate_expr(operand));
                 }
-                current_body->push_back(al, PassUtils::make_DebugCheckArrayBounds(al,
+                PassUtils::append_array_shape_checks(al,
                     expr->base.loc, duplicator.duplicate_expr(matmul_target),
-                    operands, false));
-                current_body->push_back(al, make_matmul_result_shape_check(
-                    ASR::down_cast<ASR::IntrinsicArrayFunction_t>(expr)));
+                    operands, false, *current_body);
+                make_matmul_result_shape_check(
+                    ASR::down_cast<ASR::IntrinsicArrayFunction_t>(expr));
             }
             ASR::expr_t* target = duplicator.duplicate_expr(matmul_target);
             exprs_with_target[expr] = std::make_pair(target, targetType::OriginalTarget);
@@ -5259,6 +5260,10 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
 
         replace_expr_with_temporary_variable(xx.m_arg, x.m_arg, "_real_sqrt_");
     }
+
+    // The check names the array it guards. That is not a value to copy,
+    // and a backend that does not emit the check would keep the copy.
+    void visit_RuntimeCheck(const ASR::RuntimeCheck_t &) {}
 
     void visit_ArrayBound(const ASR::ArrayBound_t& x) {
         ASR::ArrayBound_t& xx = const_cast<ASR::ArrayBound_t&>(x);
@@ -6419,6 +6424,10 @@ class ReplaceExprWithTemporary: public ASR::BaseExprReplacer<ReplaceExprWithTemp
         replace_current_expr(x, "_real_sqrt_");
     }
 
+    // See ArgSimplifier::visit_RuntimeCheck. Replacing the array a check
+    // names would copy it for a value the check only reads the bounds of.
+    void replace_exprs_in_runtime_check(ASR::stmt_t *) {}
+
     void replace_ArrayBound(ASR::ArrayBound_t* x) {
         ASR::expr_t** current_expr_copy_149 = current_expr;
         current_expr = &(x->m_v);
@@ -6607,6 +6616,8 @@ class ReplaceExprWithTemporaryVisitor:
         }
     }
 
+
+    void visit_RuntimeCheck(const ASR::RuntimeCheck_t &) {}
 
     void visit_ArrayItem(const ASR::ArrayItem_t& x) {
         if( ASR::is_a<ASR::StructInstanceMember_t>(*x.m_v) ) {
@@ -7633,6 +7644,10 @@ class VerifySimplifierASROutput:
         check_for_var_if_array(x.m_arg);
         check_if_linked_to_target(x.base, x.m_type);
     }
+
+    // The array named by a check is not materialized, so it is not a
+    // temporary this pass has to have replaced.
+    void visit_RuntimeCheck(const ASR::RuntimeCheck_t &) {}
 
     void visit_ArrayBound(const ASR::ArrayBound_t& x) {
         check_for_var_if_array(x.m_v);

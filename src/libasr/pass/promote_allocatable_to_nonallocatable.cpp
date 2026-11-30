@@ -259,6 +259,10 @@ class IsAllocatedCalled: public ASR::CallReplacerOnExpressionsVisitor<IsAllocate
             }
         }
 
+        // The unallocated check calls allocated(). That is not the program
+        // inquiring, so it must not keep the array allocatable.
+        void visit_RuntimeCheck(const ASR::RuntimeCheck_t&) {}
+
         void visit_IntrinsicImpureFunction(const ASR::IntrinsicImpureFunction_t& x) {
             if( x.m_impure_intrinsic_id == static_cast<int64_t>(
                 ASRUtils::IntrinsicImpureFunctions::Allocated) ) {

@@ -50,7 +50,7 @@ void triad(T0* a, T1* b, float scalar, T2* c)
     int32_t n;
     n = a->data->extent(0);
     Kokkos::parallel_for(Kokkos::RangePolicy<Kokkos::DefaultExecutionSpace>(1, n+1), KOKKOS_LAMBDA(const long i__dc1) {
-        c->data->operator[](i__dc1 - c->dims[0].lower_bound) = a->data->operator[](i__dc1 - a->dims[0].lower_bound) + scalar*b->data->operator[](i__dc1 - b->dims[0].lower_bound);
+        (((i__dc1 < ((int64_t)c->dims[1-1].lower_bound) || i__dc1 > ((int64_t)(c->dims[1-1].length + c->dims[1-1].lower_bound - 1))) ? (_lcompilers_runtime_error_exit(&(const lfortran_runtime_error_info){"Array '%s' index out of bounds. Tried to access index %d of dimension %d, but valid range is %d to %d.", (const lfortran_runtime_error_label[]){{1, "", nullptr, 0}}, 1}, "c", (int)(i__dc1), (int)(1), (int)(((int64_t)c->dims[1-1].lower_bound)), (int)(((int64_t)(c->dims[1-1].length + c->dims[1-1].lower_bound - 1)))), 0) : 0), c->data->operator[](i__dc1 - c->dims[0].lower_bound)) = (((i__dc1 < ((int64_t)a->dims[1-1].lower_bound) || i__dc1 > ((int64_t)(a->dims[1-1].length + a->dims[1-1].lower_bound - 1))) ? (_lcompilers_runtime_error_exit(&(const lfortran_runtime_error_info){"Array '%s' index out of bounds. Tried to access index %d of dimension %d, but valid range is %d to %d.", (const lfortran_runtime_error_label[]){{1, "", nullptr, 0}}, 1}, "a", (int)(i__dc1), (int)(1), (int)(((int64_t)a->dims[1-1].lower_bound)), (int)(((int64_t)(a->dims[1-1].length + a->dims[1-1].lower_bound - 1)))), 0) : 0), a->data->operator[](i__dc1 - a->dims[0].lower_bound)) + scalar*(((i__dc1 < ((int64_t)b->dims[1-1].lower_bound) || i__dc1 > ((int64_t)(b->dims[1-1].length + b->dims[1-1].lower_bound - 1))) ? (_lcompilers_runtime_error_exit(&(const lfortran_runtime_error_info){"Array '%s' index out of bounds. Tried to access index %d of dimension %d, but valid range is %d to %d.", (const lfortran_runtime_error_label[]){{1, "", nullptr, 0}}, 1}, "b", (int)(i__dc1), (int)(1), (int)(((int64_t)b->dims[1-1].lower_bound)), (int)(((int64_t)(b->dims[1-1].length + b->dims[1-1].lower_bound - 1)))), 0) : 0), b->data->operator[](i__dc1 - b->dims[0].lower_bound));
     });
 }
 
@@ -78,8 +78,8 @@ void main2() {
     scalar = (float)(10);
     nsize = a->data->extent(0);
     Kokkos::parallel_for(Kokkos::RangePolicy<Kokkos::DefaultExecutionSpace>(1, nsize+1), KOKKOS_LAMBDA(const long i__dc) {
-        a->data->operator[](i__dc - a->dims[0].lower_bound) = (float)(5);
-        b->data->operator[](i__dc - b->dims[0].lower_bound) = (float)(5);
+        (((i__dc < 1 || i__dc > 10000) ? (_lcompilers_runtime_error_exit(&(const lfortran_runtime_error_info){"Runtime error: Array '%s' index out of bounds. Tried to access index %d of dimension %d, but valid range is %d to %d.", (const lfortran_runtime_error_label[]){{1, "", nullptr, 0}}, 1}, "a", (int)(i__dc), (int)(1), (int)(1), (int)(10000)), 0) : 0), a->data->operator[](i__dc - a->dims[0].lower_bound)) = (float)(5);
+        (((i__dc < 1 || i__dc > 10000) ? (_lcompilers_runtime_error_exit(&(const lfortran_runtime_error_info){"Runtime error: Array '%s' index out of bounds. Tried to access index %d of dimension %d, but valid range is %d to %d.", (const lfortran_runtime_error_label[]){{1, "", nullptr, 0}}, 1}, "b", (int)(i__dc), (int)(1), (int)(1), (int)(10000)), 0) : 0), b->data->operator[](i__dc - b->dims[0].lower_bound)) = (float)(5);
     });
     triad(a, b, scalar, c);
 std::cout<< "End Stream Triad"<<std::endl;

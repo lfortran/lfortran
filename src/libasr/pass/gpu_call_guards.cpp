@@ -77,6 +77,8 @@ public:
             const ASR::IntrinsicImpureFunction_t &/*x*/) {
         ok = false;
     }
+    // The compiler's own check is not an effect of the actual argument.
+    void visit_RuntimeCheck(const ASR::RuntimeCheck_t &) {}
 };
 
 class CallGuards : public PassUtils::PassVisitor<CallGuards> {

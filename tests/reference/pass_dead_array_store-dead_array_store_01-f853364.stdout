@@ -644,6 +644,7 @@
                                 ColMajor
                                 ()
                                 .true.
+                                []
                             )]
                             0
                             (Integer 4)

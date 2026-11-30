@@ -272,25 +272,25 @@ then27:                                           ; preds = %do_loop.body26
 ifcont28:                                         ; preds = %do_loop.body26
   %74 = load i32, i32* %i, align 4
   %75 = sext i32 %74 to i64
-  %76 = icmp slt i64 %75, 1
-  %77 = load i32, i32* %i, align 4
-  %78 = sext i32 %77 to i64
-  %79 = icmp sgt i64 %78, 3
-  %80 = or i1 %76, %79
-  %81 = load i32, i32* %i, align 4
-  br i1 %80, label %then29, label %ifcont30
+  %76 = sub i64 %75, 1
+  %77 = mul i64 1, %76
+  %78 = add i64 0, %77
+  %79 = getelementptr [4 x double], [4 x double]* %b, i32 0, i64 %78
+  %80 = load i32, i32* %i, align 4
+  %81 = sext i32 %80 to i64
+  %82 = icmp slt i64 %81, 1
+  %83 = load i32, i32* %i, align 4
+  %84 = sext i32 %83 to i64
+  %85 = icmp sgt i64 %84, 3
+  %86 = or i1 %82, %85
+  %87 = load i32, i32* %i, align 4
+  br i1 %86, label %then29, label %ifcont30
 
 then29:                                           ; preds = %ifcont28
-  call void (i8*, ...) @_lcompilers_runtime_error_exit(i8* bitcast ({ i8*, { i8, i8*, { i8*, i32, i32, i32, i32 }*, i32 }*, i32 }* @30 to i8*), i8* getelementptr inbounds ([2 x i8], [2 x i8]* @0, i32 0, i32 0), i32 %81, i32 1, i32 1, i32 3)
+  call void (i8*, ...) @_lcompilers_runtime_error_exit(i8* bitcast ({ i8*, { i8, i8*, { i8*, i32, i32, i32, i32 }*, i32 }*, i32 }* @30 to i8*), i8* getelementptr inbounds ([2 x i8], [2 x i8]* @0, i32 0, i32 0), i32 %87, i32 1, i32 1, i32 3)
   unreachable
 
 ifcont30:                                         ; preds = %ifcont28
-  %82 = load i32, i32* %i, align 4
-  %83 = sext i32 %82 to i64
-  %84 = sub i64 %83, 1
-  %85 = mul i64 1, %84
-  %86 = add i64 0, %85
-  %87 = getelementptr [4 x double], [4 x double]* %b, i32 0, i64 %86
   %88 = load i32, i32* %i, align 4
   %89 = sext i32 %88 to i64
   %90 = sub i64 %89, 1
@@ -299,7 +299,7 @@ ifcont30:                                         ; preds = %ifcont28
   %93 = getelementptr [3 x double], [3 x double]* %a, i32 0, i64 %92
   %94 = load double, double* %93, align 8
   %95 = fsub double %94, 1.000000e+01
-  store double %95, double* %87, align 8
+  store double %95, double* %79, align 8
   br label %do_loop.head31
 
 do_loop.head31:                                   ; preds = %ifcont30

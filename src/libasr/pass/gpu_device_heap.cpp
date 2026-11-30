@@ -2450,6 +2450,9 @@ private:
                     flush_before(out);
                     transform(x->m_body, x->n_body, visited);
                     transform(x->m_orelse, x->n_orelse, visited);
+                    // The body was only a bounds check. That check is not
+                    // made on the device, so the branch is gone with it.
+                    if (x->n_body == 0 && x->n_orelse == 0) break;
                     // A heap array is contiguous, so the copy shared
                     // lowering makes of one that is not is never made.
                     bool value;
@@ -2576,6 +2579,7 @@ private:
                 // A check of the bounds of an assignment is not made on the
                 // device, and the heap arrays it names have no bounds there.
                 case ASR::stmtType::DebugCheckArrayBounds:
+                case ASR::stmtType::RuntimeCheck:
                     break;
                 case ASR::stmtType::Associate:
                     if (bound_sections.count(s) == 0) statement(s, out);

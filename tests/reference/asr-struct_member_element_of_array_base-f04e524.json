@@ -2,7 +2,7 @@
     "basename": "asr-struct_member_element_of_array_base-f04e524",
     "cmd": "lfortran --show-asr --no-color {infile} -o {outfile}",
     "infile": "tests/asr/verify/struct_member_element_of_array_base.asr",
-    "infile_hash": "50ddccf8f743401fcdcdc3d1783983ae245d433a9a8d90fc459956eb",
+    "infile_hash": "0838afac5a14c08cf779f72fd8061f3670cd1cc8fceb7ba03f9f8289",
     "outfile": null,
     "outfile_hash": null,
     "stdout": null,

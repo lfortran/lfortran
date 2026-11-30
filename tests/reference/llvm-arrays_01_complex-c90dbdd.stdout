@@ -306,25 +306,25 @@ then27:                                           ; preds = %do_loop.body26
 ifcont28:                                         ; preds = %do_loop.body26
   %106 = load i32, i32* %i, align 4
   %107 = sext i32 %106 to i64
-  %108 = icmp slt i64 %107, 1
-  %109 = load i32, i32* %i, align 4
-  %110 = sext i32 %109 to i64
-  %111 = icmp sgt i64 %110, 3
-  %112 = or i1 %108, %111
-  %113 = load i32, i32* %i, align 4
-  br i1 %112, label %then29, label %ifcont30
+  %108 = sub i64 %107, 1
+  %109 = mul i64 1, %108
+  %110 = add i64 0, %109
+  %111 = getelementptr [4 x %complex_4], [4 x %complex_4]* %b, i32 0, i64 %110
+  %112 = load i32, i32* %i, align 4
+  %113 = sext i32 %112 to i64
+  %114 = icmp slt i64 %113, 1
+  %115 = load i32, i32* %i, align 4
+  %116 = sext i32 %115 to i64
+  %117 = icmp sgt i64 %116, 3
+  %118 = or i1 %114, %117
+  %119 = load i32, i32* %i, align 4
+  br i1 %118, label %then29, label %ifcont30
 
 then29:                                           ; preds = %ifcont28
-  call void (i8*, ...) @_lcompilers_runtime_error_exit(i8* bitcast ({ i8*, { i8, i8*, { i8*, i32, i32, i32, i32 }*, i32 }*, i32 }* @30 to i8*), i8* getelementptr inbounds ([2 x i8], [2 x i8]* @0, i32 0, i32 0), i32 %113, i32 1, i32 1, i32 3)
+  call void (i8*, ...) @_lcompilers_runtime_error_exit(i8* bitcast ({ i8*, { i8, i8*, { i8*, i32, i32, i32, i32 }*, i32 }*, i32 }* @30 to i8*), i8* getelementptr inbounds ([2 x i8], [2 x i8]* @0, i32 0, i32 0), i32 %119, i32 1, i32 1, i32 3)
   unreachable
 
 ifcont30:                                         ; preds = %ifcont28
-  %114 = load i32, i32* %i, align 4
-  %115 = sext i32 %114 to i64
-  %116 = sub i64 %115, 1
-  %117 = mul i64 1, %116
-  %118 = add i64 0, %117
-  %119 = getelementptr [4 x %complex_4], [4 x %complex_4]* %b, i32 0, i64 %118
   %120 = load i32, i32* %i, align 4
   %121 = sext i32 %120 to i64
   %122 = sub i64 %121, 1
@@ -338,7 +338,7 @@ ifcont30:                                         ; preds = %ifcont28
   %130 = fsub float %128, 0.000000e+00
   %131 = insertvalue %complex_4 undef, float %129, 0
   %132 = insertvalue %complex_4 %131, float %130, 1
-  store %complex_4 %132, %complex_4* %119, align 1
+  store %complex_4 %132, %complex_4* %111, align 1
   br label %do_loop.head31
 
 do_loop.head31:                                   ; preds = %ifcont30

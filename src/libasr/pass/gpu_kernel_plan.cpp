@@ -903,6 +903,7 @@ public:
             case ASR::stmtType::Return:
             case ASR::stmtType::Select:
             case ASR::stmtType::DebugCheckArrayBounds:
+            case ASR::stmtType::RuntimeCheck:
                 BaseWalkVisitor::visit_stmt(x);
                 return;
             case ASR::stmtType::BlockCall: {

@@ -489,6 +489,7 @@
                             ColMajor
                             ()
                             .true.
+                            []
                         )
                         (IntrinsicElementalFunction
                             Nint
@@ -537,6 +538,7 @@
                                 ColMajor
                                 ()
                                 .true.
+                                []
                             )]
                             FormatFortran
                             []
@@ -559,6 +561,7 @@
                                 ColMajor
                                 ()
                                 .true.
+                                []
                             )
                             NotEq
                             (IntegerConstant 1 (Integer 4) Decimal)
@@ -580,6 +583,7 @@
                             ColMajor
                             ()
                             .true.
+                            []
                         )
                         (Cast
                             (RealBinOp
@@ -618,6 +622,7 @@
                                 ColMajor
                                 ()
                                 .true.
+                                []
                             )]
                             FormatFortran
                             []
@@ -640,6 +645,7 @@
                                 ColMajor
                                 ()
                                 .true.
+                                []
                             )
                             NotEq
                             (IntegerConstant 0 (Integer 4) Decimal)

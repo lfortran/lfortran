@@ -228,6 +228,15 @@ class ReplaceIntrinsicFunctionsVisitor : public ASR::CallReplacerOnExpressionsVi
             in_debugcheck = in_debugcheck_copy;
         }
 
+        // A check shares its bound expressions with the array type. Instantiating
+        // an intrinsic there would rewrite the dimension as well.
+        void visit_RuntimeCheck(const ASR::RuntimeCheck_t& x) {
+            bool in_debugcheck_copy = in_debugcheck;
+            in_debugcheck = true;
+            ASR::CallReplacerOnExpressionsVisitor<ReplaceIntrinsicFunctionsVisitor>::visit_RuntimeCheck(x);
+            in_debugcheck = in_debugcheck_copy;
+        }
+
         void visit_ttype(const ASR::ttype_t& x) {
             bool in_ttype_copy = in_ttype;
             in_ttype = true;

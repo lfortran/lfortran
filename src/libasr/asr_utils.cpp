@@ -5,6 +5,7 @@
 #include <unordered_set>
 #include <map>
 #include <libasr/asr_utils.h>
+#include <libasr/runtime_checks.h>
 #include <libasr/string_utils.h>
 #include <libasr/serialization.h>
 #include <libasr/assert.h>
@@ -15204,8 +15205,13 @@ ASR::asr_t* make_ArrayItem_t_util(Allocator &al, const Location &a_loc,
 
     ASRUtils::ExprStmtDuplicator type_duplicator(al);
     a_type = type_duplicator.duplicate_ttype(a_type);
+    Vec<ASR::stmt_t*> checks;
+    checks.reserve(al, 2);
+    build_element_runtime_checks(al, a_v, a_args, n_args, a_type, a_value,
+        a_in_bounds, checks);
     return ASR::make_ArrayItem_t(al, a_loc, a_v, a_args,
-        n_args, a_type, a_storage_format, a_value, a_in_bounds);
+        n_args, a_type, a_storage_format, a_value, a_in_bounds,
+        checks.p, checks.n);
 }
 
 ASR::ttype_t* make_Pointer_t_util(Allocator& al, const Location& loc, ASR::ttype_t* type) {

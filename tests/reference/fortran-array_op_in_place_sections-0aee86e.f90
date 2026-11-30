@@ -39,10 +39,6 @@ subroutine update(self, work, input, n, k)
     __libasr_created__array_section_subscript_1 = k
     __libasr_created__array_section_subscript_2 = n
     __libasr_created__array_section_subscript_3 = k
-    ! CheckBounds LHS = work(__libasr_created__array_section_subscript_2, __libasr_created__array_section_subscript_3,&
-         lbound(work, 3):ubound(work, 3), lbound(work, 4):ubound(work, 4)), RHS = input,&
-         work(__libasr_created__array_section_subscript_, __libasr_created__array_section_subscript_1, lbound(work,&
-         3):ubound(work, 3), lbound(work, 4):ubound(work, 4)), 
     if (lbound(work, 3) <= ubound(work, 3) .and. lbound(work, 4) <= ubound(work, 4)) then
         __libasr_section_first_element_ = work(__libasr_created__array_section_subscript_2,&
          __libasr_created__array_section_subscript_3, lbound(work, 3), lbound(work, 4))
@@ -66,9 +62,6 @@ subroutine update(self, work, input, n, k)
     __libasr_created__array_section_subscript_4 = k
     __libasr_created__array_section_subscript_5 = k
     __libasr_created__array_section_subscript_6 = k
-    ! CheckBounds LHS = self%gradient(__libasr_created__array_section_subscript_6, 1:3, 1:3), RHS = input,&
-         self%gradient(__libasr_created__array_section_subscript_4, 1:3, 1:3),&
-         self%kernel(__libasr_created__array_section_subscript_5, 1:3, 1:3), 
     __libasr_index_1_4 = 1
     __libasr_index_1_5 = lbound(input, 2)
     __libasr_index_1_6 = 1

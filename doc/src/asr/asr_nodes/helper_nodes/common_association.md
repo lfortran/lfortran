@@ -66,6 +66,7 @@ block before its first storage unit.
     :storage_format :ColMajor
     :value nil
     :in_bounds false
+    :runtime_checks []
   )
   :anchor (Var
     :v (SymbolRef 1 "n")

@@ -219,6 +219,7 @@
                     :storage_format :ColMajor
                     :value nil
                     :in_bounds false
+                    :runtime_checks []
                   )
                   :value (RealConstant
                     :r 0.0
