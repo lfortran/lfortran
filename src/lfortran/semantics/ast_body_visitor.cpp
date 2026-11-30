@@ -2992,6 +2992,200 @@ public:
     // elements of array items and the items of implied-do loops. The runtime
     // formatter calls the procedure when such an item meets a DT edit
     // descriptor, or, for list-directed output, when it reaches the item.
+    // Whether `s` or an ancestor has a defined input/output generic
+    // `io_name` ("~write_formatted", ...), or one is accessible here.
+    bool has_defined_io(ASR::Struct_t* s, const std::string &io_name) {
+        for (ASR::Struct_t* t = s; t; t = ASRUtils::get_struct_parent(t)) {
+            if (t->m_symtab->get_symbol(io_name)) return true;
+        }
+        return current_scope->resolve_symbol(io_name) != nullptr;
+    }
+
+    // Appends the I/O list item `item` to `items`. An object of a derived
+    // type with length type parameters is treated as the list of its
+    // components in component order (12.6.3); its type parameters are not
+    // components, so they are not transferred. An array of such objects is
+    // expanded element by element in array element order.
+    void push_io_item(ASR::expr_t* item, Vec<ASR::expr_t*> &items, bool is_read) {
+        ASR::ttype_t* t = ASRUtils::type_get_past_allocatable_pointer(ASRUtils::expr_type(item));
+        ASR::ttype_t* et = ASRUtils::type_get_past_array(t);
+        ASR::symbol_t* ss = ASR::is_a<ASR::StructType_t>(*et) && !ASRUtils::is_class_type(et)
+            ? ASRUtils::get_struct_sym_from_struct_expr(item) : nullptr;
+        ASR::Struct_t* s = ss && ASR::is_a<ASR::Struct_t>(*ASRUtils::symbol_get_past_external(ss))
+            ? ASR::down_cast<ASR::Struct_t>(ASRUtils::symbol_get_past_external(ss)) : nullptr;
+        if (!s || !ASRUtils::has_len_type_params(s) ||
+                has_defined_io(s, is_read ? "~read_formatted" : "~write_formatted")) {
+            items.push_back(al, item);
+            return;
+        }
+        const Location &loc = item->base.loc;
+        if (!ASRUtils::is_array(t)) {
+            push_struct_components(item, s, items, is_read);
+            return;
+        }
+        if (!ASR::is_a<ASR::Var_t>(*item) && !ASR::is_a<ASR::StructInstanceMember_t>(*item)) {
+            items.push_back(al, item);
+            return;
+        }
+        ASR::ttype_t* int_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
+        size_t rank = ASRUtils::extract_n_dims_from_ttype(t);
+        {
+            // An array with constant bounds is expanded element by element.
+            ASR::dimension_t* cdims = nullptr;
+            size_t n_cdims = ASRUtils::extract_dimensions_from_ttype(t, cdims);
+            std::vector<int64_t> lbs, exts;
+            int64_t total = 1;
+            bool constant = n_cdims == rank && rank > 0;
+            for (size_t d = 0; constant && d < rank; d++) {
+                int64_t start = 0, length = 0;
+                if (cdims[d].m_start && cdims[d].m_length &&
+                        ASRUtils::extract_value(ASRUtils::expr_value(cdims[d].m_start), start) &&
+                        ASRUtils::extract_value(ASRUtils::expr_value(cdims[d].m_length), length)) {
+                    lbs.push_back(start);
+                    exts.push_back(length);
+                    total *= length;
+                } else {
+                    constant = false;
+                }
+            }
+            if (constant && total <= 1024) {
+                std::vector<int64_t> idx(rank, 0);
+                for (int64_t k = 0; k < total; k++) {
+                    Vec<ASR::array_index_t> cidx;
+                    cidx.reserve(al, rank);
+                    for (size_t d = 0; d < rank; d++) {
+                        ASR::array_index_t ai;
+                        ai.loc = loc;
+                        ai.m_left = nullptr;
+                        ai.m_right = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc,
+                            lbs[d] + idx[d], int_type));
+                        ai.m_step = nullptr;
+                        cidx.push_back(al, ai);
+                    }
+                    push_struct_components(ASRUtils::EXPR(ASR::make_ArrayItem_t(al, loc, item,
+                        cidx.p, cidx.size(), ASRUtils::strip_struct_len_values(al, et),
+                        ASR::arraystorageType::ColMajor, nullptr, false)), s, items, is_read);
+                    for (size_t d = 0; d < rank; d++) {
+                        if (++idx[d] < exts[d]) break;
+                        idx[d] = 0;
+                    }
+                }
+                return;
+            }
+        }
+        std::vector<ASR::expr_t*> ivars;
+        Vec<ASR::array_index_t> indices;
+        indices.reserve(al, rank);
+        for (size_t d = 0; d < rank; d++) {
+            ASR::symbol_t* iv = declare_implicit_variable2(loc,
+                current_scope->get_unique_name("__lfortran_io_i"), ASRUtils::intent_local, int_type);
+            ivars.push_back(ASRUtils::EXPR(ASR::make_Var_t(al, loc, iv)));
+            ASR::array_index_t ai;
+            ai.loc = loc;
+            ai.m_left = nullptr;
+            ai.m_right = ivars.back();
+            ai.m_step = nullptr;
+            indices.push_back(al, ai);
+        }
+        ASR::expr_t* element = ASRUtils::EXPR(ASR::make_ArrayItem_t(al, loc, item,
+            indices.p, indices.size(), ASRUtils::strip_struct_len_values(al, et),
+            ASR::arraystorageType::ColMajor, nullptr, false));
+        Vec<ASR::expr_t*> values;
+        values.reserve(al, 1);
+        push_struct_components(element, s, values, is_read);
+        // The first subscript varies fastest, so it is the innermost loop.
+        ASR::dimension_t* m_dims = nullptr;
+        size_t n_dims = ASRUtils::extract_dimensions_from_ttype(t, m_dims);
+        for (size_t d = 0; d < rank; d++) {
+            ASR::expr_t* dim = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, d + 1, int_type));
+            ASR::expr_t* lb = ASRUtils::EXPR(ASR::make_ArrayBound_t(al, loc, item, dim,
+                int_type, ASR::arrayboundType::LBound, nullptr));
+            ASR::expr_t* ub = ASRUtils::EXPR(ASR::make_ArrayBound_t(al, loc, item, dim,
+                int_type, ASR::arrayboundType::UBound, nullptr));
+            int64_t start = 0, length = 0;
+            if (d < n_dims && m_dims[d].m_start && m_dims[d].m_length &&
+                    ASRUtils::extract_value(ASRUtils::expr_value(m_dims[d].m_start), start) &&
+                    ASRUtils::extract_value(ASRUtils::expr_value(m_dims[d].m_length), length)) {
+                // Constant bounds let the implied-DO be expanded at compile time.
+                lb = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, start, int_type));
+                ub = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, start + length - 1, int_type));
+            }
+            // An implied-DO of items of several types has the tuple of them.
+            ASR::ttype_t* idl_type = ASRUtils::expr_type(values[0]);
+            if (values.size() > 1) {
+                Vec<ASR::ttype_t*> types;
+                types.reserve(al, values.size());
+                for (size_t k = 0; k < values.size(); k++) {
+                    types.push_back(al, ASRUtils::type_get_past_allocatable(
+                        ASRUtils::expr_type(values[k])));
+                }
+                idl_type = ASRUtils::TYPE(ASR::make_Tuple_t(al, loc, types.p, types.size()));
+            }
+            ASR::expr_t* idl = ASRUtils::EXPR(ASR::make_ImpliedDoLoop_t(al, loc,
+                values.p, values.size(), ivars[d], lb, ub, nullptr, idl_type, nullptr));
+            Vec<ASR::expr_t*> outer;
+            outer.reserve(al, 1);
+            outer.push_back(al, idl);
+            values = outer;
+        }
+        items.push_back(al, values[0]);
+    }
+
+    void push_struct_components(ASR::expr_t* obj, ASR::Struct_t* s,
+            Vec<ASR::expr_t*> &items, bool is_read) {
+        if (ASR::Struct_t* p = ASRUtils::get_struct_parent(s)) {
+            push_struct_components(obj, p, items, is_read);
+        }
+        ASR::symbol_t* obj_sym = ASR::is_a<ASR::Var_t>(*obj)
+            ? ASR::down_cast<ASR::Var_t>(obj)->m_v : nullptr;
+        for (size_t i = 0; i < s->n_members; i++) {
+            if (ASRUtils::is_len_type_param(s, s->m_members[i])) continue;
+            ASR::symbol_t* member = s->m_symtab->get_symbol(s->m_members[i]);
+            if (!member || !ASR::is_a<ASR::Variable_t>(*member) ||
+                    ASR::down_cast<ASR::Variable_t>(member)->m_storage
+                        == ASR::storage_typeType::Parameter) {
+                continue;
+            }
+            ASR::expr_t* m = ASRUtils::EXPR(ASRUtils::getStructInstanceMember_t(al, obj->base.loc,
+                (ASR::asr_t*) obj, obj_sym, member, current_scope));
+            ASR::ttype_t* mt = ASRUtils::expr_type(m);
+            if (ASRUtils::get_len_member(s, s->m_members[i]) && ASRUtils::is_allocatable(mt)
+                    && ASRUtils::is_array(mt)) {
+                // The whole of an array component sized by length type
+                // parameters, which is not an allocatable as an I/O item.
+                const Location &loc = obj->base.loc;
+                size_t rank = ASRUtils::extract_n_dims_from_ttype(mt);
+                Vec<ASR::array_index_t> args;
+                args.reserve(al, rank);
+                Vec<ASR::dimension_t> dims;
+                dims.reserve(al, rank);
+                ASR::ttype_t* int_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
+                for (size_t d = 0; d < rank; d++) {
+                    ASR::expr_t* dim = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, d + 1, int_type));
+                    ASR::array_index_t ai;
+                    ai.loc = loc;
+                    ai.m_left = ASRUtils::EXPR(ASR::make_ArrayBound_t(al, loc, m, dim, int_type,
+                        ASR::arrayboundType::LBound, nullptr));
+                    ai.m_right = ASRUtils::EXPR(ASR::make_ArrayBound_t(al, loc, m, dim, int_type,
+                        ASR::arrayboundType::UBound, nullptr));
+                    ai.m_step = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, 1, int_type));
+                    args.push_back(al, ai);
+                    ASR::dimension_t dd;
+                    dd.loc = loc;
+                    dd.m_start = nullptr;
+                    dd.m_length = nullptr;
+                    dims.push_back(al, dd);
+                }
+                ASR::ttype_t* section_type = ASRUtils::TYPE(ASR::make_Array_t(al, loc,
+                    ASRUtils::extract_type(mt), dims.p, dims.size(),
+                    ASR::array_physical_typeType::DescriptorArray, ASR::memory_spaceType::Global));
+                m = ASRUtils::EXPR(ASR::make_ArraySection_t(al, loc, m, args.p, args.size(),
+                    section_type, nullptr));
+            }
+            push_io_item(m, items, is_read);
+        }
+    }
+
     void build_dtio_write_bindings(const Vec<ASR::expr_t*> &items,
             Vec<ASR::dtio_binding_t> &bindings, const Location &loc) {
         for (size_t i = 0; i < items.size(); i++) {
@@ -3938,7 +4132,7 @@ public:
                 check_read_item_not_complex_part(expr);
                 expr = cast_assumed_rank_io_item(expr, loc, "read");
             }
-            a_values_vec.push_back(al, expr);
+            push_io_item(expr, a_values_vec, _type == AST::decl_stmtType::Read);
         }
         if (_type == AST::decl_stmtType::Read) {
             expand_implied_do_loops_for_read(a_values_vec, post_stmts, a_fmt != nullptr);
@@ -11865,7 +12059,7 @@ public:
             check_io_item_not_named_constant(expr, false);
             expr = cast_assumed_rank_io_item(expr, x.base.base.loc, "print");
             check_mixed_derived_type_output_implied_do(expr, false);
-            body.push_back(al, expr);
+            push_io_item(expr, body, false);
         }
         // Each derived-type item that has a defined output procedure is
         // written by it, to unit 6, when the item meets a DT edit descriptor,

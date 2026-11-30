@@ -22788,6 +22788,11 @@ public:
                         continue;
                     }
                     ASR::Variable_t* member_var = ASR::down_cast<ASR::Variable_t>(sym);
+                    // A length type parameter is not a component (7.5.4.1
+                    // NOTE 1), so it is not transferred (13.11.3).
+                    if (ASRUtils::is_len_type_param(current_struct, member_var->m_name)) {
+                        continue;
+                    }
                     std::string member_name = prefix + "%" + LCompilers::to_lower(member_var->m_name);
                     int member_idx = name2memidx[struct_name][member_var->m_name];
                     llvm::Value* member_ptr = llvm_utils->create_gep2(llvm_struct_type, current_ptr, member_idx);
