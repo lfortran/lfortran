@@ -1226,6 +1226,9 @@ R"(#include <stdio.h>
             return;
         }
         if (ASRUtils::is_abstract_interface(x)) {
+            // Callers append src. An empty buffer emits nothing and does not
+            // repeat the previous procedure.
+            src = "";
             return;
         }
         std::string sub = "";
