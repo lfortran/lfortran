@@ -260,6 +260,9 @@ public:
     }
 
     void visit_Function(const ASR::Function_t &x) {
+        if (ASRUtils::is_abstract_interface(x)) {
+            return;
+        }
         uint64_t h = get_hash((ASR::asr_t*)&x);
         std::string id = std::to_string(h);
 

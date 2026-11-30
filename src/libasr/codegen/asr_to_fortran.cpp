@@ -74,6 +74,20 @@ static std::set<ASR::symbol_t*> unprinted_call_symbols(const ASR::TranslationUni
             }
             if (ASR::is_a<ASR::Function_t>(*callee)) hidden.insert(callee);
         }
+        // The descriptor original is kept as an abstract interface so the
+        // call can name the procedure the user wrote. The printed call
+        // names the specialised callee, not that interface.
+        if (call.original != nullptr && ASR::is_a<ASR::Function_t>(*callee)) {
+            ASR::symbol_t *user = ASRUtils::symbol_get_past_external(call.original);
+            if (ASR::is_a<ASR::Function_t>(*user)) {
+                ASR::Function_t *user_fn = ASR::down_cast<ASR::Function_t>(user);
+                ASR::Function_t *callee_fn = ASR::down_cast<ASR::Function_t>(callee);
+                if (user_fn != callee_fn && callee_fn->n_args > user_fn->n_args
+                        && ASRUtils::is_abstract_interface(*user_fn)) {
+                    hidden.insert(user);
+                }
+            }
+        }
         if (call.original && ASRUtils::symbol_get_past_external(call.original) != callee
                 && ASR::is_a<ASR::Variable_t>(*callee) && is_procedure_symbol(call.original)) {
             hidden.insert(callee);
@@ -299,8 +313,24 @@ public:
             r += call_name(original);
             return;
         }
+        // A specialised array callee keeps the procedure the user wrote
+        // in `original` and takes extra extent arguments. The arguments
+        // printed below belong to `name`, so the name does too.
+        bool specialised = false;
+        if (name != nullptr && original != nullptr) {
+            ASR::symbol_t *callee = ASRUtils::symbol_get_past_external(name);
+            ASR::symbol_t *user = ASRUtils::symbol_get_past_external(original);
+            specialised = callee != user
+                && ASR::is_a<ASR::Function_t>(*callee)
+                && ASR::is_a<ASR::Function_t>(*user)
+                && ASR::down_cast<ASR::Function_t>(callee)->n_args
+                    > ASR::down_cast<ASR::Function_t>(user)->n_args;
+        }
         if (prefer_original && named_original) {
-            r += ASRUtils::symbol_name(original);
+            // symbol_name, not call_name: this is the path a function call
+            // already used, and the specialised callee's symbol name is the
+            // name it used when original_name still pointed at that callee.
+            r += ASRUtils::symbol_name(specialised ? name : original);
             return;
         }
         if (dt) {
@@ -2999,6 +3029,7 @@ public:
             SET_INTRINSIC_SUBROUTINE_NAME(Exit, "exit")
             SET_INTRINSIC_SUBROUTINE_NAME(System, "system")
             SET_INTRINSIC_SUBROUTINE_NAME(Sleep, "sleep")
+            SET_INTRINSIC_SUBROUTINE_NAME(Chdir, "chdir")
             SET_INTRINSIC_SUBROUTINE_NAME(CoSum, "co_sum")
             SET_INTRINSIC_SUBROUTINE_NAME(CoBroadcast, "co_broadcast")
             SET_INTRINSIC_SUBROUTINE_NAME(CoMax, "co_max")

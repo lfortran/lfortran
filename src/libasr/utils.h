@@ -42,6 +42,13 @@ struct PassOptions {
     std::vector<std::filesystem::path> include_dirs;
 
     int default_integer_kind = 4;
+    // Kind of an undecorated REAL and of a default real literal.
+    // -fdefault-real-8 sets this to 8.
+    int default_real_kind = 4;
+    // Kind of DOUBLE PRECISION and of a d-exponent literal (1.0d0).
+    // -fdefault-double-8 keeps this at 8. -fdefault-real-8 does not
+    // promote it to kind 16.
+    int default_double_kind = 8;
     // The kind of C `long double` on the target, which the intrinsic
     // iso_c_binding module gives as `c_long_double`
     int c_long_double_kind = get_c_long_double_kind("");

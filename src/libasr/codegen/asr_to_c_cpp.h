@@ -1225,6 +1225,12 @@ R"(#include <stdio.h>
         if (ASRUtils::is_bare_implicit_interface(x)) {
             return;
         }
+        if (ASRUtils::is_abstract_interface(x)) {
+            // Callers append src. An empty buffer emits nothing and does not
+            // repeat the previous procedure.
+            src = "";
+            return;
+        }
         std::string sub = "";
         self().declare_frame_types(*x.m_symtab);
         for (auto &item : x.m_symtab->get_scope()) {

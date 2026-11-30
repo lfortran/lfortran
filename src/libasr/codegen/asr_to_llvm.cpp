@@ -30131,6 +30131,32 @@ public:
         return cond;
     }
 
+    // 1-based Fortran dummy position of call argument `call_index`.
+    // `callee` is the specialised procedure: pass_array_by_data inserts
+    // one integer extent after each assumed-shape dummy, and later passes
+    // may append hidden arguments. Count a callee dummy only when its name
+    // is the next dummy of `user`. An inserted argument does not match and
+    // is skipped. An argument that is not one of those dummies keeps the
+    // call position.
+    static size_t fortran_dummy_position(ASR::Function_t *callee,
+            ASR::Function_t *user, size_t call_index) {
+        size_t next_user = 0;
+        for (size_t j = 0; j < callee->n_args && next_user < user->n_args; j++) {
+            ASR::Variable_t *callee_dummy =
+                ASRUtils::expr_to_variable_or_null(callee->m_args[j]);
+            ASR::Variable_t *user_dummy =
+                ASRUtils::expr_to_variable_or_null(user->m_args[next_user]);
+            if (callee_dummy != nullptr && user_dummy != nullptr
+                    && std::string(callee_dummy->m_name) == user_dummy->m_name) {
+                if (j == call_index) {
+                    return next_user + 1;
+                }
+                next_user++;
+            }
+        }
+        return call_index + 1;
+    }
+
     template<typename T>
     void bounds_check_call(T& x, bool subroutinecall_was_functioncall = false) {
         ASR::Function_t* function = nullptr;
@@ -30157,13 +30183,36 @@ public:
         // The procedure the messages name. A call through an implicit
         // interface names a pointer temporary the frontend declared, and
         // records the procedure the user called as the original name.
+        // A specialised array callee records that procedure too, and its
+        // dummy list still has the Fortran positions. The interface of a
+        // procedure pointer can use different dummy names, so those
+        // argument numbers stay the call positions.
         ASR::symbol_t* reported_name = m_name;
+        ASR::Function_t* user_function = nullptr;
+        bool remap_argument_numbers = false;
+        if (!ASR::is_a<ASR::Variable_t>(*m_name) && x.m_original_name != nullptr) {
+            ASR::symbol_t* user_sym = ASRUtils::symbol_get_past_external(
+                x.m_original_name);
+            if (ASR::is_a<ASR::Function_t>(*user_sym)) {
+                user_function = ASR::down_cast<ASR::Function_t>(user_sym);
+            }
+        }
         if (ASR::is_a<ASR::Variable_t>(*m_name) && x.m_original_name != nullptr) {
             reported_name = ASRUtils::symbol_get_past_external(x.m_original_name);
+        } else if (user_function != nullptr && function != nullptr
+                && user_function != function
+                && function->n_args > user_function->n_args) {
+            reported_name = &user_function->base;
+            remap_argument_numbers = true;
         }
         for (size_t i = 0; i < x.n_args; i++) {
             ASR::expr_t* arg_expr = x.m_args[i].m_value;
             if (arg_expr == nullptr) continue;
+            size_t reported_argument = i + 1;
+            if (remap_argument_numbers) {
+                reported_argument = fortran_dummy_position(
+                    function, user_function, i);
+            }
             ASR::ttype_t* arg_expr_type = ASRUtils::expr_type(x.m_args[i].m_value);
             // Use strict bounds checking if SubroutineCall was a FunctionCall before getting converted by subroutine_from_function
             // Last argument of converted subroutine is the return value of the FunctionCall
@@ -30253,7 +30302,7 @@ public:
                                 {LLVMUtils::RuntimeLabel("This is unallocated", {arg_expr->base.loc}, {})},
                                 infile,
                                 location_manager,
-                                llvm::ConstantInt::get(llvm_utils->getIntType(4), llvm::APInt(32, i + 1)),
+                                llvm::ConstantInt::get(llvm_utils->getIntType(4), llvm::APInt(32, reported_argument)),
                                 llvm_utils->get_runtime_error_string(ASRUtils::symbol_name(reported_name)));
                     }
 
@@ -30315,7 +30364,7 @@ public:
                                         llvm_utils->get_runtime_error_string(ASRUtils::symbol_name(reported_name)),
                                         descriptor_length,
                                         dim,
-                                        llvm::ConstantInt::get(llvm_utils->getIntType(4), llvm::APInt(32, i + 1)),
+                                        llvm::ConstantInt::get(llvm_utils->getIntType(4), llvm::APInt(32, reported_argument)),
                                         pointer_length);
                             }
                         }
@@ -30330,14 +30379,15 @@ public:
                                 location_manager,
                                 llvm_utils->get_runtime_error_string(ASRUtils::symbol_name(reported_name)),
                                 desc_size,
-                                llvm::ConstantInt::get(llvm_utils->getIntType(4), llvm::APInt(32, i + 1)),
+                                llvm::ConstantInt::get(llvm_utils->getIntType(4), llvm::APInt(32, reported_argument)),
                                 pointer_size);
                         builder->CreateBr(mergeBB);
                         start_new_block(mergeBB);
                     } else if (ASRUtils::has_explicit_dimension_bounds(arr_cast->m_type)) {
                         emit_sequence_assoc_size_check(reported_name, arg_expr,
                             arr_descr->get_array_size(arr_type, arg, nullptr, 8),
-                            get_array_size_from_asr_type(arr_cast->m_type), i,
+                            get_array_size_from_asr_type(arr_cast->m_type),
+                            reported_argument - 1,
                             ASRUtils::has_deferred_dimension_bound(arr_cast->m_type));
                     }
                     // Else the dummy declares no extent in its type: it is
@@ -30383,7 +30433,7 @@ public:
                                             llvm_utils->get_runtime_error_string(ASRUtils::symbol_name(reported_name)),
                                             fixed_length,
                                             dim,
-                                            llvm::ConstantInt::get(llvm_utils->getIntType(4), llvm::APInt(32, i + 1)),
+                                            llvm::ConstantInt::get(llvm_utils->getIntType(4), llvm::APInt(32, reported_argument)),
                                             pointer_length);
                                 }
                             }
@@ -30399,14 +30449,15 @@ public:
                                     location_manager,
                                     llvm_utils->get_runtime_error_string(ASRUtils::symbol_name(reported_name)),
                                     fixed_size,
-                                    llvm::ConstantInt::get(llvm_utils->getIntType(4), llvm::APInt(32, i + 1)),
+                                    llvm::ConstantInt::get(llvm_utils->getIntType(4), llvm::APInt(32, reported_argument)),
                                     pointer_size);
                         }
                     } else if (ASRUtils::has_explicit_dimension_bounds(arr_cast->m_type)) {
                         emit_sequence_assoc_size_check(reported_name, arg_expr,
                             llvm::ConstantInt::get(llvm_utils->getIntType(8),
                                 ASRUtils::get_fixed_size_of_array(fixed_size_type)),
-                            get_array_size_from_asr_type(arr_cast->m_type), i,
+                            get_array_size_from_asr_type(arr_cast->m_type),
+                            reported_argument - 1,
                             ASRUtils::has_deferred_dimension_bound(arr_cast->m_type));
                     }
                     // Else, as for a descriptor actual argument above, the
@@ -30443,7 +30494,7 @@ public:
                             generate_unallocated_array_runtime_error(
                                 is_unallocated, alloc_check_expr);
                         } else {
-                            llvm::Value* arg_number = llvm::ConstantInt::get(llvm_utils->getIntType(4), llvm::APInt(32, i + 1));
+                            llvm::Value* arg_number = llvm::ConstantInt::get(llvm_utils->getIntType(4), llvm::APInt(32, reported_argument));
                             llvm::Value* subroutine_name = llvm_utils->get_runtime_error_string(
                                 ASRUtils::symbol_name(reported_name));
                             llvm_utils->generate_runtime_error(is_unallocated,

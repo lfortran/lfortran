@@ -198,6 +198,9 @@ public:
     }
 
     void visit_Function(const ASR::Function_t &x) {
+        if (ASRUtils::is_abstract_interface(x)) {
+            return;
+        }
         // Generate code for the lpython function
         std::string r;
         r = "def";
@@ -305,11 +308,22 @@ public:
 
     void visit_FunctionCall(const ASR::FunctionCall_t &x) {
         std::string r = "";
+        ASR::symbol_t *printed = x.m_name;
         if (x.m_original_name) {
-            r += ASRUtils::symbol_name(x.m_original_name);
-        } else {
-            r += ASRUtils::symbol_name(x.m_name);
+            printed = x.m_original_name;
+            // The original procedure is the one the user wrote. A
+            // specialised callee has more arguments, and those arguments
+            // are what this call prints, so keep the callee's name.
+            ASR::symbol_t *callee = ASRUtils::symbol_get_past_external(x.m_name);
+            ASR::symbol_t *user = ASRUtils::symbol_get_past_external(x.m_original_name);
+            if (callee != user && ASR::is_a<ASR::Function_t>(*callee)
+                    && ASR::is_a<ASR::Function_t>(*user)
+                    && ASR::down_cast<ASR::Function_t>(callee)->n_args
+                        > ASR::down_cast<ASR::Function_t>(user)->n_args) {
+                printed = x.m_name;
+            }
         }
+        r += ASRUtils::symbol_name(printed);
 
         r += "(";
         for (size_t i = 0; i < x.n_args; i++) {

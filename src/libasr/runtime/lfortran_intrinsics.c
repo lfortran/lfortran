@@ -10733,6 +10733,8 @@ _lfortran_open(int32_t unit_num,
 
     bool unit_file_bin;
     int access_id;
+    // Set when ACCESS evaluates to the nonstandard value APPEND.
+    bool access_positions_at_end = false;
     bool read_access = true;
     bool write_access = true;
     bool blank_zero = false;
@@ -10794,6 +10796,11 @@ _lfortran_open(int32_t unit_num,
     } else if (streql(access_c,
                       "direct")) {  // TODO: Handle 'direct' as access while reading or writing
         access_id = 2;
+    } else if (streql(access_c, "append")) {
+        // Sequential access, positioned at end. Constants are rewritten
+        // before code generation; a runtime value still arrives here.
+        access_id = 0;
+        access_positions_at_end = true;
     } else {
         if (iostat != NULL) {
             *iostat = 5002;
@@ -10949,13 +10956,25 @@ _lfortran_open(int32_t unit_num,
                 return 0;
             }
         }
-        // Handle position='append': seek to end of file
-        if (fd && position != NULL && position_len > 0) {
-            char* position_c = to_c_string((const fchar*)position, position_len);
-            if (streql(position_c, "append")) {
-                fseek(fd, 0, SEEK_END);
+        // POSITION='APPEND' seeks to end. ACCESS='APPEND' does too, unless
+        // an explicit POSITION other than append says otherwise.
+        bool seek_end = access_positions_at_end;
+        if (position != NULL && position_len > 0) {
+            if (fortran_str_eq(position, position_len, "append")) {
+                seek_end = true;
+            } else {
+                int64_t trimmed = position_len;
+                while (trimmed > 0
+                        && isspace((unsigned char) position[trimmed - 1])) {
+                    trimmed--;
+                }
+                if (trimmed > 0) {
+                    seek_end = false;
+                }
             }
-            internal_free(position_c);
+        }
+        if (fd && seek_end) {
+            fseek(fd, 0, SEEK_END);
         }
         // f_name_c is stored in the unit table, do not free it
         store_unit_file(unit_num, f_name_c, fd, unit_file_bin, access_id, read_access, write_access, delim_value, blank_zero, record_length, sign_mode, decimal_mode, encoding_mode, round_mode_val, pad_mode);
@@ -19900,6 +19919,41 @@ LFORTRAN_API int32_t _lfortran_getcwd(char* buffer, int64_t length) {
     }
     internal_free(path);
     return status;
+}
+
+// chdir (GNU extension subroutine). Trailing blanks are not part of the path.
+LFORTRAN_API int32_t _lfortran_chdir(char* name, int64_t length) {
+#if defined(COMPILE_TO_WASM) && !defined(__EMSCRIPTEN__)
+    /* wasi-libc's chdir.o needs a symbol from getcwd.o, and that object
+       also defines getcwd. Referencing chdir then collides with a program
+       that bind(c)s its own getcwd (integration test bindc_10). */
+    (void)name;
+    (void)length;
+    return ENOSYS;
+#else
+    if (!name || length < 0) return EINVAL;
+    while (length > 0 && name[length - 1] == ' ') length--;
+    for (int64_t i = 0; i < length; i++) {
+        if (name[i] == '\0') {
+            length = i;
+            break;
+        }
+    }
+    if ((uint64_t)length >= SIZE_MAX) return ENOMEM;
+    char* path = (char*)internal_malloc((size_t)length + 1);
+    if (!path) return ENOMEM;
+    if (length > 0) memcpy(path, name, (size_t)length);
+    path[length] = '\0';
+    int val;
+#if defined(_WIN32)
+    val = _chdir(path);
+#else
+    val = chdir(path);
+#endif
+    int err = (val == 0) ? 0 : errno;
+    internal_free(path);
+    return err;
+#endif
 }
 
 // get_command_argument
