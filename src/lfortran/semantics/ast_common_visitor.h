@@ -14738,8 +14738,14 @@ public:
             }
         }
 
+        // The final subroutines of the template: the one that applies to an
+        // object of the specialization is chosen by its kind parameter
+        // values and rank (7.5.6.2), see select_final_procedure.
         Vec<char*> pdt_final_proc_names;
-        pdt_final_proc_names.reserve(al, 0);
+        pdt_final_proc_names.reserve(al, pdt_struct->n_member_functions);
+        for (size_t i = 0; i < pdt_struct->n_member_functions; i++) {
+            pdt_final_proc_names.push_back(al, pdt_struct->m_member_functions[i]);
+        }
         // The specialization is registered in the scope that declares the
         // PDT, so its parent has to be reachable from there; the recursive
         // instantiation above returns whatever the instantiation site saw.
