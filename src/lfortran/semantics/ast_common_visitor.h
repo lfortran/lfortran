@@ -1884,8 +1884,11 @@ class HiddenDerivedTypeComponents {
     bool is_outermost = false;
 
 public:
+    // The length type parameters `len_params` of the type being defined stay
+    // visible: component bounds and lengths can depend on them (7.5.4.1).
     HiddenDerivedTypeComponents(SymbolTable *scope, bool is_derived_type,
-            const std::map<std::string, ASR::symbol_t*> *&active)
+            const std::map<std::string, ASR::symbol_t*> *&active,
+            const std::set<std::string> &len_params)
             : scope(scope), active(active) {
         if (!is_derived_type || active) return;
         is_outermost = true;
@@ -1893,7 +1896,8 @@ public:
         for (auto &item : scope->get_scope()) {
             if (ASR::is_a<ASR::Variable_t>(*item.second) &&
                     ASR::down_cast<ASR::Variable_t>(item.second)->m_storage
-                        != ASR::storage_typeType::Parameter) {
+                        != ASR::storage_typeType::Parameter &&
+                    len_params.find(item.first) == len_params.end()) {
                 hidden.insert(item);
             }
         }
@@ -2609,6 +2613,9 @@ public:
     // Components hidden while a component declaration of the derived type
     // being defined is analyzed (see HiddenDerivedTypeComponents)
     const std::map<std::string, ASR::symbol_t*> *hidden_derived_type_components = nullptr;
+    // The length type parameters of the derived type being defined (and of
+    // its ancestors), which component specifications can refer to.
+    std::set<std::string> current_pdt_len_params;
     // Maps (PDT-template symtab ptr, member_var_name) ->
     // (inner_PDT_name, sentinel_kind_arg_values).
     std::map<std::pair<SymbolTable*, std::string>,
@@ -3872,6 +3879,10 @@ public:
     // construct is reported, see check_block_variable_reads.
     ASR::expr_t* read_variables_through_getters(ASR::expr_t* end,
             bool in_signature) {
+        if (is_len_param_spec_expr(end)) {
+            // An inherited length type parameter of a derived type.
+            return end;
+        }
         if (in_signature) {
             check_block_variable_reads(end, end, true);
         }
@@ -4106,7 +4117,8 @@ public:
     }
 
     void check_character_length_expr(ASR::expr_t* expr, bool require_constant) {
-        if (require_constant && !is_named_constant_expr(expr)) {
+        if (require_constant && !is_named_constant_expr(expr)
+                && !is_len_param_spec_expr(expr)) {
             diag.add(Diagnostic(
                 "character length must be a constant expression in this context",
                 Level::Error, Stage::Semantic, {
@@ -4116,7 +4128,34 @@ public:
         }
     }
 
+    // Whether `e` is a component specification expression of the derived
+    // type being defined that depends on its length type parameters (C755):
+    // only those parameters and named constants appear in it.
+    bool is_len_param_spec_expr(ASR::expr_t* e) {
+        if (!is_derived_type || current_pdt_len_params.empty()) return false;
+        struct Checker : public ASR::BaseWalkVisitor<Checker> {
+            const std::set<std::string> &params;
+            bool uses_param = false;
+            bool other = false;
+            Checker(const std::set<std::string> &params) : params(params) {}
+            void visit_Var(const ASR::Var_t &v) {
+                ASR::symbol_t* sym = ASRUtils::symbol_get_past_external(v.m_v);
+                if (ASR::is_a<ASR::Variable_t>(*sym)) {
+                    ASR::Variable_t* var = ASR::down_cast<ASR::Variable_t>(sym);
+                    if (params.count(var->m_name)) {
+                        uses_param = true;
+                    } else if (var->m_storage != ASR::storage_typeType::Parameter) {
+                        other = true;
+                    }
+                }
+            }
+        } c(current_pdt_len_params);
+        c.visit_expr(*e);
+        return c.uses_param && !c.other;
+    }
+
     void dimension_attribute_error_check(ASR::expr_t* dim_expr) {
+        if (is_len_param_spec_expr(dim_expr)) return;
         check_intent_out_in_spec_expr(dim_expr);
         bool error = false;
         if (ASR::is_a<ASR::Var_t>(*dim_expr)) {
@@ -11633,12 +11672,19 @@ public:
                                 is_kind_parameter = true;
                                 storage_type = ASR::storage_typeType::Parameter;
                             } else if (sa->m_attr == AST::simple_attributeType::AttrLen) {
-                                diag.add(Diagnostic(
-                                    "LEN parameters in parameterized derived types are not supported yet",
-                                    Level::Error, Stage::Semantic, {
-                                        Label("",{x.base.base.loc})
-                                    }));
-                                throw SemanticAbort();
+                                // PDT length parameter: an ordinary integer
+                                // member that holds the value of each object
+                                // (see `finalize_len_pdt`).
+                                // The entity is still declared without it,
+                                // so that its uses are not reported too.
+                                if (!is_derived_type) {
+                                    diag.add(Diagnostic(
+                                        "the LEN attribute is allowed only for a type parameter "
+                                        "of a derived type",
+                                        Level::Error, Stage::Semantic, {
+                                            Label("", {a->base.loc})
+                                        }));
+                                }
 
                             } else {
                                 diag.add(Diagnostic(
@@ -11670,7 +11716,8 @@ public:
                             dims_attr_loc = ad->base.base.loc;
                             dims_ast = ad->m_dim;
                             HiddenDerivedTypeComponents hidden_components(
-                                current_scope, is_derived_type, hidden_derived_type_components);
+                                current_scope, is_derived_type, hidden_derived_type_components,
+                        current_pdt_len_params);
                             process_dims(al, dims, ad->m_dim, ad->n_dim, is_compile_time, is_char_type,
                                 (s_intent == ASRUtils::intent_in || s_intent == ASRUtils::intent_out ||
                                 s_intent == ASRUtils::intent_inout) || is_argument, s.m_name);
@@ -11783,7 +11830,8 @@ public:
                     }
                     dims_ast = s.m_dim;
                     HiddenDerivedTypeComponents hidden_components(
-                        current_scope, is_derived_type, hidden_derived_type_components);
+                        current_scope, is_derived_type, hidden_derived_type_components,
+                        current_pdt_len_params);
                     process_dims(al, dims, s.m_dim, s.n_dim, is_compile_time, is_char_type,
                         (s_intent == ASRUtils::intent_in || s_intent == ASRUtils::intent_out ||
                         s_intent == ASRUtils::intent_inout) || is_argument, s.m_name);
@@ -11959,7 +12007,8 @@ public:
                 }
                 {
                     HiddenDerivedTypeComponents hidden_components(
-                        current_scope, is_derived_type, hidden_derived_type_components);
+                        current_scope, is_derived_type, hidden_derived_type_components,
+                        current_pdt_len_params);
                     type = determine_type(x.base.base.loc, sym, x.m_vartype, is_pointer,
                         is_allocatable, dims, &(x.m_syms[i]), type_declaration, s_abi,
                         (s_intent != ASRUtils::intent_local) || is_argument, is_dimension_star, is_assumed_rank);
@@ -12183,7 +12232,8 @@ public:
                             data_member_names.push_back(al, s2c(al, to_lower(s.m_name)));
                             if ( s.n_dim > 0 && !is_template) {
                                 HiddenDerivedTypeComponents hidden_components(
-                                    current_scope, is_derived_type, hidden_derived_type_components);
+                                    current_scope, is_derived_type, hidden_derived_type_components,
+                        current_pdt_len_params);
                                 for (size_t dim_i = 0; dim_i < s.n_dim; dim_i++) {
                                     AST::dimension_t& dim = s.m_dim[dim_i];
                                     if (dim.m_start != nullptr &&
@@ -12193,7 +12243,9 @@ public:
                                         std::string dim_var_name = to_lower(std::string(start_var->m_id));
                             
                                         ASR::symbol_t* found_sym = current_scope->resolve_symbol(dim_var_name);
-                                        if (found_sym && ASR::is_a<ASR::Variable_t>(*found_sym)) {
+                                        if (found_sym && ASR::is_a<ASR::Variable_t>(*found_sym)
+                                                && current_pdt_len_params.find(dim_var_name)
+                                                    == current_pdt_len_params.end()) {
                                             ASR::Variable_t* dim_var = ASR::down_cast<ASR::Variable_t>(found_sym);
                                             if (dim_var->m_storage != ASR::storage_typeType::Parameter) {
                                                 diag.add(Diagnostic(
@@ -12214,7 +12266,9 @@ public:
                                         std::string dim_var_name = to_lower(std::string(end_var->m_id));
                             
                                         ASR::symbol_t* found_sym = current_scope->resolve_symbol(dim_var_name);
-                                        if (found_sym && ASR::is_a<ASR::Variable_t>(*found_sym)) {
+                                        if (found_sym && ASR::is_a<ASR::Variable_t>(*found_sym)
+                                                && current_pdt_len_params.find(dim_var_name)
+                                                    == current_pdt_len_params.end()) {
                                             ASR::Variable_t* dim_var = ASR::down_cast<ASR::Variable_t>(found_sym);
                                             if (dim_var->m_storage != ASR::storage_typeType::Parameter) {
                                                 diag.add(Diagnostic(
@@ -12301,7 +12355,8 @@ public:
                         is_struct_const = true;
                     }
                     HiddenDerivedTypeComponents hidden_components(
-                        current_scope, is_derived_type, hidden_derived_type_components);
+                        current_scope, is_derived_type, hidden_derived_type_components,
+                        current_pdt_len_params);
                     // The value of an initialization expression does not
                     // depend on parentheses around it.
                     AST::expr_t* initializer = is_pointer ? s.m_initializer
@@ -12845,7 +12900,8 @@ public:
                     }
                     try {
                         HiddenDerivedTypeComponents hidden_components(
-                            current_scope, is_derived_type, hidden_derived_type_components);
+                            current_scope, is_derived_type, hidden_derived_type_components,
+                        current_pdt_len_params);
                         visit_restricted_expr(*s.m_initializer,
                             RestrictedExprContext::InitExpr);
                     } catch (const SemanticAbort &) {
@@ -13704,6 +13760,233 @@ public:
 
     }
 
+    // Restores `current_pdt_len_params` when the definition of a derived type
+    // is left, also by a SemanticAbort.
+    struct LenParamsGuard {
+        std::set<std::string> &params;
+        std::set<std::string> saved;
+        LenParamsGuard(std::set<std::string> &params)
+            : params(params), saved(params) {}
+        ~LenParamsGuard() { params = saved; }
+    };
+
+    // The names of the length type parameters declared in the definition `x`.
+    static std::set<std::string> get_pdt_len_param_names(const AST::DerivedType_t &x) {
+        std::set<std::string> names;
+        for (size_t i = 0; i < x.n_items; i++) {
+            if (!AST::is_a<AST::Declaration_t>(*x.m_items[i])) continue;
+            AST::Declaration_t &decl = *AST::down_cast<AST::Declaration_t>(x.m_items[i]);
+            for (size_t j = 0; j < decl.n_attributes; j++) {
+                if (AST::is_a<AST::SimpleAttribute_t>(*decl.m_attributes[j]) &&
+                        AST::down_cast<AST::SimpleAttribute_t>(decl.m_attributes[j])->m_attr
+                            == AST::simple_attributeType::AttrLen) {
+                    for (size_t k = 0; k < decl.n_syms; k++) {
+                        names.insert(to_lower(decl.m_syms[k].m_name));
+                    }
+                }
+            }
+        }
+        return names;
+    }
+
+    // Makes the length type parameters of the ancestors of the type being
+    // defined in `scope` visible in it, for its component specifications
+    // (7.5.7.2: they are inherited).
+    void import_parent_len_params(ASR::symbol_t* parent_sym, SymbolTable* scope) {
+        if (!parent_sym) return;
+        ASR::symbol_t* p = ASRUtils::symbol_get_past_external(parent_sym);
+        if (!ASR::is_a<ASR::Struct_t>(*p)) return;
+        for (auto &param : ASRUtils::get_len_type_params(ASR::down_cast<ASR::Struct_t>(p))) {
+            std::string name = param.second->m_name;
+            if (scope->get_symbol(name)) continue;
+            scope->add_symbol(name, ASR::down_cast<ASR::symbol_t>(ASR::make_ExternalSymbol_t(
+                al, param.second->base.base.loc, scope, s2c(al, name),
+                (ASR::symbol_t*) param.second, param.first->m_name, nullptr, 0,
+                param.second->m_name, ASR::accessType::Public)));
+        }
+    }
+
+    static void add_parent_len_param_names(ASR::symbol_t* parent_sym,
+            std::set<std::string> &names) {
+        if (!parent_sym) return;
+        ASR::symbol_t* p = ASRUtils::symbol_get_past_external(parent_sym);
+        if (!ASR::is_a<ASR::Struct_t>(*p)) return;
+        for (auto &param : ASRUtils::get_len_type_params(ASR::down_cast<ASR::Struct_t>(p))) {
+            names.insert(param.second->m_name);
+        }
+    }
+
+    // Whether an expression in the type `t` refers to one of `syms`.
+    static bool type_refers_to(ASR::ttype_t* t, const std::set<ASR::symbol_t*> &syms) {
+        struct Finder : public ASR::BaseWalkVisitor<Finder> {
+            const std::set<ASR::symbol_t*> &syms;
+            bool found = false;
+            Finder(const std::set<ASR::symbol_t*> &syms) : syms(syms) {}
+            void visit_Var(const ASR::Var_t &v) {
+                if (syms.count(ASRUtils::symbol_get_past_external(v.m_v))) found = true;
+            }
+        } finder(syms);
+        std::function<void(ASR::ttype_t*)> walk = [&](ASR::ttype_t* t) {
+            switch (t->type) {
+                case ASR::ttypeType::Pointer:
+                    walk(ASR::down_cast<ASR::Pointer_t>(t)->m_type); break;
+                case ASR::ttypeType::Allocatable:
+                    walk(ASR::down_cast<ASR::Allocatable_t>(t)->m_type); break;
+                case ASR::ttypeType::Array: {
+                    ASR::Array_t* a = ASR::down_cast<ASR::Array_t>(t);
+                    for (size_t i = 0; i < a->n_dims; i++) {
+                        if (a->m_dims[i].m_start) finder.visit_expr(*a->m_dims[i].m_start);
+                        if (a->m_dims[i].m_length) finder.visit_expr(*a->m_dims[i].m_length);
+                    }
+                    walk(a->m_type);
+                    break;
+                }
+                case ASR::ttypeType::String: {
+                    ASR::String_t* st = ASR::down_cast<ASR::String_t>(t);
+                    if (st->m_len) finder.visit_expr(*st->m_len);
+                    break;
+                }
+                case ASR::ttypeType::StructType: {
+                    ASR::StructType_t* st = ASR::down_cast<ASR::StructType_t>(t);
+                    for (size_t i = 0; i < st->n_len_values; i++) {
+                        if (st->m_len_values[i].m_value) finder.visit_expr(*st->m_len_values[i].m_value);
+                    }
+                    break;
+                }
+                default: break;
+            }
+        };
+        walk(t);
+        return finder.found;
+    }
+
+    // Whether `t` is (an array of) a derived type with length parameter values
+    // that an object has to be created with.
+    static bool has_explicit_len_values(ASR::ttype_t* t) {
+        if (ASR::is_a<ASR::Pointer_t>(*t) || ASR::is_a<ASR::Allocatable_t>(*t)) return false;
+        t = ASRUtils::type_get_past_array(t);
+        if (!ASR::is_a<ASR::StructType_t>(*t)) return false;
+        ASR::StructType_t* st = ASR::down_cast<ASR::StructType_t>(t);
+        for (size_t i = 0; i < st->n_len_values; i++) {
+            if (st->m_len_values[i].m_kind == ASR::string_length_kindType::ExpressionLength) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // `t` without length type parameter values, as stored in a component.
+    ASR::ttype_t* strip_len_values(ASR::ttype_t* t) {
+        switch (t->type) {
+            case ASR::ttypeType::Pointer:
+                return ASRUtils::TYPE(ASR::make_Pointer_t(al, t->base.loc,
+                    strip_len_values(ASR::down_cast<ASR::Pointer_t>(t)->m_type)));
+            case ASR::ttypeType::Allocatable:
+                return ASRUtils::TYPE(ASR::make_Allocatable_t(al, t->base.loc,
+                    strip_len_values(ASR::down_cast<ASR::Allocatable_t>(t)->m_type)));
+            case ASR::ttypeType::Array: {
+                ASR::Array_t* a = ASR::down_cast<ASR::Array_t>(t);
+                return ASRUtils::TYPE(ASR::make_Array_t(al, t->base.loc,
+                    strip_len_values(a->m_type), a->m_dims, a->n_dims,
+                    a->m_physical_type, a->m_memory_space));
+            }
+            case ASR::ttypeType::String: {
+                ASR::String_t* st = ASR::down_cast<ASR::String_t>(t);
+                if (st->m_len_kind != ASR::string_length_kindType::ExpressionLength) return t;
+                return ASRUtils::TYPE(ASR::make_String_t(al, t->base.loc, st->m_kind,
+                    nullptr, ASR::string_length_kindType::DeferredLength,
+                    ASR::string_physical_typeType::DescriptorString));
+            }
+            case ASR::ttypeType::StructType: {
+                ASR::StructType_t* st = ASR::down_cast<ASR::StructType_t>(t);
+                if (st->n_len_values == 0) return t;
+                return ASRUtils::TYPE(ASR::make_StructType_t(al, t->base.loc,
+                    st->m_data_member_types, st->n_data_member_types,
+                    st->m_member_function_types, st->n_member_function_types,
+                    st->m_is_cstruct, st->m_is_unlimited_polymorphic, nullptr, 0));
+            }
+            default:
+                return t;
+        }
+    }
+
+    // The storage of a component whose declared type `t` depends on length
+    // type parameters. `needs_init` is set when the component has to be
+    // allocated (or, for a derived type, initialized) with an object.
+    ASR::ttype_t* len_member_storage_type(ASR::ttype_t* t, bool &needs_init) {
+        needs_init = false;
+        if (ASR::is_a<ASR::Pointer_t>(*t) || ASR::is_a<ASR::Allocatable_t>(*t)) {
+            return strip_len_values(t);
+        }
+        needs_init = true;
+        if (ASR::is_a<ASR::Array_t>(*t)) {
+            ASR::Array_t* a = ASR::down_cast<ASR::Array_t>(t);
+            Vec<ASR::dimension_t> dims;
+            dims.reserve(al, a->n_dims);
+            for (size_t i = 0; i < a->n_dims; i++) {
+                ASR::dimension_t d;
+                d.loc = t->base.loc;
+                d.m_start = nullptr;
+                d.m_length = nullptr;
+                dims.push_back(al, d);
+            }
+            return ASRUtils::TYPE(ASR::make_Allocatable_t(al, t->base.loc,
+                ASRUtils::TYPE(ASR::make_Array_t(al, t->base.loc,
+                    strip_len_values(a->m_type), dims.p, dims.size(),
+                    ASR::array_physical_typeType::DescriptorArray,
+                    a->m_memory_space))));
+        }
+        if (ASR::is_a<ASR::String_t>(*t)) {
+            return ASRUtils::TYPE(ASR::make_Allocatable_t(al, t->base.loc,
+                strip_len_values(t)));
+        }
+        return strip_len_values(t);
+    }
+
+    // Finishes the definition of the derived type `s` with length type
+    // parameters: records its type parameter order and stores each component
+    // whose type depends on them (or that is an object of a type with length
+    // parameters) as described at `ASRUtils::is_len_type_param`.
+    void finalize_len_pdt(ASR::Struct_t* s, const AST::DerivedType_t &x) {
+        Vec<char*> type_params;
+        type_params.reserve(al, x.n_namelist);
+        for (size_t i = 0; i < x.n_namelist; i++) {
+            type_params.push_back(al, s2c(al, to_lower(x.m_namelist[i])));
+        }
+        s->m_type_params = type_params.p;
+        s->n_type_params = type_params.size();
+        std::set<ASR::symbol_t*> len_syms;
+        for (auto &param : ASRUtils::get_len_type_params(s)) {
+            len_syms.insert((ASR::symbol_t*) param.second);
+        }
+        Vec<ASR::len_member_t> len_members;
+        len_members.reserve(al, s->n_members);
+        for (size_t i = 0; i < s->n_members; i++) {
+            ASR::symbol_t* sym = s->m_symtab->get_symbol(s->m_members[i]);
+            if (!sym || !ASR::is_a<ASR::Variable_t>(*sym) || len_syms.count(sym)) continue;
+            ASR::Variable_t* v = ASR::down_cast<ASR::Variable_t>(sym);
+            if (!type_refers_to(v->m_type, len_syms) && !has_explicit_len_values(v->m_type)) {
+                continue;
+            }
+            bool needs_init = false;
+            ASR::ttype_t* storage = len_member_storage_type(v->m_type, needs_init);
+            // An allocatable or pointer component is not created with the
+            // object, but its declared values are kept for its allocation.
+            if (needs_init || type_refers_to(v->m_type, len_syms)) {
+                ASR::len_member_t lm;
+                lm.loc = v->base.base.loc;
+                lm.m_name = v->m_name;
+                ASRUtils::ExprStmtDuplicator duplicator(al);
+                duplicator.allow_procedure_calls = true;
+                lm.m_type = duplicator.duplicate_ttype(v->m_type);
+                len_members.push_back(al, lm);
+            }
+            v->m_type = storage;
+        }
+        s->m_len_members = len_members.p;
+        s->n_len_members = len_members.size();
+    }
+
     void visit_DerivedTypeUtil(const AST::DerivedType_t &x) {
         std::string dt_name = to_lower(x.m_name);
         bool is_abstract = false;
@@ -13863,13 +14146,23 @@ public:
             }
         }
 
+        // Length type parameters are ordinary integer members of every
+        // object, so a type whose parameters are all length parameters is
+        // defined like a type without parameters. Its components that depend
+        // on them are finished by `finalize_len_pdt`.
+        std::set<std::string> pdt_len_names = get_pdt_len_param_names(x);
+        LenParamsGuard len_params_guard(current_pdt_len_params);
+        current_pdt_len_params = pdt_len_names;
+        add_parent_len_param_names(parent_sym, current_pdt_len_params);
+
         // Parameterized Derived Type: store as template for later monomorphization
-        if (x.n_namelist > 0) {
+        if (x.n_namelist > pdt_len_names.size()) {
 
             // Build a full PDT template Struct in ASR with kind_params populated.
             // This allows instantiation from ASR alone (e.g. when loaded from .mod files).
             SymbolTable *parent_scope_pdt = current_scope;
             current_scope = al.make_new<SymbolTable>(parent_scope_pdt);
+            import_parent_len_params(parent_sym, current_scope);
             data_member_names.reserve(al, 0);
             final_proc_names.reserve(al, 0);
             is_derived_type = true;
@@ -13996,6 +14289,9 @@ public:
             struct_->n_members = data_member_names.size();
             struct_->m_member_functions = final_proc_names.p;
             struct_->n_member_functions = final_proc_names.size();
+            if (!current_pdt_len_params.empty()) {
+                finalize_len_pdt(struct_, x);
+            }
             ASR::ttype_t* struct_signature = ASRUtils::make_StructType_t_util(al, x.base.base.loc, derived_type_sym, true);
             struct_->m_struct_signature = struct_signature;
             make_pdt_signature_scope_free(struct_);
@@ -14005,6 +14301,7 @@ public:
         }
         SymbolTable *parent_scope = current_scope;
         current_scope = al.make_new<SymbolTable>(parent_scope);
+        import_parent_len_params(parent_sym, current_scope);
         data_member_names.reserve(al, 0);
         final_proc_names.reserve(al, 0);
         is_derived_type = true;
@@ -14081,8 +14378,11 @@ public:
             nullptr, 0, nullptr, 0, nullptr, 0, nullptr);
 
         ASR::symbol_t* derived_type_sym = ASR::down_cast<ASR::symbol_t>(tmp);
-        ASR::ttype_t* struct_signature = ASRUtils::make_StructType_t_util(al, x.base.base.loc, derived_type_sym, true);
         ASR::Struct_t* struct_ = ASR::down_cast<ASR::Struct_t>(derived_type_sym);
+        if (!current_pdt_len_params.empty()) {
+            finalize_len_pdt(struct_, x);
+        }
+        ASR::ttype_t* struct_signature = ASRUtils::make_StructType_t_util(al, x.base.base.loc, derived_type_sym, true);
         struct_->m_struct_signature = struct_signature;
 
         // Fortran requires CHARACTER components of BIND(C) types to have
@@ -14755,6 +15055,40 @@ public:
             }
         }
 
+        // The components that depend on length type parameters refer to the
+        // symbols of the template: refer to those of the specialization, with
+        // the kind parameters replaced by their values.
+        Vec<ASR::len_member_t> len_members;
+        len_members.reserve(al, pdt_struct->n_len_members);
+        if (pdt_struct->n_len_members > 0) {
+            import_parent_len_params(pdt_struct->m_parent, new_scope);
+            std::map<ASR::symbol_t*, ASR::expr_t*> subs;
+            for (auto& item : pdt_struct->m_symtab->get_scope()) {
+                // Inherited length type parameters are external symbols.
+                ASR::symbol_t* past = ASRUtils::symbol_get_past_external(item.second);
+                if (!ASR::is_a<ASR::Variable_t>(*past)) continue;
+                ASR::symbol_t* new_sym = new_scope->get_symbol(item.first);
+                if (!new_sym) continue;
+                auto kv = kind_values.find(item.first);
+                if (kv != kind_values.end()) {
+                    subs[past] = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc,
+                        kv->second, ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4))));
+                } else {
+                    subs[past] = ASRUtils::EXPR(ASR::make_Var_t(al, loc, new_sym));
+                }
+            }
+            for (size_t i = 0; i < pdt_struct->n_len_members; i++) {
+                ASR::len_member_t lm = pdt_struct->m_len_members[i];
+                // A copy, as replace_sentinel_kinds changes it in place.
+                ASRUtils::ExprStmtDuplicator duplicator(al);
+                duplicator.allow_procedure_calls = true;
+                lm.m_type = ASRUtils::substitute_vars_in_type(al,
+                    duplicator.duplicate_ttype(lm.m_type), subs);
+                replace_sentinel_kinds(lm.m_type, sentinel_to_actual);
+                len_members.push_back(al, lm);
+            }
+        }
+
         // The final subroutines of the template: the one that applies to an
         // object of the specialization is chosen by its kind parameter
         // values and rank (7.5.6.2), see select_final_procedure.
@@ -14776,7 +15110,8 @@ public:
             ASR::abiType::Source, dflt_access, false, pdt_struct->m_is_abstract,
             pdt_struct->m_is_sequence,
             nullptr, 0, nullptr, new_parent, nullptr, 0,
-            nullptr, 0, nullptr, 0, pdt_sym_orig);
+            pdt_struct->m_type_params, pdt_struct->n_type_params,
+            len_members.p, len_members.size(), pdt_sym_orig);
 
         ASR::symbol_t* struct_sym = ASR::down_cast<ASR::symbol_t>(tmp);
         ASR::ttype_t* struct_signature = ASRUtils::make_StructType_t_util(
