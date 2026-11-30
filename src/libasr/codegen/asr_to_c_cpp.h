@@ -165,6 +165,9 @@ public:
     // element used as a target emits its checks as statements and stays an
     // lvalue. The expression form is what every other use gets.
     bool suppress_element_runtime_checks = false;
+    // Set when a C++ element check calls the file-scope helper. The
+    // translation unit emits that helper only then.
+    bool needs_cpp_runtime_check_helper = false;
 
     // This is used to track if during the codegeneration whether or not
     // the source is inside any bracket. bracket_open is always >= 0. We
@@ -4259,6 +4262,7 @@ PyMODINIT_FUNC PyInit_lpython_module_)" + fn_name + R"((void) {
         // as a local, so the exit call is not given the address of a
         // temporary. An element check carries one label.
         if (!is_c) {
+            needs_cpp_runtime_check_helper = true;
             const ASR::runtime_check_label_t *label =
                 x.n_labels > 0 ? &x.m_labels[0] : nullptr;
             std::string primary = label != nullptr && label->m_primary

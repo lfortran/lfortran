@@ -437,6 +437,7 @@ public:
 
 
     void visit_TranslationUnit(const ASR::TranslationUnit_t &x) {
+        needs_cpp_runtime_check_helper = false;
         global_scope = x.m_symtab;
         // All loose statements must be converted to a function, so the items
         // must be empty:
@@ -469,21 +470,6 @@ R"(#include <iostream>
 #include <complex>
 #include <Kokkos_Core.hpp>
 #include <lfortran_intrinsics.h>
-
-// The check's description is a local here. A compound literal is a
-// temporary in C++, and the exit call needs a real object to point at.
-template <typename... Args>
-inline int _lcompilers_runtime_check(bool fail, const char *message,
-        int n_labels, int primary, const char *label_message, Args... args) {
-    if (fail) {
-        const lfortran_runtime_error_label label[] = {
-            {static_cast<uint8_t>(primary), label_message, nullptr, 0}};
-        const lfortran_runtime_error_info info{message,
-            n_labels > 0 ? label : nullptr, n_labels > 0 ? 1u : 0u};
-        _lcompilers_runtime_error_exit(&info, args...);
-    }
-    return 0;
-}
 
 template <typename T>
 Kokkos::View<T*> from_std_vector(const std::vector<T> &v)
@@ -559,6 +545,30 @@ Kokkos::View<T*> from_std_vector(const std::vector<T> &v)
                 visit_symbol(*item.second);
                 unit_src += src;
             }
+        }
+
+        // A compound literal is a temporary in C++, so an element check
+        // calls this helper, which builds the description as a local.
+        // Emit it only when a check did. It stays at file scope, ahead of
+        // the program, which is inside namespace { }.
+        if (needs_cpp_runtime_check_helper) {
+            head +=
+R"(// The check's description is a local here. A compound literal is a
+// temporary in C++, and the exit call needs a real object to point at.
+template <typename... Args>
+inline int _lcompilers_runtime_check(bool fail, const char *message,
+        int n_labels, int primary, const char *label_message, Args... args) {
+    if (fail) {
+        const lfortran_runtime_error_label label[] = {
+            {static_cast<uint8_t>(primary), label_message, nullptr, 0}};
+        const lfortran_runtime_error_info info{message,
+            n_labels > 0 ? label : nullptr, n_labels > 0 ? 1u : 0u};
+        _lcompilers_runtime_error_exit(&info, args...);
+    }
+    return 0;
+}
+
+)";
         }
 
         src = get_final_combined_src(head, unit_src);
