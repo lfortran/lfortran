@@ -26425,6 +26425,13 @@ public:
                 // `%S` takes (data, character count, character kind): the
                 // runtime transcodes the code units to UTF-8 on the way out.
                 fmt.back() = "%S";
+            } else if (!is_string && x.m_is_formatted && n_values == 1 &&
+                    ASR::is_a<ASR::StringFormat_t>(*m_values[i]) &&
+                    ASR::down_cast<ASR::StringFormat_t>(m_values[i])->m_fmt) {
+                // `%F` is a record that an explicit format produced: the
+                // DELIM= mode of the unit applies only to list-directed and
+                // namelist output (12.5.6.8), so it is written as it is.
+                fmt.back() = "%F";
             }
 
             // Push the length of the string to args

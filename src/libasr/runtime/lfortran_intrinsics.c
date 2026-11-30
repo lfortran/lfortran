@@ -18302,7 +18302,11 @@ LFORTRAN_API void _lfortran_file_write(int32_t unit_num, int32_t* iostat, const 
         }
 
         char open_delim = '\0', close_delim = '\0';
-        if (delim == 1) {        // APOSTROPHE
+        // `%F` marks a record produced by an explicit format, which DELIM=
+        // does not apply to (12.5.6.8).
+        bool explicit_format = format_len >= 2 && format_data[1] == 'F';
+        if (explicit_format) {
+        } else if (delim == 1) {        // APOSTROPHE
             open_delim = close_delim = '\'';
         } else if (delim == 2) { // QUOTE
             open_delim = close_delim = '"';
