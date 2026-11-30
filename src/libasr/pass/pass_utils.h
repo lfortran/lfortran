@@ -250,6 +250,36 @@ namespace LCompilers {
         return finder.found ? caller_scope : global_scope;
     }
 
+    // The scope that holds a helper which names a derived type or procedure
+    // declared in a program or a procedure: the innermost scope around
+    // `caller_scope` that is not a BLOCK, which cannot contain procedures
+    // (C1107), unless a BLOCK declares a type the arguments `args` have.
+    static inline SymbolTable* local_instantiation_scope(SymbolTable* caller_scope,
+            Vec<ASR::call_arg_t>& args) {
+        SymbolTable* scope = caller_scope;
+        while( scope->parent != nullptr && scope->asr_owner != nullptr &&
+                ASR::is_a<ASR::symbol_t>(*scope->asr_owner) &&
+                ASR::is_a<ASR::Block_t>(*ASR::down_cast<ASR::symbol_t>(
+                    scope->asr_owner)) ) {
+            for( size_t i = 0; i < args.size(); i++ ) {
+                if( args[i].m_value == nullptr ) continue;
+                ASR::ttype_t* arg_type = ASRUtils::expr_type(args[i].m_value);
+                if( arg_type == nullptr || !(ASRUtils::is_struct(*arg_type) ||
+                        ASRUtils::is_class_type(ASRUtils::extract_type(arg_type))) ) {
+                    continue;
+                }
+                ASR::symbol_t* sym = ASRUtils::get_struct_sym_from_struct_expr(
+                    args[i].m_value);
+                if( sym != nullptr && ASRUtils::symbol_parent_symtab(
+                        ASRUtils::symbol_get_past_external(sym)) == scope ) {
+                    return scope;
+                }
+            }
+            scope = scope->parent;
+        }
+        return scope;
+    }
+
     // An instantiated intrinsic helper is shared, so it belongs in the global
     // scope -- but only if everything it will name is visible from there. An
     // argument whose derived type or procedure is contained in a program or a
@@ -306,7 +336,7 @@ namespace LCompilers {
                 }
                 ASR::symbol_t* owner = ASRUtils::get_asr_owner(sym);
                 if( owner != nullptr && !ASR::is_a<ASR::Module_t>(*owner) ) {
-                    return caller_scope;
+                    return local_instantiation_scope(caller_scope, args);
                 }
             }
         }
@@ -1080,6 +1110,73 @@ namespace LCompilers {
             const Location& loc, ASR::expr_t* source, ASR::expr_t* component,
             ASR::stmt_t* assign);
 
+        // Appends to `stmts` the allocation of every component of `object`
+        // (of the derived type `s`) whose declared type depends on the length
+        // type parameters of `s`, with the parameter values `subs`. A
+        // component of derived type gets its value from the constructor.
+        static inline void create_len_members(Allocator& al, const Location& loc,
+                ASR::Struct_t* s, ASR::expr_t* object,
+                const std::map<ASR::symbol_t*, ASR::expr_t*>& subs,
+                SymbolTable* scope, Vec<ASR::stmt_t*>& stmts) {
+            for( ASR::Struct_t* t = s; t; t = ASRUtils::get_struct_parent(t) ) {
+                for( size_t i = 0; i < t->n_len_members; i++ ) {
+                    ASR::len_member_t& lm = t->m_len_members[i];
+                    ASR::symbol_t* mv = t->m_symtab->get_symbol(lm.m_name);
+                    ASR::ttype_t* decl = ASRUtils::substitute_vars_in_type(al,
+                        lm.m_type, subs);
+                    if( ASR::is_a<ASR::StructType_t>(*decl) ) {
+                        continue;
+                    }
+                    // The component as it is stored, an allocatable.
+                    ASR::expr_t* member = ASRUtils::EXPR(ASR::make_StructInstanceMember_t(
+                        al, loc, object, ASRUtils::import_struct_instance_member(al, mv, scope),
+                        ASRUtils::symbol_type(mv), nullptr));
+                    ASR::alloc_arg_t arg;
+                    arg.loc = loc;
+                    arg.m_a = member;
+                    arg.m_dims = nullptr;
+                    arg.n_dims = 0;
+                    arg.m_codims = nullptr;
+                    arg.n_codims = 0;
+                    arg.m_len_expr = nullptr;
+                    arg.m_sym_subclass = nullptr;
+                    arg.m_type = nullptr;
+                    if( ASR::is_a<ASR::Array_t>(*decl) ) {
+                        ASR::Array_t* a = ASR::down_cast<ASR::Array_t>(decl);
+                        Vec<ASR::dimension_t> dims;
+                        dims.reserve(al, a->n_dims);
+                        for( size_t j = 0; j < a->n_dims; j++ ) {
+                            ASR::dimension_t d = a->m_dims[j];
+                            if( !d.m_start ) {
+                                d.m_start = ASRUtils::EXPR(ASR::make_IntegerConstant_t(
+                                    al, loc, 1, ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4))));
+                            }
+                            dims.push_back(al, d);
+                        }
+                        arg.m_dims = dims.p;
+                        arg.n_dims = dims.size();
+                        if( ASR::is_a<ASR::StructType_t>(*a->m_type) ) {
+                            arg.m_type = decl;
+                        }
+                    }
+                    ASR::ttype_t* elem = ASRUtils::type_get_past_array(decl);
+                    if( ASR::is_a<ASR::String_t>(*elem) ) {
+                        arg.m_len_expr = ASR::down_cast<ASR::String_t>(elem)->m_len;
+                    }
+                    Vec<ASR::alloc_arg_t> args;
+                    args.reserve(al, 1);
+                    args.push_back(al, arg);
+                    Vec<ASR::expr_t*> vars;
+                    vars.reserve(al, 1);
+                    vars.push_back(al, member);
+                    stmts.push_back(al, ASRUtils::STMT(ASR::make_ImplicitDeallocate_t(
+                        al, loc, vars.p, vars.size())));
+                    stmts.push_back(al, ASRUtils::STMT(ASR::make_Allocate_t(al, loc,
+                        args.p, args.size(), nullptr, nullptr, nullptr)));
+                }
+            }
+        }
+
         template <typename T>
         void replace_StructConstructor(ASR::StructConstructor_t* x,
             T* replacer, bool inside_symtab, bool& remove_original_statement,
@@ -1151,8 +1248,49 @@ namespace LCompilers {
             Vec<ASR::expr_t*> omitted_components;
             omitted_components.reserve(replacer->al, x->n_args);
 
+            // A derived type with length type parameters: the value has the
+            // length parameters of the constructor, so they are defined
+            // first, and the components whose type depends on them are
+            // created with them, as for any object of the type. A scalar
+            // value then fills an array component, and a character value
+            // is padded or truncated to the length of its component.
+            ASR::Struct_t* top_struct = ASR::down_cast<ASR::Struct_t>(
+                ASRUtils::symbol_get_past_external(x->m_dt_sym));
+            std::vector<bool> is_len_param(x->n_args, false);
+            if( ASRUtils::has_len_type_params(top_struct) ) {
+                std::map<ASR::symbol_t*, ASR::expr_t*> subs;
+                for( size_t i = 0; i < x->n_args; i++ ) {
+                    ASR::symbol_t* member = ASRUtils::symbol_get_past_external(
+                        constructor_arg_syms[i]);
+                    if( !ASR::is_a<ASR::Variable_t>(*member) ||
+                            !ASRUtils::is_len_type_param_member(top_struct,
+                                ASRUtils::symbol_name(member)) ) {
+                        continue;
+                    }
+                    is_len_param[i] = true;
+                    ASR::expr_t* ref = member_ref(replacer->result_var, member);
+                    if( ASR::is_a<ASR::StructInstanceMember_t>(*ref) ) {
+                        // It is defined here, so it is not the constant
+                        // that an inquiry of it is.
+                        ASR::down_cast<ASR::StructInstanceMember_t>(ref)->m_value = nullptr;
+                    }
+                    subs[member] = ref;
+                    if( x->m_args[i].m_value != nullptr ) {
+                        result_vec->push_back(replacer->al, ASRUtils::STMT(
+                            ASRUtils::make_Assignment_t_util(replacer->al,
+                                x->base.base.loc, ref, x->m_args[i].m_value,
+                                nullptr, false, false)));
+                    }
+                }
+                create_len_members(replacer->al, x->base.base.loc, top_struct,
+                    replacer->result_var, subs, replacer->current_scope, *result_vec);
+            }
+
             for( size_t i = 0; i < x->n_args; i++ ) {
                 ASR::symbol_t* member = constructor_arg_syms[i];
+                if( is_len_param[i] ) {
+                    continue;
+                }
                 if( x->m_args[i].m_value == nullptr ) {
                     // A variable's initializer is stored, not assigned, so
                     // there is no previous value to reset there. A component
@@ -1181,6 +1319,15 @@ namespace LCompilers {
                 } else {
                     ASR::expr_t* derived_ref = member_ref(
                         replacer->result_var, member);
+                    ASR::symbol_t* member_past = ASRUtils::symbol_get_past_external(member);
+                    if( ASR::is_a<ASR::StructInstanceMember_t>(*derived_ref) &&
+                            ASR::is_a<ASR::Variable_t>(*member_past) &&
+                            ASRUtils::is_type_param_member(
+                                ASR::down_cast<ASR::Variable_t>(member_past)) ) {
+                        // It is defined here, so it is not the constant
+                        // that an inquiry of a type parameter is.
+                        ASR::down_cast<ASR::StructInstanceMember_t>(derived_ref)->m_value = nullptr;
+                    }
                     ASR::expr_t* x_m_args_i = x->m_args[i].m_value;
                     if( perform_cast ) {
                         LCOMPILERS_ASSERT(casted_type != nullptr);
