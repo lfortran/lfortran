@@ -14202,6 +14202,14 @@ public:
             if ( AST::is_a<AST::AttrBind_t>(*x.m_attr[0]) ) {
                 AST::Bind_t *bind = AST::down_cast<AST::Bind_t>(
                     AST::down_cast<AST::AttrBind_t>(x.m_attr[0])->m_bind);
+                if (bind->n_kwargs > 0) {
+                    current_scope = parent_scope;
+                    diag.add(diag::Diagnostic(
+                        "NAME= specifier is not allowed in enum bind(c)",
+                        diag::Level::Error, diag::Stage::Semantic, {
+                            diag::Label("", {bind->base.base.loc})}));
+                    throw SemanticAbort();
+                }
                 if (bind->n_args == 1 && AST::is_a<AST::Name_t>(*bind->m_args[0])) {
                     AST::Name_t *name = AST::down_cast<AST::Name_t>(
                         bind->m_args[0]);
