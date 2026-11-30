@@ -6154,8 +6154,11 @@ public:
                 ASR::array_physical_typeType result_ptype = ASRUtils::extract_physical_type(
                     ASRUtils::expr_type(const_cast<ASR::expr_t*>(&(x.base))));
                 // A character array is only reshaped through a descriptor for
-                // `order`, whose element by element copy is done there.
+                // `order`, whose element by element copy is done there. A
+                // derived-type array always is: its elements are deep copied
+                // there, rather than copied as raw bytes below.
                 if (x.m_order != nullptr ||
+                    ASR::is_a<ASR::StructType_t>(*ASRUtils::extract_type(x_m_array_type)) ||
                     ((result != nullptr ||
                       result_ptype == ASR::array_physical_typeType::DescriptorArray) &&
                      !ASRUtils::is_character(*x_m_array_type))) {
