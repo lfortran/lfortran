@@ -1,0 +1,11 @@
+semantic error: Only one kind specifier is allowed
+ --> tests/errors/repeated_kind_01.f90:3:19
+  |
+3 |   integer(kind=4, kind=8) :: a
+  |                   ^^^^^^ 
+
+semantic error: Only one kind specifier is allowed
+ --> tests/errors/repeated_kind_01.f90:4:11
+  |
+4 |   real(4, 8) :: b
+  |           ^ 
