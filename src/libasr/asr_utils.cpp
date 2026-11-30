@@ -2642,6 +2642,190 @@ ASR::expr_t* designator_constant_value(Allocator& al, ASR::expr_t* expr) {
     return nullptr;
 }
 
+// An element of the array of derived type `base`, or `base` itself when it
+// is not an array. A type parameter inquiry of an array is scalar (9.4.5
+// NOTE 1): all its elements have the same type parameters, so the inquiry
+// asks about one of them. A component of an array, such as `arr%in`, may not
+// have an array type yet while its designator is being built.
+static ASR::expr_t* type_param_inquiry_element(Allocator& al, const Location& loc,
+        ASR::expr_t* base) {
+    ASR::ttype_t* t = ASRUtils::expr_type(base);
+    ASR::ttype_t* i32_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
+    ASR::ttype_t* element_type = ASRUtils::type_get_past_array(
+        ASRUtils::type_get_past_allocatable_pointer(t));
+    if (ASR::is_a<ASR::StructInstanceMember_t>(*base)) {
+        ASR::StructInstanceMember_t* m = ASR::down_cast<ASR::StructInstanceMember_t>(base);
+        ASR::expr_t* e = type_param_inquiry_element(al, loc, m->m_v);
+        if (e != m->m_v) {
+            return ASRUtils::EXPR(ASR::make_StructInstanceMember_t(al, loc, e, m->m_m,
+                element_type, nullptr));
+        }
+        // An array component of a scalar, such as `x%many`, is indexed below.
+    }
+    if (!ASRUtils::is_array(t)) return base;
+    Vec<ASR::array_index_t> idx;
+    if (ASR::is_a<ASR::ArraySection_t>(*base)) {
+        ASR::ArraySection_t* s = ASR::down_cast<ASR::ArraySection_t>(base);
+        idx.reserve(al, s->n_args);
+        for (size_t i = 0; i < s->n_args; i++) {
+            ASR::array_index_t a;
+            a.loc = loc;
+            a.m_left = nullptr;
+            a.m_step = nullptr;
+            if (s->m_args[i].m_step == nullptr) {
+                a.m_right = s->m_args[i].m_right ? s->m_args[i].m_right : s->m_args[i].m_left;
+            } else {
+                a.m_right = s->m_args[i].m_left ? s->m_args[i].m_left
+                    : ASRUtils::EXPR(ASR::make_ArrayBound_t(al, loc, s->m_v,
+                        ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, i + 1, i32_type)),
+                        i32_type, ASR::arrayboundType::LBound, nullptr));
+            }
+            if (a.m_right == nullptr || ASRUtils::is_array(ASRUtils::expr_type(a.m_right))) {
+                return base;
+            }
+            idx.push_back(al, a);
+        }
+        return ASRUtils::EXPR(ASRUtils::make_ArrayItem_t_util(al, loc, s->m_v, idx.p,
+            idx.size(), element_type, ASR::arraystorageType::ColMajor, nullptr));
+    }
+    if (!ASR::is_a<ASR::Var_t>(*base) && !ASR::is_a<ASR::StructInstanceMember_t>(*base)
+            && !ASR::is_a<ASR::ArrayPhysicalCast_t>(*base)) return base;
+    size_t n_dims = ASRUtils::extract_n_dims_from_ttype(t);
+    if (n_dims == 0) return base;
+    idx.reserve(al, n_dims);
+    for (size_t i = 0; i < n_dims; i++) {
+        ASR::array_index_t a;
+        a.loc = loc;
+        a.m_left = nullptr;
+        a.m_step = nullptr;
+        a.m_right = ASRUtils::EXPR(ASR::make_ArrayBound_t(al, loc, base,
+            ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, i + 1, i32_type)),
+            i32_type, ASR::arrayboundType::LBound, nullptr));
+        idx.push_back(al, a);
+    }
+    return ASRUtils::EXPR(ASRUtils::make_ArrayItem_t_util(al, loc, base, idx.p,
+        idx.size(), element_type, ASR::arraystorageType::ColMajor, nullptr));
+}
+
+// The value of the length type parameter `param` of the object `base` when
+// the declared value is a constant expression, which makes the inquiry
+// `base%param` a constant expression (10.1.12 (6)). Otherwise nullptr.
+static ASR::expr_t* constant_len_type_param_value(Allocator& al, ASR::expr_t* base,
+        ASR::Variable_t* param) {
+    ASR::ttype_t* t = ASRUtils::type_get_past_array(
+        ASRUtils::type_get_past_allocatable_pointer(ASRUtils::expr_type(base)));
+    if (!ASR::is_a<ASR::StructType_t>(*t)) return nullptr;
+    ASR::StructType_t* st = ASR::down_cast<ASR::StructType_t>(t);
+    ASR::symbol_t* struct_sym = ASRUtils::get_struct_sym_from_struct_expr(base);
+    if (struct_sym == nullptr) return nullptr;
+    struct_sym = ASRUtils::symbol_get_past_external(struct_sym);
+    if (!ASR::is_a<ASR::Struct_t>(*struct_sym)) return nullptr;
+    auto params = get_len_type_params(ASR::down_cast<ASR::Struct_t>(struct_sym));
+    size_t idx = params.size();
+    for (size_t i = 0; i < params.size(); i++) {
+        if (params[i].second == param) idx = i;
+    }
+    if (idx == params.size()) return nullptr;
+    if (st->n_len_values == params.size()) {
+        if (st->m_len_values[idx].m_kind != ASR::string_length_kindType::ExpressionLength) {
+            return nullptr;
+        }
+        return fold_integer_expr(al, st->m_len_values[idx].m_value);
+    }
+    if (st->n_len_values != 0) return nullptr;
+    // A component whose declared type has length parameter values that
+    // depend on those of the object it is a component of.
+    ASR::expr_t* b = base;
+    while (ASR::is_a<ASR::ArrayItem_t>(*b) || ASR::is_a<ASR::ArraySection_t>(*b)) {
+        b = ASR::is_a<ASR::ArrayItem_t>(*b) ? ASR::down_cast<ASR::ArrayItem_t>(b)->m_v
+            : ASR::down_cast<ASR::ArraySection_t>(b)->m_v;
+    }
+    if (!ASR::is_a<ASR::StructInstanceMember_t>(*b)) return nullptr;
+    ASR::StructInstanceMember_t* m = ASR::down_cast<ASR::StructInstanceMember_t>(b);
+    ASR::symbol_t* member_sym = ASRUtils::symbol_get_past_external(m->m_m);
+    if (!ASR::is_a<ASR::Variable_t>(*member_sym)) return nullptr;
+    ASR::symbol_t* owner_sym = ASRUtils::get_asr_owner(member_sym);
+    if (!owner_sym || !ASR::is_a<ASR::Struct_t>(*owner_sym)) return nullptr;
+    ASR::Struct_t* owner = ASR::down_cast<ASR::Struct_t>(owner_sym);
+    ASR::len_member_t* lm = get_len_member(owner, ASRUtils::symbol_name(member_sym));
+    if (lm == nullptr) return nullptr;
+    ASR::ttype_t* decl = ASRUtils::type_get_past_array(
+        ASRUtils::type_get_past_allocatable_pointer(lm->m_type));
+    if (!ASR::is_a<ASR::StructType_t>(*decl)) return nullptr;
+    ASR::StructType_t* decl_st = ASR::down_cast<ASR::StructType_t>(decl);
+    if (decl_st->n_len_values != params.size() || decl_st->m_len_values[idx].m_kind
+            != ASR::string_length_kindType::ExpressionLength) {
+        return nullptr;
+    }
+    std::map<ASR::symbol_t*, ASR::expr_t*> subs;
+    for (auto &p : get_len_type_params(owner)) {
+        ASR::expr_t* value = constant_len_type_param_value(al, m->m_v, p.second);
+        if (value == nullptr) return nullptr;
+        subs[(ASR::symbol_t*) p.second] = value;
+    }
+    return fold_integer_expr(al, substitute_vars(al, decl_st->m_len_values[idx].m_value, subs));
+}
+
+// The type of the character, allocatable or pointer component `member` of
+// the object `v_var`, when its declared type depends on length type
+// parameters (`get_len_member`): the declared type with the object's
+// parameters. Otherwise nullptr.
+static ASR::ttype_t* len_param_member_access_type(Allocator& al, const Location& loc,
+        ASR::asr_t* v_var, ASR::symbol_t* v, ASR::Variable_t* member,
+        SymbolTable* current_scope) {
+    ASR::ttype_t* base_type = ASRUtils::type_get_past_allocatable_pointer(
+        ASRUtils::expr_type(ASRUtils::EXPR(v_var)));
+    if (ASRUtils::is_array(base_type)) {
+        // The elements of an array have the same type parameters (3.3), so
+        // those of its first element are used.
+        size_t rank = ASRUtils::extract_n_dims_from_ttype(base_type);
+        if (rank == 0 || !(ASR::is_a<ASR::Var_t>(*ASRUtils::EXPR(v_var)) ||
+                ASR::is_a<ASR::StructInstanceMember_t>(*ASRUtils::EXPR(v_var)))) {
+            return nullptr;
+        }
+        ASR::ttype_t* int_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
+        Vec<ASR::array_index_t> indices;
+        indices.reserve(al, rank);
+        for (size_t d = 0; d < rank; d++) {
+            ASR::array_index_t ai;
+            ai.loc = loc;
+            ai.m_left = nullptr;
+            ai.m_right = ASRUtils::EXPR(ASR::make_ArrayBound_t(al, loc, ASRUtils::EXPR(v_var),
+                ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, d + 1, int_type)),
+                int_type, ASR::arrayboundType::LBound, nullptr));
+            ai.m_step = nullptr;
+            indices.push_back(al, ai);
+        }
+        v_var = ASR::make_ArrayItem_t(al, loc, ASRUtils::EXPR(v_var), indices.p, indices.size(),
+            strip_struct_len_values(al, ASRUtils::type_get_past_array(base_type)),
+            ASR::arraystorageType::ColMajor, nullptr, false);
+        v = nullptr;
+    }
+    ASR::symbol_t* owner_sym = ASRUtils::get_asr_owner((ASR::symbol_t*) member);
+    if (!owner_sym || !ASR::is_a<ASR::Struct_t>(*owner_sym)) return nullptr;
+    ASR::Struct_t* owner = ASR::down_cast<ASR::Struct_t>(owner_sym);
+    ASR::len_member_t* lm = get_len_member(owner, member->m_name);
+    if (!lm || !(ASR::is_a<ASR::String_t>(*lm->m_type) ||
+            (ASRUtils::is_allocatable_or_pointer(lm->m_type) &&
+             ASR::is_a<ASR::StructType_t>(*ASRUtils::type_get_past_allocatable_pointer(lm->m_type))))) {
+        return nullptr;
+    }
+    std::map<ASR::symbol_t*, ASR::expr_t*> subs;
+    ASR::symbol_t* base = ASR::is_a<ASR::Var_t>(*ASRUtils::EXPR(v_var)) ? v : nullptr;
+    for (auto &param : get_len_type_params(owner)) {
+        subs[(ASR::symbol_t*) param.second] = ASRUtils::EXPR(getStructInstanceMember_t(
+            al, loc, v_var, base, (ASR::symbol_t*) param.second, current_scope));
+    }
+    ASR::ttype_t* t = substitute_vars_in_type(al, lm->m_type, subs);
+    if (ASR::is_a<ASR::String_t>(*t)) {
+        ASR::String_t* str = ASR::down_cast<ASR::String_t>(t);
+        if (ASR::expr_t* len = fold_integer_expr(al, str->m_len)) {
+            str->m_len = len;
+        }
+    }
+    return t;
+}
+
 ASR::asr_t* getStructInstanceMember_t(Allocator& al, const Location& loc,
                             ASR::asr_t* v_var, ASR::symbol_t *v,
                             ASR::symbol_t* member, SymbolTable* current_scope) {
@@ -2677,13 +2861,26 @@ ASR::asr_t* getStructInstanceMember_t(Allocator& al, const Location& loc,
     } else {
         LCOMPILERS_ASSERT(ASR::is_a<ASR::Variable_t>(*member));
         ASR::Variable_t* member_variable = ASR::down_cast<ASR::Variable_t>(member);
+        if (is_type_param_member(member_variable)) {
+            v_var = (ASR::asr_t*) type_param_inquiry_element(al, loc,
+                ASRUtils::EXPR(v_var));
+        }
         ASR::ttype_t* member_type = ASRUtils::type_get_past_pointer(
             ASRUtils::type_get_past_allocatable(member_variable->m_type));
         ASR::ttype_t* member_type_ = ASRUtils::type_get_past_array(member_type);
         ASR::dimension_t* m_dims = nullptr;
         size_t n_dims = ASRUtils::extract_dimensions_from_ttype(member_type, m_dims);
 
-        if( ASR::is_a<ASR::Allocatable_t>(*member_variable->m_type) ) {
+        ASR::ttype_t* len_member_type = len_param_member_access_type(al, loc, v_var, v,
+            member_variable, current_scope);
+        if (len_member_type) {
+            // A character component whose length is a length type parameter
+            // is stored as an allocatable, but it has the fixed length of its
+            // object, as assignments to it require (padding or truncation).
+            // An allocatable or pointer component of a type with length
+            // type parameters has the declared values with the object's.
+            member_type = len_member_type;
+        } else if( ASR::is_a<ASR::Allocatable_t>(*member_variable->m_type) ) {
             member_type = ASRUtils::TYPE(ASRUtils::make_Allocatable_t_util(al,
             member_variable->base.base.loc, member_type));
         } else if( ASR::is_a<ASR::Pointer_t>(*member_variable->m_type) ) {
@@ -2739,6 +2936,29 @@ ASR::asr_t* getStructInstanceMember_t(Allocator& al, const Location& loc,
             if (value != nullptr && ASRUtils::is_array(ASRUtils::expr_type(value))
                     && ASRUtils::is_character(*ASRUtils::expr_type(value))) {
                 value = nullptr;
+            }
+            ASR::symbol_t* member_owner = ASRUtils::get_asr_owner(member);
+            if (value != nullptr && ASRUtils::is_array(ASRUtils::expr_type(value))
+                    && member_owner && ASR::is_a<ASR::Struct_t>(*member_owner)
+                    && get_len_member(ASR::down_cast<ASR::Struct_t>(member_owner),
+                        member_variable->m_name)) {
+                // An array component whose shape is given by length type
+                // parameters is stored as an allocatable, which the value
+                // of the named constant initializes at run time. Its
+                // elements still fold (`designator_constant_value`).
+                value = nullptr;
+            }
+        }
+        if (value == nullptr && is_type_param_member(member_variable)) {
+            // A type parameter inquiry is a constant expression for a kind
+            // parameter, and for a length parameter whose value is given by
+            // a constant expression (10.1.12 (6)).
+            value = member_variable->m_storage == ASR::storage_typeType::Parameter
+                ? fold_integer_expr(al, member_variable->m_value)
+                : constant_len_type_param_value(al, ASRUtils::EXPR(v_var), member_variable);
+            if (value != nullptr) {
+                value = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc,
+                    ASR::down_cast<ASR::IntegerConstant_t>(value)->m_n, member_type));
             }
         }
         value = import_folded_constant_value(al, value, current_scope);
@@ -13852,6 +14072,16 @@ ASR::expr_t* fold_ArrayItem_value(Allocator &al, ASR::expr_t* array,
         ASRUtils::expr_type(array), dims);
     if (n_dims != n_indices) {
         return nullptr;
+    }
+    if (have_array_constant && !ASRUtils::is_fixed_size_array(dims, n_dims)) {
+        // A component stored as an allocatable whose shape is given by
+        // length type parameters, such as `c%a` of a named constant `c` of
+        // a type with `integer :: a(n)`, has the shape of its value.
+        n_dims = ASRUtils::extract_dimensions_from_ttype(
+            ASR::down_cast<ASR::ArrayConstant_t>(base_value)->m_type, dims);
+        if (n_dims != n_indices) {
+            return nullptr;
+        }
     }
     int64_t flat_index = 0;
     int64_t stride = 1;

@@ -4009,6 +4009,14 @@ public:
                 }
             }
         } else if (ASR::is_a<ASR::StructInstanceMember_t>(*expr)) {
+            ASR::symbol_t* m = ASRUtils::symbol_get_past_external(
+                ASR::down_cast<ASR::StructInstanceMember_t>(expr)->m_m);
+            if (ASR::is_a<ASR::Variable_t>(*m) && ASRUtils::is_type_param_member(
+                    ASR::down_cast<ASR::Variable_t>(m))) {
+                // A type parameter inquiry is not a reference to the value
+                // of the object (10.1.11 (9)).
+                return;
+            }
             check_intent_out_in_spec_expr(
                 ASR::down_cast<ASR::StructInstanceMember_t>(expr)->m_v);
         } else if (ASR::is_a<ASR::IntegerBinOp_t>(*expr)) {
@@ -4521,6 +4529,22 @@ public:
     // reading a local. Such an implied-do loop is not supported yet in a
     // specification expression, so the first one whose ac-do-variable is a
     // local of the scoping unit is found separately, for its own diagnostic.
+    // Whether `x` is a type parameter inquiry `y%n` (9.4.5): `n` is a kind or
+    // length type parameter of the type of `y`, not a component.
+    static bool is_type_param_inquiry(const ASR::StructInstanceMember_t &x) {
+        ASR::symbol_t *m = ASRUtils::symbol_get_past_external(x.m_m);
+        if (!ASR::is_a<ASR::Variable_t>(*m)) return false;
+        ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(m);
+        ASR::asr_t *owner = v->m_parent_symtab->asr_owner;
+        if (!owner || !ASR::is_a<ASR::symbol_t>(*owner)
+                || !ASR::is_a<ASR::Struct_t>(*ASR::down_cast<ASR::symbol_t>(owner))) {
+            return false;
+        }
+        ASR::Struct_t *s = ASR::down_cast<ASR::Struct_t>(ASR::down_cast<ASR::symbol_t>(owner));
+        return v->m_storage == ASR::storage_typeType::Parameter
+            || ASRUtils::is_len_type_param(s, v->m_name);
+    }
+
     class SpecificationExprLocalFinder :
             public ASR::BaseWalkVisitor<SpecificationExprLocalFinder> {
         public:
@@ -4574,6 +4598,17 @@ public:
                 if (x.m_dim) {
                     this->visit_expr(*x.m_dim);
                 }
+            }
+
+            // A type parameter inquiry `x%n` asks about the type of `x`
+            // rather than reading it, and 10.1.11 (9) permits it.
+            void visit_StructInstanceMember(const ASR::StructInstanceMember_t &x) {
+                ASR::symbol_t* m = ASRUtils::symbol_get_past_external(x.m_m);
+                if (ASR::is_a<ASR::Variable_t>(*m) && ASRUtils::is_type_param_member(
+                        ASR::down_cast<ASR::Variable_t>(m))) {
+                    return;
+                }
+                ASR::BaseWalkVisitor<SpecificationExprLocalFinder>::visit_StructInstanceMember(x);
             }
 
             void visit_ArrayBound(const ASR::ArrayBound_t &x) {
@@ -21419,14 +21454,11 @@ public:
     // Creates an ArrayItem or ArraySection ASR node from fnarg info
     // Notice :: if no fnarg provided -- Creates nothing
     // Notice return is stored in `tmp` variable
-    void make_ArrayItem_from_struct_m_args(AST::fnarg_t* struct_m_args, size_t struct_n_args, ASR::expr_t* expr, ASR::asr_t* &array_item_node, const Location &loc) {
-        if (struct_n_args == 0) {
-            return;
-        }
+    // `expr`, an assumed-rank selector in a RANK (n) block of SELECT RANK,
+    // as the array of rank n that it is there; otherwise `expr` itself.
+    ASR::expr_t* selected_rank_array(ASR::expr_t* expr) {
         if (ASR::is_a<ASR::Var_t>(*expr) &&
                 ASRUtils::is_assumed_rank_array(ASRUtils::expr_type(expr))) {
-            // In a RANK (n) block of SELECT RANK, the assumed-rank selector
-            // is an array of rank n
             auto rank = assumed_rank_arrays.find(ASRUtils::symbol_name(
                 ASR::down_cast<ASR::Var_t>(expr)->m_v));
             if (rank != assumed_rank_arrays.end()) {
@@ -21437,6 +21469,14 @@ public:
                     ASR::array_physical_typeType::DescriptorArray, array_type, nullptr));
             }
         }
+        return expr;
+    }
+
+    void make_ArrayItem_from_struct_m_args(AST::fnarg_t* struct_m_args, size_t struct_n_args, ASR::expr_t* expr, ASR::asr_t* &array_item_node, const Location &loc) {
+        if (struct_n_args == 0) {
+            return;
+        }
+        expr = selected_rank_array(expr);
         ASR::asr_t* tmp_copy = tmp;
         Vec<ASR::array_index_t> indices;
         indices.reserve(al, struct_n_args);
@@ -21702,6 +21742,14 @@ public:
                         select_type_override_type, nullptr,
                         ASRUtils::EXPR(ASR::make_Var_t(al, loc, select_type_override_sym)));
                 }
+                if (dt_struct_n_args == 0 && ASR::is_a<ASR::Variable_t>(
+                        *ASRUtils::symbol_get_past_external(member)) &&
+                        ASRUtils::is_type_param_member(ASR::down_cast<ASR::Variable_t>(
+                            ASRUtils::symbol_get_past_external(member)))) {
+                    // The inquiry of a type parameter of an assumed-rank
+                    // selector of SELECT RANK asks about its elements.
+                    v_var = (ASR::asr_t*) selected_rank_array(ASRUtils::EXPR(v_var));
+                }
                 ASR::asr_t* expr_ = (ASR::asr_t*) ASRUtils::getStructInstanceMember_t(
                     al, loc, v_var, v, member, current_scope);
                 make_ArrayItem_from_struct_m_args(
@@ -21867,6 +21915,17 @@ public:
         if (ASR::is_a<ASR::StructType_t>(*base_type) ||
                 ASR::is_a<ASR::UnionType_t>(*base_type)) {
             return nullptr;
+        }
+        // R916: the base of a type parameter inquiry is a designator, which
+        // a type parameter inquiry is not (C910).
+        if (ASR::is_a<ASR::StructInstanceMember_t>(*base) && is_type_param_inquiry(
+                *ASR::down_cast<ASR::StructInstanceMember_t>(base))) {
+            diag.add(Diagnostic("a type parameter inquiry is not a designator, so '%"
+                + member_name + "' cannot be applied to it",
+                Level::Error, Stage::Semantic, {
+                    Label("'" + base_name + "' is a type parameter, not a component",
+                        {base->base.loc})}));
+            throw SemanticAbort();
         }
         if (member_name == "kind") {
             ASRUtils::create_intrinsic_function create_func =
@@ -32075,6 +32134,23 @@ public:
 
     }
 
+    // The type of the component `member.m_m` of the object `base`. The member
+    // was resolved on a placeholder for the object: the type of a component
+    // whose length depends on length type parameters refers to the object.
+    ASR::ttype_t* member_type_on_base(ASR::asr_t* base, ASR::StructInstanceMember_t* member,
+            const Location &loc) {
+        ASR::symbol_t* m_past = ASRUtils::symbol_get_past_external(member->m_m);
+        ASR::symbol_t* m_owner = ASRUtils::get_asr_owner(m_past);
+        if (m_owner && ASR::is_a<ASR::Struct_t>(*m_owner) &&
+                ASRUtils::get_len_member(ASR::down_cast<ASR::Struct_t>(m_owner),
+                    ASRUtils::symbol_name(m_past)) &&
+                !ASRUtils::is_array(ASRUtils::expr_type(ASRUtils::EXPR(base)))) {
+            return ASRUtils::expr_type(ASRUtils::EXPR(ASRUtils::getStructInstanceMember_t(
+                al, loc, base, nullptr, member->m_m, current_scope)));
+        }
+        return member->m_type;
+    }
+
     void visit_NameUtil(AST::struct_member_t* x_m_member, size_t x_n_member,
                         char* x_m_id, const Location& loc, size_t x_member_count) {
         if (x_n_member == 0) {
@@ -32115,7 +32191,7 @@ public:
                 tmp2 = (ASR::StructInstanceMember_t*) this->resolve_variable2(loc,
                         to_lower(x_m_member[i].m_name), to_lower(x_m_member[i - 1].m_name),
                         scope);
-                ASR::ttype_t* tmp2_mem_type = tmp2->m_type;
+                ASR::ttype_t* tmp2_mem_type = member_type_on_base(tmp, tmp2, loc);
                 ASR::symbol_t* tmp2_m_m_ext = ASRUtils::import_struct_instance_member(al,
                                                     tmp2->m_m, current_scope);
                 if( is_tmp_array ) {
@@ -32187,7 +32263,7 @@ public:
             }
             tmp2 = (ASR::StructInstanceMember_t*) this->resolve_variable2(loc, to_lower(x_m_id),
                         to_lower(x_m_member[i].m_name), scope);
-            ASR::ttype_t* tmp2_mem_type = tmp2->m_type;
+            ASR::ttype_t* tmp2_mem_type = member_type_on_base(tmp, tmp2, loc);
             ASR::symbol_t* tmp2_m_m_ext = ASRUtils::import_struct_instance_member(al, tmp2->m_m,
                                             current_scope);
             if( is_tmp_array ) {
@@ -32240,7 +32316,19 @@ public:
                 }
             }
 
-            tmp = ASR::make_StructInstanceMember_t(al, loc, ASRUtils::EXPR(tmp), tmp2_m_m_ext, tmp2_mem_type, value);
+            ASR::symbol_t* final_member = ASRUtils::symbol_get_past_external(tmp2_m_m_ext);
+            if (ASR::is_a<ASR::Variable_t>(*final_member) && ASRUtils::is_type_param_member(
+                    ASR::down_cast<ASR::Variable_t>(final_member))) {
+                // A type parameter inquiry, which is scalar and can be a
+                // constant expression (9.4.5).
+                tmp = ASRUtils::getStructInstanceMember_t(al, loc, tmp, nullptr,
+                    tmp2_m_m_ext, current_scope);
+                if (value != nullptr) {
+                    ASR::down_cast<ASR::StructInstanceMember_t>(ASRUtils::EXPR(tmp))->m_value = value;
+                }
+            } else {
+                tmp = ASR::make_StructInstanceMember_t(al, loc, ASRUtils::EXPR(tmp), tmp2_m_m_ext, tmp2_mem_type, value);
+            }
             if(x_n_member != x_member_count){ // From `funCallOrArray` -- id is a member [x_n_member] --Last item could be an arrayItem
                 LCOMPILERS_ASSERT(x_member_count == x_n_member + 1)
                 make_ArrayItem_from_struct_m_args(
@@ -32337,6 +32425,15 @@ public:
         // `s%arr` is a whole array and keeps its bounds; `pts%x` and `s%arr%x` start at 1.
         if (array_type && !array_is_whole) {
             set_lower_bounds_to_one(array_type);
+        }
+        if (array_type && ASR::is_a<ASR::StructInstanceMember_t>(*ASRUtils::EXPR(tmp))) {
+            // A type parameter inquiry of a part of an array is scalar (9.4.5).
+            ASR::symbol_t* m = ASRUtils::symbol_get_past_external(
+                ASR::down_cast<ASR::StructInstanceMember_t>(ASRUtils::EXPR(tmp))->m_m);
+            if (ASR::is_a<ASR::Variable_t>(*m) && ASRUtils::is_type_param_member(
+                    ASR::down_cast<ASR::Variable_t>(m))) {
+                array_type = nullptr;
+            }
         }
         if(array_type){
             if(ASR::is_a<ASR::StructInstanceMember_t>(*ASRUtils::EXPR(tmp))){

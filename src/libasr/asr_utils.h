@@ -3637,6 +3637,20 @@ inline int extract_kind(ASR::expr_t* kind_expr, const Location& loc, diag::Diagn
             }
             break;
         }
+        // allow type parameter inquiries (e.g. 'x%k'), which are constant
+        case ASR::exprType::StructInstanceMember: {
+            ASR::expr_t* value = ASRUtils::expr_value(kind_expr);
+            int a_kind = -1;
+            if (value == nullptr || !ASRUtils::extract_value(value, a_kind)) {
+                diag.add(diag::Diagnostic(
+                    "Only Integer literals or expressions which "
+                    "reduce to constant Integer are accepted as kind parameters",
+                    diag::Level::Error, diag::Stage::Semantic, {
+                        diag::Label("", {loc})}));
+                throw SemanticAbort();
+            }
+            return a_kind;
+        }
         // allow integer binary operator kinds (e.g. '1 + 7')
         case ASR::exprType::IntegerBinOp:
         // allow integer kinds (e.g. 4, 8 etc.)
