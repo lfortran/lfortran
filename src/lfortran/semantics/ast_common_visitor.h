@@ -11572,13 +11572,21 @@ public:
                                     ::AttrAllocatable ) {
                                 is_allocatable = true;
                             } else if (sa->m_attr == AST::simple_attributeType
-                                    ::AttrPointer) {
+                                  ::AttrPointer) {
                                 is_pointer = true;
                             } else if (sa->m_attr == AST::simple_attributeType
                                     ::AttrOptional) {
+                                if (is_procedure_result(s.m_name)) {
+                                    diag.add(Diagnostic(
+                                        "Optional attribute cannot be applied to a function result",
+                                        Level::Error, Stage::Semantic, {
+                                            Label("", {a->base.loc})
+                                        }));
+                                    throw SemanticAbort();
+                                }
                                 s_presence = ASR::presenceType::Optional;
                             } else if (sa->m_attr == AST::simple_attributeType
-                                    ::AttrTarget) {
+                                     ::AttrTarget) {
                                 target_attr = true;
                                 if (storage_type == ASR::storage_typeType::Parameter) {
                                     diag.add(Diagnostic(
