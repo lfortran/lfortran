@@ -1,7 +1,7 @@
 ! Default real becomes kind 8 with -fdefault-real-8. Compile with both
 ! -fdefault-real-8 and -fdefault-double-8 so gfortran keeps double precision
-! at kind 8. LFortran has no real kind 16, so -fdefault-real-8 alone also
-! leaves double precision at kind 8.
+! at kind 8. LFortran's -fdefault-real-8 also leaves double precision at
+! kind 8.
 program default_real_8_01
     implicit none
     real :: r
