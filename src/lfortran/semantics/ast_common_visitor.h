@@ -20861,6 +20861,25 @@ public:
             AST::fnarg_t* member_struct_m_args=nullptr, size_t member_struct_n_args=0) {
 
         ASR::symbol_t *v = scope->resolve_symbol(dt_name);
+        // In `obj%parent%member`, `scope` is the symbol table of the type of
+        // `obj`, and the parent component names one of its ancestors: for a
+        // parameterized derived type, the specialization of the named type
+        // that is the ancestor, such as `parent_t_4` for `parent_t`.
+        if (v && ASR::is_a<ASR::Struct_t>(*ASRUtils::symbol_get_past_external(v)) &&
+                scope->asr_owner && ASR::is_a<ASR::symbol_t>(*scope->asr_owner) &&
+                ASR::is_a<ASR::Struct_t>(*ASR::down_cast<ASR::symbol_t>(scope->asr_owner))) {
+            ASR::Struct_t* named = ASR::down_cast<ASR::Struct_t>(
+                ASRUtils::symbol_get_past_external(v));
+            ASR::Struct_t* owner = ASR::down_cast<ASR::Struct_t>(
+                ASR::down_cast<ASR::symbol_t>(scope->asr_owner));
+            for (ASR::Struct_t* p = ASRUtils::get_struct_parent(owner); p;
+                    p = ASRUtils::get_struct_parent(p)) {
+                if (p != named && ASRUtils::get_kind_template(p) == named) {
+                    v = (ASR::symbol_t*) p;
+                    break;
+                }
+            }
+        }
         if (!v) {
             diag.add(Diagnostic("Variable '" + dt_name + "' not declared",
                 Level::Error, Stage::Semantic, {Label("", {loc})}));
@@ -20880,7 +20899,9 @@ public:
                 if( par_der_type->m_parent != nullptr ) {
                     ASR::symbol_t* parent_sym = ASRUtils::symbol_get_past_external(par_der_type->m_parent);
                     par_der_type = ASR::down_cast<ASR::Struct_t>(parent_sym);
-                    if (par_der_type->m_name == var_name) {
+                    // The parent component of a specialization is named after
+                    // the type it is a specialization of.
+                    if (ASRUtils::get_kind_template(par_der_type)->m_name == var_name) {
                         member = parent_sym;
                     }
                 } else {
@@ -20954,7 +20975,9 @@ public:
                 if( par_der_type->m_parent != nullptr ) {
                     ASR::symbol_t* parent_sym = ASRUtils::symbol_get_past_external(par_der_type->m_parent);
                     par_der_type = ASR::down_cast<ASR::Struct_t>(parent_sym);
-                    if (par_der_type->m_name == var_name) {
+                    // The parent component of a specialization is named after
+                    // the type it is a specialization of.
+                    if (ASRUtils::get_kind_template(par_der_type)->m_name == var_name) {
                         member = parent_sym;
                     } else {
                         // PDT monomorphized names like "parent_t_4" should
