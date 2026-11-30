@@ -12781,6 +12781,17 @@ public:
                             value = nullptr;
                         } else if (ASR::is_a<ASR::ArrayReshape_t>(*init_expr)) {
                             value = init_expr;
+                        } else if (ASR::is_a<ASR::ArrayBroadcast_t>(*init_expr)
+                                && ASR::is_a<ASR::StructConstructor_t>(
+                                    *ASR::down_cast<ASR::ArrayBroadcast_t>(init_expr)->m_array)
+                                && ASRUtils::expr_value(
+                                    ASR::down_cast<ASR::ArrayBroadcast_t>(init_expr)->m_array)) {
+                            // A constant structure constructor of a type with
+                            // length type parameters given to each element
+                            // (see broadcast_struct_scalar_to_array_initializer).
+                            ASR::ArrayBroadcast_t* b = ASR::down_cast<ASR::ArrayBroadcast_t>(init_expr);
+                            value = ASRUtils::EXPR(ASR::make_ArrayBroadcast_t(al, b->base.base.loc,
+                                ASRUtils::expr_value(b->m_array), b->m_shape, b->m_type, nullptr));
                         } else {
                             diag.add(Diagnostic(
                                 "Initialization of `" + std::string(x.m_syms[i].m_name) +
@@ -16976,14 +16987,25 @@ public:
         }
         ASR::expr_t* value = ASRUtils::expr_value(init);
         ASR::expr_t* element = (value && ASR::is_a<ASR::StructConstant_t>(*value)) ? value : init;
-        if (!ASR::is_a<ASR::StructConstant_t>(*element)) {
-            ASR::expr_t* static_init = get_static_struct_initializer(init);
-            if (static_init) {
-                element = static_init;
+        ASR::symbol_t* element_struct = ASRUtils::get_struct_sym_from_struct_expr(init);
+        element_struct = element_struct ? ASRUtils::symbol_get_past_external(element_struct) : nullptr;
+        bool is_len_pdt = element_struct && ASR::is_a<ASR::Struct_t>(*element_struct)
+            && ASRUtils::has_len_type_params(ASR::down_cast<ASR::Struct_t>(element_struct));
+        if (is_len_pdt && ASR::is_a<ASR::StructConstructor_t>(*init)) {
+            // The components that depend on length type parameters are
+            // stored as allocatables, so each element is built by the
+            // constructor at run time.
+            element = init;
+        } else {
+            if (!ASR::is_a<ASR::StructConstant_t>(*element)) {
+                ASR::expr_t* static_init = get_static_struct_initializer(init);
+                if (static_init) {
+                    element = static_init;
+                }
             }
-        }
-        if (!ASR::is_a<ASR::StructConstant_t>(*element)) {
-            return nullptr;
+            if (!ASR::is_a<ASR::StructConstant_t>(*element)) {
+                return nullptr;
+            }
         }
         ASR::dimension_t* mdims = nullptr;
         size_t ndims = ASRUtils::extract_dimensions_from_ttype(type, mdims);
@@ -17754,9 +17776,366 @@ public:
         return args[first_extra].m_end->base.loc;
     }
 
+    // `value`, or nullptr when it is the constant of a derived type with
+    // length type parameters, which is not kept as the value of a
+    // designator: the components that depend on them are stored as
+    // allocatables, which a constant cannot be lowered to. The parts of the
+    // designator still fold (`designator_constant_value`).
+    static ASR::expr_t* without_len_pdt_constant(ASR::expr_t* value) {
+        if (value && ASR::is_a<ASR::StructConstant_t>(*value)) {
+            ASR::symbol_t* s = ASRUtils::symbol_get_past_external(
+                ASR::down_cast<ASR::StructConstant_t>(value)->m_dt_sym);
+            if (ASR::is_a<ASR::Struct_t>(*s) &&
+                    ASRUtils::has_len_type_params(ASR::down_cast<ASR::Struct_t>(s))) {
+                return nullptr;
+            }
+        }
+        return value;
+    }
+
+    // The names of the type parameters of the derived type `s` and of its
+    // ancestors.
+    static std::set<std::string> get_all_type_param_names(ASR::Struct_t* s) {
+        std::set<std::string> names;
+        for (; s; s = ASRUtils::get_struct_parent(s)) {
+            for (size_t i = 0; i < s->n_type_params; i++) {
+                names.insert(s->m_type_params[i]);
+            }
+            for (size_t i = 0; i < s->n_kind_params; i++) {
+                names.insert(s->m_kind_params[i]);
+            }
+        }
+        return names;
+    }
+
+    // A structure constructor of a derived type with length type parameters
+    // (7.5.10): `t(3)(a, b)`, `t(n=3, k=8)(b=1, a=x)`, or `t(a, b)` when every
+    // type parameter has a default value. The length type parameters of the
+    // value are given by the type-param-spec-list, not by component values:
+    // the type of the constructor carries them and the length parameter
+    // members get them.
+    ASR::asr_t* create_len_pdt_constructor(const AST::FuncCallOrArray_t& x,
+            ASR::symbol_t* v, bool is_const) {
+        const Location& loc = x.base.base.loc;
+        std::string type_name = to_lower(x.m_func);
+        ASR::Struct_t* pdt = ASR::down_cast<ASR::Struct_t>(
+            ASRUtils::symbol_get_past_external(v));
+        std::set<std::string> param_names = get_all_type_param_names(pdt);
+        StructConstructorInfo template_info = get_struct_constructor_info(v);
+        std::vector<size_t> template_components;
+        for (size_t i = 0; i < template_info.members.size(); i++) {
+            if (!param_names.count(ASRUtils::symbol_name(template_info.members[i]))) {
+                template_components.push_back(i);
+            }
+        }
+        // The parser puts the keywords of both lists into one list. A
+        // keyword that names a type parameter is in the type-param-spec-list.
+        std::vector<AST::keyword_t> param_kws, component_kws;
+        for (size_t i = 0; i < x.n_keywords; i++) {
+            if (param_names.count(to_lower(x.m_keywords[i].m_arg))) {
+                param_kws.push_back(x.m_keywords[i]);
+            } else {
+                component_kws.push_back(x.m_keywords[i]);
+            }
+        }
+        // Whether the first parenthesized list is the type-param-spec-list.
+        // Without a second list of positional values, `t(3)(a=x)` is told
+        // from `t(3, a=x)` by `a` being a component that the positional
+        // value would give too.
+        bool has_param_list = x.n_subargs > 0 || !param_kws.empty()
+            || x.n_args > template_components.size();
+        std::vector<ParentComponent> template_parents = get_parent_components(v);
+        for (size_t i = 0; !has_param_list && i < component_kws.size(); i++) {
+            std::string name = to_lower(component_kws[i].m_arg);
+            if (x.n_args > 0 && find_parent_component(template_parents, name)) {
+                // A parent component gives the leading components.
+                has_param_list = true;
+            }
+            for (size_t j = 0; j < x.n_args && j < template_components.size(); j++) {
+                if (ASRUtils::symbol_name(template_info.members[template_components[j]])
+                        == name) {
+                    has_param_list = true;
+                }
+            }
+        }
+        AST::fnarg_t* component_args = has_param_list ? x.m_subargs : x.m_args;
+        size_t n_component_args = has_param_list ? x.n_subargs : x.n_args;
+
+        Vec<AST::kind_item_t> items;
+        items.reserve(al, x.n_args + param_kws.size());
+        if (has_param_list) {
+            for (size_t i = 0; i < x.n_args; i++) {
+                if (x.m_args[i].m_end == nullptr || x.m_args[i].m_start != nullptr
+                        || x.m_args[i].m_step != nullptr) {
+                    diag.add(Diagnostic("a type parameter value of a structure "
+                        "constructor must be an expression",
+                        Level::Error, Stage::Semantic, {Label("", {x.m_args[i].loc})}));
+                    throw SemanticAbort();
+                }
+                AST::kind_item_t item;
+                item.loc = x.m_args[i].m_end->base.loc;
+                item.m_id = nullptr;
+                item.m_value = x.m_args[i].m_end;
+                item.m_type = AST::kind_item_typeType::Value;
+                items.push_back(al, item);
+            }
+            for (auto &kw : param_kws) {
+                AST::kind_item_t item;
+                item.loc = kw.loc;
+                item.m_id = kw.m_arg;
+                item.m_value = kw.m_value;
+                item.m_type = AST::kind_item_typeType::Value;
+                items.push_back(al, item);
+            }
+        }
+        AST::AttrType_t* spec = AST::down_cast2<AST::AttrType_t>(AST::make_AttrType_t(al,
+            loc, AST::decl_typeType::TypeType, items.p, items.size(), nullptr,
+            x.m_func, AST::symbolType::None));
+        std::vector<int64_t> kind_vals;
+        Vec<ASR::type_param_value_t> len_values;
+        resolve_pdt_type_spec(loc, type_name, pdt, spec, kind_vals, len_values);
+        if (!kind_vals.empty()) {
+            Vec<ASR::dimension_t> dims;
+            dims.reserve(al, 0);
+            ASR::symbol_t* type_declaration = nullptr;
+            instantiate_pdt_by_values(loc, type_name, kind_vals, false, false, dims,
+                type_declaration, ASR::abiType::Source, false);
+            v = type_declaration;
+        }
+        ASR::Struct_t* type_struct = ASR::down_cast<ASR::Struct_t>(
+            ASRUtils::symbol_get_past_external(v));
+        StructConstructorInfo info = get_struct_constructor_info(v);
+        std::vector<size_t> components;
+        for (size_t i = 0; i < info.members.size(); i++) {
+            if (!param_names.count(ASRUtils::symbol_name(info.members[i]))) {
+                components.push_back(i);
+            }
+        }
+        if (n_component_args > components.size()) {
+            error_too_many_constructor_args(diag, extra_argument_loc(component_args,
+                n_component_args, components.size(), loc));
+        }
+
+        Vec<ASR::call_arg_t> vals;
+        vals.reserve(al, info.members.size());
+        std::vector<NullReference> null_args(info.members.size(), NullReference::none);
+        for (size_t i = 0; i < info.members.size(); i++) {
+            ASR::call_arg_t arg;
+            arg.loc = loc;
+            arg.m_value = nullptr;
+            vals.push_back(al, arg);
+        }
+        for (size_t j = 0; j < n_component_args; j++) {
+            Vec<ASR::call_arg_t> one;
+            std::vector<NullReference> one_null;
+            visit_struct_constructor_args(component_args + j, 1, info.members, one,
+                one_null, components[j]);
+            vals.p[components[j]] = one[0];
+            null_args[components[j]] = one_null[0];
+        }
+        // The type parameters: the kind parameters have their values in the
+        // instance, the length parameters take the values of the spec.
+        auto len_params = ASRUtils::get_len_type_params(type_struct);
+        LCOMPILERS_ASSERT(len_params.size() == len_values.size());
+        std::map<ASR::symbol_t*, int64_t> constant_len_values;
+        for (size_t i = 0; i < info.members.size(); i++) {
+            ASR::symbol_t* member = ASRUtils::symbol_get_past_external(info.members[i]);
+            if (!param_names.count(ASRUtils::symbol_name(member))
+                    || !ASR::is_a<ASR::Variable_t>(*member)) {
+                continue;
+            }
+            ASR::Variable_t* param = ASR::down_cast<ASR::Variable_t>(member);
+            ASR::expr_t* value = param->m_value;
+            for (size_t k = 0; k < len_params.size(); k++) {
+                if ((ASR::symbol_t*) len_params[k].second != member) continue;
+                value = len_values[k].m_value;
+                if (ASR::expr_t* c = ASRUtils::fold_integer_expr(al, value)) {
+                    constant_len_values[member] = ASR::down_cast<ASR::IntegerConstant_t>(c)->m_n;
+                    value = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, value->base.loc,
+                        ASR::down_cast<ASR::IntegerConstant_t>(c)->m_n, param->m_type));
+                } else if (ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(value))
+                        != ASRUtils::extract_kind_from_ttype_t(param->m_type)) {
+                    value = ASRUtils::EXPR(ASR::make_Cast_t(al, value->base.loc, value,
+                        ASR::cast_kindType::IntegerToInteger, param->m_type, nullptr, nullptr));
+                }
+            }
+            vals.p[i].m_value = value;
+        }
+        std::vector<ASR::call_arg_t> param_vals(vals.p, vals.p + vals.size());
+        Vec<AST::keyword_t> kws;
+        kws.reserve(al, component_kws.size());
+        std::vector<ParentComponent> parents = get_parent_components(v);
+        for (auto &kw : component_kws) {
+            kws.push_back(al, kw);
+            // A parent component gives the type parameters of the parent
+            // too; those of the type-param-spec-list are the ones the value
+            // has.
+            if (const ParentComponent* parent = find_parent_component(parents,
+                    to_lower(kw.m_arg))) {
+                size_t n_parent = get_struct_constructor_info(parent->type).members.size();
+                for (size_t i = 0; i < n_parent && i < vals.size(); i++) {
+                    if (param_names.count(ASRUtils::symbol_name(info.members[i]))) {
+                        vals.p[i].m_value = nullptr;
+                    }
+                }
+            }
+        }
+        visit_kwargs(vals, kws.p, kws.size(), loc, v, diag, true, true, &null_args);
+        for (size_t i = 0; i < vals.size(); i++) {
+            if (param_names.count(ASRUtils::symbol_name(info.members[i]))) {
+                vals.p[i] = param_vals[i];
+            }
+        }
+
+        // With constant length type parameters, a constant value is given the
+        // shape and the length of its component, as in an intrinsic
+        // assignment, so that the constructor can be a constant.
+        if (constant_len_values.size() == len_params.size()) {
+            std::map<ASR::symbol_t*, ASR::expr_t*> subs;
+            for (auto &p : len_params) {
+                ASR::symbol_t* s = (ASR::symbol_t*) p.second;
+                subs[s] = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc,
+                    constant_len_values[s], p.second->m_type));
+            }
+            for (size_t i = 0; i < info.members.size(); i++) {
+                ASR::symbol_t* member = ASRUtils::symbol_get_past_external(info.members[i]);
+                if (vals[i].m_value == nullptr || !ASR::is_a<ASR::Variable_t>(*member)) {
+                    continue;
+                }
+                ASR::len_member_t* lm = ASRUtils::get_len_member(type_struct,
+                    ASRUtils::symbol_name(member));
+                ASR::expr_t* value = ASRUtils::expr_value(vals[i].m_value);
+                if (lm == nullptr || value == nullptr) continue;
+                ASR::ttype_t* decl = ASRUtils::substitute_vars_in_type(al, lm->m_type, subs);
+                if (ASR::is_a<ASR::Array_t>(*decl)) {
+                    ASR::Array_t* a = ASR::down_cast<ASR::Array_t>(decl);
+                    bool constant_shape = true;
+                    for (size_t d = 0; d < a->n_dims; d++) {
+                        ASR::expr_t* start = ASRUtils::fold_integer_expr(al, a->m_dims[d].m_start);
+                        ASR::expr_t* length = ASRUtils::fold_integer_expr(al, a->m_dims[d].m_length);
+                        if (!length || (a->m_dims[d].m_start && !start)) {
+                            constant_shape = false;
+                            break;
+                        }
+                        a->m_dims[d].m_start = start;
+                        a->m_dims[d].m_length = length;
+                    }
+                    if (!constant_shape) continue;
+                }
+                ASR::ttype_t* elem = ASRUtils::type_get_past_array(decl);
+                if (ASR::is_a<ASR::String_t>(*elem)) {
+                    ASR::String_t* str = ASR::down_cast<ASR::String_t>(elem);
+                    ASR::expr_t* len = ASRUtils::fold_integer_expr(al, str->m_len);
+                    if (!len) continue;
+                    str->m_len = len;
+                    if (ASR::expr_t* adjusted = ASRUtils::conform_character_constant_length(
+                            value, ASR::down_cast<ASR::IntegerConstant_t>(len)->m_n,
+                            vals[i].m_value->base.loc, al)) {
+                        value = adjusted;
+                        vals.p[i].m_value = adjusted;
+                    }
+                }
+                if (ASRUtils::is_array(decl) && !ASRUtils::is_array(ASRUtils::expr_type(value))) {
+                    if (ASR::expr_t* b = ASRUtils::broadcast_scalar_constant_to_array(
+                            al, vals[i].m_value->base.loc, value, decl)) {
+                        vals.p[i].m_value = b;
+                    }
+                }
+            }
+        }
+        ASR::asr_t* result = finish_struct_constructor(loc, v, vals, null_args, is_const);
+        if (constant_len_values.size() != len_params.size()) {
+            // The values are those of the length parameter members of the
+            // value, which are evaluated where the constructor is.
+            return result;
+        }
+        ASR::expr_t* result_expr = ASRUtils::EXPR(result);
+        ASR::ttype_t* type = attach_len_values(ASRUtils::expr_type(result_expr),
+            len_values.p, len_values.size());
+        if (ASR::is_a<ASR::StructConstructor_t>(*result_expr)) {
+            ASR::StructConstructor_t* c = ASR::down_cast<ASR::StructConstructor_t>(result_expr);
+            c->m_type = type;
+            // The components are stored as allocatables, so the constructor
+            // stays one, but a constant one has a constant value, from which
+            // its components and those of a named constant are known.
+            Vec<ASR::call_arg_t> values;
+            values.reserve(al, c->n_args);
+            bool constant = true;
+            for (size_t i = 0; i < c->n_args && constant; i++) {
+                ASR::call_arg_t arg = c->m_args[i];
+                if (arg.m_value != nullptr && !ASR::is_a<ASR::PointerNullConstant_t>(*arg.m_value)) {
+                    ASR::expr_t* value = ASRUtils::expr_value(arg.m_value);
+                    if (value == nullptr && ASR::is_a<ASR::StructConstructor_t>(*arg.m_value)) {
+                        value = ASR::down_cast<ASR::StructConstructor_t>(arg.m_value)->m_value;
+                    }
+                    constant = value != nullptr;
+                    arg.m_value = value;
+                }
+                values.push_back(al, arg);
+            }
+            if (constant) {
+                c->m_value = ASRUtils::EXPR(ASR::make_StructConstant_t(al, loc, c->m_dt_sym,
+                    values.p, values.size(), type));
+            }
+        } else if (ASR::is_a<ASR::StructConstant_t>(*result_expr)) {
+            ASR::down_cast<ASR::StructConstant_t>(result_expr)->m_type = type;
+        }
+        return result;
+    }
+
+    // The derived-type-spec of a structure constructor `t(...)(...)` of a
+    // type with length type parameters gives each of them a value (C797),
+    // which is not `:` (C702); type parameters are never inferred from the
+    // component values.
+    void check_len_pdt_constructor_type_params(const AST::FuncCallOrArray_t& x,
+            ASR::symbol_t* v) {
+        ASR::symbol_t* s = ASRUtils::symbol_get_past_external(v);
+        if (!ASR::is_a<ASR::Struct_t>(*s)) return;
+        ASR::Struct_t* st = ASR::down_cast<ASR::Struct_t>(s);
+        if (!ASRUtils::has_len_type_params(st)) return;
+        std::string name = to_lower(x.m_func);
+        for (size_t i = 0; i < x.n_args; i++) {
+            const AST::fnarg_t& arg = x.m_args[i];
+            if (!arg.m_start && !arg.m_end && arg.m_step) {
+                diag.add(Diagnostic("a deferred type parameter value `:` is not "
+                    "allowed in a structure constructor",
+                    Level::Error, Stage::Semantic, {
+                        Label("help: give the type parameter a value",
+                            {arg.loc})}));
+                throw SemanticAbort();
+            }
+        }
+        // `t(2)(c=1)` is parsed like `t(2, c=1)`, so with keywords the
+        // positional values may be type parameter values.
+        if (x.n_subargs > 0 || (x.n_args > 0 && x.n_keywords > 0)) {
+            return;
+        }
+        for (auto &param : ASRUtils::get_len_type_params(st)) {
+            if (param.second->m_symbolic_value) continue;
+            std::string p = param.second->m_name;
+            bool given = false;
+            for (size_t i = 0; i < x.n_keywords; i++) {
+                if (to_lower(x.m_keywords[i].m_arg) == p) given = true;
+            }
+            if (given) continue;
+            diag.add(Diagnostic("the type parameter '" + p + "' of the derived type '"
+                + name + "' has no default value, so it must be given a value",
+                Level::Error, Stage::Semantic, {
+                    Label("help: type parameters are not inferred from the component "
+                        "values; give them before the component values, e.g. `"
+                        + name + "(" + p + ")(...)`", {x.base.base.loc})}));
+            throw SemanticAbort();
+        }
+    }
+
     ASR::asr_t* create_DerivedTypeConstructor(const AST::FuncCallOrArray_t& x,
             ASR::symbol_t *v, bool is_const = false) {
         const Location& loc = x.base.base.loc;
+        check_len_pdt_constructor_type_params(x, v);
+        if (ASRUtils::has_len_type_params(ASR::down_cast<ASR::Struct_t>(
+                ASRUtils::symbol_get_past_external(v)))) {
+            return create_len_pdt_constructor(x, v, is_const);
+        }
         StructConstructorInfo info = get_struct_constructor_info(v);
         bool is_pdt = !info.kind_indices.empty();
         // A parameterized derived type constructor with a separate component
@@ -17860,7 +18239,14 @@ public:
             visit_kwargs(vals, x.m_keywords, x.n_keywords, loc, v, diag, true, true,
                 &null_args);
         }
+        return finish_struct_constructor(loc, v, vals, null_args, is_const);
+    }
 
+    // Checks the null and pointer component values `vals` of a structure
+    // constructor of the type `v` and returns the constructor.
+    ASR::asr_t* finish_struct_constructor(const Location& loc, ASR::symbol_t* v,
+            Vec<ASR::call_arg_t>& vals, std::vector<NullReference>& null_args,
+            bool is_const) {
         std::vector<ASR::symbol_t*> members = get_struct_constructor_info(v).members;
         for (size_t i = 0; i < vals.size() && i < members.size(); i++) {
             if (vals[i].m_value == nullptr
@@ -18029,6 +18415,12 @@ public:
             }
             ASR::Variable_t* member_var =
                 ASR::down_cast<ASR::Variable_t>(info.members[i]);
+            ASR::symbol_t* owner = ASRUtils::get_asr_owner(info.members[i]);
+            if (owner && ASR::is_a<ASR::Struct_t>(*owner) && ASRUtils::get_len_member(
+                    ASR::down_cast<ASR::Struct_t>(owner), member_var->m_name)) {
+                // Stored as an allocatable, but not one (7.5.4.1).
+                continue;
+            }
             if (ASRUtils::is_allocatable(member_var->m_type)) {
                 diag.add(Diagnostic(
                     "an initialization expression cannot specify a value for allocatable component '"
@@ -18696,6 +19088,7 @@ public:
                     arr_ref_val = nullptr;
                 }
             }
+            arr_ref_val = without_len_pdt_constant(arr_ref_val);
             if( ASRUtils::is_character(*root_v_type) &&
                 !ASRUtils::is_array(root_v_type) ) {
                 ASR::ttype_t  *char_type = ASRUtils::TYPE(ASR::make_String_t(
@@ -21529,8 +21922,8 @@ public:
         } else {
             bool in_bounds = validate_fixed_size_array_index_bounds(expr,
                 indices.p, indices.size(), loc);
-            ASR::expr_t* array_item_value = ASRUtils::fold_ArrayItem_value(
-                al, expr, indices.p, indices.size());
+            ASR::expr_t* array_item_value = without_len_pdt_constant(
+                ASRUtils::fold_ArrayItem_value(al, expr, indices.p, indices.size()));
             if (ASRUtils::constant_names_procedure_outside(array_item_value,
                     current_scope)) {
                 array_item_value = nullptr;

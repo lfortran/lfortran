@@ -3323,8 +3323,18 @@ public:
             }
             int a_len = 1;
             ASR::expr_t* len_expr = nullptr;
+            // `type(t(n=m)) function f(m)`: the values of a derived-type-spec
+            // of a type with length type parameters are not kinds, and they
+            // can be specification expressions (10.1.11).
+            bool is_len_pdt = false;
+            if (return_type->m_type == AST::decl_typeType::TypeType && return_type->m_name) {
+                ASR::symbol_t* t = current_scope->resolve_symbol(to_lower(return_type->m_name));
+                t = t ? ASRUtils::symbol_get_past_external(t) : nullptr;
+                is_len_pdt = t && ASR::is_a<ASR::Struct_t>(*t)
+                    && ASRUtils::has_len_type_params(ASR::down_cast<ASR::Struct_t>(t));
+            }
 
-            if (return_type->m_kind != nullptr) {
+            if (return_type->m_kind != nullptr && !is_len_pdt) {
                 if (return_type->n_kind == 1) {
                     if (return_type->m_kind->m_type == AST::kind_item_typeType::Star) {
                         // character(len=*) — assumed-length
@@ -3491,6 +3501,13 @@ public:
                         type_decl = v;
                         type = ASRUtils::make_cptr_type(
                             al, x.base.base.loc, current_scope, v);
+                    } else if (is_len_pdt) {
+                        Vec<ASR::dimension_t> dims;
+                        dims.reserve(al, 0);
+                        std::string sym = return_var_name;
+                        type = determine_type(x.base.base.loc, sym,
+                            (AST::decl_attribute_t*) return_type, false, false, dims,
+                            nullptr, type_decl, current_procedure_abi_type);
                     } else {
                         type = ASRUtils::make_StructType_t_util(al, x.base.base.loc, v, true);
                         type_decl = v;
