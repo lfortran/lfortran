@@ -1,0 +1,9 @@
+semantic error: ENUM declaration has no ENUMERATOR
+ --> tests/errors/empty_enum_01.f90:3:3 - 4:11
+  |
+3 |      enum, bind(c)
+  |      ^^^^^^^^^^^^^...
+...
+  |
+4 |      end enum
+  | ...^^^^^^^^^^^ 

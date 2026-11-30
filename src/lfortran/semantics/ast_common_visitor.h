@@ -14246,6 +14246,14 @@ public:
                 ASR::Variable_t>(sym.second);
             m_members.push_back(al, member_var->m_name);
         }
+        if (m_members.size() == 0) {
+            current_scope = parent_scope;
+            diag.add(diag::Diagnostic(
+                "ENUM declaration has no ENUMERATOR",
+                diag::Level::Error, diag::Stage::Semantic, {
+                    diag::Label("", {x.base.base.loc})}));
+            throw SemanticAbort();
+        }
 
         ASR::enumtypeType enum_value_type = ASR::enumtypeType::IntegerConsecutiveFromZero;
         ASRUtils::set_enum_value_type(enum_value_type, current_scope);
