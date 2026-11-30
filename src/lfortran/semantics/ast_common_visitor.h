@@ -21352,6 +21352,16 @@ public:
         return ASRUtils::make_ArraySize_t_util(al, loc, v, dim, type, size_value, false);
     }
 
+    // lbound of `(a)` or `+a` is the constant 1, not a bound of the Var `a` that a pass would replace by its declared lower bound.
+    ASR::asr_t* make_expression_bound(const Location& loc, ASR::expr_t* v,
+            ASR::expr_t* dim, ASR::ttype_t* type, ASR::arrayboundType bound,
+            bool is_pointer_function_reference) {
+        if( bound == ASR::arrayboundType::LBound && !is_pointer_function_reference ) {
+            return &make_ConstantWithType(make_IntegerConstant_t, 1, type, loc)->base;
+        }
+        return make_pointer_function_reference_bound(loc, v, dim, type, bound);
+    }
+
     // The rank of an assumed-rank array is known only when the program runs,
     // so the bounds of all its dimensions are the array constructor
     // `[(lbound(v, i), i = 1, rank(v))]` (or `ubound`).
@@ -21467,8 +21477,8 @@ public:
             for (int i = 1; i <= n_dims; i++) {
                 ASR::expr_t* dim_ = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, x.base.base.loc, i, int_type));
                 if( is_not_whole_array ) {
-                    arr_args.push_back(al, ASRUtils::EXPR(make_pointer_function_reference_bound(
-                        x.base.base.loc, v_Var, dim_, type, bound)));
+                    arr_args.push_back(al, ASRUtils::EXPR(make_expression_bound(
+                        x.base.base.loc, v_Var, dim_, type, bound, is_pointer_function_reference)));
                     continue;
                 }
                 arr_args.push_back(al, ASRUtils::EXPR(ASR::make_ArrayBound_t(al, x.base.base.loc, v_Var, dim_, type,
@@ -21557,8 +21567,8 @@ public:
             }
         }
         if( is_not_whole_array ) {
-            return make_pointer_function_reference_bound(
-                x.base.base.loc, v_Var, dim, type, bound);
+            return make_expression_bound(
+                x.base.base.loc, v_Var, dim, type, bound, is_pointer_function_reference);
         }
         return ASR::make_ArrayBound_t(al, x.base.base.loc, v_Var, dim, type,
                                       bound, bound_value);
