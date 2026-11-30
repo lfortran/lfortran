@@ -1,0 +1,13 @@
+{
+    "basename": "asr-forall_real_limit_01-9ab259a",
+    "cmd": "lfortran --show-asr --no-color {infile} -o {outfile}",
+    "infile": "tests/errors/forall_real_limit_01.f90",
+    "infile_hash": "3ae3db8fd29ecb646eeacd6febea194773e77ca3bf14100d0028a118",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "asr-forall_real_limit_01-9ab259a.stderr",
+    "stderr_hash": "b9a483599460302185e8c2d99b27484e4af86a46d80dee2985557f91",
+    "returncode": 2
+}
