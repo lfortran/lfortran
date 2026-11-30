@@ -8159,3 +8159,11 @@ gpu_cuda_kernel = true
 filename = "../integration_tests/gpu_overlap_trigger_01.f90"
 gpu_cuda_kernel = true
 options = "--gpu-overlap"
+
+[[test]]
+filename = "errors/duplicate_fmt_01.f90"
+semantics_only_cc = true
+
+[[test]]
+filename = "errors/duplicate_fmt_02.f90"
+semantics_only_cc = true
