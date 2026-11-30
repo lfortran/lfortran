@@ -1406,6 +1406,7 @@ RUN(NAME select_rank_54 LABELS gfortran llvm)
 RUN(NAME select_rank_logical_01 LABELS gfortran llvm)
 RUN(NAME select_rank_logical_02 LABELS llvm)
 RUN(NAME select_rank_component_01 LABELS gfortran llvm)
+RUN(NAME select_rank_component_02 LABELS gfortran llvm) # component of an element of an assumed-rank dummy, polymorphic or not
 
 RUN(NAME global_allocatable_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME global_allocatable_02 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)

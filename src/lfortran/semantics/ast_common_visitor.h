@@ -20545,6 +20545,20 @@ public:
         if (struct_n_args == 0) {
             return;
         }
+        if (ASR::is_a<ASR::Var_t>(*expr) &&
+                ASRUtils::is_assumed_rank_array(ASRUtils::expr_type(expr))) {
+            // In a RANK (n) block of SELECT RANK, the assumed-rank selector
+            // is an array of rank n
+            auto rank = assumed_rank_arrays.find(ASRUtils::symbol_name(
+                ASR::down_cast<ASR::Var_t>(expr)->m_v));
+            if (rank != assumed_rank_arrays.end()) {
+                ASR::ttype_t* array_type = ASRUtils::create_array_type_with_empty_dims(
+                    al, rank->second, ASRUtils::extract_type(ASRUtils::expr_type(expr)));
+                expr = ASRUtils::EXPR(ASRUtils::make_ArrayPhysicalCast_t_util(al,
+                    expr->base.loc, expr, ASR::array_physical_typeType::AssumedRankArray,
+                    ASR::array_physical_typeType::DescriptorArray, array_type, nullptr));
+            }
+        }
         ASR::asr_t* tmp_copy = tmp;
         Vec<ASR::array_index_t> indices;
         indices.reserve(al, struct_n_args);
