@@ -6717,6 +6717,15 @@ filename = "errors/ifix_01.f90"
 asr = true
 
 [[test]]
+filename = "errors/alog_real8_01.f90"
+asr = true
+
+[[test]]
+filename = "errors/specific_default_real8_01.f90"
+semantics_only_cc = true
+options = "-fdefault-real-8"
+
+[[test]]
 filename = "errors/intrinsics14.f90"
 asr = true
 

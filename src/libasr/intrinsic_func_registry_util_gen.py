@@ -553,9 +553,10 @@ intrinsic_funcs_args = {
     ],
     "Ifix": [
         {
+            # Any real kind. The frontend requires the default real kind,
+            # which is not a fixed kind 4.
             "args": [("real",)],
             "return": "int32",
-            "kind_validation": [{"first":{0: 4}}]
         }
     ],
     "Idint": [

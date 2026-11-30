@@ -1,0 +1,47 @@
+semantic error: Argument 1 of alog must be of type real(8)
+ --> tests/errors/specific_default_real8_01.f90:7:14
+  |
+7 |     print *, alog(x)
+  |              ^^^^^^^ 
+
+semantic error: Argument 1 of alog10 must be of type real(8)
+ --> tests/errors/specific_default_real8_01.f90:8:14
+  |
+8 |     print *, alog10(x)
+  |              ^^^^^^^^^ 
+
+semantic error: Argument 1 of amax1 must be of type real(8)
+ --> tests/errors/specific_default_real8_01.f90:9:14
+  |
+9 |     print *, amax1(x, x)
+  |              ^^^^^^^^^^^ 
+
+semantic error: Argument 1 of amin1 must be of type real(8)
+  --> tests/errors/specific_default_real8_01.f90:10:14
+   |
+10 |     print *, amin1(x, x)
+   |              ^^^^^^^^^^^ 
+
+semantic error: Argument 1 of amod must be of type real(8)
+  --> tests/errors/specific_default_real8_01.f90:11:14
+   |
+11 |     print *, amod(x, x)
+   |              ^^^^^^^^^^ 
+
+semantic error: Argument 1 of cabs must be of type complex(8)
+  --> tests/errors/specific_default_real8_01.f90:12:14
+   |
+12 |     print *, cabs(c)
+   |              ^^^^^^^ 
+
+semantic error: Argument 1 of csqrt must be of type complex(8)
+  --> tests/errors/specific_default_real8_01.f90:13:14
+   |
+13 |     print *, csqrt(c)
+   |              ^^^^^^^^ 
+
+semantic error: first argument of `ifix` must have kind equal to 8
+  --> tests/errors/specific_default_real8_01.f90:14:14
+   |
+14 |     print *, ifix(x)
+   |              ^^^^^^^ 

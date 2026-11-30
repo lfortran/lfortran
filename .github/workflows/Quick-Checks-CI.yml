@@ -156,6 +156,28 @@ jobs:
             set -e
             exit $EXIT_CODE
 
+      # The `lean` backend of integration_tests: the programs labeled `lean`
+      # are translated with --backend=lean and executed by `lean --run`.
+      - name: Test Lean backend execution
+        shell: bash -e {0}
+        if: contains(matrix.os, 'ubuntu') && contains(matrix.llvm-version, '11')
+        run: |
+            # Tests of lean/label_tests.py, the tool that labels the tests
+            # this backend runs.
+            pixi run -e llvm11 python lean/tests/test_label_tests.py
+            # Lean is not a Pixi dependency here: the programs are built with the
+            # one toolchain that lean/runtime/lean-toolchain names, and conda-forge
+            # does not have that release (its newest lean4 was 4.33.0 in November
+            # 2026). elan installs it, pinned to one elan release, because
+            # elan-init.sh always downloads the newest elan.
+            curl -sSfL https://github.com/leanprover/elan/releases/download/v4.4.0/elan-x86_64-unknown-linux-gnu.tar.gz \
+                | tar xz -C "$RUNNER_TEMP" elan-init
+            "$RUNNER_TEMP/elan-init" -y --default-toolchain none --no-modify-path
+            export PATH="$HOME/.elan/bin:$PATH"
+            # Four Lean processes at once made the runner lose contact before
+            # the step finished.
+            pixi run -e llvm11 integration_tests -b lean -j2
+
       - name: Test GFortran, Debug Build, Fortran, OpenMP, C/C++ backend, Upload Tarball, CPP Build, WASM - Test integration_tests with GFortran
         shell: bash -e {0}
         if: contains(matrix.os, 'ubuntu') && contains(matrix.llvm-version, '11')

@@ -11477,7 +11477,8 @@ bool is_same_type_pointer(ASR::ttype_t* source, ASR::ttype_t* dest) {
     return res;
 }
 
-int extract_kind_str(char* m_n, char *&kind_str) {
+int extract_kind_str(char* m_n, char *&kind_str, int default_kind,
+        int double_kind) {
     char *p = m_n;
     while (*p != '\0') {
         if (*p == '_') {
@@ -11493,7 +11494,7 @@ int extract_kind_str(char* m_n, char *&kind_str) {
         }
         if (*p == 'd' || *p == 'D') {
             // Double precision
-            return 8;
+            return double_kind;
         }
         if (*p == 'q' || *p == 'Q') {
             // Quad precision (real(16))
@@ -11501,7 +11502,7 @@ int extract_kind_str(char* m_n, char *&kind_str) {
         }
         p++;
     }
-    return 4;
+    return default_kind;
 }
 
 void collect_allocatable_array_members(ASR::Struct_t* st,

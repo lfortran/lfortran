@@ -172,6 +172,7 @@ inline std::string get_intrinsic_name(int64_t x) {
         INTRINSIC_NAME_CASE(Sqrt)
         INTRINSIC_NAME_CASE(Scale)
         INTRINSIC_NAME_CASE(Sngl)
+        INTRINSIC_NAME_CASE(Dble)
         INTRINSIC_NAME_CASE(Ifix)
         INTRINSIC_NAME_CASE(Idint)
         INTRINSIC_NAME_CASE(Floor)
@@ -621,6 +622,8 @@ namespace IntrinsicElementalFunctionRegistry {
             {nullptr, &UCoBound::verify_args, &UCoBound::create_UCoBound}},
         {static_cast<int64_t>(IntrinsicElementalFunctions::Int),
             {&Int::instantiate_Int, &Int::verify_args, &Int::create_Int}},
+        {static_cast<int64_t>(IntrinsicElementalFunctions::Dble),
+            {&Dble::instantiate_Dble, &Dble::verify_args, &Dble::create_Dble}},
         };
         return intrinsic_function_by_id_db;
     }
@@ -1006,6 +1009,7 @@ namespace IntrinsicElementalFunctionRegistry {
             case IntrinsicElementalFunctions::Dim: return &Dim::eval_Dim;
             case IntrinsicElementalFunctions::Sqrt: return &Sqrt::eval_Sqrt;
             case IntrinsicElementalFunctions::Sngl: return &Sngl::eval_Sngl;
+            case IntrinsicElementalFunctions::Dble: return &Dble::eval_Dble;
             case IntrinsicElementalFunctions::Ifix: return &Ifix::eval_Ifix;
             case IntrinsicElementalFunctions::Idint: return &Idint::eval_Idint;
             case IntrinsicElementalFunctions::Floor: return &Floor::eval_Floor;

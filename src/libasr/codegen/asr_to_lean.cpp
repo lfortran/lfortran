@@ -1114,6 +1114,12 @@ public:
             for (ASR::symbol_t *s : symbols_in_order(m->m_symtab)) {
                 if (ASR::is_a<ASR::Function_t>(*s)) {
                     ASR::Function_t *fn = ASR::down_cast<ASR::Function_t>(s);
+                    // The descriptor original of a specialised procedure is
+                    // kept as an abstract interface so calls can name it.
+                    // It has no body to translate.
+                    if (ASRUtils::is_abstract_interface(*fn)) {
+                        continue;
+                    }
                     function(fn);
                     fns.push_back(fn);
                 } else if (ASR::is_a<ASR::Variable_t>(*s)) {
