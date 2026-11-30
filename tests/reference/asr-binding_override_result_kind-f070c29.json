@@ -2,12 +2,12 @@
     "basename": "asr-binding_override_result_kind-f070c29",
     "cmd": "lfortran --show-asr --no-color {infile} -o {outfile}",
     "infile": "tests/asr/verify/binding_override_result_kind.asr",
-    "infile_hash": "84684d24c29b3feddfa03b213bb57e176ffc998f635c4b6e624d48c6",
+    "infile_hash": "efa008f9f907d89621d4d77d5a28c7d43989465700df20130cf3b4e2",
     "outfile": null,
     "outfile_hash": null,
     "stdout": null,
     "stdout_hash": null,
     "stderr": "asr-binding_override_result_kind-f070c29.stderr",
-    "stderr_hash": "7a4c4e71b198950ee316b467cb71b3b0915119ed18e0c44f2ff54b63",
+    "stderr_hash": "1b1b6a64e0e1c20a7215ad2c12e98f2c2cce8f0800017a1abd37c389",
     "returncode": 2
 }

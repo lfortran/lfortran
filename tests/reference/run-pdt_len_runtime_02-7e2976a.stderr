@@ -1,5 +1,5 @@
-semantic error: LEN parameters in parameterized derived types are not supported yet
- --> tests/errors/pdt_len_runtime_02.f90:7:9
-  |
-7 |         integer, len :: n
-  |         ^^^^^^^^^^^^^^^^^ 
+runtime error: length type parameter mismatch in a call to 'show': the actual argument has n = 5, but dummy argument 'x' requires n = 2
+  --> tests/errors/pdt_len_runtime_02.f90:25:18
+   |
+25 |     call show(m, y)   ! Error: the dummy len is 2, the actual len is 5
+   |                  ^ actual argument for 'x'

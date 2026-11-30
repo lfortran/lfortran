@@ -61,6 +61,7 @@
                                         []
                                         .true.
                                         .false.
+                                        []
                                     )
                                     []
                                     [one_d_real_pointer]
@@ -73,6 +74,8 @@
                                     []
                                     ()
                                     ()
+                                    []
+                                    []
                                     []
                                     ()
                                 )
@@ -123,6 +126,7 @@
                                         []
                                         .true.
                                         .false.
+                                        []
                                     )
                                     4 scaled_data_structure
                                     Source
@@ -162,6 +166,7 @@
                                         []
                                         .true.
                                         .false.
+                                        []
                                     )
                                     4 scaled_data_structure
                                     Source

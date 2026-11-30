@@ -46,6 +46,7 @@
                         []
                         .true.
                         .false.
+                        []
                     )
                     1 prif_coarray_handle
                     ExternalUndefined
@@ -107,6 +108,7 @@
                         []
                         .true.
                         .false.
+                        []
                     )
                     1 prif_coarray_handle
                     ExternalUndefined
@@ -137,6 +139,7 @@
                         []
                         .true.
                         .false.
+                        []
                     )
                     []
                     []
@@ -149,6 +152,8 @@
                     []
                     ()
                     ()
+                    []
+                    []
                     []
                     ()
                 ),
@@ -173,6 +178,7 @@
                                         []
                                         .true.
                                         .false.
+                                        []
                                     )
                                     1 prif_coarray_handle
                                     Source
@@ -387,6 +393,7 @@
                             []
                             .true.
                             .false.
+                            []
                         )
                         (Integer 8)
                         (CPtr
@@ -505,6 +512,7 @@
                                         []
                                         .true.
                                         .false.
+                                        []
                                     )
                                     1 prif_coarray_handle
                                     Source
@@ -616,6 +624,7 @@
                             []
                             .true.
                             .false.
+                            []
                         )
                         (Array
                             (Integer 8)
@@ -901,6 +910,7 @@
                                             []
                                             .true.
                                             .false.
+                                            []
                                         )
                                     )
                                     1 __module_prif_prif_dummy_team_descriptor
@@ -928,11 +938,13 @@
                                 []
                                 .true.
                                 .false.
+                                []
                             )
                         )]
                         []
                         .true.
                         .false.
+                        []
                     )
                     []
                     [info]
@@ -945,6 +957,8 @@
                     []
                     ()
                     ()
+                    []
+                    []
                     []
                     ()
                 ),
@@ -969,11 +983,13 @@
                                                 []
                                                 .true.
                                                 .false.
+                                                []
                                             )
                                         )]
                                         []
                                         .true.
                                         .false.
+                                        []
                                     )
                                     1 __module_prif_prif_team_type
                                     Source
@@ -1027,11 +1043,13 @@
                                     []
                                     .true.
                                     .false.
+                                    []
                                 )
                             )]
                             []
                             .true.
                             .false.
+                            []
                         )
                         (Integer 4)]
                         ()
@@ -1376,6 +1394,7 @@
                                         []
                                         .true.
                                         .false.
+                                        []
                                     )
                                     ColMajor
                                     ()
@@ -1409,6 +1428,7 @@
                                         []
                                         .true.
                                         .false.
+                                        []
                                     )
                                     ColMajor
                                     ()
@@ -1892,6 +1912,7 @@
                                         []
                                         .true.
                                         .false.
+                                        []
                                     )
                                     []
                                     [x]
@@ -1904,6 +1925,8 @@
                                     []
                                     ()
                                     ()
+                                    []
+                                    []
                                     []
                                     ()
                                 ),
@@ -1922,6 +1945,7 @@
                                                 []
                                                 .true.
                                                 .false.
+                                                []
                                             )
                                         )
                                         (ArrayConstant
@@ -1942,6 +1966,7 @@
                                                 []
                                                 .true.
                                                 .false.
+                                                []
                                             )
                                             [((IntegerConstant 1 (Integer 4) Decimal)
                                             (IntegerConstant 2 (Integer 4) Decimal))]
@@ -1958,6 +1983,7 @@
                                             []
                                             .true.
                                             .false.
+                                            []
                                         )
                                         [((IntegerConstant 1 (Integer 4) Decimal)
                                         (IntegerConstant 2 (Integer 4) Decimal))]
@@ -2011,6 +2037,7 @@
                                         []
                                         .true.
                                         .false.
+                                        []
                                     )
                                     1 prif_coarray_handle
                                     Source
@@ -2148,6 +2175,7 @@
                             []
                             .true.
                             .false.
+                            []
                         )
                         (Array
                             (Integer 8)
@@ -2320,6 +2348,7 @@
                         []
                         .true.
                         .false.
+                        []
                     )
                     []
                     [info]
@@ -2332,6 +2361,8 @@
                     []
                     ()
                     ()
+                    []
+                    []
                     []
                     ()
                 )

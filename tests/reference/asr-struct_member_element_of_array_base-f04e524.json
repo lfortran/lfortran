@@ -2,12 +2,12 @@
     "basename": "asr-struct_member_element_of_array_base-f04e524",
     "cmd": "lfortran --show-asr --no-color {infile} -o {outfile}",
     "infile": "tests/asr/verify/struct_member_element_of_array_base.asr",
-    "infile_hash": "a468826d240394cfef140ab0ba3a982c94729438e85171b0d2eb4ef9",
+    "infile_hash": "5a7c7a0a0bbf692f44626e693ce5029d608ffa82936502c51f97fbed",
     "outfile": null,
     "outfile_hash": null,
     "stdout": null,
     "stdout_hash": null,
     "stderr": "asr-struct_member_element_of_array_base-f04e524.stderr",
-    "stderr_hash": "3c4f554d841d30c3d278930aad45cce805dc0466260497ef90895a29",
+    "stderr_hash": "8a2ff62906bcad8bee0818b9ae2805624416bb3a957f799e81d8b333",
     "returncode": 2
 }

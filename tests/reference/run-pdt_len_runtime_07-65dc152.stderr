@@ -1,5 +1,5 @@
-semantic error: LEN parameters in parameterized derived types are not supported yet
- --> tests/errors/pdt_len_runtime_07.f90:7:9
-  |
-7 |         integer, len :: n
-  |         ^^^^^^^^^^^^^^^^^ 
+runtime error: length type parameter mismatch in pointer assignment: the target has n = 6, but pointer 'p' is declared with n = 3
+  --> tests/errors/pdt_len_runtime_07.f90:16:5
+   |
+16 |     p => t   ! Error: p has len 3, the target has len 6
+   |     ^^^^^^ pointer assignment to 'p'

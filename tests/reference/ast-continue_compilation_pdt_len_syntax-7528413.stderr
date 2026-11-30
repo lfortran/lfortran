@@ -69,21 +69,3 @@ syntax error: Token ')' is unexpected here
    |
 76 |     x = t(*)([1.0, 2.0])
    |            ^ 
-
-syntax error: Token ')' is unexpected here
-  --> tests/errors/continue_compilation_pdt_len_syntax.f90:88:17
-   |
-88 |     allocate(t(*) :: x)
-   |                 ^ 
-
-syntax error: Token '(' is unexpected here
-   --> tests/errors/continue_compilation_pdt_len_syntax.f90:101:16
-    |
-101 |     class is (t(:))
-    |                ^ 
-
-syntax error: Token 'end select' is unexpected here
-   --> tests/errors/continue_compilation_pdt_len_syntax.f90:103:5
-    |
-103 |     end select
-    |     ^^^^^^^^^^ 

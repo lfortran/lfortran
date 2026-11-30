@@ -2,7 +2,7 @@
     "basename": "asr-final_procedure_signature-d7a3e1e",
     "cmd": "lfortran --show-asr --no-color {infile} -o {outfile}",
     "infile": "tests/asr/verify/final_procedure_signature.asr",
-    "infile_hash": "791705ce953cdf87e48c26a7ddaf8b4ad9c40694ce9114e58f8cdb0a",
+    "infile_hash": "82e23b4f84406f043df3b32a4b7c3a913b0a3b5b4d836938e6014938",
     "outfile": null,
     "outfile_hash": null,
     "stdout": null,

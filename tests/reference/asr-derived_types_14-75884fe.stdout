@@ -180,6 +180,7 @@
                                         []
                                         .true.
                                         .false.
+                                        []
                                     )
                                     []
                                     [invalid
@@ -197,6 +198,8 @@
                                     []
                                     ()
                                     ()
+                                    []
+                                    []
                                     []
                                     ()
                                 ),
@@ -224,6 +227,7 @@
                                             []
                                             .true.
                                             .false.
+                                            []
                                         )
                                     )
                                     (StructConstant
@@ -244,6 +248,7 @@
                                             []
                                             .true.
                                             .false.
+                                            []
                                         )
                                     )
                                     Parameter
@@ -257,6 +262,7 @@
                                         []
                                         .true.
                                         .false.
+                                        []
                                     )
                                     4 enum_type
                                     Source

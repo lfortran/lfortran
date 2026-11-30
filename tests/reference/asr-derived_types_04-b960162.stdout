@@ -64,6 +64,7 @@
                                                         []
                                                         .false.
                                                         .false.
+                                                        []
                                                     )
                                                     2 bitset_type
                                                     Source
@@ -89,6 +90,7 @@
                                             []
                                             .false.
                                             .false.
+                                            []
                                         )]
                                         (Logical 4)
                                         Source
@@ -163,6 +165,7 @@
                                         []
                                         .true.
                                         .false.
+                                        []
                                     )
                                     []
                                     [num_bits]
@@ -175,6 +178,8 @@
                                     []
                                     ()
                                     ()
+                                    []
+                                    []
                                     []
                                     ()
                                 )

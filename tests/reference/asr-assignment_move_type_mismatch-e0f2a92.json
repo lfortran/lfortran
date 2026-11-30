@@ -2,12 +2,12 @@
     "basename": "asr-assignment_move_type_mismatch-e0f2a92",
     "cmd": "lfortran --show-asr --no-color {infile} -o {outfile}",
     "infile": "tests/asr/verify/assignment_move_type_mismatch.asr",
-    "infile_hash": "b8722fae77ce5212fa7005fb5484189fa19cb1c975b7db8845d9563c",
+    "infile_hash": "b4716714b195b896602f99ec954242894033f08c59f07b03ab48be90",
     "outfile": null,
     "outfile_hash": null,
     "stdout": null,
     "stdout_hash": null,
     "stderr": "asr-assignment_move_type_mismatch-e0f2a92.stderr",
-    "stderr_hash": "df07e20f3147d6901f05f7cfa10a5d58c451069d070a34046542e5ff",
+    "stderr_hash": "2ffc9cca9ed64a0ef984178e84debd22d449779606d6259c6cfa1b52",
     "returncode": 2
 }

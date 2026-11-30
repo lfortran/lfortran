@@ -2,12 +2,12 @@
     "basename": "asr-select_type_unrelated_guard-f129a15",
     "cmd": "lfortran --show-asr --no-color {infile} -o {outfile}",
     "infile": "tests/asr/verify/select_type_unrelated_guard.asr",
-    "infile_hash": "8d0159770f28a563ddbd929c53917d8b004b42050eda54e214ece9a0",
+    "infile_hash": "028f5622a3f95655475d5b51ace8d92b7a466b281d093f2b422cd009",
     "outfile": null,
     "outfile_hash": null,
     "stdout": null,
     "stdout_hash": null,
     "stderr": "asr-select_type_unrelated_guard-f129a15.stderr",
-    "stderr_hash": "a2ca929b2344553e9b38cbf23836b06e97f0a3e03d163828efe7bed0",
+    "stderr_hash": "ba06714b8beceebb0f875302caadceab13d83ea9527c2f4789b549d2",
     "returncode": 2
 }

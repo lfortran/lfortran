@@ -2,12 +2,12 @@
     "basename": "asr-method_call_actual_kind_mismatch-e7835e6",
     "cmd": "lfortran --show-asr --no-color {infile} -o {outfile}",
     "infile": "tests/asr/verify/method_call_actual_kind_mismatch.asr",
-    "infile_hash": "96be937fe16a9900d1c9d384a7a7e48ed51c06a851598375b7419811",
+    "infile_hash": "38ef93e86d483b7824c58b9e2be5dbf022fff1c0a782439779776026",
     "outfile": null,
     "outfile_hash": null,
     "stdout": null,
     "stdout_hash": null,
     "stderr": "asr-method_call_actual_kind_mismatch-e7835e6.stderr",
-    "stderr_hash": "4a02e5e3dbd6cd5184282c2c3f378dbc084a244693355f55e2c64a16",
+    "stderr_hash": "79f5f24410b9465308594b32ed054c965f97ce2e2da3e07dd34610e2",
     "returncode": 2
 }

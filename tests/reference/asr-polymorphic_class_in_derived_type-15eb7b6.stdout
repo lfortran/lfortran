@@ -27,6 +27,7 @@
                                                             []
                                                             .false.
                                                             .true.
+                                                            []
                                                         )
                                                     )
                                                     2 ~unlimited_polymorphic_type
@@ -60,6 +61,7 @@
                                                             []
                                                             .false.
                                                             .true.
+                                                            []
                                                         )
                                                     )
                                                     2 ~unlimited_polymorphic_type
@@ -87,6 +89,7 @@
                                                 []
                                                 .false.
                                                 .true.
+                                                []
                                             )
                                         )
                                         (Allocatable
@@ -95,11 +98,13 @@
                                                 []
                                                 .false.
                                                 .true.
+                                                []
                                             )
                                         )]
                                         []
                                         .true.
                                         .false.
+                                        []
                                     )
                                     []
                                     [value
@@ -113,6 +118,8 @@
                                     []
                                     ()
                                     ()
+                                    []
+                                    []
                                     []
                                     ()
                                 ),
@@ -129,6 +136,7 @@
                                         []
                                         .true.
                                         .true.
+                                        []
                                     )
                                     []
                                     []
@@ -141,6 +149,8 @@
                                     []
                                     ()
                                     ()
+                                    []
+                                    []
                                     []
                                     ()
                                 )

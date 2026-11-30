@@ -1,5 +1,5 @@
-semantic error: LEN parameters in parameterized derived types are not supported yet
- --> tests/errors/pdt_len_runtime_09.f90:6:9
-  |
-6 |         integer, len :: n
-  |         ^^^^^^^^^^^^^^^^^ 
+runtime error: Tried to access member of unallocated variable 'x'
+  --> tests/errors/pdt_len_runtime_09.f90:11:18
+   |
+11 |         print *, x%n   ! Error: x is not allocated
+   |                  ^^^ 'x' unallocated here

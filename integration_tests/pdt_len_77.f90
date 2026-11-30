@@ -1,13 +1,19 @@
 ! Transformational and elemental intrinsics on arrays of a len-parameterized
 ! type; each result has the type parameters of its source: RESHAPE (with
 ! PAD), PACK (with VECTOR), UNPACK, SPREAD, CSHIFT, EOSHIFT (BOUNDARY with the
-! same len), MERGE, TRANSPOSE, TRANSFER round trip, the array inquiries and
+! same len), MERGE, TRANSPOSE, TRANSFER round trip (of a type whose
+! components do not depend on its len parameter: the physical representation
+! of one that does is processor dependent), the array inquiries and
 ! STORAGE_SIZE (16.9.175, 16.9.158, 16.9.77, 16.9.139, 16.9.212).
 module pdt_len_77_m
     implicit none
     type :: t(n)
         integer, len :: n
         integer :: a(n)
+    end type
+    type :: flat(n)
+        integer, len :: n
+        integer :: a(2)
     end type
 contains
     integer function rt(n)
@@ -59,7 +65,8 @@ end module
 program pdt_len_77
     use pdt_len_77_m
     implicit none
-    type(t(2)) :: x, w(-1:4), xs(1), ys(1)
+    type(t(2)) :: w(-1:4)
+    type(flat(2)) :: x, xs(1), ys(1)
     integer, allocatable :: bits(:)
 
     x%a = [123, -456]

@@ -28,10 +28,12 @@
                                                             []
                                                             .true.
                                                             .false.
+                                                            []
                                                         )]
                                                         []
                                                         .true.
                                                         .false.
+                                                        []
                                                     )
                                                     2 my_type
                                                     Source
@@ -59,10 +61,12 @@
                                                 []
                                                 .true.
                                                 .false.
+                                                []
                                             )]
                                             []
                                             .true.
                                             .false.
+                                            []
                                         )]
                                         ()
                                         Source
@@ -124,6 +128,7 @@
                                         []
                                         .true.
                                         .false.
+                                        []
                                     )
                                     []
                                     [x]
@@ -136,6 +141,8 @@
                                     []
                                     ()
                                     ()
+                                    []
+                                    []
                                     []
                                     ()
                                 ),
@@ -190,6 +197,7 @@
                                                         []
                                                         .true.
                                                         .false.
+                                                        []
                                                     )
                                                     2 my_super_type
                                                     Source
@@ -262,10 +270,12 @@
                                             []
                                             .true.
                                             .false.
+                                            []
                                         )]
                                         []
                                         .true.
                                         .false.
+                                        []
                                     )
                                     [my_super_type]
                                     [x
@@ -279,6 +289,8 @@
                                     []
                                     ()
                                     ()
+                                    []
+                                    []
                                     []
                                     ()
                                 ),
@@ -303,10 +315,12 @@
                                                             []
                                                             .true.
                                                             .false.
+                                                            []
                                                         )]
                                                         []
                                                         .true.
                                                         .false.
+                                                        []
                                                     )
                                                     2 my_type
                                                     Source
@@ -340,10 +354,12 @@
                                                             []
                                                             .true.
                                                             .false.
+                                                            []
                                                         )]
                                                         []
                                                         .false.
                                                         .false.
+                                                        []
                                                     )
                                                     2 my_type
                                                     Source
@@ -371,10 +387,12 @@
                                                 []
                                                 .true.
                                                 .false.
+                                                []
                                             )]
                                             []
                                             .false.
                                             .false.
+                                            []
                                         )]
                                         (StructType
                                             [(Integer 4)
@@ -383,10 +401,12 @@
                                                 []
                                                 .true.
                                                 .false.
+                                                []
                                             )]
                                             []
                                             .true.
                                             .false.
+                                            []
                                         )
                                         Source
                                         Implementation
@@ -430,10 +450,12 @@
                                                             []
                                                             .true.
                                                             .false.
+                                                            []
                                                         )]
                                                         []
                                                         .false.
                                                         .false.
+                                                        []
                                                     )
                                                     2 my_type
                                                     Source
@@ -487,10 +509,12 @@
                                                 []
                                                 .true.
                                                 .false.
+                                                []
                                             )]
                                             []
                                             .false.
                                             .false.
+                                            []
                                         )
                                         (String 1 () AssumedLength DescriptorString)]
                                         ()
@@ -565,10 +589,12 @@
                                                             []
                                                             .true.
                                                             .false.
+                                                            []
                                                         )]
                                                         []
                                                         .false.
                                                         .false.
+                                                        []
                                                     )
                                                     2 my_type
                                                     Source
@@ -596,10 +622,12 @@
                                                 []
                                                 .true.
                                                 .false.
+                                                []
                                             )]
                                             []
                                             .false.
                                             .false.
+                                            []
                                         )
                                         (String 1 () AssumedLength DescriptorString)]
                                         ()
@@ -648,10 +676,12 @@
                                                             []
                                                             .true.
                                                             .false.
+                                                            []
                                                         )]
                                                         []
                                                         .false.
                                                         .false.
+                                                        []
                                                     )
                                                     2 my_type
                                                     Source
@@ -685,10 +715,12 @@
                                                             []
                                                             .true.
                                                             .false.
+                                                            []
                                                         )]
                                                         []
                                                         .true.
                                                         .false.
+                                                        []
                                                     )
                                                     2 my_type
                                                     Source
@@ -722,10 +754,12 @@
                                                             []
                                                             .true.
                                                             .false.
+                                                            []
                                                         )]
                                                         []
                                                         .false.
                                                         .false.
+                                                        []
                                                     )
                                                     2 my_type
                                                     Source
@@ -753,10 +787,12 @@
                                                 []
                                                 .true.
                                                 .false.
+                                                []
                                             )]
                                             []
                                             .false.
                                             .false.
+                                            []
                                         )
                                         (StructType
                                             [(Integer 4)
@@ -765,10 +801,12 @@
                                                 []
                                                 .true.
                                                 .false.
+                                                []
                                             )]
                                             []
                                             .false.
                                             .false.
+                                            []
                                         )]
                                         (StructType
                                             [(Integer 4)
@@ -777,10 +815,12 @@
                                                 []
                                                 .true.
                                                 .false.
+                                                []
                                             )]
                                             []
                                             .true.
                                             .false.
+                                            []
                                         )
                                         Source
                                         Implementation

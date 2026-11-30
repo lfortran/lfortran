@@ -2,12 +2,12 @@
     "basename": "asr-binding_override_argument_rank-a672105",
     "cmd": "lfortran --show-asr --no-color {infile} -o {outfile}",
     "infile": "tests/asr/verify/binding_override_argument_rank.asr",
-    "infile_hash": "45d8d915f547bf348203526bea6d20df54d8ee8951f94e025f993f79",
+    "infile_hash": "1ff18b208b590079e5d257e0a73150620275a51b09a1df82333cbe25",
     "outfile": null,
     "outfile_hash": null,
     "stdout": null,
     "stdout_hash": null,
     "stderr": "asr-binding_override_argument_rank-a672105.stderr",
-    "stderr_hash": "1b5721d8cb8f00c21f3481e0cb0e3922fc61849f3156c4cba9d46046",
+    "stderr_hash": "b191e617fc8776c1d85e73b285a6dcfa9b5a7075fe4e8694e7414515",
     "returncode": 2
 }

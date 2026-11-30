@@ -2,12 +2,12 @@
     "basename": "asr-struct_constructor_argument_kind_mismatch-6d9b812",
     "cmd": "lfortran --show-asr --no-color {infile} -o {outfile}",
     "infile": "tests/asr/verify/struct_constructor_argument_kind_mismatch.asr",
-    "infile_hash": "4d6d3aaf786a07b7cd1bf7733e7dc197d672154670f76694a81f7abc",
+    "infile_hash": "12854d2c9e1d6e8d7139e43ff103b5efa539504de44913725bd06bf2",
     "outfile": null,
     "outfile_hash": null,
     "stdout": null,
     "stdout_hash": null,
     "stderr": "asr-struct_constructor_argument_kind_mismatch-6d9b812.stderr",
-    "stderr_hash": "bc7cd9797d1fdc30440efc2e938cc0252001c662ff9b12cb544b514e",
+    "stderr_hash": "a3cf103cbabd3de132106455434ef302c38d31b10bda08662a270c6f",
     "returncode": 2
 }

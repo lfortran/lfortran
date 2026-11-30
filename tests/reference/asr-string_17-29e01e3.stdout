@@ -71,6 +71,7 @@
                                                         []
                                                         .true.
                                                         .false.
+                                                        []
                                                     )
                                                     2 string_type
                                                     Source
@@ -98,6 +99,7 @@
                                             []
                                             .true.
                                             .false.
+                                            []
                                         )]
                                         (Integer 4)
                                         Source
@@ -221,6 +223,7 @@
                                                         []
                                                         .true.
                                                         .false.
+                                                        []
                                                     )
                                                     2 string_type
                                                     Source
@@ -248,6 +251,7 @@
                                             []
                                             .true.
                                             .false.
+                                            []
                                         )]
                                         (String 1 (FunctionCall
                                             2 len_string
@@ -261,6 +265,7 @@
                                                     []
                                                     .true.
                                                     .false.
+                                                    []
                                                 )
                                                 ()
                                             ))]
@@ -375,6 +380,7 @@
                                         []
                                         .true.
                                         .false.
+                                        []
                                     )
                                     []
                                     [raw]
@@ -387,6 +393,8 @@
                                     []
                                     ()
                                     ()
+                                    []
+                                    []
                                     []
                                     ()
                                 )

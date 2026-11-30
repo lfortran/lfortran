@@ -70,78 +70,26 @@ syntax error: Token ')' is unexpected here
 76 |     x = t(*)([1.0, 2.0])
    |            ^ 
 
-syntax error: Token ')' is unexpected here
-  --> tests/errors/continue_compilation_pdt_len_syntax.f90:88:17
-   |
-88 |     allocate(t(*) :: x)
-   |                 ^ 
-
-syntax error: Token '(' is unexpected here
-   --> tests/errors/continue_compilation_pdt_len_syntax.f90:101:16
-    |
-101 |     class is (t(:))
-    |                ^ 
-
-syntax error: Token 'end select' is unexpected here
-   --> tests/errors/continue_compilation_pdt_len_syntax.f90:103:5
-    |
-103 |     end select
-    |     ^^^^^^^^^^ 
-
-semantic error: LEN parameters in parameterized derived types are not supported yet
-  --> tests/errors/continue_compilation_pdt_len_syntax.f90:33:9
+semantic error: the LEN attribute is allowed only for a type parameter of a derived type
+  --> tests/errors/continue_compilation_pdt_len_syntax.f90:33:18
    |
 33 |         integer, len :: n
-   |         ^^^^^^^^^^^^^^^^^ 
+   |                  ^^^ 
 
-semantic error: LEN parameters in parameterized derived types are not supported yet
-  --> tests/errors/continue_compilation_pdt_len_syntax.f90:42:9
+semantic error: the variable 'n' is local to this scoping unit, so it cannot appear in a specification expression
+  --> tests/errors/continue_compilation_pdt_len_syntax.f90:34:19
    |
-42 |         integer, len :: n = 2
-   |         ^^^^^^^^^^^^^^^^^^^^^ 
-
-semantic error: LEN parameters in parameterized derived types are not supported yet
-  --> tests/errors/continue_compilation_pdt_len_syntax.f90:54:9
+34 |         real :: a(n)
+   |                   ^ the value of 'n' is read to give an array bound
    |
-54 |         integer, len :: n
-   |         ^^^^^^^^^^^^^^^^^ 
-
-semantic error: LEN parameters in parameterized derived types are not supported yet
-  --> tests/errors/continue_compilation_pdt_len_syntax.f90:72:9
+33 |         integer, len :: n
+   |                         ~ 'n' is declared here
    |
-72 |         integer, len :: n
-   |         ^^^^^^^^^^^^^^^^^ 
+34 |         real :: a(n)
+   |                   ~ help: Fortran 2023 10.1.11 allows a dummy argument, a variable in a common block, and one made accessible by use or host association; a named constant, and an inquiry such as `size` or `len` about a local, are also allowed
 
-semantic error: Derived type `t` is not defined
-  --> tests/errors/continue_compilation_pdt_len_syntax.f90:75:5
+semantic error: Variable 'x' not declared
+  --> tests/errors/continue_compilation_pdt_len_syntax.f90:46:5
    |
-75 |     type(t(2)) :: x
-   |     ^^^^^^^^^^ Type used here is not defined in any scope
-
-semantic error: LEN parameters in parameterized derived types are not supported yet
-  --> tests/errors/continue_compilation_pdt_len_syntax.f90:84:9
-   |
-84 |         integer, len :: n
-   |         ^^^^^^^^^^^^^^^^^ 
-
-semantic error: Derived type `t` is not defined
-  --> tests/errors/continue_compilation_pdt_len_syntax.f90:87:5
-   |
-87 |     type(t(:)), allocatable :: x
-   |     ^^^^^^^^^^ Type used here is not defined in any scope
-
-semantic error: LEN parameters in parameterized derived types are not supported yet
-  --> tests/errors/continue_compilation_pdt_len_syntax.f90:96:9
-   |
-96 |         integer, len :: n
-   |         ^^^^^^^^^^^^^^^^^ 
-
-semantic error: n is/are used as dimensions but not declared
-   --> tests/errors/continue_compilation_pdt_len_syntax.f90:6:1 - 104:14
-    |
-  6 |    subroutine empty_type_param_name_list()
-    |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^...
-...
-    |
-104 |    end subroutine
-    | ...^^^^^^^^^^^^^^ 
+46 |     x%a = 1
+   |     ^^^ 

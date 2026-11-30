@@ -1,5 +1,5 @@
-semantic error: LEN parameters in parameterized derived types are not supported yet
- --> tests/errors/pdt_len_runtime_12.f90:7:9
-  |
-7 |         integer, len :: n
-  |         ^^^^^^^^^^^^^^^^^ 
+runtime error: attempting to allocate already allocated variable 'x'
+  --> tests/errors/pdt_len_runtime_12.f90:14:26
+   |
+14 |     allocate(vec(m+1) :: x)   ! Error: x is already allocated
+   |                          ^ cannot allocate 'x' because it is already allocated

@@ -1,5 +1,5 @@
-semantic error: LEN parameters in parameterized derived types are not supported yet
- --> tests/errors/pdt_len_runtime_10.f90:6:9
-  |
-6 |         integer, len :: n
-  |         ^^^^^^^^^^^^^^^^^ 
+runtime error: length type parameter mismatch in merge: fsource has n = 4, but tsource has n = 2
+  --> tests/errors/pdt_len_runtime_10.f90:17:13
+   |
+17 |         w = merge(u, v, m > 1)   ! Error: u%n is 2, v%n is 4
+   |             ^^^^^^^^^^^^^^^^^^ fsource must have the length type parameters of tsource

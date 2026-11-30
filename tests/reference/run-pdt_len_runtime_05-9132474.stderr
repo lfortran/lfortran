@@ -1,5 +1,5 @@
-semantic error: LEN parameters in parameterized derived types are not supported yet
- --> tests/errors/pdt_len_runtime_05.f90:7:9
-  |
-7 |         integer, len :: n
-  |         ^^^^^^^^^^^^^^^^^ 
+runtime error: length type parameter mismatch in allocate: the type-spec has n = 4, but 'x' is declared with n = 3
+  --> tests/errors/pdt_len_runtime_05.f90:13:24
+   |
+13 |     allocate(vec(m) :: x)   ! Error: the declared len is 3, the type-spec gives 4
+   |                        ^ allocation of 'x'
