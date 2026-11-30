@@ -5375,3 +5375,25 @@ subroutine cc1_type_guard_kind_star(cc1_tgks_x)
     class is (cc1_tgks_pt(*))  ! {Error} the value of the kind type parameter `k` of `cc1_tgks_pt` must be a constant expression, not `*`
     end select
 end subroutine
+
+! C7122: each ac-value of an array constructor with a derived-type-spec is of
+! the type it specifies, with the same kind type parameter values.
+subroutine cc1_array_constructor_derived_type_spec()
+    type :: cc1_acdts_pt(k)
+        integer, kind :: k = 4
+        real(k) :: x
+    end type
+    type :: cc1_acdts_plain
+        integer :: v
+    end type
+    type :: cc1_acdts_other
+        integer :: v
+    end type
+    type(cc1_acdts_pt(8)) :: cc1_acdts_a, cc1_acdts_arr(2)
+    type(cc1_acdts_pt(4)) :: cc1_acdts_c
+    type(cc1_acdts_plain) :: cc1_acdts_p, cc1_acdts_parr(2)
+    type(cc1_acdts_other) :: cc1_acdts_o
+    cc1_acdts_arr = [cc1_acdts_pt(8) :: cc1_acdts_a, cc1_acdts_c]  ! {Error} the kind type parameter values of an array constructor value must be the same as those of the type-spec
+    cc1_acdts_arr = [cc1_acdts_pt :: cc1_acdts_a]  ! {Error} the kind type parameter values of an array constructor value must be the same as those of the type-spec
+    cc1_acdts_parr = [cc1_acdts_plain :: cc1_acdts_p, cc1_acdts_o]  ! {Error} an array constructor value must be of the derived type that the type-spec specifies
+end subroutine

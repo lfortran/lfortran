@@ -18762,6 +18762,45 @@ public:
             string_type->m_physical_type));
     }
 
+    // C7122: each ac-value of an array constructor whose type-spec is the
+    // derived-type-spec `t(4)` is of the type `spec_sym` it specifies, with
+    // the same kind type parameter values. The type name `t` resolves to
+    // `spec_template`.
+    void check_ac_value_derived_type(ASR::expr_t* value, ASR::symbol_t* spec_sym,
+            ASR::symbol_t* spec_template, const Location& constructor_loc) {
+        if (ASR::is_a<ASR::ImpliedDoLoop_t>(*value)) {
+            ASR::ImpliedDoLoop_t* idl = ASR::down_cast<ASR::ImpliedDoLoop_t>(value);
+            for (size_t i = 0; i < idl->n_values; i++) {
+                check_ac_value_derived_type(idl->m_values[i], spec_sym,
+                    spec_template, constructor_loc);
+            }
+            return;
+        }
+        switch (derived_type_spec_mismatch(spec_sym, spec_template, value, false)) {
+            case TypeSpecMismatch::None: {
+                return;
+            }
+            case TypeSpecMismatch::KindParameters: {
+                diag.add(Diagnostic(
+                    "the kind type parameter values of an array constructor "
+                    "value must be the same as those of the type-spec",
+                    Level::Error, Stage::Semantic, {
+                        Label("", {value->base.loc}),
+                        Label("array constructor", {constructor_loc}, false)}));
+                throw SemanticAbort();
+            }
+            case TypeSpecMismatch::Type: {
+                diag.add(Diagnostic(
+                    "an array constructor value must be of the derived type "
+                    "that the type-spec specifies",
+                    Level::Error, Stage::Semantic, {
+                        Label("", {value->base.loc}),
+                        Label("array constructor", {constructor_loc}, false)}));
+                throw SemanticAbort();
+            }
+        }
+    }
+
     void visit_ArrayInitializer(const AST::ArrayInitializer_t &x) {
         Vec<ASR::expr_t*> body;
         body.reserve(al, x.n_args);
@@ -18769,7 +18808,16 @@ public:
         ASR::symbol_t *type_declaration = nullptr;
         Vec<ASR::dimension_t> dims;
         dims.reserve(al, 1);
-        if (x.m_vartype != nullptr) {
+        // The type name of a derived-type-spec `t(4)` resolves to this symbol
+        ASR::symbol_t* type_spec_template = nullptr;
+        if (x.m_vartype != nullptr && x.m_classtype != nullptr) {
+            // `[t(4) :: a, b]`
+            type_declaration = resolve_derived_type_spec(
+                AST::down_cast<AST::AttrType_t>(x.m_vartype));
+            type_spec_template = current_scope->resolve_symbol(to_lower(x.m_classtype));
+            type = ASRUtils::make_StructType_t_util(al, x.base.base.loc,
+                type_declaration, true);
+        } else if (x.m_vartype != nullptr) {
             std::string sym = "";
             type = determine_type(x.base.base.loc, sym, x.m_vartype, false, false,
                 dims, nullptr, type_declaration, ASR::abiType::Source);
@@ -18793,6 +18841,13 @@ public:
                     }));
                 throw SemanticAbort();
             } else if (ASR::is_a<ASR::Struct_t>(*ASRUtils::symbol_get_past_external(type_declaration))) {
+                // `[t :: a, b]` is `[t() :: a, b]`, with the default kind type
+                // parameter values of a parameterized derived type
+                type_spec_template = type_declaration;
+                type_declaration = resolve_derived_type_spec(
+                    AST::down_cast2<AST::AttrType_t>(AST::make_AttrType_t(al,
+                        x.base.base.loc, AST::decl_typeType::TypeType, nullptr,
+                        0, nullptr, x.m_classtype, AST::symbolType::None)));
                 type = ASRUtils::make_StructType_t_util(al, x.base.base.loc, type_declaration, true);
             }
         } else {
@@ -18849,6 +18904,10 @@ public:
                 ArrayConstructorScope array_constructor_scope(*this);
                 this->visit_expr(*x.m_args[i]);
                 expr = cast_assumed_rank_selector(ASRUtils::EXPR(tmp));
+            }
+            if (type_spec_template != nullptr) {
+                check_ac_value_derived_type(expr, type_declaration,
+                    type_spec_template, x.base.base.loc);
             }
 
             if( ASR::is_a<ASR::ImpliedDoLoop_t>(*expr) ) {

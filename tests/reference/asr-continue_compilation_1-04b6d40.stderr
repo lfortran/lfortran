@@ -6653,6 +6653,33 @@ semantic error: the value of the kind type parameter `k` of `cc1_tgks_pt` must b
 5375 |     class is (cc1_tgks_pt(*))  ! {Error} the value of the kind type parameter `k` of `cc1_tgks_pt` must be a constant expression, not `*`
      |                           ^ 
 
+semantic error: the kind type parameter values of an array constructor value must be the same as those of the type-spec
+    --> tests/errors/continue_compilation_1.f90:5396:54
+     |
+5396 |     cc1_acdts_arr = [cc1_acdts_pt(8) :: cc1_acdts_a, cc1_acdts_c]  ! {Error} the kind type parameter values of an array constructor value must be the same as those of the type-spec
+     |                                                      ^^^^^^^^^^^ 
+     |
+5396 |     cc1_acdts_arr = [cc1_acdts_pt(8) :: cc1_acdts_a, cc1_acdts_c]  ! {Error} the kind type parameter values of an array constructor value must be the same as those of the type-spec
+     |                     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ array constructor
+
+semantic error: the kind type parameter values of an array constructor value must be the same as those of the type-spec
+    --> tests/errors/continue_compilation_1.f90:5397:38
+     |
+5397 |     cc1_acdts_arr = [cc1_acdts_pt :: cc1_acdts_a]  ! {Error} the kind type parameter values of an array constructor value must be the same as those of the type-spec
+     |                                      ^^^^^^^^^^^ 
+     |
+5397 |     cc1_acdts_arr = [cc1_acdts_pt :: cc1_acdts_a]  ! {Error} the kind type parameter values of an array constructor value must be the same as those of the type-spec
+     |                     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ array constructor
+
+semantic error: an array constructor value must be of the derived type that the type-spec specifies
+    --> tests/errors/continue_compilation_1.f90:5398:55
+     |
+5398 |     cc1_acdts_parr = [cc1_acdts_plain :: cc1_acdts_p, cc1_acdts_o]  ! {Error} an array constructor value must be of the derived type that the type-spec specifies
+     |                                                       ^^^^^^^^^^^ 
+     |
+5398 |     cc1_acdts_parr = [cc1_acdts_plain :: cc1_acdts_p, cc1_acdts_o]  ! {Error} an array constructor value must be of the derived type that the type-spec specifies
+     |                      ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ array constructor
+
 semantic error: branch to label 20 enters a DO loop from outside it
     --> tests/errors/continue_compilation_1.f90:4024:9
      |
