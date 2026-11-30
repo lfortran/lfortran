@@ -5382,7 +5382,17 @@ public:
                         tmp_type = ASRUtils::duplicate_type_with_empty_dims(al, tmp_type);
                     }
                 } else if (ASR::is_a<ASR::ArrayItem_t>(*tmp_expr)) {
-                    create_associate_stmt = !selector_is_constant;
+                    if (ASRUtils::is_array(tmp_type) && ASR::is_a<ASR::StructInstanceMember_t>(
+                            *ASR::down_cast<ASR::ArrayItem_t>(tmp_expr)->m_v)) {
+                        // An element of an array component of each element of
+                        // an array of derived-type objects, such as
+                        // `x(:)%a(3)`, is not an array that a descriptor can
+                        // describe: the associate name holds a copy, copied
+                        // back at the end of the construct, as above.
+                        copy_back = !selector_is_constant;
+                    } else {
+                        create_associate_stmt = !selector_is_constant;
+                    }
                 } else if (ASR::is_a<ASR::ArrayReshape_t>(*tmp_expr)) {
                     create_associate_stmt = !selector_is_constant;
                 } else if (ASR::is_a<ASR::FunctionCall_t>(*tmp_expr) &&
