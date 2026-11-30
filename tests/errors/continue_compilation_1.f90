@@ -5327,3 +5327,51 @@ subroutine associated_target_not_variable_in_continue_compilation_1()
     a => null()
     if (associated(a, 11)) print *, "bad"  ! {Error} 'target' argument of 'associated' intrinsic must be a pointer or target variable or function
 end subroutine
+
+! C938 and C940: the derived-type-spec of an ALLOCATE statement specifies the
+! declared type of a nonpolymorphic allocate-object, or an extension of the
+! declared type of a polymorphic one, with the same kind type parameter values.
+subroutine cc1_allocate_derived_type_spec()
+    type :: cc1_adts_pt(k)
+        integer, kind :: k = 4
+        real(k) :: x
+    end type
+    type, extends(cc1_adts_pt) :: cc1_adts_ext(m)
+        integer, kind :: m = 4
+    end type
+    type :: cc1_adts_plain
+        integer :: v
+    end type
+    type :: cc1_adts_other
+        integer :: v
+    end type
+    type(cc1_adts_pt(4)), allocatable :: cc1_adts_s
+    class(cc1_adts_pt(4)), allocatable :: cc1_adts_p
+    type(cc1_adts_plain), allocatable :: cc1_adts_q
+    integer, allocatable :: cc1_adts_i
+    allocate(cc1_adts_pt(8) :: cc1_adts_s)  ! {Error} the kind type parameter values of the type-spec must be the same as those of the allocate-object
+    allocate(cc1_adts_ext(8, 4) :: cc1_adts_p)  ! {Error} the kind type parameter values of the type-spec must be the same as those of the allocate-object
+    allocate(cc1_adts_plain :: cc1_adts_p)  ! {Error} the type-spec must specify an extension of the declared type of the polymorphic allocate-object
+    allocate(cc1_adts_ext(4, 4) :: cc1_adts_s)  ! {Error} the type-spec must specify the declared type of the nonpolymorphic allocate-object
+    allocate(cc1_adts_other :: cc1_adts_q)  ! {Error} the type-spec must specify the declared type of the nonpolymorphic allocate-object
+    allocate(cc1_adts_pt :: cc1_adts_i)  ! {Error} the type-spec must specify the declared type of the nonpolymorphic allocate-object
+    allocate(cc1_adts_plain(4) :: cc1_adts_q)  ! {Error} derived type `cc1_adts_plain` has no type parameters
+    allocate(cc1_adts_pt(*) :: cc1_adts_s)  ! {Error} the value of the kind type parameter `k` of `cc1_adts_pt` must be a constant expression, not `*`
+    allocate(cc1_adts_pt(k=:) :: cc1_adts_s)  ! {Error} the value of the kind type parameter `k` of `cc1_adts_pt` must be a constant expression, not `:`
+end subroutine
+
+! A kind type parameter of the derived-type-spec of a type guard is a
+! constant expression, not `*` or `:`.
+subroutine cc1_type_guard_kind_star(cc1_tgks_x)
+    type :: cc1_tgks_pt(k)
+        integer, kind :: k = 4
+        real(k) :: x
+    end type
+    class(*), intent(in) :: cc1_tgks_x
+    select type (cc1_tgks_x)
+    type is (cc1_tgks_pt(k=*))  ! {Error} the value of the kind type parameter `k` of `cc1_tgks_pt` must be a constant expression, not `*`
+    end select
+    select type (cc1_tgks_x)
+    class is (cc1_tgks_pt(*))  ! {Error} the value of the kind type parameter `k` of `cc1_tgks_pt` must be a constant expression, not `*`
+    end select
+end subroutine
