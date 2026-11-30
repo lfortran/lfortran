@@ -5888,7 +5888,26 @@ class ReplaceExprWithTemporary: public ASR::BaseExprReplacer<ReplaceExprWithTemp
     }
 
     void replace_FunctionCall(ASR::FunctionCall_t* x) {
+        // A nonelemental array-valued function in WHERE is evaluated without
+        // masked control (F2023 10.2.3.2 p9). The value is saved before the
+        // construct; only the later assignment is masked. An elemental
+        // function stays in the construct and is evaluated per true element.
+        bool where_array_result = inside_where &&
+            !ASRUtils::is_elemental(x->m_name) &&
+            ASRUtils::is_array(x->m_type);
+        bool evaluate_once_copy = evaluate_function_references_once;
+        if( where_array_result ) {
+            evaluate_function_references_once = true;
+        }
         prepare_function_actuals(x);
+        evaluate_function_references_once = evaluate_once_copy;
+        if( where_array_result ) {
+            force_replace_current_expr_for_array(current_expr,
+                std::string("_function_call_") + ASRUtils::symbol_name(x->m_name),
+                al, current_body, current_scope, exprs_with_target,
+                is_assignment_target_array_section_item);
+            return ;
+        }
         if( ASRUtils::is_elemental(x->m_name) && !ASR::is_a<ASR::StructType_t>(*x->m_type)) {
             // ASR::Function_t* f = ASR::down_cast<ASR::Function_t>(x->m_name);
             // std::cout << f << "\n";
