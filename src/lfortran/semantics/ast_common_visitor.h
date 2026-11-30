@@ -2145,6 +2145,7 @@ public:
         // by extension to share the get_command_argument signature.
         {"getarg", IntrinsicSignature({"number", "value", "length", "status"}, 1, 4)},
         {"getcwd", IntrinsicSignature({"c", "status"}, 1, 2)},
+        {"chdir", IntrinsicSignature({"name", "status"}, 1, 2)},
         {"system_clock", IntrinsicSignature({"count", "count_rate", "count_max"}, 0, 3)},
         {"cpu_time", IntrinsicSignature({"time"}, 1, 1)},
         {"date_and_time", IntrinsicSignature({"date", "time", "zone", "values"}, 0, 4)},
@@ -24417,6 +24418,13 @@ public:
             "`getcwd` is a GNU extension",
             {loc},
             "standard Fortran has no getcwd intrinsic; pass the directory in from the caller or call the platform function through a bind(c) interface");
+    }
+
+    void warn_chdir_extension(const Location& loc) {
+        diag.semantic_warning_label(
+            "`chdir` is a GNU extension",
+            {loc},
+            "standard Fortran has no chdir intrinsic; call the platform function through a bind(c) interface");
     }
 
     ASR::asr_t* create_SizeOf(const AST::FuncCallOrArray_t& x) {
