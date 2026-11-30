@@ -23747,6 +23747,23 @@ public:
     }
 
     void check_specific_type_intrinsics(std::string intrinsic_name, Vec<ASR::expr_t*> &args, const Location &loc) {
+        // IFIX(A) is INT(A) for a default real A (table 16.2). The registry
+        // accepts any real kind; the default kind is a frontend decision.
+        if (intrinsic_name == "ifix" && !args.empty() && args[0] != nullptr) {
+            ASR::ttype_t *arg_type = ASRUtils::type_get_past_array(
+                ASRUtils::expr_type(args[0]));
+            if (is_real(*arg_type)) {
+                int kind = ASRUtils::extract_kind_from_ttype_t(arg_type);
+                int required_kind = compiler_options.po.default_real_kind;
+                if (kind != required_kind) {
+                    diag.add(Diagnostic(
+                        "first argument of `ifix` must have kind equal to "
+                            + std::to_string(required_kind),
+                        Level::Error, Stage::Semantic, {Label("", {loc})}));
+                    throw SemanticAbort();
+                }
+            }
+        }
         std::set<std::string>array_intrinsic_mapping_names = {"min0", "amin0", "min1", "amin1", "dmin1", "max0", "amax0", "max1", "amax1", "dmax1"};
         if (intrinsic_mapping.find(intrinsic_name) == intrinsic_mapping.end()) {
             return;
@@ -23799,9 +23816,12 @@ public:
                 if (args[i] != nullptr) {
                     ASR::ttype_t *arg_type = ASRUtils::type_get_past_array(ASRUtils::expr_type(args[i]));
                     int kind = ASRUtils::extract_kind_from_ttype_t(arg_type);
-                    if (!is_real(*arg_type) || kind != 4) {
+                    // "real4" in intrinsic_mapping is the default real kind
+                    // (tables 16.2 and 16.3), which -fdefault-real-8 sets to 8.
+                    int required_kind = compiler_options.po.default_real_kind;
+                    if (!is_real(*arg_type) || kind != required_kind) {
                         diag.add(Diagnostic("Argument " + std::to_string(i + 1) + " of " + intrinsic_name +
-                                            " must be of single precision real type",
+                                            " must be of type real(" + std::to_string(required_kind) + ")",
                                             Level::Error, Stage::Semantic, {Label("", {loc})}));
                         throw SemanticAbort();
                     }
@@ -23831,9 +23851,12 @@ public:
                 if (args[i] != nullptr) {
                     ASR::ttype_t *arg_type = ASRUtils::type_get_past_array(ASRUtils::expr_type(args[i]));
                     int kind = ASRUtils::extract_kind_from_ttype_t(arg_type);
-                    if (!is_complex(*arg_type) || kind != 4) {
+                    // "complex4" is default complex, the complex of the
+                    // default real kind, not a fixed kind 4.
+                    int required_kind = compiler_options.po.default_real_kind;
+                    if (!is_complex(*arg_type) || kind != required_kind) {
                         diag.add(Diagnostic("Argument " + std::to_string(i + 1) + " of " + intrinsic_name +
-                                            " must be of single precision complex type",
+                                            " must be of type complex(" + std::to_string(required_kind) + ")",
                                             Level::Error, Stage::Semantic, {Label("", {loc})}));
                         throw SemanticAbort();
                     }
