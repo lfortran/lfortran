@@ -19904,6 +19904,14 @@ LFORTRAN_API int32_t _lfortran_getcwd(char* buffer, int64_t length) {
 
 // chdir (GNU extension subroutine). Trailing blanks are not part of the path.
 LFORTRAN_API int32_t _lfortran_chdir(char* name, int64_t length) {
+#if defined(COMPILE_TO_WASM) && !defined(__EMSCRIPTEN__)
+    /* wasi-libc's chdir.o needs a symbol from getcwd.o, and that object
+       also defines getcwd. Referencing chdir then collides with a program
+       that bind(c)s its own getcwd (integration test bindc_10). */
+    (void)name;
+    (void)length;
+    return ENOSYS;
+#else
     if (!name || length < 0) return EINVAL;
     while (length > 0 && name[length - 1] == ' ') length--;
     for (int64_t i = 0; i < length; i++) {
@@ -19926,6 +19934,7 @@ LFORTRAN_API int32_t _lfortran_chdir(char* name, int64_t length) {
     int err = (val == 0) ? 0 : errno;
     internal_free(path);
     return err;
+#endif
 }
 
 // get_command_argument
