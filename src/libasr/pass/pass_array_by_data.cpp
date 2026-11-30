@@ -608,9 +608,17 @@ class EditProcedureReplacer: public ASR::BaseExprReplacer<EditProcedureReplacer>
      v(v_), current_scope(nullptr) {}
 
     // A copied body names the symbols of the original; name those of the
-    // copy instead. A procedure named as a value (an actual argument or a
-    // pointer target) stays the procedure, never its by-data copy.
+    // copy instead. Follow the symbol's scope path: a name lookup from the
+    // current scope binds a dummy to a nested declaration of the same name,
+    // such as the associate name of SELECT TYPE. A procedure named as a
+    // value (an actual argument or a pointer target) stays the procedure,
+    // never its by-data copy.
     void replace_Var(ASR::Var_t* x) {
+        ASR::symbol_t* copied = symbol_in_copy(x->m_v);
+        if (copied != x->m_v) {
+            x->m_v = copied;
+            return;
+        }
         edit_symbol_pointer(v)
     }
 
