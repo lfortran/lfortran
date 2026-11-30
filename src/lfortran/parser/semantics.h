@@ -3159,6 +3159,9 @@ static inline Vec<ast_t*> final_subroutine_names(Allocator &al,
     }
     return out;
 }
+// Grammar rules pass the allocator through a macro, same as FINAL_NAME.
+#define FINAL_SUBROUTINE_NAMES(names, trivia, l) \
+    final_subroutine_names(p.m_a, names, trivia, l)
 #define PRIVATE(syms, trivia, l) make_Private_t(p.m_a, l, trivia_cast(trivia))
 
 #define CRITICAL(trivia, stmts, l) make_Critical_t(p.m_a, l, 0, nullptr, \
