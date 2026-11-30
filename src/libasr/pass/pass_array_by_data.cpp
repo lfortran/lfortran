@@ -1711,11 +1711,11 @@ class EditProcedureCallsVisitor : public ASR::ASRPassBaseWalkVisitor<EditProcedu
 
 /*
 Since the above visitors have replaced procedure and calls to those procedures
-with arrays as arguments, we don't need the original ones anymore. So we remove
-them from the ASR. The reason to do this is that some backends like WASM don't
-have support for accepting and returning arrays via array descriptors. Therefore,
-they cannot generate code for such functions. To avoid backends like WASM from failing
-we remove those functions by implementing and calling the following visitor.
+with arrays as arguments, backends must not compile the descriptor originals:
+WASM cannot accept or return arrays via descriptors. The original stays in
+its symbol table as an abstract interface. A call's m_original_name points at
+it, and ASR text resolves a symbol by the name in that table. Backends skip
+an abstract interface and emit the specialised procedure only.
 */
 class RemoveArrayByDescriptorProceduresVisitor : public PassUtils::PassVisitor<RemoveArrayByDescriptorProceduresVisitor>
 {
@@ -1928,7 +1928,15 @@ class RemoveArrayByDescriptorProceduresVisitor : public PassUtils::PassVisitor<R
                             retarget_local_type_members(current_scope,
                                 item.second, it->second.first);
                         }
-                        current_scope->erase_symbol(item.first);
+                        // `item.second` is the procedure. A scope that only
+                        // has an ExternalSymbol of that name still drops
+                        // that symbol, as before. The procedure itself stays,
+                        // as an abstract interface, in the scope that owns it.
+                        if (current_scope->get_symbol(item.first) == item.second) {
+                            retain_fortran_signature(item.second);
+                        } else {
+                            current_scope->erase_symbol(item.first);
+                        }
                     }
                 }
             }
@@ -1975,6 +1983,36 @@ class RemoveArrayByDescriptorProceduresVisitor : public PassUtils::PassVisitor<R
             visit_Unit(x);
         }
 
+        // Keep the Fortran dummy list under the name the user wrote, without
+        // a body. m_original_name refers to this symbol by that name.
+        void retain_fortran_signature(ASR::symbol_t *sym) {
+            if (sym == nullptr || !ASR::is_a<ASR::Function_t>(*sym)) {
+                return;
+            }
+            ASR::Function_t *fn = ASR::down_cast<ASR::Function_t>(sym);
+            if (ASRUtils::is_abstract_interface(*fn)) {
+                return;
+            }
+            ASR::FunctionType_t *ftype = ASRUtils::get_FunctionType(fn);
+            fn->m_function_signature = ASRUtils::TYPE(
+                ASRUtils::make_FunctionType_t_util(
+                    al, ftype->base.base.loc, fn->m_args, fn->n_args,
+                    fn->m_return_var, ftype->m_abi,
+                    ASR::deftypeType::Interface, ftype->m_bindc_name,
+                    ftype->m_elemental, ftype->m_pure, ftype->m_module,
+                    ftype->m_inline, ftype->m_static, ftype->m_restrictions,
+                    ftype->n_restrictions, ftype->m_is_restriction,
+                    fn->m_symtab->parent, ftype->m_exec_space));
+            if (fn->m_interface_body == nullptr) {
+                fn->m_interface_body = al.make_new<ASR::interface_body_t>();
+                fn->m_interface_body->loc = fn->base.base.loc;
+            }
+            fn->m_interface_body->m_abstract = true;
+            fn->m_body = nullptr;
+            fn->n_body = 0;
+            fn->m_gpu = nullptr;
+        }
+
         // Note: We intentionally do NOT update m_proc to the ____N version.
         // The vtable is linkonce_odr and must reference the original
         // (descriptor-based) functions so it stays identical across all
@@ -2006,9 +2044,10 @@ void pass_array_by_data(Allocator &al, ASR::TranslationUnit_t &unit,
     EditProcedureCallsVisitor u(al, v, not_to_be_erased, pass_options);
     u.visit_TranslationUnit(unit);
     /*
-        RemoveArrayByDescriptorProceduresVisitor removes original (descriptor-
-        based) procedures that have been replaced by ____N versions. It keeps
-        public external procedures with a body, which other object files link
+        RemoveArrayByDescriptorProceduresVisitor turns original (descriptor-
+        based) procedures that have been replaced by ____N versions into
+        abstract interfaces. The name stays resolvable for m_original_name.
+        It keeps public external procedures with a body, which other object files link
         to by name, and with skip_removal set (separate-compilation mode) also
         module procedures, which other compilation units may still reference.
 

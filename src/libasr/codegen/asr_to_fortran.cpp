@@ -74,6 +74,20 @@ static std::set<ASR::symbol_t*> unprinted_call_symbols(const ASR::TranslationUni
             }
             if (ASR::is_a<ASR::Function_t>(*callee)) hidden.insert(callee);
         }
+        // The descriptor original is kept as an abstract interface so the
+        // call can name the procedure the user wrote. The printed call
+        // names the specialised callee, not that interface.
+        if (call.original != nullptr && ASR::is_a<ASR::Function_t>(*callee)) {
+            ASR::symbol_t *user = ASRUtils::symbol_get_past_external(call.original);
+            if (ASR::is_a<ASR::Function_t>(*user)) {
+                ASR::Function_t *user_fn = ASR::down_cast<ASR::Function_t>(user);
+                ASR::Function_t *callee_fn = ASR::down_cast<ASR::Function_t>(callee);
+                if (user_fn != callee_fn && callee_fn->n_args > user_fn->n_args
+                        && ASRUtils::is_abstract_interface(*user_fn)) {
+                    hidden.insert(user);
+                }
+            }
+        }
         if (call.original && ASRUtils::symbol_get_past_external(call.original) != callee
                 && ASR::is_a<ASR::Variable_t>(*callee) && is_procedure_symbol(call.original)) {
             hidden.insert(callee);

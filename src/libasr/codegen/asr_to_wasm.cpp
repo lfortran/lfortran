@@ -1498,6 +1498,9 @@ class ASRToWASMVisitor : public ASR::BaseVisitor<ASRToWASMVisitor> {
         if (ASRUtils::is_bare_implicit_interface(x)) {
             return;
         }
+        if (ASRUtils::is_abstract_interface(x)) {
+            return;
+        }
         if (is_external_procedure_interface(x)) {
             return;
         }

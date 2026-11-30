@@ -650,6 +650,9 @@ public:
 
     void visit_Function(const ASR::Function_t& x)
     {
+        if (ASRUtils::is_abstract_interface(x)) {
+            return;
+        }
         if (std::string(x.m_name) == "size" && intrinsic_module) {
             // Intrinsic function `size`
             SymbolInfo s;

@@ -198,6 +198,9 @@ public:
     }
 
     void visit_Function(const ASR::Function_t &x) {
+        if (ASRUtils::is_abstract_interface(x)) {
+            return;
+        }
         // Generate code for the lpython function
         std::string r;
         r = "def";
