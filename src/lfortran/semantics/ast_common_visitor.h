@@ -31224,6 +31224,14 @@ public:
                         throw SemanticAbort();
                     }
                     is_tmp_array = true;
+                } else if( !is_tmp_array && ASRUtils::is_array(
+                        ASRUtils::expr_type(ASRUtils::EXPR(tmp))) ) {
+                    // An array component reached through intermediate
+                    // part-refs, such as `r%left%box` in `r%left%box%hi`,
+                    // makes the whole reference array-valued. Without this,
+                    // the following part-ref keeps the scalar declared type
+                    // of its component and ASR verification fails.
+                    is_tmp_array = true;
                 }
             }
             i = x_n_member - 1;
