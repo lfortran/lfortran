@@ -1,0 +1,13 @@
+{
+    "basename": "asr-external_derived_type_01-9c25431",
+    "cmd": "lfortran --show-asr --no-color {infile} -o {outfile}",
+    "infile": "tests/errors/external_derived_type_01.f90",
+    "infile_hash": "6d18128babc18afe3cbe1efcec4a04d7e74b4acfb1a61d98ee87ed7a",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "asr-external_derived_type_01-9c25431.stderr",
+    "stderr_hash": "cece1a53f3dc96cb919c11b78bf8bf55dc3315ddb59988371b4685e6",
+    "returncode": 2
+}
