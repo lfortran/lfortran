@@ -1066,8 +1066,10 @@ public:
                     captured_dim.m_start || captured_dim.m_length;
             }
             if (!any_dim_captured) continue;
-            v->m_type = ASRUtils::duplicate_type(al, v->m_type, &new_dims,
+            ASR::ttype_t* new_type = ASRUtils::duplicate_type(al, v->m_type, &new_dims,
                 array_t->m_physical_type, true);
+            ASRUtils::copy_struct_len_values(v->m_type, new_type);
+            v->m_type = new_type;
             SetChar dependencies; dependencies.reserve(al, 1);
             ASRUtils::collect_variable_dependencies(al, dependencies, v->m_type,
                 v->m_symbolic_value, v->m_value, v->m_name);

@@ -1412,6 +1412,9 @@ public:
             ASR::symbol_t *type_declaration, bool target = false,
             bool is_volatile = false, bool is_asynchronous = false) {
         std::string name = scope->get_unique_name(hint, false);
+        // The length type parameter values of a host object refer to the
+        // host's entities; the object, created by its host, has them itself.
+        type = ASRUtils::strip_struct_len_values(al, type);
         SetChar deps;
         deps.reserve(al, 1);
         ASRUtils::collect_variable_dependencies(al, deps, type, symbolic_value,

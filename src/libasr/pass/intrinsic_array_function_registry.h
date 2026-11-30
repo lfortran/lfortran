@@ -3810,17 +3810,20 @@ namespace Eoshift {
             eoshift_fn_name += "_dim" + std::to_string(shifting_dim);
         }
         declare_basic_variables(eoshift_fn_name);
-        // The derived type of the elements of `array`, `boundary` and `result`
-        ASR::symbol_t* struct_decl = ASR::is_a<ASR::StructType_t>(
-                *ASRUtils::extract_type(arg_types[0]))
-            ? ASRUtils::get_struct_sym_from_struct_expr(m_args[0].m_value)
-            : nullptr;
-        args.push_back(al, b.Variable(fn_symtab, "array",
-            duplicate_type_with_empty_dims(al, arg_types[0]),
-            ASR::intentType::In, struct_decl));
-        fill_func_arg("shift", arg_types[1]);
-        args.push_back(al, b.Variable(fn_symtab, "boundary", arg_types[2],
-            ASR::intentType::In, struct_decl));
+        bool is_struct_type_arg = ASR::is_a<ASR::StructType_t>(*ASRUtils::extract_type(arg_types[0]));
+        if (is_struct_type_arg) {
+            // The objects have their own length type parameters, whose
+            // values the caller's types give in the caller's scope.
+            fill_func_arg_struct_type("array", ASRUtils::strip_struct_len_values(al,
+                duplicate_type_with_empty_dims(al, arg_types[0])), m_args[0].m_value);
+            fill_func_arg("shift", arg_types[1]);
+            fill_func_arg_struct_type("boundary", ASRUtils::strip_struct_len_values(al,
+                arg_types[2]), m_args[0].m_value);
+        } else {
+            fill_func_arg("array", duplicate_type_with_empty_dims(al, arg_types[0]));
+            fill_func_arg("shift", arg_types[1]);
+            fill_func_arg("boundary", arg_types[2]);
+        }
         ASR::ttype_t* return_type_ = return_type;
         if( !ASRUtils::is_fixed_size_array(return_type) ) {
             int n_dims = ASRUtils::extract_n_dims_from_ttype(return_type_);
@@ -3839,8 +3842,13 @@ namespace Eoshift {
                 ASRUtils::extract_type(return_type_), empty_dims.p, empty_dims.size());
         }
         return_type_ = ArrIntrinsic::result_dummy_type(al, return_type_);
-        ASR::expr_t *result = b.Variable(fn_symtab, "result", return_type_,
-            ASR::intentType::Out, struct_decl);
+        ASR::expr_t *result = nullptr;
+        if (is_struct_type_arg) {
+            result = declare_struct_type("result", ASRUtils::strip_struct_len_values(al,
+                return_type_), Out, m_args[0].m_value);
+        } else {
+            result = declare("result", return_type_, Out);
+        }
         args.push_back(al, result);
         ASR::expr_t *i = declare("i", b.int_type(index_kind), Local);
         ASR::expr_t *j = declare("j", b.int_type(index_kind), Local);

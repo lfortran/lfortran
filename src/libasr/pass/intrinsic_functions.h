@@ -5733,6 +5733,13 @@ namespace Merge {
             fsource_type = ASRUtils::duplicate_type(al,
                 ASRUtils::extract_type(arg_types[1]));
         }
+        if (is_struct_type_arg) {
+            // The objects have their own length type parameters, whose
+            // values the caller's types give in the caller's scope.
+            tsource_type = ASRUtils::strip_struct_len_values(al, tsource_type);
+            fsource_type = ASRUtils::strip_struct_len_values(al, fsource_type);
+            return_type = ASRUtils::strip_struct_len_values(al, return_type);
+        }
         
         if (scope->get_symbol(new_name)) {
             ASR::symbol_t *s = scope->get_symbol(new_name);

@@ -548,6 +548,7 @@ class PromoteAllocatableToNonAllocatable:
                     ASRUtils::is_array(ASRUtils::expr_type(alloc_arg.m_a));
                 bool is_deferred_len_character_array = false;
                 bool is_class_array = false;
+                bool is_len_pdt_array = false;
                 if (is_allocatable_array) {
                     ASR::ttype_t* element_type = ASRUtils::type_get_past_array(
                         ASRUtils::type_get_past_allocatable(
@@ -558,6 +559,17 @@ class PromoteAllocatableToNonAllocatable:
                             str->m_len_kind == ASR::string_length_kindType::DeferredLength;
                     }
                     is_class_array = ASRUtils::is_class_type(element_type);
+                    // The elements of an array of a type with length type
+                    // parameters are created with the values of the ALLOCATE
+                    // statement, which a promoted declaration does not have.
+                    if (ASR::is_a<ASR::StructType_t>(*element_type)) {
+                        ASR::symbol_t* struct_sym = ASRUtils::get_struct_sym_from_struct_expr(alloc_arg.m_a);
+                        if (struct_sym && ASR::is_a<ASR::Struct_t>(*ASRUtils::symbol_get_past_external(struct_sym))
+                                && ASRUtils::has_len_type_params(ASR::down_cast<ASR::Struct_t>(
+                                    ASRUtils::symbol_get_past_external(struct_sym)))) {
+                            is_len_pdt_array = true;
+                        }
+                    }
                 }
                 ASR::symbol_t* var_sym = nullptr;
                 if( ASR::is_a<ASR::Var_t>(*alloc_arg.m_a) ) {
@@ -576,6 +588,7 @@ class PromoteAllocatableToNonAllocatable:
                     is_allocatable_array &&
                     !is_deferred_len_character_array &&
                     !is_class_array &&
+                    !is_len_pdt_array &&
                     ASR::is_a<ASR::Variable_t>(*var_sym) &&
                     // A HostAssociated variable is the allocatable of the
                     // host, whose allocation outlives this procedure.

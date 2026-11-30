@@ -553,6 +553,13 @@ class IntentOutDeallocateVisitor : public ASR::BaseWalkVisitor<IntentOutDealloca
                 if (!ASR::is_a<ASR::Variable_t>(*m.second)) continue;
                 ASR::Variable_t* m_var = ASR::down_cast<ASR::Variable_t>(
                     m.second);
+                // Type parameters are not components (7.5.4.1 NOTE 1): a kind
+                // parameter is a named constant, and a length parameter keeps
+                // the value the object was created with.
+                if (m_var->m_storage == ASR::storage_typeType::Parameter ||
+                        ASRUtils::is_len_type_param(st, m.first)) {
+                    continue;
+                }
                 if (m_var->m_symbolic_value == nullptr) {
                     // A component of a derived type carries its own type's
                     // default initialization even when the component itself
@@ -880,6 +887,10 @@ class IntentOutDeallocateVisitor : public ASR::BaseWalkVisitor<IntentOutDealloca
                 ASR::Variable_t* m_var = ASR::down_cast<ASR::Variable_t>(
                     m.second);
                 ASR::ttype_t* m_type = m_var->m_type;
+
+                // A component sized by length type parameters stays allocated:
+                // the dummy keeps the type parameters of its actual argument.
+                if (ASRUtils::get_len_member(st, m.first)) continue;
 
                 ASR::expr_t* member_expr = ASRUtils::EXPR(
                     ASRUtils::getStructInstanceMember_t(al, loc,
