@@ -1,0 +1,5 @@
+semantic error: LEN parameters in parameterized derived types are not supported yet
+ --> tests/errors/pdt_len_runtime_13.f90:6:9
+  |
+6 |         integer, len :: n
+  |         ^^^^^^^^^^^^^^^^^ 
