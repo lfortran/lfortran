@@ -1,0 +1,13 @@
+{
+    "basename": "asr-empty_enum_01-518f304",
+    "cmd": "lfortran --show-asr --no-color {infile} -o {outfile}",
+    "infile": "tests/errors/empty_enum_01.f90",
+    "infile_hash": "d88b9a1da8c56df65461ff722cec805a41e5a711cbe73a80fa56b773",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "asr-empty_enum_01-518f304.stderr",
+    "stderr_hash": "e3f5a9963739f9c66bdd0c08e6ef14ccb92244e3d397f572091caa53",
+    "returncode": 2
+}
