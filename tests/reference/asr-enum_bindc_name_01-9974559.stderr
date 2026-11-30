@@ -1,0 +1,5 @@
+semantic error: NAME= specifier is not allowed in enum bind(c)
+ --> tests/errors/enum_bindc_name_01.f90:3:9
+  |
+3 |   enum, bind(c, name="colors")
+  |         ^^^^^^^^^^^^^^^^^^^^^^ 

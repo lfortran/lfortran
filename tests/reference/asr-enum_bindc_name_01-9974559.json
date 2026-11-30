@@ -1,0 +1,13 @@
+{
+    "basename": "asr-enum_bindc_name_01-9974559",
+    "cmd": "lfortran --show-asr --no-color {infile} -o {outfile}",
+    "infile": "tests/errors/enum_bindc_name_01.f90",
+    "infile_hash": "437b97f38f915ad50d287febb109b25f50710bebbe9769045f4e4107",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "asr-enum_bindc_name_01-9974559.stderr",
+    "stderr_hash": "dc30ef33c56e75e19d2e10a06c1ac811812c572811c2276b1baa5009",
+    "returncode": 2
+}

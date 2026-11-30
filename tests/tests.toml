@@ -8150,3 +8150,7 @@ gpu_cuda_kernel = true
 filename = "../integration_tests/gpu_overlap_trigger_01.f90"
 gpu_cuda_kernel = true
 options = "--gpu-overlap"
+
+[[test]]
+filename = "errors/enum_bindc_name_01.f90"
+asr = true
