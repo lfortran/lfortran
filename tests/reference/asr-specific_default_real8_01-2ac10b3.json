@@ -1,0 +1,13 @@
+{
+    "basename": "asr-specific_default_real8_01-2ac10b3",
+    "cmd": "lfortran --semantics-only --continue-compilation --no-color {infile}",
+    "infile": "tests/errors/specific_default_real8_01.f90",
+    "infile_hash": "dc5b0ef47a085618c3cf14af7a670669d09cf2accad803a20848860e",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "asr-specific_default_real8_01-2ac10b3.stderr",
+    "stderr_hash": "7ffdc07da6d976b01ff875d3d6118bb2817430ca16a90f1491b964fa",
+    "returncode": 1
+}

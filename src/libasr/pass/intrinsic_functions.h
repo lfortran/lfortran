@@ -4892,7 +4892,9 @@ namespace Ifix {
             ASR::ttype_t* /*arg_type*/, Vec<ASR::expr_t*> &args, diag::Diagnostics& /*diag*/) {
         int val = static_cast<int>(ASRUtils::real_constant_get_double(
             ASR::down_cast<ASR::RealConstant_t>(expr_value(args[0]))));
-        LCOMPILERS_ASSERT(ASRUtils::extract_kind_from_ttype_t(expr_type(args[0])) == 4);
+        int arg_kind = ASRUtils::extract_kind_from_ttype_t(expr_type(args[0]));
+        // Only the real kinds that can be the default real kind.
+        LCOMPILERS_ASSERT(arg_kind == 4 || arg_kind == 8);
         return make_ConstantWithType(make_IntegerConstant_t, val, int32, loc);
     }
 
@@ -4900,9 +4902,8 @@ namespace Ifix {
             SymbolTable *scope, Vec<ASR::ttype_t*>& arg_types, ASR::ttype_t *return_type,
             Vec<ASR::call_arg_t>& new_args, int64_t /*overload_id*/, int /*index_kind*/) {
         declare_basic_variables("_lcompilers_ifix_" + type_to_str_python_expr(arg_types[0], new_args[0].m_value));
-        if (ASRUtils::extract_kind_from_ttype_t(arg_types[0])) {
-            LCOMPILERS_ASSERT(ASRUtils::extract_kind_from_ttype_t(arg_types[0]) == 4);
-        }
+        int arg_kind = ASRUtils::extract_kind_from_ttype_t(arg_types[0]);
+        LCOMPILERS_ASSERT(arg_kind == 4 || arg_kind == 8);
         fill_func_arg("a", arg_types[0]);
         auto result = declare(fn_name, return_type, ReturnVar);
         body.push_back(al, b.Assignment(result, b.r2i_t(args[0], int32)));
