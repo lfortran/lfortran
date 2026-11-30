@@ -156,8 +156,17 @@ jobs:
             set -e
             exit $EXIT_CODE
 
+      # Checks that LFortran generates the checked-in
+      # lean/examples/*/Generated.lean that the proof step builds.
+      - name: Test Lean backend translation
+        shell: bash -e {0}
+        if: contains(matrix.os, 'ubuntu') && contains(matrix.llvm-version, '11')
+        run: |
+            pixi run -e llvm11 bash lean/examples/check_translation.sh
+
       # The `lean` backend of integration_tests: the programs labeled `lean`
       # are translated with --backend=lean and executed by `lean --run`.
+      # The proof step below checks the proofs; this checks behavior.
       - name: Test Lean backend execution
         shell: bash -e {0}
         if: contains(matrix.os, 'ubuntu') && contains(matrix.llvm-version, '11')
@@ -173,10 +182,27 @@ jobs:
             curl -sSfL https://github.com/leanprover/elan/releases/download/v4.4.0/elan-x86_64-unknown-linux-gnu.tar.gz \
                 | tar xz -C "$RUNNER_TEMP" elan-init
             "$RUNNER_TEMP/elan-init" -y --default-toolchain none --no-modify-path
+            echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
             export PATH="$HOME/.elan/bin:$PATH"
             # Four Lean processes at once made the runner lose contact before
             # the step finished.
             pixi run -e llvm11 integration_tests -b lean -j2
+            # The proved Float runs of legendre_poly and the sin kernels, by
+            # testing: Lean, LFortran and GFortran agree bit for bit, and every
+            # result is within its proved bound.
+            pixi run -e llvm11 python lean/examples/check_float_runs.py --count 20000
+
+      # The proofs of lean/examples against their specifications. elan is the
+      # one the execution step installed.
+      - name: Check the Lean proofs
+        shell: bash -e {0}
+        if: contains(matrix.os, 'ubuntu') && contains(matrix.llvm-version, '11')
+        run: |
+            bash lean/examples/fetch_deps.sh
+            cd lean/examples
+            lake build --wfail
+            # The same generated template, run through its `_float` wrapper.
+            lake env lean --run Legendre/Run.lean
 
       - name: Test GFortran, Debug Build, Fortran, OpenMP, C/C++ backend, Upload Tarball, CPP Build, WASM - Test integration_tests with GFortran
         shell: bash -e {0}
