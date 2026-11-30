@@ -1688,6 +1688,8 @@ public:
 
     void visit_Enum(const Enum_t& x) {
         visit_UserDefinedType(x);
+        require(x.n_members > 0,
+        "EnumType must have at least one member.");
         require(x.m_type != nullptr,
             "The common type of EnumType cannot be nullptr. " +
             std::string(x.m_name) + " doesn't seem to follow this rule.");

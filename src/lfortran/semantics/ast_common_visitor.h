@@ -14186,6 +14186,13 @@ public:
     }
 
     void visit_EnumUtil(const AST::Enum_t &x) {
+        if (x.n_items == 0) {
+    diag.add(diag::Diagnostic(
+        "ENUM definition must contain at least one ENUMERATOR",
+        diag::Level::Error, diag::Stage::Semantic, {
+            diag::Label("", {x.base.base.loc})}));
+    throw SemanticAbort();
+    }
         SymbolTable *parent_scope = current_scope;
         current_scope = al.make_new<SymbolTable>(parent_scope);
         std::string sym_name = "lcompilers__nameless_enum";

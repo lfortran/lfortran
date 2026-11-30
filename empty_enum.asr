@@ -1,0 +1,23 @@
+(TranslationUnit
+  :symtab (SymbolTable
+    :id 0
+    :symbols {
+      "empty" (Enum
+        :symtab (SymbolTable
+          :id 1
+          :symbols {}
+        )
+        :name "empty"
+        :dependencies []
+        :members []
+        :abi :Source
+        :access :Public
+        :enum_value_type :IntegerConsecutiveFromZero
+        :type (Integer :kind 4)
+        :parent nil
+      )
+    }
+  )
+  :items []
+  :global_init nil
+)
