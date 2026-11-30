@@ -1,0 +1,13 @@
+{
+    "basename": "asr-achar_invalid_kind_01-fbe85dd",
+    "cmd": "lfortran --semantics-only --continue-compilation --no-color {infile}",
+    "infile": "tests/errors/achar_invalid_kind_01.f90",
+    "infile_hash": "75873a46bbda5a36bd59726580b05eb5a05839d374bfb7f5f5d73798",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "asr-achar_invalid_kind_01-fbe85dd.stderr",
+    "stderr_hash": "ffeb052a5e526a9c208059f41ceb4a57ac4fa7218d37e946f2951996",
+    "returncode": 1
+}
