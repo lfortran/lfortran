@@ -15391,6 +15391,9 @@ bool is_side_effect_free_function(ASR::Function_t &fn,
                 case ASR::stmtType::Return:
                 case ASR::stmtType::BlockCall:
                 case ASR::stmtType::AssociateBlockCall:
+                case ASR::stmtType::RuntimeCheck:
+                    // A bounds check reads the index and the shape. It
+                    // assigns nothing, so a pure computation stays pure.
                     BlockBodyWalkVisitor<Effects>::visit_stmt(x);
                     break;
                 default:

@@ -533,6 +533,79 @@ void rebuild_element_runtime_checks(Allocator &al, ASR::ArrayItem_t *item) {
     item->n_runtime_checks = checks.n;
 }
 
+namespace {
+
+// The array a check names, past a physical cast. A null expression is
+// not a call.
+bool names_function_call(ASR::expr_t *expr) {
+    if (expr == nullptr) {
+        return false;
+    }
+    expr = get_past_array_physical_cast(expr);
+    return ASR::is_a<ASR::FunctionCall_t>(*expr);
+}
+
+// A check names a call when that call is the array whose bound or
+// allocation it tests. A call in the index is the subscript, and it is
+// left where the check already has it.
+struct ArrayCallInCheck : public ASR::BaseWalkVisitor<ArrayCallInCheck> {
+    bool found = false;
+
+    void visit_ArrayBound(const ASR::ArrayBound_t &x) {
+        if (names_function_call(x.m_v)) {
+            found = true;
+        }
+    }
+
+    void visit_IntrinsicImpureFunction(const ASR::IntrinsicImpureFunction_t &x) {
+        for (size_t i = 0; i < x.n_args; i++) {
+            if (names_function_call(x.m_args[i])) {
+                found = true;
+            }
+        }
+    }
+};
+
+bool statement_names_array_call(const ASR::stmt_t *stmt) {
+    if (stmt == nullptr || stmt->type != ASR::stmtType::RuntimeCheck) {
+        return false;
+    }
+    const ASR::RuntimeCheck_t &check =
+        *ASR::down_cast<ASR::RuntimeCheck_t>(stmt);
+    for (size_t i = 0; i < check.n_labels; i++) {
+        const ASR::runtime_check_label_t &label = check.m_labels[i];
+        for (size_t s = 0; s < label.n_spans; s++) {
+            if (names_function_call(label.m_spans[s])) {
+                return true;
+            }
+        }
+    }
+    ArrayCallInCheck walk;
+    if (check.m_cond != nullptr) {
+        walk.visit_expr(*check.m_cond);
+    }
+    for (size_t i = 0; i < check.n_args && !walk.found; i++) {
+        if (check.m_args[i] != nullptr) {
+            walk.visit_expr(*check.m_args[i]);
+        }
+    }
+    return walk.found;
+}
+
+} // namespace
+
+bool element_checks_name_array_call(const ASR::ArrayItem_t *item) {
+    if (item == nullptr) {
+        return false;
+    }
+    for (size_t i = 0; i < item->n_runtime_checks; i++) {
+        if (statement_names_array_call(item->m_runtime_checks[i])) {
+            return true;
+        }
+    }
+    return false;
+}
+
 void append_shape_runtime_checks(Allocator &al, const Location &loc,
         expr_t *target, expr_t **components, size_t n_components,
         array_extent_check_t *extent_checks, size_t n_extent_checks,

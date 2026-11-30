@@ -53,6 +53,14 @@ ASR::asr_t *make_ArrayItem_t_checked(Allocator &al, const Location &loc,
 // again from the subscripts the element has now.
 void rebuild_element_runtime_checks(Allocator &al, ASR::ArrayItem_t *item);
 
+// True when a check on `item` names a function call as the array itself.
+// That call is shared with the bound and the source span, so a pass that
+// walks every expression would evaluate it once per use. A call that is
+// only the index is not this: the check already evaluates that index
+// once, and building the check again would drop it, because a call is
+// not a safe subscript.
+bool element_checks_name_array_call(const ASR::ArrayItem_t *item);
+
 // The RuntimeCheck statements a DebugCheckArrayBounds node used to become.
 // An allocatable descriptor that is not a move assignment is tested for
 // allocation first. A move assignment wraps the shape checks in

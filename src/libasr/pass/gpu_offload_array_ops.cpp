@@ -7,6 +7,7 @@
 #include <libasr/asr.h>
 #include <libasr/asr_utils.h>
 #include <libasr/containers.h>
+#include <libasr/runtime_checks.h>
 #include <libasr/codegen/gpu_utils.h>
 #include <libasr/pass/array_struct_temporary.h>
 #include <libasr/pass/gpu_offload_collect.h>
@@ -1042,6 +1043,20 @@ public:
             al, loc, tmp, ASRUtils::EXPR((ASR::asr_t*)fc), nullptr, !fixed,
             false, false, false)));
         return tmp;
+    }
+
+    // A bounds check names the array the element names. It is not another
+    // evaluation of that array, so a call there is not hoisted on its own.
+    void replace_exprs_in_runtime_check(ASR::stmt_t *) {}
+
+    void replace_ArrayItem(ASR::ArrayItem_t *x) {
+        // Asked before the replacement: afterwards the element names the
+        // temporary, while the check still names the call.
+        bool names_call = ASRUtils::element_checks_name_array_call(x);
+        ASR::BaseExprReplacer<GpuArrayFunctionResultHoister>::replace_ArrayItem(x);
+        if (names_call) {
+            ASRUtils::rebuild_element_runtime_checks(al, x);
+        }
     }
 
     void replace_FunctionCall(ASR::FunctionCall_t *x) {
