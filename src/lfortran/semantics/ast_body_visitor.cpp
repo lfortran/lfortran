@@ -4990,6 +4990,16 @@ public:
         }
         tmp = nullptr;
         ASR::ttype_t* value_type = ASRUtils::expr_type(value);
+        // An elemental intrinsic is a value. Pointer assignment needs a
+        // pointer or a target, so this must not associate.
+        if (ASR::is_a<ASR::IntrinsicElementalFunction_t>(*value) &&
+                !ASRUtils::is_pointer(value_type)) {
+            diag.semantic_error_label(
+                "target expression in pointer assignment must deliver a pointer result",
+                {value->base.loc},
+                "the intrinsic result is a value, not a pointer");
+            throw SemanticAbort();
+        }
         bool is_target_pointer = ASRUtils::is_pointer(target_type);
         if (ASR::is_a<ASR::ArraySection_t>(*target)) {
             ASR::ArraySection_t* array_section = ASR::down_cast<ASR::ArraySection_t>(target);
@@ -5524,6 +5534,8 @@ public:
                 int64_t kind = 4;
                 if( type_name == "integer" ) {
                     kind = compiler_options.po.default_integer_kind;
+                } else if( type_name == "real" || type_name == "complex" ) {
+                    kind = compiler_options.po.default_real_kind;
                 }
                 if (func_call_t->n_args == 1 && func_call_t->m_args[0].m_end) {
                     kind = evaluate_type_spec_kind(func_call_t->m_args[0].m_end);
@@ -5564,10 +5576,10 @@ public:
                     loc, compiler_options.po.default_integer_kind));
             } else if( name_lower == "real" ) {
                 alloc_arg.m_type = ASRUtils::TYPE(ASR::make_Real_t(al,
-                    loc, 4));
+                    loc, compiler_options.po.default_real_kind));
             } else if( name_lower == "complex" ) {
                 alloc_arg.m_type = ASRUtils::TYPE(ASR::make_Complex_t(al,
-                    loc, 4));
+                    loc, compiler_options.po.default_real_kind));
             } else if( name_lower == "logical" ) {
                 alloc_arg.m_type = ASRUtils::TYPE(ASR::make_Logical_t(al,
                     loc, 4));

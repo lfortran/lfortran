@@ -566,6 +566,32 @@ RUN(NAME ilp64_complex_literal_01 LABELS gfortran llvm EXTRA_ARGS -fdefault-inte
 RUN(NAME ilp64_logical_compare_01 LABELS gfortran llvm EXTRA_ARGS -fdefault-integer-8 GFORTRAN_ARGS -fdefault-integer-8)
 RUN(NAME ilp64_logical_compare_02 LABELS gfortran llvm EXTRA_ARGS -fdefault-integer-8 GFORTRAN_ARGS -fdefault-integer-8)
 RUN(NAME fpie_flag_01 LABELS lean gfortran llvm EXTRA_ARGS -fPIE GFORTRAN_ARGS -fPIE)
+RUN(NAME default_real_8_01 LABELS gfortran llvm
+    EXTRA_ARGS --implicit-typing -fdefault-real-8 -fdefault-double-8
+    GFORTRAN_ARGS -fdefault-real-8 -fdefault-double-8)
+RUN(NAME default_real_8_02 LABELS gfortran llvm)
+RUN(NAME default_real_8_03 FILE default_real_8_02 LABELS gfortran llvm
+    EXTRA_ARGS -fdefault-double-8
+    GFORTRAN_ARGS -fdefault-double-8)
+RUN(NAME default_real_8_04 LABELS gfortran llvm
+    EXTRA_ARGS -fdefault-real-8
+    GFORTRAN_ARGS -fdefault-real-8)
+RUN(NAME default_real_8_05 LABELS gfortran llvm
+    EXTRA_ARGS -fdefault-real-8
+    GFORTRAN_ARGS -fdefault-real-8)
+RUN(NAME default_real_8_06 LABELS gfortran llvm
+    EXTRA_ARGS -fdefault-real-8
+    GFORTRAN_ARGS -fdefault-real-8)
+RUN(NAME default_real_8_07 LABELS gfortran llvm
+    EXTRA_ARGS -fdefault-real-8
+    GFORTRAN_ARGS -fdefault-real-8)
+RUN(NAME default_real_8_08 LABELS gfortran llvm
+    EXTRA_ARGS -fdefault-real-8
+    GFORTRAN_ARGS -fdefault-real-8)
+RUN(NAME default_real_8_09 LABELS gfortran llvm)
+RUN(NAME default_real_8_10 LABELS gfortran llvm
+    EXTRA_ARGS -fdefault-real-8
+    GFORTRAN_ARGS -fdefault-real-8)
 RUN(NAME stack_array_function_temporaries LABELS gfortran llvm
     EXTRA_ARGS --stack-arrays GFORTRAN_ARGS -fstack-arrays)
 RUN(NAME stack_array_polymorphic_results LABELS gfortran llvm
@@ -621,6 +647,7 @@ RUN(NAME fixed_form_select_case_01 LABELS gfortran llvm EXTRA_ARGS --fixed-form 
 RUN(NAME fixed_form_select_case_02 LABELS gfortran llvm EXTRA_ARGS --fixed-form GFORTRAN_ARGS -ffixed-form)
 RUN(NAME fixed_form_select_rank_01 LABELS gfortran llvm EXTRA_ARGS --fixed-form GFORTRAN_ARGS -ffixed-form)
 RUN(NAME fixed_form_comment_01 LABELS lean gfortran llvm EXTRA_ARGS --fixed-form GFORTRAN_ARGS -ffixed-form)
+RUN(NAME fixed_form_tab_comment_01 LABELS gfortran llvm EXTRA_ARGS --fixed-form GFORTRAN_ARGS -ffixed-form)
 RUN(NAME fixed_form_blank_line_01 LABELS gfortran llvm EXTRA_ARGS --fixed-form GFORTRAN_ARGS -ffixed-form)
 RUN(NAME fixed_form_io_keyword_01 LABELS gfortran llvm EXTRA_ARGS --fixed-form GFORTRAN_ARGS -ffixed-form)
 RUN(NAME fixed_form_io_keyword_02 LABELS gfortran llvm EXTRA_ARGS --fixed-form GFORTRAN_ARGS -ffixed-form)
@@ -649,6 +676,7 @@ RUN(NAME fixed_form_attr_stmt_01 LABELS gfortran llvm EXTRA_ARGS --fixed-form GF
 RUN(NAME fixed_form_cycle_01 LABELS gfortran llvm EXTRA_ARGS --fixed-form GFORTRAN_ARGS -ffixed-form)
 RUN(NAME fixed_form_named_construct_01 LABELS gfortran llvm EXTRA_ARGS --fixed-form GFORTRAN_ARGS -ffixed-form)
 RUN(NAME fixed_form_named_construct_02 LABELS gfortran llvm EXTRA_ARGS --fixed-form GFORTRAN_ARGS -ffixed-form)
+RUN(NAME fixed_form_nullify_01 LABELS gfortran llvm EXTRA_ARGS --fixed-form GFORTRAN_ARGS -ffixed-form)
 RUN(NAME print_arr_07 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc c fortran mlir)
 RUN(NAME print_arr_08 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 
@@ -771,6 +799,8 @@ RUN(NAME data_23 LABELS gfortran llvm EXTRA_ARGS --implicit-typing)
 RUN(NAME data_24 LABELS gfortran llvm)
 RUN(NAME data_27 LABELS gfortran llvm)
 RUN(NAME data_28 LABELS gfortran llvm)
+# Named constant as a real or imaginary part of a complex literal in DATA
+RUN(NAME data_30 LABELS gfortran llvm)
 # GFortran 13 ICEs on vector subscripts in DATA ("Vector sections in data statements")
 RUN(NAME data_29 LABELS llvm)
 RUN(NAME data_vector_subscript LABELS llvm)
@@ -1520,6 +1550,7 @@ RUN(NAME gpu_inline_loop_calls_01 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_inline_loop_calls_02 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_inline_loop_subroutine_01 LABELS gfortran llvm metal cuda)
 RUN(NAME dot_product_01 LABELS gfortran llvm)
+RUN(NAME dot_product_02 LABELS gfortran llvm)
 RUN(NAME intrinsic_reduce_01 LABELS llvm GFORTRAN_ARGS -std=f2018)
 RUN(NAME intrinsic_reduce_derived_type_01 LABELS llvm)
 RUN(NAME intrinsic_reduce_02 LABELS gfortran llvm)
@@ -5074,6 +5105,9 @@ RUN(NAME mangle_underscore_external_02 LABELS gfortran llvm EXTRAFILES mangle_un
     EXTRA_ARGS --mangle-underscore-external) # global procedures defined in another object file link (#14164)
 RUN(NAME mangle_underscore_external_03 LABELS gfortran llvm EXTRAFILES mangle_underscore_external_03b.f90
     EXTRA_ARGS --mangle-underscore-external) # `f` and `f_` stay distinct global procedures
+RUN(NAME mangle_underscore_external_04 LABELS gfortran llvm
+    EXTRAFILES mangle_underscore_external_04c.c
+    EXTRA_ARGS --mangle-underscore-external) # BIND(C) binding labels are not underscore-mangled (#18545)
 RUN(NAME external_14 LABELS gfortran llvm EXTRAFILES external_14_module.f90)
 RUN(NAME external_15 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc EXTRA_ARGS --implicit-interface)
 RUN(NAME external_16 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc EXTRA_ARGS --implicit-interface)
@@ -5322,6 +5356,7 @@ RUN(NAME finalization_16 LABELS gfortran llvm)
 RUN(NAME finalization_17 LABELS gfortran llvm)
 RUN(NAME finalization_18 LABELS gfortran llvm)
 RUN(NAME finalization_19 LABELS gfortran llvm)
+RUN(NAME finalization_60 LABELS gfortran llvm)
 
 RUN(NAME read_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME read_02 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc COPY_TO_BIN read_02_data.txt)
@@ -5454,6 +5489,7 @@ RUN(NAME read_127 LABELS gfortran llvm) # BZ formatted read ignores the blanks b
 RUN(NAME read_129 LABELS gfortran llvm) # formatted read of a Q exponent into real(4) and real(8) (#18199)
 RUN(NAME read_130 LABELS gfortran llvm) # list-directed read of a Q exponent into real and complex (#18199)
 RUN(NAME read_131 FAIL LABELS gfortran llvm) # end of file with ERR= only and a FORMAT statement after the READ
+RUN(NAME read_132 LABELS gfortran llvm) # nested implied-do formatted read whose bound is another component (#18546)
 RUN(NAME read_nonadvance_eor_01 LABELS gfortran llvm) # non-advancing READ branches to EOR= (#17302)
 RUN(NAME read_nonadvance_eor_02 LABELS gfortran llvm) # EOR= with a FORMAT statement after the READ
 RUN(NAME read_nonadvance_eor_03 FAIL LABELS gfortran llvm) # end of file with EOR= only and a FORMAT statement after the READ
@@ -6423,6 +6459,7 @@ RUN(NAME lbound_05 LABELS gfortran llvm)
 RUN(NAME lbound_06 LABELS gfortran llvm) # lbound of a component of an array, pts%x with pts(0:2), and a pointer to it (#17259)
 RUN(NAME vector_subscript_01 LABELS gfortran llvm) # lbound, ubound and size of x(idx) when idx does not start at 1 (#16926)
 RUN(NAME vector_subscript_03 LABELS gfortran llvm) # element of a nested vector subscript, A(B(V)) and A(B(V(i:j)))
+RUN(NAME vector_subscript_04 LABELS gfortran llvm) # function actual b(k(t(:,1))) with default bounds checks (#18540)
 RUN(NAME module_function_with_nopass LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME module_function_without_nopass LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 
@@ -8312,6 +8349,10 @@ if (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "x86_6
     RUN(NAME real10_real16_min_max_01 LABELS gfortran llvm)
     RUN(NAME real10_out_of_range_degrees_powi_fold_01 LABELS gfortran llvm)
     RUN(NAME real10_rank2_constant_kind_conversion_01 LABELS gfortran llvm)
+    # sngl of a real(10) or real(16) scalar constant under -fdefault-real-8
+    RUN(NAME default_real_8_11 LABELS gfortran llvm
+        EXTRA_ARGS -fdefault-real-8
+        GFORTRAN_ARGS -fdefault-real-8)
     # The value check waits on #17031.
     RUN(NAME separate_compilation_73 LABELS gfortran llvm
         EXTRAFILES separate_compilation_73a.f90) # real(10) constant round-trip through a mod file (#17032)

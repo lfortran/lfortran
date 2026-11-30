@@ -3267,7 +3267,8 @@ public:
             type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, compiler_options.po.default_integer_kind));
         } else {
             // it is a real
-            type = ASRUtils::TYPE(ASR::make_Real_t(al, loc, 4));
+            type = ASRUtils::TYPE(ASR::make_Real_t(al, loc,
+                compiler_options.po.default_real_kind));
         }
         ASR::symbol_t* type_decl = nullptr;
         if ( value != nullptr ) {
@@ -14994,7 +14995,7 @@ public:
         ASR::ttype_t *type = nullptr;
         type_declaration = nullptr;
 
-        int a_kind = 4;
+        int a_kind = compiler_options.po.default_real_kind;
         if (sym_type->m_type == AST::decl_typeType::TypeInteger ||
             sym_type->m_type == AST::decl_typeType::TypeLogical) {
             a_kind = compiler_options.po.default_integer_kind;
@@ -15042,7 +15043,7 @@ public:
                     ASRUtils::type_get_past_allocatable(type)));
             }
         } else if (sym_type->m_type == AST::decl_typeType::TypeDoublePrecision) {
-            a_kind = 8;
+            a_kind = compiler_options.po.default_double_kind;
             type = ASRUtils::TYPE(ASR::make_Real_t(al, loc, a_kind));
             if (is_assumed_rank) {
                 type = ASRUtils::TYPE(ASR::make_Array_t(al, loc, type, nullptr, 0, ASR::array_physical_typeType::AssumedRankArray, ASR::memory_spaceType::Global));
@@ -15115,7 +15116,7 @@ public:
                     ASRUtils::type_get_past_allocatable(type)));
             }
         } else if (sym_type->m_type == AST::decl_typeType::TypeDoubleComplex) {
-            a_kind = 8;
+            a_kind = compiler_options.po.default_double_kind;
             type = ASRUtils::TYPE(ASR::make_Complex_t(al, loc, a_kind));
             if (is_assumed_rank) {
                 type = ASRUtils::TYPE(ASR::make_Array_t(al, loc, type, nullptr, 0, ASR::array_physical_typeType::AssumedRankArray, ASR::memory_spaceType::Global));
@@ -15780,13 +15781,16 @@ public:
                         false, false, result_dims, nullptr,
                         result_type_declaration, ASR::abiType::Source, true);
                 } else if (func_name == "doubleprecision") {
-                    return_type = ASRUtils::TYPE(ASR::make_Real_t(al, loc, 8));
+                    return_type = ASRUtils::TYPE(ASR::make_Real_t(al, loc,
+                        compiler_options.po.default_double_kind));
                 } else if (func_name == "integer") {
                     return_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
                 } else if (func_name == "real") {
-                    return_type = ASRUtils::TYPE(ASR::make_Real_t(al, loc, 4));
+                    return_type = ASRUtils::TYPE(ASR::make_Real_t(al, loc,
+                        compiler_options.po.default_real_kind));
                 } else if (func_name == "complex") {
-                    return_type = ASRUtils::TYPE(ASR::make_Complex_t(al, loc, 4));
+                    return_type = ASRUtils::TYPE(ASR::make_Complex_t(al, loc,
+                        compiler_options.po.default_real_kind));
                 } else if (func_name == "logical") {
                     return_type = ASRUtils::TYPE(ASR::make_Logical_t(al, loc, 4));
                 } else if (func_name == "character") {
@@ -23486,6 +23490,28 @@ public:
             associated_type_, associated_value);
     }
 
+    // A real part supplies its own kind, so (1.0_4, 2) stays kind 4.
+    // Two integers use the default real kind.
+    int complex_kind_from_parts(ASR::ttype_t *re_type, ASR::ttype_t *im_type) {
+        bool any_real = false;
+        int kind = compiler_options.po.default_real_kind;
+        auto consider = [&](ASR::ttype_t *t) {
+            if (!t || !ASRUtils::is_real(*t)) {
+                return;
+            }
+            int part_kind = ASRUtils::extract_kind_from_ttype_t(t);
+            if (!any_real) {
+                kind = part_kind;
+                any_real = true;
+            } else if (part_kind > kind) {
+                kind = part_kind;
+            }
+        };
+        consider(re_type);
+        consider(im_type);
+        return kind;
+    }
+
     ASR::asr_t* create_Complex(const AST::FuncCallOrArray_t& x) {
         const Location &loc = x.base.base.loc;
         Vec<ASR::expr_t*> args;
@@ -23505,15 +23531,9 @@ public:
         }
 
         ASR::expr_t* value = nullptr;
-        ASR::ttype_t* ret_type = ASRUtils::TYPE(ASR::make_Complex_t(al, loc, 4));
-        int max_ret_kind = 4;
-        for (size_t i = 0; i < args.size(); i++) {
-            if (ASRUtils::is_real(*ASRUtils::expr_type(args[i]))) {
-                max_ret_kind = std::max(max_ret_kind,
-                    ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(args[i])));
-            }
-        }
-        ASRUtils::set_kind_to_ttype_t(ret_type, max_ret_kind);
+        int max_ret_kind = complex_kind_from_parts(
+            ASRUtils::expr_type(args[0]), ASRUtils::expr_type(args[1]));
+        ASR::ttype_t* ret_type = ASRUtils::TYPE(ASR::make_Complex_t(al, loc, max_ret_kind));
 
         if (!ASRUtils::is_wide_float_kind(max_ret_kind) && ASRUtils::all_args_evaluated(args)) {
             double re, im;
@@ -23681,25 +23701,30 @@ public:
             }
         } else if (intrinsic_name == "cmplx") {
             if (args[1] == nullptr && !is_complex(*ASRUtils::expr_type(args[0]))) {
-                ASR::ttype_t *real_type = ASRUtils::TYPE(ASR::make_Real_t(al, loc, 4));
+                ASR::ttype_t *real_type = ASRUtils::TYPE(ASR::make_Real_t(al, loc,
+                    compiler_options.po.default_real_kind));
                 ASR::expr_t* zero = ASRUtils::EXPR(
                     ASR::make_RealConstant_t(al, loc, 0.0, real_type));
                 args.p[1] = zero;
             }
             if (args[2] == nullptr) {
-                int kind = 4;
+                int kind = compiler_options.po.default_real_kind;
                 ASR::expr_t* val = ASRUtils::EXPR(
                     ASR::make_IntegerConstant_t(al, loc, kind, int_type));
                 args.p[2] = val;
             }
         } else if (intrinsic_name == "real") {
             if (args[1] == nullptr) {
-                if (is_complex(*ASRUtils::expr_type(args[0]))) {
-                    int kind = ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(args[0]));
-                    ASR::expr_t* val = ASRUtils::EXPR(
-                        ASR::make_IntegerConstant_t(al, loc, kind, ASRUtils::TYPE(ASR::make_Integer_t(al, loc, kind))));
-                    args.p[1] = val;
+                // ASRUtils::is_complex unwraps arrays, allocatables, and pointers.
+                // Integer and real arguments keep default_real_kind.
+                ASR::ttype_t *arg_type = ASRUtils::expr_type(args[0]);
+                int kind = compiler_options.po.default_real_kind;
+                if (ASRUtils::is_complex(*arg_type)) {
+                    kind = ASRUtils::extract_kind_from_ttype_t(arg_type);
                 }
+                ASR::expr_t* val = ASRUtils::EXPR(
+                    ASR::make_IntegerConstant_t(al, loc, kind, int_type));
+                args.p[1] = val;
             }
         } else if (intrinsic_name == "ishftc"){
             if(args[2] == nullptr){
@@ -24069,9 +24094,10 @@ public:
                         ASRUtils::all_args_evaluated(args, true, wide_complex_fold, true) };
                     if (is_specific_type_intrinsic && specific_var_name == "dcmplx") {
                         ASR::ttype_t *int4_type = ASRUtils::TYPE(ASR::make_Integer_t(al, x.base.base.loc, 4));
-                        args.p[2] = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, x.base.base.loc, 8, int4_type));
+                        int dkind = compiler_options.po.default_double_kind;
+                        args.p[2] = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, x.base.base.loc, dkind, int4_type));
                         if (args[1] == nullptr && !is_complex(*ASRUtils::expr_type(args[0]))) {
-                            ASR::ttype_t *real8_type = ASRUtils::TYPE(ASR::make_Real_t(al, x.base.base.loc, 8));
+                            ASR::ttype_t *real8_type = ASRUtils::TYPE(ASR::make_Real_t(al, x.base.base.loc, dkind));
                             args.p[1] = ASRUtils::EXPR(ASR::make_RealConstant_t(al, x.base.base.loc, 0.0, real8_type));
                         }
                     }
@@ -24468,12 +24494,107 @@ public:
             asr_node = handle_intrinsic_dble(al, args, x.base.base.loc);
         } else if (var_name == "float" ) {
             visit_expr_list(x.m_args, x.n_args, args);
-            asr_node = handle_intrinsic_float_dfloat(al, args, x.base.base.loc, 4);
+            asr_node = handle_intrinsic_float_dfloat(al, args, x.base.base.loc,
+                compiler_options.po.default_real_kind);
         } else if (var_name == "dfloat" ) {
             visit_expr_list(x.m_args, x.n_args, args);
-            asr_node = handle_intrinsic_float_dfloat(al, args, x.base.base.loc, 8);
+            asr_node = handle_intrinsic_float_dfloat(al, args, x.base.base.loc,
+                compiler_options.po.default_double_kind);
+        } else if (var_name == "sngl" && compiler_options.po.default_real_kind != 4
+                && x.n_keywords == 0) {
+            // SNGL(A) is REAL(A, KIND(0.0)). The registry always returns
+            // real32, so only take over when the default real kind changes.
+            visit_expr_list(x.m_args, x.n_args, args);
+            asr_node = handle_intrinsic_sngl(al, args, x.base.base.loc);
         }
         return asr_node;
+    }
+
+    // SNGL(A) is an elemental value of the default real kind, not A.
+    // A non-real argument returns nullptr so the intrinsic registry
+    // reports the error. Do not return A and do not build a Cast:
+    // both are definable actuals, and a same-kind RealToReal does not copy.
+    ASR::asr_t* handle_intrinsic_sngl(Allocator &al, Vec<ASR::call_arg_t> args,
+            const Location &loc) {
+        if (args.size() != 1 || args[0].m_value == nullptr) {
+            return nullptr;
+        }
+        ASR::expr_t *arg = args[0].m_value;
+        ASR::ttype_t *type = ASRUtils::expr_type(arg);
+        ASR::ttype_t *elem = ASRUtils::type_get_past_array(type);
+        if (!ASRUtils::is_real(*elem)) {
+            return nullptr;
+        }
+        int kind = compiler_options.po.default_real_kind;
+        ASR::ttype_t *to_elem = ASRUtils::TYPE(ASR::make_Real_t(al, loc, kind));
+        ASR::ttype_t *to_type = to_elem;
+        // Pointer wraps the array. Peel it before allocatable, then take
+        // the dimensions, the same order as extract_type. SNGL is elemental,
+        // so the result is an array value, not a pointer.
+        ASR::ttype_t *arr_type = ASRUtils::type_get_past_allocatable(
+            ASRUtils::type_get_past_pointer(type));
+        if (ASR::is_a<ASR::Array_t>(*arr_type)) {
+            ASR::Array_t *arr = ASR::down_cast<ASR::Array_t>(arr_type);
+            to_type = ASRUtils::make_Array_t_util(al, loc, to_elem,
+                arr->m_dims, arr->n_dims);
+        }
+        // A scalar constant is a RealConstant. An array constant is an
+        // ArrayConstant of the default real kind, so a named constant can
+        // be initialized from sngl of a parameter array.
+        ASR::expr_t *value = nullptr;
+        if (ASR::expr_t *arg_value = ASRUtils::expr_value(arg)) {
+            if (!ASRUtils::is_array(to_type)) {
+                if (ASR::is_a<ASR::RealConstant_t>(*arg_value)) {
+                    double dval = ASRUtils::real_constant_get_double(
+                        ASR::down_cast<ASR::RealConstant_t>(arg_value));
+                    value = ASRUtils::make_RealConstant_util(
+                        al, loc, dval, to_elem);
+                }
+            } else if (ASR::is_a<ASR::ArrayConstant_t>(*arg_value)) {
+                ASR::ArrayConstant_t *array = ASR::down_cast<ASR::ArrayConstant_t>(arg_value);
+                int64_t n = ASRUtils::get_fixed_size_of_array(array->m_type);
+                if (n >= 0) {
+                    Vec<ASR::expr_t*> elements;
+                    elements.reserve(al, static_cast<size_t>(n));
+                    bool folded = true;
+                    for (int64_t i = 0; i < n; i++) {
+                        ASR::expr_t *element = ASRUtils::fetch_ArrayConstant_value(
+                            al, array, i);
+                        if (element == nullptr
+                                || !ASR::is_a<ASR::RealConstant_t>(*element)) {
+                            folded = false;
+                            break;
+                        }
+                        double dval = ASRUtils::real_constant_get_double(
+                            ASR::down_cast<ASR::RealConstant_t>(element));
+                        elements.push_back(al, ASRUtils::make_RealConstant_util(
+                            al, loc, dval, to_elem));
+                    }
+                    if (folded) {
+                        ASR::ttype_t *src_type = ASRUtils::type_get_past_allocatable(
+                            ASRUtils::type_get_past_pointer(array->m_type));
+                        ASR::Array_t *src = ASR::down_cast<ASR::Array_t>(src_type);
+                        ASR::ttype_t *const_type = ASRUtils::TYPE(ASR::make_Array_t(
+                            al, loc, to_elem, src->m_dims, src->n_dims,
+                            ASR::array_physical_typeType::FixedSizeArray,
+                            ASR::memory_spaceType::Global));
+                        void *data = nullptr;
+                        if (n > 0) {
+                            data = ASRUtils::set_ArrayConstant_data(
+                                elements.p, elements.n, to_elem);
+                        }
+                        value = ASRUtils::EXPR(ASRUtils::make_ArrayConstant_t_util(
+                            al, loc, data, const_type, array->m_storage_format));
+                    }
+                }
+            }
+        }
+        Vec<ASR::expr_t*> sngl_args;
+        sngl_args.reserve(al, 1);
+        sngl_args.push_back(al, arg);
+        return ASR::make_IntrinsicElementalFunction_t(al, loc,
+            static_cast<int64_t>(ASRUtils::IntrinsicElementalFunctions::Sngl),
+            sngl_args.p, sngl_args.n, 0, to_type, value);
     }
 
     ASR::asr_t* handle_intrinsic_dble(Allocator &al, Vec<ASR::call_arg_t> args,
@@ -24484,14 +24605,15 @@ public:
             arg = args[0].m_value;
             type = ASRUtils::expr_type(arg);
         }
-        ASR::ttype_t *to_type = ASRUtils::TYPE(ASR::make_Real_t(al, loc, 8));
+        int dkind = compiler_options.po.default_double_kind;
+        ASR::ttype_t *to_type = ASRUtils::TYPE(ASR::make_Real_t(al, loc, dkind));
         if (!arg) {
             return ASR::make_RealConstant_t(al, loc, 0.0, to_type);
         }
         // `dble` accepts a BOZ literal constant: its bits are the internal
-        // representation of the real(8) result, no numeric conversion happens
+        // representation of the result, no numeric conversion happens
         if (is_boz_constant(arg)) {
-            return (ASR::asr_t *)boz_literal_to_real(arg, 8);
+            return (ASR::asr_t *)boz_literal_to_real(arg, dkind);
         }
         if (ASR::is_a<ASR::Array_t>(*type)) {
             ASR::Array_t *arr = ASR::down_cast<ASR::Array_t>(type);
@@ -24523,13 +24645,35 @@ public:
                 al, loc, arg, ASR::cast_kindType::LogicalToReal,
                 to_type, value, nullptr));
         } else if (ASRUtils::is_real(*type)) {
-            // float() always returns 64-bit floating point numbers.
-            if (ASRUtils::extract_kind_from_ttype_t(type) != 8) {
+            if (ASRUtils::extract_kind_from_ttype_t(type) != dkind) {
                 return (ASR::asr_t *)ASR::down_cast<ASR::expr_t>(ASR::make_Cast_t(
                     al, loc, arg, ASR::cast_kindType::RealToReal,
                     to_type, value, nullptr));
             }
-            return (ASR::asr_t *)arg;
+            // Same kind as default double. Do not return the argument and
+            // do not build a same-kind cast: the cast does not copy.
+            ASR::ttype_t *result_type = to_type;
+            ASR::ttype_t *arr_type = ASRUtils::type_get_past_allocatable(
+                ASRUtils::type_get_past_pointer(type));
+            if (ASR::is_a<ASR::Array_t>(*arr_type) && !ASRUtils::is_array(result_type)) {
+                ASR::Array_t *arr = ASR::down_cast<ASR::Array_t>(arr_type);
+                ASR::ttype_t *to_elem = ASRUtils::TYPE(ASR::make_Real_t(al, loc, dkind));
+                result_type = ASRUtils::make_Array_t_util(al, loc, to_elem,
+                    arr->m_dims, arr->n_dims);
+            }
+            ASR::expr_t *folded = nullptr;
+            if (ASR::expr_t *arg_value = ASRUtils::expr_value(arg)) {
+                if (ASR::is_a<ASR::RealConstant_t>(*arg_value)
+                        || ASR::is_a<ASR::ArrayConstant_t>(*arg_value)) {
+                    folded = arg_value;
+                }
+            }
+            Vec<ASR::expr_t*> dble_args;
+            dble_args.reserve(al, 1);
+            dble_args.push_back(al, arg);
+            return ASR::make_IntrinsicElementalFunction_t(al, loc,
+                static_cast<int64_t>(ASRUtils::IntrinsicElementalFunctions::Dble),
+                dble_args.p, dble_args.n, 0, result_type, folded);
         } else if (ASRUtils::is_complex(*type)) {
             return (ASR::asr_t *)ASR::down_cast<ASR::expr_t>(ASR::make_Cast_t(
                     al, loc, arg, ASR::cast_kindType::ComplexToReal,
@@ -26895,7 +27039,8 @@ public:
                     type = implicit_dictionary[var_name_first_letter];
                 }
                 if (!type) {
-                    type = ASRUtils::TYPE(ASR::make_Real_t(al, x.base.base.loc, 4));
+                    type = ASRUtils::TYPE(ASR::make_Real_t(al, x.base.base.loc,
+                        compiler_options.po.default_real_kind));
                 }
                 if (!v && !external_sym) {
                     check_implicit_none_external(var_name, nullptr,
@@ -26949,7 +27094,8 @@ public:
                     if (first_char >= 'i' && first_char <= 'n') {
                         return_type = ASRUtils::TYPE(ASR::make_Integer_t(al, x.base.base.loc, 4));
                     } else {
-                        return_type = ASRUtils::TYPE(ASR::make_Real_t(al, x.base.base.loc, 4));
+                        return_type = ASRUtils::TYPE(ASR::make_Real_t(al, x.base.base.loc,
+                            compiler_options.po.default_real_kind));
                     }
                 }
             }
@@ -29820,7 +29966,7 @@ public:
         if( !has_boz_arg ) {
             return;
         }
-        int kind = 4;
+        int kind = compiler_options.po.default_real_kind;
         if( args[kind_arg_index] != nullptr ) {
             kind = static_cast<int>(handle_kind(args[kind_arg_index]));
         }
@@ -29952,7 +30098,9 @@ public:
     void visit_Real(const AST::Real_t &x) {
         // First determine the kind into r_kind (e.g., 4 or 8)
         char* s_kind = nullptr;
-        int64_t r_kind = ASRUtils::extract_kind_str(x.m_n, s_kind);
+        int64_t r_kind = ASRUtils::extract_kind_str(x.m_n, s_kind,
+            compiler_options.po.default_real_kind,
+            compiler_options.po.default_double_kind);
         std::string digits = x.m_n;
         digits = digits.substr(0, digits.find('_'));
         if (digits.find_first_of("qQ") != std::string::npos) {
@@ -30085,19 +30233,9 @@ public:
         ASR::expr_t *im = ASRUtils::EXPR(tmp);
         ASR::expr_t *im_value = ASRUtils::expr_value(im);
         ASR::ttype_t *im_type = ASRUtils::expr_type(im);
-        // Determine complex kind per Fortran standard:
-        // - Complex literal kind is determined by real arguments only
-        // - Integer arguments are converted to the result complex kind
-        // - If both parts are integer: use default complex kind (4)
-        int complex_kind = 4;
-        if (ASRUtils::is_real(*re_type)) {
-            complex_kind = std::max(complex_kind,
-                ASRUtils::extract_kind_from_ttype_t(re_type));
-        }
-        if (ASRUtils::is_real(*im_type)) {
-            complex_kind = std::max(complex_kind,
-                ASRUtils::extract_kind_from_ttype_t(im_type));
-        }
+        // A real part supplies its own kind. Two integers use the default
+        // real kind, which -fdefault-integer-8 does not change.
+        int complex_kind = complex_kind_from_parts(re_type, im_type);
         ASR::ttype_t *type = ASRUtils::TYPE(ASR::make_Complex_t(al, x.base.base.loc,
                 complex_kind));
         ASR::expr_t *value = nullptr;

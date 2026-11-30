@@ -798,11 +798,13 @@ public:
         }
 
         for (char ch='o'; ch<='z'; ch++) {
-            implicit_dictionary[std::string(1, ch)] = ASRUtils::TYPE(ASR::make_Real_t(al, a_loc, 4));
+            implicit_dictionary[std::string(1, ch)] = ASRUtils::TYPE(ASR::make_Real_t(
+                al, a_loc, compiler_options.po.default_real_kind));
         }
 
         for (char ch='a'; ch<='h'; ch++) {
-            implicit_dictionary[std::string(1, ch)] = ASRUtils::TYPE(ASR::make_Real_t(al, a_loc, 4));
+            implicit_dictionary[std::string(1, ch)] = ASRUtils::TYPE(ASR::make_Real_t(
+                al, a_loc, compiler_options.po.default_real_kind));
         }
     }
 
@@ -880,8 +882,13 @@ public:
                     ASR::ttype_t *type = nullptr;
                     //convert the ast_type to asr_type
                     int i_kind = compiler_options.po.default_integer_kind;
-                    int a_kind = (ast_type == AST::decl_typeType::TypeLogical)
-                        ? compiler_options.po.default_integer_kind : 4;
+                    int a_kind = 4;
+                    if (ast_type == AST::decl_typeType::TypeLogical) {
+                        a_kind = compiler_options.po.default_integer_kind;
+                    } else if (ast_type == AST::decl_typeType::TypeReal
+                            || ast_type == AST::decl_typeType::TypeComplex) {
+                        a_kind = compiler_options.po.default_real_kind;
+                    }
                     int a_len = -10;
                     if (attr_type->m_kind != nullptr) {
                        if (attr_type->n_kind == 1) {
@@ -911,7 +918,8 @@ public:
                             break;
                         }
                         case (AST::decl_typeType::TypeDoublePrecision) : {
-                            type = ASRUtils::TYPE(ASR::make_Real_t(al, x.base.base.loc, 8));
+                            type = ASRUtils::TYPE(ASR::make_Real_t(al, x.base.base.loc,
+                                compiler_options.po.default_double_kind));
                             break;
                         }
                         case (AST::decl_typeType::TypeComplex) : {
@@ -3306,8 +3314,13 @@ public:
             }
             ASR::ttype_t *type = nullptr;
             int i_kind = compiler_options.po.default_integer_kind;
-            int a_kind = (return_type->m_type == AST::decl_typeType::TypeLogical)
-                ? compiler_options.po.default_integer_kind : 4;
+            int a_kind = 4;
+            if (return_type->m_type == AST::decl_typeType::TypeLogical) {
+                a_kind = compiler_options.po.default_integer_kind;
+            } else if (return_type->m_type == AST::decl_typeType::TypeReal
+                    || return_type->m_type == AST::decl_typeType::TypeComplex) {
+                a_kind = compiler_options.po.default_real_kind;
+            }
             int a_len = 1;
             ASR::expr_t* len_expr = nullptr;
 
@@ -3389,7 +3402,8 @@ public:
                     break;
                 }
                 case (AST::decl_typeType::TypeDoublePrecision) : {
-                    type = ASRUtils::TYPE(ASR::make_Real_t(al, x.base.base.loc, 8));
+                    type = ASRUtils::TYPE(ASR::make_Real_t(al, x.base.base.loc,
+                        compiler_options.po.default_double_kind));
                     break;
                 }
                 case (AST::decl_typeType::TypeComplex) : {
@@ -3397,7 +3411,8 @@ public:
                     break;
                 }
                 case (AST::decl_typeType::TypeDoubleComplex) : {
-                    type = ASRUtils::TYPE(ASR::make_Complex_t(al, x.base.base.loc, 8));
+                    type = ASRUtils::TYPE(ASR::make_Complex_t(al, x.base.base.loc,
+                        compiler_options.po.default_double_kind));
                     break;
                 }
                 case (AST::decl_typeType::TypeLogical) : {
