@@ -233,6 +233,152 @@ public:
     }
 };
 
+static ASR::expr_t* skip_read_item_casts(ASR::expr_t* e) {
+    while (e && (ASR::is_a<ASR::ArrayPhysicalCast_t>(*e) ||
+            ASR::is_a<ASR::Cast_t>(*e))) {
+        if (ASR::is_a<ASR::ArrayPhysicalCast_t>(*e)) {
+            e = ASR::down_cast<ASR::ArrayPhysicalCast_t>(e)->m_arg;
+        } else {
+            e = ASR::down_cast<ASR::Cast_t>(e)->m_arg;
+        }
+    }
+    return e;
+}
+
+// The variable an input item designates, or nullptr.
+static ASR::symbol_t* input_item_symbol(ASR::expr_t* e) {
+    e = skip_read_item_casts(e);
+    while (e) {
+        if (ASR::is_a<ASR::Var_t>(*e)) {
+            return ASRUtils::symbol_get_past_external(
+                ASR::down_cast<ASR::Var_t>(e)->m_v);
+        } else if (ASR::is_a<ASR::ArrayItem_t>(*e)) {
+            e = skip_read_item_casts(ASR::down_cast<ASR::ArrayItem_t>(e)->m_v);
+        } else if (ASR::is_a<ASR::ArraySection_t>(*e)) {
+            e = skip_read_item_casts(ASR::down_cast<ASR::ArraySection_t>(e)->m_v);
+        } else if (ASR::is_a<ASR::StructInstanceMember_t>(*e)) {
+            e = skip_read_item_casts(
+                ASR::down_cast<ASR::StructInstanceMember_t>(e)->m_v);
+        } else if (ASR::is_a<ASR::StringItem_t>(*e)) {
+            e = skip_read_item_casts(ASR::down_cast<ASR::StringItem_t>(e)->m_arg);
+        } else if (ASR::is_a<ASR::StringSection_t>(*e)) {
+            e = skip_read_item_casts(
+                ASR::down_cast<ASR::StringSection_t>(e)->m_arg);
+        } else {
+            return nullptr;
+        }
+    }
+    return nullptr;
+}
+
+static void add_input_item_symbols(ASR::expr_t* e, std::set<ASR::symbol_t*>& syms) {
+    if (ASR::is_a<ASR::ImpliedDoLoop_t>(*e)) {
+        ASR::ImpliedDoLoop_t* idl = ASR::down_cast<ASR::ImpliedDoLoop_t>(e);
+        for (size_t i = 0; i < idl->n_values; i++) {
+            add_input_item_symbols(idl->m_values[i], syms);
+        }
+        return;
+    }
+    if (ASR::symbol_t* s = input_item_symbol(e)) {
+        syms.insert(s);
+    }
+}
+
+static void append_read_index(std::vector<ASR::expr_t*>& idxs, ASR::expr_t* e) {
+    if (e) idxs.push_back(e);
+}
+
+static void collect_read_subscript_exprs(ASR::expr_t* e,
+        std::vector<ASR::expr_t*>& idxs) {
+    e = skip_read_item_casts(e);
+    if (!e) return;
+    if (ASR::is_a<ASR::ArrayItem_t>(*e)) {
+        ASR::ArrayItem_t* a = ASR::down_cast<ASR::ArrayItem_t>(e);
+        for (size_t i = 0; i < a->n_args; i++) {
+            append_read_index(idxs, a->m_args[i].m_left);
+            append_read_index(idxs, a->m_args[i].m_right);
+            append_read_index(idxs, a->m_args[i].m_step);
+        }
+        collect_read_subscript_exprs(a->m_v, idxs);
+    } else if (ASR::is_a<ASR::ArraySection_t>(*e)) {
+        ASR::ArraySection_t* a = ASR::down_cast<ASR::ArraySection_t>(e);
+        for (size_t i = 0; i < a->n_args; i++) {
+            append_read_index(idxs, a->m_args[i].m_left);
+            append_read_index(idxs, a->m_args[i].m_right);
+            append_read_index(idxs, a->m_args[i].m_step);
+        }
+        collect_read_subscript_exprs(a->m_v, idxs);
+    } else if (ASR::is_a<ASR::StructInstanceMember_t>(*e)) {
+        collect_read_subscript_exprs(
+            ASR::down_cast<ASR::StructInstanceMember_t>(e)->m_v, idxs);
+    } else if (ASR::is_a<ASR::StringItem_t>(*e)) {
+        ASR::StringItem_t* s = ASR::down_cast<ASR::StringItem_t>(e);
+        append_read_index(idxs, s->m_idx);
+        collect_read_subscript_exprs(s->m_arg, idxs);
+    } else if (ASR::is_a<ASR::StringSection_t>(*e)) {
+        ASR::StringSection_t* s = ASR::down_cast<ASR::StringSection_t>(e);
+        append_read_index(idxs, s->m_start);
+        append_read_index(idxs, s->m_end);
+        append_read_index(idxs, s->m_step);
+        collect_read_subscript_exprs(s->m_arg, idxs);
+    } else if (ASR::is_a<ASR::ImpliedDoLoop_t>(*e)) {
+        ASR::ImpliedDoLoop_t* idl = ASR::down_cast<ASR::ImpliedDoLoop_t>(e);
+        for (size_t i = 0; i < idl->n_values; i++) {
+            collect_read_subscript_exprs(idl->m_values[i], idxs);
+        }
+    }
+}
+
+// Whether `e` references a symbol in `syms` other than `except_var`.
+static bool expr_references_input_symbol(ASR::expr_t* e,
+        const std::set<ASR::symbol_t*>& syms, ASR::symbol_t* except_var) {
+    if (!e || syms.empty()) return false;
+    ReferencedVariables vars;
+    vars.visit_expr(*e);
+    ASR::symbol_t* except_past = except_var ?
+        ASRUtils::symbol_get_past_external(except_var) : nullptr;
+    for (ASR::symbol_t* v : vars.variables) {
+        if (v == except_past) continue;
+        if (syms.find(v) != syms.end()) return true;
+    }
+    return false;
+}
+
+// A formatted READ collects every implied-DO target before reading, so a
+// bound or subscript that uses a value this statement itself reads is not
+// known yet. Those loops are still read one item at a time.
+static bool implied_do_read_needs_sequential_items(ASR::expr_t** values,
+        size_t n_values) {
+    std::set<ASR::symbol_t*> earlier;
+    for (size_t i = 0; i < n_values; i++) {
+        if (!ASR::is_a<ASR::ImpliedDoLoop_t>(*values[i])) {
+            add_input_item_symbols(values[i], earlier);
+            continue;
+        }
+        ASR::ImpliedDoLoop_t* idl = ASR::down_cast<ASR::ImpliedDoLoop_t>(values[i]);
+        ASR::symbol_t* loop_var = ASR::down_cast<ASR::Var_t>(idl->m_var)->m_v;
+        if (expr_references_input_symbol(idl->m_start, earlier, loop_var) ||
+                expr_references_input_symbol(idl->m_end, earlier, loop_var) ||
+                expr_references_input_symbol(idl->m_increment, earlier, loop_var)) {
+            return true;
+        }
+        std::set<ASR::symbol_t*> loop_items;
+        std::vector<ASR::expr_t*> subscripts;
+        for (size_t j = 0; j < idl->n_values; j++) {
+            add_input_item_symbols(idl->m_values[j], loop_items);
+            collect_read_subscript_exprs(idl->m_values[j], subscripts);
+        }
+        for (ASR::expr_t* sub : subscripts) {
+            if (expr_references_input_symbol(sub, earlier, loop_var) ||
+                    expr_references_input_symbol(sub, loop_items, loop_var)) {
+                return true;
+            }
+        }
+        add_input_item_symbols(values[i], earlier);
+    }
+    return false;
+}
+
 } // anonymous namespace
 
 class ASRToLLVMVisitor : public ASR::BaseVisitor<ASRToLLVMVisitor>
@@ -24509,10 +24655,42 @@ public:
         });
     }
 
+    // Position an external file as an advancing formatted READ does after
+    // its items, without reading another value. `chunk` is left alone: this
+    // is not a SIZE= result.
+    void emit_external_formatted_read_advance(llvm::Value* unit_val,
+            llvm::Value* iostat, llvm::Value* advance, llvm::Value* advance_len,
+            llvm::Value* fmt_data, llvm::Value* fmt_len,
+            llvm::Value* pad_data, llvm::Value* pad_len) {
+        llvm::Value* null_chunk = llvm::ConstantPointerNull::get(
+            llvm::Type::getInt32Ty(context)->getPointerTo());
+        std::vector<llvm::Value*> args = {
+            unit_val, iostat, null_chunk, advance, advance_len,
+            fmt_data, fmt_len,
+            llvm::ConstantInt::get(llvm::Type::getInt32Ty(context), 0),
+            pad_data, pad_len
+        };
+        llvm::Function* fn = LLVM::get_or_declare_function(*module,
+            "_lfortran_formatted_read", llvm_utils->void_type, {
+                llvm_utils->i32,
+                llvm_utils->i32->getPointerTo(),
+                llvm_utils->i32->getPointerTo(),
+                character_type,
+                llvm_utils->i64,
+                character_type,
+                llvm_utils->i64,
+                llvm_utils->i32,
+                character_type,
+                llvm_utils->i64
+            }, true);
+        builder->CreateCall(fn, args);
+    }
+
     void emit_formatted_read_with_idl(const ASR::FileRead_t &x, ASR::expr_t** values,
             size_t n_values, llvm::Value *unit_val, llvm::Value *read_size,
             llvm::Value *pad_data, llvm::Value *pad_len, bool is_string,
-            ASR::expr_t* fmt_expr) {
+            ASR::expr_t* fmt_expr, llvm::Value* advance, llvm::Value* advance_length,
+            llvm::Value* iostat) {
 
         llvm::Value* fmt_data;
         llvm::Value* fmt_len;
@@ -24683,6 +24861,20 @@ public:
                                            is_string, x);
             }
         }
+        // The items above were read with ADVANCE='NO'. An advancing READ
+        // still has to end after this record (F2023 12.3.4.2), including
+        // when every implied DO had a trip count of zero.
+        if (!is_string) {
+            llvm::Value* status = builder->CreateLoad(
+                llvm::Type::getInt32Ty(context), loop_iostat);
+            llvm::Value* ok = builder->CreateICmpEQ(status,
+                llvm::ConstantInt::get(llvm::Type::getInt32Ty(context), 0));
+            llvm_utils->create_if_else(ok, [&]() {
+                emit_external_formatted_read_advance(unit_val, iostat,
+                    advance, advance_length, fmt_data, fmt_len,
+                    pad_data, pad_len);
+            }, []() {});
+        }
     }
 
     void emit_formatted_read(const ASR::FileRead_t &x, llvm::Value *unit_val,
@@ -24714,14 +24906,19 @@ public:
             }
         }
 
-        // A READ with a nested implied-do loop is one data transfer, in which
-        // each implied-do loop is a list of targets (the implied_do_loops
-        // pass reports one whose targets cannot be collected first).
-        if (has_implied_do && !ASRUtils::has_nested_implied_do_loop(values, n_values)) {
-            // The implied_do_loops pass reads the implied DO loops of an
-            // internal file as array sections where it can.
+        // One data transfer: the runtime reads the items, then positions the
+        // file. A single-level run-time implied DO is that transfer too. It
+        // is read one item at a time only when a bound or subscript uses a
+        // value this statement reads, which is not known until that value
+        // has been read; that loop still finishes an advancing record.
+        // The implied_do_loops pass reads the implied DO loops of an
+        // internal file as array sections where it can, and reports a nested
+        // loop whose targets cannot be collected first.
+        if (has_implied_do && !ASRUtils::has_nested_implied_do_loop(values, n_values)
+                && implied_do_read_needs_sequential_items(values, n_values)) {
             emit_formatted_read_with_idl(x, values, n_values, unit_val,
-                read_size, pad_data, pad_len, is_string, fmt_expr);
+                read_size, pad_data, pad_len, is_string, fmt_expr,
+                advance, advance_length, iostat);
             return;
         }
 
