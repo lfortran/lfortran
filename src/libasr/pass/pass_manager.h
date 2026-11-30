@@ -18,6 +18,7 @@
 
 #include <libasr/pass/replace_for_all.h>
 #include <libasr/pass/while_else.h>
+#include <libasr/pass/pdt_len_checks.h>
 #include <libasr/pass/replace_init_expr.h>
 #include <libasr/pass/global_init.h>
 #include <libasr/pass/replace_implied_do_loops.h>
@@ -133,6 +134,7 @@ namespace LCompilers {
         std::map<std::string, pass_function> _passes_db = {
             {"replace_with_compile_time_values", &pass_replace_with_compile_time_values},
             {"while_else", &pass_while_else},
+            {"pdt_len_checks", &pass_pdt_len_checks},
             {"global_stmts", &pass_wrap_global_stmts},
             {"implied_do_loops", &pass_replace_implied_do_loops},
             {"array_op", &pass_replace_array_op},
@@ -352,6 +354,9 @@ namespace LCompilers {
             c_skip_pass{false} {
             _pipeline = {
                 {"global_stmts"},
+                // The run-time checks of length type parameters of derived
+                // types compare the objects of the statements as written.
+                {"pdt_len_checks"},
                 {"init_expr"},
                 // A declaration initializer no target can lay out as static
                 // data becomes an executable statement of a startup
@@ -568,6 +573,8 @@ namespace LCompilers {
             // These are re-write passes which are already handled
             // appropriately in C backend.
             _c_skip_passes = {
+                // Only the LLVM backend lowers RuntimeCheck.
+                "pdt_len_checks",
                 // The C backend prints the OpenMP constructs as pragmas and
                 // lets the C compiler lower them, so the passes that take
                 // them apart have nothing to do there.

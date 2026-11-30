@@ -62,6 +62,7 @@ OMPRegion
 Print
 ReAlloc
 Return
+RuntimeCheck
 Select
 SelectRank
 SelectType

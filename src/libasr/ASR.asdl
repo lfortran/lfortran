@@ -117,6 +117,12 @@ stmt
     | Select(identifier? name, expr test, case_stmt* body, stmt* default, bool enable_fall_through)
     | Stop(expr? code)
     | Assert(expr test, expr? msg)
+    -- A run-time check of a requirement that the program must meet: when
+    -- the scalar logical `test` is true, the program terminates with the
+    -- runtime error `message`, which points at the location of the check
+    -- with `label`. `message` is a printf-style format (`%lld`) of the
+    -- integer(8) values `args`.
+    | RuntimeCheck(expr test, string message, string label, expr* args)
     | SubroutineCall(symbol name, symbol? original_name, call_arg* args, expr? dt, bool strict_bounds_checking)
     | IntrinsicImpureSubroutine(int sub_intrinsic_id, expr* args, int overload_id)
     | Where(expr test, stmt* body, stmt* orelse)

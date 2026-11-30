@@ -21245,6 +21245,19 @@ public:
         });
     }
 
+    void visit_RuntimeCheck(const ASR::RuntimeCheck_t &x) {
+        if (compiler_options.emit_debug_info) debug_emit_loc(x);
+        std::vector<llvm::Value*> args;
+        for (size_t i = 0; i < x.n_args; i++) {
+            this->visit_expr_wrapper(x.m_args[i], true);
+            args.push_back(builder->CreateSExtOrTrunc(tmp, llvm_utils->getIntType(8)));
+        }
+        this->visit_expr_wrapper(x.m_test, true);
+        llvm_utils->generate_runtime_error(tmp, x.m_message,
+            {LLVMUtils::RuntimeLabel(x.m_label, {x.base.base.loc})},
+            infile, location_manager, args);
+    }
+
     void visit_ComplexConstructor(const ASR::ComplexConstructor_t &x) {
         if (x.m_value) {
             this->visit_expr_wrapper(x.m_value, true);
