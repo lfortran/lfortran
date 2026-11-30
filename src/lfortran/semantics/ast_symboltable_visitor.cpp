@@ -1240,6 +1240,7 @@ public:
         } catch (SemanticAbort &) {
             if (!compiler_options.continue_compilation) throw;
         }
+        check_len_pdt_final_and_dtio_procedures();
 
         tmp = tmp0;
         // Add module dependencies
@@ -2844,6 +2845,8 @@ public:
         ElementalChecks::check_procedure(
             *ASR::down_cast<ASR::Function_t>(ASR::down_cast<ASR::symbol_t>(tmp)),
             to_lower(x.m_name), diag, compiler_options);
+        check_bind_c_pdt_dummies(
+            *ASR::down_cast<ASR::Function_t>(ASR::down_cast<ASR::symbol_t>(tmp)));
         tmp = complete_instantiation_procedure(tmp, parent_scope, x.base);
         handle_save();
         parent_scope->add_or_overwrite_symbol(sym_name, ASR::down_cast<ASR::symbol_t>(tmp));
@@ -3723,6 +3726,7 @@ public:
             compiler_options);
         ElementalChecks::check_procedure(*func, to_lower(x.m_name), diag,
             compiler_options);
+        check_bind_c_pdt_dummies(*func);
 
         if (parent_scope->get_symbol(sym_name) != nullptr
                 && !is_forward_instantiation_procedure(parent_scope->get_symbol(sym_name))) {
@@ -5660,9 +5664,136 @@ public:
         return false;
     }
 
+    static ASR::Variable_t* dummy_variable(ASR::expr_t* e) {
+        if (e == nullptr || !ASR::is_a<ASR::Var_t>(*e)) return nullptr;
+        ASR::symbol_t* sym = ASRUtils::symbol_get_past_external(
+            ASR::down_cast<ASR::Var_t>(e)->m_v);
+        return ASR::is_a<ASR::Variable_t>(*sym) ? ASR::down_cast<ASR::Variable_t>(sym) : nullptr;
+    }
+
+    // The dummy argument `v` whose length type parameters must all be
+    // assumed (C765, C791, C1237), with `rule` describing it; reports each one
+    // that is not. Returns whether all are.
+    bool check_len_type_params_assumed(ASR::Variable_t* v, const std::string &rule,
+            const Location &context_loc, const std::string &context_label) {
+        ASR::ttype_t* t = ASRUtils::extract_type(v->m_type);
+        if (!ASR::is_a<ASR::StructType_t>(*t)) return true;
+        ASR::StructType_t* st = ASR::down_cast<ASR::StructType_t>(t);
+        for (size_t i = 0; i < st->n_len_values; i++) {
+            if (st->m_len_values[i].m_kind == ASR::string_length_kindType::AssumedLength) {
+                continue;
+            }
+            std::vector<diag::Label> labels = {
+                diag::Label("help: use `*` for this length type parameter",
+                    {st->m_len_values[i].loc})};
+            if (!context_label.empty()) {
+                labels.push_back(diag::Label(context_label, {context_loc}, false));
+            }
+            diag.add(diag::Diagnostic(rule, diag::Level::Error, diag::Stage::Semantic,
+                labels));
+            return false;
+        }
+        return true;
+    }
+
+    // C765: the passed-object dummy argument `v` of a type-bound procedure
+    // is not allocatable and all its length type parameters are assumed.
+    void check_passed_object_dummy(ASR::Variable_t* v, ASR::Function_t* func,
+            const Location &loc) {
+        if (ASRUtils::is_allocatable(v->m_type)) {
+            diag.add(diag::Diagnostic("the passed-object dummy argument '"
+                + std::string(v->m_name) + "' of '" + std::string(func->m_name)
+                + "' cannot be allocatable", diag::Level::Error, diag::Stage::Semantic, {
+                    diag::Label("", {v->base.base.loc}),
+                    diag::Label("type-bound procedure", {loc}, false)}));
+            throw SemanticAbort();
+        }
+        if (!check_len_type_params_assumed(v, "all length type parameters of the "
+                "passed-object dummy argument '" + std::string(v->m_name)
+                + "' of '" + std::string(func->m_name) + "' must be assumed",
+                loc, "type-bound procedure")) {
+            throw SemanticAbort();
+        }
+    }
+
+    // C791 and C793 for the final subroutines, and C1237 for the defined
+    // input/output procedures, of the derived types with length type
+    // parameters of the current module.
+    void check_len_pdt_final_and_dtio_procedures() {
+        std::map<std::string, ASR::symbol_t*> scope = current_scope->get_scope();
+        for (auto &item : scope) {
+            ASR::symbol_t* sym = item.second;
+            if (!ASR::is_a<ASR::Struct_t>(*sym)) continue;
+            ASR::Struct_t* st = ASR::down_cast<ASR::Struct_t>(sym);
+            if (!ASRUtils::has_len_type_params(st)) continue;
+            bool is_instance = false;
+            for (auto &other : scope) {
+                if (other.second != sym && is_pdt_instantiation_of(sym, other.second)) {
+                    is_instance = true;
+                }
+            }
+            if (is_instance) continue;
+            std::vector<std::pair<ASR::Function_t*, ASR::Variable_t*>> finals;
+            for (size_t i = 0; i < st->n_member_functions; i++) {
+                ASR::symbol_t* f = current_scope->resolve_symbol(st->m_member_functions[i]);
+                f = f ? ASRUtils::symbol_get_past_external(f) : nullptr;
+                if (!f || !ASR::is_a<ASR::Function_t>(*f)) continue;
+                ASR::Function_t* fn = ASR::down_cast<ASR::Function_t>(f);
+                if (fn->n_args != 1 || !dummy_variable(fn->m_args[0])) continue;
+                ASR::Variable_t* dummy = dummy_variable(fn->m_args[0]);
+                check_len_type_params_assumed(dummy, "all length type parameters "
+                    "of the dummy argument of the final subroutine '"
+                    + std::string(fn->m_name) + "' of '" + std::string(st->m_name)
+                    + "' must be assumed", fn->base.base.loc, "");
+                for (auto &prev : finals) {
+                    if (prev.second->m_type_declaration && dummy->m_type_declaration
+                            && ASRUtils::symbol_get_past_external(prev.second->m_type_declaration)
+                                == ASRUtils::symbol_get_past_external(dummy->m_type_declaration)
+                            && ASRUtils::extract_n_dims_from_ttype(prev.second->m_type)
+                                == ASRUtils::extract_n_dims_from_ttype(dummy->m_type)) {
+                        // C793
+                        diag.add(diag::Diagnostic("the final subroutines '"
+                            + std::string(prev.first->m_name) + "' and '"
+                            + std::string(fn->m_name) + "' of '" + std::string(st->m_name)
+                            + "' have dummy arguments with the same kind type "
+                            "parameters and rank", diag::Level::Error,
+                            diag::Stage::Semantic, {
+                                diag::Label("", {dummy->base.base.loc}),
+                                diag::Label("the dummy argument of '"
+                                    + std::string(prev.first->m_name) + "'",
+                                    {prev.second->base.base.loc}, false)}));
+                        break;
+                    }
+                }
+                finals.push_back({fn, dummy});
+            }
+        }
+        for (const char* io : {"~write_formatted", "~read_formatted",
+                "~write_unformatted", "~read_unformatted"}) {
+            ASR::symbol_t* g = current_scope->get_symbol(io);
+            if (!g || !ASR::is_a<ASR::CustomOperator_t>(*g)) continue;
+            ASR::CustomOperator_t* gp = ASR::down_cast<ASR::CustomOperator_t>(g);
+            for (size_t i = 0; i < gp->n_procs; i++) {
+                ASR::symbol_t* f = ASRUtils::symbol_get_past_external(gp->m_procs[i]);
+                if (!ASR::is_a<ASR::Function_t>(*f)) continue;
+                ASR::Function_t* fn = ASR::down_cast<ASR::Function_t>(f);
+                if (fn->n_args == 0 || !dummy_variable(fn->m_args[0])) continue;
+                ASR::Variable_t* dtv = dummy_variable(fn->m_args[0]);
+                // C1237
+                check_len_type_params_assumed(dtv, "all length type parameters of "
+                    "the dtv argument of the defined input/output procedure '"
+                    + std::string(fn->m_name) + "' must be assumed",
+                    fn->base.base.loc, "");
+            }
+        }
+    }
+
     void ensure_matching_types_for_pass_obj_dum_arg(ASR::Function_t* func, char* pass_arg_name, ASR::symbol_t* clss_sym, Location &loc) {
         if (pass_arg_name == nullptr) {
             ASR::FunctionType_t* func_type = ASRUtils::get_FunctionType(*func);
+            if (func_type->n_arg_types > 0 && dummy_variable(func->m_args[0])) {
+                check_passed_object_dummy(dummy_variable(func->m_args[0]), func, loc);
+            }
             if (func_type->n_arg_types == 0 ||
                 !arg_type_equal_to_class(func->m_args[0], clss_sym)) {
                 diag.add(diag::Diagnostic(
@@ -5687,6 +5818,7 @@ public:
             for (size_t i = 0; i < func->n_args && !is_pass_arg_name_found; i++) {
                 ASR::Variable_t* v = ASRUtils::EXPR2VAR(func->m_args[i]);
                 if (strcmp(v->m_name, pass_arg_name) == 0) {
+                    check_passed_object_dummy(v, func, loc);
                     if (!arg_type_equal_to_class(ASRUtils::EXPR(
                             ASR::make_Var_t(al, v->base.base.loc, &v->base)), clss_sym)) {
                         diag.add(diag::Diagnostic(

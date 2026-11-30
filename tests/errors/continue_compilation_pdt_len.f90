@@ -695,6 +695,18 @@ subroutine allocate_type_spec_and_source()
     allocate(t(3) :: x, source=y)
 end subroutine
 
+! Invalid: an asterisk in an ALLOCATE type-spec when the allocate-object is
+! not a dummy argument with an assumed type parameter (C939, 9.7.1.1)
+subroutine asterisk_in_allocate_of_local()
+    implicit none
+    type :: t(n)
+        integer, len :: n
+        real :: a(n)
+    end type
+    type(t(:)), allocatable :: x
+    allocate(t(*) :: x)
+end subroutine
+
 !------------------------------------------------------------------------
 ! Assignment, pointer assignment and argument association (10.2, 15.5)
 !------------------------------------------------------------------------
@@ -1012,6 +1024,21 @@ contains
         end select
     end subroutine
 end module
+
+! Invalid: a CLASS IS type guard gives a deferred (colon) len type
+! parameter; every len type parameter must be assumed (C1165, 11.1.11.1)
+subroutine colon_in_class_is_guard(x)
+    implicit none
+    type :: t(n)
+        integer, len :: n
+        real :: a(n)
+    end type
+    class(*), intent(in) :: x
+    select type (x)
+    class is (t(:))
+        print *, 'matched'
+    end select
+end subroutine
 
 !------------------------------------------------------------------------
 ! Main program (10.1.11)

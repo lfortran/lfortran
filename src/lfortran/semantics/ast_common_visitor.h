@@ -4545,6 +4545,24 @@ public:
             || ASRUtils::is_len_type_param(s, v->m_name);
     }
 
+    // C910 and 9.4.5 NOTE 1: a type parameter inquiry is not a variable, so
+    // it cannot be defined, e.g. by `what` (an assignment or an input item).
+    void check_not_type_param_inquiry(ASR::expr_t* e, const std::string &what) {
+        if (!ASR::is_a<ASR::StructInstanceMember_t>(*e)) return;
+        ASR::StructInstanceMember_t* m = ASR::down_cast<ASR::StructInstanceMember_t>(e);
+        if (!is_type_param_inquiry(*m)) return;
+        ASR::Variable_t* v = ASR::down_cast<ASR::Variable_t>(
+            ASRUtils::symbol_get_past_external(m->m_m));
+        std::string type_name = ASRUtils::symbol_name(ASR::down_cast<ASR::symbol_t>(
+            v->m_parent_symtab->asr_owner));
+        diag.add(Diagnostic("a type parameter inquiry is not a variable, so it "
+            "cannot be " + what, Level::Error, Stage::Semantic, {
+                Label("'" + std::string(v->m_name) + "' is a type parameter of the "
+                    "derived type '" + type_name + "', not a component",
+                    {e->base.loc})}));
+        throw SemanticAbort();
+    }
+
     class SpecificationExprLocalFinder :
             public ASR::BaseWalkVisitor<SpecificationExprLocalFinder> {
         public:
@@ -12048,6 +12066,10 @@ public:
                         is_allocatable, dims, &(x.m_syms[i]), type_declaration, s_abi,
                         (s_intent != ASRUtils::intent_local) || is_argument, is_dimension_star, is_assumed_rank);
                 }
+                check_len_type_param_values(s, type,
+                    (s_intent != ASRUtils::intent_local) || is_argument,
+                    is_pointer, is_allocatable,
+                    storage_type == ASR::storage_typeType::Parameter, is_save);
                 if (corank > 0
                         && (ASR::is_a<ASR::CPtr_t>(*ASRUtils::extract_type(type))
                             || ASRUtils::is_iso_fortran_env_team_type_symbol(
@@ -13862,6 +13884,567 @@ public:
         }
     }
 
+    // The location of each name in the type-param-name-list of the
+    // derived-type-stmt of `x`, read back from the source line, as the AST
+    // keeps no location for them. A name whose location cannot be determined
+    // (e.g. the statement is continued) gets the location of the definition.
+    std::vector<Location> type_param_name_locs(const AST::DerivedType_t &x) {
+        std::vector<Location> locs(x.n_namelist, x.base.base.loc);
+        uint32_t out_first = x.base.base.loc.first;
+        uint32_t line = 0, col = 0;
+        std::string filename;
+        lm.output_pos_to_linecol(out_first, false, line, col, filename);
+        std::string text;
+        if (const std::string *s = lm.source_at(out_first)) {
+            text = *s;
+        } else if (!read_file(filename, text)) {
+            return locs;
+        }
+        size_t start = 0;
+        for (uint32_t l = 1; l < line; l++) {
+            start = text.find('\n', start);
+            if (start == std::string::npos) return locs;
+            start++;
+        }
+        size_t end = text.find('\n', start);
+        std::string src = to_lower(text.substr(start,
+            end == std::string::npos ? std::string::npos : end - start));
+        size_t pos = col - 1;
+        if (pos >= src.size()) return locs;
+        size_t colons = src.find("::", pos);
+        size_t name_pos = std::string::npos;
+        std::string name = to_lower(x.m_name);
+        size_t search = colons != std::string::npos ? colons + 2 : pos + 4;
+        name_pos = src.find(name, search);
+        if (name_pos == std::string::npos) return locs;
+        size_t p = name_pos + name.size();
+        while (p < src.size() && src[p] == ' ') p++;
+        if (p >= src.size() || src[p] != '(') return locs;
+        p++;
+        std::vector<Location> found;
+        for (size_t i = 0; i < x.n_namelist; i++) {
+            while (p < src.size() && (src[p] == ' ' || src[p] == ',')) p++;
+            std::string param = to_lower(x.m_namelist[i]);
+            if (src.compare(p, param.size(), param) != 0) return locs;
+            Location l;
+            l.first = out_first + (p - pos);
+            l.last = l.first + param.size() - 1;
+            uint32_t l_line = 0, l_col = 0;
+            std::string l_file;
+            lm.output_pos_to_linecol(l.first, false, l_line, l_col, l_file);
+            if (l_line != line || l_col != p + 1) return locs;
+            found.push_back(l);
+            p += param.size();
+        }
+        return found;
+    }
+
+    static bool is_type_param_def_stmt(const AST::Declaration_t &decl) {
+        for (size_t j = 0; j < decl.n_attributes; j++) {
+            if (AST::is_a<AST::SimpleAttribute_t>(*decl.m_attributes[j])) {
+                AST::simple_attributeType a = AST::down_cast<AST::SimpleAttribute_t>(
+                    decl.m_attributes[j])->m_attr;
+                if (a == AST::simple_attributeType::AttrKind
+                        || a == AST::simple_attributeType::AttrLen) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    // Checks the type parameter definitions of the derived type `x` (7.5.2.1,
+    // 7.5.3.1, C736, C745, C746, C747, C1802) and reports each violation.
+    // So that one error does not cause others, returns a definition in which
+    // the offending parts are removed or corrected: a duplicate or undeclared
+    // type parameter, a type parameter declared as a component, a disallowed
+    // attribute and so on. Returns `x` itself when it is correct.
+    const AST::DerivedType_t &check_type_param_definitions(const AST::DerivedType_t &x) {
+        bool has_type_param_defs = false;
+        for (size_t i = 0; i < x.n_items; i++) {
+            if (AST::is_a<AST::Declaration_t>(*x.m_items[i]) && is_type_param_def_stmt(
+                    *AST::down_cast<AST::Declaration_t>(x.m_items[i]))) {
+                has_type_param_defs = true;
+            }
+        }
+        if (x.n_namelist == 0 && !has_type_param_defs) return x;
+        std::string dt_name = to_lower(x.m_name);
+        bool changed = false;
+        std::vector<Location> name_locs = type_param_name_locs(x);
+        // The type parameters of the parent type (7.5.7.2: inherited).
+        std::map<std::string, std::string> parent_params;
+        for (size_t i = 0; i < x.n_attrtype; i++) {
+            if (!AST::is_a<AST::AttrExtends_t>(*x.m_attrtype[i])) continue;
+            ASR::symbol_t* p = current_scope->resolve_symbol(to_lower(
+                AST::down_cast<AST::AttrExtends_t>(x.m_attrtype[i])->m_name));
+            p = p ? ASRUtils::symbol_get_past_external(p) : nullptr;
+            for (ASR::Struct_t* s = (p && ASR::is_a<ASR::Struct_t>(*p))
+                    ? ASR::down_cast<ASR::Struct_t>(p) : nullptr; s;
+                    s = ASRUtils::get_struct_parent(s)) {
+                char** names = s->n_type_params > 0 ? s->m_type_params : s->m_kind_params;
+                size_t n = s->n_type_params > 0 ? s->n_type_params : s->n_kind_params;
+                for (size_t j = 0; j < n; j++) {
+                    parent_params.insert({names[j], s->m_name});
+                }
+            }
+        }
+        Vec<char*> namelist;
+        namelist.reserve(al, x.n_namelist);
+        std::map<std::string, Location> listed;
+        std::set<std::string> inherited;
+        for (size_t i = 0; i < x.n_namelist; i++) {
+            std::string name = to_lower(x.m_namelist[i]);
+            if (listed.count(name)) {
+                diag.add(Diagnostic("the type parameter '" + name + "' appears more "
+                    "than once in the type parameter list of the derived type '"
+                    + dt_name + "'", Level::Error, Stage::Semantic, {
+                        Label("repeated here", {name_locs[i]}),
+                        Label("first listed here", {listed[name]}, false)}));
+                changed = true;
+                continue;
+            }
+            if (parent_params.count(name)) {
+                diag.add(Diagnostic("the type parameter '" + name + "' of the derived "
+                    "type '" + dt_name + "' has the same name as a type parameter "
+                    "of its parent type '" + parent_params[name] + "'",
+                    Level::Error, Stage::Semantic, {
+                        Label("'" + name + "' is inherited from '"
+                            + parent_params[name] + "'", {name_locs[i]})}));
+                inherited.insert(name);
+                changed = true;
+                continue;
+            }
+            listed.insert({name, name_locs[i]});
+            namelist.push_back(al, x.m_namelist[i]);
+        }
+        std::map<std::string, Location> declared;
+        Vec<AST::decl_stmt_t*> items;
+        items.reserve(al, x.n_items);
+        for (size_t i = 0; i < x.n_items; i++) {
+            if (!AST::is_a<AST::Declaration_t>(*x.m_items[i])) {
+                items.push_back(al, x.m_items[i]);
+                continue;
+            }
+            AST::Declaration_t &decl = *AST::down_cast<AST::Declaration_t>(x.m_items[i]);
+            if (decl.m_vartype == nullptr) {
+                // C745: a SEQUENCE type cannot have type parameters.
+                bool is_sequence = false;
+                for (size_t j = 0; j < decl.n_attributes; j++) {
+                    if (AST::is_a<AST::SimpleAttribute_t>(*decl.m_attributes[j]) &&
+                            AST::down_cast<AST::SimpleAttribute_t>(decl.m_attributes[j])->m_attr
+                                == AST::simple_attributeType::AttrSequence) {
+                        is_sequence = true;
+                    }
+                }
+                if (is_sequence && x.n_namelist > 0) {
+                    diag.add(Diagnostic("a sequence type cannot have type parameters",
+                        Level::Error, Stage::Semantic, {
+                            Label("the derived type '" + dt_name + "' has type "
+                                "parameters", {decl.base.base.loc})}));
+                    changed = true;
+                    continue;
+                }
+                items.push_back(al, x.m_items[i]);
+                continue;
+            }
+            if (!is_type_param_def_stmt(decl)) {
+                // C747: a type parameter declared without KIND or LEN is a
+                // component, so the type parameter itself is not declared.
+                Vec<AST::var_sym_t> syms;
+                syms.reserve(al, decl.n_syms);
+                for (size_t j = 0; j < decl.n_syms; j++) {
+                    std::string name = to_lower(decl.m_syms[j].m_name);
+                    if (listed.count(name) && !declared.count(name)) {
+                        diag.add(Diagnostic("the type parameter '" + name + "' must be "
+                            "declared with the KIND or LEN attribute",
+                            Level::Error, Stage::Semantic, {
+                                Label("declared here without KIND or LEN, which "
+                                    "makes it a component", {decl.m_syms[j].loc}),
+                                Label("listed here as a type parameter",
+                                    {listed[name]}, false)}));
+                        declared.insert({name, decl.m_syms[j].loc});
+                        AST::var_sym_t s = decl.m_syms[j];
+                        s.n_dim = 0;
+                        s.n_codim = 0;
+                        items.push_back(al, make_len_type_param_def(s));
+                        changed = true;
+                        continue;
+                    }
+                    syms.push_back(al, decl.m_syms[j]);
+                }
+                if (syms.size() != decl.n_syms) {
+                    if (syms.size() > 0) {
+                        items.push_back(al, AST::down_cast<AST::decl_stmt_t>(
+                            AST::make_Declaration_t(al, decl.base.base.loc,
+                                decl.m_vartype, decl.m_attributes, decl.n_attributes,
+                                syms.p, syms.size(), decl.m_trivia)));
+                    }
+                } else {
+                    items.push_back(al, x.m_items[i]);
+                }
+                continue;
+            }
+            bool decl_changed = false;
+            // R732, R734: a type-param-def-stmt has an integer type and
+            // exactly one type-param-attr-spec, KIND or LEN.
+            AST::decl_attribute_t* vartype = decl.m_vartype;
+            if (!AST::is_a<AST::AttrType_t>(*vartype) ||
+                    AST::down_cast<AST::AttrType_t>(vartype)->m_type
+                        != AST::decl_typeType::TypeInteger) {
+                diag.add(Diagnostic("a type parameter must be of type integer",
+                    Level::Error, Stage::Semantic, {
+                        Label("", {vartype->base.loc})}));
+                vartype = AST::down_cast<AST::decl_attribute_t>(AST::make_AttrType_t(
+                    al, vartype->base.loc, AST::decl_typeType::TypeInteger,
+                    nullptr, 0, nullptr, nullptr, AST::symbolType::None));
+                decl_changed = true;
+            }
+            Vec<AST::decl_attribute_t*> attrs;
+            attrs.reserve(al, decl.n_attributes);
+            bool has_kind = false, has_len = false;
+            for (size_t j = 0; j < decl.n_attributes; j++) {
+                AST::decl_attribute_t* a = decl.m_attributes[j];
+                if (AST::is_a<AST::SimpleAttribute_t>(*a)) {
+                    AST::simple_attributeType sa = AST::down_cast<AST::SimpleAttribute_t>(a)->m_attr;
+                    if (sa == AST::simple_attributeType::AttrKind
+                            || sa == AST::simple_attributeType::AttrLen) {
+                        bool is_kind = sa == AST::simple_attributeType::AttrKind;
+                        if (has_kind || has_len) {
+                            diag.add(Diagnostic("a type parameter cannot have both "
+                                "the KIND and the LEN attribute",
+                                Level::Error, Stage::Semantic, {
+                                    Label("", {a->base.loc})}));
+                            decl_changed = true;
+                            if (is_kind) continue;
+                            // Keep LEN, which allows every use of a KIND
+                            // parameter in the definition.
+                            for (size_t k = 0; k < attrs.size(); k++) {
+                                if (AST::is_a<AST::SimpleAttribute_t>(*attrs[k]) &&
+                                        AST::down_cast<AST::SimpleAttribute_t>(attrs[k])->m_attr
+                                            == AST::simple_attributeType::AttrKind) {
+                                    attrs.p[k] = a;
+                                }
+                            }
+                            has_len = true;
+                            continue;
+                        }
+                        has_kind = is_kind;
+                        has_len = !is_kind;
+                        attrs.push_back(al, a);
+                        continue;
+                    }
+                }
+                diag.add(Diagnostic("only the KIND or the LEN attribute can be given "
+                    "to a type parameter", Level::Error, Stage::Semantic, {
+                        Label("not allowed for a type parameter", {a->base.loc})}));
+                decl_changed = true;
+            }
+            Vec<AST::var_sym_t> syms;
+            syms.reserve(al, decl.n_syms);
+            for (size_t j = 0; j < decl.n_syms; j++) {
+                AST::var_sym_t s = decl.m_syms[j];
+                std::string name = to_lower(s.m_name);
+                if (inherited.count(name)) {
+                    decl_changed = true;
+                    continue;
+                }
+                if (!listed.count(name)) {
+                    diag.add(Diagnostic("'" + name + "' is not in the type parameter "
+                        "list of the derived type '" + dt_name + "'",
+                        Level::Error, Stage::Semantic, {
+                            Label("declared here as a type parameter", {s.loc})}));
+                    decl_changed = true;
+                    continue;
+                }
+                if (declared.count(name)) {
+                    diag.add(Diagnostic("the type parameter '" + name + "' is "
+                        "declared more than once", Level::Error, Stage::Semantic, {
+                            Label("declared again here", {s.loc}),
+                            Label("first declared here", {declared[name]}, false)}));
+                    decl_changed = true;
+                    continue;
+                }
+                if (s.n_dim > 0 || s.n_codim > 0) {
+                    diag.add(Diagnostic("a type parameter must be a scalar",
+                        Level::Error, Stage::Semantic, {
+                            Label("declared with an array specification", {s.loc})}));
+                    s.n_dim = 0;
+                    s.n_codim = 0;
+                    decl_changed = true;
+                }
+                declared.insert({name, s.loc});
+                syms.push_back(al, s);
+            }
+            if (!decl_changed) {
+                items.push_back(al, x.m_items[i]);
+            } else if (syms.size() > 0) {
+                items.push_back(al, AST::down_cast<AST::decl_stmt_t>(
+                    AST::make_Declaration_t(al, decl.base.base.loc, vartype,
+                        attrs.p, attrs.size(), syms.p, syms.size(), decl.m_trivia)));
+            }
+            changed = changed || decl_changed;
+        }
+        // C747: each type parameter is declared by a type-param-def-stmt.
+        for (size_t i = 0; i < namelist.size(); i++) {
+            std::string name = to_lower(namelist[i]);
+            if (declared.count(name)) continue;
+            diag.add(Diagnostic("the type parameter '" + name + "' of the derived "
+                "type '" + dt_name + "' is not declared",
+                Level::Error, Stage::Semantic, {
+                    Label("help: declare it in the type definition, e.g. with "
+                        "`integer, len :: " + name + "` or `integer, kind :: "
+                        + name + "`", {listed[name]})}));
+            AST::var_sym_t s;
+            s.loc = listed[name];
+            s.m_name = namelist[i];
+            s.m_dim = nullptr;
+            s.n_dim = 0;
+            s.m_codim = nullptr;
+            s.n_codim = 0;
+            s.m_length = nullptr;
+            s.m_initializer = nullptr;
+            s.m_sym = AST::symbolType::None;
+            s.m_spec = nullptr;
+            items.push_back(al, make_len_type_param_def(s));
+            changed = true;
+        }
+        // C1802: a derived type with the BIND attribute has no type parameters.
+        Vec<AST::decl_attribute_t*> attrtype;
+        attrtype.reserve(al, x.n_attrtype);
+        for (size_t i = 0; i < x.n_attrtype; i++) {
+            if (AST::is_a<AST::AttrBind_t>(*x.m_attrtype[i]) && x.n_namelist > 0) {
+                diag.add(Diagnostic("a derived type with the BIND attribute cannot "
+                    "have type parameters", Level::Error, Stage::Semantic, {
+                        Label("", {x.m_attrtype[i]->base.loc})}));
+                changed = true;
+                continue;
+            }
+            attrtype.push_back(al, x.m_attrtype[i]);
+        }
+        if (!changed) return x;
+        return *AST::down_cast2<AST::DerivedType_t>(AST::make_DerivedType_t(al,
+            x.base.base.loc, x.m_name, namelist.p, namelist.size(), x.m_trivia,
+            attrtype.p, attrtype.size(), items.p, items.size(), x.m_contains,
+            x.n_contains));
+    }
+
+    // Checks the length type parameter values of the type `type` of the
+    // entity `s` being declared: C702 (`:`), C7100 (`*`), C704 (a
+    // specification expression), C853 (a named constant), C814 and C808 (an
+    // automatic object); in a component, C759 (`*`) and C767 (default
+    // initialization). Each error is reported without aborting; an
+    // initialization that is not allowed is dropped.
+    void check_len_type_param_values(AST::var_sym_t &s, ASR::ttype_t* type,
+            bool is_dummy, bool is_pointer, bool is_allocatable,
+            bool is_parameter, bool is_save) {
+        std::string name = to_lower(s.m_name);
+        if (is_derived_type && s.m_initializer && !is_pointer && !is_allocatable
+                && !current_pdt_len_params.empty()) {
+            std::set<ASR::symbol_t*> len_syms;
+            for (auto &p : current_pdt_len_params) {
+                ASR::symbol_t* ps = current_scope->resolve_symbol(p);
+                if (ps) len_syms.insert(ASRUtils::symbol_get_past_external(ps));
+            }
+            if (type_refers_to(type, len_syms)) {
+                // C767
+                diag.add(Diagnostic("the component '" + name + "' cannot have a "
+                    "default initialization, because its array bounds or type "
+                    "parameters depend on a length type parameter",
+                    Level::Error, Stage::Semantic, {
+                        Label("", {s.m_initializer->base.loc})}));
+                s.m_initializer = nullptr;
+            }
+        }
+        ASR::ttype_t* t = ASRUtils::type_get_past_array(
+            ASRUtils::type_get_past_allocatable_pointer(type));
+        if (!ASR::is_a<ASR::StructType_t>(*t)) return;
+        ASR::StructType_t* st = ASR::down_cast<ASR::StructType_t>(t);
+        bool automatic = false;
+        Location automatic_loc;
+        for (size_t i = 0; i < st->n_len_values; i++) {
+            ASR::type_param_value_t &v = st->m_len_values[i];
+            if (is_derived_type) {
+                if (v.m_kind == ASR::string_length_kindType::AssumedLength) {
+                    // C759
+                    diag.add(Diagnostic("an assumed type parameter value `*` is not "
+                        "allowed in a component declaration",
+                        Level::Error, Stage::Semantic, {
+                            Label("help: use a component specification expression "
+                                "or a deferred value `:` with ALLOCATABLE or POINTER",
+                                {v.loc})}));
+                }
+                continue;
+            }
+            if (v.m_kind == ASR::string_length_kindType::DeferredLength) {
+                if (!is_pointer && !is_allocatable) {
+                    // C702
+                    diag.add(Diagnostic("a deferred type parameter value `:` is "
+                        "allowed only for an entity with the ALLOCATABLE or "
+                        "POINTER attribute", Level::Error, Stage::Semantic, {
+                            Label("'" + name + "' is neither allocatable nor a "
+                                "pointer", {v.loc})}));
+                }
+                continue;
+            }
+            if (v.m_kind == ASR::string_length_kindType::AssumedLength) {
+                if (!is_dummy) {
+                    // C7100
+                    diag.add(Diagnostic("an assumed type parameter value `*` is "
+                        "allowed only for a dummy argument", Level::Error,
+                        Stage::Semantic, {
+                            Label(is_parameter ? "only a named constant of type "
+                                "character can assume its length"
+                                : "'" + name + "' is not a dummy argument", {v.loc})}));
+                }
+                continue;
+            }
+            if (v.m_value == nullptr || ASRUtils::expr_value(v.m_value) != nullptr) {
+                continue;
+            }
+            if (is_parameter) {
+                // C853
+                diag.add(Diagnostic("a length type parameter value of a named "
+                    "constant must be a constant expression",
+                    Level::Error, Stage::Semantic, {
+                        Label("", {v.m_value->base.loc})}));
+                continue;
+            }
+            if (!check_len_type_param_spec_expr(v.m_value)) {
+                continue;
+            }
+            if (!is_dummy && !is_pointer && !is_allocatable && !automatic) {
+                automatic = true;
+                automatic_loc = v.m_value->base.loc;
+            }
+        }
+        if (automatic && is_save) {
+            // C814
+            diag.add(Diagnostic("an automatic object cannot have the SAVE attribute",
+                Level::Error, Stage::Semantic, {
+                    Label("'" + name + "' has the SAVE attribute", {s.loc}),
+                    Label("'" + name + "' is an automatic object, because this "
+                        "type parameter value is not a constant expression",
+                        {automatic_loc}, false)}));
+        }
+        if (automatic && s.m_initializer) {
+            // C808
+            diag.add(Diagnostic("an automatic object cannot be initialized",
+                Level::Error, Stage::Semantic, {
+                    Label("", {s.m_initializer->base.loc}),
+                    Label("'" + name + "' is an automatic object, because this "
+                        "type parameter value is not a constant expression",
+                        {automatic_loc}, false)}));
+            s.m_initializer = nullptr;
+        }
+    }
+
+    // C704 and 10.1.11: whether the length type parameter value `e` of a
+    // declaration is a specification expression; reports it if not.
+    bool check_len_type_param_spec_expr(ASR::expr_t* e) {
+        struct OptionalDummyFinder : public ASR::BaseWalkVisitor<OptionalDummyFinder> {
+            const ASR::Var_t* found = nullptr;
+            void visit_Var(const ASR::Var_t &x) {
+                ASR::symbol_t* sym = ASRUtils::symbol_get_past_external(x.m_v);
+                if (found == nullptr && ASR::is_a<ASR::Variable_t>(*sym)) {
+                    ASR::Variable_t* var = ASR::down_cast<ASR::Variable_t>(sym);
+                    if (var->m_presence == ASR::presenceType::Optional
+                            && var->m_intent != ASRUtils::intent_local) {
+                        found = &x;
+                    }
+                }
+            }
+            void visit_ArraySize(const ASR::ArraySize_t &) {}
+            void visit_ArrayBound(const ASR::ArrayBound_t &) {}
+            void visit_StringLen(const ASR::StringLen_t &) {}
+            void visit_TypeInquiry(const ASR::TypeInquiry_t &) {}
+            void visit_StructInstanceMember(const ASR::StructInstanceMember_t &x) {
+                if (!is_type_param_inquiry(x)) {
+                    ASR::BaseWalkVisitor<OptionalDummyFinder>::visit_StructInstanceMember(x);
+                }
+            }
+        } optional_finder;
+        optional_finder.visit_expr(*e);
+        if (optional_finder.found) {
+            std::string var_name = ASRUtils::symbol_name(optional_finder.found->m_v);
+            diag.add(Diagnostic("the optional dummy argument '" + var_name + "' "
+                "cannot appear in a specification expression",
+                Level::Error, Stage::Semantic, {
+                    Label("the value of '" + var_name + "' is read to give a "
+                        "length type parameter value",
+                        {optional_finder.found->base.base.loc})}));
+            return false;
+        }
+        SpecificationExprLocalFinder finder(*this);
+        finder.visit_expr(*e);
+        if (finder.local_sym) {
+            std::string var_name = ASRUtils::symbol_name(finder.local_sym);
+            diag.add(Diagnostic(
+                "the variable '" + var_name + "' is local to this scoping unit, so "
+                "it cannot appear in a specification expression",
+                Level::Error, Stage::Semantic, {
+                    Label("the value of '" + var_name + "' is read to give a "
+                        "length type parameter value", {finder.local_loc}),
+                    Label("'" + var_name + "' is declared here",
+                        {finder.local_sym->base.loc}, false)}));
+            return false;
+        }
+        return true;
+    }
+
+    // Whether the derived type `sym` is parameterized: it, or the type it is
+    // an instance of for some kind type parameter values, has type
+    // parameters.
+    bool is_parameterized_struct(ASR::symbol_t* sym) {
+        sym = ASRUtils::symbol_get_past_external(sym);
+        if (!ASR::is_a<ASR::Struct_t>(*sym)) return false;
+        ASR::Struct_t* s = ASR::down_cast<ASR::Struct_t>(sym);
+        if (s->n_kind_params > 0 || s->n_type_params > 0) return true;
+        for (auto &item : ASRUtils::symbol_parent_symtab(sym)->get_scope()) {
+            if (is_pdt_instantiation_of(sym, item.second)) return true;
+        }
+        return false;
+    }
+
+    // C1565 (15.6.2.1): a dummy data object of a procedure with BIND(C) is
+    // interoperable, which an object of a parameterized derived type is not
+    // (18.3.4, C1802).
+    void check_bind_c_pdt_dummies(const ASR::Function_t &f) {
+        if (ASRUtils::get_FunctionType(f)->m_abi != ASR::abiType::BindC) return;
+        for (size_t i = 0; i < f.n_args; i++) {
+            if (!ASR::is_a<ASR::Var_t>(*f.m_args[i])) continue;
+            ASR::symbol_t* sym = ASRUtils::symbol_get_past_external(
+                ASR::down_cast<ASR::Var_t>(f.m_args[i])->m_v);
+            if (!ASR::is_a<ASR::Variable_t>(*sym)) continue;
+            ASR::Variable_t* v = ASR::down_cast<ASR::Variable_t>(sym);
+            if (!ASR::is_a<ASR::StructType_t>(*ASRUtils::extract_type(v->m_type))
+                    || v->m_type_declaration == nullptr
+                    || !is_parameterized_struct(v->m_type_declaration)) {
+                continue;
+            }
+            diag.add(Diagnostic("a dummy argument of a procedure with the BIND "
+                "attribute must be interoperable, so it cannot be of a "
+                "parameterized derived type", Level::Error, Stage::Semantic, {
+                    Label("'" + std::string(v->m_name) + "' is of a parameterized "
+                        "derived type", {v->base.base.loc})}));
+        }
+    }
+
+    // `integer, len :: s`, which declares the length type parameter `s`.
+    AST::decl_stmt_t* make_len_type_param_def(const AST::var_sym_t &s) {
+        AST::decl_attribute_t* int_type = AST::down_cast<AST::decl_attribute_t>(
+            AST::make_AttrType_t(al, s.loc, AST::decl_typeType::TypeInteger,
+                nullptr, 0, nullptr, nullptr, AST::symbolType::None));
+        Vec<AST::decl_attribute_t*> attrs;
+        attrs.reserve(al, 1);
+        attrs.push_back(al, AST::down_cast<AST::decl_attribute_t>(
+            AST::make_SimpleAttribute_t(al, s.loc, AST::simple_attributeType::AttrLen)));
+        Vec<AST::var_sym_t> syms;
+        syms.reserve(al, 1);
+        syms.push_back(al, s);
+        return AST::down_cast<AST::decl_stmt_t>(AST::make_Declaration_t(al, s.loc,
+            int_type, attrs.p, attrs.size(), syms.p, syms.size(), nullptr));
+    }
+
     // Whether an expression in the type `t` refers to one of `syms`.
     static bool type_refers_to(ASR::ttype_t* t, const std::set<ASR::symbol_t*> &syms) {
         struct Finder : public ASR::BaseWalkVisitor<Finder> {
@@ -14033,7 +14616,8 @@ public:
         s->n_len_members = len_members.size();
     }
 
-    void visit_DerivedTypeUtil(const AST::DerivedType_t &x) {
+    void visit_DerivedTypeUtil(const AST::DerivedType_t &x_in) {
+        const AST::DerivedType_t &x = check_type_param_definitions(x_in);
         std::string dt_name = to_lower(x.m_name);
         bool is_abstract = false;
         bool is_deferred = false;

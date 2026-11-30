@@ -395,6 +395,7 @@ public:
     // Checks that depend only on the target of an assignment, not its value.
     void check_assignment_target(ASR::expr_t* target,
             const Location& assignment_loc) {
+        check_not_type_param_inquiry(target, "assigned to");
         PureChecks::check_assignment_target(
             extract_assignment_base_symbol(target), current_scope,
             assignment_loc, diag, compiler_options);
@@ -6027,6 +6028,136 @@ public:
         }
     }
 
+    // The length type parameter values of the derived type of `t`, or
+    // nullptr when it has none.
+    static ASR::StructType_t* len_pdt_type(ASR::ttype_t* t) {
+        if (t == nullptr) return nullptr;
+        t = ASRUtils::extract_type(t);
+        if (!ASR::is_a<ASR::StructType_t>(*t)) return nullptr;
+        ASR::StructType_t* st = ASR::down_cast<ASR::StructType_t>(t);
+        return st->n_len_values > 0 ? st : nullptr;
+    }
+
+    // 15.5.2.6 and 15.5.2.7: the actual argument of an allocatable or
+    // pointer dummy argument defers the same length type parameters.
+    void check_deferred_len_type_params_agree(ASR::Variable_t* dummy,
+            ASR::expr_t* actual) {
+        bool is_alloc = ASRUtils::is_allocatable(dummy->m_type);
+        if (!is_alloc && !ASRUtils::is_pointer(dummy->m_type)) return;
+        ASR::StructType_t* d = len_pdt_type(dummy->m_type);
+        ASR::StructType_t* a = len_pdt_type(ASRUtils::expr_type(actual));
+        if (d == nullptr || a == nullptr || dummy->m_type_declaration == nullptr) return;
+        ASR::symbol_t* s = ASRUtils::symbol_get_past_external(dummy->m_type_declaration);
+        if (!ASR::is_a<ASR::Struct_t>(*s)) return;
+        auto params = ASRUtils::get_len_type_params(ASR::down_cast<ASR::Struct_t>(s));
+        for (size_t j = 0; j < d->n_len_values && j < a->n_len_values && j < params.size(); j++) {
+            bool d_deferred = d->m_len_values[j].m_kind == ASR::string_length_kindType::DeferredLength;
+            bool a_deferred = a->m_len_values[j].m_kind == ASR::string_length_kindType::DeferredLength;
+            if (d_deferred == a_deferred) continue;
+            std::string p = params[j].second->m_name;
+            std::string what = is_alloc ? "allocatable" : "pointer";
+            diag.add(Diagnostic("the type parameter '" + p + "' of the " + what
+                + " dummy argument '" + std::string(dummy->m_name) + "' is "
+                + (d_deferred ? "deferred, so it must also be deferred in the "
+                    "actual argument" : "not deferred, so it cannot be deferred "
+                    "in the actual argument"),
+                Level::Error, Stage::Semantic, {
+                    Label("", {actual->base.loc}),
+                    Label("dummy argument declared here", {dummy->base.base.loc}, false)}));
+            throw SemanticAbort();
+        }
+    }
+
+    // C937, C939, C949 and C702 for the length type parameters of the
+    // allocations `args` of an ALLOCATE statement, whose type-specs are
+    // `type_specs` (nullptr for an allocation without one).
+    void check_allocate_len_type_params(const Vec<ASR::alloc_arg_t>& args,
+            const std::vector<AST::expr_t*>& type_specs, bool has_source,
+            bool has_mold) {
+        bool error = false;
+        for (size_t i = 0; i < args.size(); i++) {
+            ASR::expr_t* object = args[i].m_a;
+            if (object == nullptr) continue;
+            AST::expr_t* spec = i < type_specs.size() ? type_specs[i] : nullptr;
+            ASR::StructType_t* obj_t = len_pdt_type(ASRUtils::expr_type(object));
+            if (spec != nullptr && (has_source || has_mold)) {
+                // C949
+                diag.add(Diagnostic(std::string("an ALLOCATE statement cannot have "
+                    "both a type-spec and ") + (has_source ? "SOURCE=" : "MOLD="),
+                    Level::Error, Stage::Semantic, {Label("", {spec->base.loc})}));
+                throw SemanticAbort();
+            }
+            if (spec == nullptr) {
+                if (has_source || has_mold || obj_t == nullptr) continue;
+                for (size_t j = 0; j < obj_t->n_len_values; j++) {
+                    if (obj_t->m_len_values[j].m_kind
+                            == ASR::string_length_kindType::DeferredLength) {
+                        // C937
+                        diag.add(Diagnostic("an allocate-object with a deferred "
+                            "type parameter needs a type-spec, SOURCE= or MOLD=",
+                            Level::Error, Stage::Semantic, {
+                                Label("", {object->base.loc})}));
+                        error = true;
+                        break;
+                    }
+                }
+                continue;
+            }
+            ASR::StructType_t* spec_t = len_pdt_type(args[i].m_type);
+            if (spec_t == nullptr) continue;
+            bool is_dummy = false;
+            if (ASR::is_a<ASR::Var_t>(*object)) {
+                ASR::symbol_t* sym = ASRUtils::symbol_get_past_external(
+                    ASR::down_cast<ASR::Var_t>(object)->m_v);
+                is_dummy = ASR::is_a<ASR::Variable_t>(*sym) && ASRUtils::is_arg_dummy(
+                    ASR::down_cast<ASR::Variable_t>(sym)->m_intent);
+            }
+            std::vector<std::string> names;
+            if (args[i].m_sym_subclass) {
+                ASR::symbol_t* s = ASRUtils::symbol_get_past_external(args[i].m_sym_subclass);
+                if (ASR::is_a<ASR::Struct_t>(*s)) {
+                    for (auto &p : ASRUtils::get_len_type_params(ASR::down_cast<ASR::Struct_t>(s))) {
+                        names.push_back(p.second->m_name);
+                    }
+                }
+            }
+            for (size_t j = 0; j < spec_t->n_len_values; j++) {
+                ASR::type_param_value_t &v = spec_t->m_len_values[j];
+                std::string name = j < names.size() ? "'" + names[j] + "' " : "";
+                bool obj_assumed = is_dummy && obj_t && j < obj_t->n_len_values
+                    && obj_t->m_len_values[j].m_kind
+                        == ASR::string_length_kindType::AssumedLength;
+                if (v.m_kind == ASR::string_length_kindType::DeferredLength) {
+                    // C702
+                    diag.add(Diagnostic("a deferred type parameter value `:` is not "
+                        "allowed in the type-spec of an ALLOCATE statement",
+                        Level::Error, Stage::Semantic, {Label("", {v.loc})}));
+                    error = true;
+                } else if (v.m_kind == ASR::string_length_kindType::AssumedLength
+                        && !obj_assumed) {
+                    // C939
+                    diag.add(Diagnostic("an assumed type parameter value `*` in the "
+                        "type-spec requires each allocate-object to be a dummy "
+                        "argument whose type parameter " + name + "is assumed",
+                        Level::Error, Stage::Semantic, {
+                            Label("", {v.loc}),
+                            Label("allocate-object", {object->base.loc}, false)}));
+                    error = true;
+                } else if (v.m_kind != ASR::string_length_kindType::AssumedLength
+                        && obj_assumed) {
+                    // C939
+                    diag.add(Diagnostic("the type parameter " + name + "of the "
+                        "allocate-object is assumed, so the type-spec must give "
+                        "it as `*`", Level::Error, Stage::Semantic, {
+                            Label("", {v.loc}),
+                            Label("allocate-object", {object->base.loc}, false)}));
+                    error = true;
+                }
+            }
+        }
+        if (error) throw SemanticAbort();
+    }
+
     // Lowers the type-spec of a typed allocation into the type fields of
     // `alloc_arg`. Returns the symbol that the type name of a derived-type-spec
     // resolves to, and nullptr for an intrinsic type-spec.
@@ -6241,6 +6372,8 @@ public:
                 throw SemanticAbort();
             }
         }
+        // The type-spec of each allocation, or nullptr
+        std::vector<AST::expr_t*> alloc_arg_type_specs;
         ASR::alloc_arg_t type_spec_arg;
         type_spec_arg.m_len_expr = nullptr;
         type_spec_arg.m_type = nullptr;
@@ -6470,6 +6603,7 @@ public:
                     new_arg.m_sym_subclass, arg_type_spec_template,
                     arg_type_spec->base.loc);
             }
+            alloc_arg_type_specs.push_back(arg_type_spec);
             alloc_args_vec.push_back(al, new_arg);
         }
 
@@ -6515,6 +6649,9 @@ public:
                 set_string_len_if_needed(x, alloc_args_vec, mold_cond, mold);
             }
         }
+
+        check_allocate_len_type_params(alloc_args_vec, alloc_arg_type_specs,
+            source_cond, mold_cond);
 
         // When source is a FunctionCall, materialize it into a temporary
         // variable so the function is called only once. Without this, the
@@ -7393,6 +7530,67 @@ public:
                     select_rank_body.size(), select_rank_default.p, select_rank_default.size());
     }
 
+    // C1165, C1167 and C1168 for the derived type `guard` of a type guard,
+    // whose derived-type-spec at `loc` gives the length type parameter
+    // values `len_values`, of the SELECT TYPE construct with `selector`.
+    // Each error is reported without aborting.
+    // The declared type of the selector `selector` of a SELECT TYPE
+    // construct, or nullptr when it is unlimited polymorphic or not known.
+    static ASR::symbol_t* selector_declared_type(ASR::expr_t* selector) {
+        if (ASRUtils::is_unlimited_polymorphic_type(selector)
+                || !(ASR::is_a<ASR::Var_t>(*selector)
+                    || ASR::is_a<ASR::StructInstanceMember_t>(*selector))) {
+            return nullptr;
+        }
+        ASR::symbol_t* declared = ASRUtils::get_struct_sym_from_struct_expr(selector);
+        return declared ? ASRUtils::symbol_get_past_external(declared) : nullptr;
+    }
+
+    void check_type_guard(ASR::expr_t* selector, ASR::symbol_t* declared, ASR::symbol_t* guard,
+            ASR::type_param_value_t* len_values, size_t n_len_values,
+            bool is_class, const Location &loc,
+            std::set<std::pair<bool, ASR::symbol_t*>> &seen) {
+        if (guard == nullptr) return;
+        ASR::symbol_t* g = ASRUtils::symbol_get_past_external(guard);
+        if (!ASR::is_a<ASR::Struct_t>(*g)) return;
+        for (size_t i = 0; i < n_len_values; i++) {
+            if (len_values[i].m_kind != ASR::string_length_kindType::AssumedLength) {
+                // C1165
+                diag.add(Diagnostic("every length type parameter in the "
+                    "derived-type-spec of a type guard must be assumed",
+                    Level::Error, Stage::Semantic, {
+                        Label("help: use `*` for this length type parameter",
+                            {len_values[i].loc})}));
+                break;
+            }
+        }
+        if (declared != nullptr) {
+            bool extends = false;
+            for (ASR::symbol_t* t = g; t && !extends && ASR::is_a<ASR::Struct_t>(*t);
+                    t = ASRUtils::symbol_get_past_external(
+                        ASR::down_cast<ASR::Struct_t>(t)->m_parent)) {
+                extends = t == declared || is_pdt_instantiation_of(t, declared)
+                    || is_pdt_instantiation_of(declared, t);
+            }
+            if (!extends) {
+                // C1167
+                diag.add(Diagnostic("the type '" + std::string(ASRUtils::symbol_name(g))
+                    + "' of the type guard is not an extension of the declared "
+                    "type '" + std::string(ASRUtils::symbol_name(declared))
+                    + "' of the selector", Level::Error, Stage::Semantic, {
+                        Label("", {loc}),
+                        Label("selector", {selector->base.loc}, false)}));
+            }
+        }
+        if (!seen.insert({is_class, g}).second) {
+            // C1168
+            diag.add(Diagnostic(std::string("the same type and kind type parameter "
+                "values are specified in more than one ") + (is_class ? "CLASS IS"
+                : "TYPE IS") + " type guard", Level::Error, Stage::Semantic, {
+                    Label("", {loc})}));
+        }
+    }
+
     void visit_SelectType(const AST::SelectType_t& x) {
         all_loops_blocks_nesting++;
         // TODO: We might need to re-order all ASR::TypeStmtName
@@ -7568,6 +7766,10 @@ public:
             return result;
         };
 
+        // The derived types of the CLASS IS (true) and TYPE IS (false)
+        // type guards seen so far (C1168)
+        std::set<std::pair<bool, ASR::symbol_t*>> seen_guards;
+        ASR::symbol_t* selector_declared = selector_declared_type(m_selector);
         for( size_t i = 0; i < x.n_body; i++ ) {
             SymbolTable* parent_scope = current_scope;
             current_scope = al.make_new<SymbolTable>(parent_scope);
@@ -7617,7 +7819,12 @@ public:
                             AST::down_cast<AST::TypeStmtType_t>(x.m_body[i]);
                         guard_body = type_stmt->m_body;
                         guard_n_body = type_stmt->n_body;
-                        sym = resolve_derived_type_spec(class_guard_spec);
+                        Vec<ASR::type_param_value_t> guard_len_values;
+                        guard_len_values.reserve(al, 0);
+                        sym = resolve_derived_type_spec(class_guard_spec, &guard_len_values);
+                        check_type_guard(m_selector, selector_declared, sym, guard_len_values.p,
+                            guard_len_values.size(), true, class_guard_spec->base.base.loc,
+                            seen_guards);
                     } else {
                         AST::ClassStmt_t* class_stmt = AST::down_cast<AST::ClassStmt_t>(x.m_body[i]);
                         guard_body = class_stmt->m_body;
@@ -7824,6 +8031,14 @@ public:
                         ? ASRUtils::symbol_get_past_external(type_declaration) : nullptr;
                     if (struct_sym && ASR::is_a<ASR::Struct_t>(*struct_sym)) {
                         ASR::symbol_t* sym = type_declaration;
+                        ASR::ttype_t* guard_t = selector_type
+                            ? ASRUtils::extract_type(selector_type) : nullptr;
+                        ASR::StructType_t* guard_st = guard_t && ASR::is_a<ASR::StructType_t>(*guard_t)
+                            ? ASR::down_cast<ASR::StructType_t>(guard_t) : nullptr;
+                        check_type_guard(m_selector, selector_declared, sym,
+                            guard_st ? guard_st->m_len_values : nullptr,
+                            guard_st ? guard_st->n_len_values : 0, false,
+                            type_stmt_type->m_vartype->base.loc, seen_guards);
                         if (assoc_variable) {
                             ASR::ttype_t* stype = ASRUtils::make_StructType_t_util(
                                 al, sym->base.loc, sym, true);
@@ -11339,6 +11554,7 @@ public:
                             {args[i].m_value->base.loc}, "");
                         throw SemanticAbort();
                     }
+                    check_deferred_len_type_params_agree(dummy_var, args[i].m_value);
                     if (ASRUtils::is_allocatable(dummy_type)) {
                         ASR::ttype_t* dummy_type_unwrapped = ASRUtils::type_get_past_array(
                             ASRUtils::type_get_past_allocatable(dummy_type));
@@ -11949,6 +12165,7 @@ public:
     void check_io_item_not_named_constant(ASR::expr_t *expr, bool is_input) {
         if (!ASR::is_a<ASR::ImpliedDoLoop_t>(*expr)) {
             if (is_input) {
+                check_not_type_param_inquiry(expr, "an input item");
                 check_io_variable_not_named_constant(expr,
                     "input item must be a variable, not a named constant");
             }

@@ -59,9 +59,9 @@ subroutine extends_with_type_param_values()
     end type
 end subroutine
 
-! The following three forms are syntactically valid (R701 allows `*` and `:`
-! as a type-param-value) and are rejected by constraints. They are here
-! because the parser does not accept them yet; once it does, they belong in
+! The following form is syntactically valid (R701 allows `*` as a
+! type-param-value) and is rejected by a constraint. It is here because the
+! parser does not accept it yet; once it does, it belongs in
 ! continue_compilation_pdt_len.f90.
 
 ! Invalid: an asterisk as a type-param-value in the derived-type-spec of a
@@ -74,31 +74,4 @@ subroutine asterisk_in_structure_constructor()
     end type
     type(t(2)) :: x
     x = t(*)([1.0, 2.0])
-end subroutine
-
-! Invalid: an asterisk in an ALLOCATE type-spec when the allocate-object is
-! not a dummy argument with an assumed type parameter (C939, 9.7.1.1)
-subroutine asterisk_in_allocate_of_local()
-    implicit none
-    type :: t(n)
-        integer, len :: n
-        real :: a(n)
-    end type
-    type(t(:)), allocatable :: x
-    allocate(t(*) :: x)
-end subroutine
-
-! Invalid: a CLASS IS type guard gives a deferred (colon) len type
-! parameter; every len type parameter must be assumed (C1165, 11.1.11.1)
-subroutine colon_in_class_is_guard(x)
-    implicit none
-    type :: t(n)
-        integer, len :: n
-        real :: a(n)
-    end type
-    class(*), intent(in) :: x
-    select type (x)
-    class is (t(:))
-        print *, 'matched'
-    end select
 end subroutine
