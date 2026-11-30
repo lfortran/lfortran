@@ -3397,6 +3397,7 @@ RUN(NAME pdt_25 LABELS gfortran llvm EXTRA_ARGS --realloc-lhs-arrays)
 # GFortran 15.3 rejects the structure constructor `pt(8)(x=1.0_8)`
 RUN(NAME pdt_26 LABELS llvm)
 RUN(NAME pdt_27 LABELS gfortran llvm) # components through the parent component of a specialization
+RUN(NAME pdt_28 LABELS gfortran llvm) # character components whose kind is a kind type parameter
 
 RUN(NAME derived_types_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME derived_types_02 LABELS gfortran llvm)

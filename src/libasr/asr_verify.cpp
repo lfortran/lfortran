@@ -5871,7 +5871,9 @@ public:
 
     void visit_String(const String_t &x){
 /*Check the character kind*/
-        require(ASRUtils::is_supported_character_kind(x.m_kind),
+        // A kind of 1000 or more is the placeholder of a kind type parameter
+        // in the template of a parameterized derived type.
+        require(ASRUtils::is_supported_character_kind(x.m_kind) || x.m_kind >= 1000,
             "String kind must be 1 or 4, found " + std::to_string(x.m_kind));
 /*General Check on the length*/ 
         // The length may reference an ExternalSymbol, which cannot be

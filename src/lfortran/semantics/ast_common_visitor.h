@@ -14316,6 +14316,12 @@ public:
                 if (it != sentinel_to_actual.end()) t->m_kind = it->second;
                 break;
             }
+            case ASR::ttypeType::String: {
+                ASR::String_t* t = ASR::down_cast<ASR::String_t>(base_type);
+                auto it = sentinel_to_actual.find(t->m_kind);
+                if (it != sentinel_to_actual.end()) t->m_kind = it->second;
+                break;
+            }
             default:
                 break;
         }
@@ -31831,7 +31837,11 @@ public:
                     RestrictedExprContext::KindParameter);
                 ASR::expr_t* kind_expr = ASRUtils::EXPR(tmp);
                 str->m_kind = ASRUtils::extract_kind<SemanticAbort>(kind_expr, kind_item->loc, diag);
-                if (!ASRUtils::is_supported_character_kind(str->m_kind)) {
+                // A kind parameter of a parameterized derived type has a
+                // placeholder value in its definition; each specialization
+                // replaces it by the actual kind.
+                if (!ASRUtils::is_supported_character_kind(str->m_kind)
+                        && !(is_derived_type && str->m_kind >= PDT_SENTINEL)) {
                     diag.add(diag::Diagnostic(
                         "kind " + std::to_string(str->m_kind) +
                         " is not supported for character, only 1 and 4 are",
