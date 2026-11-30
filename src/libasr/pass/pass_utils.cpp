@@ -1785,7 +1785,10 @@ namespace LCompilers {
             ASRUtils::ASRBuilder builder(al, loc);
             for( size_t k = 0; k < x->n_args; k++ ) {
                 ASR::expr_t* curr_init = x->m_args[k];
-                if( ASR::is_a<ASR::Cast_t>(*curr_init) ) {
+                // LOC of an array is one scalar element, not a cast of each element
+                if( ASR::is_a<ASR::Cast_t>(*curr_init) &&
+                    ASR::down_cast<ASR::Cast_t>(curr_init)->m_kind !=
+                        ASR::cast_kindType::PointerToInteger ) {
                     perform_cast = true;
                     cast_kind = ASR::down_cast<ASR::Cast_t>(curr_init)->m_kind;
                     casted_type = ASR::down_cast<ASR::Cast_t>(curr_init)->m_type;

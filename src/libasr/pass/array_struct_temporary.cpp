@@ -397,6 +397,13 @@ class ArrayVarCollector: public ASR::BaseWalkVisitor<ArrayVarCollector> {
 
     }
 
+    // LOC of an array is a scalar; its argument is not an operand.
+    void visit_Cast(const ASR::Cast_t& x) {
+        if( x.m_kind != ASR::cast_kindType::PointerToInteger ) {
+            ASR::BaseWalkVisitor<ArrayVarCollector>::visit_Cast(x);
+        }
+    }
+
 };
 
 /**
@@ -6279,12 +6286,82 @@ class ReplaceExprWithTemporary: public ASR::BaseExprReplacer<ReplaceExprWithTemp
         ASR::BaseExprReplacer<ReplaceExprWithTemporary>::replace_ArrayItem(x);
     }
 
+    // Whether `e` is a variable or a part of one selected with elements,
+    // sections without vector subscripts and components only.
+    static bool is_plain_designator(ASR::expr_t* e) {
+        while( true ) {
+            if( ASR::is_a<ASR::Var_t>(*e) ) {
+                return true;
+            } else if( ASR::is_a<ASR::ArrayItem_t>(*e) ) {
+                ASR::ArrayItem_t* item = ASR::down_cast<ASR::ArrayItem_t>(e);
+                if( ASRUtils::is_array_indexed_with_array_indices(item) ) {
+                    return false;
+                }
+                e = item->m_v;
+            } else if( ASR::is_a<ASR::ArraySection_t>(*e) ) {
+                ASR::ArraySection_t* section = ASR::down_cast<ASR::ArraySection_t>(e);
+                if( ASRUtils::is_array_indexed_with_array_indices(section) ) {
+                    return false;
+                }
+                e = section->m_v;
+            } else if( ASR::is_a<ASR::StructInstanceMember_t>(*e) ) {
+                e = ASR::down_cast<ASR::StructInstanceMember_t>(e)->m_v;
+            } else {
+                return false;
+            }
+        }
+    }
+
+    // Replaces inside the subscripts of the plain designator `e` only, so
+    // that no part of the object it names is copied.
+    void replace_designator_subscripts(ASR::expr_t* e) {
+        while( !ASR::is_a<ASR::Var_t>(*e) ) {
+            ASR::array_index_t* m_args = nullptr; size_t n_args = 0;
+            if( ASR::is_a<ASR::ArrayItem_t>(*e) ) {
+                ASR::ArrayItem_t* item = ASR::down_cast<ASR::ArrayItem_t>(e);
+                m_args = item->m_args; n_args = item->n_args;
+                e = item->m_v;
+            } else if( ASR::is_a<ASR::ArraySection_t>(*e) ) {
+                ASR::ArraySection_t* section = ASR::down_cast<ASR::ArraySection_t>(e);
+                m_args = section->m_args; n_args = section->n_args;
+                e = section->m_v;
+            } else {
+                e = ASR::down_cast<ASR::StructInstanceMember_t>(e)->m_v;
+            }
+            ASR::expr_t** current_expr_copy = current_expr;
+            for( size_t i = 0; i < n_args; i++ ) {
+                for( ASR::expr_t** index: {&m_args[i].m_left, &m_args[i].m_right,
+                        &m_args[i].m_step} ) {
+                    if( *index != nullptr ) {
+                        current_expr = index;
+                        replace_expr(*index);
+                    }
+                }
+            }
+            current_expr = current_expr_copy;
+        }
+    }
+
     // The argument of GetPointer is storage, e.g. `dst(lv(1))` passed by
     // sequence association, so it must not be replaced by a copy.
     void replace_GetPointer(ASR::GetPointer_t* x) {
         bool saved_context = in_array_context;
         in_array_context = false;
-        ASR::BaseExprReplacer<ReplaceExprWithTemporary>::replace_GetPointer(x);
+        if( is_plain_designator(x->m_arg) ) {
+            replace_designator_subscripts(x->m_arg);
+            // A section, or a component of every element of an array, has no
+            // address of its own: it is reached through a pointer to it.
+            if( ASRUtils::is_array(ASRUtils::expr_type(x->m_arg)) &&
+                !is_directly_addressable_expr(x->m_arg) ) {
+                ASR::expr_t** current_expr_copy = current_expr;
+                current_expr = &(x->m_arg);
+                generate_associate_for_array_section(current_expr, al,
+                    x->m_arg->base.loc, current_scope, current_body);
+                current_expr = current_expr_copy;
+            }
+        } else {
+            ASR::BaseExprReplacer<ReplaceExprWithTemporary>::replace_GetPointer(x);
+        }
         in_array_context = saved_context;
     }
 

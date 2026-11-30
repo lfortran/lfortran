@@ -5327,3 +5327,36 @@ subroutine associated_target_not_variable_in_continue_compilation_1()
     a => null()
     if (associated(a, 11)) print *, "bad"  ! {Error} 'target' argument of 'associated' intrinsic must be a pointer or target variable or function
 end subroutine
+
+! The argument of `loc` must be something that has an address.
+subroutine cc1_loc_of_expression()
+    integer :: cc1_loe_x
+    cc1_loe_x = 1
+    print *, loc(cc1_loe_x + 1)  ! {Error} the argument of `loc` must be a variable or a procedure
+end subroutine
+
+! A named constant, a `class(*)` object outside `select type` and a
+! polymorphic array are not accepted by `loc`.
+subroutine cc1_loc_of_named_constant(cc1_lnc_u, cc1_lnc_o)
+    type :: cc1_lnc_t
+        integer :: i
+    end type
+    class(*), intent(in) :: cc1_lnc_u
+    class(cc1_lnc_t), intent(in) :: cc1_lnc_o(:)
+    integer, parameter :: cc1_lnc_n = 5
+    integer, parameter :: cc1_lnc_a(2) = [1, 2]
+    print *, loc(cc1_lnc_n)  ! {Error} the argument of `loc` must be a variable or a procedure
+    print *, loc(cc1_lnc_a(2))  ! {Error} the argument of `loc` must be a variable or a procedure
+    print *, loc(cc1_lnc_u)  ! {Error} `loc` of a `class(*)` object is supported only inside `select type`
+    print *, loc(cc1_lnc_o)  ! {Error} `loc` of a polymorphic array is not supported yet
+end subroutine
+
+! `loc` of an array-valued pointer function has its own error.
+subroutine cc1_loc_of_array_pointer_function()
+    print *, loc(cc1_lapf_f())  ! {Error} `loc` of an array-valued pointer function is not supported yet
+contains
+    function cc1_lapf_f() result(cc1_lapf_r)
+        integer, pointer :: cc1_lapf_r(:)
+        cc1_lapf_r => null()
+    end function
+end subroutine

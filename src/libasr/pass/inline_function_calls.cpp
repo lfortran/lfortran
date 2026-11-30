@@ -63,6 +63,19 @@ class CollectReturnStmt: public ASR::BaseWalkVisitor<CollectReturnStmt> {
 
 };
 
+// Whether the visited code takes the address of an object (loc, c_loc)
+class AddressTakenFinder: public ASR::BaseWalkVisitor<AddressTakenFinder> {
+
+    public:
+
+    bool found = false;
+
+    void visit_GetPointer(const ASR::GetPointer_t& /*x*/) {
+        found = true;
+    }
+
+};
+
 class CollectCalls: public ASR::BaseWalkVisitor<CollectCalls> {
 
     public:
@@ -171,6 +184,16 @@ class InlineFunctionCalls: public ASR::BaseExprReplacer<InlineFunctionCalls> {
                     return false;
                 }
             }
+        }
+
+        // Inlining not possible as the address of a dummy would become the
+        // address of the local variable the actual argument is copied into.
+        AddressTakenFinder address_taken;
+        for( size_t i = 0; i < function->n_body; i++ ) {
+            address_taken.visit_stmt(*function->m_body[i]);
+        }
+        if( address_taken.found ) {
+            return false;
         }
 
         // ⁠Function should have only Variable symbols in its symtab.

@@ -78,6 +78,13 @@ class ArrayVarAddressReplacer: public ASR::BaseExprReplacer<ArrayVarAddressRepla
         // array argument is not an elemental operand of the expression.
     }
 
+    void replace_Cast(ASR::Cast_t* x) {
+        // LOC of an array is a scalar; the array is not an elemental operand.
+        if( x->m_kind != ASR::cast_kindType::PointerToInteger ) {
+            ASR::BaseExprReplacer<ArrayVarAddressReplacer>::replace_Cast(x);
+        }
+    }
+
     void replace_Var(ASR::Var_t* x) {
         if( ASRUtils::is_array(ASRUtils::symbol_type(x->m_v)) ) {
             vars.push_back(al, current_expr);
@@ -719,6 +726,13 @@ public:
         void visit_ArrayReshape(const ASR::ArrayReshape_t&) {}
         void visit_ArrayBound(const ASR::ArrayBound_t&) {}
         void visit_StringLen(const ASR::StringLen_t&) {}
+
+        // LOC of an array is a scalar; the array has no shape to contribute.
+        void visit_Cast(const ASR::Cast_t& x) {
+            if (x.m_kind != ASR::cast_kindType::PointerToInteger) {
+                ASR::BaseWalkVisitor<CollectComponentsFromElementalExpr>::visit_Cast(x);
+            }
+        }
 
         void visit_Var(const ASR::Var_t& x) {
             ASR::Var_t *xx = const_cast<ASR::Var_t*>(&x);
