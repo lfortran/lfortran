@@ -1,0 +1,13 @@
+{
+    "basename": "asr-computed_goto_non_integer_01-b2bcd48",
+    "cmd": "lfortran --semantics-only --continue-compilation --no-color {infile}",
+    "infile": "tests/errors/computed_goto_non_integer_01.f90",
+    "infile_hash": "5bd3695b05845db7ea3cb6d82a6468416cdd4a5b87a10faa95b1b606",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "asr-computed_goto_non_integer_01-b2bcd48.stderr",
+    "stderr_hash": "999e326ee7962d024b27b1cf6ab56762edd6a72422bafa7b71c94afc",
+    "returncode": 1
+}
