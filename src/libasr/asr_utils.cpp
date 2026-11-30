@@ -13095,6 +13095,32 @@ int KMP_string_match_count(std::string &s_var, std::string &sub) {
     return count;
 }
 
+ASR::expr_t* substitute_vars(Allocator& al, ASR::expr_t* e,
+        const std::map<ASR::symbol_t*, ASR::expr_t*> &subs) {
+    if (e == nullptr) return nullptr;
+    class Replacer : public ASR::BaseExprReplacer<Replacer> {
+    public:
+        Allocator &al;
+        const std::map<ASR::symbol_t*, ASR::expr_t*> &subs;
+        Replacer(Allocator &al, const std::map<ASR::symbol_t*, ASR::expr_t*> &subs)
+            : al(al), subs(subs) {}
+        void replace_Var(ASR::Var_t *v) {
+            auto it = subs.find(symbol_get_past_external(v->m_v));
+            if (it != subs.end()) {
+                ExprStmtDuplicator d(al);
+                *current_expr = d.duplicate_expr(it->second);
+            }
+        }
+    };
+    ExprStmtDuplicator duplicator(al);
+    duplicator.allow_procedure_calls = true;
+    ASR::expr_t* copy = duplicator.duplicate_expr(e);
+    Replacer r(al, subs);
+    r.current_expr = &copy;
+    r.replace_expr(copy);
+    return copy;
+}
+
 ASR::type_param_value_t* scope_free_len_values(ASR::StructType_t* st) {
     for (size_t i = 0; i < st->n_len_values; i++) {
         ASR::expr_t* v = st->m_len_values[i].m_value;
@@ -13103,6 +13129,125 @@ ASR::type_param_value_t* scope_free_len_values(ASR::StructType_t* st) {
         }
     }
     return st->n_len_values > 0 ? st->m_len_values : nullptr;
+}
+
+ASR::expr_t* fold_integer_expr(Allocator& al, ASR::expr_t* e) {
+    if (e == nullptr) return nullptr;
+    ASR::expr_t* value = ASRUtils::expr_value(e);
+    if (value && ASR::is_a<ASR::IntegerConstant_t>(*value)) return value;
+    switch (e->type) {
+        case ASR::exprType::IntegerBinOp: {
+            ASR::IntegerBinOp_t* b = ASR::down_cast<ASR::IntegerBinOp_t>(e);
+            ASR::expr_t* left = fold_integer_expr(al, b->m_left);
+            ASR::expr_t* right = fold_integer_expr(al, b->m_right);
+            if (!left || !right) return nullptr;
+            bool division_by_zero = false;
+            ASR::expr_t* r = fold_binop_constants(al, left, right, b->m_op,
+                e->base.loc, b->m_type, division_by_zero);
+            return r && ASR::is_a<ASR::IntegerConstant_t>(*r) ? r : nullptr;
+        }
+        case ASR::exprType::IntegerUnaryMinus: {
+            ASR::IntegerUnaryMinus_t* u = ASR::down_cast<ASR::IntegerUnaryMinus_t>(e);
+            ASR::expr_t* arg = fold_integer_expr(al, u->m_arg);
+            if (!arg) return nullptr;
+            return ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, e->base.loc,
+                -ASR::down_cast<ASR::IntegerConstant_t>(arg)->m_n, u->m_type));
+        }
+        case ASR::exprType::Cast: {
+            ASR::Cast_t* c = ASR::down_cast<ASR::Cast_t>(e);
+            if (c->m_kind != ASR::cast_kindType::IntegerToInteger) return nullptr;
+            ASR::expr_t* arg = fold_integer_expr(al, c->m_arg);
+            if (!arg) return nullptr;
+            return ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, e->base.loc,
+                ASR::down_cast<ASR::IntegerConstant_t>(arg)->m_n, c->m_type));
+        }
+        default:
+            return nullptr;
+    }
+}
+
+ASR::ttype_t* strip_struct_len_values(Allocator& al, ASR::ttype_t* t) {
+    switch (t->type) {
+        case ASR::ttypeType::Reference: {
+            ASR::ttype_t* inner = ASR::down_cast<ASR::Reference_t>(t)->m_type;
+            ASR::ttype_t* stripped = strip_struct_len_values(al, inner);
+            return stripped == inner ? t : ASRUtils::TYPE(ASR::make_Reference_t(al, t->base.loc, stripped));
+        }
+        case ASR::ttypeType::Pointer: {
+            ASR::ttype_t* inner = ASR::down_cast<ASR::Pointer_t>(t)->m_type;
+            ASR::ttype_t* stripped = strip_struct_len_values(al, inner);
+            return stripped == inner ? t : ASRUtils::TYPE(ASR::make_Pointer_t(al, t->base.loc, stripped));
+        }
+        case ASR::ttypeType::Allocatable: {
+            ASR::ttype_t* inner = ASR::down_cast<ASR::Allocatable_t>(t)->m_type;
+            ASR::ttype_t* stripped = strip_struct_len_values(al, inner);
+            return stripped == inner ? t : ASRUtils::TYPE(ASR::make_Allocatable_t(al, t->base.loc, stripped));
+        }
+        case ASR::ttypeType::Array: {
+            ASR::Array_t* a = ASR::down_cast<ASR::Array_t>(t);
+            ASR::ttype_t* stripped = strip_struct_len_values(al, a->m_type);
+            return stripped == a->m_type ? t : ASRUtils::TYPE(ASR::make_Array_t(al, t->base.loc,
+                stripped, a->m_dims, a->n_dims, a->m_physical_type, a->m_memory_space));
+        }
+        case ASR::ttypeType::StructType: {
+            ASR::StructType_t* st = ASR::down_cast<ASR::StructType_t>(t);
+            if (st->n_len_values == 0) return t;
+            return ASRUtils::TYPE(ASR::make_StructType_t(al, t->base.loc,
+                st->m_data_member_types, st->n_data_member_types,
+                st->m_member_function_types, st->n_member_function_types,
+                st->m_is_cstruct, st->m_is_unlimited_polymorphic, nullptr, 0));
+        }
+        default:
+            return t;
+    }
+}
+
+ASR::ttype_t* substitute_vars_in_type(Allocator& al, ASR::ttype_t* t,
+        const std::map<ASR::symbol_t*, ASR::expr_t*> &subs) {
+    switch (t->type) {
+        case ASR::ttypeType::Pointer:
+            return ASRUtils::TYPE(ASR::make_Pointer_t(al, t->base.loc,
+                substitute_vars_in_type(al, ASR::down_cast<ASR::Pointer_t>(t)->m_type, subs)));
+        case ASR::ttypeType::Allocatable:
+            return ASRUtils::TYPE(ASR::make_Allocatable_t(al, t->base.loc,
+                substitute_vars_in_type(al, ASR::down_cast<ASR::Allocatable_t>(t)->m_type, subs)));
+        case ASR::ttypeType::Array: {
+            ASR::Array_t* a = ASR::down_cast<ASR::Array_t>(t);
+            Vec<ASR::dimension_t> dims;
+            dims.reserve(al, a->n_dims);
+            for (size_t i = 0; i < a->n_dims; i++) {
+                ASR::dimension_t d = a->m_dims[i];
+                d.m_start = substitute_vars(al, d.m_start, subs);
+                d.m_length = substitute_vars(al, d.m_length, subs);
+                dims.push_back(al, d);
+            }
+            return ASRUtils::TYPE(ASR::make_Array_t(al, t->base.loc,
+                substitute_vars_in_type(al, a->m_type, subs), dims.p, dims.size(),
+                a->m_physical_type, a->m_memory_space));
+        }
+        case ASR::ttypeType::String: {
+            ASR::String_t* st = ASR::down_cast<ASR::String_t>(t);
+            return ASRUtils::TYPE(ASR::make_String_t(al, t->base.loc, st->m_kind,
+                substitute_vars(al, st->m_len, subs), st->m_len_kind, st->m_physical_type));
+        }
+        case ASR::ttypeType::StructType: {
+            ASR::StructType_t* st = ASR::down_cast<ASR::StructType_t>(t);
+            if (st->n_len_values == 0) return t;
+            Vec<ASR::type_param_value_t> values;
+            values.reserve(al, st->n_len_values);
+            for (size_t i = 0; i < st->n_len_values; i++) {
+                ASR::type_param_value_t v = st->m_len_values[i];
+                v.m_value = substitute_vars(al, v.m_value, subs);
+                values.push_back(al, v);
+            }
+            return ASRUtils::TYPE(ASR::make_StructType_t(al, t->base.loc,
+                st->m_data_member_types, st->n_data_member_types,
+                st->m_member_function_types, st->n_member_function_types,
+                st->m_is_cstruct, st->m_is_unlimited_polymorphic, values.p, values.size()));
+        }
+        default:
+            return t;
+    }
 }
 
 ASR::dimension_t* duplicate_dimensions(Allocator& al, ASR::dimension_t* m_dims, size_t n_dims) {
@@ -15913,7 +16058,9 @@ ASR::ttype_t* ReplaceWithFunctionParamVisitor::replace_args_with_FunctionParam(A
     // We need to substitute all direct argument variable references with
     // FunctionParam.
     duplicator.success = true;
-    t = duplicator.duplicate_ttype(t);
+    // Length type parameter values are not characteristics that an interface
+    // checks (each object has its own), so a signature does not keep them.
+    t = duplicator.duplicate_ttype(strip_struct_len_values(al, t));
     LCOMPILERS_ASSERT(duplicator.success);
     replace_ttype(t);
     return t;
