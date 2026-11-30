@@ -3401,6 +3401,9 @@ RUN(NAME pdt_28 LABELS gfortran llvm) # character components whose kind is a kin
 # GFortran 15.3 rejects a final subroutine for a specialization other than
 # the first one, `t(8)` with `t(4)`
 RUN(NAME pdt_29 LABELS llvm) # final subroutines of the specializations of a type
+# GFortran 15.3 rejects TYPE IS with the type parameter values of a type that
+# has only kind type parameters
+RUN(NAME pdt_30 LABELS llvm) # specialization made in the module of the type, used in a program
 
 RUN(NAME derived_types_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME derived_types_02 LABELS gfortran llvm)
