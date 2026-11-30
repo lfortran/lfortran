@@ -21329,7 +21329,7 @@ public:
         return handle_kind(kind);
     }
 
-    // A pointer function reference or an expression such as `(a)` is not a whole array: lbound is 1, ubound is the extent.
+    // A pointer function reference or an operation such as `(a)` is not a whole array: lbound is 1, ubound is the extent.
     ASR::asr_t* make_pointer_function_reference_bound(const Location& loc,
             ASR::expr_t* v, ASR::expr_t* dim, ASR::ttype_t* type,
             ASR::arrayboundType bound) {
@@ -21337,7 +21337,19 @@ public:
             return ASR::make_ArrayBound_t(al, loc, v, dim, type, bound,
                 make_ConstantWithType(make_IntegerConstant_t, 1, type, loc));
         }
-        return ASRUtils::make_ArraySize_t_util(al, loc, v, dim, type, nullptr, false);
+        ASR::dimension_t* v_dims = nullptr;
+        int64_t v_n_dims = ASRUtils::extract_dimensions_from_ttype(
+            ASRUtils::expr_type(v), v_dims);
+        int64_t dim_value = 0, length = 0;
+        ASR::expr_t* size_value = nullptr;
+        if( dim && ASRUtils::extract_value(ASRUtils::expr_value(dim), dim_value) &&
+                dim_value >= 1 && dim_value <= v_n_dims &&
+                v_dims[dim_value - 1].m_length &&
+                ASRUtils::extract_value(ASRUtils::expr_value(
+                    v_dims[dim_value - 1].m_length), length) ) {
+            size_value = make_ConstantWithType(make_IntegerConstant_t, length, type, loc);
+        }
+        return ASRUtils::make_ArraySize_t_util(al, loc, v, dim, type, size_value, false);
     }
 
     // The rank of an assumed-rank array is known only when the program runs,
@@ -21422,9 +21434,10 @@ public:
                 array_arg = x.m_keywords[i].m_value;
             }
         }
-        // Only a designator can be a whole array; the ASR of `(a)` or `+a` is the Var `a`.
-        bool is_not_whole_array = (ASR::is_a<ASR::FunctionCall_t>(*v_Var) &&
-            ASRUtils::is_pointer(ASRUtils::expr_type(v_Var))) ||
+        bool is_pointer_function_reference = ASR::is_a<ASR::FunctionCall_t>(*v_Var) &&
+            ASRUtils::is_pointer(ASRUtils::expr_type(v_Var));
+        // `(a)`, `+a` or `2*a` is not a whole array, although the ASR of `(a)` and `+a` is the Var `a`.
+        bool is_not_whole_array = is_pointer_function_reference ||
             (array_arg && !AST::is_a<AST::Name_t>(*array_arg) &&
                 !AST::is_a<AST::FuncCallOrArray_t>(*array_arg) &&
                 !AST::is_a<AST::CoarrayRef_t>(*array_arg));
@@ -21462,7 +21475,7 @@ public:
                                       bound, get_constant_array_bound(v_Var, i - 1, bound, type,
                                       x.base.base.loc))));
             }
-            bool all_bounds_constant = !is_not_whole_array;
+            bool all_bounds_constant = !is_pointer_function_reference;
             for (size_t i = 0; i < arr_args.size(); i++) {
                 all_bounds_constant = all_bounds_constant &&
                     ASRUtils::expr_value(arr_args[i]) != nullptr;
