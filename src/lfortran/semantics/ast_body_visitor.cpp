@@ -1984,6 +1984,58 @@ public:
                 }
             }
         }
+        // ACCESS='APPEND' is a nonstandard extension: sequential access
+        // positioned at the end of the file. A non-constant value is left
+        // for the runtime, because it may be a standard access mode.
+        if (a_access != nullptr) {
+            ASR::expr_t *access_value = ASRUtils::expr_value(a_access);
+            if (access_value != nullptr
+                    && ASR::is_a<ASR::StringConstant_t>(*access_value)) {
+                std::string acc = to_lower(ASR::down_cast<ASR::StringConstant_t>(
+                    access_value)->m_s);
+                rtrim(acc);
+                if (acc == "append") {
+                    if (a_position != nullptr) {
+                        ASR::expr_t *position_value = ASRUtils::expr_value(a_position);
+                        if (position_value != nullptr
+                                && ASR::is_a<ASR::StringConstant_t>(*position_value)) {
+                            std::string pos = ASR::down_cast<ASR::StringConstant_t>(
+                                position_value)->m_s;
+                            rtrim(pos);
+                            if (to_lower(pos) != "append") {
+                                diag.add(Diagnostic(
+                                    "`access='append'` conflicts with position='" + pos + "'",
+                                    Level::Error, Stage::Semantic, {
+                                        Label("use position='append', or a standard access value",
+                                            {a_position->base.loc})
+                                    }));
+                                throw SemanticAbort();
+                            }
+                        }
+                    }
+                    Location access_loc = a_access->base.loc;
+                    diag.semantic_warning_label(
+                        "`access='append'` is a non-standard extension",
+                        {access_loc},
+                        "use access='sequential', position='append'");
+                    auto open_string = [&](const std::string &value) {
+                        ASR::ttype_t *str_type = ASRUtils::TYPE(ASR::make_String_t(
+                            al, access_loc, 1,
+                            ASRUtils::EXPR(ASR::make_IntegerConstant_t(
+                                al, access_loc, (int64_t) value.size(),
+                                ASRUtils::TYPE(ASR::make_Integer_t(al, access_loc, 4)))),
+                            ASR::string_length_kindType::ExpressionLength,
+                            ASR::string_physical_typeType::DescriptorString));
+                        return ASRUtils::EXPR(ASR::make_StringConstant_t(
+                            al, access_loc, s2c(al, value), str_type));
+                    };
+                    a_access = open_string("sequential");
+                    if (a_position == nullptr) {
+                        a_position = open_string("append");
+                    }
+                }
+            }
+        }
         if (a_recl != nullptr &&
             a_access != nullptr &&
             ASR::is_a<ASR::StringConstant_t>(*a_access)) {
