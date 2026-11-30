@@ -1118,7 +1118,9 @@ namespace DateAndTime {
                 character(*) :: date
                 character(32) :: date_string_holder
                 call _lfortran_date(date_string_holder)
-                date = date_string_holder
+                ! CCYYMMDD is 8 characters. The C buffer is NUL-terminated,
+                ! so assign that value and let this assignment blank-pad.
+                date = date_string_holder(1:8)
             */
 
             // Create `_lfortran_date` interface
@@ -1135,9 +1137,10 @@ namespace DateAndTime {
             call_to_lfortran_date.push_back(al, {loc, ASRUtils::create_string_physical_cast(al, date_string_holder, ASR::CChar)});
             body.push_back(al, b.SubroutineCall(_lfortran_date, call_to_lfortran_date));
 
-            // Declare func_arg `date` + assign `date_string_holder` into func arg `date`
+            // Declare func_arg `date` + assign the 8-character value.
             fill_func_arg_sub("date", arg_types[0], Out);
-            body.push_back(al, b.Assignment(args[0], date_string_holder));
+            body.push_back(al, b.Assignment(args[0],
+                b.StringSection(date_string_holder, b.i32(1), b.i32(8))));
 
         } else {
             fill_func_arg_sub("date", real32, In);
@@ -1150,9 +1153,11 @@ namespace DateAndTime {
                     end subroutine
                 end interface
                 character(*) :: time
-                character(32) :: time_string_holder
+                character(13) :: time_string_holder
                 call _lfortran_time(time_string_holder)
-                time = time_string_holder
+                ! hhmmss.sss is 10 characters. The C buffer is NUL-terminated,
+                ! so assign that value and let this assignment blank-pad.
+                time = time_string_holder(1:10)
             */
 
             // Create `_lfortran_time` interface
@@ -1169,9 +1174,10 @@ namespace DateAndTime {
             call_to_lfortran_time.push_back(al, {loc, ASRUtils::create_string_physical_cast(al, time_string_holder, ASR::CChar)});
             body.push_back(al, b.SubroutineCall(_lfortran_time, call_to_lfortran_time));
 
-            // Declare func_arg `time` + assign `string_holder` into func arg `time`
+            // Declare func_arg `time` + assign the 10-character value.
             fill_func_arg_sub("time", arg_types[1], Out);
-            body.push_back(al, b.Assignment(args[1], time_string_holder));
+            body.push_back(al, b.Assignment(args[1],
+                b.StringSection(time_string_holder, b.i32(1), b.i32(10))));
         }  else {
             fill_func_arg_sub("time", real32, In);
         }
@@ -1183,9 +1189,11 @@ namespace DateAndTime {
                     end subroutine
                 end interface
                 character(*), intent(inout) :: zone
-                character(32) :: zone_string_holder
-                call _lfortran_time(zone_string_holder)
-                zone = zone_string_holder
+                character(12) :: zone_string_holder
+                call _lfortran_zone(zone_string_holder)
+                ! Shhmm is 5 characters. The C buffer is NUL-terminated,
+                ! so assign that value and let this assignment blank-pad.
+                zone = zone_string_holder(1:5)
             */
 
             // Create `_lfortran_zone` interface
@@ -1202,9 +1210,10 @@ namespace DateAndTime {
             call_to_lfortran_zone.push_back(al, {loc, ASRUtils::create_string_physical_cast(al, zone_string_holder, ASR::CChar)});
             body.push_back(al, b.SubroutineCall(_lfortran_zone, call_to_lfortran_zone));
 
-            // Declare func_arg `zone` + assign `string_holder` into func arg `zone`
+            // Declare func_arg `zone` + assign the 5-character value.
             fill_func_arg_sub("zone", arg_types[2], Out);
-            body.push_back(al, b.Assignment(args[2], zone_string_holder));
+            body.push_back(al, b.Assignment(args[2],
+                b.StringSection(zone_string_holder, b.i32(1), b.i32(5))));
         } else {
             fill_func_arg_sub("zone", real32, In);
         }
