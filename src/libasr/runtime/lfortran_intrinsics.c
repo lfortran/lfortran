@@ -10733,6 +10733,8 @@ _lfortran_open(int32_t unit_num,
 
     bool unit_file_bin;
     int access_id;
+    // Set when ACCESS evaluates to the nonstandard value APPEND.
+    bool access_positions_at_end = false;
     bool read_access = true;
     bool write_access = true;
     bool blank_zero = false;
@@ -10794,6 +10796,11 @@ _lfortran_open(int32_t unit_num,
     } else if (streql(access_c,
                       "direct")) {  // TODO: Handle 'direct' as access while reading or writing
         access_id = 2;
+    } else if (streql(access_c, "append")) {
+        // Sequential access, positioned at end. Constants are rewritten
+        // before code generation; a runtime value still arrives here.
+        access_id = 0;
+        access_positions_at_end = true;
     } else {
         if (iostat != NULL) {
             *iostat = 5002;
@@ -10949,13 +10956,25 @@ _lfortran_open(int32_t unit_num,
                 return 0;
             }
         }
-        // Handle position='append': seek to end of file
-        if (fd && position != NULL && position_len > 0) {
-            char* position_c = to_c_string((const fchar*)position, position_len);
-            if (streql(position_c, "append")) {
-                fseek(fd, 0, SEEK_END);
+        // POSITION='APPEND' seeks to end. ACCESS='APPEND' does too, unless
+        // an explicit POSITION other than append says otherwise.
+        bool seek_end = access_positions_at_end;
+        if (position != NULL && position_len > 0) {
+            if (fortran_str_eq(position, position_len, "append")) {
+                seek_end = true;
+            } else {
+                int64_t trimmed = position_len;
+                while (trimmed > 0
+                        && isspace((unsigned char) position[trimmed - 1])) {
+                    trimmed--;
+                }
+                if (trimmed > 0) {
+                    seek_end = false;
+                }
             }
-            internal_free(position_c);
+        }
+        if (fd && seek_end) {
+            fseek(fd, 0, SEEK_END);
         }
         // f_name_c is stored in the unit table, do not free it
         store_unit_file(unit_num, f_name_c, fd, unit_file_bin, access_id, read_access, write_access, delim_value, blank_zero, record_length, sign_mode, decimal_mode, encoding_mode, round_mode_val, pad_mode);
