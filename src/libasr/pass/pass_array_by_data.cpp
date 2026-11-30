@@ -1556,7 +1556,11 @@ class EditProcedureCallsVisitor : public ASR::ASRPassBaseWalkVisitor<EditProcedu
                 }
             }
             xx.m_name = new_func_sym_;
-            xx.m_original_name = new_func_sym_;
+            // m_name is the specialised callee: one integer extent follows
+            // each assumed-shape dummy. m_original_name stays the procedure
+            // the user wrote. Its dummy list is the Fortran signature the
+            // runtime size check names and numbers.
+            xx.m_original_name = subrout_sym;
             xx.m_args = new_args.p;
             xx.n_args = new_args.size();
         }
