@@ -147,6 +147,9 @@ public:
         ASR::BaseExprReplacer<Collector>::replace_ArrayItem(x);
     }
 
+    // The check is not a read of an element beside the one it guards.
+    void replace_exprs_in_runtime_check(ASR::stmt_t *) {}
+
 private:
     void consider(ASR::expr_t **slot, ASR::ArrayItem_t *x) {
         if (!ASR::is_a<ASR::Var_t>(*x->m_v) || x->n_args == 0) return;
@@ -348,6 +351,8 @@ private:
         void visit_Var(const ASR::Var_t &x) {
             symbols.insert(ASRUtils::symbol_get_past_external(x.m_v));
         }
+        // The index a check names is the subscript, already read above.
+        void visit_RuntimeCheck(const ASR::RuntimeCheck_t &) {}
     };
 
     // The slots of the elements of arrays that `e` reads for certain: not

@@ -322,6 +322,303 @@
                                                         ColMajor
                                                         ()
                                                         .false.
+                                                        [(RuntimeCheck
+                                                            (LogicalNot
+                                                                (IntrinsicImpureFunction
+                                                                    Allocated
+                                                                    [(StructInstanceMember
+                                                                        (Var 13 self)
+                                                                        9 1_toml_vector_lst
+                                                                        (Allocatable
+                                                                            (Array
+                                                                                (StructType
+                                                                                    [(Allocatable
+                                                                                        (StructType
+                                                                                            [(Allocatable
+                                                                                                (String 1 () DeferredLength DescriptorString)
+                                                                                            )]
+                                                                                            []
+                                                                                            .false.
+                                                                                            .false.
+                                                                                        )
+                                                                                    )]
+                                                                                    []
+                                                                                    .true.
+                                                                                    .false.
+                                                                                )
+                                                                                [(()
+                                                                                ())]
+                                                                                DescriptorArray
+                                                                                Global
+                                                                            )
+                                                                        )
+                                                                        ()
+                                                                    )]
+                                                                    0
+                                                                    (Logical 4)
+                                                                    ()
+                                                                )
+                                                                (Logical 4)
+                                                                ()
+                                                            )
+                                                            Unallocated
+                                                            self%lst
+                                                            "Array '%s' is indexed but not allocated."
+                                                            [(StringConstant
+                                                                "self%lst"
+                                                                (String 1 (IntegerConstant 8 (Integer 8) Decimal) ExpressionLength DescriptorString)
+                                                            )]
+                                                            [(.true.
+                                                            ""
+                                                            [(StructInstanceMember
+                                                                (Var 13 self)
+                                                                9 1_toml_vector_lst
+                                                                (Allocatable
+                                                                    (Array
+                                                                        (StructType
+                                                                            [(Allocatable
+                                                                                (StructType
+                                                                                    [(Allocatable
+                                                                                        (String 1 () DeferredLength DescriptorString)
+                                                                                    )]
+                                                                                    []
+                                                                                    .false.
+                                                                                    .false.
+                                                                                )
+                                                                            )]
+                                                                            []
+                                                                            .true.
+                                                                            .false.
+                                                                        )
+                                                                        [(()
+                                                                        ())]
+                                                                        DescriptorArray
+                                                                        Global
+                                                                    )
+                                                                )
+                                                                ()
+                                                            )]
+                                                            [])]
+                                                        )
+                                                        (RuntimeCheck
+                                                            (LogicalBinOp
+                                                                (IntegerCompare
+                                                                    (Cast
+                                                                        (Var 13 i)
+                                                                        IntegerToInteger
+                                                                        (Integer 8)
+                                                                        ()
+                                                                        ()
+                                                                    )
+                                                                    Lt
+                                                                    (ArrayBound
+                                                                        (StructInstanceMember
+                                                                            (Var 13 self)
+                                                                            9 1_toml_vector_lst
+                                                                            (Allocatable
+                                                                                (Array
+                                                                                    (StructType
+                                                                                        [(Allocatable
+                                                                                            (StructType
+                                                                                                [(Allocatable
+                                                                                                    (String 1 () DeferredLength DescriptorString)
+                                                                                                )]
+                                                                                                []
+                                                                                                .false.
+                                                                                                .false.
+                                                                                            )
+                                                                                        )]
+                                                                                        []
+                                                                                        .true.
+                                                                                        .false.
+                                                                                    )
+                                                                                    [(()
+                                                                                    ())]
+                                                                                    DescriptorArray
+                                                                                    Global
+                                                                                )
+                                                                            )
+                                                                            ()
+                                                                        )
+                                                                        (IntegerConstant 1 (Integer 4) Decimal)
+                                                                        (Integer 8)
+                                                                        LBound
+                                                                        ()
+                                                                    )
+                                                                    (Logical 4)
+                                                                    ()
+                                                                )
+                                                                Or
+                                                                (IntegerCompare
+                                                                    (Cast
+                                                                        (Var 13 i)
+                                                                        IntegerToInteger
+                                                                        (Integer 8)
+                                                                        ()
+                                                                        ()
+                                                                    )
+                                                                    Gt
+                                                                    (ArrayBound
+                                                                        (StructInstanceMember
+                                                                            (Var 13 self)
+                                                                            9 1_toml_vector_lst
+                                                                            (Allocatable
+                                                                                (Array
+                                                                                    (StructType
+                                                                                        [(Allocatable
+                                                                                            (StructType
+                                                                                                [(Allocatable
+                                                                                                    (String 1 () DeferredLength DescriptorString)
+                                                                                                )]
+                                                                                                []
+                                                                                                .false.
+                                                                                                .false.
+                                                                                            )
+                                                                                        )]
+                                                                                        []
+                                                                                        .true.
+                                                                                        .false.
+                                                                                    )
+                                                                                    [(()
+                                                                                    ())]
+                                                                                    DescriptorArray
+                                                                                    Global
+                                                                                )
+                                                                            )
+                                                                            ()
+                                                                        )
+                                                                        (IntegerConstant 1 (Integer 4) Decimal)
+                                                                        (Integer 8)
+                                                                        UBound
+                                                                        ()
+                                                                    )
+                                                                    (Logical 4)
+                                                                    ()
+                                                                )
+                                                                (Logical 4)
+                                                                ()
+                                                            )
+                                                            ArrayIndex
+                                                            self%lst
+                                                            "Array '%s' index out of bounds. Tried to access index %d of dimension %d, but valid range is %d to %d."
+                                                            [(StringConstant
+                                                                "self%lst"
+                                                                (String 1 (IntegerConstant 8 (Integer 8) Decimal) ExpressionLength DescriptorString)
+                                                            )
+                                                            (Var 13 i)
+                                                            (IntegerConstant 1 (Integer 4) Decimal)
+                                                            (Cast
+                                                                (ArrayBound
+                                                                    (StructInstanceMember
+                                                                        (Var 13 self)
+                                                                        9 1_toml_vector_lst
+                                                                        (Allocatable
+                                                                            (Array
+                                                                                (StructType
+                                                                                    [(Allocatable
+                                                                                        (StructType
+                                                                                            [(Allocatable
+                                                                                                (String 1 () DeferredLength DescriptorString)
+                                                                                            )]
+                                                                                            []
+                                                                                            .false.
+                                                                                            .false.
+                                                                                        )
+                                                                                    )]
+                                                                                    []
+                                                                                    .true.
+                                                                                    .false.
+                                                                                )
+                                                                                [(()
+                                                                                ())]
+                                                                                DescriptorArray
+                                                                                Global
+                                                                            )
+                                                                        )
+                                                                        ()
+                                                                    )
+                                                                    (IntegerConstant 1 (Integer 4) Decimal)
+                                                                    (Integer 8)
+                                                                    LBound
+                                                                    ()
+                                                                )
+                                                                IntegerToInteger
+                                                                (Integer 4)
+                                                                ()
+                                                                ()
+                                                            )
+                                                            (Cast
+                                                                (ArrayBound
+                                                                    (StructInstanceMember
+                                                                        (Var 13 self)
+                                                                        9 1_toml_vector_lst
+                                                                        (Allocatable
+                                                                            (Array
+                                                                                (StructType
+                                                                                    [(Allocatable
+                                                                                        (StructType
+                                                                                            [(Allocatable
+                                                                                                (String 1 () DeferredLength DescriptorString)
+                                                                                            )]
+                                                                                            []
+                                                                                            .false.
+                                                                                            .false.
+                                                                                        )
+                                                                                    )]
+                                                                                    []
+                                                                                    .true.
+                                                                                    .false.
+                                                                                )
+                                                                                [(()
+                                                                                ())]
+                                                                                DescriptorArray
+                                                                                Global
+                                                                            )
+                                                                        )
+                                                                        ()
+                                                                    )
+                                                                    (IntegerConstant 1 (Integer 4) Decimal)
+                                                                    (Integer 8)
+                                                                    UBound
+                                                                    ()
+                                                                )
+                                                                IntegerToInteger
+                                                                (Integer 4)
+                                                                ()
+                                                                ()
+                                                            )]
+                                                            [(.true.
+                                                            ""
+                                                            [(StructInstanceMember
+                                                                (Var 13 self)
+                                                                9 1_toml_vector_lst
+                                                                (Allocatable
+                                                                    (Array
+                                                                        (StructType
+                                                                            [(Allocatable
+                                                                                (StructType
+                                                                                    [(Allocatable
+                                                                                        (String 1 () DeferredLength DescriptorString)
+                                                                                    )]
+                                                                                    []
+                                                                                    .false.
+                                                                                    .false.
+                                                                                )
+                                                                            )]
+                                                                            []
+                                                                            .true.
+                                                                            .false.
+                                                                        )
+                                                                        [(()
+                                                                        ())]
+                                                                        DescriptorArray
+                                                                        Global
+                                                                    )
+                                                                )
+                                                                ()
+                                                            )]
+                                                            [])]
+                                                        )]
                                                     )
                                                     9 1_toml_node_val
                                                     (Allocatable
@@ -396,6 +693,303 @@
                                                             ColMajor
                                                             ()
                                                             .false.
+                                                            [(RuntimeCheck
+                                                                (LogicalNot
+                                                                    (IntrinsicImpureFunction
+                                                                        Allocated
+                                                                        [(StructInstanceMember
+                                                                            (Var 13 self)
+                                                                            9 1_toml_vector_lst
+                                                                            (Allocatable
+                                                                                (Array
+                                                                                    (StructType
+                                                                                        [(Allocatable
+                                                                                            (StructType
+                                                                                                [(Allocatable
+                                                                                                    (String 1 () DeferredLength DescriptorString)
+                                                                                                )]
+                                                                                                []
+                                                                                                .false.
+                                                                                                .false.
+                                                                                            )
+                                                                                        )]
+                                                                                        []
+                                                                                        .true.
+                                                                                        .false.
+                                                                                    )
+                                                                                    [(()
+                                                                                    ())]
+                                                                                    DescriptorArray
+                                                                                    Global
+                                                                                )
+                                                                            )
+                                                                            ()
+                                                                        )]
+                                                                        0
+                                                                        (Logical 4)
+                                                                        ()
+                                                                    )
+                                                                    (Logical 4)
+                                                                    ()
+                                                                )
+                                                                Unallocated
+                                                                self%lst
+                                                                "Array '%s' is indexed but not allocated."
+                                                                [(StringConstant
+                                                                    "self%lst"
+                                                                    (String 1 (IntegerConstant 8 (Integer 8) Decimal) ExpressionLength DescriptorString)
+                                                                )]
+                                                                [(.true.
+                                                                ""
+                                                                [(StructInstanceMember
+                                                                    (Var 13 self)
+                                                                    9 1_toml_vector_lst
+                                                                    (Allocatable
+                                                                        (Array
+                                                                            (StructType
+                                                                                [(Allocatable
+                                                                                    (StructType
+                                                                                        [(Allocatable
+                                                                                            (String 1 () DeferredLength DescriptorString)
+                                                                                        )]
+                                                                                        []
+                                                                                        .false.
+                                                                                        .false.
+                                                                                    )
+                                                                                )]
+                                                                                []
+                                                                                .true.
+                                                                                .false.
+                                                                            )
+                                                                            [(()
+                                                                            ())]
+                                                                            DescriptorArray
+                                                                            Global
+                                                                        )
+                                                                    )
+                                                                    ()
+                                                                )]
+                                                                [])]
+                                                            )
+                                                            (RuntimeCheck
+                                                                (LogicalBinOp
+                                                                    (IntegerCompare
+                                                                        (Cast
+                                                                            (Var 13 i)
+                                                                            IntegerToInteger
+                                                                            (Integer 8)
+                                                                            ()
+                                                                            ()
+                                                                        )
+                                                                        Lt
+                                                                        (ArrayBound
+                                                                            (StructInstanceMember
+                                                                                (Var 13 self)
+                                                                                9 1_toml_vector_lst
+                                                                                (Allocatable
+                                                                                    (Array
+                                                                                        (StructType
+                                                                                            [(Allocatable
+                                                                                                (StructType
+                                                                                                    [(Allocatable
+                                                                                                        (String 1 () DeferredLength DescriptorString)
+                                                                                                    )]
+                                                                                                    []
+                                                                                                    .false.
+                                                                                                    .false.
+                                                                                                )
+                                                                                            )]
+                                                                                            []
+                                                                                            .true.
+                                                                                            .false.
+                                                                                        )
+                                                                                        [(()
+                                                                                        ())]
+                                                                                        DescriptorArray
+                                                                                        Global
+                                                                                    )
+                                                                                )
+                                                                                ()
+                                                                            )
+                                                                            (IntegerConstant 1 (Integer 4) Decimal)
+                                                                            (Integer 8)
+                                                                            LBound
+                                                                            ()
+                                                                        )
+                                                                        (Logical 4)
+                                                                        ()
+                                                                    )
+                                                                    Or
+                                                                    (IntegerCompare
+                                                                        (Cast
+                                                                            (Var 13 i)
+                                                                            IntegerToInteger
+                                                                            (Integer 8)
+                                                                            ()
+                                                                            ()
+                                                                        )
+                                                                        Gt
+                                                                        (ArrayBound
+                                                                            (StructInstanceMember
+                                                                                (Var 13 self)
+                                                                                9 1_toml_vector_lst
+                                                                                (Allocatable
+                                                                                    (Array
+                                                                                        (StructType
+                                                                                            [(Allocatable
+                                                                                                (StructType
+                                                                                                    [(Allocatable
+                                                                                                        (String 1 () DeferredLength DescriptorString)
+                                                                                                    )]
+                                                                                                    []
+                                                                                                    .false.
+                                                                                                    .false.
+                                                                                                )
+                                                                                            )]
+                                                                                            []
+                                                                                            .true.
+                                                                                            .false.
+                                                                                        )
+                                                                                        [(()
+                                                                                        ())]
+                                                                                        DescriptorArray
+                                                                                        Global
+                                                                                    )
+                                                                                )
+                                                                                ()
+                                                                            )
+                                                                            (IntegerConstant 1 (Integer 4) Decimal)
+                                                                            (Integer 8)
+                                                                            UBound
+                                                                            ()
+                                                                        )
+                                                                        (Logical 4)
+                                                                        ()
+                                                                    )
+                                                                    (Logical 4)
+                                                                    ()
+                                                                )
+                                                                ArrayIndex
+                                                                self%lst
+                                                                "Array '%s' index out of bounds. Tried to access index %d of dimension %d, but valid range is %d to %d."
+                                                                [(StringConstant
+                                                                    "self%lst"
+                                                                    (String 1 (IntegerConstant 8 (Integer 8) Decimal) ExpressionLength DescriptorString)
+                                                                )
+                                                                (Var 13 i)
+                                                                (IntegerConstant 1 (Integer 4) Decimal)
+                                                                (Cast
+                                                                    (ArrayBound
+                                                                        (StructInstanceMember
+                                                                            (Var 13 self)
+                                                                            9 1_toml_vector_lst
+                                                                            (Allocatable
+                                                                                (Array
+                                                                                    (StructType
+                                                                                        [(Allocatable
+                                                                                            (StructType
+                                                                                                [(Allocatable
+                                                                                                    (String 1 () DeferredLength DescriptorString)
+                                                                                                )]
+                                                                                                []
+                                                                                                .false.
+                                                                                                .false.
+                                                                                            )
+                                                                                        )]
+                                                                                        []
+                                                                                        .true.
+                                                                                        .false.
+                                                                                    )
+                                                                                    [(()
+                                                                                    ())]
+                                                                                    DescriptorArray
+                                                                                    Global
+                                                                                )
+                                                                            )
+                                                                            ()
+                                                                        )
+                                                                        (IntegerConstant 1 (Integer 4) Decimal)
+                                                                        (Integer 8)
+                                                                        LBound
+                                                                        ()
+                                                                    )
+                                                                    IntegerToInteger
+                                                                    (Integer 4)
+                                                                    ()
+                                                                    ()
+                                                                )
+                                                                (Cast
+                                                                    (ArrayBound
+                                                                        (StructInstanceMember
+                                                                            (Var 13 self)
+                                                                            9 1_toml_vector_lst
+                                                                            (Allocatable
+                                                                                (Array
+                                                                                    (StructType
+                                                                                        [(Allocatable
+                                                                                            (StructType
+                                                                                                [(Allocatable
+                                                                                                    (String 1 () DeferredLength DescriptorString)
+                                                                                                )]
+                                                                                                []
+                                                                                                .false.
+                                                                                                .false.
+                                                                                            )
+                                                                                        )]
+                                                                                        []
+                                                                                        .true.
+                                                                                        .false.
+                                                                                    )
+                                                                                    [(()
+                                                                                    ())]
+                                                                                    DescriptorArray
+                                                                                    Global
+                                                                                )
+                                                                            )
+                                                                            ()
+                                                                        )
+                                                                        (IntegerConstant 1 (Integer 4) Decimal)
+                                                                        (Integer 8)
+                                                                        UBound
+                                                                        ()
+                                                                    )
+                                                                    IntegerToInteger
+                                                                    (Integer 4)
+                                                                    ()
+                                                                    ()
+                                                                )]
+                                                                [(.true.
+                                                                ""
+                                                                [(StructInstanceMember
+                                                                    (Var 13 self)
+                                                                    9 1_toml_vector_lst
+                                                                    (Allocatable
+                                                                        (Array
+                                                                            (StructType
+                                                                                [(Allocatable
+                                                                                    (StructType
+                                                                                        [(Allocatable
+                                                                                            (String 1 () DeferredLength DescriptorString)
+                                                                                        )]
+                                                                                        []
+                                                                                        .false.
+                                                                                        .false.
+                                                                                    )
+                                                                                )]
+                                                                                []
+                                                                                .true.
+                                                                                .false.
+                                                                            )
+                                                                            [(()
+                                                                            ())]
+                                                                            DescriptorArray
+                                                                            Global
+                                                                        )
+                                                                    )
+                                                                    ()
+                                                                )]
+                                                                [])]
+                                                            )]
                                                         )
                                                         9 1_toml_node_val
                                                         (Allocatable
@@ -464,6 +1058,303 @@
                                                             ColMajor
                                                             ()
                                                             .false.
+                                                            [(RuntimeCheck
+                                                                (LogicalNot
+                                                                    (IntrinsicImpureFunction
+                                                                        Allocated
+                                                                        [(StructInstanceMember
+                                                                            (Var 13 self)
+                                                                            9 1_toml_vector_lst
+                                                                            (Allocatable
+                                                                                (Array
+                                                                                    (StructType
+                                                                                        [(Allocatable
+                                                                                            (StructType
+                                                                                                [(Allocatable
+                                                                                                    (String 1 () DeferredLength DescriptorString)
+                                                                                                )]
+                                                                                                []
+                                                                                                .false.
+                                                                                                .false.
+                                                                                            )
+                                                                                        )]
+                                                                                        []
+                                                                                        .true.
+                                                                                        .false.
+                                                                                    )
+                                                                                    [(()
+                                                                                    ())]
+                                                                                    DescriptorArray
+                                                                                    Global
+                                                                                )
+                                                                            )
+                                                                            ()
+                                                                        )]
+                                                                        0
+                                                                        (Logical 4)
+                                                                        ()
+                                                                    )
+                                                                    (Logical 4)
+                                                                    ()
+                                                                )
+                                                                Unallocated
+                                                                self%lst
+                                                                "Array '%s' is indexed but not allocated."
+                                                                [(StringConstant
+                                                                    "self%lst"
+                                                                    (String 1 (IntegerConstant 8 (Integer 8) Decimal) ExpressionLength DescriptorString)
+                                                                )]
+                                                                [(.true.
+                                                                ""
+                                                                [(StructInstanceMember
+                                                                    (Var 13 self)
+                                                                    9 1_toml_vector_lst
+                                                                    (Allocatable
+                                                                        (Array
+                                                                            (StructType
+                                                                                [(Allocatable
+                                                                                    (StructType
+                                                                                        [(Allocatable
+                                                                                            (String 1 () DeferredLength DescriptorString)
+                                                                                        )]
+                                                                                        []
+                                                                                        .false.
+                                                                                        .false.
+                                                                                    )
+                                                                                )]
+                                                                                []
+                                                                                .true.
+                                                                                .false.
+                                                                            )
+                                                                            [(()
+                                                                            ())]
+                                                                            DescriptorArray
+                                                                            Global
+                                                                        )
+                                                                    )
+                                                                    ()
+                                                                )]
+                                                                [])]
+                                                            )
+                                                            (RuntimeCheck
+                                                                (LogicalBinOp
+                                                                    (IntegerCompare
+                                                                        (Cast
+                                                                            (Var 13 i)
+                                                                            IntegerToInteger
+                                                                            (Integer 8)
+                                                                            ()
+                                                                            ()
+                                                                        )
+                                                                        Lt
+                                                                        (ArrayBound
+                                                                            (StructInstanceMember
+                                                                                (Var 13 self)
+                                                                                9 1_toml_vector_lst
+                                                                                (Allocatable
+                                                                                    (Array
+                                                                                        (StructType
+                                                                                            [(Allocatable
+                                                                                                (StructType
+                                                                                                    [(Allocatable
+                                                                                                        (String 1 () DeferredLength DescriptorString)
+                                                                                                    )]
+                                                                                                    []
+                                                                                                    .false.
+                                                                                                    .false.
+                                                                                                )
+                                                                                            )]
+                                                                                            []
+                                                                                            .true.
+                                                                                            .false.
+                                                                                        )
+                                                                                        [(()
+                                                                                        ())]
+                                                                                        DescriptorArray
+                                                                                        Global
+                                                                                    )
+                                                                                )
+                                                                                ()
+                                                                            )
+                                                                            (IntegerConstant 1 (Integer 4) Decimal)
+                                                                            (Integer 8)
+                                                                            LBound
+                                                                            ()
+                                                                        )
+                                                                        (Logical 4)
+                                                                        ()
+                                                                    )
+                                                                    Or
+                                                                    (IntegerCompare
+                                                                        (Cast
+                                                                            (Var 13 i)
+                                                                            IntegerToInteger
+                                                                            (Integer 8)
+                                                                            ()
+                                                                            ()
+                                                                        )
+                                                                        Gt
+                                                                        (ArrayBound
+                                                                            (StructInstanceMember
+                                                                                (Var 13 self)
+                                                                                9 1_toml_vector_lst
+                                                                                (Allocatable
+                                                                                    (Array
+                                                                                        (StructType
+                                                                                            [(Allocatable
+                                                                                                (StructType
+                                                                                                    [(Allocatable
+                                                                                                        (String 1 () DeferredLength DescriptorString)
+                                                                                                    )]
+                                                                                                    []
+                                                                                                    .false.
+                                                                                                    .false.
+                                                                                                )
+                                                                                            )]
+                                                                                            []
+                                                                                            .true.
+                                                                                            .false.
+                                                                                        )
+                                                                                        [(()
+                                                                                        ())]
+                                                                                        DescriptorArray
+                                                                                        Global
+                                                                                    )
+                                                                                )
+                                                                                ()
+                                                                            )
+                                                                            (IntegerConstant 1 (Integer 4) Decimal)
+                                                                            (Integer 8)
+                                                                            UBound
+                                                                            ()
+                                                                        )
+                                                                        (Logical 4)
+                                                                        ()
+                                                                    )
+                                                                    (Logical 4)
+                                                                    ()
+                                                                )
+                                                                ArrayIndex
+                                                                self%lst
+                                                                "Array '%s' index out of bounds. Tried to access index %d of dimension %d, but valid range is %d to %d."
+                                                                [(StringConstant
+                                                                    "self%lst"
+                                                                    (String 1 (IntegerConstant 8 (Integer 8) Decimal) ExpressionLength DescriptorString)
+                                                                )
+                                                                (Var 13 i)
+                                                                (IntegerConstant 1 (Integer 4) Decimal)
+                                                                (Cast
+                                                                    (ArrayBound
+                                                                        (StructInstanceMember
+                                                                            (Var 13 self)
+                                                                            9 1_toml_vector_lst
+                                                                            (Allocatable
+                                                                                (Array
+                                                                                    (StructType
+                                                                                        [(Allocatable
+                                                                                            (StructType
+                                                                                                [(Allocatable
+                                                                                                    (String 1 () DeferredLength DescriptorString)
+                                                                                                )]
+                                                                                                []
+                                                                                                .false.
+                                                                                                .false.
+                                                                                            )
+                                                                                        )]
+                                                                                        []
+                                                                                        .true.
+                                                                                        .false.
+                                                                                    )
+                                                                                    [(()
+                                                                                    ())]
+                                                                                    DescriptorArray
+                                                                                    Global
+                                                                                )
+                                                                            )
+                                                                            ()
+                                                                        )
+                                                                        (IntegerConstant 1 (Integer 4) Decimal)
+                                                                        (Integer 8)
+                                                                        LBound
+                                                                        ()
+                                                                    )
+                                                                    IntegerToInteger
+                                                                    (Integer 4)
+                                                                    ()
+                                                                    ()
+                                                                )
+                                                                (Cast
+                                                                    (ArrayBound
+                                                                        (StructInstanceMember
+                                                                            (Var 13 self)
+                                                                            9 1_toml_vector_lst
+                                                                            (Allocatable
+                                                                                (Array
+                                                                                    (StructType
+                                                                                        [(Allocatable
+                                                                                            (StructType
+                                                                                                [(Allocatable
+                                                                                                    (String 1 () DeferredLength DescriptorString)
+                                                                                                )]
+                                                                                                []
+                                                                                                .false.
+                                                                                                .false.
+                                                                                            )
+                                                                                        )]
+                                                                                        []
+                                                                                        .true.
+                                                                                        .false.
+                                                                                    )
+                                                                                    [(()
+                                                                                    ())]
+                                                                                    DescriptorArray
+                                                                                    Global
+                                                                                )
+                                                                            )
+                                                                            ()
+                                                                        )
+                                                                        (IntegerConstant 1 (Integer 4) Decimal)
+                                                                        (Integer 8)
+                                                                        UBound
+                                                                        ()
+                                                                    )
+                                                                    IntegerToInteger
+                                                                    (Integer 4)
+                                                                    ()
+                                                                    ()
+                                                                )]
+                                                                [(.true.
+                                                                ""
+                                                                [(StructInstanceMember
+                                                                    (Var 13 self)
+                                                                    9 1_toml_vector_lst
+                                                                    (Allocatable
+                                                                        (Array
+                                                                            (StructType
+                                                                                [(Allocatable
+                                                                                    (StructType
+                                                                                        [(Allocatable
+                                                                                            (String 1 () DeferredLength DescriptorString)
+                                                                                        )]
+                                                                                        []
+                                                                                        .false.
+                                                                                        .false.
+                                                                                    )
+                                                                                )]
+                                                                                []
+                                                                                .true.
+                                                                                .false.
+                                                                            )
+                                                                            [(()
+                                                                            ())]
+                                                                            DescriptorArray
+                                                                            Global
+                                                                        )
+                                                                    )
+                                                                    ()
+                                                                )]
+                                                                [])]
+                                                            )]
                                                         )
                                                         9 1_toml_node_val
                                                         (Allocatable
@@ -532,6 +1423,303 @@
                                                             ColMajor
                                                             ()
                                                             .false.
+                                                            [(RuntimeCheck
+                                                                (LogicalNot
+                                                                    (IntrinsicImpureFunction
+                                                                        Allocated
+                                                                        [(StructInstanceMember
+                                                                            (Var 13 self)
+                                                                            9 1_toml_vector_lst
+                                                                            (Allocatable
+                                                                                (Array
+                                                                                    (StructType
+                                                                                        [(Allocatable
+                                                                                            (StructType
+                                                                                                [(Allocatable
+                                                                                                    (String 1 () DeferredLength DescriptorString)
+                                                                                                )]
+                                                                                                []
+                                                                                                .false.
+                                                                                                .false.
+                                                                                            )
+                                                                                        )]
+                                                                                        []
+                                                                                        .true.
+                                                                                        .false.
+                                                                                    )
+                                                                                    [(()
+                                                                                    ())]
+                                                                                    DescriptorArray
+                                                                                    Global
+                                                                                )
+                                                                            )
+                                                                            ()
+                                                                        )]
+                                                                        0
+                                                                        (Logical 4)
+                                                                        ()
+                                                                    )
+                                                                    (Logical 4)
+                                                                    ()
+                                                                )
+                                                                Unallocated
+                                                                self%lst
+                                                                "Array '%s' is indexed but not allocated."
+                                                                [(StringConstant
+                                                                    "self%lst"
+                                                                    (String 1 (IntegerConstant 8 (Integer 8) Decimal) ExpressionLength DescriptorString)
+                                                                )]
+                                                                [(.true.
+                                                                ""
+                                                                [(StructInstanceMember
+                                                                    (Var 13 self)
+                                                                    9 1_toml_vector_lst
+                                                                    (Allocatable
+                                                                        (Array
+                                                                            (StructType
+                                                                                [(Allocatable
+                                                                                    (StructType
+                                                                                        [(Allocatable
+                                                                                            (String 1 () DeferredLength DescriptorString)
+                                                                                        )]
+                                                                                        []
+                                                                                        .false.
+                                                                                        .false.
+                                                                                    )
+                                                                                )]
+                                                                                []
+                                                                                .true.
+                                                                                .false.
+                                                                            )
+                                                                            [(()
+                                                                            ())]
+                                                                            DescriptorArray
+                                                                            Global
+                                                                        )
+                                                                    )
+                                                                    ()
+                                                                )]
+                                                                [])]
+                                                            )
+                                                            (RuntimeCheck
+                                                                (LogicalBinOp
+                                                                    (IntegerCompare
+                                                                        (Cast
+                                                                            (Var 13 i)
+                                                                            IntegerToInteger
+                                                                            (Integer 8)
+                                                                            ()
+                                                                            ()
+                                                                        )
+                                                                        Lt
+                                                                        (ArrayBound
+                                                                            (StructInstanceMember
+                                                                                (Var 13 self)
+                                                                                9 1_toml_vector_lst
+                                                                                (Allocatable
+                                                                                    (Array
+                                                                                        (StructType
+                                                                                            [(Allocatable
+                                                                                                (StructType
+                                                                                                    [(Allocatable
+                                                                                                        (String 1 () DeferredLength DescriptorString)
+                                                                                                    )]
+                                                                                                    []
+                                                                                                    .false.
+                                                                                                    .false.
+                                                                                                )
+                                                                                            )]
+                                                                                            []
+                                                                                            .true.
+                                                                                            .false.
+                                                                                        )
+                                                                                        [(()
+                                                                                        ())]
+                                                                                        DescriptorArray
+                                                                                        Global
+                                                                                    )
+                                                                                )
+                                                                                ()
+                                                                            )
+                                                                            (IntegerConstant 1 (Integer 4) Decimal)
+                                                                            (Integer 8)
+                                                                            LBound
+                                                                            ()
+                                                                        )
+                                                                        (Logical 4)
+                                                                        ()
+                                                                    )
+                                                                    Or
+                                                                    (IntegerCompare
+                                                                        (Cast
+                                                                            (Var 13 i)
+                                                                            IntegerToInteger
+                                                                            (Integer 8)
+                                                                            ()
+                                                                            ()
+                                                                        )
+                                                                        Gt
+                                                                        (ArrayBound
+                                                                            (StructInstanceMember
+                                                                                (Var 13 self)
+                                                                                9 1_toml_vector_lst
+                                                                                (Allocatable
+                                                                                    (Array
+                                                                                        (StructType
+                                                                                            [(Allocatable
+                                                                                                (StructType
+                                                                                                    [(Allocatable
+                                                                                                        (String 1 () DeferredLength DescriptorString)
+                                                                                                    )]
+                                                                                                    []
+                                                                                                    .false.
+                                                                                                    .false.
+                                                                                                )
+                                                                                            )]
+                                                                                            []
+                                                                                            .true.
+                                                                                            .false.
+                                                                                        )
+                                                                                        [(()
+                                                                                        ())]
+                                                                                        DescriptorArray
+                                                                                        Global
+                                                                                    )
+                                                                                )
+                                                                                ()
+                                                                            )
+                                                                            (IntegerConstant 1 (Integer 4) Decimal)
+                                                                            (Integer 8)
+                                                                            UBound
+                                                                            ()
+                                                                        )
+                                                                        (Logical 4)
+                                                                        ()
+                                                                    )
+                                                                    (Logical 4)
+                                                                    ()
+                                                                )
+                                                                ArrayIndex
+                                                                self%lst
+                                                                "Array '%s' index out of bounds. Tried to access index %d of dimension %d, but valid range is %d to %d."
+                                                                [(StringConstant
+                                                                    "self%lst"
+                                                                    (String 1 (IntegerConstant 8 (Integer 8) Decimal) ExpressionLength DescriptorString)
+                                                                )
+                                                                (Var 13 i)
+                                                                (IntegerConstant 1 (Integer 4) Decimal)
+                                                                (Cast
+                                                                    (ArrayBound
+                                                                        (StructInstanceMember
+                                                                            (Var 13 self)
+                                                                            9 1_toml_vector_lst
+                                                                            (Allocatable
+                                                                                (Array
+                                                                                    (StructType
+                                                                                        [(Allocatable
+                                                                                            (StructType
+                                                                                                [(Allocatable
+                                                                                                    (String 1 () DeferredLength DescriptorString)
+                                                                                                )]
+                                                                                                []
+                                                                                                .false.
+                                                                                                .false.
+                                                                                            )
+                                                                                        )]
+                                                                                        []
+                                                                                        .true.
+                                                                                        .false.
+                                                                                    )
+                                                                                    [(()
+                                                                                    ())]
+                                                                                    DescriptorArray
+                                                                                    Global
+                                                                                )
+                                                                            )
+                                                                            ()
+                                                                        )
+                                                                        (IntegerConstant 1 (Integer 4) Decimal)
+                                                                        (Integer 8)
+                                                                        LBound
+                                                                        ()
+                                                                    )
+                                                                    IntegerToInteger
+                                                                    (Integer 4)
+                                                                    ()
+                                                                    ()
+                                                                )
+                                                                (Cast
+                                                                    (ArrayBound
+                                                                        (StructInstanceMember
+                                                                            (Var 13 self)
+                                                                            9 1_toml_vector_lst
+                                                                            (Allocatable
+                                                                                (Array
+                                                                                    (StructType
+                                                                                        [(Allocatable
+                                                                                            (StructType
+                                                                                                [(Allocatable
+                                                                                                    (String 1 () DeferredLength DescriptorString)
+                                                                                                )]
+                                                                                                []
+                                                                                                .false.
+                                                                                                .false.
+                                                                                            )
+                                                                                        )]
+                                                                                        []
+                                                                                        .true.
+                                                                                        .false.
+                                                                                    )
+                                                                                    [(()
+                                                                                    ())]
+                                                                                    DescriptorArray
+                                                                                    Global
+                                                                                )
+                                                                            )
+                                                                            ()
+                                                                        )
+                                                                        (IntegerConstant 1 (Integer 4) Decimal)
+                                                                        (Integer 8)
+                                                                        UBound
+                                                                        ()
+                                                                    )
+                                                                    IntegerToInteger
+                                                                    (Integer 4)
+                                                                    ()
+                                                                    ()
+                                                                )]
+                                                                [(.true.
+                                                                ""
+                                                                [(StructInstanceMember
+                                                                    (Var 13 self)
+                                                                    9 1_toml_vector_lst
+                                                                    (Allocatable
+                                                                        (Array
+                                                                            (StructType
+                                                                                [(Allocatable
+                                                                                    (StructType
+                                                                                        [(Allocatable
+                                                                                            (String 1 () DeferredLength DescriptorString)
+                                                                                        )]
+                                                                                        []
+                                                                                        .false.
+                                                                                        .false.
+                                                                                    )
+                                                                                )]
+                                                                                []
+                                                                                .true.
+                                                                                .false.
+                                                                            )
+                                                                            [(()
+                                                                            ())]
+                                                                            DescriptorArray
+                                                                            Global
+                                                                        )
+                                                                    )
+                                                                    ()
+                                                                )]
+                                                                [])]
+                                                            )]
                                                         )
                                                         9 1_toml_node_val
                                                         (Allocatable

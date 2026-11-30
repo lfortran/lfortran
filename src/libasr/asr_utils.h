@@ -16,6 +16,7 @@
 
 #include <libasr/assert.h>
 #include <libasr/asr.h>
+#include <libasr/runtime_checks.h>
 #include <libasr/string_utils.h>
 #include <libasr/utils.h>
 #include <libasr/casting_utils.h>

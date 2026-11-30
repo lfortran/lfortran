@@ -2,7 +2,7 @@
     "basename": "asr-common_block_association_anchor-155a11d",
     "cmd": "lfortran --show-asr --no-color {infile} -o {outfile}",
     "infile": "tests/asr/verify/common_block_association_anchor.asr",
-    "infile_hash": "b37d23049e02994509026e9e618cd3ba83f5e370aa62638700023ee6",
+    "infile_hash": "3d34682aafc08cabe622684ca2d292a877e289b7e9f2b93a200b41b5",
     "outfile": null,
     "outfile_hash": null,
     "stdout": null,

@@ -38,6 +38,12 @@ namespace LCompilers {
         // them by itself to ASR that declares a frame type, such as `.asr`
         // input, since only the pass makes one.
         bool nested_vars = false;
+        // When `enforce_runtime_checks` is set, an element that can carry a
+        // bounds check must have one if `bounds_checking` is set, and must
+        // not have one otherwise. Serialization and other callers that do
+        // not know the compilation options leave this off.
+        bool bounds_checking = false;
+        bool enforce_runtime_checks = false;
     };
 
     // Verifies that ASR is correctly constructed and contains valid Fortran

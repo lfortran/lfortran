@@ -71,38 +71,43 @@ define i32 @main(i32 %0, i8** %1) {
 do_loop.body:                                     ; preds = %do_loop.head, %.entry
   %2 = load i32, i32* %i, align 4
   %3 = sext i32 %2 to i64
-  %4 = sub i64 %3, 1
-  %5 = mul i64 1, %4
-  %6 = add i64 0, %5
-  %7 = icmp slt i64 %3, 1
-  %8 = icmp sgt i64 %3, 3
-  %9 = or i1 %7, %8
-  br i1 %9, label %then, label %ifcont
+  %4 = icmp slt i64 %3, 1
+  %5 = load i32, i32* %i, align 4
+  %6 = sext i32 %5 to i64
+  %7 = icmp sgt i64 %6, 3
+  %8 = or i1 %4, %7
+  %9 = load i32, i32* %i, align 4
+  br i1 %8, label %then, label %ifcont
 
 then:                                             ; preds = %do_loop.body
-  call void (i8*, ...) @_lcompilers_runtime_error_exit(i8* bitcast ({ i8*, { i8, i8*, { i8*, i32, i32, i32, i32 }*, i32 }*, i32 }* @6 to i8*), i8* getelementptr inbounds ([2 x i8], [2 x i8]* @0, i32 0, i32 0), i64 %3, i32 1, i64 1, i64 3)
+  call void (i8*, ...) @_lcompilers_runtime_error_exit(i8* bitcast ({ i8*, { i8, i8*, { i8*, i32, i32, i32, i32 }*, i32 }*, i32 }* @6 to i8*), i8* getelementptr inbounds ([2 x i8], [2 x i8]* @0, i32 0, i32 0), i32 %9, i32 1, i32 1, i32 3)
   unreachable
 
 ifcont:                                           ; preds = %do_loop.body
-  %10 = getelementptr [3 x double], [3 x double]* %a, i32 0, i64 %6
-  %11 = load i32, i32* %i, align 4
-  %12 = add i32 %11, 10
-  %13 = sitofp i32 %12 to double
-  store double %13, double* %10, align 8
+  %10 = load i32, i32* %i, align 4
+  %11 = sext i32 %10 to i64
+  %12 = sub i64 %11, 1
+  %13 = mul i64 1, %12
+  %14 = add i64 0, %13
+  %15 = getelementptr [3 x double], [3 x double]* %a, i32 0, i64 %14
+  %16 = load i32, i32* %i, align 4
+  %17 = add i32 %16, 10
+  %18 = sitofp i32 %17 to double
+  store double %18, double* %15, align 8
   br label %do_loop.head
 
 do_loop.head:                                     ; preds = %ifcont
-  %14 = load i32, i32* %i, align 4
-  %15 = add nsw i32 %14, 1
-  store i32 %15, i32* %i, align 4
-  %16 = icmp eq i32 %14, 3
-  br i1 %16, label %do_loop.end, label %do_loop.body
+  %19 = load i32, i32* %i, align 4
+  %20 = add nsw i32 %19, 1
+  store i32 %20, i32* %i, align 4
+  %21 = icmp eq i32 %19, 3
+  br i1 %21, label %do_loop.end, label %do_loop.body
 
 do_loop.end:                                      ; preds = %do_loop.head, %.entry
-  %17 = getelementptr [3 x double], [3 x double]* %a, i32 0, i64 0
-  %18 = load double, double* %17, align 8
-  %19 = fcmp une double %18, 1.100000e+01
-  br i1 %19, label %then1, label %else
+  %22 = getelementptr [3 x double], [3 x double]* %a, i32 0, i64 0
+  %23 = load double, double* %22, align 8
+  %24 = fcmp une double %23, 1.100000e+01
+  br i1 %24, label %then1, label %else
 
 then1:                                            ; preds = %do_loop.end
   call void (i8*, ...) @_lcompilers_print_error(i8* getelementptr inbounds ([5 x i8], [5 x i8]* @8, i32 0, i32 0), i8* getelementptr inbounds ([11 x i8], [11 x i8]* @"ERROR STOP", i32 0, i32 0), i8* getelementptr inbounds ([2 x i8], [2 x i8]* @7, i32 0, i32 0))
@@ -114,10 +119,10 @@ else:                                             ; preds = %do_loop.end
   br label %ifcont2
 
 ifcont2:                                          ; preds = %else, %then1
-  %20 = getelementptr [3 x double], [3 x double]* %a, i32 0, i64 1
-  %21 = load double, double* %20, align 8
-  %22 = fcmp une double %21, 1.200000e+01
-  br i1 %22, label %then3, label %else4
+  %25 = getelementptr [3 x double], [3 x double]* %a, i32 0, i64 1
+  %26 = load double, double* %25, align 8
+  %27 = fcmp une double %26, 1.200000e+01
+  br i1 %27, label %then3, label %else4
 
 then3:                                            ; preds = %ifcont2
   call void (i8*, ...) @_lcompilers_print_error(i8* getelementptr inbounds ([5 x i8], [5 x i8]* @10, i32 0, i32 0), i8* getelementptr inbounds ([11 x i8], [11 x i8]* @"ERROR STOP", i32 0, i32 0), i8* getelementptr inbounds ([2 x i8], [2 x i8]* @9, i32 0, i32 0))
@@ -129,10 +134,10 @@ else4:                                            ; preds = %ifcont2
   br label %ifcont5
 
 ifcont5:                                          ; preds = %else4, %then3
-  %23 = getelementptr [3 x double], [3 x double]* %a, i32 0, i64 2
-  %24 = load double, double* %23, align 8
-  %25 = fcmp une double %24, 1.300000e+01
-  br i1 %25, label %then6, label %else7
+  %28 = getelementptr [3 x double], [3 x double]* %a, i32 0, i64 2
+  %29 = load double, double* %28, align 8
+  %30 = fcmp une double %29, 1.300000e+01
+  br i1 %30, label %then6, label %else7
 
 then6:                                            ; preds = %ifcont5
   call void (i8*, ...) @_lcompilers_print_error(i8* getelementptr inbounds ([5 x i8], [5 x i8]* @12, i32 0, i32 0), i8* getelementptr inbounds ([11 x i8], [11 x i8]* @"ERROR STOP", i32 0, i32 0), i8* getelementptr inbounds ([2 x i8], [2 x i8]* @11, i32 0, i32 0))
@@ -148,40 +153,48 @@ ifcont8:                                          ; preds = %else7, %then6
   br i1 true, label %do_loop.body9, label %do_loop.end13
 
 do_loop.body9:                                    ; preds = %do_loop.head12, %ifcont8
-  %26 = load i32, i32* %i, align 4
-  %27 = sub i32 %26, 10
-  %28 = sext i32 %27 to i64
-  %29 = sub i64 %28, 1
-  %30 = mul i64 1, %29
-  %31 = add i64 0, %30
-  %32 = icmp slt i64 %28, 1
-  %33 = icmp sgt i64 %28, 4
-  %34 = or i1 %32, %33
-  br i1 %34, label %then10, label %ifcont11
+  %31 = load i32, i32* %i, align 4
+  %32 = sub i32 %31, 10
+  %33 = sext i32 %32 to i64
+  %34 = icmp slt i64 %33, 1
+  %35 = load i32, i32* %i, align 4
+  %36 = sub i32 %35, 10
+  %37 = sext i32 %36 to i64
+  %38 = icmp sgt i64 %37, 4
+  %39 = or i1 %34, %38
+  %40 = load i32, i32* %i, align 4
+  %41 = sub i32 %40, 10
+  br i1 %39, label %then10, label %ifcont11
 
 then10:                                           ; preds = %do_loop.body9
-  call void (i8*, ...) @_lcompilers_runtime_error_exit(i8* bitcast ({ i8*, { i8, i8*, { i8*, i32, i32, i32, i32 }*, i32 }*, i32 }* @16 to i8*), i8* getelementptr inbounds ([2 x i8], [2 x i8]* @13, i32 0, i32 0), i64 %28, i32 1, i64 1, i64 4)
+  call void (i8*, ...) @_lcompilers_runtime_error_exit(i8* bitcast ({ i8*, { i8, i8*, { i8*, i32, i32, i32, i32 }*, i32 }*, i32 }* @16 to i8*), i8* getelementptr inbounds ([2 x i8], [2 x i8]* @13, i32 0, i32 0), i32 %41, i32 1, i32 1, i32 4)
   unreachable
 
 ifcont11:                                         ; preds = %do_loop.body9
-  %35 = getelementptr [4 x double], [4 x double]* %b, i32 0, i64 %31
-  %36 = load i32, i32* %i, align 4
-  %37 = sitofp i32 %36 to double
-  store double %37, double* %35, align 8
+  %42 = load i32, i32* %i, align 4
+  %43 = sub i32 %42, 10
+  %44 = sext i32 %43 to i64
+  %45 = sub i64 %44, 1
+  %46 = mul i64 1, %45
+  %47 = add i64 0, %46
+  %48 = getelementptr [4 x double], [4 x double]* %b, i32 0, i64 %47
+  %49 = load i32, i32* %i, align 4
+  %50 = sitofp i32 %49 to double
+  store double %50, double* %48, align 8
   br label %do_loop.head12
 
 do_loop.head12:                                   ; preds = %ifcont11
-  %38 = load i32, i32* %i, align 4
-  %39 = add nsw i32 %38, 1
-  store i32 %39, i32* %i, align 4
-  %40 = icmp eq i32 %38, 14
-  br i1 %40, label %do_loop.end13, label %do_loop.body9
+  %51 = load i32, i32* %i, align 4
+  %52 = add nsw i32 %51, 1
+  store i32 %52, i32* %i, align 4
+  %53 = icmp eq i32 %51, 14
+  br i1 %53, label %do_loop.end13, label %do_loop.body9
 
 do_loop.end13:                                    ; preds = %do_loop.head12, %ifcont8
-  %41 = getelementptr [4 x double], [4 x double]* %b, i32 0, i64 0
-  %42 = load double, double* %41, align 8
-  %43 = fcmp une double %42, 1.100000e+01
-  br i1 %43, label %then14, label %else15
+  %54 = getelementptr [4 x double], [4 x double]* %b, i32 0, i64 0
+  %55 = load double, double* %54, align 8
+  %56 = fcmp une double %55, 1.100000e+01
+  br i1 %56, label %then14, label %else15
 
 then14:                                           ; preds = %do_loop.end13
   call void (i8*, ...) @_lcompilers_print_error(i8* getelementptr inbounds ([5 x i8], [5 x i8]* @18, i32 0, i32 0), i8* getelementptr inbounds ([11 x i8], [11 x i8]* @"ERROR STOP", i32 0, i32 0), i8* getelementptr inbounds ([2 x i8], [2 x i8]* @17, i32 0, i32 0))
@@ -193,10 +206,10 @@ else15:                                           ; preds = %do_loop.end13
   br label %ifcont16
 
 ifcont16:                                         ; preds = %else15, %then14
-  %44 = getelementptr [4 x double], [4 x double]* %b, i32 0, i64 1
-  %45 = load double, double* %44, align 8
-  %46 = fcmp une double %45, 1.200000e+01
-  br i1 %46, label %then17, label %else18
+  %57 = getelementptr [4 x double], [4 x double]* %b, i32 0, i64 1
+  %58 = load double, double* %57, align 8
+  %59 = fcmp une double %58, 1.200000e+01
+  br i1 %59, label %then17, label %else18
 
 then17:                                           ; preds = %ifcont16
   call void (i8*, ...) @_lcompilers_print_error(i8* getelementptr inbounds ([5 x i8], [5 x i8]* @20, i32 0, i32 0), i8* getelementptr inbounds ([11 x i8], [11 x i8]* @"ERROR STOP", i32 0, i32 0), i8* getelementptr inbounds ([2 x i8], [2 x i8]* @19, i32 0, i32 0))
@@ -208,10 +221,10 @@ else18:                                           ; preds = %ifcont16
   br label %ifcont19
 
 ifcont19:                                         ; preds = %else18, %then17
-  %47 = getelementptr [4 x double], [4 x double]* %b, i32 0, i64 2
-  %48 = load double, double* %47, align 8
-  %49 = fcmp une double %48, 1.300000e+01
-  br i1 %49, label %then20, label %else21
+  %60 = getelementptr [4 x double], [4 x double]* %b, i32 0, i64 2
+  %61 = load double, double* %60, align 8
+  %62 = fcmp une double %61, 1.300000e+01
+  br i1 %62, label %then20, label %else21
 
 then20:                                           ; preds = %ifcont19
   call void (i8*, ...) @_lcompilers_print_error(i8* getelementptr inbounds ([5 x i8], [5 x i8]* @22, i32 0, i32 0), i8* getelementptr inbounds ([11 x i8], [11 x i8]* @"ERROR STOP", i32 0, i32 0), i8* getelementptr inbounds ([2 x i8], [2 x i8]* @21, i32 0, i32 0))
@@ -223,10 +236,10 @@ else21:                                           ; preds = %ifcont19
   br label %ifcont22
 
 ifcont22:                                         ; preds = %else21, %then20
-  %50 = getelementptr [4 x double], [4 x double]* %b, i32 0, i64 3
-  %51 = load double, double* %50, align 8
-  %52 = fcmp une double %51, 1.400000e+01
-  br i1 %52, label %then23, label %else24
+  %63 = getelementptr [4 x double], [4 x double]* %b, i32 0, i64 3
+  %64 = load double, double* %63, align 8
+  %65 = fcmp une double %64, 1.400000e+01
+  br i1 %65, label %then23, label %else24
 
 then23:                                           ; preds = %ifcont22
   call void (i8*, ...) @_lcompilers_print_error(i8* getelementptr inbounds ([5 x i8], [5 x i8]* @24, i32 0, i32 0), i8* getelementptr inbounds ([11 x i8], [11 x i8]* @"ERROR STOP", i32 0, i32 0), i8* getelementptr inbounds ([2 x i8], [2 x i8]* @23, i32 0, i32 0))
@@ -242,55 +255,65 @@ ifcont25:                                         ; preds = %else24, %then23
   br i1 true, label %do_loop.body26, label %do_loop.end32
 
 do_loop.body26:                                   ; preds = %do_loop.head31, %ifcont25
-  %53 = load i32, i32* %i, align 4
-  %54 = sext i32 %53 to i64
-  %55 = sub i64 %54, 1
-  %56 = mul i64 1, %55
-  %57 = add i64 0, %56
-  %58 = icmp slt i64 %54, 1
-  %59 = icmp sgt i64 %54, 4
-  %60 = or i1 %58, %59
-  br i1 %60, label %then27, label %ifcont28
+  %66 = load i32, i32* %i, align 4
+  %67 = sext i32 %66 to i64
+  %68 = icmp slt i64 %67, 1
+  %69 = load i32, i32* %i, align 4
+  %70 = sext i32 %69 to i64
+  %71 = icmp sgt i64 %70, 4
+  %72 = or i1 %68, %71
+  %73 = load i32, i32* %i, align 4
+  br i1 %72, label %then27, label %ifcont28
 
 then27:                                           ; preds = %do_loop.body26
-  call void (i8*, ...) @_lcompilers_runtime_error_exit(i8* bitcast ({ i8*, { i8, i8*, { i8*, i32, i32, i32, i32 }*, i32 }*, i32 }* @27 to i8*), i8* getelementptr inbounds ([2 x i8], [2 x i8]* @13, i32 0, i32 0), i64 %54, i32 1, i64 1, i64 4)
+  call void (i8*, ...) @_lcompilers_runtime_error_exit(i8* bitcast ({ i8*, { i8, i8*, { i8*, i32, i32, i32, i32 }*, i32 }*, i32 }* @27 to i8*), i8* getelementptr inbounds ([2 x i8], [2 x i8]* @13, i32 0, i32 0), i32 %73, i32 1, i32 1, i32 4)
   unreachable
 
 ifcont28:                                         ; preds = %do_loop.body26
-  %61 = getelementptr [4 x double], [4 x double]* %b, i32 0, i64 %57
-  %62 = load i32, i32* %i, align 4
-  %63 = sext i32 %62 to i64
-  %64 = sub i64 %63, 1
-  %65 = mul i64 1, %64
-  %66 = add i64 0, %65
-  %67 = icmp slt i64 %63, 1
-  %68 = icmp sgt i64 %63, 3
-  %69 = or i1 %67, %68
-  br i1 %69, label %then29, label %ifcont30
+  %74 = load i32, i32* %i, align 4
+  %75 = sext i32 %74 to i64
+  %76 = sub i64 %75, 1
+  %77 = mul i64 1, %76
+  %78 = add i64 0, %77
+  %79 = getelementptr [4 x double], [4 x double]* %b, i32 0, i64 %78
+  %80 = load i32, i32* %i, align 4
+  %81 = sext i32 %80 to i64
+  %82 = icmp slt i64 %81, 1
+  %83 = load i32, i32* %i, align 4
+  %84 = sext i32 %83 to i64
+  %85 = icmp sgt i64 %84, 3
+  %86 = or i1 %82, %85
+  %87 = load i32, i32* %i, align 4
+  br i1 %86, label %then29, label %ifcont30
 
 then29:                                           ; preds = %ifcont28
-  call void (i8*, ...) @_lcompilers_runtime_error_exit(i8* bitcast ({ i8*, { i8, i8*, { i8*, i32, i32, i32, i32 }*, i32 }*, i32 }* @30 to i8*), i8* getelementptr inbounds ([2 x i8], [2 x i8]* @0, i32 0, i32 0), i64 %63, i32 1, i64 1, i64 3)
+  call void (i8*, ...) @_lcompilers_runtime_error_exit(i8* bitcast ({ i8*, { i8, i8*, { i8*, i32, i32, i32, i32 }*, i32 }*, i32 }* @30 to i8*), i8* getelementptr inbounds ([2 x i8], [2 x i8]* @0, i32 0, i32 0), i32 %87, i32 1, i32 1, i32 3)
   unreachable
 
 ifcont30:                                         ; preds = %ifcont28
-  %70 = getelementptr [3 x double], [3 x double]* %a, i32 0, i64 %66
-  %71 = load double, double* %70, align 8
-  %72 = fsub double %71, 1.000000e+01
-  store double %72, double* %61, align 8
+  %88 = load i32, i32* %i, align 4
+  %89 = sext i32 %88 to i64
+  %90 = sub i64 %89, 1
+  %91 = mul i64 1, %90
+  %92 = add i64 0, %91
+  %93 = getelementptr [3 x double], [3 x double]* %a, i32 0, i64 %92
+  %94 = load double, double* %93, align 8
+  %95 = fsub double %94, 1.000000e+01
+  store double %95, double* %79, align 8
   br label %do_loop.head31
 
 do_loop.head31:                                   ; preds = %ifcont30
-  %73 = load i32, i32* %i, align 4
-  %74 = add nsw i32 %73, 1
-  store i32 %74, i32* %i, align 4
-  %75 = icmp eq i32 %73, 3
-  br i1 %75, label %do_loop.end32, label %do_loop.body26
+  %96 = load i32, i32* %i, align 4
+  %97 = add nsw i32 %96, 1
+  store i32 %97, i32* %i, align 4
+  %98 = icmp eq i32 %96, 3
+  br i1 %98, label %do_loop.end32, label %do_loop.body26
 
 do_loop.end32:                                    ; preds = %do_loop.head31, %ifcont25
-  %76 = getelementptr [4 x double], [4 x double]* %b, i32 0, i64 0
-  %77 = load double, double* %76, align 8
-  %78 = fcmp une double %77, 1.000000e+00
-  br i1 %78, label %then33, label %else34
+  %99 = getelementptr [4 x double], [4 x double]* %b, i32 0, i64 0
+  %100 = load double, double* %99, align 8
+  %101 = fcmp une double %100, 1.000000e+00
+  br i1 %101, label %then33, label %else34
 
 then33:                                           ; preds = %do_loop.end32
   call void (i8*, ...) @_lcompilers_print_error(i8* getelementptr inbounds ([5 x i8], [5 x i8]* @32, i32 0, i32 0), i8* getelementptr inbounds ([11 x i8], [11 x i8]* @"ERROR STOP", i32 0, i32 0), i8* getelementptr inbounds ([2 x i8], [2 x i8]* @31, i32 0, i32 0))
@@ -302,10 +325,10 @@ else34:                                           ; preds = %do_loop.end32
   br label %ifcont35
 
 ifcont35:                                         ; preds = %else34, %then33
-  %79 = getelementptr [4 x double], [4 x double]* %b, i32 0, i64 1
-  %80 = load double, double* %79, align 8
-  %81 = fcmp une double %80, 2.000000e+00
-  br i1 %81, label %then36, label %else37
+  %102 = getelementptr [4 x double], [4 x double]* %b, i32 0, i64 1
+  %103 = load double, double* %102, align 8
+  %104 = fcmp une double %103, 2.000000e+00
+  br i1 %104, label %then36, label %else37
 
 then36:                                           ; preds = %ifcont35
   call void (i8*, ...) @_lcompilers_print_error(i8* getelementptr inbounds ([5 x i8], [5 x i8]* @34, i32 0, i32 0), i8* getelementptr inbounds ([11 x i8], [11 x i8]* @"ERROR STOP", i32 0, i32 0), i8* getelementptr inbounds ([2 x i8], [2 x i8]* @33, i32 0, i32 0))
@@ -317,10 +340,10 @@ else37:                                           ; preds = %ifcont35
   br label %ifcont38
 
 ifcont38:                                         ; preds = %else37, %then36
-  %82 = getelementptr [4 x double], [4 x double]* %b, i32 0, i64 2
-  %83 = load double, double* %82, align 8
-  %84 = fcmp une double %83, 3.000000e+00
-  br i1 %84, label %then39, label %else40
+  %105 = getelementptr [4 x double], [4 x double]* %b, i32 0, i64 2
+  %106 = load double, double* %105, align 8
+  %107 = fcmp une double %106, 3.000000e+00
+  br i1 %107, label %then39, label %else40
 
 then39:                                           ; preds = %ifcont38
   call void (i8*, ...) @_lcompilers_print_error(i8* getelementptr inbounds ([5 x i8], [5 x i8]* @36, i32 0, i32 0), i8* getelementptr inbounds ([11 x i8], [11 x i8]* @"ERROR STOP", i32 0, i32 0), i8* getelementptr inbounds ([2 x i8], [2 x i8]* @35, i32 0, i32 0))
@@ -332,23 +355,23 @@ else40:                                           ; preds = %ifcont38
   br label %ifcont41
 
 ifcont41:                                         ; preds = %else40, %then39
-  %85 = getelementptr [4 x double], [4 x double]* %b, i32 0, i64 3
-  %86 = getelementptr [4 x double], [4 x double]* %b, i32 0, i64 0
-  %87 = load double, double* %86, align 8
-  %88 = getelementptr [4 x double], [4 x double]* %b, i32 0, i64 1
-  %89 = load double, double* %88, align 8
-  %90 = fadd double %87, %89
-  %91 = getelementptr [4 x double], [4 x double]* %b, i32 0, i64 2
-  %92 = load double, double* %91, align 8
-  %93 = fadd double %90, %92
-  %94 = getelementptr [3 x double], [3 x double]* %a, i32 0, i64 0
-  %95 = load double, double* %94, align 8
-  %96 = fadd double %93, %95
-  store double %96, double* %85, align 8
-  %97 = getelementptr [4 x double], [4 x double]* %b, i32 0, i64 3
-  %98 = load double, double* %97, align 8
-  %99 = fcmp une double %98, 1.700000e+01
-  br i1 %99, label %then42, label %else43
+  %108 = getelementptr [4 x double], [4 x double]* %b, i32 0, i64 3
+  %109 = getelementptr [4 x double], [4 x double]* %b, i32 0, i64 0
+  %110 = load double, double* %109, align 8
+  %111 = getelementptr [4 x double], [4 x double]* %b, i32 0, i64 1
+  %112 = load double, double* %111, align 8
+  %113 = fadd double %110, %112
+  %114 = getelementptr [4 x double], [4 x double]* %b, i32 0, i64 2
+  %115 = load double, double* %114, align 8
+  %116 = fadd double %113, %115
+  %117 = getelementptr [3 x double], [3 x double]* %a, i32 0, i64 0
+  %118 = load double, double* %117, align 8
+  %119 = fadd double %116, %118
+  store double %119, double* %108, align 8
+  %120 = getelementptr [4 x double], [4 x double]* %b, i32 0, i64 3
+  %121 = load double, double* %120, align 8
+  %122 = fcmp une double %121, 1.700000e+01
+  br i1 %122, label %then42, label %else43
 
 then42:                                           ; preds = %ifcont41
   call void (i8*, ...) @_lcompilers_print_error(i8* getelementptr inbounds ([5 x i8], [5 x i8]* @38, i32 0, i32 0), i8* getelementptr inbounds ([11 x i8], [11 x i8]* @"ERROR STOP", i32 0, i32 0), i8* getelementptr inbounds ([2 x i8], [2 x i8]* @37, i32 0, i32 0))
@@ -360,14 +383,14 @@ else43:                                           ; preds = %ifcont41
   br label %ifcont44
 
 ifcont44:                                         ; preds = %else43, %then42
-  %100 = getelementptr [4 x double], [4 x double]* %b, i32 0, i64 3
-  %101 = getelementptr [3 x double], [3 x double]* %a, i32 0, i64 0
-  %102 = load double, double* %101, align 8
-  store double %102, double* %100, align 8
-  %103 = getelementptr [4 x double], [4 x double]* %b, i32 0, i64 3
-  %104 = load double, double* %103, align 8
-  %105 = fcmp une double %104, 1.100000e+01
-  br i1 %105, label %then45, label %else46
+  %123 = getelementptr [4 x double], [4 x double]* %b, i32 0, i64 3
+  %124 = getelementptr [3 x double], [3 x double]* %a, i32 0, i64 0
+  %125 = load double, double* %124, align 8
+  store double %125, double* %123, align 8
+  %126 = getelementptr [4 x double], [4 x double]* %b, i32 0, i64 3
+  %127 = load double, double* %126, align 8
+  %128 = fcmp une double %127, 1.100000e+01
+  br i1 %128, label %then45, label %else46
 
 then45:                                           ; preds = %ifcont44
   call void (i8*, ...) @_lcompilers_print_error(i8* getelementptr inbounds ([5 x i8], [5 x i8]* @40, i32 0, i32 0), i8* getelementptr inbounds ([11 x i8], [11 x i8]* @"ERROR STOP", i32 0, i32 0), i8* getelementptr inbounds ([2 x i8], [2 x i8]* @39, i32 0, i32 0))
@@ -387,67 +410,77 @@ do_loop.body48:                                   ; preds = %do_loop.head56, %if
   br i1 true, label %do_loop.body49, label %do_loop.end55
 
 do_loop.body49:                                   ; preds = %do_loop.head54, %do_loop.body48
-  %106 = load i32, i32* %i, align 4
-  %107 = load i32, i32* %j, align 4
-  %108 = sext i32 %106 to i64
-  %109 = sub i64 %108, 1
-  %110 = mul i64 1, %109
-  %111 = add i64 0, %110
-  %112 = icmp slt i64 %108, 1
-  %113 = icmp sgt i64 %108, 2
-  %114 = or i1 %112, %113
-  br i1 %114, label %then50, label %ifcont51
+  %129 = load i32, i32* %i, align 4
+  %130 = sext i32 %129 to i64
+  %131 = icmp slt i64 %130, 1
+  %132 = load i32, i32* %i, align 4
+  %133 = sext i32 %132 to i64
+  %134 = icmp sgt i64 %133, 2
+  %135 = or i1 %131, %134
+  %136 = load i32, i32* %i, align 4
+  br i1 %135, label %then50, label %ifcont51
 
 then50:                                           ; preds = %do_loop.body49
-  call void (i8*, ...) @_lcompilers_runtime_error_exit(i8* bitcast ({ i8*, { i8, i8*, { i8*, i32, i32, i32, i32 }*, i32 }*, i32 }* @44 to i8*), i8* getelementptr inbounds ([2 x i8], [2 x i8]* @41, i32 0, i32 0), i64 %108, i32 1, i64 1, i64 2)
+  call void (i8*, ...) @_lcompilers_runtime_error_exit(i8* bitcast ({ i8*, { i8, i8*, { i8*, i32, i32, i32, i32 }*, i32 }*, i32 }* @44 to i8*), i8* getelementptr inbounds ([2 x i8], [2 x i8]* @41, i32 0, i32 0), i32 %136, i32 1, i32 1, i32 2)
   unreachable
 
 ifcont51:                                         ; preds = %do_loop.body49
-  %115 = sext i32 %107 to i64
-  %116 = sub i64 %115, 1
-  %117 = mul i64 2, %116
-  %118 = add i64 %111, %117
-  %119 = icmp slt i64 %115, 1
-  %120 = icmp sgt i64 %115, 2
-  %121 = or i1 %119, %120
-  br i1 %121, label %then52, label %ifcont53
+  %137 = load i32, i32* %j, align 4
+  %138 = sext i32 %137 to i64
+  %139 = icmp slt i64 %138, 1
+  %140 = load i32, i32* %j, align 4
+  %141 = sext i32 %140 to i64
+  %142 = icmp sgt i64 %141, 2
+  %143 = or i1 %139, %142
+  %144 = load i32, i32* %j, align 4
+  br i1 %143, label %then52, label %ifcont53
 
 then52:                                           ; preds = %ifcont51
-  call void (i8*, ...) @_lcompilers_runtime_error_exit(i8* bitcast ({ i8*, { i8, i8*, { i8*, i32, i32, i32, i32 }*, i32 }*, i32 }* @44 to i8*), i8* getelementptr inbounds ([2 x i8], [2 x i8]* @41, i32 0, i32 0), i64 %115, i32 2, i64 1, i64 2)
+  call void (i8*, ...) @_lcompilers_runtime_error_exit(i8* bitcast ({ i8*, { i8, i8*, { i8*, i32, i32, i32, i32 }*, i32 }*, i32 }* @44 to i8*), i8* getelementptr inbounds ([2 x i8], [2 x i8]* @41, i32 0, i32 0), i32 %144, i32 2, i32 1, i32 2)
   unreachable
 
 ifcont53:                                         ; preds = %ifcont51
-  %122 = getelementptr [4 x double], [4 x double]* %c, i32 0, i64 %118
-  %123 = load i32, i32* %i, align 4
-  %124 = load i32, i32* %j, align 4
-  %125 = add i32 %123, %124
-  %126 = add i32 %125, 10
-  %127 = sitofp i32 %126 to double
-  store double %127, double* %122, align 8
+  %145 = load i32, i32* %i, align 4
+  %146 = load i32, i32* %j, align 4
+  %147 = sext i32 %145 to i64
+  %148 = sub i64 %147, 1
+  %149 = mul i64 1, %148
+  %150 = add i64 0, %149
+  %151 = sext i32 %146 to i64
+  %152 = sub i64 %151, 1
+  %153 = mul i64 2, %152
+  %154 = add i64 %150, %153
+  %155 = getelementptr [4 x double], [4 x double]* %c, i32 0, i64 %154
+  %156 = load i32, i32* %i, align 4
+  %157 = load i32, i32* %j, align 4
+  %158 = add i32 %156, %157
+  %159 = add i32 %158, 10
+  %160 = sitofp i32 %159 to double
+  store double %160, double* %155, align 8
   br label %do_loop.head54
 
 do_loop.head54:                                   ; preds = %ifcont53
-  %128 = load i32, i32* %j, align 4
-  %129 = add nsw i32 %128, 1
-  store i32 %129, i32* %j, align 4
-  %130 = icmp eq i32 %128, 2
-  br i1 %130, label %do_loop.end55, label %do_loop.body49
+  %161 = load i32, i32* %j, align 4
+  %162 = add nsw i32 %161, 1
+  store i32 %162, i32* %j, align 4
+  %163 = icmp eq i32 %161, 2
+  br i1 %163, label %do_loop.end55, label %do_loop.body49
 
 do_loop.end55:                                    ; preds = %do_loop.head54, %do_loop.body48
   br label %do_loop.head56
 
 do_loop.head56:                                   ; preds = %do_loop.end55
-  %131 = load i32, i32* %i, align 4
-  %132 = add nsw i32 %131, 1
-  store i32 %132, i32* %i, align 4
-  %133 = icmp eq i32 %131, 2
-  br i1 %133, label %do_loop.end57, label %do_loop.body48
+  %164 = load i32, i32* %i, align 4
+  %165 = add nsw i32 %164, 1
+  store i32 %165, i32* %i, align 4
+  %166 = icmp eq i32 %164, 2
+  br i1 %166, label %do_loop.end57, label %do_loop.body48
 
 do_loop.end57:                                    ; preds = %do_loop.head56, %ifcont47
-  %134 = getelementptr [4 x double], [4 x double]* %c, i32 0, i64 0
-  %135 = load double, double* %134, align 8
-  %136 = fcmp une double %135, 1.200000e+01
-  br i1 %136, label %then58, label %else59
+  %167 = getelementptr [4 x double], [4 x double]* %c, i32 0, i64 0
+  %168 = load double, double* %167, align 8
+  %169 = fcmp une double %168, 1.200000e+01
+  br i1 %169, label %then58, label %else59
 
 then58:                                           ; preds = %do_loop.end57
   call void (i8*, ...) @_lcompilers_print_error(i8* getelementptr inbounds ([5 x i8], [5 x i8]* @46, i32 0, i32 0), i8* getelementptr inbounds ([11 x i8], [11 x i8]* @"ERROR STOP", i32 0, i32 0), i8* getelementptr inbounds ([2 x i8], [2 x i8]* @45, i32 0, i32 0))
@@ -459,10 +492,10 @@ else59:                                           ; preds = %do_loop.end57
   br label %ifcont60
 
 ifcont60:                                         ; preds = %else59, %then58
-  %137 = getelementptr [4 x double], [4 x double]* %c, i32 0, i64 2
-  %138 = load double, double* %137, align 8
-  %139 = fcmp une double %138, 1.300000e+01
-  br i1 %139, label %then61, label %else62
+  %170 = getelementptr [4 x double], [4 x double]* %c, i32 0, i64 2
+  %171 = load double, double* %170, align 8
+  %172 = fcmp une double %171, 1.300000e+01
+  br i1 %172, label %then61, label %else62
 
 then61:                                           ; preds = %ifcont60
   call void (i8*, ...) @_lcompilers_print_error(i8* getelementptr inbounds ([5 x i8], [5 x i8]* @48, i32 0, i32 0), i8* getelementptr inbounds ([11 x i8], [11 x i8]* @"ERROR STOP", i32 0, i32 0), i8* getelementptr inbounds ([2 x i8], [2 x i8]* @47, i32 0, i32 0))
@@ -474,10 +507,10 @@ else62:                                           ; preds = %ifcont60
   br label %ifcont63
 
 ifcont63:                                         ; preds = %else62, %then61
-  %140 = getelementptr [4 x double], [4 x double]* %c, i32 0, i64 1
-  %141 = load double, double* %140, align 8
-  %142 = fcmp une double %141, 1.300000e+01
-  br i1 %142, label %then64, label %else65
+  %173 = getelementptr [4 x double], [4 x double]* %c, i32 0, i64 1
+  %174 = load double, double* %173, align 8
+  %175 = fcmp une double %174, 1.300000e+01
+  br i1 %175, label %then64, label %else65
 
 then64:                                           ; preds = %ifcont63
   call void (i8*, ...) @_lcompilers_print_error(i8* getelementptr inbounds ([5 x i8], [5 x i8]* @50, i32 0, i32 0), i8* getelementptr inbounds ([11 x i8], [11 x i8]* @"ERROR STOP", i32 0, i32 0), i8* getelementptr inbounds ([2 x i8], [2 x i8]* @49, i32 0, i32 0))
@@ -489,10 +522,10 @@ else65:                                           ; preds = %ifcont63
   br label %ifcont66
 
 ifcont66:                                         ; preds = %else65, %then64
-  %143 = getelementptr [4 x double], [4 x double]* %c, i32 0, i64 3
-  %144 = load double, double* %143, align 8
-  %145 = fcmp une double %144, 1.400000e+01
-  br i1 %145, label %then67, label %else68
+  %176 = getelementptr [4 x double], [4 x double]* %c, i32 0, i64 3
+  %177 = load double, double* %176, align 8
+  %178 = fcmp une double %177, 1.400000e+01
+  br i1 %178, label %then67, label %else68
 
 then67:                                           ; preds = %ifcont66
   call void (i8*, ...) @_lcompilers_print_error(i8* getelementptr inbounds ([5 x i8], [5 x i8]* @52, i32 0, i32 0), i8* getelementptr inbounds ([11 x i8], [11 x i8]* @"ERROR STOP", i32 0, i32 0), i8* getelementptr inbounds ([2 x i8], [2 x i8]* @51, i32 0, i32 0))

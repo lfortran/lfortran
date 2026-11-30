@@ -68,7 +68,6 @@ subroutine array_op_reduction_elemental_call(k, q, s, m, c, d, h)
         __libasr_created__result_metadata_6 = size(__libasr_created__function_call_widen, 1)
         __libasr_created__result_metadata_7 = size(__libasr_created__function_call_widen, 1)
         __libasr_reduction_acc = 0.00000000e+00
-        ! CheckBounds LHS = q, RHS = q, __libasr_created__function_call_widen, 
         __libasr_index_0_1 = lbound(__libasr_created__function_call_widen, 1)
         do __libasr_index_0_ = lbound(q, 1), ubound(q, 1)
             __libasr_reduction_acc = __libasr_reduction_acc + q(__libasr_index_0_)*widen(__libasr_created__function_call&
@@ -86,7 +85,6 @@ subroutine array_op_reduction_elemental_call(k, q, s, m, c, d, h)
     __libasr_created__result_metadata_10 = size(q, 1)
     __libasr_created__result_metadata_11 = size(__libasr_created__function_call_widen1, 1)
     __libasr_reduction_acc1 = -3.40282347e+38
-    ! CheckBounds LHS = q, RHS = q, __libasr_created__function_call_widen1, 
     __libasr_index_0_3 = lbound(__libasr_created__function_call_widen1, 1)
     do __libasr_index_0_2 = lbound(q, 1), ubound(q, 1)
         __libasr_reduction_element = halve(q(__libasr_index_0_2))*widen(__libasr_created__function_call_widen1(__libasr_&
@@ -124,7 +122,6 @@ subroutine array_op_reduction_elemental_call(k, q, s, m, c, d, h)
         __libasr_created__function_call_widen3 => k(lbound(k, 1):ubound(k, 1), t)
         __libasr_created__result_metadata_15 = size(__libasr_created__function_call_widen3, 1)
         __libasr_reduction_acc4 = 0.00000000e+00
-        ! CheckBounds LHS = q, RHS = q, __libasr_created__function_call_widen3, 
         __libasr_index_0_7 = lbound(__libasr_created__function_call_widen3, 1)
         do __libasr_index_0_6 = lbound(q, 1), ubound(q, 1)
             __libasr_reduction_acc4 = __libasr_reduction_acc4 + q(__libasr_index_0_6)*widen(__libasr_created__function_c&

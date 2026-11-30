@@ -5844,6 +5844,9 @@ public:
                 }
             }
             substitute_var_in_data_object(arr->m_v, var_sym, value, int_type);
+            // The checks were built for the implied-do variable. The element
+            // is now the value of that variable, so the checks follow it.
+            ASRUtils::rebuild_element_runtime_checks(al, arr);
             return true;
         }
         if (ASR::is_a<ASR::StructInstanceMember_t>(*object)) {
@@ -10506,7 +10509,7 @@ public:
                                     Vec<ASR::array_index_t> adj_args = make_array_indices(
                                         loc, source_arr, offset1 - offset2, int_type);
                                     ASR::ttype_t* arg_type1 = type_unwrap(ASRUtils::expr_type(asr_eq1));
-                                    ASR::expr_t* adjusted_eq1 = ASRUtils::EXPR(ASR::make_ArrayItem_t(
+                                    ASR::expr_t* adjusted_eq1 = ASRUtils::EXPR(ASRUtils::make_ArrayItem_t_checked(
                                         al, loc, array_item1->m_v, adj_args.p, adj_args.size(),
                                         arg_type1, ASR::arraystorageType::ColMajor, nullptr, false));
                                     first_pointer_to_cptr = make_cptr_from_expr(loc, adjusted_eq1,
@@ -10523,7 +10526,7 @@ public:
                                         loc, first_eq1_source_arr,
                                         first_eq1_offset - offset1, int_type);
                                     ASR::ttype_t* arg_type_first = type_unwrap(ASRUtils::expr_type(asr_first_eq1));
-                                    ASR::expr_t* adjusted_first = ASRUtils::EXPR(ASR::make_ArrayItem_t(
+                                    ASR::expr_t* adjusted_first = ASRUtils::EXPR(ASRUtils::make_ArrayItem_t_checked(
                                         al, loc, first_array_item1->m_v, adj_args.p, adj_args.size(),
                                         arg_type_first, ASR::arraystorageType::ColMajor, nullptr, false));
                                     first_pointer_to_cptr = make_cptr_from_expr(loc, adjusted_first,
@@ -10727,7 +10730,7 @@ public:
                                                 args2_idx.push_back(al, ai2);
 
                                                 ASR::ttype_t* elem_type = ASRUtils::type_get_past_array(storage_array_type);
-                                                ASR::expr_t* storage_at_1 = ASRUtils::EXPR(ASR::make_ArrayItem_t(
+                                                ASR::expr_t* storage_at_1 = ASRUtils::EXPR(ASRUtils::make_ArrayItem_t_checked(
                                                     al, asr_eq2->base.loc, storage_var_ref, args2_idx.p, args2_idx.size(),
                                                     elem_type, ASR::arraystorageType::ColMajor, nullptr, false));
 
@@ -10774,7 +10777,7 @@ public:
                                                 ai1.m_step = nullptr;
                                                 args1_idx.push_back(al, ai1);
 
-                                                ASR::expr_t* storage_at_offset = ASRUtils::EXPR(ASR::make_ArrayItem_t(
+                                                ASR::expr_t* storage_at_offset = ASRUtils::EXPR(ASRUtils::make_ArrayItem_t_checked(
                                                     al, asr_eq1->base.loc, storage_var_ref, args1_idx.p, args1_idx.size(),
                                                     elem_type, ASR::arraystorageType::ColMajor, nullptr, false));
 
@@ -10906,7 +10909,7 @@ public:
                                             idx.push_back(al, ai);
                                         }
                                         ASR::ttype_t* target_elem_type = ASRUtils::type_get_past_array(target_type);
-                                        ASR::expr_t* target_first = ASRUtils::EXPR(ASR::make_ArrayItem_t(
+                                        ASR::expr_t* target_first = ASRUtils::EXPR(ASRUtils::make_ArrayItem_t_checked(
                                             al, target_expr->base.loc, target_expr, idx.p, idx.size(),
                                             target_elem_type, ASR::arraystorageType::ColMajor, nullptr, false));
 

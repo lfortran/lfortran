@@ -7,6 +7,7 @@
 #include <libasr/asr.h>
 #include <libasr/asr_utils.h>
 #include <libasr/containers.h>
+#include <libasr/runtime_checks.h>
 #include <libasr/codegen/gpu_utils.h>
 #include <libasr/pass/array_struct_temporary.h>
 #include <libasr/pass/gpu_offload_collect.h>
@@ -80,6 +81,8 @@ struct SectionSubscriptUse
         ASR::BaseWalkVisitor<SectionSubscriptUse>::visit_IntrinsicImpureFunction(
             x);
     }
+    // A bounds check reads the subscript. It does not store into the section.
+    void visit_RuntimeCheck(const ASR::RuntimeCheck_t &) {}
 };
 
 bool section_subscript_is_stable(ASR::expr_t *e, ASR::symbol_t *target) {
@@ -1042,6 +1045,20 @@ public:
         return tmp;
     }
 
+    // A bounds check names the array the element names. It is not another
+    // evaluation of that array, so a call there is not hoisted on its own.
+    void replace_exprs_in_runtime_check(ASR::stmt_t *) {}
+
+    void replace_ArrayItem(ASR::ArrayItem_t *x) {
+        // Asked before the replacement: afterwards the element names the
+        // temporary, while the check still names the call.
+        bool names_call = ASRUtils::element_checks_name_array_call(x);
+        ASR::BaseExprReplacer<GpuArrayFunctionResultHoister>::replace_ArrayItem(x);
+        if (names_call) {
+            ASRUtils::rebuild_element_runtime_checks(al, x);
+        }
+    }
+
     void replace_FunctionCall(ASR::FunctionCall_t *x) {
         if (gpu_is_array_function_result(ASRUtils::EXPR((ASR::asr_t*)x))) {
             *current_expr = result_array(x);
@@ -1397,7 +1414,7 @@ void GpuOffloadVisitor::inline_array_section_in_body(
         ASR::ttype_t *elem_type = ASRUtils::extract_type(
             ASRUtils::expr_type(as->m_v));
         ASR::expr_t *array_item = ASRUtils::EXPR(
-            ASR::make_ArrayItem_t(al, loc, as->m_v,
+            ASRUtils::make_ArrayItem_t_checked(al, loc, as->m_v,
                 new_args.p, new_args.n, elem_type,
                 ASR::arraystorageType::ColMajor, nullptr, false));
 
@@ -1669,7 +1686,7 @@ ASR::stmt_t* GpuOffloadVisitor::build_section_copy_loops(const Location &loc,
         }
         src_args.push_back(al, idx);
     }
-    ASR::expr_t *src_elem = ASRUtils::EXPR(ASR::make_ArrayItem_t(al,
+    ASR::expr_t *src_elem = ASRUtils::EXPR(ASRUtils::make_ArrayItem_t_checked(al,
         loc, as->m_v, src_args.p, src_args.n, elem_type,
         ASR::arraystorageType::ColMajor, nullptr, false));
 
@@ -1685,7 +1702,7 @@ ASR::stmt_t* GpuOffloadVisitor::build_section_copy_loops(const Location &loc,
         idx.m_step = nullptr;
         tmp_args.push_back(al, idx);
     }
-    ASR::expr_t *tmp_elem = ASRUtils::EXPR(ASR::make_ArrayItem_t(al,
+    ASR::expr_t *tmp_elem = ASRUtils::EXPR(ASRUtils::make_ArrayItem_t_checked(al,
         loc, tmp, tmp_args.p, tmp_args.n, elem_type,
         ASR::arraystorageType::ColMajor, nullptr, false));
 
@@ -2016,7 +2033,9 @@ public:
     std::vector<GpuSectionCall> calls;
 
     void visit_stmt(const ASR::stmt_t &x) {
-        if (&x == root) {
+        // An element check is part of evaluating the element, not a
+        // statement the gather has to be placed around.
+        if (&x == root || ASR::is_a<ASR::RuntimeCheck_t>(x)) {
             Base::visit_stmt(x);
             return;
         }

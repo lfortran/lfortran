@@ -2688,13 +2688,18 @@ int link_executable(const std::vector<std::string> &infiles,
                 + "-lkokkoscore -ldl" + " -Wl,-rpath," + kokkos_libdir;
         }
         std::string cmd = CXX + options + " -o " + outfile + " ";
+        std::string base_path = "\"" + runtime_library_dir + "\"";
         for (auto &s : infiles) {
             cmd += quote_path(s) + " ";
         }
         if(!extra_library_flags.empty()) {
             cmd += extra_library_flags + " ";
         }
-        cmd += " " + post_options + " -lm";
+        // A bounds check calls the runtime. The C++ objects do not carry it.
+        cmd += " " + post_options
+            + " -L" + base_path
+            + " -Wl,-rpath," + base_path
+            + " -llfortran_runtime -lm";
         if (verbose) {
             std::cout << cmd << std::endl;
         }

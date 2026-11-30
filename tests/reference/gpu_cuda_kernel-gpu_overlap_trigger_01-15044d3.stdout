@@ -152,7 +152,7 @@ __device__ __forceinline__ void __lfortran_wide_load(bool ok, const T* p, T &a0,
     a0 = e[0]; a1 = e[1]; a2 = e[2]; a3 = e[3]; a4 = e[4]; a5 = e[5]; a6 = e[6]; a7 = e[7];
 }
 
-__device__ inline int _lcompilers_ieor_i32_gpu_48(int x, int y) {
+__device__ inline int _lcompilers_ieor_i32_gpu_51(int x, int y) {
     int _lcompilers_ieor_i32{};
     _lcompilers_ieor_i32 = (x ^ y);
     return _lcompilers_ieor_i32;
@@ -186,10 +186,10 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_0_24gpu_
     }
     __flat_idx = ((blockIdx.x * blockDim.x) + threadIdx.x);
     j__dc = (__flat_idx + 1);
-    w[((int)((((step) % (__dim_w_0)) + 1)) - (__lb_w_0)) + (__dim_w_0 * ((int)(j__dc) - (__lb_w_1)))] = _lcompilers_ieor_i32_gpu_48(w[((int)((((step) % (__dim_w_0)) + 1)) - (__lb_w_0)) + (__dim_w_0 * ((int)(j__dc) - (__lb_w_1)))], 1);
+    w[((int)((((step) % (__dim_w_0)) + 1)) - (__lb_w_0)) + (__dim_w_0 * ((int)(j__dc) - (__lb_w_1)))] = _lcompilers_ieor_i32_gpu_51(w[((int)((((step) % (__dim_w_0)) + 1)) - (__lb_w_0)) + (__dim_w_0 * ((int)(j__dc) - (__lb_w_1)))], 1);
 }
 
-__device__ inline int _lcompilers_shiftl_i32_gpu_50(int x, int y) {
+__device__ inline int _lcompilers_shiftl_i32_gpu_56(int x, int y) {
     int _lcompilers_shiftl_i32{};
     if ((((int)y) >= 32)) {
         _lcompilers_shiftl_i32 = 0;
@@ -201,7 +201,7 @@ __device__ inline int _lcompilers_shiftl_i32_gpu_50(int x, int y) {
 
 __device__ inline float bf_gpu_36(int16_t v) {
     float bf{};
-    bf = __int_as_float(((int)(_lcompilers_shiftl_i32_gpu_50(((int)v), 16))));
+    bf = __int_as_float(((int)(_lcompilers_shiftl_i32_gpu_56(((int)v), 16))));
     return bf;
 }
 
@@ -760,7 +760,7 @@ extern "C" __global__ void __launch_bounds__(64, 16) __lfortran_gpu_kernel_1_24g
     }
 }
 
-__device__ inline int _lcompilers_optimization_modulo_i32_gpu_53(int a, int p) {
+__device__ inline int _lcompilers_optimization_modulo_i32_gpu_59(int a, int p) {
     int _lcompilers_optimization_modulo_i32{};
     _lcompilers_optimization_modulo_i32 = ((a) % (((int)p)));
     if (((int)((_lcompilers_optimization_modulo_i32 != 0) && ((int)(((int)((_lcompilers_optimization_modulo_i32 < 0) && (((int)p) > 0))) || ((int)((_lcompilers_optimization_modulo_i32 > 0) && (((int)p) < 0)))))))) {
@@ -796,6 +796,6 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_2_24gpu_
     }
     __flat_idx = ((blockIdx.x * blockDim.x) + threadIdx.x);
     i__dc = (__flat_idx + 1);
-    v[((int)(i__dc) - (__lb_v_0))] = ((float)(_lcompilers_optimization_modulo_i32_gpu_53((((int)round(v[((int)(i__dc) - (__lb_v_0))])) + ((int)round(y[((int)(((((i__dc - 1)) % ((1 * ((int)__dim_y_0)))) + 1)) - (__lb_y_0))]))), 7) - 3));
+    v[((int)(i__dc) - (__lb_v_0))] = ((float)(_lcompilers_optimization_modulo_i32_gpu_59((((int)round(v[((int)(i__dc) - (__lb_v_0))])) + ((int)round(y[((int)(((((i__dc - 1)) % ((1 * ((int)__dim_y_0)))) + 1)) - (__lb_y_0))]))), 7) - 3));
 }
 

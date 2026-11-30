@@ -89,7 +89,7 @@ ASR::expr_t* gpu_liveout_slot(Allocator &al, const Location &loc,
     Vec<ASR::array_index_t> indices;
     indices.reserve(al, 1);
     indices.push_back(al, index);
-    return ASRUtils::EXPR(ASR::make_ArrayItem_t(al, loc,
+    return ASRUtils::EXPR(ASRUtils::make_ArrayItem_t_checked(al, loc,
         ASRUtils::EXPR(ASR::make_Var_t(al, loc, buffer)), indices.p, 1,
         ASRUtils::duplicate_type(al, scalar_type),
         ASR::arraystorageType::ColMajor, nullptr, false));

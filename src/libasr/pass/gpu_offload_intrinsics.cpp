@@ -143,7 +143,7 @@ ASR::expr_t* GpuOffloadVisitor::elementize_array_expr(ASR::expr_t *e,
         }
         ASR::ttype_t *elem_type = ASRUtils::extract_type(
             ASRUtils::expr_type(as->m_v));
-        return ASRUtils::EXPR(ASR::make_ArrayItem_t(al, loc,
+        return ASRUtils::EXPR(ASRUtils::make_ArrayItem_t_checked(al, loc,
             as->m_v, new_args.p, new_args.n,
             elem_type, ASR::arraystorageType::ColMajor, nullptr, false));
     } else if (gpu_is_whole_array_designator(e)) {
@@ -179,7 +179,7 @@ ASR::expr_t* GpuOffloadVisitor::elementize_array_expr(ASR::expr_t *e,
         }
         ASR::ttype_t *elem_type = ASRUtils::extract_type(
             ASRUtils::expr_type(e));
-        return ASRUtils::EXPR(ASR::make_ArrayItem_t(al, loc,
+        return ASRUtils::EXPR(ASRUtils::make_ArrayItem_t_checked(al, loc,
             e, new_args.p, new_args.n,
             elem_type, ASR::arraystorageType::ColMajor, nullptr, false));
     } else if (ASR::is_a<ASR::ArrayPhysicalCast_t>(*e)) {
@@ -297,7 +297,7 @@ ASR::expr_t* GpuOffloadVisitor::elementize_array_expr(ASR::expr_t *e,
         index.m_step = nullptr;
         indices.push_back(al, index);
     }
-    return ASRUtils::EXPR(ASR::make_ArrayItem_t(al, loc, e,
+    return ASRUtils::EXPR(ASRUtils::make_ArrayItem_t_checked(al, loc, e,
         indices.p, indices.n, element_type,
         ASR::arraystorageType::ColMajor, nullptr, false));
 }
@@ -708,7 +708,7 @@ void GpuOffloadVisitor::inline_matmul_stmts(
             ai.m_right = idx;
             ai.m_step = nullptr;
             args.push_back(al, ai);
-            return ASRUtils::EXPR(ASR::make_ArrayItem_t(al, loc, arr,
+            return ASRUtils::EXPR(ASRUtils::make_ArrayItem_t_checked(al, loc, arr,
                 args.p, args.n, elem_type,
                 ASR::arraystorageType::ColMajor, nullptr, false));
         };
@@ -729,7 +729,7 @@ void GpuOffloadVisitor::inline_matmul_stmts(
             ai2.m_right = idx2;
             ai2.m_step = nullptr;
             args.push_back(al, ai2);
-            return ASRUtils::EXPR(ASR::make_ArrayItem_t(al, loc, arr,
+            return ASRUtils::EXPR(ASRUtils::make_ArrayItem_t_checked(al, loc, arr,
                 args.p, args.n, elem_type,
                 ASR::arraystorageType::ColMajor, nullptr, false));
         };
@@ -882,7 +882,7 @@ void GpuOffloadVisitor::inline_matmul_stmts(
                     }
                     args.push_back(al, ai);
                 }
-                return ASRUtils::EXPR(ASR::make_ArrayItem_t(al, loc,
+                return ASRUtils::EXPR(ASRUtils::make_ArrayItem_t_checked(al, loc,
                     sec->m_v, args.p, args.n, elem_type,
                     ASR::arraystorageType::ColMajor, nullptr, false));
             }
@@ -1443,7 +1443,7 @@ ASR::expr_t* GpuOffloadVisitor::index_array_expr(ASR::expr_t *expr,
     ASR::ttype_t *elem_type = ASRUtils::extract_type(
         ASRUtils::expr_type(expr));
     if (ASR::is_a<ASR::Var_t>(*expr)) {
-        return ASRUtils::EXPR(ASR::make_ArrayItem_t(al, loc, expr,
+        return ASRUtils::EXPR(ASRUtils::make_ArrayItem_t_checked(al, loc, expr,
             idx_p, idx_n, elem_type,
             ASR::arraystorageType::ColMajor, nullptr, false));
     }
@@ -1482,7 +1482,7 @@ ASR::expr_t* GpuOffloadVisitor::index_array_expr(ASR::expr_t *expr,
         return ASRUtils::EXPR(ASR::make_IntegerUnaryMinus_t(al, loc,
             arg, elem_type, nullptr));
     }
-    return ASRUtils::EXPR(ASR::make_ArrayItem_t(al, loc, expr,
+    return ASRUtils::EXPR(ASRUtils::make_ArrayItem_t_checked(al, loc, expr,
         idx_p, idx_n, elem_type,
         ASR::arraystorageType::ColMajor, nullptr, false));
 }
@@ -2514,7 +2514,7 @@ bool GpuOffloadVisitor::inline_transpose_stmts(ASR::stmt_t **&body,
             ai2.m_right = idx2;
             ai2.m_step = nullptr;
             args.push_back(al, ai2);
-            return ASRUtils::EXPR(ASR::make_ArrayItem_t(al, loc, arr,
+            return ASRUtils::EXPR(ASRUtils::make_ArrayItem_t_checked(al, loc, arr,
                 args.p, args.n, elem_type,
                 ASR::arraystorageType::ColMajor, nullptr, false));
         };

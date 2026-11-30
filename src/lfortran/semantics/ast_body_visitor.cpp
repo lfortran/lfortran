@@ -2447,7 +2447,7 @@ public:
             }
             new_args.push_back(al, arg);
         }
-        return ASRUtils::EXPR(ASR::make_ArrayItem_t(
+        return ASRUtils::EXPR(ASRUtils::make_ArrayItem_t_checked(
             al, arr_item->base.base.loc, arr_item->m_v,
             new_args.p, new_args.size(), arr_item->m_type,
             arr_item->m_storage_format, arr_item->m_value, false));
@@ -3164,7 +3164,7 @@ public:
                 idx.m_left = nullptr; idx.m_right = loop_var_expr; idx.m_step = nullptr;
                 args.push_back(al, idx);
 
-                ASR::expr_t* array_elem = ASRUtils::EXPR(ASR::make_ArrayItem_t(
+                ASR::expr_t* array_elem = ASRUtils::EXPR(ASRUtils::make_ArrayItem_t_checked(
                     al, a_fmt->base.loc, a_fmt, args.p, args.n, 
                     ASRUtils::type_get_past_array(fmt_type),
                     ASR::arraystorageType::ColMajor, nullptr, false));

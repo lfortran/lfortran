@@ -187,6 +187,15 @@ public:
         expand(symbol, through_bindings ? gpu_local_scalar_binding(symbol,
             kernel.m_body, kernel.n_body) : nullptr);
     }
+
+    // A bounds check is not part of the value. The copy this writer rewrites
+    // is a host extent, so the check is dropped: it names kernel locals the
+    // host expression must not keep, and it does not change the extent.
+    void replace_ArrayItem(ASR::ArrayItem_t *x) {
+        x->m_runtime_checks = nullptr;
+        x->n_runtime_checks = 0;
+        ASR::BaseExprReplacer<GpuThreadExpressionWriter>::replace_ArrayItem(x);
+    }
 };
 
 // Whether an expression is made only of what the host can evaluate before
@@ -229,6 +238,8 @@ public:
         }
     }
     void visit_ttype(const ASR::ttype_t &) {}
+    // The check does not change the value whose shape is being read.
+    void visit_RuntimeCheck(const ASR::RuntimeCheck_t &) {}
 };
 
 // Whether an expression reads, as a value, something the kernel writes.

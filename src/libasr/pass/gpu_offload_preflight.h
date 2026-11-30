@@ -813,7 +813,7 @@ inline ASR::expr_t* gpu_reduction_slot(Allocator &al, const Location &loc,
     index.m_right = slot_index;
     index.m_step = nullptr;
     args.push_back(al, index);
-    return ASRUtils::EXPR(ASR::make_ArrayItem_t(al, loc,
+    return ASRUtils::EXPR(ASRUtils::make_ArrayItem_t_checked(al, loc,
         ASRUtils::EXPR(ASR::make_Var_t(al, loc, buffer)),
         args.p, args.n, ASRUtils::duplicate_type(al, scalar_type),
         ASR::arraystorageType::ColMajor, nullptr, false));

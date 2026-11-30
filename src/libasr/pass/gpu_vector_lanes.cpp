@@ -512,6 +512,8 @@ bool side_effect_free(ASR::Function_t *f, std::set<ASR::Function_t*> &seen) {
                 case ASR::stmtType::Cycle:
                 case ASR::stmtType::Return:
                     break;
+                case ASR::stmtType::RuntimeCheck:
+                    return;
                 default:
                     ok = false;
                     return;
@@ -1266,6 +1268,9 @@ public:
             case ASR::stmtType::Cycle:
             case ASR::stmtType::BlockCall:
                 BaseWalkVisitor::visit_stmt(x);
+                return;
+            case ASR::stmtType::RuntimeCheck:
+                // A bounds check assigns nothing and calls nothing.
                 return;
             case ASR::stmtType::GpuReduceCombine:
                 // Every lane reaches it, and it takes the values of the

@@ -5469,6 +5469,11 @@ public:
     // element may be associated with an array dummy by sequence association,
     // in which case the callee reads the elements that follow it.
     void visit_ArrayItem_storage(const ASR::ArrayItem_t& x) {
+        // The checks are part of the element, so they run exactly when it
+        // is evaluated, before the element itself is read.
+        for (size_t i = 0; i < x.n_runtime_checks; i++) {
+            this->visit_stmt(*x.m_runtime_checks[i]);
+        }
         ASR::ttype_t* x_mv_type = ASRUtils::expr_type(x.m_v);
         llvm::Value* array = nullptr;
         ASR::Variable_t *v = nullptr;
@@ -5553,13 +5558,20 @@ public:
                 llvm::Type *array_type = llvm_utils->get_type_from_ttype_t_util(x.m_v, x_mv_type_, module.get());
                 array = llvm_utils->CreateLoad2(array_type, array);
             }
+            // allocated() does not read the flag this check reads, so a
+            // polymorphic allocatable keeps it here. Every other element
+            // check is a RuntimeCheck on the ArrayItem.
             if (compiler_options.po.bounds_checking && ASRUtils::is_allocatable(x_mv_type)) {
-                generate_unallocated_array_indexed_runtime_error(array, x.m_v, array_name);
+                ASR::ttype_t *element = ASRUtils::extract_type(x_mv_type);
+                if (ASRUtils::is_class_type(element)
+                        || ASRUtils::is_unlimited_polymorphic_type(element)) {
+                    generate_unallocated_array_indexed_runtime_error(
+                        array, x.m_v, array_name);
+                }
             }
 
             Vec<llvm::Value*> llvm_diminfo;
             llvm_diminfo.reserve(al, 2 * x.n_args + 1);
-            bool check_for_bounds = compiler_options.po.bounds_checking && !x.m_in_bounds;
             if( array_t->m_physical_type == ASR::array_physical_typeType::PointerArray ||
                 array_t->m_physical_type == ASR::array_physical_typeType::UnboundedPointerArray ||
                 array_t->m_physical_type == ASR::array_physical_typeType::FixedSizeArray ||
@@ -5590,7 +5602,6 @@ public:
                         llvm::Type* idx_type = arr_descr->get_index_type();
                         unsigned idx_bits = idx_type->getIntegerBitWidth();
                         dim_size = llvm::ConstantInt::get(context, llvm::APInt(idx_bits, 0));
-                        check_for_bounds = false;
                     }
                     llvm_diminfo.push_back(al, dim_start);
                     llvm_diminfo.push_back(al, dim_size);
@@ -5609,7 +5620,7 @@ public:
                                                     true,
                                                     false,
                                                     llvm_diminfo.p, is_polymorphic, nullptr,
-                                                    false, false, array_name, infile);
+                                                    false);
             } else {
                 llvm::Type* type;
                 bool is_fixed_size = (array_t->m_physical_type == ASR::array_physical_typeType::FixedSizeArray ||
@@ -5630,8 +5641,7 @@ public:
                                                     array_t->m_physical_type == ASR::array_physical_typeType::PointerArray ||
                                                     array_t->m_physical_type == ASR::array_physical_typeType::StringArraySinglePointer,
                                                     is_fixed_size, llvm_diminfo.p, is_polymorphic,
-                                                    nullptr, false,
-                                                    check_for_bounds, array_name, infile);
+                                                    nullptr, false);
             }
         }
         record_component_data_address(x.base, tmp);
@@ -17044,95 +17054,63 @@ public:
     }
 
     void visit_DebugCheckArrayBounds(const ASR::DebugCheckArrayBounds_t &x) {
-        if (!compiler_options.po.bounds_checking) {
-            return;
+        throw CodeGenError("DebugCheckArrayBounds is no longer lowered; "
+            "the assignment check is a RuntimeCheck", x.base.base.loc);
+    }
+
+    llvm::Value* runtime_check_arg(ASR::expr_t* expr) {
+        if (ASR::is_a<ASR::StringConstant_t>(*expr)) {
+            return llvm_utils->get_runtime_error_string(
+                ASR::down_cast<ASR::StringConstant_t>(expr)->m_s);
         }
-        ASR::ttype_t* target_type = ASRUtils::expr_type(x.m_target);
-        bool is_allocatable_descriptor_target = ASRUtils::is_array(target_type) &&
-            ASRUtils::is_allocatable(target_type) &&
-            ASRUtils::extract_physical_type(target_type) == ASR::array_physical_typeType::DescriptorArray;
-        if (is_allocatable_descriptor_target && !x.m_move_allocation) {
-            llvm::Value* is_not_allocated = expr_is_unallocated(x.m_target);
-            generate_unallocated_array_runtime_error(
-                is_not_allocated, x.m_target, !x.m_scalar_rhs);
+        this->visit_expr_wrapper(expr, true);
+        if (!tmp->getType()->isIntegerTy()) {
+            throw CodeGenError("RuntimeCheck argument must be a string or an integer",
+                expr->base.loc);
         }
-        // The target may be a plain variable, an array element or a
-        // derived type component; name it the way the source spells it.
-        // The message does not vary by dimension, so build it once.
-        std::string target_name = get_expr_name_for_runtime_message(x.m_target);
-        std::string message = "Array shape mismatch in assignment";
-        if (!target_name.empty()) {
-            message += " to '%s'";
+        return builder->CreateSExtOrTrunc(tmp, llvm::Type::getInt32Ty(context));
+    }
+
+    void visit_RuntimeCheck(const ASR::RuntimeCheck_t &x) {
+        // The check is a statement. Its condition and its printed arguments
+        // are values, including when the element that carries the check is
+        // lowered as an address.
+        int64_t ptr_loads_copy = ptr_loads;
+        ptr_loads = 2;
+        this->visit_expr_wrapper(x.m_cond, true);
+        llvm::Value* cond = llvm_utils->to_i1(tmp);
+        std::vector<llvm::Value*> args;
+        args.reserve(x.n_args);
+        for (size_t i = 0; i < x.n_args; i++) {
+            args.push_back(runtime_check_arg(x.m_args[i]));
         }
-        message += ". Tried to match size %d of dimension %d of LHS"
-            " with size %d of dimension %d of RHS.";
-        if (is_allocatable_descriptor_target) {
-            // Only a target that can actually be reallocated is told
-            // about the option that would reallocate it.
-            message += " Use '--realloc-lhs-arrays' option to"
-                " reallocate LHS automatically.";
-        }
-        for (size_t i = 0; i < x.n_checks; i++) {
-            const ASR::array_extent_check_t &check = x.m_checks[i];
-            ASR::expr_t* left = check.m_left == 0 ? x.m_target
-                : x.m_components[check.m_left - 1];
-            ASR::expr_t* right = x.m_components[check.m_right - 1];
-            llvm::BasicBlock* mergeBB = nullptr;
-            if (check.m_left == 0 && is_allocatable_descriptor_target) {
-                // An unallocated target is reported on its own, its shape
-                // must not be inspected here.
-                llvm::Value* is_not_allocated = expr_is_unallocated(x.m_target);
-                llvm::Function* fn = builder->GetInsertBlock()->getParent();
-                llvm::BasicBlock* thenBB = llvm::BasicBlock::Create(context, "then", fn);
-                mergeBB = llvm::BasicBlock::Create(context, "ifcont");
-                builder->CreateCondBr(is_not_allocated, mergeBB, thenBB);
-                builder->SetInsertPoint(thenBB);
+        std::vector<LLVMUtils::RuntimeLabel> labels;
+        labels.reserve(x.n_labels);
+        for (size_t i = 0; i < x.n_labels; i++) {
+            const ASR::runtime_check_label_t &label = x.m_labels[i];
+            std::vector<Location> locs;
+            locs.reserve(label.n_spans);
+            for (size_t j = 0; j < label.n_spans; j++) {
+                // A span names the source location. It is not evaluated.
+                locs.push_back(label.m_spans[j]->base.loc);
             }
-            visit_expr_wrapper(check.m_left_extent, true);
-            llvm::Value* left_size = tmp;
-            visit_expr_wrapper(check.m_right_extent, true);
-            llvm::Value* right_size = tmp;
-            llvm::Value* dim_llvm = llvm::ConstantInt::get(context, llvm::APInt(32, check.m_dim));
-            std::vector<LLVMUtils::RuntimeLabel> labels = {
-                LLVMUtils::RuntimeLabel("LHS size is %d", {left->base.loc}, {left_size}),
-                LLVMUtils::RuntimeLabel("RHS size is %d", {right->base.loc}, {right_size})};
-            if (check.m_left != 0) {
-                // Two operands of the right hand side
-                llvm::Value* shape_mismatch = builder->CreateICmpNE(right_size, left_size);
-                ASR::Variable_t* left_var = ASRUtils::expr_to_variable_or_null(left);
-                ASR::Variable_t* right_var = ASRUtils::expr_to_variable_or_null(right);
-                if (left_var && right_var) {
-                    llvm::Value *left_name = llvm_utils->get_runtime_error_string(left_var->m_name);
-                    llvm::Value *right_name = llvm_utils->get_runtime_error_string(right_var->m_name);
-                    llvm_utils->generate_runtime_error(shape_mismatch,
-                        "Array shape mismatch in binary operation with operands '%s' and '%s'. Tried to match size %d of dimension %d of '%s' with size %d of dimension %d of '%s'.",
-                        labels, infile, location_manager,
-                        left_name, right_name, left_size, dim_llvm, left_name,
-                        right_size, dim_llvm, right_name);
-                } else {
-                    llvm_utils->generate_runtime_error(shape_mismatch,
-                        "Array shape mismatch in binary operation. Tried to match size %d of dimension %d of one argument with size %d of dimension %d of the other.",
-                        labels, infile, location_manager,
-                        left_size, dim_llvm, right_size, dim_llvm);
-                }
-                continue;
+            if (locs.empty()) {
+                locs.push_back(x.base.base.loc);
             }
-            llvm::Value* shape_mismatch = builder->CreateICmpNE(right_size, left_size);
-            if (target_name.empty()) {
-                llvm_utils->generate_runtime_error(shape_mismatch, message, labels,
-                    infile, location_manager,
-                    left_size, dim_llvm, right_size, dim_llvm);
-            } else {
-                llvm_utils->generate_runtime_error(shape_mismatch, message, labels,
-                    infile, location_manager,
-                    llvm_utils->get_runtime_error_string(target_name),
-                    left_size, dim_llvm, right_size, dim_llvm);
+            std::vector<llvm::Value*> label_args;
+            label_args.reserve(label.n_args);
+            for (size_t j = 0; j < label.n_args; j++) {
+                label_args.push_back(runtime_check_arg(label.m_args[j]));
             }
-            if (mergeBB != nullptr) {
-                builder->CreateBr(mergeBB);
-                start_new_block(mergeBB);
-            }
+            labels.emplace_back(label.m_message ? label.m_message : "",
+                locs, label_args, label.m_primary);
         }
+        if (labels.empty()) {
+            labels.emplace_back("", std::vector<Location>{x.base.base.loc});
+        }
+        llvm_utils->generate_runtime_error(cond, x.m_message, labels,
+            infile, location_manager, args);
+        ptr_loads = ptr_loads_copy;
     }
 
     // Checks if target_expr is allocated and if not then allocate

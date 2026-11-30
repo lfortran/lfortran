@@ -438,6 +438,90 @@
                                                 ColMajor
                                                 ()
                                                 .false.
+                                                [(RuntimeCheck
+                                                    (LogicalBinOp
+                                                        (IntegerCompare
+                                                            (Cast
+                                                                (Var 23 __gpu_bc_i)
+                                                                IntegerToInteger
+                                                                (Integer 8)
+                                                                ()
+                                                                ()
+                                                            )
+                                                            Lt
+                                                            (ArrayBound
+                                                                (Var 8 head)
+                                                                (IntegerConstant 1 (Integer 4) Decimal)
+                                                                (Integer 8)
+                                                                LBound
+                                                                (IntegerConstant 1 (Integer 8) Decimal)
+                                                            )
+                                                            (Logical 4)
+                                                            ()
+                                                        )
+                                                        Or
+                                                        (IntegerCompare
+                                                            (Cast
+                                                                (Var 23 __gpu_bc_i)
+                                                                IntegerToInteger
+                                                                (Integer 8)
+                                                                ()
+                                                                ()
+                                                            )
+                                                            Gt
+                                                            (ArrayBound
+                                                                (Var 8 head)
+                                                                (IntegerConstant 1 (Integer 4) Decimal)
+                                                                (Integer 8)
+                                                                UBound
+                                                                (IntegerConstant 4 (Integer 8) Decimal)
+                                                            )
+                                                            (Logical 4)
+                                                            ()
+                                                        )
+                                                        (Logical 4)
+                                                        ()
+                                                    )
+                                                    ArrayIndex
+                                                    head
+                                                    "Runtime error: Array '%s' index out of bounds. Tried to access index %d of dimension %d, but valid range is %d to %d."
+                                                    [(StringConstant
+                                                        "head"
+                                                        (String 1 (IntegerConstant 4 (Integer 8) Decimal) ExpressionLength DescriptorString)
+                                                    )
+                                                    (Var 23 __gpu_bc_i)
+                                                    (IntegerConstant 1 (Integer 4) Decimal)
+                                                    (Cast
+                                                        (ArrayBound
+                                                            (Var 8 head)
+                                                            (IntegerConstant 1 (Integer 4) Decimal)
+                                                            (Integer 8)
+                                                            LBound
+                                                            (IntegerConstant 1 (Integer 8) Decimal)
+                                                        )
+                                                        IntegerToInteger
+                                                        (Integer 4)
+                                                        ()
+                                                        ()
+                                                    )
+                                                    (Cast
+                                                        (ArrayBound
+                                                            (Var 8 head)
+                                                            (IntegerConstant 1 (Integer 4) Decimal)
+                                                            (Integer 8)
+                                                            UBound
+                                                            (IntegerConstant 4 (Integer 8) Decimal)
+                                                        )
+                                                        IntegerToInteger
+                                                        (Integer 4)
+                                                        ()
+                                                        ()
+                                                    )]
+                                                    [(.true.
+                                                    ""
+                                                    [(Var 8 head)]
+                                                    [])]
+                                                )]
                                             )
                                             (IntegerConstant 2 (Integer 4) Decimal)
                                             ()
@@ -499,6 +583,90 @@
                                                 ColMajor
                                                 ()
                                                 .false.
+                                                [(RuntimeCheck
+                                                    (LogicalBinOp
+                                                        (IntegerCompare
+                                                            (Cast
+                                                                (Var 23 __gpu_bc_i1)
+                                                                IntegerToInteger
+                                                                (Integer 8)
+                                                                ()
+                                                                ()
+                                                            )
+                                                            Lt
+                                                            (ArrayBound
+                                                                (Var 8 tail)
+                                                                (IntegerConstant 1 (Integer 4) Decimal)
+                                                                (Integer 8)
+                                                                LBound
+                                                                (IntegerConstant 1 (Integer 8) Decimal)
+                                                            )
+                                                            (Logical 4)
+                                                            ()
+                                                        )
+                                                        Or
+                                                        (IntegerCompare
+                                                            (Cast
+                                                                (Var 23 __gpu_bc_i1)
+                                                                IntegerToInteger
+                                                                (Integer 8)
+                                                                ()
+                                                                ()
+                                                            )
+                                                            Gt
+                                                            (ArrayBound
+                                                                (Var 8 tail)
+                                                                (IntegerConstant 1 (Integer 4) Decimal)
+                                                                (Integer 8)
+                                                                UBound
+                                                                ()
+                                                            )
+                                                            (Logical 4)
+                                                            ()
+                                                        )
+                                                        (Logical 4)
+                                                        ()
+                                                    )
+                                                    ArrayIndex
+                                                    tail
+                                                    "Runtime error: Array '%s' index out of bounds. Tried to access index %d of dimension %d, but valid range is %d to %d."
+                                                    [(StringConstant
+                                                        "tail"
+                                                        (String 1 (IntegerConstant 4 (Integer 8) Decimal) ExpressionLength DescriptorString)
+                                                    )
+                                                    (Var 23 __gpu_bc_i1)
+                                                    (IntegerConstant 1 (Integer 4) Decimal)
+                                                    (Cast
+                                                        (ArrayBound
+                                                            (Var 8 tail)
+                                                            (IntegerConstant 1 (Integer 4) Decimal)
+                                                            (Integer 8)
+                                                            LBound
+                                                            (IntegerConstant 1 (Integer 8) Decimal)
+                                                        )
+                                                        IntegerToInteger
+                                                        (Integer 4)
+                                                        ()
+                                                        ()
+                                                    )
+                                                    (Cast
+                                                        (ArrayBound
+                                                            (Var 8 tail)
+                                                            (IntegerConstant 1 (Integer 4) Decimal)
+                                                            (Integer 8)
+                                                            UBound
+                                                            ()
+                                                        )
+                                                        IntegerToInteger
+                                                        (Integer 4)
+                                                        ()
+                                                        ()
+                                                    )]
+                                                    [(.true.
+                                                    ""
+                                                    [(Var 8 tail)]
+                                                    [])]
+                                                )]
                                             )
                                             (IntegerConstant 3 (Integer 4) Decimal)
                                             ()
@@ -556,6 +724,90 @@
                                                 ColMajor
                                                 ()
                                                 .false.
+                                                [(RuntimeCheck
+                                                    (LogicalBinOp
+                                                        (IntegerCompare
+                                                            (Cast
+                                                                (Var 23 __gpu_bc_i2)
+                                                                IntegerToInteger
+                                                                (Integer 8)
+                                                                ()
+                                                                ()
+                                                            )
+                                                            Lt
+                                                            (ArrayBound
+                                                                (Var 8 bounds)
+                                                                (IntegerConstant 1 (Integer 4) Decimal)
+                                                                (Integer 8)
+                                                                LBound
+                                                                (IntegerConstant 1 (Integer 8) Decimal)
+                                                            )
+                                                            (Logical 4)
+                                                            ()
+                                                        )
+                                                        Or
+                                                        (IntegerCompare
+                                                            (Cast
+                                                                (Var 23 __gpu_bc_i2)
+                                                                IntegerToInteger
+                                                                (Integer 8)
+                                                                ()
+                                                                ()
+                                                            )
+                                                            Gt
+                                                            (ArrayBound
+                                                                (Var 8 bounds)
+                                                                (IntegerConstant 1 (Integer 4) Decimal)
+                                                                (Integer 8)
+                                                                UBound
+                                                                ()
+                                                            )
+                                                            (Logical 4)
+                                                            ()
+                                                        )
+                                                        (Logical 4)
+                                                        ()
+                                                    )
+                                                    ArrayIndex
+                                                    bounds
+                                                    "Runtime error: Array '%s' index out of bounds. Tried to access index %d of dimension %d, but valid range is %d to %d."
+                                                    [(StringConstant
+                                                        "bounds"
+                                                        (String 1 (IntegerConstant 6 (Integer 8) Decimal) ExpressionLength DescriptorString)
+                                                    )
+                                                    (Var 23 __gpu_bc_i2)
+                                                    (IntegerConstant 1 (Integer 4) Decimal)
+                                                    (Cast
+                                                        (ArrayBound
+                                                            (Var 8 bounds)
+                                                            (IntegerConstant 1 (Integer 4) Decimal)
+                                                            (Integer 8)
+                                                            LBound
+                                                            (IntegerConstant 1 (Integer 8) Decimal)
+                                                        )
+                                                        IntegerToInteger
+                                                        (Integer 4)
+                                                        ()
+                                                        ()
+                                                    )
+                                                    (Cast
+                                                        (ArrayBound
+                                                            (Var 8 bounds)
+                                                            (IntegerConstant 1 (Integer 4) Decimal)
+                                                            (Integer 8)
+                                                            UBound
+                                                            ()
+                                                        )
+                                                        IntegerToInteger
+                                                        (Integer 4)
+                                                        ()
+                                                        ()
+                                                    )]
+                                                    [(.true.
+                                                    ""
+                                                    [(Var 8 bounds)]
+                                                    [])]
+                                                )]
                                             )
                                             (IntegerConstant 4 (Integer 4) Decimal)
                                             ()
@@ -595,6 +847,90 @@
                                                     ColMajor
                                                     ()
                                                     .false.
+                                                    [(RuntimeCheck
+                                                        (LogicalBinOp
+                                                            (IntegerCompare
+                                                                (Cast
+                                                                    (Var 8 __gpu_sum_k)
+                                                                    IntegerToInteger
+                                                                    (Integer 8)
+                                                                    ()
+                                                                    ()
+                                                                )
+                                                                Lt
+                                                                (ArrayBound
+                                                                    (Var 8 head)
+                                                                    (IntegerConstant 1 (Integer 4) Decimal)
+                                                                    (Integer 8)
+                                                                    LBound
+                                                                    (IntegerConstant 1 (Integer 8) Decimal)
+                                                                )
+                                                                (Logical 4)
+                                                                ()
+                                                            )
+                                                            Or
+                                                            (IntegerCompare
+                                                                (Cast
+                                                                    (Var 8 __gpu_sum_k)
+                                                                    IntegerToInteger
+                                                                    (Integer 8)
+                                                                    ()
+                                                                    ()
+                                                                )
+                                                                Gt
+                                                                (ArrayBound
+                                                                    (Var 8 head)
+                                                                    (IntegerConstant 1 (Integer 4) Decimal)
+                                                                    (Integer 8)
+                                                                    UBound
+                                                                    (IntegerConstant 4 (Integer 8) Decimal)
+                                                                )
+                                                                (Logical 4)
+                                                                ()
+                                                            )
+                                                            (Logical 4)
+                                                            ()
+                                                        )
+                                                        ArrayIndex
+                                                        head
+                                                        "Runtime error: Array '%s' index out of bounds. Tried to access index %d of dimension %d, but valid range is %d to %d."
+                                                        [(StringConstant
+                                                            "head"
+                                                            (String 1 (IntegerConstant 4 (Integer 8) Decimal) ExpressionLength DescriptorString)
+                                                        )
+                                                        (Var 8 __gpu_sum_k)
+                                                        (IntegerConstant 1 (Integer 4) Decimal)
+                                                        (Cast
+                                                            (ArrayBound
+                                                                (Var 8 head)
+                                                                (IntegerConstant 1 (Integer 4) Decimal)
+                                                                (Integer 8)
+                                                                LBound
+                                                                (IntegerConstant 1 (Integer 8) Decimal)
+                                                            )
+                                                            IntegerToInteger
+                                                            (Integer 4)
+                                                            ()
+                                                            ()
+                                                        )
+                                                        (Cast
+                                                            (ArrayBound
+                                                                (Var 8 head)
+                                                                (IntegerConstant 1 (Integer 4) Decimal)
+                                                                (Integer 8)
+                                                                UBound
+                                                                (IntegerConstant 4 (Integer 8) Decimal)
+                                                            )
+                                                            IntegerToInteger
+                                                            (Integer 4)
+                                                            ()
+                                                            ()
+                                                        )]
+                                                        [(.true.
+                                                        ""
+                                                        [(Var 8 head)]
+                                                        [])]
+                                                    )]
                                                 )
                                                 (Integer 4)
                                                 ()
@@ -657,6 +993,90 @@
                                             ColMajor
                                             ()
                                             .false.
+                                            [(RuntimeCheck
+                                                (LogicalBinOp
+                                                    (IntegerCompare
+                                                        (Cast
+                                                            (Var 23 i__dc)
+                                                            IntegerToInteger
+                                                            (Integer 8)
+                                                            ()
+                                                            ()
+                                                        )
+                                                        Lt
+                                                        (ArrayBound
+                                                            (Var 23 out)
+                                                            (IntegerConstant 1 (Integer 4) Decimal)
+                                                            (Integer 8)
+                                                            LBound
+                                                            (IntegerConstant 1 (Integer 8) Decimal)
+                                                        )
+                                                        (Logical 4)
+                                                        ()
+                                                    )
+                                                    Or
+                                                    (IntegerCompare
+                                                        (Cast
+                                                            (Var 23 i__dc)
+                                                            IntegerToInteger
+                                                            (Integer 8)
+                                                            ()
+                                                            ()
+                                                        )
+                                                        Gt
+                                                        (ArrayBound
+                                                            (Var 23 out)
+                                                            (IntegerConstant 1 (Integer 4) Decimal)
+                                                            (Integer 8)
+                                                            UBound
+                                                            (IntegerConstant 4 (Integer 8) Decimal)
+                                                        )
+                                                        (Logical 4)
+                                                        ()
+                                                    )
+                                                    (Logical 4)
+                                                    ()
+                                                )
+                                                ArrayIndex
+                                                out
+                                                "Runtime error: Array '%s' index out of bounds. Tried to access index %d of dimension %d, but valid range is %d to %d."
+                                                [(StringConstant
+                                                    "out"
+                                                    (String 1 (IntegerConstant 3 (Integer 8) Decimal) ExpressionLength DescriptorString)
+                                                )
+                                                (Var 23 i__dc)
+                                                (IntegerConstant 1 (Integer 4) Decimal)
+                                                (Cast
+                                                    (ArrayBound
+                                                        (Var 23 out)
+                                                        (IntegerConstant 1 (Integer 4) Decimal)
+                                                        (Integer 8)
+                                                        LBound
+                                                        (IntegerConstant 1 (Integer 8) Decimal)
+                                                    )
+                                                    IntegerToInteger
+                                                    (Integer 4)
+                                                    ()
+                                                    ()
+                                                )
+                                                (Cast
+                                                    (ArrayBound
+                                                        (Var 23 out)
+                                                        (IntegerConstant 1 (Integer 4) Decimal)
+                                                        (Integer 8)
+                                                        UBound
+                                                        (IntegerConstant 4 (Integer 8) Decimal)
+                                                    )
+                                                    IntegerToInteger
+                                                    (Integer 4)
+                                                    ()
+                                                    ()
+                                                )]
+                                                [(.true.
+                                                ""
+                                                [(Var 23 out)]
+                                                [])]
+                                            )]
                                         )
                                         (Var 8 r)
                                         ()

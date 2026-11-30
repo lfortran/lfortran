@@ -160,6 +160,14 @@ public:
     std::string const_name;
     size_t const_vars_count;
     size_t loop_end_count;
+    size_t runtime_check_count = 0;
+    // C cannot put a comma expression on the left of an assignment, so an
+    // element used as a target emits its checks as statements and stays an
+    // lvalue. The expression form is what every other use gets.
+    bool suppress_element_runtime_checks = false;
+    // Set when a C++ element check calls the file-scope helper. The
+    // translation unit emits that helper only then.
+    bool needs_cpp_runtime_check_helper = false;
 
     // This is used to track if during the codegeneration whether or not
     // the source is inside any bracket. bracket_open is always >= 0. We
@@ -1614,8 +1622,25 @@ PyMODINIT_FUNC PyInit_lpython_module_)" + fn_name + R"((void) {
                 }
             } else if (ASR::is_a<ASR::ArrayItem_t>(*call_arg)) {
                 ASR::Variable_t* param = ASRUtils::EXPR2VAR(f->m_args[i]);
-                if (param->m_intent == ASRUtils::intent_inout
-                    || param->m_intent == ASRUtils::intent_out || ASR::is_a<ASR::StructType_t>(*type)) {
+                bool address = param->m_intent == ASRUtils::intent_inout
+                    || param->m_intent == ASRUtils::intent_out
+                    || ASR::is_a<ASR::StructType_t>(*type);
+                const ASR::ArrayItem_t &item =
+                    *ASR::down_cast<ASR::ArrayItem_t>(call_arg);
+                // `&(checks, element)` is not an lvalue in C. Pass the
+                // address as the value of the comma expression instead.
+                if (is_c && address && item.n_runtime_checks > 0) {
+                    std::string checks = element_runtime_checks_expression(item);
+                    suppress_element_runtime_checks = true;
+                    self().visit_ArrayItem(item);
+                    suppress_element_runtime_checks = false;
+                    src = self().convert_procedure_actual(call_arg, f->m_args[i], src);
+                    if (checks.empty()) {
+                        args += "&" + src;
+                    } else {
+                        args += "(" + checks + ", &" + src + ")";
+                    }
+                } else if (address) {
                     args += "&" + src;
                 } else {
                     args += src;
@@ -1798,6 +1823,9 @@ PyMODINIT_FUNC PyInit_lpython_module_)" + fn_name + R"((void) {
         bool is_value_dict = ASR::is_a<ASR::Dict_t>(*m_value_type);
         bool alloc_return_var = false;
         std::string indent(indentation_level*indentation_spaces, ' ');
+        // Statement-form checks for a C assignment target. Emitted after
+        // the right-hand side's temporaries, so a call there runs first.
+        std::string target_checks;
         if (ASR::is_a<ASR::ComplexRe_t>(*x.m_target) ||
                 ASR::is_a<ASR::ComplexIm_t>(*x.m_target)) {
             bool is_re = ASR::is_a<ASR::ComplexRe_t>(*x.m_target);
@@ -1861,7 +1889,17 @@ PyMODINIT_FUNC PyInit_lpython_module_)" + fn_name + R"((void) {
                 alloc_return_var = true;
             }
         } else if (ASR::is_a<ASR::ArrayItem_t>(*x.m_target)) {
-            self().visit_ArrayItem(*ASR::down_cast<ASR::ArrayItem_t>(x.m_target));
+            const ASR::ArrayItem_t &item =
+                *ASR::down_cast<ASR::ArrayItem_t>(x.m_target);
+            if (is_c) {
+                for (size_t i = 0; i < item.n_runtime_checks; i++) {
+                    self().visit_stmt(*item.m_runtime_checks[i]);
+                    target_checks += src;
+                }
+                suppress_element_runtime_checks = true;
+            }
+            self().visit_ArrayItem(item);
+            suppress_element_runtime_checks = false;
             target = src;
         } else if (ASR::is_a<ASR::StructInstanceMember_t>(*x.m_target)) {
             visit_StructInstanceMember(*ASR::down_cast<ASR::StructInstanceMember_t>(x.m_target));
@@ -1918,7 +1956,20 @@ PyMODINIT_FUNC PyInit_lpython_module_)" + fn_name + R"((void) {
         std::string value = src;
         ASR::ttype_t* value_type = ASRUtils::expr_type(x.m_value);
         if( ASR::is_a<ASR::StructType_t>(*value_type) ) {
-             if (ASR::is_a<ASR::ArrayItem_t>(*x.m_value) ||
+             if (is_c && ASR::is_a<ASR::ArrayItem_t>(*x.m_value)) {
+                 const ASR::ArrayItem_t &item =
+                     *ASR::down_cast<ASR::ArrayItem_t>(x.m_value);
+                 if (item.n_runtime_checks > 0) {
+                     std::string checks = element_runtime_checks_expression(item);
+                     suppress_element_runtime_checks = true;
+                     self().visit_ArrayItem(item);
+                     suppress_element_runtime_checks = false;
+                     value = checks.empty() ? "&" + src
+                         : "(" + checks + ", &" + src + ")";
+                 } else {
+                     value = "&" + value;
+                 }
+             } else if (ASR::is_a<ASR::ArrayItem_t>(*x.m_value) ||
                  ASR::is_a<ASR::StructInstanceMember_t>(*x.m_value) ||
                  ASR::is_a<ASR::UnionInstanceMember_t>(*x.m_value)) {
                  value = "&" + value;
@@ -1937,6 +1988,7 @@ PyMODINIT_FUNC PyInit_lpython_module_)" + fn_name + R"((void) {
             src.clear();
         }
         src = check_tmp_buffer();
+        src += target_checks;
         if( is_target_list && is_value_list ) {
             ASR::List_t* list_target = ASR::down_cast<ASR::List_t>(ASRUtils::expr_type(x.m_target));
             std::string list_dc_func = c_ds_api->get_list_deepcopy_func(list_target);
@@ -4161,8 +4213,168 @@ PyMODINIT_FUNC PyInit_lpython_module_)" + fn_name + R"((void) {
         src = out;
     }
 
-    void visit_DebugCheckArrayBounds(const ASR::DebugCheckArrayBounds_t& /*x*/) {
-        src = "";
+    void visit_DebugCheckArrayBounds(const ASR::DebugCheckArrayBounds_t& x) {
+        throw CodeGenError("DebugCheckArrayBounds is no longer lowered; "
+            "the assignment check is a RuntimeCheck", x.base.base.loc);
+    }
+
+    // An expression equal to 0 that aborts when `x` fails. A check attached
+    // to an element has to run inside the expression: a statement emitted
+    // around it would be lifted out of the call that contains the element.
+    std::string runtime_check_expression(const ASR::RuntimeCheck_t &x) {
+        const char *null_pointer = is_c ? "NULL" : "nullptr";
+        this->visit_expr(*x.m_cond);
+        std::string cond = src;
+        std::string labels = null_pointer;
+        std::string n_labels = "0";
+        if (x.n_labels > 0) {
+            labels = "(const lfortran_runtime_error_label[]){";
+            for (size_t i = 0; i < x.n_labels; i++) {
+                if (i > 0) {
+                    labels += ", ";
+                }
+                const ASR::runtime_check_label_t &label = x.m_labels[i];
+                labels += "{" + std::string(label.m_primary ? "1" : "0")
+                    + ", \"" + str_escape_c(label.m_message ? label.m_message : "")
+                    + "\", " + null_pointer + ", 0}";
+            }
+            labels += "}";
+            n_labels = std::to_string(x.n_labels);
+        }
+        std::string args;
+        auto emit_arg = [&](ASR::expr_t *arg) {
+            this->visit_expr(*arg);
+            if (ASRUtils::is_character(*ASRUtils::expr_type(arg))) {
+                args += ", " + src;
+            } else {
+                args += ", (int)(" + src + ")";
+            }
+        };
+        for (size_t i = 0; i < x.n_args; i++) {
+            emit_arg(x.m_args[i]);
+        }
+        for (size_t i = 0; i < x.n_labels; i++) {
+            for (size_t j = 0; j < x.m_labels[i].n_args; j++) {
+                emit_arg(x.m_labels[i].m_args[j]);
+            }
+        }
+        // C++ has no compound literal. The helper builds the description
+        // as a local, so the exit call is not given the address of a
+        // temporary. An element check carries one label.
+        if (!is_c) {
+            needs_cpp_runtime_check_helper = true;
+            const ASR::runtime_check_label_t *label =
+                x.n_labels > 0 ? &x.m_labels[0] : nullptr;
+            std::string primary = label != nullptr && label->m_primary
+                ? "1" : "0";
+            std::string label_message = label != nullptr && label->m_message
+                ? str_escape_c(label->m_message) : "";
+            return "_lcompilers_runtime_check((" + cond + "), \""
+                + str_escape_c(x.m_message) + "\", "
+                + std::to_string(x.n_labels > 0 ? 1 : 0) + ", " + primary
+                + ", \"" + label_message + "\"" + args + ")";
+        }
+        std::string info = "&(const lfortran_runtime_error_info){\""
+            + str_escape_c(x.m_message) + "\", " + labels + ", " + n_labels
+            + "}";
+        return "((" + cond + ") ? (_lcompilers_runtime_error_exit(" + info
+            + args + "), 0) : 0)";
+    }
+
+    std::string element_runtime_checks_expression(const ASR::ArrayItem_t &x) {
+        std::string checks;
+        for (size_t i = 0; i < x.n_runtime_checks; i++) {
+            ASR::stmt_t *check = x.m_runtime_checks[i];
+            if (check == nullptr || !ASR::is_a<ASR::RuntimeCheck_t>(*check)) {
+                continue;
+            }
+            if (!checks.empty()) {
+                checks += ", ";
+            }
+            checks += runtime_check_expression(
+                *ASR::down_cast<ASR::RuntimeCheck_t>(check));
+        }
+        return checks;
+    }
+
+    void visit_IntrinsicImpureFunction(const ASR::IntrinsicImpureFunction_t &x) {
+        if (x.m_impure_intrinsic_id == static_cast<int64_t>(
+                    ASRUtils::IntrinsicImpureFunctions::Allocated) && x.n_args == 1) {
+            this->visit_expr(*x.m_args[0]);
+            src = "(" + src + "->is_allocated)";
+            return;
+        }
+        throw CodeGenError("IntrinsicImpureFunction not implemented in the C backend",
+            x.base.base.loc);
+    }
+
+    void visit_ArrayBound(const ASR::ArrayBound_t& x) {
+        if (x.m_value) {
+            this->visit_expr(*x.m_value);
+            return;
+        }
+        this->visit_expr(*x.m_v);
+        std::string var_name = src;
+        this->visit_expr(*x.m_dim);
+        std::string idx = src;
+        std::string result_type = CUtils::get_c_type_from_ttype_t(x.m_type);
+        if (x.m_bound == ASR::arrayboundType::LBound) {
+            src = "((" + result_type + ")" + var_name + "->dims[" + idx + "-1].lower_bound)";
+        } else {
+            std::string lower_bound = var_name + "->dims[" + idx + "-1].lower_bound";
+            std::string length = var_name + "->dims[" + idx + "-1].length";
+            src = "((" + result_type + ")(" + length + " + " + lower_bound + " - 1))";
+        }
+    }
+
+    void visit_RuntimeCheck(const ASR::RuntimeCheck_t &x) {
+        std::string indent(indentation_level*indentation_spaces, ' ');
+        std::string inner((indentation_level + 1)*indentation_spaces, ' ');
+        const char* null_pointer = is_c ? "NULL" : "nullptr";
+        this->visit_expr(*x.m_cond);
+        std::string cond = src;
+        size_t id = runtime_check_count++;
+        std::string id_text = std::to_string(id);
+        std::string out = indent + "if (" + cond + ") {\n";
+        std::string info_name = "_lcompilers_rt_info_" + id_text;
+        if (x.n_labels == 0) {
+            out += inner + "static const lfortran_runtime_error_info " + info_name
+                + " = {\"" + str_escape_c(x.m_message) + "\", " + null_pointer + ", 0};\n";
+        } else {
+            std::string labels_name = "_lcompilers_rt_labels_" + id_text;
+            out += inner + "static const lfortran_runtime_error_label " + labels_name + "[] = {";
+            for (size_t i = 0; i < x.n_labels; i++) {
+                if (i > 0) {
+                    out += ", ";
+                }
+                const ASR::runtime_check_label_t &label = x.m_labels[i];
+                out += "{" + std::string(label.m_primary ? "1" : "0") + ", \""
+                    + str_escape_c(label.m_message) + "\", " + null_pointer + ", 0}";
+            }
+            out += "};\n";
+            out += inner + "static const lfortran_runtime_error_info " + info_name
+                + " = {\"" + str_escape_c(x.m_message) + "\", " + labels_name + ", "
+                + std::to_string(x.n_labels) + "};\n";
+        }
+        out += inner + "_lcompilers_runtime_error_exit(&" + info_name;
+        auto emit_arg = [&](ASR::expr_t* arg) {
+            this->visit_expr(*arg);
+            if (ASRUtils::is_character(*ASRUtils::expr_type(arg))) {
+                out += ", " + src;
+            } else {
+                out += ", (int)(" + src + ")";
+            }
+        };
+        for (size_t i = 0; i < x.n_args; i++) {
+            emit_arg(x.m_args[i]);
+        }
+        for (size_t i = 0; i < x.n_labels; i++) {
+            for (size_t j = 0; j < x.m_labels[i].n_args; j++) {
+                emit_arg(x.m_labels[i].m_args[j]);
+            }
+        }
+        out += ");\n" + indent + "}\n";
+        src = out;
     }
 
 };

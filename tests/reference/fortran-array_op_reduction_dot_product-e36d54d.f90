@@ -34,7 +34,6 @@ subroutine dot_products(a, b, ia, ca, cb, la, lb, i, j, s, is, cs, ls)
     logical(4), intent(out) :: ls
     real(4), intent(out) :: s
     __libasr_reduction_acc = 0.00000000e+00
-    ! CheckBounds LHS = a(i:j), RHS = a(i:j), b(j:i:-1), 
     if (i <= j) then
         __libasr_section_first_element_ = a(i)
         __libasr_section_last_element_ = a(j)
@@ -61,7 +60,6 @@ subroutine dot_products(a, b, ia, ca, cb, la, lb, i, j, s, is, cs, ls)
     end do
     is = __libasr_reduction_acc1
     __libasr_reduction_acc2 = (0.00000000e+00, 0.00000000e+00)
-    ! CheckBounds LHS = ca, RHS = ca, cb, 
     __libasr_index_0_5 = lbound(cb, 1)
     do __libasr_index_0_4 = lbound(ca, 1), ubound(ca, 1)
         __libasr_reduction_acc2 = __libasr_reduction_acc2 + Conjg(ca(__libasr_index_0_4)*cmplx(2, 0.0,&
@@ -70,7 +68,6 @@ subroutine dot_products(a, b, ia, ca, cb, la, lb, i, j, s, is, cs, ls)
     end do
     cs = __libasr_reduction_acc2
     __libasr_reduction_acc3 = .false.
-    ! CheckBounds LHS = la, RHS = la, lb, lb, 
     __libasr_index_0_7 = lbound(lb, 1)
     __libasr_index_0_8 = lbound(lb, 1)
     do __libasr_index_0_6 = lbound(la, 1), ubound(la, 1)

@@ -1055,7 +1055,7 @@ public:
             ai.m_step = nullptr;
             first.push_back(al, ai);
             result.push_back(al, b.Assignment(ASRUtils::EXPR(
-                ASR::make_ArrayItem_t(al, loc, status, first.p, first.n,
+                ASRUtils::make_ArrayItem_t_checked(al, loc, status, first.p, first.n,
                     int4, ASR::arraystorageType::ColMajor, nullptr, false)),
                 b.i32(0)));
         }
@@ -2579,6 +2579,7 @@ private:
             case ASR::stmtType::Allocate:
             case ASR::stmtType::ReAlloc:
             case ASR::stmtType::DebugCheckArrayBounds:
+            case ASR::stmtType::RuntimeCheck:
             case ASR::stmtType::IntrinsicImpureSubroutine:
             case ASR::stmtType::Expr:
             case ASR::stmtType::CPtrToPointer: {
@@ -3141,6 +3142,7 @@ private:
             case ASR::stmtType::ReAlloc:
             case ASR::stmtType::Nullify:
             case ASR::stmtType::DebugCheckArrayBounds:
+            case ASR::stmtType::RuntimeCheck:
             case ASR::stmtType::SubroutineCall:
             case ASR::stmtType::IntrinsicImpureSubroutine:
             case ASR::stmtType::Expr:

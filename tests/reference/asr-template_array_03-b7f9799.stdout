@@ -646,6 +646,174 @@
                                                                         ColMajor
                                                                         ()
                                                                         .false.
+                                                                        [(RuntimeCheck
+                                                                            (LogicalBinOp
+                                                                                (IntegerCompare
+                                                                                    (Cast
+                                                                                        (IntegerConstant 1 (Integer 4) Decimal)
+                                                                                        IntegerToInteger
+                                                                                        (Integer 8)
+                                                                                        ()
+                                                                                        ()
+                                                                                    )
+                                                                                    Lt
+                                                                                    (ArrayBound
+                                                                                        (Var 18 a)
+                                                                                        (IntegerConstant 1 (Integer 4) Decimal)
+                                                                                        (Integer 8)
+                                                                                        LBound
+                                                                                        (IntegerConstant 1 (Integer 8) Decimal)
+                                                                                    )
+                                                                                    (Logical 4)
+                                                                                    ()
+                                                                                )
+                                                                                Or
+                                                                                (IntegerCompare
+                                                                                    (Cast
+                                                                                        (IntegerConstant 1 (Integer 4) Decimal)
+                                                                                        IntegerToInteger
+                                                                                        (Integer 8)
+                                                                                        ()
+                                                                                        ()
+                                                                                    )
+                                                                                    Gt
+                                                                                    (ArrayBound
+                                                                                        (Var 18 a)
+                                                                                        (IntegerConstant 1 (Integer 4) Decimal)
+                                                                                        (Integer 8)
+                                                                                        UBound
+                                                                                        ()
+                                                                                    )
+                                                                                    (Logical 4)
+                                                                                    ()
+                                                                                )
+                                                                                (Logical 4)
+                                                                                ()
+                                                                            )
+                                                                            ArrayIndex
+                                                                            a
+                                                                            "Runtime error: Array '%s' index out of bounds. Tried to access index %d of dimension %d, but valid range is %d to %d."
+                                                                            [(StringConstant
+                                                                                "a"
+                                                                                (String 1 (IntegerConstant 1 (Integer 8) Decimal) ExpressionLength DescriptorString)
+                                                                            )
+                                                                            (IntegerConstant 1 (Integer 4) Decimal)
+                                                                            (IntegerConstant 1 (Integer 4) Decimal)
+                                                                            (Cast
+                                                                                (ArrayBound
+                                                                                    (Var 18 a)
+                                                                                    (IntegerConstant 1 (Integer 4) Decimal)
+                                                                                    (Integer 8)
+                                                                                    LBound
+                                                                                    (IntegerConstant 1 (Integer 8) Decimal)
+                                                                                )
+                                                                                IntegerToInteger
+                                                                                (Integer 4)
+                                                                                ()
+                                                                                ()
+                                                                            )
+                                                                            (Cast
+                                                                                (ArrayBound
+                                                                                    (Var 18 a)
+                                                                                    (IntegerConstant 1 (Integer 4) Decimal)
+                                                                                    (Integer 8)
+                                                                                    UBound
+                                                                                    ()
+                                                                                )
+                                                                                IntegerToInteger
+                                                                                (Integer 4)
+                                                                                ()
+                                                                                ()
+                                                                            )]
+                                                                            [(.true.
+                                                                            ""
+                                                                            [(Var 18 a)]
+                                                                            [])]
+                                                                        )
+                                                                        (RuntimeCheck
+                                                                            (LogicalBinOp
+                                                                                (IntegerCompare
+                                                                                    (Cast
+                                                                                        (IntegerConstant 1 (Integer 4) Decimal)
+                                                                                        IntegerToInteger
+                                                                                        (Integer 8)
+                                                                                        ()
+                                                                                        ()
+                                                                                    )
+                                                                                    Lt
+                                                                                    (ArrayBound
+                                                                                        (Var 18 a)
+                                                                                        (IntegerConstant 2 (Integer 4) Decimal)
+                                                                                        (Integer 8)
+                                                                                        LBound
+                                                                                        (IntegerConstant 1 (Integer 8) Decimal)
+                                                                                    )
+                                                                                    (Logical 4)
+                                                                                    ()
+                                                                                )
+                                                                                Or
+                                                                                (IntegerCompare
+                                                                                    (Cast
+                                                                                        (IntegerConstant 1 (Integer 4) Decimal)
+                                                                                        IntegerToInteger
+                                                                                        (Integer 8)
+                                                                                        ()
+                                                                                        ()
+                                                                                    )
+                                                                                    Gt
+                                                                                    (ArrayBound
+                                                                                        (Var 18 a)
+                                                                                        (IntegerConstant 2 (Integer 4) Decimal)
+                                                                                        (Integer 8)
+                                                                                        UBound
+                                                                                        ()
+                                                                                    )
+                                                                                    (Logical 4)
+                                                                                    ()
+                                                                                )
+                                                                                (Logical 4)
+                                                                                ()
+                                                                            )
+                                                                            ArrayIndex
+                                                                            a
+                                                                            "Runtime error: Array '%s' index out of bounds. Tried to access index %d of dimension %d, but valid range is %d to %d."
+                                                                            [(StringConstant
+                                                                                "a"
+                                                                                (String 1 (IntegerConstant 1 (Integer 8) Decimal) ExpressionLength DescriptorString)
+                                                                            )
+                                                                            (IntegerConstant 1 (Integer 4) Decimal)
+                                                                            (IntegerConstant 2 (Integer 4) Decimal)
+                                                                            (Cast
+                                                                                (ArrayBound
+                                                                                    (Var 18 a)
+                                                                                    (IntegerConstant 2 (Integer 4) Decimal)
+                                                                                    (Integer 8)
+                                                                                    LBound
+                                                                                    (IntegerConstant 1 (Integer 8) Decimal)
+                                                                                )
+                                                                                IntegerToInteger
+                                                                                (Integer 4)
+                                                                                ()
+                                                                                ()
+                                                                            )
+                                                                            (Cast
+                                                                                (ArrayBound
+                                                                                    (Var 18 a)
+                                                                                    (IntegerConstant 2 (Integer 4) Decimal)
+                                                                                    (Integer 8)
+                                                                                    UBound
+                                                                                    ()
+                                                                                )
+                                                                                IntegerToInteger
+                                                                                (Integer 4)
+                                                                                ()
+                                                                                ()
+                                                                            )]
+                                                                            [(.true.
+                                                                            ""
+                                                                            [(Var 18 a)]
+                                                                            [])]
+                                                                        )]
                                                                     ))]
                                                                     (TypeParameter
                                                                         t
@@ -692,6 +860,174 @@
                                                                                 ColMajor
                                                                                 ()
                                                                                 .false.
+                                                                                [(RuntimeCheck
+                                                                                    (LogicalBinOp
+                                                                                        (IntegerCompare
+                                                                                            (Cast
+                                                                                                (Var 18 x)
+                                                                                                IntegerToInteger
+                                                                                                (Integer 8)
+                                                                                                ()
+                                                                                                ()
+                                                                                            )
+                                                                                            Lt
+                                                                                            (ArrayBound
+                                                                                                (Var 18 a)
+                                                                                                (IntegerConstant 1 (Integer 4) Decimal)
+                                                                                                (Integer 8)
+                                                                                                LBound
+                                                                                                (IntegerConstant 1 (Integer 8) Decimal)
+                                                                                            )
+                                                                                            (Logical 4)
+                                                                                            ()
+                                                                                        )
+                                                                                        Or
+                                                                                        (IntegerCompare
+                                                                                            (Cast
+                                                                                                (Var 18 x)
+                                                                                                IntegerToInteger
+                                                                                                (Integer 8)
+                                                                                                ()
+                                                                                                ()
+                                                                                            )
+                                                                                            Gt
+                                                                                            (ArrayBound
+                                                                                                (Var 18 a)
+                                                                                                (IntegerConstant 1 (Integer 4) Decimal)
+                                                                                                (Integer 8)
+                                                                                                UBound
+                                                                                                ()
+                                                                                            )
+                                                                                            (Logical 4)
+                                                                                            ()
+                                                                                        )
+                                                                                        (Logical 4)
+                                                                                        ()
+                                                                                    )
+                                                                                    ArrayIndex
+                                                                                    a
+                                                                                    "Runtime error: Array '%s' index out of bounds. Tried to access index %d of dimension %d, but valid range is %d to %d."
+                                                                                    [(StringConstant
+                                                                                        "a"
+                                                                                        (String 1 (IntegerConstant 1 (Integer 8) Decimal) ExpressionLength DescriptorString)
+                                                                                    )
+                                                                                    (Var 18 x)
+                                                                                    (IntegerConstant 1 (Integer 4) Decimal)
+                                                                                    (Cast
+                                                                                        (ArrayBound
+                                                                                            (Var 18 a)
+                                                                                            (IntegerConstant 1 (Integer 4) Decimal)
+                                                                                            (Integer 8)
+                                                                                            LBound
+                                                                                            (IntegerConstant 1 (Integer 8) Decimal)
+                                                                                        )
+                                                                                        IntegerToInteger
+                                                                                        (Integer 4)
+                                                                                        ()
+                                                                                        ()
+                                                                                    )
+                                                                                    (Cast
+                                                                                        (ArrayBound
+                                                                                            (Var 18 a)
+                                                                                            (IntegerConstant 1 (Integer 4) Decimal)
+                                                                                            (Integer 8)
+                                                                                            UBound
+                                                                                            ()
+                                                                                        )
+                                                                                        IntegerToInteger
+                                                                                        (Integer 4)
+                                                                                        ()
+                                                                                        ()
+                                                                                    )]
+                                                                                    [(.true.
+                                                                                    ""
+                                                                                    [(Var 18 a)]
+                                                                                    [])]
+                                                                                )
+                                                                                (RuntimeCheck
+                                                                                    (LogicalBinOp
+                                                                                        (IntegerCompare
+                                                                                            (Cast
+                                                                                                (Var 18 y)
+                                                                                                IntegerToInteger
+                                                                                                (Integer 8)
+                                                                                                ()
+                                                                                                ()
+                                                                                            )
+                                                                                            Lt
+                                                                                            (ArrayBound
+                                                                                                (Var 18 a)
+                                                                                                (IntegerConstant 2 (Integer 4) Decimal)
+                                                                                                (Integer 8)
+                                                                                                LBound
+                                                                                                (IntegerConstant 1 (Integer 8) Decimal)
+                                                                                            )
+                                                                                            (Logical 4)
+                                                                                            ()
+                                                                                        )
+                                                                                        Or
+                                                                                        (IntegerCompare
+                                                                                            (Cast
+                                                                                                (Var 18 y)
+                                                                                                IntegerToInteger
+                                                                                                (Integer 8)
+                                                                                                ()
+                                                                                                ()
+                                                                                            )
+                                                                                            Gt
+                                                                                            (ArrayBound
+                                                                                                (Var 18 a)
+                                                                                                (IntegerConstant 2 (Integer 4) Decimal)
+                                                                                                (Integer 8)
+                                                                                                UBound
+                                                                                                ()
+                                                                                            )
+                                                                                            (Logical 4)
+                                                                                            ()
+                                                                                        )
+                                                                                        (Logical 4)
+                                                                                        ()
+                                                                                    )
+                                                                                    ArrayIndex
+                                                                                    a
+                                                                                    "Runtime error: Array '%s' index out of bounds. Tried to access index %d of dimension %d, but valid range is %d to %d."
+                                                                                    [(StringConstant
+                                                                                        "a"
+                                                                                        (String 1 (IntegerConstant 1 (Integer 8) Decimal) ExpressionLength DescriptorString)
+                                                                                    )
+                                                                                    (Var 18 y)
+                                                                                    (IntegerConstant 2 (Integer 4) Decimal)
+                                                                                    (Cast
+                                                                                        (ArrayBound
+                                                                                            (Var 18 a)
+                                                                                            (IntegerConstant 2 (Integer 4) Decimal)
+                                                                                            (Integer 8)
+                                                                                            LBound
+                                                                                            (IntegerConstant 1 (Integer 8) Decimal)
+                                                                                        )
+                                                                                        IntegerToInteger
+                                                                                        (Integer 4)
+                                                                                        ()
+                                                                                        ()
+                                                                                    )
+                                                                                    (Cast
+                                                                                        (ArrayBound
+                                                                                            (Var 18 a)
+                                                                                            (IntegerConstant 2 (Integer 4) Decimal)
+                                                                                            (Integer 8)
+                                                                                            UBound
+                                                                                            ()
+                                                                                        )
+                                                                                        IntegerToInteger
+                                                                                        (Integer 4)
+                                                                                        ()
+                                                                                        ()
+                                                                                    )]
+                                                                                    [(.true.
+                                                                                    ""
+                                                                                    [(Var 18 a)]
+                                                                                    [])]
+                                                                                )]
                                                                             ))
                                                                             ((ArrayItem
                                                                                 (Var 18 b)
@@ -709,6 +1045,174 @@
                                                                                 ColMajor
                                                                                 ()
                                                                                 .false.
+                                                                                [(RuntimeCheck
+                                                                                    (LogicalBinOp
+                                                                                        (IntegerCompare
+                                                                                            (Cast
+                                                                                                (Var 18 y)
+                                                                                                IntegerToInteger
+                                                                                                (Integer 8)
+                                                                                                ()
+                                                                                                ()
+                                                                                            )
+                                                                                            Lt
+                                                                                            (ArrayBound
+                                                                                                (Var 18 b)
+                                                                                                (IntegerConstant 1 (Integer 4) Decimal)
+                                                                                                (Integer 8)
+                                                                                                LBound
+                                                                                                (IntegerConstant 1 (Integer 8) Decimal)
+                                                                                            )
+                                                                                            (Logical 4)
+                                                                                            ()
+                                                                                        )
+                                                                                        Or
+                                                                                        (IntegerCompare
+                                                                                            (Cast
+                                                                                                (Var 18 y)
+                                                                                                IntegerToInteger
+                                                                                                (Integer 8)
+                                                                                                ()
+                                                                                                ()
+                                                                                            )
+                                                                                            Gt
+                                                                                            (ArrayBound
+                                                                                                (Var 18 b)
+                                                                                                (IntegerConstant 1 (Integer 4) Decimal)
+                                                                                                (Integer 8)
+                                                                                                UBound
+                                                                                                ()
+                                                                                            )
+                                                                                            (Logical 4)
+                                                                                            ()
+                                                                                        )
+                                                                                        (Logical 4)
+                                                                                        ()
+                                                                                    )
+                                                                                    ArrayIndex
+                                                                                    b
+                                                                                    "Runtime error: Array '%s' index out of bounds. Tried to access index %d of dimension %d, but valid range is %d to %d."
+                                                                                    [(StringConstant
+                                                                                        "b"
+                                                                                        (String 1 (IntegerConstant 1 (Integer 8) Decimal) ExpressionLength DescriptorString)
+                                                                                    )
+                                                                                    (Var 18 y)
+                                                                                    (IntegerConstant 1 (Integer 4) Decimal)
+                                                                                    (Cast
+                                                                                        (ArrayBound
+                                                                                            (Var 18 b)
+                                                                                            (IntegerConstant 1 (Integer 4) Decimal)
+                                                                                            (Integer 8)
+                                                                                            LBound
+                                                                                            (IntegerConstant 1 (Integer 8) Decimal)
+                                                                                        )
+                                                                                        IntegerToInteger
+                                                                                        (Integer 4)
+                                                                                        ()
+                                                                                        ()
+                                                                                    )
+                                                                                    (Cast
+                                                                                        (ArrayBound
+                                                                                            (Var 18 b)
+                                                                                            (IntegerConstant 1 (Integer 4) Decimal)
+                                                                                            (Integer 8)
+                                                                                            UBound
+                                                                                            ()
+                                                                                        )
+                                                                                        IntegerToInteger
+                                                                                        (Integer 4)
+                                                                                        ()
+                                                                                        ()
+                                                                                    )]
+                                                                                    [(.true.
+                                                                                    ""
+                                                                                    [(Var 18 b)]
+                                                                                    [])]
+                                                                                )
+                                                                                (RuntimeCheck
+                                                                                    (LogicalBinOp
+                                                                                        (IntegerCompare
+                                                                                            (Cast
+                                                                                                (Var 18 z)
+                                                                                                IntegerToInteger
+                                                                                                (Integer 8)
+                                                                                                ()
+                                                                                                ()
+                                                                                            )
+                                                                                            Lt
+                                                                                            (ArrayBound
+                                                                                                (Var 18 b)
+                                                                                                (IntegerConstant 2 (Integer 4) Decimal)
+                                                                                                (Integer 8)
+                                                                                                LBound
+                                                                                                (IntegerConstant 1 (Integer 8) Decimal)
+                                                                                            )
+                                                                                            (Logical 4)
+                                                                                            ()
+                                                                                        )
+                                                                                        Or
+                                                                                        (IntegerCompare
+                                                                                            (Cast
+                                                                                                (Var 18 z)
+                                                                                                IntegerToInteger
+                                                                                                (Integer 8)
+                                                                                                ()
+                                                                                                ()
+                                                                                            )
+                                                                                            Gt
+                                                                                            (ArrayBound
+                                                                                                (Var 18 b)
+                                                                                                (IntegerConstant 2 (Integer 4) Decimal)
+                                                                                                (Integer 8)
+                                                                                                UBound
+                                                                                                ()
+                                                                                            )
+                                                                                            (Logical 4)
+                                                                                            ()
+                                                                                        )
+                                                                                        (Logical 4)
+                                                                                        ()
+                                                                                    )
+                                                                                    ArrayIndex
+                                                                                    b
+                                                                                    "Runtime error: Array '%s' index out of bounds. Tried to access index %d of dimension %d, but valid range is %d to %d."
+                                                                                    [(StringConstant
+                                                                                        "b"
+                                                                                        (String 1 (IntegerConstant 1 (Integer 8) Decimal) ExpressionLength DescriptorString)
+                                                                                    )
+                                                                                    (Var 18 z)
+                                                                                    (IntegerConstant 2 (Integer 4) Decimal)
+                                                                                    (Cast
+                                                                                        (ArrayBound
+                                                                                            (Var 18 b)
+                                                                                            (IntegerConstant 2 (Integer 4) Decimal)
+                                                                                            (Integer 8)
+                                                                                            LBound
+                                                                                            (IntegerConstant 1 (Integer 8) Decimal)
+                                                                                        )
+                                                                                        IntegerToInteger
+                                                                                        (Integer 4)
+                                                                                        ()
+                                                                                        ()
+                                                                                    )
+                                                                                    (Cast
+                                                                                        (ArrayBound
+                                                                                            (Var 18 b)
+                                                                                            (IntegerConstant 2 (Integer 4) Decimal)
+                                                                                            (Integer 8)
+                                                                                            UBound
+                                                                                            ()
+                                                                                        )
+                                                                                        IntegerToInteger
+                                                                                        (Integer 4)
+                                                                                        ()
+                                                                                        ()
+                                                                                    )]
+                                                                                    [(.true.
+                                                                                    ""
+                                                                                    [(Var 18 b)]
+                                                                                    [])]
+                                                                                )]
                                                                             ))]
                                                                             (TypeParameter
                                                                                 t
@@ -751,6 +1255,174 @@
                                                                     ColMajor
                                                                     ()
                                                                     .false.
+                                                                    [(RuntimeCheck
+                                                                        (LogicalBinOp
+                                                                            (IntegerCompare
+                                                                                (Cast
+                                                                                    (Var 18 x)
+                                                                                    IntegerToInteger
+                                                                                    (Integer 8)
+                                                                                    ()
+                                                                                    ()
+                                                                                )
+                                                                                Lt
+                                                                                (ArrayBound
+                                                                                    (Var 18 r)
+                                                                                    (IntegerConstant 1 (Integer 4) Decimal)
+                                                                                    (Integer 8)
+                                                                                    LBound
+                                                                                    (IntegerConstant 1 (Integer 8) Decimal)
+                                                                                )
+                                                                                (Logical 4)
+                                                                                ()
+                                                                            )
+                                                                            Or
+                                                                            (IntegerCompare
+                                                                                (Cast
+                                                                                    (Var 18 x)
+                                                                                    IntegerToInteger
+                                                                                    (Integer 8)
+                                                                                    ()
+                                                                                    ()
+                                                                                )
+                                                                                Gt
+                                                                                (ArrayBound
+                                                                                    (Var 18 r)
+                                                                                    (IntegerConstant 1 (Integer 4) Decimal)
+                                                                                    (Integer 8)
+                                                                                    UBound
+                                                                                    ()
+                                                                                )
+                                                                                (Logical 4)
+                                                                                ()
+                                                                            )
+                                                                            (Logical 4)
+                                                                            ()
+                                                                        )
+                                                                        ArrayIndex
+                                                                        r
+                                                                        "Runtime error: Array '%s' index out of bounds. Tried to access index %d of dimension %d, but valid range is %d to %d."
+                                                                        [(StringConstant
+                                                                            "r"
+                                                                            (String 1 (IntegerConstant 1 (Integer 8) Decimal) ExpressionLength DescriptorString)
+                                                                        )
+                                                                        (Var 18 x)
+                                                                        (IntegerConstant 1 (Integer 4) Decimal)
+                                                                        (Cast
+                                                                            (ArrayBound
+                                                                                (Var 18 r)
+                                                                                (IntegerConstant 1 (Integer 4) Decimal)
+                                                                                (Integer 8)
+                                                                                LBound
+                                                                                (IntegerConstant 1 (Integer 8) Decimal)
+                                                                            )
+                                                                            IntegerToInteger
+                                                                            (Integer 4)
+                                                                            ()
+                                                                            ()
+                                                                        )
+                                                                        (Cast
+                                                                            (ArrayBound
+                                                                                (Var 18 r)
+                                                                                (IntegerConstant 1 (Integer 4) Decimal)
+                                                                                (Integer 8)
+                                                                                UBound
+                                                                                ()
+                                                                            )
+                                                                            IntegerToInteger
+                                                                            (Integer 4)
+                                                                            ()
+                                                                            ()
+                                                                        )]
+                                                                        [(.true.
+                                                                        ""
+                                                                        [(Var 18 r)]
+                                                                        [])]
+                                                                    )
+                                                                    (RuntimeCheck
+                                                                        (LogicalBinOp
+                                                                            (IntegerCompare
+                                                                                (Cast
+                                                                                    (Var 18 z)
+                                                                                    IntegerToInteger
+                                                                                    (Integer 8)
+                                                                                    ()
+                                                                                    ()
+                                                                                )
+                                                                                Lt
+                                                                                (ArrayBound
+                                                                                    (Var 18 r)
+                                                                                    (IntegerConstant 2 (Integer 4) Decimal)
+                                                                                    (Integer 8)
+                                                                                    LBound
+                                                                                    (IntegerConstant 1 (Integer 8) Decimal)
+                                                                                )
+                                                                                (Logical 4)
+                                                                                ()
+                                                                            )
+                                                                            Or
+                                                                            (IntegerCompare
+                                                                                (Cast
+                                                                                    (Var 18 z)
+                                                                                    IntegerToInteger
+                                                                                    (Integer 8)
+                                                                                    ()
+                                                                                    ()
+                                                                                )
+                                                                                Gt
+                                                                                (ArrayBound
+                                                                                    (Var 18 r)
+                                                                                    (IntegerConstant 2 (Integer 4) Decimal)
+                                                                                    (Integer 8)
+                                                                                    UBound
+                                                                                    ()
+                                                                                )
+                                                                                (Logical 4)
+                                                                                ()
+                                                                            )
+                                                                            (Logical 4)
+                                                                            ()
+                                                                        )
+                                                                        ArrayIndex
+                                                                        r
+                                                                        "Runtime error: Array '%s' index out of bounds. Tried to access index %d of dimension %d, but valid range is %d to %d."
+                                                                        [(StringConstant
+                                                                            "r"
+                                                                            (String 1 (IntegerConstant 1 (Integer 8) Decimal) ExpressionLength DescriptorString)
+                                                                        )
+                                                                        (Var 18 z)
+                                                                        (IntegerConstant 2 (Integer 4) Decimal)
+                                                                        (Cast
+                                                                            (ArrayBound
+                                                                                (Var 18 r)
+                                                                                (IntegerConstant 2 (Integer 4) Decimal)
+                                                                                (Integer 8)
+                                                                                LBound
+                                                                                (IntegerConstant 1 (Integer 8) Decimal)
+                                                                            )
+                                                                            IntegerToInteger
+                                                                            (Integer 4)
+                                                                            ()
+                                                                            ()
+                                                                        )
+                                                                        (Cast
+                                                                            (ArrayBound
+                                                                                (Var 18 r)
+                                                                                (IntegerConstant 2 (Integer 4) Decimal)
+                                                                                (Integer 8)
+                                                                                UBound
+                                                                                ()
+                                                                            )
+                                                                            IntegerToInteger
+                                                                            (Integer 4)
+                                                                            ()
+                                                                            ()
+                                                                        )]
+                                                                        [(.true.
+                                                                        ""
+                                                                        [(Var 18 r)]
+                                                                        [])]
+                                                                    )]
                                                                 )
                                                                 (Var 18 elem)
                                                                 ()
@@ -1916,6 +2588,174 @@
                                                                         ColMajor
                                                                         ()
                                                                         .false.
+                                                                        [(RuntimeCheck
+                                                                            (LogicalBinOp
+                                                                                (IntegerCompare
+                                                                                    (Cast
+                                                                                        (IntegerConstant 1 (Integer 4) Decimal)
+                                                                                        IntegerToInteger
+                                                                                        (Integer 8)
+                                                                                        ()
+                                                                                        ()
+                                                                                    )
+                                                                                    Lt
+                                                                                    (ArrayBound
+                                                                                        (Var 20 a)
+                                                                                        (IntegerConstant 1 (Integer 4) Decimal)
+                                                                                        (Integer 8)
+                                                                                        LBound
+                                                                                        (IntegerConstant 1 (Integer 8) Decimal)
+                                                                                    )
+                                                                                    (Logical 4)
+                                                                                    ()
+                                                                                )
+                                                                                Or
+                                                                                (IntegerCompare
+                                                                                    (Cast
+                                                                                        (IntegerConstant 1 (Integer 4) Decimal)
+                                                                                        IntegerToInteger
+                                                                                        (Integer 8)
+                                                                                        ()
+                                                                                        ()
+                                                                                    )
+                                                                                    Gt
+                                                                                    (ArrayBound
+                                                                                        (Var 20 a)
+                                                                                        (IntegerConstant 1 (Integer 4) Decimal)
+                                                                                        (Integer 8)
+                                                                                        UBound
+                                                                                        ()
+                                                                                    )
+                                                                                    (Logical 4)
+                                                                                    ()
+                                                                                )
+                                                                                (Logical 4)
+                                                                                ()
+                                                                            )
+                                                                            ArrayIndex
+                                                                            a
+                                                                            "Runtime error: Array '%s' index out of bounds. Tried to access index %d of dimension %d, but valid range is %d to %d."
+                                                                            [(StringConstant
+                                                                                "a"
+                                                                                (String 1 (IntegerConstant 1 (Integer 8) Decimal) ExpressionLength DescriptorString)
+                                                                            )
+                                                                            (IntegerConstant 1 (Integer 4) Decimal)
+                                                                            (IntegerConstant 1 (Integer 4) Decimal)
+                                                                            (Cast
+                                                                                (ArrayBound
+                                                                                    (Var 20 a)
+                                                                                    (IntegerConstant 1 (Integer 4) Decimal)
+                                                                                    (Integer 8)
+                                                                                    LBound
+                                                                                    (IntegerConstant 1 (Integer 8) Decimal)
+                                                                                )
+                                                                                IntegerToInteger
+                                                                                (Integer 4)
+                                                                                ()
+                                                                                ()
+                                                                            )
+                                                                            (Cast
+                                                                                (ArrayBound
+                                                                                    (Var 20 a)
+                                                                                    (IntegerConstant 1 (Integer 4) Decimal)
+                                                                                    (Integer 8)
+                                                                                    UBound
+                                                                                    ()
+                                                                                )
+                                                                                IntegerToInteger
+                                                                                (Integer 4)
+                                                                                ()
+                                                                                ()
+                                                                            )]
+                                                                            [(.true.
+                                                                            ""
+                                                                            [(Var 20 a)]
+                                                                            [])]
+                                                                        )
+                                                                        (RuntimeCheck
+                                                                            (LogicalBinOp
+                                                                                (IntegerCompare
+                                                                                    (Cast
+                                                                                        (IntegerConstant 1 (Integer 4) Decimal)
+                                                                                        IntegerToInteger
+                                                                                        (Integer 8)
+                                                                                        ()
+                                                                                        ()
+                                                                                    )
+                                                                                    Lt
+                                                                                    (ArrayBound
+                                                                                        (Var 20 a)
+                                                                                        (IntegerConstant 2 (Integer 4) Decimal)
+                                                                                        (Integer 8)
+                                                                                        LBound
+                                                                                        (IntegerConstant 1 (Integer 8) Decimal)
+                                                                                    )
+                                                                                    (Logical 4)
+                                                                                    ()
+                                                                                )
+                                                                                Or
+                                                                                (IntegerCompare
+                                                                                    (Cast
+                                                                                        (IntegerConstant 1 (Integer 4) Decimal)
+                                                                                        IntegerToInteger
+                                                                                        (Integer 8)
+                                                                                        ()
+                                                                                        ()
+                                                                                    )
+                                                                                    Gt
+                                                                                    (ArrayBound
+                                                                                        (Var 20 a)
+                                                                                        (IntegerConstant 2 (Integer 4) Decimal)
+                                                                                        (Integer 8)
+                                                                                        UBound
+                                                                                        ()
+                                                                                    )
+                                                                                    (Logical 4)
+                                                                                    ()
+                                                                                )
+                                                                                (Logical 4)
+                                                                                ()
+                                                                            )
+                                                                            ArrayIndex
+                                                                            a
+                                                                            "Runtime error: Array '%s' index out of bounds. Tried to access index %d of dimension %d, but valid range is %d to %d."
+                                                                            [(StringConstant
+                                                                                "a"
+                                                                                (String 1 (IntegerConstant 1 (Integer 8) Decimal) ExpressionLength DescriptorString)
+                                                                            )
+                                                                            (IntegerConstant 1 (Integer 4) Decimal)
+                                                                            (IntegerConstant 2 (Integer 4) Decimal)
+                                                                            (Cast
+                                                                                (ArrayBound
+                                                                                    (Var 20 a)
+                                                                                    (IntegerConstant 2 (Integer 4) Decimal)
+                                                                                    (Integer 8)
+                                                                                    LBound
+                                                                                    (IntegerConstant 1 (Integer 8) Decimal)
+                                                                                )
+                                                                                IntegerToInteger
+                                                                                (Integer 4)
+                                                                                ()
+                                                                                ()
+                                                                            )
+                                                                            (Cast
+                                                                                (ArrayBound
+                                                                                    (Var 20 a)
+                                                                                    (IntegerConstant 2 (Integer 4) Decimal)
+                                                                                    (Integer 8)
+                                                                                    UBound
+                                                                                    ()
+                                                                                )
+                                                                                IntegerToInteger
+                                                                                (Integer 4)
+                                                                                ()
+                                                                                ()
+                                                                            )]
+                                                                            [(.true.
+                                                                            ""
+                                                                            [(Var 20 a)]
+                                                                            [])]
+                                                                        )]
                                                                     ))]
                                                                     (Integer 4)
                                                                     ()
@@ -1954,6 +2794,174 @@
                                                                                 ColMajor
                                                                                 ()
                                                                                 .false.
+                                                                                [(RuntimeCheck
+                                                                                    (LogicalBinOp
+                                                                                        (IntegerCompare
+                                                                                            (Cast
+                                                                                                (Var 20 x)
+                                                                                                IntegerToInteger
+                                                                                                (Integer 8)
+                                                                                                ()
+                                                                                                ()
+                                                                                            )
+                                                                                            Lt
+                                                                                            (ArrayBound
+                                                                                                (Var 20 a)
+                                                                                                (IntegerConstant 1 (Integer 4) Decimal)
+                                                                                                (Integer 8)
+                                                                                                LBound
+                                                                                                (IntegerConstant 1 (Integer 8) Decimal)
+                                                                                            )
+                                                                                            (Logical 4)
+                                                                                            ()
+                                                                                        )
+                                                                                        Or
+                                                                                        (IntegerCompare
+                                                                                            (Cast
+                                                                                                (Var 20 x)
+                                                                                                IntegerToInteger
+                                                                                                (Integer 8)
+                                                                                                ()
+                                                                                                ()
+                                                                                            )
+                                                                                            Gt
+                                                                                            (ArrayBound
+                                                                                                (Var 20 a)
+                                                                                                (IntegerConstant 1 (Integer 4) Decimal)
+                                                                                                (Integer 8)
+                                                                                                UBound
+                                                                                                ()
+                                                                                            )
+                                                                                            (Logical 4)
+                                                                                            ()
+                                                                                        )
+                                                                                        (Logical 4)
+                                                                                        ()
+                                                                                    )
+                                                                                    ArrayIndex
+                                                                                    a
+                                                                                    "Runtime error: Array '%s' index out of bounds. Tried to access index %d of dimension %d, but valid range is %d to %d."
+                                                                                    [(StringConstant
+                                                                                        "a"
+                                                                                        (String 1 (IntegerConstant 1 (Integer 8) Decimal) ExpressionLength DescriptorString)
+                                                                                    )
+                                                                                    (Var 20 x)
+                                                                                    (IntegerConstant 1 (Integer 4) Decimal)
+                                                                                    (Cast
+                                                                                        (ArrayBound
+                                                                                            (Var 20 a)
+                                                                                            (IntegerConstant 1 (Integer 4) Decimal)
+                                                                                            (Integer 8)
+                                                                                            LBound
+                                                                                            (IntegerConstant 1 (Integer 8) Decimal)
+                                                                                        )
+                                                                                        IntegerToInteger
+                                                                                        (Integer 4)
+                                                                                        ()
+                                                                                        ()
+                                                                                    )
+                                                                                    (Cast
+                                                                                        (ArrayBound
+                                                                                            (Var 20 a)
+                                                                                            (IntegerConstant 1 (Integer 4) Decimal)
+                                                                                            (Integer 8)
+                                                                                            UBound
+                                                                                            ()
+                                                                                        )
+                                                                                        IntegerToInteger
+                                                                                        (Integer 4)
+                                                                                        ()
+                                                                                        ()
+                                                                                    )]
+                                                                                    [(.true.
+                                                                                    ""
+                                                                                    [(Var 20 a)]
+                                                                                    [])]
+                                                                                )
+                                                                                (RuntimeCheck
+                                                                                    (LogicalBinOp
+                                                                                        (IntegerCompare
+                                                                                            (Cast
+                                                                                                (Var 20 y)
+                                                                                                IntegerToInteger
+                                                                                                (Integer 8)
+                                                                                                ()
+                                                                                                ()
+                                                                                            )
+                                                                                            Lt
+                                                                                            (ArrayBound
+                                                                                                (Var 20 a)
+                                                                                                (IntegerConstant 2 (Integer 4) Decimal)
+                                                                                                (Integer 8)
+                                                                                                LBound
+                                                                                                (IntegerConstant 1 (Integer 8) Decimal)
+                                                                                            )
+                                                                                            (Logical 4)
+                                                                                            ()
+                                                                                        )
+                                                                                        Or
+                                                                                        (IntegerCompare
+                                                                                            (Cast
+                                                                                                (Var 20 y)
+                                                                                                IntegerToInteger
+                                                                                                (Integer 8)
+                                                                                                ()
+                                                                                                ()
+                                                                                            )
+                                                                                            Gt
+                                                                                            (ArrayBound
+                                                                                                (Var 20 a)
+                                                                                                (IntegerConstant 2 (Integer 4) Decimal)
+                                                                                                (Integer 8)
+                                                                                                UBound
+                                                                                                ()
+                                                                                            )
+                                                                                            (Logical 4)
+                                                                                            ()
+                                                                                        )
+                                                                                        (Logical 4)
+                                                                                        ()
+                                                                                    )
+                                                                                    ArrayIndex
+                                                                                    a
+                                                                                    "Runtime error: Array '%s' index out of bounds. Tried to access index %d of dimension %d, but valid range is %d to %d."
+                                                                                    [(StringConstant
+                                                                                        "a"
+                                                                                        (String 1 (IntegerConstant 1 (Integer 8) Decimal) ExpressionLength DescriptorString)
+                                                                                    )
+                                                                                    (Var 20 y)
+                                                                                    (IntegerConstant 2 (Integer 4) Decimal)
+                                                                                    (Cast
+                                                                                        (ArrayBound
+                                                                                            (Var 20 a)
+                                                                                            (IntegerConstant 2 (Integer 4) Decimal)
+                                                                                            (Integer 8)
+                                                                                            LBound
+                                                                                            (IntegerConstant 1 (Integer 8) Decimal)
+                                                                                        )
+                                                                                        IntegerToInteger
+                                                                                        (Integer 4)
+                                                                                        ()
+                                                                                        ()
+                                                                                    )
+                                                                                    (Cast
+                                                                                        (ArrayBound
+                                                                                            (Var 20 a)
+                                                                                            (IntegerConstant 2 (Integer 4) Decimal)
+                                                                                            (Integer 8)
+                                                                                            UBound
+                                                                                            ()
+                                                                                        )
+                                                                                        IntegerToInteger
+                                                                                        (Integer 4)
+                                                                                        ()
+                                                                                        ()
+                                                                                    )]
+                                                                                    [(.true.
+                                                                                    ""
+                                                                                    [(Var 20 a)]
+                                                                                    [])]
+                                                                                )]
                                                                             ))
                                                                             ((ArrayItem
                                                                                 (Var 20 b)
@@ -1967,6 +2975,174 @@
                                                                                 ColMajor
                                                                                 ()
                                                                                 .false.
+                                                                                [(RuntimeCheck
+                                                                                    (LogicalBinOp
+                                                                                        (IntegerCompare
+                                                                                            (Cast
+                                                                                                (Var 20 y)
+                                                                                                IntegerToInteger
+                                                                                                (Integer 8)
+                                                                                                ()
+                                                                                                ()
+                                                                                            )
+                                                                                            Lt
+                                                                                            (ArrayBound
+                                                                                                (Var 20 b)
+                                                                                                (IntegerConstant 1 (Integer 4) Decimal)
+                                                                                                (Integer 8)
+                                                                                                LBound
+                                                                                                (IntegerConstant 1 (Integer 8) Decimal)
+                                                                                            )
+                                                                                            (Logical 4)
+                                                                                            ()
+                                                                                        )
+                                                                                        Or
+                                                                                        (IntegerCompare
+                                                                                            (Cast
+                                                                                                (Var 20 y)
+                                                                                                IntegerToInteger
+                                                                                                (Integer 8)
+                                                                                                ()
+                                                                                                ()
+                                                                                            )
+                                                                                            Gt
+                                                                                            (ArrayBound
+                                                                                                (Var 20 b)
+                                                                                                (IntegerConstant 1 (Integer 4) Decimal)
+                                                                                                (Integer 8)
+                                                                                                UBound
+                                                                                                ()
+                                                                                            )
+                                                                                            (Logical 4)
+                                                                                            ()
+                                                                                        )
+                                                                                        (Logical 4)
+                                                                                        ()
+                                                                                    )
+                                                                                    ArrayIndex
+                                                                                    b
+                                                                                    "Runtime error: Array '%s' index out of bounds. Tried to access index %d of dimension %d, but valid range is %d to %d."
+                                                                                    [(StringConstant
+                                                                                        "b"
+                                                                                        (String 1 (IntegerConstant 1 (Integer 8) Decimal) ExpressionLength DescriptorString)
+                                                                                    )
+                                                                                    (Var 20 y)
+                                                                                    (IntegerConstant 1 (Integer 4) Decimal)
+                                                                                    (Cast
+                                                                                        (ArrayBound
+                                                                                            (Var 20 b)
+                                                                                            (IntegerConstant 1 (Integer 4) Decimal)
+                                                                                            (Integer 8)
+                                                                                            LBound
+                                                                                            (IntegerConstant 1 (Integer 8) Decimal)
+                                                                                        )
+                                                                                        IntegerToInteger
+                                                                                        (Integer 4)
+                                                                                        ()
+                                                                                        ()
+                                                                                    )
+                                                                                    (Cast
+                                                                                        (ArrayBound
+                                                                                            (Var 20 b)
+                                                                                            (IntegerConstant 1 (Integer 4) Decimal)
+                                                                                            (Integer 8)
+                                                                                            UBound
+                                                                                            ()
+                                                                                        )
+                                                                                        IntegerToInteger
+                                                                                        (Integer 4)
+                                                                                        ()
+                                                                                        ()
+                                                                                    )]
+                                                                                    [(.true.
+                                                                                    ""
+                                                                                    [(Var 20 b)]
+                                                                                    [])]
+                                                                                )
+                                                                                (RuntimeCheck
+                                                                                    (LogicalBinOp
+                                                                                        (IntegerCompare
+                                                                                            (Cast
+                                                                                                (Var 20 z)
+                                                                                                IntegerToInteger
+                                                                                                (Integer 8)
+                                                                                                ()
+                                                                                                ()
+                                                                                            )
+                                                                                            Lt
+                                                                                            (ArrayBound
+                                                                                                (Var 20 b)
+                                                                                                (IntegerConstant 2 (Integer 4) Decimal)
+                                                                                                (Integer 8)
+                                                                                                LBound
+                                                                                                (IntegerConstant 1 (Integer 8) Decimal)
+                                                                                            )
+                                                                                            (Logical 4)
+                                                                                            ()
+                                                                                        )
+                                                                                        Or
+                                                                                        (IntegerCompare
+                                                                                            (Cast
+                                                                                                (Var 20 z)
+                                                                                                IntegerToInteger
+                                                                                                (Integer 8)
+                                                                                                ()
+                                                                                                ()
+                                                                                            )
+                                                                                            Gt
+                                                                                            (ArrayBound
+                                                                                                (Var 20 b)
+                                                                                                (IntegerConstant 2 (Integer 4) Decimal)
+                                                                                                (Integer 8)
+                                                                                                UBound
+                                                                                                ()
+                                                                                            )
+                                                                                            (Logical 4)
+                                                                                            ()
+                                                                                        )
+                                                                                        (Logical 4)
+                                                                                        ()
+                                                                                    )
+                                                                                    ArrayIndex
+                                                                                    b
+                                                                                    "Runtime error: Array '%s' index out of bounds. Tried to access index %d of dimension %d, but valid range is %d to %d."
+                                                                                    [(StringConstant
+                                                                                        "b"
+                                                                                        (String 1 (IntegerConstant 1 (Integer 8) Decimal) ExpressionLength DescriptorString)
+                                                                                    )
+                                                                                    (Var 20 z)
+                                                                                    (IntegerConstant 2 (Integer 4) Decimal)
+                                                                                    (Cast
+                                                                                        (ArrayBound
+                                                                                            (Var 20 b)
+                                                                                            (IntegerConstant 2 (Integer 4) Decimal)
+                                                                                            (Integer 8)
+                                                                                            LBound
+                                                                                            (IntegerConstant 1 (Integer 8) Decimal)
+                                                                                        )
+                                                                                        IntegerToInteger
+                                                                                        (Integer 4)
+                                                                                        ()
+                                                                                        ()
+                                                                                    )
+                                                                                    (Cast
+                                                                                        (ArrayBound
+                                                                                            (Var 20 b)
+                                                                                            (IntegerConstant 2 (Integer 4) Decimal)
+                                                                                            (Integer 8)
+                                                                                            UBound
+                                                                                            ()
+                                                                                        )
+                                                                                        IntegerToInteger
+                                                                                        (Integer 4)
+                                                                                        ()
+                                                                                        ()
+                                                                                    )]
+                                                                                    [(.true.
+                                                                                    ""
+                                                                                    [(Var 20 b)]
+                                                                                    [])]
+                                                                                )]
                                                                             ))]
                                                                             (Integer 4)
                                                                             ()
@@ -1997,6 +3173,174 @@
                                                                     ColMajor
                                                                     ()
                                                                     .false.
+                                                                    [(RuntimeCheck
+                                                                        (LogicalBinOp
+                                                                            (IntegerCompare
+                                                                                (Cast
+                                                                                    (Var 20 x)
+                                                                                    IntegerToInteger
+                                                                                    (Integer 8)
+                                                                                    ()
+                                                                                    ()
+                                                                                )
+                                                                                Lt
+                                                                                (ArrayBound
+                                                                                    (Var 20 r)
+                                                                                    (IntegerConstant 1 (Integer 4) Decimal)
+                                                                                    (Integer 8)
+                                                                                    LBound
+                                                                                    (IntegerConstant 1 (Integer 8) Decimal)
+                                                                                )
+                                                                                (Logical 4)
+                                                                                ()
+                                                                            )
+                                                                            Or
+                                                                            (IntegerCompare
+                                                                                (Cast
+                                                                                    (Var 20 x)
+                                                                                    IntegerToInteger
+                                                                                    (Integer 8)
+                                                                                    ()
+                                                                                    ()
+                                                                                )
+                                                                                Gt
+                                                                                (ArrayBound
+                                                                                    (Var 20 r)
+                                                                                    (IntegerConstant 1 (Integer 4) Decimal)
+                                                                                    (Integer 8)
+                                                                                    UBound
+                                                                                    ()
+                                                                                )
+                                                                                (Logical 4)
+                                                                                ()
+                                                                            )
+                                                                            (Logical 4)
+                                                                            ()
+                                                                        )
+                                                                        ArrayIndex
+                                                                        r
+                                                                        "Runtime error: Array '%s' index out of bounds. Tried to access index %d of dimension %d, but valid range is %d to %d."
+                                                                        [(StringConstant
+                                                                            "r"
+                                                                            (String 1 (IntegerConstant 1 (Integer 8) Decimal) ExpressionLength DescriptorString)
+                                                                        )
+                                                                        (Var 20 x)
+                                                                        (IntegerConstant 1 (Integer 4) Decimal)
+                                                                        (Cast
+                                                                            (ArrayBound
+                                                                                (Var 20 r)
+                                                                                (IntegerConstant 1 (Integer 4) Decimal)
+                                                                                (Integer 8)
+                                                                                LBound
+                                                                                (IntegerConstant 1 (Integer 8) Decimal)
+                                                                            )
+                                                                            IntegerToInteger
+                                                                            (Integer 4)
+                                                                            ()
+                                                                            ()
+                                                                        )
+                                                                        (Cast
+                                                                            (ArrayBound
+                                                                                (Var 20 r)
+                                                                                (IntegerConstant 1 (Integer 4) Decimal)
+                                                                                (Integer 8)
+                                                                                UBound
+                                                                                ()
+                                                                            )
+                                                                            IntegerToInteger
+                                                                            (Integer 4)
+                                                                            ()
+                                                                            ()
+                                                                        )]
+                                                                        [(.true.
+                                                                        ""
+                                                                        [(Var 20 r)]
+                                                                        [])]
+                                                                    )
+                                                                    (RuntimeCheck
+                                                                        (LogicalBinOp
+                                                                            (IntegerCompare
+                                                                                (Cast
+                                                                                    (Var 20 z)
+                                                                                    IntegerToInteger
+                                                                                    (Integer 8)
+                                                                                    ()
+                                                                                    ()
+                                                                                )
+                                                                                Lt
+                                                                                (ArrayBound
+                                                                                    (Var 20 r)
+                                                                                    (IntegerConstant 2 (Integer 4) Decimal)
+                                                                                    (Integer 8)
+                                                                                    LBound
+                                                                                    (IntegerConstant 1 (Integer 8) Decimal)
+                                                                                )
+                                                                                (Logical 4)
+                                                                                ()
+                                                                            )
+                                                                            Or
+                                                                            (IntegerCompare
+                                                                                (Cast
+                                                                                    (Var 20 z)
+                                                                                    IntegerToInteger
+                                                                                    (Integer 8)
+                                                                                    ()
+                                                                                    ()
+                                                                                )
+                                                                                Gt
+                                                                                (ArrayBound
+                                                                                    (Var 20 r)
+                                                                                    (IntegerConstant 2 (Integer 4) Decimal)
+                                                                                    (Integer 8)
+                                                                                    UBound
+                                                                                    ()
+                                                                                )
+                                                                                (Logical 4)
+                                                                                ()
+                                                                            )
+                                                                            (Logical 4)
+                                                                            ()
+                                                                        )
+                                                                        ArrayIndex
+                                                                        r
+                                                                        "Runtime error: Array '%s' index out of bounds. Tried to access index %d of dimension %d, but valid range is %d to %d."
+                                                                        [(StringConstant
+                                                                            "r"
+                                                                            (String 1 (IntegerConstant 1 (Integer 8) Decimal) ExpressionLength DescriptorString)
+                                                                        )
+                                                                        (Var 20 z)
+                                                                        (IntegerConstant 2 (Integer 4) Decimal)
+                                                                        (Cast
+                                                                            (ArrayBound
+                                                                                (Var 20 r)
+                                                                                (IntegerConstant 2 (Integer 4) Decimal)
+                                                                                (Integer 8)
+                                                                                LBound
+                                                                                (IntegerConstant 1 (Integer 8) Decimal)
+                                                                            )
+                                                                            IntegerToInteger
+                                                                            (Integer 4)
+                                                                            ()
+                                                                            ()
+                                                                        )
+                                                                        (Cast
+                                                                            (ArrayBound
+                                                                                (Var 20 r)
+                                                                                (IntegerConstant 2 (Integer 4) Decimal)
+                                                                                (Integer 8)
+                                                                                UBound
+                                                                                ()
+                                                                            )
+                                                                            IntegerToInteger
+                                                                            (Integer 4)
+                                                                            ()
+                                                                            ()
+                                                                        )]
+                                                                        [(.true.
+                                                                        ""
+                                                                        [(Var 20 r)]
+                                                                        [])]
+                                                                    )]
                                                                 )
                                                                 (Var 20 elem)
                                                                 ()
@@ -2081,6 +3425,7 @@
                                             ColMajor
                                             ()
                                             .true.
+                                            []
                                         )
                                         (IntegerConstant 1 (Integer 4) Decimal)
                                         ()
@@ -2102,6 +3447,7 @@
                                             ColMajor
                                             ()
                                             .true.
+                                            []
                                         )
                                         (IntegerConstant 1 (Integer 4) Decimal)
                                         ()
@@ -2123,6 +3469,7 @@
                                             ColMajor
                                             ()
                                             .true.
+                                            []
                                         )
                                         (IntegerConstant 0 (Integer 4) Decimal)
                                         ()
@@ -2144,6 +3491,7 @@
                                             ColMajor
                                             ()
                                             .true.
+                                            []
                                         )
                                         (IntegerConstant 1 (Integer 4) Decimal)
                                         ()
@@ -2221,6 +3569,7 @@
                                                 ColMajor
                                                 ()
                                                 .true.
+                                                []
                                             )]
                                             FormatFortran
                                             []
@@ -2246,6 +3595,7 @@
                                                 ColMajor
                                                 ()
                                                 .true.
+                                                []
                                             )]
                                             FormatFortran
                                             []
@@ -2271,6 +3621,7 @@
                                                 ColMajor
                                                 ()
                                                 .true.
+                                                []
                                             )]
                                             FormatFortran
                                             []
@@ -2296,6 +3647,7 @@
                                                 ColMajor
                                                 ()
                                                 .true.
+                                                []
                                             )]
                                             FormatFortran
                                             []

@@ -121,6 +121,9 @@ public:
     bool check_intrinsic_function = false;
     // See ASRVerifyOptions::nested_vars.
     bool check_nested_vars = false;
+    // See ASRVerifyOptions::bounds_checking and enforce_runtime_checks.
+    bool check_bounds = false;
+    bool enforce_runtime_checks = false;
     // The StringFormats whose arguments are the items of a READ statement.
     std::set<const StringFormat_t*> input_formats;
 
@@ -2983,6 +2986,33 @@ public:
             }
         }
         handle_ArrayItemSection(x);
+        // The check is part of the element. A creator that can attach one
+        // must do so while bounds checking is on, and must not while it is
+        // off. Callers that do not know the compilation options leave the
+        // rule off. The children are not walked by handle_ArrayItemSection.
+        if (enforce_runtime_checks) {
+            bool expected = check_bounds
+                && ASRUtils::element_runtime_check_expected(
+                    x.m_v, x.m_args, x.n_args, x.m_type, x.m_value,
+                    x.m_in_bounds);
+            if (expected) {
+                require_id(x.n_runtime_checks > 0,
+                    "asr.verify.array_item.runtime_check",
+                    "an array element has no runtime bounds check");
+            } else if (!check_bounds) {
+                require_id(x.n_runtime_checks == 0,
+                    "asr.verify.array_item.no_runtime_check",
+                    "an array element carries a runtime check, but bounds "
+                    "checking is off");
+            }
+        }
+        for (size_t i = 0; i < x.n_runtime_checks; i++) {
+            require_id(x.m_runtime_checks[i] != nullptr
+                    && ASR::is_a<ASR::RuntimeCheck_t>(*x.m_runtime_checks[i]),
+                "asr.verify.array_item.runtime_check_kind",
+                "an array element's runtime check must be a RuntimeCheck");
+            visit_stmt(*x.m_runtime_checks[i]);
+        }
     }
 
     void visit_CoarrayRef(const CoarrayRef_t &x) {
@@ -3105,6 +3135,17 @@ public:
             }
         }
         BaseWalkVisitor<VerifyVisitor>::visit_DebugCheckArrayBounds(x);
+    }
+
+    void visit_RuntimeCheck(const ASR::RuntimeCheck_t& x) {
+        if (check_external) {
+            require(x.m_cond != nullptr, "RuntimeCheck::m_cond must not be null");
+            ASR::ttype_t* cond_type = ASRUtils::expr_type(x.m_cond);
+            require(ASRUtils::is_logical(*cond_type) && !ASRUtils::is_array(cond_type),
+                "RuntimeCheck::m_cond must be a scalar logical");
+            require(x.m_message != nullptr, "RuntimeCheck::m_message must not be null");
+        }
+        BaseWalkVisitor<VerifyVisitor>::visit_RuntimeCheck(x);
     }
 
     void visit_ArraySection(const ArraySection_t &x) {
@@ -4075,6 +4116,9 @@ public:
                 variables.insert(ASRUtils::symbol_get_past_external(x.m_v));
             }
             void visit_ttype(const ASR::ttype_t &) {}
+            // The check does not change the extent, and its index is not a
+            // kernel argument. Walking it would reject a host-evaluable shape.
+            void visit_RuntimeCheck(const ASR::RuntimeCheck_t &) {}
         };
         std::set<ASR::symbol_t*> source_arguments;
         for (int64_t i = 0; i < layout.m_source_argument_count; i++) {
@@ -6303,6 +6347,8 @@ bool asr_verify(const ASR::TranslationUnit_t &unit,
     v.check_intrinsic_function = options.intrinsic_function;
     v.check_nested_vars = options.nested_vars ||
         declares_frame_type(unit.m_symtab);
+    v.check_bounds = options.bounds_checking;
+    v.enforce_runtime_checks = options.enforce_runtime_checks;
     try {
         v.visit_TranslationUnit(unit);
     } catch (const ASRUtils::VerifyAbort &) {

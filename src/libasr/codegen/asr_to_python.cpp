@@ -614,6 +614,10 @@ public:
         s = r;
     }
 
+    void visit_RuntimeCheck(const ASR::RuntimeCheck_t &/*x*/) {
+        s.clear();
+    }
+
     void visit_Assert(const ASR::Assert_t &x) {
         std::string r = indent;
         r += "assert ";

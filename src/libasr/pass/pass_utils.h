@@ -445,10 +445,15 @@ namespace LCompilers {
 
         ASR::expr_t* create_array_size_pack(Allocator &al, const Location &loc, ASR::expr_t* array, int n_dims);
 
-        // The run-time shape check of the assignment to `target` of an
+        // The run-time shape checks of the assignment to `target` of an
         // expression whose array operands are `components`, which it takes.
-        ASR::stmt_t* make_DebugCheckArrayBounds(Allocator &al, const Location &loc,
-            ASR::expr_t* target, Vec<ASR::expr_t*>& components, bool move_allocation);
+        // Nothing is added when bounds checking is off. A scalar right hand
+        // side has no extent to compare; an allocatable descriptor is still
+        // checked to be allocated.
+        void append_array_shape_checks(Allocator &al, const Location &loc,
+            ASR::expr_t* target, Vec<ASR::expr_t*>& components,
+            bool move_allocation, Vec<ASR::stmt_t*>& out,
+            bool scalar_rhs = false);
 
         // Whether the allocated object of `alloc_arg` has a shape other than
         // the one `alloc_arg` gives it (F2018 10.2.1.3), also when both have

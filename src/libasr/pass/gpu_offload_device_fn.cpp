@@ -149,6 +149,11 @@ public:
         for (size_t i = 0; i < x.n_vars; i++) mark(x.m_vars[i]);
     }
 
+    // The unallocated check calls allocated() on the array it guards. That
+    // is the compiler's test, not the routine asking whether the dummy is
+    // allocated, so it does not keep the dummy allocatable.
+    void visit_RuntimeCheck(const ASR::RuntimeCheck_t &) {}
+
     void visit_IntrinsicImpureFunction(
             const ASR::IntrinsicImpureFunction_t &x) {
         for (size_t i = 0; i < x.n_args; i++) mark(x.m_args[i]);

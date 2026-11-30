@@ -1795,10 +1795,10 @@ public:
         }
         ASR::ttype_t *et = ASRUtils::duplicate_type(al,
             ASRUtils::extract_type(ASRUtils::expr_type(f.designators[k])));
-        ASR::expr_t *lhs = ASRUtils::EXPR(ASR::make_ArrayItem_t(al, loc,
+        ASR::expr_t *lhs = ASRUtils::EXPR(ASRUtils::make_ArrayItem_t_checked(al, loc,
             d.duplicate_expr(f.designators[k]), idx.p, idx.n, et,
             ASR::arraystorageType::ColMajor, nullptr, false));
-        ASR::expr_t *rhs = ASRUtils::EXPR(ASR::make_ArrayItem_t(al, loc,
+        ASR::expr_t *rhs = ASRUtils::EXPR(ASRUtils::make_ArrayItem_t_checked(al, loc,
             b.Var(f.copies[k]), idx2.p, idx2.n,
             ASRUtils::duplicate_type(al, et),
             ASR::arraystorageType::ColMajor, nullptr, false));
@@ -2134,6 +2134,7 @@ class PrivateReductionFusion {
                 || !gpu_calls_self_contained(w.value)) return false;
         struct PureCalls : public ASR::BaseWalkVisitor<PureCalls> {
             bool ok = true;
+            void visit_RuntimeCheck(const ASR::RuntimeCheck_t &) {}
             void visit_IntrinsicImpureFunction(
                     const ASR::IntrinsicImpureFunction_t &) { ok = false; }
             void visit_FunctionCall(const ASR::FunctionCall_t &x) {
@@ -2175,6 +2176,7 @@ class PrivateReductionFusion {
             void visit_Var(const ASR::Var_t &x) {
                 if (x.m_v == array || x.m_v == acc) ok = false;
             }
+            void visit_RuntimeCheck(const ASR::RuntimeCheck_t &) {}
         } use;
         use.array = array;
         use.index = ci;
@@ -2311,6 +2313,7 @@ class PrivateReductionFusion {
                     items.push_back(const_cast<ASR::ArrayItem_t*>(&x));
                     ASR::BaseWalkVisitor<Items>::visit_ArrayItem(x);
                 }
+                void visit_RuntimeCheck(const ASR::RuntimeCheck_t &) {}
             } items;
             items.visit_expr(*term);
             for (auto *x : items.items) {
@@ -2339,6 +2342,8 @@ class PrivateReductionFusion {
                 void visit_Var(const ASR::Var_t &x) {
                     if (x.m_v == array) found++;
                 }
+                // The check names the same array as the element.
+                void visit_RuntimeCheck(const ASR::RuntimeCheck_t &) {}
             } count;
             count.array = array;
             count.visit_expr(*term);
@@ -2578,6 +2583,7 @@ class PrivateMapForwarding {
     static bool pure_expr(ASR::expr_t *e) {
         struct Check : public ASR::BaseWalkVisitor<Check> {
             bool ok = true;
+            void visit_RuntimeCheck(const ASR::RuntimeCheck_t &) {}
             void visit_IntrinsicImpureFunction(
                     const ASR::IntrinsicImpureFunction_t &) {
                 ok = false;

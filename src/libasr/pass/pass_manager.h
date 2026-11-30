@@ -34,6 +34,7 @@
 #include <libasr/pass/replace_intrinsic_function.h>
 #include <libasr/pass/replace_intrinsic_subroutine.h>
 #include <libasr/pass/loop_fusion.h>
+#include <libasr/runtime_checks.h>
 #include <libasr/pass/replace_sign_from_value.h>
 #include <libasr/pass/replace_class_constructor.h>
 #include <libasr/pass/unused_functions.h>
@@ -146,6 +147,7 @@ namespace LCompilers {
             {"unused_functions", &pass_unused_functions},
             {"div_to_mul", &pass_replace_div_to_mul},
             {"loop_fusion", &pass_loop_fusion},
+
             {"sign_from_value", &pass_replace_sign_from_value},
             {"inline_function_calls", &pass_inline_function_calls},
             {"dead_code_removal", &pass_dead_code_removal},
@@ -222,6 +224,9 @@ namespace LCompilers {
                            std::vector<std::string>& passes, PassOptions &pass_options,
                            diag::Diagnostics &diagnostics,
                            double &cummulative_time_taken_by_passes_in_microseconds) {
+            // Indexes created by a pass carry the same checks the frontend
+            // attached. The flag is restored when this returns.
+            RuntimeBoundsChecking bounds_checking(pass_options.bounds_checking);
             pass_options.diagnostics = &diagnostics;
             if (pass_options.pass_cumulative) {
                 passes = cumulative_passes(passes);
@@ -229,6 +234,8 @@ namespace LCompilers {
             // The verifier options for the ASR after each pass
             ASRVerifyOptions verify_options;
             verify_options.check_external = true;
+            verify_options.bounds_checking = pass_options.bounds_checking;
+            verify_options.enforce_runtime_checks = true;
             for (size_t i = 0; i < passes.size(); i++) {
                 // TODO: rework the whole pass manager: construct the passes
                 // ahead of time (not at the last minute), and remove this much
@@ -249,6 +256,10 @@ namespace LCompilers {
                 bool had_error = diagnostics.has_error();
                 _passes_db[passes[i]](al, *asr, pass_options);
                 if (!had_error && diagnostics.has_error()) return;
+                // A pass can make an existing element checkable, for example
+                // by replacing a dimension length that was a call. The check
+                // belongs on the element before verify and before codegen.
+                ASRUtils::fill_missing_element_runtime_checks(al, *asr);
                 bool verify_after_pass = pass_options.verify_all_passes;
 #if defined(WITH_LFORTRAN_ASSERT)
                 verify_after_pass = true;
@@ -630,11 +641,14 @@ namespace LCompilers {
         void dump_all_passes(Allocator& al, ASR::TranslationUnit_t* asr,
                            PassOptions &pass_options,
                            [[maybe_unused]] diag::Diagnostics &diagnostics, LocationManager &lm) {
+            RuntimeBoundsChecking bounds_checking(pass_options.bounds_checking);
             std::vector<std::string> passes = default_passes(pass_options);
             size_t pass_cnt_asr_dump = 0, pass_cnt_fortran_dump = 0;
             // The verifier options for the ASR after each pass
             ASRVerifyOptions verify_options;
             verify_options.check_external = true;
+            verify_options.bounds_checking = pass_options.bounds_checking;
+            verify_options.enforce_runtime_checks = true;
             for (size_t i = 0; i < passes.size(); i++) {
                 // TODO: rework the whole pass manager: construct the passes
                 // ahead of time (not at the last minute), and remove this much
@@ -648,6 +662,7 @@ namespace LCompilers {
                 bool had_error = diagnostics.has_error();
                 _passes_db[passes[i]](al, *asr, pass_options);
                 if (!had_error && diagnostics.has_error()) return;
+                ASRUtils::fill_missing_element_runtime_checks(al, *asr);
                 if (pass_options.dump_all_passes) {
                     std::string str_i = std::to_string(pass_cnt_asr_dump+1);
                     if ( pass_cnt_asr_dump < 9 )  str_i = "0" + str_i;

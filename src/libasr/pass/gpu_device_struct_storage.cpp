@@ -1541,6 +1541,9 @@ public:
         }
         Base::visit_IntrinsicImpureFunction(x);
     }
+
+    // allocated() inside a bounds check does not reallocate the array.
+    void visit_RuntimeCheck(const ASR::RuntimeCheck_t &) {}
 };
 
 // Gives an allocatable rank-one local of a device routine, that the

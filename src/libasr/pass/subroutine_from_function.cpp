@@ -10,6 +10,7 @@
 #include <libasr/pass/array_struct_temporary.h>
 #include <libasr/pass/intent_out_deallocate.h>
 #include <libasr/pass/access_paths.h>
+#include <libasr/runtime_checks.h>
 #include <unordered_map>
 
 namespace LCompilers {
@@ -708,6 +709,20 @@ public :
         current_scope->add_symbol(name, result_sym);
         return ASRUtils::EXPR(ASR::make_Var_t(al, x->base.base.loc,
             result_sym));
+    }
+
+    // A bounds check names the array the element names. The call that
+    // produced that array is turned into one subroutine call, where the
+    // element reads it, not once for every bound the check prints. A
+    // check whose array is not a call is left as it is.
+    void replace_exprs_in_runtime_check(ASR::stmt_t *) {}
+
+    void replace_ArrayItem(ASR::ArrayItem_t *x) {
+        bool names_call = ASRUtils::element_checks_name_array_call(x);
+        ASR::BaseExprReplacer<ReplaceFunctionCallWithSubroutineCall>::replace_ArrayItem(x);
+        if (names_call) {
+            ASRUtils::rebuild_element_runtime_checks(al, x);
+        }
     }
 
     void replace_FunctionCall(ASR::FunctionCall_t* x){

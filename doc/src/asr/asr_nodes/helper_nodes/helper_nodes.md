@@ -25,6 +25,7 @@ interface_body
 rank_stmt
 reduction_expr
 require_instantiation
+runtime_check_label
 tbind
 type_stmt
 ```

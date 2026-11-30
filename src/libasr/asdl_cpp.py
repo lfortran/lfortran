@@ -676,7 +676,7 @@ class ASRPassWalkVisitorVisitor(ASDLVisitor):
                 symtab_field_name = field.name
             if is_stmt_present and is_symtab_present:
                 break
-        if is_stmt_present and name not in ("Assignment", "ForAllSingle", "FileRead", "FileWrite"):
+        if self.rewrites_stmt_list(fields) and name not in ("Assignment", "ForAllSingle", "FileRead", "FileWrite"):
             self.emit("    %s_t& xx = const_cast<%s_t&>(x);" % (name, name), 1)
         self.used = False
 
@@ -696,11 +696,24 @@ class ASRPassWalkVisitorVisitor(ASDLVisitor):
 
         self.emit("}", 1)
 
+    def rewrites_stmt_list(self, fields):
+        # A runtime check belongs to the element. Visiting it rewrites the
+        # expressions inside it; transforming the list would let a pass
+        # insert a sibling statement that is not a RuntimeCheck.
+        return any(field.type == "stmt" and field.seq
+            and field.name != "runtime_checks" for field in fields)
+
     def visitField(self, field):
         if (field.type not in asdl.builtin_types and
             field.type not in self.data.simple_types):
             level = 2
             if field.seq:
+                if field.type == "stmt" and field.name == "runtime_checks":
+                    self.used = True
+                    self.emit("for (size_t i=0; i<x.n_runtime_checks; i++) {", level)
+                    self.emit("    self().visit_stmt(*x.m_runtime_checks[i]);", level)
+                    self.emit("}", level)
+                    return
                 if field.type == "stmt":
                     self.emit("self().transform_stmts(xx.m_%s, xx.n_%s);" % (field.name, field.name), level)
                     return
@@ -790,7 +803,7 @@ class CallReplacerOnExpressionsVisitor(ASDLVisitor):
                 symtab_field_name = field.name
             if is_stmt_present and is_symtab_present:
                 break
-        if is_stmt_present and name not in ("Assignment", "ForAllSingle", "FileRead", "FileWrite"):
+        if self.rewrites_stmt_list(fields) and name not in ("Assignment", "ForAllSingle", "FileRead", "FileWrite"):
             self.emit("    %s_t& xx = const_cast<%s_t&>(x);" % (name, name), 1)
         self.used = False
         if name != "call_arg":
@@ -813,6 +826,10 @@ class CallReplacerOnExpressionsVisitor(ASDLVisitor):
             self.emit("current_scope = current_scope_copy;", 2)
         self.emit("}", 1)
 
+    def rewrites_stmt_list(self, fields):
+        return any(field.type == "stmt" and field.seq
+            and field.name != "runtime_checks" for field in fields)
+
     def insert_call_replacer_code(self, name, level, opt, index=""):
         one_or_zero = (name == "value" or name == "symbolic_value") and opt and self.insert_call_replacer_on_value_check
         if one_or_zero:
@@ -830,6 +847,12 @@ class CallReplacerOnExpressionsVisitor(ASDLVisitor):
             field.type not in self.data.simple_types):
             level = 2
             if field.seq:
+                if field.type == "stmt" and field.name == "runtime_checks":
+                    self.used = True
+                    self.emit("for (size_t i=0; i<x.n_runtime_checks; i++) {", level)
+                    self.emit("    self().visit_stmt(*x.m_runtime_checks[i]);", level)
+                    self.emit("}", level)
+                    return
                 if field.type == "stmt":
                     self.emit("self().transform_stmts(xx.m_%s, xx.n_%s);" % (field.name, field.name), level)
                     return
@@ -1394,6 +1417,7 @@ class ExprStmtDuplicatorVisitor(ASDLVisitor):
             field.type == "do_loop_head" or
             field.type == "array_index" or
             field.type == "array_extent_check" or
+            field.type == "runtime_check_label" or
             field.type == "alloc_arg" or
             field.type == "reduction_expr" or
             field.type == "case_stmt" or
@@ -1409,6 +1433,7 @@ class ExprStmtDuplicatorVisitor(ASDLVisitor):
                 if (field.type != "call_arg" and
                     field.type != "array_index" and
                     field.type != "array_extent_check" and
+                    field.type != "runtime_check_label" and
                     field.type != "alloc_arg" and
                     field.type != "reduction_expr" and
                     field.type != "dimension" and
@@ -1474,6 +1499,30 @@ class ExprStmtDuplicatorVisitor(ASDLVisitor):
                     self.emit("    check_copy.m_left_extent = self().duplicate_expr(x->m_%s[i].m_left_extent);"%(field.name), level)
                     self.emit("    check_copy.m_right_extent = self().duplicate_expr(x->m_%s[i].m_right_extent);"%(field.name), level)
                     self.emit("    m_%s.push_back(al, check_copy);"%(field.name), level)
+                elif field.type == "runtime_check_label":
+                    # Labels hold the expressions a diagnostic points at.
+                    # Sharing them with the original aliases those
+                    # expressions, so a later replacement in the copy
+                    # rewrites the original.
+                    self.emit("    ASR::runtime_check_label_t label_copy;", level)
+                    self.emit("    label_copy.loc = x->m_%s[i].loc;"%(field.name), level)
+                    self.emit("    label_copy.m_primary = x->m_%s[i].m_primary;"%(field.name), level)
+                    self.emit("    label_copy.m_message = x->m_%s[i].m_message;"%(field.name), level)
+                    self.emit("    Vec<ASR::expr_t*> spans_copy;", level)
+                    self.emit("    spans_copy.reserve(al, x->m_%s[i].n_spans);"%(field.name), level)
+                    self.emit("    for (size_t j = 0; j < x->m_%s[i].n_spans; j++) {"%(field.name), level)
+                    self.emit("    spans_copy.push_back(al, self().duplicate_expr(x->m_%s[i].m_spans[j]));"%(field.name), level)
+                    self.emit("    }", level)
+                    self.emit("    label_copy.m_spans = spans_copy.p;", level)
+                    self.emit("    label_copy.n_spans = spans_copy.size();", level)
+                    self.emit("    Vec<ASR::expr_t*> label_args_copy;", level)
+                    self.emit("    label_args_copy.reserve(al, x->m_%s[i].n_args);"%(field.name), level)
+                    self.emit("    for (size_t j = 0; j < x->m_%s[i].n_args; j++) {"%(field.name), level)
+                    self.emit("    label_args_copy.push_back(al, self().duplicate_expr(x->m_%s[i].m_args[j]));"%(field.name), level)
+                    self.emit("    }", level)
+                    self.emit("    label_copy.m_args = label_args_copy.p;", level)
+                    self.emit("    label_copy.n_args = label_args_copy.size();", level)
+                    self.emit("    m_%s.push_back(al, label_copy);"%(field.name), level)
                 elif field.type == "dtio_binding":
                     self.emit("    m_%s.push_back(al, x->m_%s[i]);"%(field.name, field.name), level)
                 elif field.type == "dimension":
@@ -1544,6 +1593,43 @@ class ExprBaseReplacerVisitor(ASDLVisitor):
         self.emit("    ASR::expr_t** current_expr;")
         self.emit("")
         self.emit("    BaseExprReplacer() : current_expr(nullptr) {}")
+        self.emit("")
+        # An element check is part of the ArrayItem. Replacing the element
+        # replaces the check's expressions too, so a substituted index is
+        # the index the check evaluates.
+        self.emit("    void replace_exprs_in_runtime_check(ASR::stmt_t* stmt) {")
+        self.emit("        if (stmt == nullptr || !ASR::is_a<ASR::RuntimeCheck_t>(*stmt)) {")
+        self.emit("            return;")
+        self.emit("        }")
+        self.emit("        ASR::RuntimeCheck_t* check = ASR::down_cast<ASR::RuntimeCheck_t>(stmt);")
+        self.emit("        if (check->m_cond != nullptr) {")
+        self.emit("            ASR::expr_t** saved = current_expr;")
+        self.emit("            current_expr = &check->m_cond;")
+        self.emit("            self().replace_expr(check->m_cond);")
+        self.emit("            current_expr = saved;")
+        self.emit("        }")
+        self.emit("        for (size_t i = 0; i < check->n_args; i++) {")
+        self.emit("            ASR::expr_t** saved = current_expr;")
+        self.emit("            current_expr = &check->m_args[i];")
+        self.emit("            self().replace_expr(check->m_args[i]);")
+        self.emit("            current_expr = saved;")
+        self.emit("        }")
+        self.emit("        for (size_t i = 0; i < check->n_labels; i++) {")
+        self.emit("            ASR::runtime_check_label_t& label = check->m_labels[i];")
+        self.emit("            for (size_t j = 0; j < label.n_spans; j++) {")
+        self.emit("                ASR::expr_t** saved = current_expr;")
+        self.emit("                current_expr = &label.m_spans[j];")
+        self.emit("                self().replace_expr(label.m_spans[j]);")
+        self.emit("                current_expr = saved;")
+        self.emit("            }")
+        self.emit("            for (size_t j = 0; j < label.n_args; j++) {")
+        self.emit("                ASR::expr_t** saved = current_expr;")
+        self.emit("                current_expr = &label.m_args[j];")
+        self.emit("                self().replace_expr(label.m_args[j]);")
+        self.emit("                current_expr = saved;")
+        self.emit("            }")
+        self.emit("        }")
+        self.emit("    }")
         self.emit("")
 
         self.replace_expr.append(("    void replace_expr(ASR::expr_t* x) {", 0))
@@ -1624,6 +1710,16 @@ class ExprBaseReplacerVisitor(ASDLVisitor):
 
     def visitField(self, field):
         arguments = None
+        if field.type == "stmt":
+            self.used = True
+            level = 2
+            if field.seq:
+                self.emit("for (size_t i = 0; i < x->n_%s; i++) {" % field.name, level)
+                self.emit("self().replace_exprs_in_runtime_check(x->m_%s[i]);" % field.name, level)
+                self.emit("}", level)
+            else:
+                self.emit("self().replace_exprs_in_runtime_check(x->m_%s);" % field.name, level)
+            return
         if (field.type == "expr" or
             field.type == "symbol" or
             field.type == "call_arg" or

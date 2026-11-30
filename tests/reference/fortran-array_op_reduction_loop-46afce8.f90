@@ -29,7 +29,6 @@ subroutine array_op_reduction_elemental(a, b, n, s, m, c, e)
     integer(4), intent(in) :: n
     real(4), intent(out) :: s
     __libasr_reduction_acc = 0.00000000e+00
-    ! CheckBounds LHS = a(1:n), RHS = a(1:n), b(1:n), 
     if (1 <= n) then
         __libasr_section_first_element_ = a(1)
         __libasr_section_last_element_ = a(n)
@@ -45,7 +44,6 @@ subroutine array_op_reduction_elemental(a, b, n, s, m, c, e)
     end do
     s = __libasr_reduction_acc
     __libasr_reduction_acc1 = -3.40282347e+38
-    ! CheckBounds LHS = a(2:n), RHS = a(2:n), a(1:n - 1), 
     if (2 <= n) then
         __libasr_section_first_element_2 = a(2)
         __libasr_section_last_element_2 = a(n)
@@ -63,7 +61,6 @@ subroutine array_op_reduction_elemental(a, b, n, s, m, c, e)
     end do
     m = __libasr_reduction_acc1
     __libasr_reduction_acc2 = 0
-    ! CheckBounds LHS = a, RHS = a, b, 
     __libasr_index_0_5 = lbound(b, 1)
     do __libasr_index_0_4 = lbound(a, 1), ubound(a, 1)
         if (Abs(a(__libasr_index_0_4) - b(__libasr_index_0_5)) > 5.00000000e-01) then
@@ -73,7 +70,6 @@ subroutine array_op_reduction_elemental(a, b, n, s, m, c, e)
     end do
     c = __libasr_reduction_acc2
     __libasr_reduction_acc3 = 3.40282347e+38
-    ! CheckBounds LHS = a, RHS = a, b, 
     __libasr_index_0_7 = lbound(b, 1)
     do __libasr_index_0_6 = lbound(a, 1), ubound(a, 1)
         __libasr_reduction_element1 = Exp(a(__libasr_index_0_6))*(Log(b(__libasr_index_0_7) + real(1, kind=4)))
@@ -115,7 +111,6 @@ subroutine array_op_reduction_loop(a, b, i, j, s, n)
     integer(4), intent(out) :: n
     real(4), intent(out) :: s
     __libasr_reduction_acc = 0.00000000e+00
-    ! CheckBounds LHS = a(i:j), RHS = a(i:j), b(i:j), 
     if (i <= j) then
         __libasr_section_first_element_ = a(i)
         __libasr_section_last_element_ = a(j)
@@ -133,7 +128,6 @@ subroutine array_op_reduction_loop(a, b, i, j, s, n)
     s = __libasr_created__intrinsic_array_function_Sum + real(1, kind=4)
     n = 0
     __libasr_reduction_acc1 = .false.
-    ! CheckBounds LHS = a(i:j), RHS = a(i:j), b(i:j), 
     if (i <= j) then
         __libasr_section_first_element_2 = a(i)
         __libasr_section_last_element_2 = a(j)
@@ -150,7 +144,6 @@ subroutine array_op_reduction_loop(a, b, i, j, s, n)
     __libasr_created__intrinsic_array_function_Any = __libasr_reduction_acc1
     if (__libasr_created__intrinsic_array_function_Any) then
         __libasr_reduction_acc2 = 0
-        ! CheckBounds LHS = a(i:j), RHS = a(i:j), b(i:j), 
         if (i <= j) then
             __libasr_section_first_element_4 = a(i)
             __libasr_section_last_element_4 = a(j)

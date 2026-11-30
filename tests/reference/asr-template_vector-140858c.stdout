@@ -290,6 +290,205 @@
                                                             ColMajor
                                                             ()
                                                             .false.
+                                                            [(RuntimeCheck
+                                                                (LogicalNot
+                                                                    (IntrinsicImpureFunction
+                                                                        Allocated
+                                                                        [(StructInstanceMember
+                                                                            (Var 9 this)
+                                                                            9 1_intvector_elements
+                                                                            (Allocatable
+                                                                                (Array
+                                                                                    (Integer 4)
+                                                                                    [(()
+                                                                                    ())]
+                                                                                    DescriptorArray
+                                                                                    Global
+                                                                                )
+                                                                            )
+                                                                            ()
+                                                                        )]
+                                                                        0
+                                                                        (Logical 4)
+                                                                        ()
+                                                                    )
+                                                                    (Logical 4)
+                                                                    ()
+                                                                )
+                                                                Unallocated
+                                                                this%elements
+                                                                "Array '%s' is indexed but not allocated."
+                                                                [(StringConstant
+                                                                    "this%elements"
+                                                                    (String 1 (IntegerConstant 13 (Integer 8) Decimal) ExpressionLength DescriptorString)
+                                                                )]
+                                                                [(.true.
+                                                                ""
+                                                                [(StructInstanceMember
+                                                                    (Var 9 this)
+                                                                    9 1_intvector_elements
+                                                                    (Allocatable
+                                                                        (Array
+                                                                            (Integer 4)
+                                                                            [(()
+                                                                            ())]
+                                                                            DescriptorArray
+                                                                            Global
+                                                                        )
+                                                                    )
+                                                                    ()
+                                                                )]
+                                                                [])]
+                                                            )
+                                                            (RuntimeCheck
+                                                                (LogicalBinOp
+                                                                    (IntegerCompare
+                                                                        (Cast
+                                                                            (Var 9 new_size)
+                                                                            IntegerToInteger
+                                                                            (Integer 8)
+                                                                            ()
+                                                                            ()
+                                                                        )
+                                                                        Lt
+                                                                        (ArrayBound
+                                                                            (StructInstanceMember
+                                                                                (Var 9 this)
+                                                                                9 1_intvector_elements
+                                                                                (Allocatable
+                                                                                    (Array
+                                                                                        (Integer 4)
+                                                                                        [(()
+                                                                                        ())]
+                                                                                        DescriptorArray
+                                                                                        Global
+                                                                                    )
+                                                                                )
+                                                                                ()
+                                                                            )
+                                                                            (IntegerConstant 1 (Integer 4) Decimal)
+                                                                            (Integer 8)
+                                                                            LBound
+                                                                            ()
+                                                                        )
+                                                                        (Logical 4)
+                                                                        ()
+                                                                    )
+                                                                    Or
+                                                                    (IntegerCompare
+                                                                        (Cast
+                                                                            (Var 9 new_size)
+                                                                            IntegerToInteger
+                                                                            (Integer 8)
+                                                                            ()
+                                                                            ()
+                                                                        )
+                                                                        Gt
+                                                                        (ArrayBound
+                                                                            (StructInstanceMember
+                                                                                (Var 9 this)
+                                                                                9 1_intvector_elements
+                                                                                (Allocatable
+                                                                                    (Array
+                                                                                        (Integer 4)
+                                                                                        [(()
+                                                                                        ())]
+                                                                                        DescriptorArray
+                                                                                        Global
+                                                                                    )
+                                                                                )
+                                                                                ()
+                                                                            )
+                                                                            (IntegerConstant 1 (Integer 4) Decimal)
+                                                                            (Integer 8)
+                                                                            UBound
+                                                                            ()
+                                                                        )
+                                                                        (Logical 4)
+                                                                        ()
+                                                                    )
+                                                                    (Logical 4)
+                                                                    ()
+                                                                )
+                                                                ArrayIndex
+                                                                this%elements
+                                                                "Array '%s' index out of bounds. Tried to access index %d of dimension %d, but valid range is %d to %d."
+                                                                [(StringConstant
+                                                                    "this%elements"
+                                                                    (String 1 (IntegerConstant 13 (Integer 8) Decimal) ExpressionLength DescriptorString)
+                                                                )
+                                                                (Var 9 new_size)
+                                                                (IntegerConstant 1 (Integer 4) Decimal)
+                                                                (Cast
+                                                                    (ArrayBound
+                                                                        (StructInstanceMember
+                                                                            (Var 9 this)
+                                                                            9 1_intvector_elements
+                                                                            (Allocatable
+                                                                                (Array
+                                                                                    (Integer 4)
+                                                                                    [(()
+                                                                                    ())]
+                                                                                    DescriptorArray
+                                                                                    Global
+                                                                                )
+                                                                            )
+                                                                            ()
+                                                                        )
+                                                                        (IntegerConstant 1 (Integer 4) Decimal)
+                                                                        (Integer 8)
+                                                                        LBound
+                                                                        ()
+                                                                    )
+                                                                    IntegerToInteger
+                                                                    (Integer 4)
+                                                                    ()
+                                                                    ()
+                                                                )
+                                                                (Cast
+                                                                    (ArrayBound
+                                                                        (StructInstanceMember
+                                                                            (Var 9 this)
+                                                                            9 1_intvector_elements
+                                                                            (Allocatable
+                                                                                (Array
+                                                                                    (Integer 4)
+                                                                                    [(()
+                                                                                    ())]
+                                                                                    DescriptorArray
+                                                                                    Global
+                                                                                )
+                                                                            )
+                                                                            ()
+                                                                        )
+                                                                        (IntegerConstant 1 (Integer 4) Decimal)
+                                                                        (Integer 8)
+                                                                        UBound
+                                                                        ()
+                                                                    )
+                                                                    IntegerToInteger
+                                                                    (Integer 4)
+                                                                    ()
+                                                                    ()
+                                                                )]
+                                                                [(.true.
+                                                                ""
+                                                                [(StructInstanceMember
+                                                                    (Var 9 this)
+                                                                    9 1_intvector_elements
+                                                                    (Allocatable
+                                                                        (Array
+                                                                            (Integer 4)
+                                                                            [(()
+                                                                            ())]
+                                                                            DescriptorArray
+                                                                            Global
+                                                                        )
+                                                                    )
+                                                                    ()
+                                                                )]
+                                                                [])]
+                                                            )]
                                                         )
                                                         (Var 9 item)
                                                         ()
@@ -597,6 +796,114 @@
                                                                 ColMajor
                                                                 ()
                                                                 .false.
+                                                                [(RuntimeCheck
+                                                                    (LogicalNot
+                                                                        (IntrinsicImpureFunction
+                                                                            Allocated
+                                                                            [(Var 10 tmp)]
+                                                                            0
+                                                                            (Logical 4)
+                                                                            ()
+                                                                        )
+                                                                        (Logical 4)
+                                                                        ()
+                                                                    )
+                                                                    Unallocated
+                                                                    tmp
+                                                                    "Array '%s' is indexed but not allocated."
+                                                                    [(StringConstant
+                                                                        "tmp"
+                                                                        (String 1 (IntegerConstant 3 (Integer 8) Decimal) ExpressionLength DescriptorString)
+                                                                    )]
+                                                                    [(.true.
+                                                                    ""
+                                                                    [(Var 10 tmp)]
+                                                                    [])]
+                                                                )
+                                                                (RuntimeCheck
+                                                                    (LogicalBinOp
+                                                                        (IntegerCompare
+                                                                            (Cast
+                                                                                (Var 10 i)
+                                                                                IntegerToInteger
+                                                                                (Integer 8)
+                                                                                ()
+                                                                                ()
+                                                                            )
+                                                                            Lt
+                                                                            (ArrayBound
+                                                                                (Var 10 tmp)
+                                                                                (IntegerConstant 1 (Integer 4) Decimal)
+                                                                                (Integer 8)
+                                                                                LBound
+                                                                                ()
+                                                                            )
+                                                                            (Logical 4)
+                                                                            ()
+                                                                        )
+                                                                        Or
+                                                                        (IntegerCompare
+                                                                            (Cast
+                                                                                (Var 10 i)
+                                                                                IntegerToInteger
+                                                                                (Integer 8)
+                                                                                ()
+                                                                                ()
+                                                                            )
+                                                                            Gt
+                                                                            (ArrayBound
+                                                                                (Var 10 tmp)
+                                                                                (IntegerConstant 1 (Integer 4) Decimal)
+                                                                                (Integer 8)
+                                                                                UBound
+                                                                                ()
+                                                                            )
+                                                                            (Logical 4)
+                                                                            ()
+                                                                        )
+                                                                        (Logical 4)
+                                                                        ()
+                                                                    )
+                                                                    ArrayIndex
+                                                                    tmp
+                                                                    "Array '%s' index out of bounds. Tried to access index %d of dimension %d, but valid range is %d to %d."
+                                                                    [(StringConstant
+                                                                        "tmp"
+                                                                        (String 1 (IntegerConstant 3 (Integer 8) Decimal) ExpressionLength DescriptorString)
+                                                                    )
+                                                                    (Var 10 i)
+                                                                    (IntegerConstant 1 (Integer 4) Decimal)
+                                                                    (Cast
+                                                                        (ArrayBound
+                                                                            (Var 10 tmp)
+                                                                            (IntegerConstant 1 (Integer 4) Decimal)
+                                                                            (Integer 8)
+                                                                            LBound
+                                                                            ()
+                                                                        )
+                                                                        IntegerToInteger
+                                                                        (Integer 4)
+                                                                        ()
+                                                                        ()
+                                                                    )
+                                                                    (Cast
+                                                                        (ArrayBound
+                                                                            (Var 10 tmp)
+                                                                            (IntegerConstant 1 (Integer 4) Decimal)
+                                                                            (Integer 8)
+                                                                            UBound
+                                                                            ()
+                                                                        )
+                                                                        IntegerToInteger
+                                                                        (Integer 4)
+                                                                        ()
+                                                                        ()
+                                                                    )]
+                                                                    [(.true.
+                                                                    ""
+                                                                    [(Var 10 tmp)]
+                                                                    [])]
+                                                                )]
                                                             )
                                                             (ArrayItem
                                                                 (StructInstanceMember
@@ -620,6 +927,205 @@
                                                                 ColMajor
                                                                 ()
                                                                 .false.
+                                                                [(RuntimeCheck
+                                                                    (LogicalNot
+                                                                        (IntrinsicImpureFunction
+                                                                            Allocated
+                                                                            [(StructInstanceMember
+                                                                                (Var 10 this)
+                                                                                10 1_intvector_elements
+                                                                                (Allocatable
+                                                                                    (Array
+                                                                                        (Integer 4)
+                                                                                        [(()
+                                                                                        ())]
+                                                                                        DescriptorArray
+                                                                                        Global
+                                                                                    )
+                                                                                )
+                                                                                ()
+                                                                            )]
+                                                                            0
+                                                                            (Logical 4)
+                                                                            ()
+                                                                        )
+                                                                        (Logical 4)
+                                                                        ()
+                                                                    )
+                                                                    Unallocated
+                                                                    this%elements
+                                                                    "Array '%s' is indexed but not allocated."
+                                                                    [(StringConstant
+                                                                        "this%elements"
+                                                                        (String 1 (IntegerConstant 13 (Integer 8) Decimal) ExpressionLength DescriptorString)
+                                                                    )]
+                                                                    [(.true.
+                                                                    ""
+                                                                    [(StructInstanceMember
+                                                                        (Var 10 this)
+                                                                        10 1_intvector_elements
+                                                                        (Allocatable
+                                                                            (Array
+                                                                                (Integer 4)
+                                                                                [(()
+                                                                                ())]
+                                                                                DescriptorArray
+                                                                                Global
+                                                                            )
+                                                                        )
+                                                                        ()
+                                                                    )]
+                                                                    [])]
+                                                                )
+                                                                (RuntimeCheck
+                                                                    (LogicalBinOp
+                                                                        (IntegerCompare
+                                                                            (Cast
+                                                                                (Var 10 i)
+                                                                                IntegerToInteger
+                                                                                (Integer 8)
+                                                                                ()
+                                                                                ()
+                                                                            )
+                                                                            Lt
+                                                                            (ArrayBound
+                                                                                (StructInstanceMember
+                                                                                    (Var 10 this)
+                                                                                    10 1_intvector_elements
+                                                                                    (Allocatable
+                                                                                        (Array
+                                                                                            (Integer 4)
+                                                                                            [(()
+                                                                                            ())]
+                                                                                            DescriptorArray
+                                                                                            Global
+                                                                                        )
+                                                                                    )
+                                                                                    ()
+                                                                                )
+                                                                                (IntegerConstant 1 (Integer 4) Decimal)
+                                                                                (Integer 8)
+                                                                                LBound
+                                                                                ()
+                                                                            )
+                                                                            (Logical 4)
+                                                                            ()
+                                                                        )
+                                                                        Or
+                                                                        (IntegerCompare
+                                                                            (Cast
+                                                                                (Var 10 i)
+                                                                                IntegerToInteger
+                                                                                (Integer 8)
+                                                                                ()
+                                                                                ()
+                                                                            )
+                                                                            Gt
+                                                                            (ArrayBound
+                                                                                (StructInstanceMember
+                                                                                    (Var 10 this)
+                                                                                    10 1_intvector_elements
+                                                                                    (Allocatable
+                                                                                        (Array
+                                                                                            (Integer 4)
+                                                                                            [(()
+                                                                                            ())]
+                                                                                            DescriptorArray
+                                                                                            Global
+                                                                                        )
+                                                                                    )
+                                                                                    ()
+                                                                                )
+                                                                                (IntegerConstant 1 (Integer 4) Decimal)
+                                                                                (Integer 8)
+                                                                                UBound
+                                                                                ()
+                                                                            )
+                                                                            (Logical 4)
+                                                                            ()
+                                                                        )
+                                                                        (Logical 4)
+                                                                        ()
+                                                                    )
+                                                                    ArrayIndex
+                                                                    this%elements
+                                                                    "Array '%s' index out of bounds. Tried to access index %d of dimension %d, but valid range is %d to %d."
+                                                                    [(StringConstant
+                                                                        "this%elements"
+                                                                        (String 1 (IntegerConstant 13 (Integer 8) Decimal) ExpressionLength DescriptorString)
+                                                                    )
+                                                                    (Var 10 i)
+                                                                    (IntegerConstant 1 (Integer 4) Decimal)
+                                                                    (Cast
+                                                                        (ArrayBound
+                                                                            (StructInstanceMember
+                                                                                (Var 10 this)
+                                                                                10 1_intvector_elements
+                                                                                (Allocatable
+                                                                                    (Array
+                                                                                        (Integer 4)
+                                                                                        [(()
+                                                                                        ())]
+                                                                                        DescriptorArray
+                                                                                        Global
+                                                                                    )
+                                                                                )
+                                                                                ()
+                                                                            )
+                                                                            (IntegerConstant 1 (Integer 4) Decimal)
+                                                                            (Integer 8)
+                                                                            LBound
+                                                                            ()
+                                                                        )
+                                                                        IntegerToInteger
+                                                                        (Integer 4)
+                                                                        ()
+                                                                        ()
+                                                                    )
+                                                                    (Cast
+                                                                        (ArrayBound
+                                                                            (StructInstanceMember
+                                                                                (Var 10 this)
+                                                                                10 1_intvector_elements
+                                                                                (Allocatable
+                                                                                    (Array
+                                                                                        (Integer 4)
+                                                                                        [(()
+                                                                                        ())]
+                                                                                        DescriptorArray
+                                                                                        Global
+                                                                                    )
+                                                                                )
+                                                                                ()
+                                                                            )
+                                                                            (IntegerConstant 1 (Integer 4) Decimal)
+                                                                            (Integer 8)
+                                                                            UBound
+                                                                            ()
+                                                                        )
+                                                                        IntegerToInteger
+                                                                        (Integer 4)
+                                                                        ()
+                                                                        ()
+                                                                    )]
+                                                                    [(.true.
+                                                                    ""
+                                                                    [(StructInstanceMember
+                                                                        (Var 10 this)
+                                                                        10 1_intvector_elements
+                                                                        (Allocatable
+                                                                            (Array
+                                                                                (Integer 4)
+                                                                                [(()
+                                                                                ())]
+                                                                                DescriptorArray
+                                                                                Global
+                                                                            )
+                                                                        )
+                                                                        ()
+                                                                    )]
+                                                                    [])]
+                                                                )]
                                                             )
                                                             ()
                                                             .false.
@@ -894,6 +1400,205 @@
                                                 ColMajor
                                                 ()
                                                 .false.
+                                                [(RuntimeCheck
+                                                    (LogicalNot
+                                                        (IntrinsicImpureFunction
+                                                            Allocated
+                                                            [(StructInstanceMember
+                                                                (Var 7 v)
+                                                                2 1_main_intvector_elements
+                                                                (Allocatable
+                                                                    (Array
+                                                                        (Integer 4)
+                                                                        [(()
+                                                                        ())]
+                                                                        DescriptorArray
+                                                                        Global
+                                                                    )
+                                                                )
+                                                                ()
+                                                            )]
+                                                            0
+                                                            (Logical 4)
+                                                            ()
+                                                        )
+                                                        (Logical 4)
+                                                        ()
+                                                    )
+                                                    Unallocated
+                                                    v%elements
+                                                    "Array '%s' is indexed but not allocated."
+                                                    [(StringConstant
+                                                        "v%elements"
+                                                        (String 1 (IntegerConstant 10 (Integer 8) Decimal) ExpressionLength DescriptorString)
+                                                    )]
+                                                    [(.true.
+                                                    ""
+                                                    [(StructInstanceMember
+                                                        (Var 7 v)
+                                                        2 1_main_intvector_elements
+                                                        (Allocatable
+                                                            (Array
+                                                                (Integer 4)
+                                                                [(()
+                                                                ())]
+                                                                DescriptorArray
+                                                                Global
+                                                            )
+                                                        )
+                                                        ()
+                                                    )]
+                                                    [])]
+                                                )
+                                                (RuntimeCheck
+                                                    (LogicalBinOp
+                                                        (IntegerCompare
+                                                            (Cast
+                                                                (IntegerConstant 1 (Integer 4) Decimal)
+                                                                IntegerToInteger
+                                                                (Integer 8)
+                                                                ()
+                                                                ()
+                                                            )
+                                                            Lt
+                                                            (ArrayBound
+                                                                (StructInstanceMember
+                                                                    (Var 7 v)
+                                                                    2 1_main_intvector_elements
+                                                                    (Allocatable
+                                                                        (Array
+                                                                            (Integer 4)
+                                                                            [(()
+                                                                            ())]
+                                                                            DescriptorArray
+                                                                            Global
+                                                                        )
+                                                                    )
+                                                                    ()
+                                                                )
+                                                                (IntegerConstant 1 (Integer 4) Decimal)
+                                                                (Integer 8)
+                                                                LBound
+                                                                ()
+                                                            )
+                                                            (Logical 4)
+                                                            ()
+                                                        )
+                                                        Or
+                                                        (IntegerCompare
+                                                            (Cast
+                                                                (IntegerConstant 1 (Integer 4) Decimal)
+                                                                IntegerToInteger
+                                                                (Integer 8)
+                                                                ()
+                                                                ()
+                                                            )
+                                                            Gt
+                                                            (ArrayBound
+                                                                (StructInstanceMember
+                                                                    (Var 7 v)
+                                                                    2 1_main_intvector_elements
+                                                                    (Allocatable
+                                                                        (Array
+                                                                            (Integer 4)
+                                                                            [(()
+                                                                            ())]
+                                                                            DescriptorArray
+                                                                            Global
+                                                                        )
+                                                                    )
+                                                                    ()
+                                                                )
+                                                                (IntegerConstant 1 (Integer 4) Decimal)
+                                                                (Integer 8)
+                                                                UBound
+                                                                ()
+                                                            )
+                                                            (Logical 4)
+                                                            ()
+                                                        )
+                                                        (Logical 4)
+                                                        ()
+                                                    )
+                                                    ArrayIndex
+                                                    v%elements
+                                                    "Array '%s' index out of bounds. Tried to access index %d of dimension %d, but valid range is %d to %d."
+                                                    [(StringConstant
+                                                        "v%elements"
+                                                        (String 1 (IntegerConstant 10 (Integer 8) Decimal) ExpressionLength DescriptorString)
+                                                    )
+                                                    (IntegerConstant 1 (Integer 4) Decimal)
+                                                    (IntegerConstant 1 (Integer 4) Decimal)
+                                                    (Cast
+                                                        (ArrayBound
+                                                            (StructInstanceMember
+                                                                (Var 7 v)
+                                                                2 1_main_intvector_elements
+                                                                (Allocatable
+                                                                    (Array
+                                                                        (Integer 4)
+                                                                        [(()
+                                                                        ())]
+                                                                        DescriptorArray
+                                                                        Global
+                                                                    )
+                                                                )
+                                                                ()
+                                                            )
+                                                            (IntegerConstant 1 (Integer 4) Decimal)
+                                                            (Integer 8)
+                                                            LBound
+                                                            ()
+                                                        )
+                                                        IntegerToInteger
+                                                        (Integer 4)
+                                                        ()
+                                                        ()
+                                                    )
+                                                    (Cast
+                                                        (ArrayBound
+                                                            (StructInstanceMember
+                                                                (Var 7 v)
+                                                                2 1_main_intvector_elements
+                                                                (Allocatable
+                                                                    (Array
+                                                                        (Integer 4)
+                                                                        [(()
+                                                                        ())]
+                                                                        DescriptorArray
+                                                                        Global
+                                                                    )
+                                                                )
+                                                                ()
+                                                            )
+                                                            (IntegerConstant 1 (Integer 4) Decimal)
+                                                            (Integer 8)
+                                                            UBound
+                                                            ()
+                                                        )
+                                                        IntegerToInteger
+                                                        (Integer 4)
+                                                        ()
+                                                        ()
+                                                    )]
+                                                    [(.true.
+                                                    ""
+                                                    [(StructInstanceMember
+                                                        (Var 7 v)
+                                                        2 1_main_intvector_elements
+                                                        (Allocatable
+                                                            (Array
+                                                                (Integer 4)
+                                                                [(()
+                                                                ())]
+                                                                DescriptorArray
+                                                                Global
+                                                            )
+                                                        )
+                                                        ()
+                                                    )]
+                                                    [])]
+                                                )]
                                             )
                                             NotEq
                                             (IntegerConstant 10 (Integer 4) Decimal)
@@ -1133,6 +1838,233 @@
                                                             ColMajor
                                                             ()
                                                             .false.
+                                                            [(RuntimeCheck
+                                                                (LogicalNot
+                                                                    (IntrinsicImpureFunction
+                                                                        Allocated
+                                                                        [(StructInstanceMember
+                                                                            (Var 5 this)
+                                                                            2 1_vector_elements
+                                                                            (Allocatable
+                                                                                (Array
+                                                                                    (TypeParameter
+                                                                                        t
+                                                                                        NonExtensible
+                                                                                        .false.
+                                                                                    )
+                                                                                    [(()
+                                                                                    ())]
+                                                                                    DescriptorArray
+                                                                                    Global
+                                                                                )
+                                                                            )
+                                                                            ()
+                                                                        )]
+                                                                        0
+                                                                        (Logical 4)
+                                                                        ()
+                                                                    )
+                                                                    (Logical 4)
+                                                                    ()
+                                                                )
+                                                                Unallocated
+                                                                this%elements
+                                                                "Array '%s' is indexed but not allocated."
+                                                                [(StringConstant
+                                                                    "this%elements"
+                                                                    (String 1 (IntegerConstant 13 (Integer 8) Decimal) ExpressionLength DescriptorString)
+                                                                )]
+                                                                [(.true.
+                                                                ""
+                                                                [(StructInstanceMember
+                                                                    (Var 5 this)
+                                                                    2 1_vector_elements
+                                                                    (Allocatable
+                                                                        (Array
+                                                                            (TypeParameter
+                                                                                t
+                                                                                NonExtensible
+                                                                                .false.
+                                                                            )
+                                                                            [(()
+                                                                            ())]
+                                                                            DescriptorArray
+                                                                            Global
+                                                                        )
+                                                                    )
+                                                                    ()
+                                                                )]
+                                                                [])]
+                                                            )
+                                                            (RuntimeCheck
+                                                                (LogicalBinOp
+                                                                    (IntegerCompare
+                                                                        (Cast
+                                                                            (Var 5 new_size)
+                                                                            IntegerToInteger
+                                                                            (Integer 8)
+                                                                            ()
+                                                                            ()
+                                                                        )
+                                                                        Lt
+                                                                        (ArrayBound
+                                                                            (StructInstanceMember
+                                                                                (Var 5 this)
+                                                                                2 1_vector_elements
+                                                                                (Allocatable
+                                                                                    (Array
+                                                                                        (TypeParameter
+                                                                                            t
+                                                                                            NonExtensible
+                                                                                            .false.
+                                                                                        )
+                                                                                        [(()
+                                                                                        ())]
+                                                                                        DescriptorArray
+                                                                                        Global
+                                                                                    )
+                                                                                )
+                                                                                ()
+                                                                            )
+                                                                            (IntegerConstant 1 (Integer 4) Decimal)
+                                                                            (Integer 8)
+                                                                            LBound
+                                                                            ()
+                                                                        )
+                                                                        (Logical 4)
+                                                                        ()
+                                                                    )
+                                                                    Or
+                                                                    (IntegerCompare
+                                                                        (Cast
+                                                                            (Var 5 new_size)
+                                                                            IntegerToInteger
+                                                                            (Integer 8)
+                                                                            ()
+                                                                            ()
+                                                                        )
+                                                                        Gt
+                                                                        (ArrayBound
+                                                                            (StructInstanceMember
+                                                                                (Var 5 this)
+                                                                                2 1_vector_elements
+                                                                                (Allocatable
+                                                                                    (Array
+                                                                                        (TypeParameter
+                                                                                            t
+                                                                                            NonExtensible
+                                                                                            .false.
+                                                                                        )
+                                                                                        [(()
+                                                                                        ())]
+                                                                                        DescriptorArray
+                                                                                        Global
+                                                                                    )
+                                                                                )
+                                                                                ()
+                                                                            )
+                                                                            (IntegerConstant 1 (Integer 4) Decimal)
+                                                                            (Integer 8)
+                                                                            UBound
+                                                                            ()
+                                                                        )
+                                                                        (Logical 4)
+                                                                        ()
+                                                                    )
+                                                                    (Logical 4)
+                                                                    ()
+                                                                )
+                                                                ArrayIndex
+                                                                this%elements
+                                                                "Array '%s' index out of bounds. Tried to access index %d of dimension %d, but valid range is %d to %d."
+                                                                [(StringConstant
+                                                                    "this%elements"
+                                                                    (String 1 (IntegerConstant 13 (Integer 8) Decimal) ExpressionLength DescriptorString)
+                                                                )
+                                                                (Var 5 new_size)
+                                                                (IntegerConstant 1 (Integer 4) Decimal)
+                                                                (Cast
+                                                                    (ArrayBound
+                                                                        (StructInstanceMember
+                                                                            (Var 5 this)
+                                                                            2 1_vector_elements
+                                                                            (Allocatable
+                                                                                (Array
+                                                                                    (TypeParameter
+                                                                                        t
+                                                                                        NonExtensible
+                                                                                        .false.
+                                                                                    )
+                                                                                    [(()
+                                                                                    ())]
+                                                                                    DescriptorArray
+                                                                                    Global
+                                                                                )
+                                                                            )
+                                                                            ()
+                                                                        )
+                                                                        (IntegerConstant 1 (Integer 4) Decimal)
+                                                                        (Integer 8)
+                                                                        LBound
+                                                                        ()
+                                                                    )
+                                                                    IntegerToInteger
+                                                                    (Integer 4)
+                                                                    ()
+                                                                    ()
+                                                                )
+                                                                (Cast
+                                                                    (ArrayBound
+                                                                        (StructInstanceMember
+                                                                            (Var 5 this)
+                                                                            2 1_vector_elements
+                                                                            (Allocatable
+                                                                                (Array
+                                                                                    (TypeParameter
+                                                                                        t
+                                                                                        NonExtensible
+                                                                                        .false.
+                                                                                    )
+                                                                                    [(()
+                                                                                    ())]
+                                                                                    DescriptorArray
+                                                                                    Global
+                                                                                )
+                                                                            )
+                                                                            ()
+                                                                        )
+                                                                        (IntegerConstant 1 (Integer 4) Decimal)
+                                                                        (Integer 8)
+                                                                        UBound
+                                                                        ()
+                                                                    )
+                                                                    IntegerToInteger
+                                                                    (Integer 4)
+                                                                    ()
+                                                                    ()
+                                                                )]
+                                                                [(.true.
+                                                                ""
+                                                                [(StructInstanceMember
+                                                                    (Var 5 this)
+                                                                    2 1_vector_elements
+                                                                    (Allocatable
+                                                                        (Array
+                                                                            (TypeParameter
+                                                                                t
+                                                                                NonExtensible
+                                                                                .false.
+                                                                            )
+                                                                            [(()
+                                                                            ())]
+                                                                            DescriptorArray
+                                                                            Global
+                                                                        )
+                                                                    )
+                                                                    ()
+                                                                )]
+                                                                [])]
+                                                            )]
                                                         )
                                                         (Var 5 item)
                                                         ()
@@ -1460,6 +2392,114 @@
                                                                 ColMajor
                                                                 ()
                                                                 .false.
+                                                                [(RuntimeCheck
+                                                                    (LogicalNot
+                                                                        (IntrinsicImpureFunction
+                                                                            Allocated
+                                                                            [(Var 6 tmp)]
+                                                                            0
+                                                                            (Logical 4)
+                                                                            ()
+                                                                        )
+                                                                        (Logical 4)
+                                                                        ()
+                                                                    )
+                                                                    Unallocated
+                                                                    tmp
+                                                                    "Array '%s' is indexed but not allocated."
+                                                                    [(StringConstant
+                                                                        "tmp"
+                                                                        (String 1 (IntegerConstant 3 (Integer 8) Decimal) ExpressionLength DescriptorString)
+                                                                    )]
+                                                                    [(.true.
+                                                                    ""
+                                                                    [(Var 6 tmp)]
+                                                                    [])]
+                                                                )
+                                                                (RuntimeCheck
+                                                                    (LogicalBinOp
+                                                                        (IntegerCompare
+                                                                            (Cast
+                                                                                (Var 6 i)
+                                                                                IntegerToInteger
+                                                                                (Integer 8)
+                                                                                ()
+                                                                                ()
+                                                                            )
+                                                                            Lt
+                                                                            (ArrayBound
+                                                                                (Var 6 tmp)
+                                                                                (IntegerConstant 1 (Integer 4) Decimal)
+                                                                                (Integer 8)
+                                                                                LBound
+                                                                                ()
+                                                                            )
+                                                                            (Logical 4)
+                                                                            ()
+                                                                        )
+                                                                        Or
+                                                                        (IntegerCompare
+                                                                            (Cast
+                                                                                (Var 6 i)
+                                                                                IntegerToInteger
+                                                                                (Integer 8)
+                                                                                ()
+                                                                                ()
+                                                                            )
+                                                                            Gt
+                                                                            (ArrayBound
+                                                                                (Var 6 tmp)
+                                                                                (IntegerConstant 1 (Integer 4) Decimal)
+                                                                                (Integer 8)
+                                                                                UBound
+                                                                                ()
+                                                                            )
+                                                                            (Logical 4)
+                                                                            ()
+                                                                        )
+                                                                        (Logical 4)
+                                                                        ()
+                                                                    )
+                                                                    ArrayIndex
+                                                                    tmp
+                                                                    "Array '%s' index out of bounds. Tried to access index %d of dimension %d, but valid range is %d to %d."
+                                                                    [(StringConstant
+                                                                        "tmp"
+                                                                        (String 1 (IntegerConstant 3 (Integer 8) Decimal) ExpressionLength DescriptorString)
+                                                                    )
+                                                                    (Var 6 i)
+                                                                    (IntegerConstant 1 (Integer 4) Decimal)
+                                                                    (Cast
+                                                                        (ArrayBound
+                                                                            (Var 6 tmp)
+                                                                            (IntegerConstant 1 (Integer 4) Decimal)
+                                                                            (Integer 8)
+                                                                            LBound
+                                                                            ()
+                                                                        )
+                                                                        IntegerToInteger
+                                                                        (Integer 4)
+                                                                        ()
+                                                                        ()
+                                                                    )
+                                                                    (Cast
+                                                                        (ArrayBound
+                                                                            (Var 6 tmp)
+                                                                            (IntegerConstant 1 (Integer 4) Decimal)
+                                                                            (Integer 8)
+                                                                            UBound
+                                                                            ()
+                                                                        )
+                                                                        IntegerToInteger
+                                                                        (Integer 4)
+                                                                        ()
+                                                                        ()
+                                                                    )]
+                                                                    [(.true.
+                                                                    ""
+                                                                    [(Var 6 tmp)]
+                                                                    [])]
+                                                                )]
                                                             )
                                                             (ArrayItem
                                                                 (StructInstanceMember
@@ -1491,6 +2531,233 @@
                                                                 ColMajor
                                                                 ()
                                                                 .false.
+                                                                [(RuntimeCheck
+                                                                    (LogicalNot
+                                                                        (IntrinsicImpureFunction
+                                                                            Allocated
+                                                                            [(StructInstanceMember
+                                                                                (Var 6 this)
+                                                                                2 1_vector_elements
+                                                                                (Allocatable
+                                                                                    (Array
+                                                                                        (TypeParameter
+                                                                                            t
+                                                                                            NonExtensible
+                                                                                            .false.
+                                                                                        )
+                                                                                        [(()
+                                                                                        ())]
+                                                                                        DescriptorArray
+                                                                                        Global
+                                                                                    )
+                                                                                )
+                                                                                ()
+                                                                            )]
+                                                                            0
+                                                                            (Logical 4)
+                                                                            ()
+                                                                        )
+                                                                        (Logical 4)
+                                                                        ()
+                                                                    )
+                                                                    Unallocated
+                                                                    this%elements
+                                                                    "Array '%s' is indexed but not allocated."
+                                                                    [(StringConstant
+                                                                        "this%elements"
+                                                                        (String 1 (IntegerConstant 13 (Integer 8) Decimal) ExpressionLength DescriptorString)
+                                                                    )]
+                                                                    [(.true.
+                                                                    ""
+                                                                    [(StructInstanceMember
+                                                                        (Var 6 this)
+                                                                        2 1_vector_elements
+                                                                        (Allocatable
+                                                                            (Array
+                                                                                (TypeParameter
+                                                                                    t
+                                                                                    NonExtensible
+                                                                                    .false.
+                                                                                )
+                                                                                [(()
+                                                                                ())]
+                                                                                DescriptorArray
+                                                                                Global
+                                                                            )
+                                                                        )
+                                                                        ()
+                                                                    )]
+                                                                    [])]
+                                                                )
+                                                                (RuntimeCheck
+                                                                    (LogicalBinOp
+                                                                        (IntegerCompare
+                                                                            (Cast
+                                                                                (Var 6 i)
+                                                                                IntegerToInteger
+                                                                                (Integer 8)
+                                                                                ()
+                                                                                ()
+                                                                            )
+                                                                            Lt
+                                                                            (ArrayBound
+                                                                                (StructInstanceMember
+                                                                                    (Var 6 this)
+                                                                                    2 1_vector_elements
+                                                                                    (Allocatable
+                                                                                        (Array
+                                                                                            (TypeParameter
+                                                                                                t
+                                                                                                NonExtensible
+                                                                                                .false.
+                                                                                            )
+                                                                                            [(()
+                                                                                            ())]
+                                                                                            DescriptorArray
+                                                                                            Global
+                                                                                        )
+                                                                                    )
+                                                                                    ()
+                                                                                )
+                                                                                (IntegerConstant 1 (Integer 4) Decimal)
+                                                                                (Integer 8)
+                                                                                LBound
+                                                                                ()
+                                                                            )
+                                                                            (Logical 4)
+                                                                            ()
+                                                                        )
+                                                                        Or
+                                                                        (IntegerCompare
+                                                                            (Cast
+                                                                                (Var 6 i)
+                                                                                IntegerToInteger
+                                                                                (Integer 8)
+                                                                                ()
+                                                                                ()
+                                                                            )
+                                                                            Gt
+                                                                            (ArrayBound
+                                                                                (StructInstanceMember
+                                                                                    (Var 6 this)
+                                                                                    2 1_vector_elements
+                                                                                    (Allocatable
+                                                                                        (Array
+                                                                                            (TypeParameter
+                                                                                                t
+                                                                                                NonExtensible
+                                                                                                .false.
+                                                                                            )
+                                                                                            [(()
+                                                                                            ())]
+                                                                                            DescriptorArray
+                                                                                            Global
+                                                                                        )
+                                                                                    )
+                                                                                    ()
+                                                                                )
+                                                                                (IntegerConstant 1 (Integer 4) Decimal)
+                                                                                (Integer 8)
+                                                                                UBound
+                                                                                ()
+                                                                            )
+                                                                            (Logical 4)
+                                                                            ()
+                                                                        )
+                                                                        (Logical 4)
+                                                                        ()
+                                                                    )
+                                                                    ArrayIndex
+                                                                    this%elements
+                                                                    "Array '%s' index out of bounds. Tried to access index %d of dimension %d, but valid range is %d to %d."
+                                                                    [(StringConstant
+                                                                        "this%elements"
+                                                                        (String 1 (IntegerConstant 13 (Integer 8) Decimal) ExpressionLength DescriptorString)
+                                                                    )
+                                                                    (Var 6 i)
+                                                                    (IntegerConstant 1 (Integer 4) Decimal)
+                                                                    (Cast
+                                                                        (ArrayBound
+                                                                            (StructInstanceMember
+                                                                                (Var 6 this)
+                                                                                2 1_vector_elements
+                                                                                (Allocatable
+                                                                                    (Array
+                                                                                        (TypeParameter
+                                                                                            t
+                                                                                            NonExtensible
+                                                                                            .false.
+                                                                                        )
+                                                                                        [(()
+                                                                                        ())]
+                                                                                        DescriptorArray
+                                                                                        Global
+                                                                                    )
+                                                                                )
+                                                                                ()
+                                                                            )
+                                                                            (IntegerConstant 1 (Integer 4) Decimal)
+                                                                            (Integer 8)
+                                                                            LBound
+                                                                            ()
+                                                                        )
+                                                                        IntegerToInteger
+                                                                        (Integer 4)
+                                                                        ()
+                                                                        ()
+                                                                    )
+                                                                    (Cast
+                                                                        (ArrayBound
+                                                                            (StructInstanceMember
+                                                                                (Var 6 this)
+                                                                                2 1_vector_elements
+                                                                                (Allocatable
+                                                                                    (Array
+                                                                                        (TypeParameter
+                                                                                            t
+                                                                                            NonExtensible
+                                                                                            .false.
+                                                                                        )
+                                                                                        [(()
+                                                                                        ())]
+                                                                                        DescriptorArray
+                                                                                        Global
+                                                                                    )
+                                                                                )
+                                                                                ()
+                                                                            )
+                                                                            (IntegerConstant 1 (Integer 4) Decimal)
+                                                                            (Integer 8)
+                                                                            UBound
+                                                                            ()
+                                                                        )
+                                                                        IntegerToInteger
+                                                                        (Integer 4)
+                                                                        ()
+                                                                        ()
+                                                                    )]
+                                                                    [(.true.
+                                                                    ""
+                                                                    [(StructInstanceMember
+                                                                        (Var 6 this)
+                                                                        2 1_vector_elements
+                                                                        (Allocatable
+                                                                            (Array
+                                                                                (TypeParameter
+                                                                                    t
+                                                                                    NonExtensible
+                                                                                    .false.
+                                                                                )
+                                                                                [(()
+                                                                                ())]
+                                                                                DescriptorArray
+                                                                                Global
+                                                                            )
+                                                                        )
+                                                                        ()
+                                                                    )]
+                                                                    [])]
+                                                                )]
                                                             )
                                                             ()
                                                             .false.

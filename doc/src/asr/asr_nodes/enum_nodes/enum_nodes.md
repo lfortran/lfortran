@@ -30,6 +30,7 @@ pass_attr
 pointer_bounds_form
 presence
 reduction_op
+runtime_check_kind
 storage_type
 string_format_kind
 string_length_kind

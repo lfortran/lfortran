@@ -1668,8 +1668,10 @@ class GpuComponentFit {
                 designator_name(&write.element->base) + "%" +
                     ASRUtils::symbol_name(write.component)));
         } else if (write.shape.always && checks) {
-            fit.push_back(debug_check(write.loc, component,
-                duplicate(al, component)));
+            for (ASR::stmt_t *check : debug_check(write.loc, component,
+                    duplicate(al, component))) {
+                fit.push_back(check);
+            }
         }
         if (fit.empty()) return;
         fits++;
@@ -1756,7 +1758,10 @@ class GpuComponentFit {
             b.allocatable(b.Array(std::vector<int64_t>(lengths.size(), -1),
                 integer_type(al, loc, 1))));
         stmts.push_back(allocate_with(loc, value, lengths));
-        stmts.push_back(debug_check(loc, component, duplicate(al, value)));
+        for (ASR::stmt_t *check : debug_check(loc, component,
+                duplicate(al, value))) {
+            stmts.push_back(check);
+        }
         stmts.push_back(b.Deallocate(duplicate(al, value)));
         return stmts;
     }
@@ -1776,13 +1781,21 @@ class GpuComponentFit {
             {ASRUtils::STMT(ASR::make_ErrorStop_t(al, loc, code))}, {});
     }
 
-    ASR::stmt_t* debug_check(const Location &loc, ASR::expr_t *target,
-            ASR::expr_t *value) {
+    std::vector<ASR::stmt_t*> debug_check(const Location &loc,
+            ASR::expr_t *target, ASR::expr_t *value) {
         Vec<ASR::expr_t*> components;
         components.reserve(al, 1);
         components.push_back(al, value);
-        return PassUtils::make_DebugCheckArrayBounds(al, loc, target,
-            components, false);
+        Vec<ASR::stmt_t*> checks;
+        checks.reserve(al, 4);
+        PassUtils::append_array_shape_checks(al, loc, target, components,
+            false, checks);
+        std::vector<ASR::stmt_t*> result;
+        result.reserve(checks.size());
+        for (size_t i = 0; i < checks.size(); i++) {
+            result.push_back(checks[i]);
+        }
+        return result;
     }
 
     // Gives every element of the array `w` names whose component is not

@@ -2,12 +2,12 @@
     "basename": "asr-gpu_atomic_fetch_add_host_code-44afb53",
     "cmd": "lfortran --show-asr --no-color {infile} -o {outfile}",
     "infile": "tests/asr/verify/gpu_atomic_fetch_add_host_code.asr",
-    "infile_hash": "c47e995434c2cbceaf66910fed0c9148a245dea66bd5cc34af6bb409",
+    "infile_hash": "a84623eef0bf3de533aad92dd8413b7d48e723306dd6e80aa768741d",
     "outfile": null,
     "outfile_hash": null,
     "stdout": null,
     "stdout_hash": null,
     "stderr": "asr-gpu_atomic_fetch_add_host_code-44afb53.stderr",
-    "stderr_hash": "9727f53b410e9e6a65ae2ab25b14c6b1c4f799bb17898ccd10b196ef",
+    "stderr_hash": "2136994d31039a2d8d2568aba9774cd611368812598098dc0416887b",
     "returncode": 2
 }

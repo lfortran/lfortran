@@ -1667,7 +1667,19 @@ R"(    // Initialise Numpy
         std::string iostat = "NULL", iostat_copy_back;
         if (x.m_iostat) {
             ASR::ttype_t* iostat_type = ASRUtils::expr_type(x.m_iostat);
-            visit_expr(*x.m_iostat);
+            if (ASR::is_a<ASR::ArrayItem_t>(*x.m_iostat)) {
+                const ASR::ArrayItem_t &item =
+                    *ASR::down_cast<ASR::ArrayItem_t>(x.m_iostat);
+                for (size_t i = 0; i < item.n_runtime_checks; i++) {
+                    this->visit_stmt(*item.m_runtime_checks[i]);
+                    out += src;
+                }
+                suppress_element_runtime_checks = true;
+                this->visit_ArrayItem(item);
+                suppress_element_runtime_checks = false;
+            } else {
+                visit_expr(*x.m_iostat);
+            }
             if (ASRUtils::extract_kind_from_ttype_t(iostat_type) == 4) {
                 iostat = "&" + src;
             } else {
@@ -1847,6 +1859,29 @@ R"(    // Initialise Numpy
     }
 
     void visit_ArraySize(const ASR::ArraySize_t& x) {
+        // A SIMD array is a hardware vector, not a descriptor, so its extent
+        // is the compile-time length. A shape check reads that extent.
+        if (ASRUtils::is_simd_array(x.m_v)) {
+            std::string result_type = CUtils::get_c_type_from_ttype_t(x.m_type);
+            ASR::dimension_t* m_dims = nullptr;
+            size_t n_dims = ASRUtils::extract_dimensions_from_ttype(
+                ASRUtils::expr_type(x.m_v), m_dims);
+            int64_t size = 0;
+            if (x.m_dim == nullptr) {
+                size = ASRUtils::get_fixed_size_of_array(m_dims, n_dims);
+            } else {
+                int64_t dim = 0;
+                if (!ASRUtils::extract_value(x.m_dim, dim) || dim < 1
+                        || static_cast<size_t>(dim) > n_dims
+                        || m_dims[dim - 1].m_length == nullptr
+                        || !ASRUtils::extract_value(m_dims[dim - 1].m_length, size)) {
+                    throw CodeGenError("SIMD array size is not a compile-time constant",
+                        x.base.base.loc);
+                }
+            }
+            src = "((" + result_type + ")" + std::to_string(size) + ")";
+            return;
+        }
         CHECK_FAST_C(compiler_options, x)
         visit_expr(*x.m_v);
         std::string var_name = src;
@@ -1888,6 +1923,10 @@ R"(    // Initialise Numpy
     }
 
     void visit_ArrayBound(const ASR::ArrayBound_t& x) {
+        if (x.m_value) {
+            this->visit_expr(*x.m_value);
+            return;
+        }
         CHECK_FAST_C(compiler_options, x)
         visit_expr(*x.m_v);
         std::string var_name = src;
@@ -1935,6 +1974,15 @@ R"(    // Initialise Numpy
 
     void visit_ArrayItem(const ASR::ArrayItem_t &x) {
         CHECK_FAST_C(compiler_options, x)
+        std::string checks = suppress_element_runtime_checks
+            ? std::string()
+            : element_runtime_checks_expression(x);
+        auto finish = [&]() {
+            if (!checks.empty()) {
+                src = "(" + checks + ", " + src + ")";
+            }
+            last_expr_precedence = 2;
+        };
         ASR::expr_t *array_base = x.m_v;
         if (ASR::is_a<ASR::ArrayPhysicalCast_t>(*array_base)) {
             array_base = ASR::down_cast<ASR::ArrayPhysicalCast_t>(array_base)->m_arg;
@@ -1963,7 +2011,7 @@ R"(    // Initialise Numpy
             int64_t size, alignment;
             src = "((" + common_access_type_name(common_element_type(*v, size, alignment))
                 + "*)(" + common_address(*placement) + "))[" + index + "]";
-            last_expr_precedence = 2;
+            finish();
             return;
         }
         this->visit_expr(*x.m_v);
@@ -2002,8 +2050,8 @@ R"(    // Initialise Numpy
                 }
             }
             out += index + "]";
-            last_expr_precedence = 2;
             src = out;
+            finish();
             return;
         }
 
@@ -2052,7 +2100,7 @@ R"(    // Initialise Numpy
                                                 array_t->m_physical_type == ASR::array_physical_typeType::FixedSizeArray,
                                                 diminfo, false);
         }
-        last_expr_precedence = 2;
+        finish();
     }
 
     void visit_StringItem(const ASR::StringItem_t& x) {

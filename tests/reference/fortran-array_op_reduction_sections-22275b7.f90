@@ -24,10 +24,6 @@ subroutine forward(self, input, z)
     do j = 1, size(z, 2)
         do n = 1, size(z, 1)
             __libasr_reduction_acc = 0.00000000e+00
-            ! CheckBounds LHS = self%kernel(n, j, lbound(self%kernel, 3):ubound(self%kernel, 3), lbound(self%kernel,&
-         4):ubound(self%kernel, 4)), RHS = self%kernel(n, j, lbound(self%kernel, 3):ubound(self%kernel, 3),&
-         lbound(self%kernel,&
-         4):ubound(self%kernel, 4)), input(lbound(input, 1):ubound(input, 1), j:j + 2), 
             if (lbound(self%kernel, 3) <= ubound(self%kernel, 3) .and. lbound(self%kernel, 4) <= ubound(self%kernel,&
          4)) then
                 __libasr_section_first_element_ = self%kernel(n, j, lbound(self%kernel, 3), lbound(self%kernel, 4))

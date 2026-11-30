@@ -485,7 +485,7 @@ public:
             ASR::expr_t *host_item = ASRUtils::EXPR(
                 ASR::make_Var_t(al, loc, host_arr));
             if (ai != nullptr) {
-                host_item = ASRUtils::EXPR(ASR::make_ArrayItem_t(al, loc,
+                host_item = ASRUtils::EXPR(ASRUtils::make_ArrayItem_t_checked(al, loc,
                     host_item, host_idx.p, host_idx.n, ai->m_type,
                     ai->m_storage_format, nullptr, false));
             }

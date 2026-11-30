@@ -3464,7 +3464,7 @@ namespace Spread {
 
         ASR::expr_t* result_section = nullptr;
         if( n_dims_return_type == 1 ) {
-            result_section = EXPR(ASR::make_ArrayItem_t(al, loc, result,
+            result_section = EXPR(ASRUtils::make_ArrayItem_t_checked(al, loc, result,
                     result_indices.p, result_indices.size(), ASRUtils::extract_type(return_type),
                     ASR::arraystorageType::ColMajor, nullptr, false));
             source = b.ArrayItem_01(source, {b.i32(1)});

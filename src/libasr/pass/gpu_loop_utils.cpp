@@ -307,7 +307,7 @@ ASR::stmt_t *gpu_device_copy_nest(Allocator &al, const Location &loc,
             ai.m_right = b.Var(vars[r]);
             idx.push_back(al, ai);
         }
-        return ASRUtils::EXPR(ASR::make_ArrayItem_t(al, loc,
+        return ASRUtils::EXPR(ASRUtils::make_ArrayItem_t_checked(al, loc,
             d.duplicate_expr(a), idx.p, idx.n, ASRUtils::duplicate_type(al,
                 ASRUtils::extract_type(ASRUtils::expr_type(a))),
             ASR::arraystorageType::ColMajor, nullptr, false));
@@ -457,14 +457,14 @@ ASR::asr_t* GpuDuplicator::duplicate_ArrayItem(ASR::ArrayItem_t *x) {
             ASRUtils::ExprStmtDuplicator d(al);
             ASR::expr_t *base = d.duplicate_expr(am->second.actual);
             ASR::array_index_t *idx = duplicate_indices(x, &am->second);
-            return ASR::make_ArrayItem_t(al, x->base.base.loc, base, idx,
+            return ASRUtils::make_ArrayItem_t_checked(al, x->base.base.loc, base, idx,
                 x->n_args, duplicate_ttype(x->m_type), x->m_storage_format,
                 nullptr, x->m_in_bounds);
         }
     }
     ASR::expr_t *base = duplicate_expr(x->m_v);
     ASR::array_index_t *idx = duplicate_indices(x, nullptr);
-    return ASR::make_ArrayItem_t(al, x->base.base.loc, base, idx, x->n_args,
+    return ASRUtils::make_ArrayItem_t_checked(al, x->base.base.loc, base, idx, x->n_args,
         duplicate_ttype(x->m_type), x->m_storage_format,
         duplicate_expr(x->m_value), x->m_in_bounds);
 }
@@ -895,6 +895,9 @@ public:
                 call(c.m_name, c.m_args, c.n_args, c.m_dt);
                 break;
             }
+            case ASR::stmtType::RuntimeCheck:
+                // The check reads the element it guards. It defines nothing.
+                return;
             case ASR::stmtType::Print:
                 output++;
                 Base::visit_stmt(x);
@@ -999,6 +1002,9 @@ public:
         if (is_scalar_struct(t)) insert(e);
         visit_component_base(x.m_v);
     }
+    // A bounds check names the array it guards. That is not a read of
+    // its values.
+    void visit_RuntimeCheck(const ASR::RuntimeCheck_t &) {}
 };
 
 class SymbolCollector : public ASRUtils::BlockBodyWalkVisitor<
@@ -1032,6 +1038,9 @@ public:
         }
         ASRUtils::BlockBodyWalkVisitor<SymbolCollector>::visit_ArrayBound(x);
     }
+    // The array and the index a check names are already named by the
+    // element. Counting them again is a second use of the same value.
+    void visit_RuntimeCheck(const ASR::RuntimeCheck_t &) {}
 };
 
 } // namespace
@@ -1103,6 +1112,8 @@ public:
             case ASR::stmtType::Select:
             case ASR::stmtType::DoLoop:
                 break;
+            case ASR::stmtType::RuntimeCheck:
+                return;
             case ASR::stmtType::BlockCall: {
                 ASR::symbol_t *b = ASRUtils::symbol_get_past_external(
                     ASR::down_cast<const ASR::BlockCall_t>(&x)->m_m);
@@ -1180,6 +1191,9 @@ class ExprReplaceAll : public ASR::CallReplacerOnExpressionsVisitor<
         ExprReplaceAll> {
 public:
     const std::function<ASR::expr_t*(ASR::expr_t*)> *f;
+    // A check repeats the index it guards. Replacing it here would count
+    // that index twice and rewrite a value the device does not run.
+    void visit_RuntimeCheck(const ASR::RuntimeCheck_t &) {}
     void call_replacer() {
         if (current_expr && *current_expr) {
             ASR::expr_t *r = (*f)(*current_expr);
@@ -1354,6 +1368,9 @@ int64_t gpu_expr_cost(ASR::expr_t *e, int depth) {
             n += 2;
             ASR::BaseWalkVisitor<Cost>::visit_ArrayItem(x);
         }
+        // The check is not part of the work the body does. Counting it
+        // would hide a loop that is small enough to unroll.
+        void visit_RuntimeCheck(const ASR::RuntimeCheck_t &) {}
         void visit_IntrinsicElementalFunction(
                 const ASR::IntrinsicElementalFunction_t &x) {
             n += 4;
@@ -2419,6 +2436,7 @@ std::vector<GpuWorkspaceGuard> gpu_workspace_data_guards(
                 case ASR::stmtType::BlockCall:
                 case ASR::stmtType::AssociateBlockCall:
                 case ASR::stmtType::SubroutineCall:
+                case ASR::stmtType::RuntimeCheck:
                     break;
                 case ASR::stmtType::DoConcurrentLoop: {
                     auto *loop = ASR::down_cast<ASR::DoConcurrentLoop_t>(&x);
