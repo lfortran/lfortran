@@ -31644,29 +31644,36 @@ public:
             return;
         }
         ASR::expr_t* array_value = ASRUtils::expr_value(x.m_v);
-        if( array_value && ASR::is_a<ASR::ArrayConstant_t>(*array_value) && ASRUtils::is_value_constant(x.m_dim) ) {
+        // A named array has its declared bounds; the value of any array starts at 1.
+        bool is_named_array = ASR::is_a<ASR::Var_t>(*x.m_v) ||
+            ASR::is_a<ASR::StructInstanceMember_t>(*x.m_v);
+        ASR::dimension_t* m_dims = nullptr;
+        size_t n_dims = array_value == nullptr ? 0 :
+            ASRUtils::extract_dimensions_from_ttype(ASRUtils::expr_type(
+                is_named_array ? x.m_v : array_value), m_dims);
+        int req_dim = 0;
+        int64_t lbound = 1;
+        int64_t length = 0;
+        bool has_constant_bounds = array_value &&
+            ASR::is_a<ASR::ArrayConstant_t>(*array_value) &&
+            ASRUtils::is_value_constant(x.m_dim) &&
+            ASRUtils::extract_value(ASRUtils::expr_value(x.m_dim), req_dim) &&
+            req_dim >= 1 && (size_t) req_dim <= n_dims &&
+            (m_dims[req_dim - 1].m_start == nullptr ||
+                ASRUtils::extract_value(ASRUtils::expr_value(
+                    m_dims[req_dim - 1].m_start), lbound)) &&
+            m_dims[req_dim - 1].m_length != nullptr &&
+            ASRUtils::extract_value(ASRUtils::expr_value(
+                m_dims[req_dim - 1].m_length), length);
+        if( has_constant_bounds ) {
             int kind = ASRUtils::extract_kind_from_ttype_t(x.m_type);
-            size_t bound_value = 0;
-            ASR::dimension_t* m_dims = nullptr;
-            ASRUtils::extract_dimensions_from_ttype(ASRUtils::expr_type(array_value), m_dims);
-            int req_dim;
-            ASRUtils::extract_value(x.m_dim, req_dim);
-            req_dim--;
-
-            size_t lbound = 1;
-            if (m_dims[req_dim].m_start) {
-                ASRUtils::extract_value(m_dims[req_dim].m_start, lbound);
-            }
-            size_t length = 0;
-            bool has_length = m_dims[req_dim].m_length != nullptr &&
-                ASRUtils::extract_value(m_dims[req_dim].m_length, length);
+            int64_t bound_value = 0;
             // Per Fortran 2018 (16.9.109/16.9.197), if dimension DIM has zero
             // extent, LBOUND returns 1 and UBOUND returns 0 regardless of
             // the array's declared bounds.
             if( x.m_bound == ASR::arrayboundType::LBound ) {
-                bound_value = (has_length && length == 0) ? 1 : lbound;
+                bound_value = (length == 0) ? 1 : lbound;
             } else if( x.m_bound == ASR::arrayboundType::UBound ) {
-                LCOMPILERS_ASSERT(has_length);
                 bound_value = (length == 0) ? 0 : length + lbound - 1;
             } else {
                 LCOMPILERS_ASSERT(false);
