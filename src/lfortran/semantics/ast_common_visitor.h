@@ -21329,7 +21329,7 @@ public:
         return handle_kind(kind);
     }
 
-    // A pointer function reference or `(a)` is not a whole array: lbound is 1, ubound is the extent.
+    // A pointer function reference or an expression such as `(a)` is not a whole array: lbound is 1, ubound is the extent.
     ASR::asr_t* make_pointer_function_reference_bound(const Location& loc,
             ASR::expr_t* v, ASR::expr_t* dim, ASR::ttype_t* type,
             ASR::arrayboundType bound) {
@@ -21422,10 +21422,12 @@ public:
                 array_arg = x.m_keywords[i].m_value;
             }
         }
-        // The ASR of `(a)` is the Var `a`, but `(a)` is not a whole array.
+        // Only a designator can be a whole array; the ASR of `(a)` or `+a` is the Var `a`.
         bool is_not_whole_array = (ASR::is_a<ASR::FunctionCall_t>(*v_Var) &&
             ASRUtils::is_pointer(ASRUtils::expr_type(v_Var))) ||
-            (array_arg && AST::is_a<AST::Parenthesis_t>(*array_arg));
+            (array_arg && !AST::is_a<AST::Name_t>(*array_arg) &&
+                !AST::is_a<AST::FuncCallOrArray_t>(*array_arg) &&
+                !AST::is_a<AST::CoarrayRef_t>(*array_arg));
         ASR::expr_t* bound_value = nullptr;
         if (dim == nullptr) {
             if (ASRUtils::is_assumed_rank_array(ASRUtils::expr_type(v_Var))) {
