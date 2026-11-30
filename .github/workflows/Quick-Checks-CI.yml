@@ -156,8 +156,8 @@ jobs:
             set -e
             exit $EXIT_CODE
 
-      # The `Lean proof` job checks the proof against the checked-in
-      # lean/examples/*/Generated.lean; this checks that LFortran generates them.
+      # Checks that LFortran generates the checked-in
+      # lean/examples/*/Generated.lean that the proof step builds.
       - name: Test Lean backend translation
         shell: bash -e {0}
         if: contains(matrix.os, 'ubuntu') && contains(matrix.llvm-version, '11')
@@ -166,7 +166,7 @@ jobs:
 
       # The `lean` backend of integration_tests: the programs labeled `lean`
       # are translated with --backend=lean and executed by `lean --run`.
-      # Separate from the proof job: this checks behavior, not the Legendre proof.
+      # The proof step below checks the proofs; this checks behavior.
       - name: Test Lean backend execution
         shell: bash -e {0}
         if: contains(matrix.os, 'ubuntu') && contains(matrix.llvm-version, '11')
@@ -182,6 +182,7 @@ jobs:
             curl -sSfL https://github.com/leanprover/elan/releases/download/v4.4.0/elan-x86_64-unknown-linux-gnu.tar.gz \
                 | tar xz -C "$RUNNER_TEMP" elan-init
             "$RUNNER_TEMP/elan-init" -y --default-toolchain none --no-modify-path
+            echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
             export PATH="$HOME/.elan/bin:$PATH"
             # Four Lean processes at once made the runner lose contact before
             # the step finished.
@@ -190,6 +191,18 @@ jobs:
             # testing: Lean, LFortran and GFortran agree bit for bit, and every
             # result is within its proved bound.
             pixi run -e llvm11 python lean/examples/check_float_runs.py --count 20000
+
+      # The proofs of lean/examples against their specifications. elan is the
+      # one the execution step installed.
+      - name: Check the Lean proofs
+        shell: bash -e {0}
+        if: contains(matrix.os, 'ubuntu') && contains(matrix.llvm-version, '11')
+        run: |
+            bash lean/examples/fetch_deps.sh
+            cd lean/examples
+            lake build --wfail
+            # The same generated template, run through its `_float` wrapper.
+            lake env lean --run Legendre/Run.lean
 
       - name: Test GFortran, Debug Build, Fortran, OpenMP, C/C++ backend, Upload Tarball, CPP Build, WASM - Test integration_tests with GFortran
         shell: bash -e {0}
@@ -257,41 +270,6 @@ jobs:
         if: contains(matrix.os, 'ubuntu') && contains(matrix.llvm-version, '21')
         run: |
           python3 check_ai_commit_authorship.py
-
-  # Checks the Lean proofs of the verified examples in lean/examples against
-  # their specifications. Independent of the compiler build, so it runs in
-  # parallel; it fetches only the needed prebuilt Mathlib files, without caches.
-  lean_proof:
-    name: Lean proof
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Install elan
-        shell: bash -e {0}
-        run: |
-            # Same pinned elan as the execution step. elan-init.sh from
-            # master always downloads the newest elan.
-            curl -sSfL https://github.com/leanprover/elan/releases/download/v4.4.0/elan-x86_64-unknown-linux-gnu.tar.gz \
-                | tar xz -C "$RUNNER_TEMP" elan-init
-            "$RUNNER_TEMP/elan-init" -y --default-toolchain none --no-modify-path
-            echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
-
-      - name: Fetch Lean dependencies
-        shell: bash -e {0}
-        run: bash lean/examples/fetch_deps.sh
-
-      - name: Check the proof
-        shell: bash -e {0}
-        run: cd lean/examples && lake build --wfail
-
-      # The same generated template, run through its `_float` wrapper.
-      - name: Run the generated code at Float
-        shell: bash -e {0}
-        run: cd lean/examples && lake env lean --run Legendre/Run.lean
 
   compatibility:
     name: Compiler compatibility
