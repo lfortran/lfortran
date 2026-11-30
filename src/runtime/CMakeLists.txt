@@ -42,14 +42,15 @@ endmacro(lfortran_compile_runtime)
 
 lfortran_compile_runtime(lfortran_intrinsic_iso_fortran_env pure)
 
-lfortran_compile_runtime(lfortran_intrinsic_custom custom)
-
 lfortran_compile_runtime(lfortran_intrinsic_ieee_arithmetic pure)
 add_dependencies(lfortran_intrinsic_ieee_arithmetic lfortran_intrinsic_iso_fortran_env)
 
 lfortran_compile_runtime(lfortran_intrinsic_ieee_exceptions pure)
 
 lfortran_compile_runtime(lfortran_intrinsic_iso_c_binding pure)
+
+lfortran_compile_runtime(lfortran_intrinsic_custom custom)
+add_dependencies(lfortran_intrinsic_custom lfortran_intrinsic_iso_c_binding)
 
 lfortran_compile_runtime(omp_lib openmp)
 add_dependencies(omp_lib lfortran_intrinsic_iso_c_binding)

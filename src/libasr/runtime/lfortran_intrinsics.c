@@ -9803,6 +9803,33 @@ void remove_from_unit_to_file(int32_t unit_num) {
     last_index_used -= 1;
 }
 
+// Connects a new unit to a temporary file, for reading and writing, and
+// returns it in `unit`. A READ from an internal file that calls a defined
+// input procedure copies the records of the internal file to it, for the
+// child READ statements of the procedure to read them through the unit
+// (F2023 12.6.4.8.3).
+LFORTRAN_API void _lfortran_dtio_internal_read_connect(int32_t* unit) {
+    _lfortran_init_standard_units();
+    // Below the units that NEWUNIT= returns (-10 to -1000)
+    int32_t u = -1001;
+    while (find_unit(u) != NULL) u--;
+    FILE* filep = tmpfile();
+    if (filep == NULL) {
+        fprintf(stderr, "Error: cannot create the temporary file through "
+            "which a defined input procedure reads an internal file\n");
+        exit(1);
+    }
+    store_unit_file(u, NULL, filep, false, 0, true, true, 0, false, 0, 0,
+        0, 0, 0, 1);
+    *unit = u;
+}
+
+// Rewinds the unit of `_lfortran_dtio_internal_read_connect` once the records
+// are copied to it, for the child READ statements to read them.
+LFORTRAN_API void _lfortran_dtio_internal_read_rewind(int32_t* unit) {
+    _lfortran_rewind(*unit, NULL, NULL, 0);
+}
+
 static void _lfortran_close_all_units(void) {
     const size_t scratch_prefix_len = strlen(scratch_prefix);
     for (int i = 0; i <= last_index_used; i++) {
