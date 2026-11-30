@@ -21329,7 +21329,7 @@ public:
         return handle_kind(kind);
     }
 
-    // A pointer function reference is not a whole array: lbound is 1, ubound is the extent.
+    // A pointer function reference or `(a)` is not a whole array: lbound is 1, ubound is the extent.
     ASR::asr_t* make_pointer_function_reference_bound(const Location& loc,
             ASR::expr_t* v, ASR::expr_t* dim, ASR::ttype_t* type,
             ASR::arrayboundType bound) {
@@ -21416,8 +21416,16 @@ public:
         }
         int64_t kind_const = handle_index_kind(kind);
         ASR::ttype_t *type = ASRUtils::TYPE(ASR::make_Integer_t(al, x.base.base.loc, kind_const));
-        bool is_pointer_function_reference = ASR::is_a<ASR::FunctionCall_t>(*v_Var) &&
-            ASRUtils::is_pointer(ASRUtils::expr_type(v_Var));
+        AST::expr_t* array_arg = x.n_args > 0 ? x.m_args[0].m_end : nullptr;
+        for (size_t i = 0; i < x.n_keywords && array_arg == nullptr; i++) {
+            if (to_lower(x.m_keywords[i].m_arg) == "array") {
+                array_arg = x.m_keywords[i].m_value;
+            }
+        }
+        // The ASR of `(a)` is the Var `a`, but `(a)` is not a whole array.
+        bool is_not_whole_array = (ASR::is_a<ASR::FunctionCall_t>(*v_Var) &&
+            ASRUtils::is_pointer(ASRUtils::expr_type(v_Var))) ||
+            (array_arg && AST::is_a<AST::Parenthesis_t>(*array_arg));
         ASR::expr_t* bound_value = nullptr;
         if (dim == nullptr) {
             if (ASRUtils::is_assumed_rank_array(ASRUtils::expr_type(v_Var))) {
@@ -21443,7 +21451,7 @@ public:
             ASR::ttype_t *int_type = ASRUtils::TYPE(ASR::make_Integer_t(al, x.base.base.loc, compiler_options.po.default_integer_kind));
             for (int i = 1; i <= n_dims; i++) {
                 ASR::expr_t* dim_ = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, x.base.base.loc, i, int_type));
-                if( is_pointer_function_reference ) {
+                if( is_not_whole_array ) {
                     arr_args.push_back(al, ASRUtils::EXPR(make_pointer_function_reference_bound(
                         x.base.base.loc, v_Var, dim_, type, bound)));
                     continue;
@@ -21452,7 +21460,7 @@ public:
                                       bound, get_constant_array_bound(v_Var, i - 1, bound, type,
                                       x.base.base.loc))));
             }
-            bool all_bounds_constant = !is_pointer_function_reference;
+            bool all_bounds_constant = !is_not_whole_array;
             for (size_t i = 0; i < arr_args.size(); i++) {
                 all_bounds_constant = all_bounds_constant &&
                     ASRUtils::expr_value(arr_args[i]) != nullptr;
@@ -21533,7 +21541,7 @@ public:
                     bound, type, x.base.base.loc);
             }
         }
-        if( is_pointer_function_reference ) {
+        if( is_not_whole_array ) {
             return make_pointer_function_reference_bound(
                 x.base.base.loc, v_Var, dim, type, bound);
         }
