@@ -695,7 +695,8 @@ namespace LCompilers::CommandLineInterface {
                 compiler_options.po.default_real_kind = 8;
             } else if (f_flag == "default-double-8") {
                 // Accepted so a build can pass the flag. Double precision
-                // stays kind 8: there is no real kind 16 to promote to.
+                // stays kind 8. -fdefault-real-8 does not promote it to
+                // kind 16.
                 compiler_options.po.default_double_kind = 8;
             } else {
                 throw lc::LCompilersException(
