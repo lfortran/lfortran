@@ -18028,6 +18028,25 @@ public:
                         char_type = ASRUtils::TYPE(
                             ASR::make_String_t(al, loc, ASRUtils::extract_kind_from_ttype_t(v_type), a_len_expr, ASR::ExpressionLength, ASR::DescriptorString));
                     }
+                    if (v_expr && ASRUtils::is_array(ASRUtils::expr_type(v_expr))) {
+                        // The component of an array of derived-type objects
+                        // is an array of the shape of that array, and so is
+                        // its substring: the substrings of the component of
+                        // each element.
+                        ASR::dimension_t* base_dims = nullptr;
+                        size_t n_base_dims = ASRUtils::extract_dimensions_from_ttype(
+                            ASRUtils::type_get_past_allocatable_pointer(
+                                ASRUtils::expr_type(v_expr)), base_dims);
+                        Vec<ASR::dimension_t> dims;
+                        dims.from_pointer_n(base_dims, n_base_dims);
+                        ASR::StructInstanceMember_t* member =
+                            ASR::down_cast<ASR::StructInstanceMember_t>(v_Var);
+                        member->m_type = ASRUtils::duplicate_type(al,
+                            ASRUtils::type_get_past_allocatable_pointer(member->m_type), &dims);
+                        char_type = ASRUtils::duplicate_type(al,
+                            ASRUtils::extract_type(char_type), &dims);
+                        arr_ref_val = nullptr;
+                    }
                     return ASR::make_StringSection_t(al, loc, v_Var, l,
                             r, casted_step, char_type, arr_ref_val);
                 }

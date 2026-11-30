@@ -1382,6 +1382,36 @@ bool set_allocation_size(
             }
             break;
         }
+        case ASR::exprType::StringSection: {
+            // The substrings of the elements of an array of strings, such
+            // as of a component of an array of derived-type objects, have
+            // the shape of that array.
+            ASR::StringSection_t* section = ASR::down_cast<ASR::StringSection_t>(value);
+            ASR::expr_t* arg = section->m_arg;
+            if( ASR::is_a<ASR::StructInstanceMember_t>(*arg) &&
+                    ASRUtils::is_array(ASRUtils::expr_type(
+                        ASR::down_cast<ASR::StructInstanceMember_t>(arg)->m_v)) ) {
+                arg = ASR::down_cast<ASR::StructInstanceMember_t>(arg)->m_v;
+            }
+            size_t n_dims = ASRUtils::extract_n_dims_from_ttype(section->m_type);
+            allocate_dims.reserve(al, n_dims);
+            ASRUtils::ExprStmtDuplicator expr_duplicator(al);
+            for( size_t i = 0; i < n_dims; i++ ) {
+                ASR::dimension_t allocate_dim;
+                allocate_dim.loc = loc;
+                allocate_dim.m_start = int32_one;
+                allocate_dim.m_length = ASRUtils::EXPR(ASR::make_ArraySize_t(
+                    al, loc, expr_duplicator.duplicate_expr(
+                        ASRUtils::get_past_array_physical_cast(arg)),
+                    ASRUtils::EXPR(ASR::make_IntegerConstant_t(
+                        al, loc, i + 1, ASRUtils::expr_type(int32_one))),
+                    ASRUtils::expr_type(int32_one), nullptr));
+                allocate_dims.push_back(al, allocate_dim);
+            }
+            len_allocte_expr = expr_duplicator.duplicate_expr(
+                ASRUtils::get_string_type(section->m_type)->m_len);
+            break;
+        }
         case ASR::exprType::ArrayReshape: {
             ASR::ArrayReshape_t* array_reshape_t = ASR::down_cast<ASR::ArrayReshape_t>(value);
             Vec<ASR::expr_t*> array_vars; array_vars.reserve(al, 1);
@@ -4323,6 +4353,16 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
             ASR::ArrayItem_t* target = ASR::down_cast<ASR::ArrayItem_t>(xx.m_target);
             target->m_v = bind_struct_member_base_to_pointer(
                 target->m_v, "assignment_target");
+        }
+        // And for `ps(1::2)%c(2:3)`, the substrings of a character
+        // component of every element of a section.
+        if( ASR::is_a<ASR::StringSection_t>(*xx.m_target) &&
+            ASRUtils::is_array(ASRUtils::expr_type(xx.m_target)) &&
+            ASR::is_a<ASR::StructInstanceMember_t>(
+                *ASR::down_cast<ASR::StringSection_t>(xx.m_target)->m_arg) ) {
+            ASR::StringSection_t* target = ASR::down_cast<ASR::StringSection_t>(xx.m_target);
+            target->m_arg = bind_struct_member_base_to_pointer(
+                target->m_arg, "assignment_target");
         }
         ASR::expr_t* lhs_array_var = nullptr;
         if( ASRUtils::is_array(ASRUtils::expr_type(x.m_target)) ) {
