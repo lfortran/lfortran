@@ -27221,6 +27221,15 @@ public:
             v = current_scope->resolve_symbol("~" + var_name);
             if (!v) {
                 v = current_scope->resolve_symbol(var_name);
+            } else if (x.n_subargs > 0) {
+                // `t(4)(x=1.0)` is a structure constructor of the
+                // parameterized derived type `t`, also when a generic
+                // interface `t` exists: a function reference cannot be
+                // subscripted.
+                ASR::symbol_t* struct_sym = current_scope->resolve_symbol(var_name);
+                if (struct_sym && is_parameterized_derived_type(struct_sym)) {
+                    v = struct_sym;
+                }
             }
             // `s(2:3)` is a substring of the local variable, not a call to an
             // external function `s` of another program unit. That function is

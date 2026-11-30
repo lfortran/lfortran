@@ -3393,6 +3393,8 @@ RUN(NAME pdt_23 LABELS gfortran llvm)
 # a type that has only kind type parameters
 RUN(NAME pdt_24 LABELS llvm)
 RUN(NAME pdt_25 LABELS gfortran llvm EXTRA_ARGS --realloc-lhs-arrays)
+# GFortran 15.3 rejects the structure constructor `pt(8)(x=1.0_8)`
+RUN(NAME pdt_26 LABELS llvm)
 
 RUN(NAME derived_types_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME derived_types_02 LABELS gfortran llvm)
