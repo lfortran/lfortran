@@ -14,7 +14,7 @@ see the documentation in that script for details and motivation.
 %param {LCompilers::LFortran::Parser &p}
 %locations
 %glr-parser
-%expect    189 // shift/reduce conflicts
+%expect    192 // shift/reduce conflicts
 %expect-rr 192 // reduce/reduce conflicts
 
 // Uncomment this to get verbose error messages
@@ -588,6 +588,8 @@ void yyerror(YYLTYPE *yyloc, LCompilers::LFortran::Parser &p,
 %type <ast> integer_type_spec
 %type <vec_kind_arg> kind_arg_list
 %type <kind_arg> kind_arg2
+%type <vec_kind_arg> type_param_spec_list
+%type <kind_arg> type_param_spec_star
 %type <vec_ast> interface_body
 %type <ast> interface_item
 %type <interface_op_type> operator_type
@@ -1605,6 +1607,27 @@ kind_arg_list
     | kind_arg2 { LIST_NEW($$); LIST_ADD($$, *$1); }
     ;
 
+// A type parameter list with a `*`, `n=*` or `n=:` value, as in
+// `allocate(t(4, n=*) :: x)`. Its values before the first such value are
+// parsed as the arguments of a function reference, which `t(4` also begins,
+// so that the grammar does not need to decide between the two before it sees
+// a value that only a type parameter list can have. A type parameter list
+// without such a value is parsed as a function reference.
+type_param_spec_list
+    : type_param_spec_star { LIST_NEW($$); LIST_ADD($$, *$1); }
+    | fnarray_arg_list_opt "," type_param_spec_star {
+            $$ = fnargs_to_kind_items(p.m_a, $1, p.diag); LIST_ADD($$, *$3); }
+    | type_param_spec_list "," fnarray_arg {
+            $$ = $1; LIST_ADD($$, fnarg_to_kind_item(*$3, p.diag)); }
+    | type_param_spec_list "," type_param_spec_star { $$ = $1; LIST_ADD($$, *$3); }
+    ;
+
+type_param_spec_star
+    : "*" { $$ = KIND_ARG1S(@$); }
+    | id "=" "*" { $$ = KIND_ARG2S($1, @$); }
+    | id "=" ":" { $$ = KIND_ARG2C($1, @$); }
+    ;
+
 kind_arg2
     : expr { $$ = KIND_ARG1($1, @$); }
     | "*" { $$ = KIND_ARG1S(@$); }
@@ -1994,6 +2017,9 @@ block_statement
 allocate_statement
     : KW_ALLOCATE "(" fnarray_arg_list_opt ")" {
             $$ = ALLOCATE_STMT($3, @$); }
+    | KW_ALLOCATE "(" id "(" type_param_spec_list ")" "::" fnarray_arg_list_opt ")" {
+            $$ = ALLOCATE_STMT_TYPE_SPEC(
+                ATTR_TYPE_NAME_KIND(Type, $3, $5, SPAN(@3, @6)), $8, @$); }
     ;
 
 deallocate_statement
@@ -2269,6 +2295,9 @@ select_type_body_statement
                 TRIVIA_AFTER($9, @$), $10, @$); }
     | KW_TYPE KW_IS "(" var_type ")" sep statements { $$ = TYPE_STMTVAR($4, TRIVIA_AFTER($6, @$), $7, @$); }
     | KW_CLASS KW_IS "(" id ")" sep statements { $$ = CLASS_STMT($4, TRIVIA_AFTER($6, @$), $7, @$); }
+    | KW_CLASS KW_IS "(" id "(" kind_arg_list ")" ")" sep statements {
+            $$ = TYPE_STMTVAR(ATTR_TYPE_NAME_KIND(Class, $4, $6, SPAN(@4, @7)),
+                TRIVIA_AFTER($9, @$), $10, @$); }
     | KW_CLASS KW_DEFAULT sep statements { $$ = CLASS_DEFAULT(TRIVIA_AFTER($3, @$), $4, @$); }
     ;
 
@@ -2635,6 +2664,9 @@ expr
     | "[" expr_list_opt rbracket { $$ = ARRAY_IN1($2, @$); }
     | "[" var_type "::" expr_list_opt rbracket %dprec 2 { $$ = ARRAY_IN2($2, $4, @$); }
     | "[" id "::" expr_list_opt rbracket %dprec 1 { $$ = ARRAY_IN3($2, $4, @$); }
+    | "[" id "(" fnarray_arg_list_opt ")" "::" expr_list_opt rbracket %dprec 1 {
+            Vec<kind_item_t> kind = fnargs_to_kind_items(p.m_a, $4, p.diag);
+            $$ = ARRAY_IN4($2, ATTR_TYPE_NAME_KIND(Type, $2, kind, SPAN(@2, @5)), $7, @$); }
     | TK_INTEGER { $$ = INTEGER($1, @$); }
     | TK_REAL { $$ = REAL($1, @$); }
     | TK_STRING { $$ = STRING($1, @$); }

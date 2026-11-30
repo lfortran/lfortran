@@ -29752,6 +29752,15 @@ public:
         return true;
     }
 
+    // The parser makes a TypeSpec only for the type-spec of an ALLOCATE
+    // statement, which visit_Allocate lowers.
+    void visit_TypeSpec(const AST::TypeSpec_t &x) {
+        diag.add(Diagnostic(
+            "a type-spec is not an expression",
+            Level::Error, Stage::Semantic, {Label("", {x.base.base.loc})}));
+        throw SemanticAbort();
+    }
+
     // `.nil.` is a token of its own (6.2.1) and is not an expression: R1527
     // allows it only as a consequent of a conditional argument, where it
     // means that the dummy argument is not present. Every other position
