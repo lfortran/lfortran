@@ -6836,7 +6836,7 @@ ASR::ttype_t* make_StructType_t_util(Allocator& al,
                                            0,
                                            is_cstruct == false ? false : stype->m_is_cstruct,
                                            stype->m_is_unlimited_polymorphic
-                                           )
+                                           , nullptr, 0)
                 );
             }
             ASR::ttype_t* member_type = var->m_type;
@@ -6862,7 +6862,7 @@ ASR::ttype_t* make_StructType_t_util(Allocator& al,
                                nullptr,
                                0,
                                is_cstruct,
-                               (derived_type_name == "~unlimited_polymorphic_type" || derived_type_name == "~assumed_type") ? true : false));
+                               (derived_type_name == "~unlimited_polymorphic_type" || derived_type_name == "~assumed_type") ? true : false, nullptr, 0));
 }
 
 ASR::expr_t* get_compile_time_array_size(Allocator& al, ASR::ttype_t* array_type){
@@ -11173,7 +11173,8 @@ ASR::ttype_t* duplicate_type(Allocator& al, const ASR::ttype_t* t,
                                                        nullptr,
                                                        0,
                                                        tnew->m_is_cstruct,
-                                                       tnew->m_is_unlimited_polymorphic));
+                                                       tnew->m_is_unlimited_polymorphic,
+                                                       scope_free_len_values(tnew), scope_free_len_values(tnew) ? tnew->n_len_values : 0));
             break;
         }
         case ASR::ttypeType::UnionType: {
@@ -11425,7 +11426,8 @@ ASR::ttype_t* duplicate_type_without_dims(Allocator& al, const ASR::ttype_t* t, 
                 nullptr,
                 0,
                 tstruct->m_is_cstruct,
-                tstruct->m_is_unlimited_polymorphic));
+                tstruct->m_is_unlimited_polymorphic,
+                scope_free_len_values(tstruct), scope_free_len_values(tstruct) ? tstruct->n_len_values : 0));
         }
         case ASR::ttypeType::Pointer: {
             ASR::Pointer_t* ptr = ASR::down_cast<ASR::Pointer_t>(t);
@@ -12494,7 +12496,7 @@ ASR::symbol_t* import_struct_type(Allocator& al, ASR::symbol_t* struct_sym,
             upt_symtab, s2c(al, struct_name), nullptr, nullptr, 0,
             nullptr, 0, nullptr, 0, ASR::abiType::Source,
             ASR::accessType::Public, false, true, false, nullptr, 0,
-            nullptr, nullptr, nullptr, 0, nullptr);
+            nullptr, nullptr, nullptr, 0, nullptr, 0, nullptr, 0, nullptr);
         ASR::symbol_t* new_sym = ASR::down_cast<ASR::symbol_t>(dtype);
         ASR::ttype_t* sig = ASRUtils::make_StructType_t_util(
             al, struct_sym->base.loc, new_sym, true);
@@ -13091,6 +13093,16 @@ int KMP_string_match_count(std::string &s_var, std::string &sub) {
         }
     }
     return count;
+}
+
+ASR::type_param_value_t* scope_free_len_values(ASR::StructType_t* st) {
+    for (size_t i = 0; i < st->n_len_values; i++) {
+        ASR::expr_t* v = st->m_len_values[i].m_value;
+        if (v && !ASRUtils::is_value_constant(ASRUtils::expr_value(v))) {
+            return nullptr;
+        }
+    }
+    return st->n_len_values > 0 ? st->m_len_values : nullptr;
 }
 
 ASR::dimension_t* duplicate_dimensions(Allocator& al, ASR::dimension_t* m_dims, size_t n_dims) {
@@ -16429,6 +16441,8 @@ ASR::symbol_t* SymbolDuplicator::duplicate_Struct(ASR::Struct_t* struct_type_t,
         struct_type_t->m_initializers, struct_type_t->n_initializers, struct_type_t->m_alignment,
         struct_type_t->m_parent,
         struct_type_t->m_kind_params, struct_type_t->n_kind_params,
+        struct_type_t->m_type_params, struct_type_t->n_type_params,
+        struct_type_t->m_len_members, struct_type_t->n_len_members,
         struct_type_t->m_kind_template));
 }
 

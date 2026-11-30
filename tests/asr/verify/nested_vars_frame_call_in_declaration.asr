@@ -50,7 +50,7 @@
                     nil
                     nil
                     :Default
-                    (StructType [(Reference (Integer 4))] [] true false)
+                    (StructType [(Reference (Integer 4))] [] true false [])
                     (SymbolRef 2 "frame")
                     :Source
                     :Public
@@ -96,7 +96,7 @@
                           nil)
                       })
                     "frame"
-                    (StructType [(Reference (Integer 4))] [] true false)
+                    (StructType [(Reference (Integer 4))] [] true false [])
                     []
                     ["n"]
                     []
@@ -108,6 +108,8 @@
                     []
                     nil
                     nil
+                    []
+                    []
                     []
                     nil)
                   "g" (Function
@@ -126,7 +128,8 @@
                             [(Reference (Integer 4))]
                             []
                             true
-                            false)
+                            false
+                            [])
                           (SymbolRef 2 "frame")
                           :Source
                           :Public
@@ -202,7 +205,8 @@
                           [(Reference (Integer 4))]
                           []
                           true
-                          false)]
+                          false
+                          [])]
                       (Integer 4)
                       :Source
                       :Implementation

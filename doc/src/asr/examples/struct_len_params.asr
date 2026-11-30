@@ -1,0 +1,295 @@
+(TranslationUnit
+  :symtab (SymbolTable
+    :id 0
+    :symbols {
+      "len_pdt" (Program
+        :symtab (SymbolTable
+          :id 1
+          :symbols {
+            "v" (Variable
+              :parent_symtab 1
+              :name "v"
+              :dependencies []
+              :intent :Local
+              :symbolic_value nil
+              :value nil
+              :storage :Default
+              :type (StructType
+                :data_member_types [
+                  (Integer
+                    :kind 4
+                  )
+                  (Allocatable
+                    :type (Array
+                      :type (Real
+                        :kind 4
+                      )
+                      :dims [
+                        (dimension
+                          :start nil
+                          :length nil
+                        )
+                      ]
+                      :physical_type :DescriptorArray
+                      :memory_space :Global
+                    )
+                  )
+                ]
+                :member_function_types []
+                :is_cstruct true
+                :is_unlimited_polymorphic false
+                :len_values [
+                  (type_param_value
+                    :value (IntegerConstant
+                      :n 3
+                      :type (Integer
+                        :kind 4
+                      )
+                      :intboz_type :Decimal
+                    )
+                    :kind :ExpressionLength
+                  )
+                ]
+              )
+              :type_declaration (SymbolRef 1 "vec")
+              :abi :Source
+              :access :Public
+              :presence :Required
+              :value_attr false
+              :target_attr false
+              :contiguous_attr false
+              :bindc_name nil
+              :is_volatile false
+              :is_asynchronous false
+              :is_protected false
+              :pass_attr :NotMethod
+              :self_argument nil
+              :codims []
+              :common_block nil
+            )
+            "vec" (Struct
+              :symtab (SymbolTable
+                :id 2
+                :symbols {
+                  "n" (Variable
+                    :parent_symtab 2
+                    :name "n"
+                    :dependencies []
+                    :intent :Local
+                    :symbolic_value (IntegerConstant
+                      :n 2
+                      :type (Integer
+                        :kind 4
+                      )
+                      :intboz_type :Decimal
+                    )
+                    :value (IntegerConstant
+                      :n 2
+                      :type (Integer
+                        :kind 4
+                      )
+                      :intboz_type :Decimal
+                    )
+                    :storage :Default
+                    :type (Integer
+                      :kind 4
+                    )
+                    :type_declaration nil
+                    :abi :Source
+                    :access :Public
+                    :presence :Required
+                    :value_attr false
+                    :target_attr false
+                    :contiguous_attr false
+                    :bindc_name nil
+                    :is_volatile false
+                    :is_asynchronous false
+                    :is_protected false
+                    :pass_attr :NotMethod
+                    :self_argument nil
+                    :codims []
+                    :common_block nil
+                  )
+                  "x" (Variable
+                    :parent_symtab 2
+                    :name "x"
+                    :dependencies []
+                    :intent :Local
+                    :symbolic_value nil
+                    :value nil
+                    :storage :Default
+                    :type (Allocatable
+                      :type (Array
+                        :type (Real
+                          :kind 4
+                        )
+                        :dims [
+                          (dimension
+                            :start nil
+                            :length nil
+                          )
+                        ]
+                        :physical_type :DescriptorArray
+                        :memory_space :Global
+                      )
+                    )
+                    :type_declaration nil
+                    :abi :Source
+                    :access :Public
+                    :presence :Required
+                    :value_attr false
+                    :target_attr false
+                    :contiguous_attr false
+                    :bindc_name nil
+                    :is_volatile false
+                    :is_asynchronous false
+                    :is_protected false
+                    :pass_attr :NotMethod
+                    :self_argument nil
+                    :codims []
+                    :common_block nil
+                  )
+                }
+              )
+              :name "vec"
+              :struct_signature (StructType
+                :data_member_types [
+                  (Integer
+                    :kind 4
+                  )
+                  (Allocatable
+                    :type (Array
+                      :type (Real
+                        :kind 4
+                      )
+                      :dims [
+                        (dimension
+                          :start nil
+                          :length nil
+                        )
+                      ]
+                      :physical_type :DescriptorArray
+                      :memory_space :Global
+                    )
+                  )
+                ]
+                :member_function_types []
+                :is_cstruct true
+                :is_unlimited_polymorphic false
+                :len_values []
+              )
+              :dependencies []
+              :members [
+                "n"
+                "x"
+              ]
+              :member_functions []
+              :abi :Source
+              :access :Public
+              :is_packed false
+              :is_abstract false
+              :is_sequence false
+              :initializers []
+              :alignment nil
+              :parent nil
+              :kind_params []
+              :type_params [
+                "n"
+              ]
+              :len_members [
+                (len_member
+                  :name "x"
+                  :type (Array
+                    :type (Real
+                      :kind 4
+                    )
+                    :dims [
+                      (dimension
+                        :start (IntegerConstant
+                          :n 1
+                          :type (Integer
+                            :kind 4
+                          )
+                          :intboz_type :Decimal
+                        )
+                        :length (Var
+                          :v (SymbolRef 2 "n")
+                        )
+                      )
+                    ]
+                    :physical_type :PointerArray
+                    :memory_space :Global
+                  )
+                )
+              ]
+              :kind_template nil
+            )
+            "w" (Variable
+              :parent_symtab 1
+              :name "w"
+              :dependencies []
+              :intent :Local
+              :symbolic_value nil
+              :value nil
+              :storage :Default
+              :type (Allocatable
+                :type (StructType
+                  :data_member_types [
+                    (Integer
+                      :kind 4
+                    )
+                    (Allocatable
+                      :type (Array
+                        :type (Real
+                          :kind 4
+                        )
+                        :dims [
+                          (dimension
+                            :start nil
+                            :length nil
+                          )
+                        ]
+                        :physical_type :DescriptorArray
+                        :memory_space :Global
+                      )
+                    )
+                  ]
+                  :member_function_types []
+                  :is_cstruct true
+                  :is_unlimited_polymorphic false
+                  :len_values [
+                    (type_param_value
+                      :value nil
+                      :kind :DeferredLength
+                    )
+                  ]
+                )
+              )
+              :type_declaration (SymbolRef 1 "vec")
+              :abi :Source
+              :access :Public
+              :presence :Required
+              :value_attr false
+              :target_attr false
+              :contiguous_attr false
+              :bindc_name nil
+              :is_volatile false
+              :is_asynchronous false
+              :is_protected false
+              :pass_attr :NotMethod
+              :self_argument nil
+              :codims []
+              :common_block nil
+            )
+          }
+        )
+        :name "len_pdt"
+        :dependencies []
+        :body []
+        :global_init nil
+      )
+    }
+  )
+  :items []
+  :global_init nil
+)

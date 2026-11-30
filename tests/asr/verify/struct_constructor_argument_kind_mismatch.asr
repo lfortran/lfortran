@@ -49,6 +49,7 @@
                 []
                 true
                 false
+                []
               )
               []
               [
@@ -63,6 +64,8 @@
               []
               nil
               nil
+              []
+              []
               []
               nil
             )
@@ -83,6 +86,7 @@
                 []
                 true
                 false
+                []
               )
               (SymbolRef 1 "point")
               :Source
@@ -131,6 +135,7 @@
                 []
                 true
                 false
+                []
               )
               nil
             )

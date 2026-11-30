@@ -3117,6 +3117,15 @@ ASR::ttype_t* make_StructType_t_util(Allocator& al,
                                                  ASR::symbol_t* derived_type_sym,
                                                  bool is_cstruct);
 
+// The type of an instance of the derived type `struct_sym`, which is not
+// polymorphic (`asr.verify.struct.signature_is_instance_type`).
+// Length type parameters of derived types (F2023 7.5.3). A length parameter
+// is an integer member of every object of the type; it is listed in
+// `Struct::m_type_params` and, unlike a kind parameter, is not a named
+// constant. A component whose type depends on length parameters is stored as
+// an allocatable and listed in `Struct::m_len_members` with its declared
+// type; it is allocated whenever an object is created.
+
 static inline ASR::Struct_t* get_struct_parent(ASR::Struct_t* s) {
     if (!s->m_parent) return nullptr;
     ASR::symbol_t* p = symbol_get_past_external(s->m_parent);
@@ -3177,6 +3186,20 @@ bool ttype_set_dimensions(ASR::ttype_t** x,
 bool is_aggregate_type(ASR::ttype_t* asr_type);
 
 ASR::dimension_t* duplicate_dimensions(Allocator& al, ASR::dimension_t* m_dims, size_t n_dims);
+
+// a copy of its expression, such as a length type parameter of a derived
+// type by the value of an object's parameter.
+ASR::expr_t* substitute_vars(Allocator& al, ASR::expr_t* e,
+    const std::map<ASR::symbol_t*, ASR::expr_t*> &subs);
+
+// The length type parameter values of `st` when none refers to a symbol (all
+// are constants, assumed or deferred), so that a copy of the type can be used
+// in any scope; nullptr otherwise.
+ASR::type_param_value_t* scope_free_len_values(ASR::StructType_t* st);
+
+// `t` without the length type parameter values of the derived type it is (an
+// array, pointer or allocatable of): an object of it has its own values.
+ASR::ttype_t* strip_struct_len_values(Allocator& al, ASR::ttype_t* t);
 
 // A copy of `m_dims` with every lower bound 1 and the same lengths, for an
 // array that is not a whole array, such as `z%re` or `pts%x`.

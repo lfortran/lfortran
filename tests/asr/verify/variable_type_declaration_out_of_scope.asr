@@ -17,6 +17,7 @@
                 []
                 true
                 false
+                []
               )
               []
               []
@@ -29,6 +30,8 @@
               []
               nil
               nil
+              []
+              []
               []
               nil
             )
@@ -60,6 +63,7 @@
                 []
                 false
                 false
+                []
               )
               (SymbolRef 1 "base")
               :Source

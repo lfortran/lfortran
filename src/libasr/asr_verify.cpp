@@ -4979,6 +4979,11 @@ public:
         for (size_t i = 0; i < x.n_data_member_types; i++) {
             visit_member_type(*x.m_data_member_types[i]);
         }
+        for (size_t i = 0; i < x.n_len_values; i++) {
+            if (x.m_len_values[i].m_value) {
+                visit_expr(*x.m_len_values[i].m_value);
+            }
+        }
     }
 
     void visit_ArrayConstructor(const ArrayConstructor_t& x) {

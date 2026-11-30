@@ -18,7 +18,7 @@ symbol
     | GenericProcedure(symbol_table parent_symtab, identifier name, symbol* procs, access access)
     | CustomOperator(symbol_table parent_symtab, identifier name, symbol* procs, access access)
     | ExternalSymbol(symbol_table parent_symtab, identifier name, symbol external, identifier module_name, identifier* scope_names, identifier original_name, access access)
-    | Struct(symbol_table symtab, identifier name, ttype struct_signature, identifier* dependencies, identifier* members, identifier* member_functions, abi abi, access access, bool is_packed, bool is_abstract, bool is_sequence, call_arg* initializers, expr? alignment, symbol? parent, identifier* kind_params, symbol? kind_template)
+    | Struct(symbol_table symtab, identifier name, ttype struct_signature, identifier* dependencies, identifier* members, identifier* member_functions, abi abi, access access, bool is_packed, bool is_abstract, bool is_sequence, call_arg* initializers, expr? alignment, symbol? parent, identifier* kind_params, identifier* type_params, len_member* len_members, symbol? kind_template)
     | Enum(symbol_table symtab, identifier name, identifier* dependencies, identifier* members, abi abi, access access, enumtype enum_value_type, ttype type, symbol? parent)
     | Union(symbol_table symtab, identifier name, identifier* dependencies, identifier* members, abi abi, access access, call_arg* initializers, symbol? parent)
     -- A Local integer Variable of Default storage whose symbolic_value is not
@@ -356,7 +356,7 @@ ttype
     | Set(ttype type)
     | List(ttype type)
     | Tuple(ttype* type)
-    | StructType(ttype* data_member_types, ttype* member_function_types, bool is_cstruct, bool is_unlimited_polymorphic)
+    | StructType(ttype* data_member_types, ttype* member_function_types, bool is_cstruct, bool is_unlimited_polymorphic, type_param_value* len_values)
     | EnumType(symbol enum_type)
     | UnionType(ttype* data_member_types)
     | Dict(ttype key_type, ttype value_type)
@@ -405,6 +405,14 @@ exec_space = Host | Device | HostDevice | Kernel
 exec_target = ExecAuto | ExecSerial | ExecHostThreads | ExecDevice
 memory_space = Global | Shared | Constant | Thread
 dimension = (expr? start, expr? length)
+-- The value of a length type parameter of a derived type: an expression,
+-- assumed (`*`) or deferred (`:`).
+type_param_value = (expr? value, string_length_kind kind)
+-- A component whose type depends on length type parameters of its derived
+-- type: `type` is the declared type, whose bounds and lengths refer to the
+-- type parameters. The component itself is stored as an allocatable that is
+-- allocated with these values whenever an object of the type is created.
+len_member = (identifier name, ttype type)
 codimension = (expr? start, expr? end, codimension_type end_star)
 codimension_type = CodimensionExpr | CodimensionStar
 -- The first storage unit of `designator`, a designator of `variable`, is the

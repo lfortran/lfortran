@@ -29,6 +29,7 @@
                 []
                 true
                 false
+                []
               )
               []
               []
@@ -41,6 +42,8 @@
               []
               nil
               nil
+              []
+              []
               []
               nil
             )
@@ -61,6 +64,7 @@
                       []
                       false
                       false
+                      []
                     )
                     (SymbolRef 1 "base")
                     :Source
@@ -115,6 +119,7 @@
                     []
                     false
                     false
+                    []
                   )
                   (Integer
                     4
@@ -195,6 +200,7 @@
                 []
                 false
                 false
+                []
               )
               (SymbolRef 6 "base")
               :Source

@@ -127,6 +127,7 @@
                 []
                 false
                 false
+                []
               )
               (SymbolRef 1 "helper")
               :Source
