@@ -29636,6 +29636,14 @@ public:
                         ASRUtils::symbol_get_past_external(dummy->m_type_declaration));
                     llvm::Type* target_struct_type = llvm_utils->getStructType(
                         ASR::down_cast<ASR::Struct_t>(target_struct_sym), module.get());
+                    // An intent(in) pointer dummy cannot change its association, so it may get a new descriptor.
+                    bool is_pointer_intent_in_dummy = ASRUtils::is_pointer(dummy->m_type) &&
+                        dummy->m_intent == ASRUtils::intent_in;
+                    if (is_pointer_intent_in_dummy &&
+                            LLVM::is_llvm_pointer(*ASRUtils::expr_type(arg_expr))) {
+                        // Here `dt` is the address of the actual's descriptor pointer.
+                        dt = llvm_utils->CreateLoad2(actual_array_type->getPointerTo(), dt);
+                    }
 
                     // Allocate the target class array descriptor
                     llvm::Value* class_array = arr_descr->create_descriptor_alloca(
@@ -29693,6 +29701,13 @@ public:
                     builder->CreateStore(vptr_val,
                         llvm_utils->create_gep2(target_array_data_type, class_array_data, 0));
 
+                    if (is_pointer_intent_in_dummy) {
+                        // A pointer dummy takes the address of its descriptor pointer.
+                        llvm::Value* class_array_ptr = llvm_utils->CreateAlloca(
+                            target_array_type->getPointerTo());
+                        builder->CreateStore(class_array, class_array_ptr);
+                        return class_array_ptr;
+                    }
                     return class_array;
                 }
 
