@@ -2177,6 +2177,42 @@ semantic error: a conditional expression is not allowed in a constant expression
 5311 |     parameter (cc1_cepp_k = ( .true. ? 1 : 0 ))  ! {Error} a conditional expression is not allowed in a constant expression
      |                             ~~~~~~~~~~~~~~~~~~ help: Fortran 2023 10.1.12 does not list a conditional expression among the permitted primaries; use `merge`, which is permitted here
 
+semantic error: inconsistent equivalence: the objects already share storage at a different offset
+    --> tests/errors/continue_compilation_1.f90:5335:46
+     |
+5335 |     equivalence (cc1_ei_a(1), cc1_ei_b(2)), (cc1_ei_b(1), cc1_ei_a(1))  ! {Error} inconsistent equivalence: the objects already share storage at a different offset
+     |                                              ^^^^^^^^^^^ inconsistent equivalence
+
+warning: equivalence of an object that starts in the middle of an element of its storage is not supported yet; results may be wrong
+    --> tests/errors/continue_compilation_1.f90:5343:32
+     |
+5343 |     equivalence (cc1_eme_p(1), cc1_eme_q(2))
+     |                                ^^^^^^^^^^^^ starts in the middle of an element of its storage
+
+warning: equivalence object starts before the array that holds its storage; results may be wrong
+    --> tests/errors/continue_compilation_1.f90:5343:32
+     |
+5343 |     equivalence (cc1_eme_p(1), cc1_eme_q(2))
+     |                                ^^^^^^^^^^^^ starts before the array that holds its storage
+
+warning: equivalence of an object that starts in the middle of an element of its storage is not supported yet; results may be wrong
+    --> tests/errors/continue_compilation_1.f90:5351:32
+     |
+5351 |     equivalence (cc1_emc_a(2), cc1_emc_b(2)), (cc1_emc_b(4), cc1_emc_c(2))  ! {Error} equivalence array bounds and subscripts must be constant
+     |                                ^^^^^^^^^^^^ starts in the middle of an element of its storage
+
+semantic error: equivalence array bounds and subscripts must be constant
+    --> tests/errors/continue_compilation_1.f90:5351:48
+     |
+5351 |     equivalence (cc1_emc_a(2), cc1_emc_b(2)), (cc1_emc_b(4), cc1_emc_c(2))  ! {Error} equivalence array bounds and subscripts must be constant
+     |                                                ^^^^^^^^^^^^ unsupported equivalence
+
+warning: equivalence object starts before the array that holds its storage; results may be wrong
+    --> tests/errors/continue_compilation_1.f90:5358:32
+     |
+5358 |     equivalence (cc1_esb_a(1), cc1_esb_b(2))
+     |                                ^^^^^^^^^^^^ starts before the array that holds its storage
+
 semantic error: Restriction type mismatch with provided function argument
     --> tests/errors/continue_compilation_1.f90:1832:33
      |

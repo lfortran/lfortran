@@ -717,6 +717,7 @@ public:
                     if ( !compiler_options.continue_compilation ) throw e;
                 }
             }
+            check_equivalence_storage();
         }
         // The operator interfaces of external procedures that are not
         // followed by a module or a main program.
@@ -1520,6 +1521,7 @@ public:
                 if ( !compiler_options.continue_compilation ) throw e;
             }
         }
+        check_equivalence_storage();
         // The assignment(=) blocks of the internal procedures are not the program's.
         std::vector<std::pair<std::string, Location>> program_assgn_proc_names_locations
             = assgn_proc_names_locations;
@@ -2568,6 +2570,7 @@ public:
             }
             is_Function = false;
         }
+        check_equivalence_storage();
         process_simd_variables();
         // The internal procedures start from this procedure's implicit
         // typing rules (F2018 8.7 p4).
@@ -3249,6 +3252,7 @@ public:
             }
             is_Function = false;
         }
+        check_equivalence_storage();
         visit_later_interface_decls(later_interface_decls);
         process_simd_variables();
 
