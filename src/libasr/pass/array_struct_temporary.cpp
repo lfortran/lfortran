@@ -1511,8 +1511,25 @@ bool set_allocation_size(
             ASR::dimension_t allocate_dim;
             allocate_dim.loc = loc;
             allocate_dim.m_start = int32_one;
+            ASR::ttype_t* bc_source_type = ASRUtils::expr_type(bit_cast->m_source);
+            int64_t source_elem_bytes = ASRUtils::get_type_byte_size(
+                ASRUtils::extract_type(bc_source_type));
+            int64_t result_elem_bytes = ASRUtils::get_type_byte_size(
+                ASRUtils::extract_type(bit_cast->m_type));
             if (bit_cast->m_size) {
                 allocate_dim.m_length = bit_cast->m_size;
+                allocate_dims.push_back(al, allocate_dim);
+            } else if (ASRUtils::extract_n_dims_from_ttype(bit_cast->m_type) == 1 &&
+                    source_elem_bytes > 0 && result_elem_bytes > 0) {
+                // ceiling(bytes of the source / bytes of one result element)
+                ASR::ttype_t* size_type = ASRUtils::expr_type(int32_one);
+                ASR::expr_t* source_bytes = b.i32(source_elem_bytes);
+                if (ASRUtils::is_array(bc_source_type)) {
+                    source_bytes = b.Mul(b.ArraySize(bit_cast->m_source, nullptr, size_type),
+                        source_bytes);
+                }
+                allocate_dim.m_length = b.Div(b.Add(source_bytes,
+                    b.i32(result_elem_bytes - 1)), b.i32(result_elem_bytes));
                 allocate_dims.push_back(al, allocate_dim);
             } else {
                 size_t mold_dims = ASRUtils::extract_n_dims_from_ttype(bit_cast->m_type);
