@@ -8344,6 +8344,7 @@ if (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "x86_6
     RUN(NAME complex10_param_fold_01 LABELS gfortran llvm)
     RUN(NAME complex10_param_fold_02 LABELS gfortran llvm)
     RUN(NAME complex10_param_fold_03 LABELS gfortran llvm)
+    RUN(NAME arrays_reshape_69 LABELS gfortran llvm) # reshape with order= of an array constructor in an initialization (#14262)
     RUN(NAME real10_elemental_scalar_fold_01 LABELS gfortran llvm)
     RUN(NAME real10_kind_conversion_scalar_fold_01 LABELS gfortran llvm)
     RUN(NAME real10_cmplx_scalar_fold_01 LABELS gfortran llvm)
