@@ -15579,6 +15579,11 @@ public:
 
                 // Extract data pointer from descriptor target arrays
                 ASR::ttype_t* bc_tgt_type_unwrapped = ASRUtils::type_get_past_allocatable_pointer(bc_tgt_type);
+                // The characters of a descriptor string array are behind its string descriptor
+                bool is_descriptor_string_tgt = ASRUtils::is_array_of_strings(bc_tgt_type) &&
+                    ASRUtils::get_string_type(bc_tgt_type)->m_physical_type ==
+                        ASR::string_physical_typeType::DescriptorString &&
+                    !ASRUtils::is_inline_character_struct_member(x.m_target);
                 if (ASR::is_a<ASR::Array_t>(*bc_tgt_type_unwrapped)) {
                     ASR::Array_t* tgt_arr = ASR::down_cast<ASR::Array_t>(bc_tgt_type_unwrapped);
                     if (tgt_arr->m_physical_type == ASR::array_physical_typeType::DescriptorArray) {
@@ -15602,9 +15607,15 @@ public:
                         if (LLVM::is_llvm_pointer(*bc_tgt_type) && !created_alloca) {
                             dest_ptr = builder->CreateLoad(llvm_tgt_arr_type->getPointerTo(), dest_ptr);
                         }
-                        dest_ptr = arr_descr->get_pointer_to_data(llvm_tgt_arr_type, dest_ptr);
-                        dest_ptr = builder->CreateLoad(
-                            llvm_tgt_elem_type->getPointerTo(), dest_ptr);
+                        if (is_descriptor_string_tgt) {
+                            dest_ptr = llvm_utils->get_stringArray_data(bc_tgt_type, dest_ptr);
+                        } else {
+                            dest_ptr = arr_descr->get_pointer_to_data(llvm_tgt_arr_type, dest_ptr);
+                            dest_ptr = builder->CreateLoad(
+                                llvm_tgt_elem_type->getPointerTo(), dest_ptr);
+                        }
+                    } else if (is_descriptor_string_tgt) {
+                        dest_ptr = llvm_utils->get_stringArray_data(bc_tgt_type, dest_ptr);
                     }
                 }
 
