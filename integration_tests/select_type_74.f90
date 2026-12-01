@@ -114,13 +114,50 @@ class is (u)
     p(:)%j = 6
 end select
 end subroutine
+
+subroutine star_wrap(x)
+class(*) :: x(:)
+call star_set(x, size(x))
+end subroutine
+
+subroutine star_set(p, n)
+integer, intent(in) :: n
+class(*) :: p(n)
+select type (p)
+type is (integer)
+    if (size(p) /= 4) error stop 30
+    if (sum(p) /= 10) error stop 31
+    if (lbound(p, 1) /= 1 .or. ubound(p, 1) /= 4) error stop 32
+    p(n) = 40
+type is (real)
+    if (size(p) /= 2) error stop 33
+    if (abs(sum(p) - 4.0) > 1e-6) error stop 34
+    p(1) = 9.5
+type is (character(*))
+    if (len(p) /= 3 .or. size(p) /= 2) error stop 35
+    if (p(1) /= "abc" .or. p(2) /= "def") error stop 36
+type is (t)
+    if (size(p) /= 3) error stop 37
+    if (p(n)%i /= 6) error stop 38
+    p(2)%i = 7
+class is (u)
+    if (size(p) /= 2) error stop 39
+    if (any(p%j /= 6)) error stop 40
+    p(1)%j = 9
+class default
+    error stop 41
+end select
+end subroutine
 end module
 
 program select_type_74
 use select_type_74_mod
 implicit none
 type(u) :: b(3), c(2, 3), d(4)
-integer :: k
+type(t) :: ta(3)
+integer :: ia(4), k
+real :: ra(2)
+character(len=3) :: ca(2)
 
 call set_class_is(b, 3)
 if (b(3)%j /= 8) error stop 20
@@ -141,5 +178,19 @@ if (c(1, 1)%j /= 2) error stop 26
 
 call set_optional(b, 3)
 if (any(b%j /= 6)) error stop 27
+
+ia = [1, 2, 3, 4]
+call star_wrap(ia)
+if (any(ia /= [1, 2, 3, 40])) error stop 42
+ra = [1.5, 2.5]
+call star_wrap(ra)
+if (any(ra /= [9.5, 2.5])) error stop 43
+ca = ["abc", "def"]
+call star_wrap(ca)
+ta%i = [4, 5, 6]
+call star_wrap(ta)
+if (any(ta%i /= [4, 7, 6])) error stop 45
+call star_wrap(b(1:2))
+if (b(1)%j /= 9 .or. b(2)%j /= 6) error stop 46
 print *, "ok"
 end program
