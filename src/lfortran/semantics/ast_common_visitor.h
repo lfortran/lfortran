@@ -22147,7 +22147,9 @@ public:
                 array_for_eval = av;
             }
         }
-        if (ASR::is_a<ASR::ArrayConstant_t>(*array_for_eval) && ASR::is_a<ASR::ArrayConstant_t>(*ASRUtils::get_past_array_physical_cast(newshape))) {
+        // `order_expr` is still set only when `order` was not applied at compile time above
+        if (order_expr == nullptr && ASR::is_a<ASR::ArrayConstant_t>(*array_for_eval) &&
+                ASR::is_a<ASR::ArrayConstant_t>(*ASRUtils::get_past_array_physical_cast(newshape))) {
             int64_t source_size = ASRUtils::get_fixed_size_of_array(ASRUtils::expr_type(array_for_eval));
             int64_t target_size = ASRUtils::get_fixed_size_of_array(reshape_ttype);
             if (target_size != -1 && source_size > target_size) {

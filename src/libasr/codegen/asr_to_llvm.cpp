@@ -5945,6 +5945,8 @@ public:
                     *ASRUtils::extract_type(element_type));
                 llvm::Type* src_target_type = llvm_utils->get_type_from_ttype_t_util(
                     x.m_array, x_m_array_type, module.get());
+                // A constant `source` is already a pointer to its first element
+                bool source_is_element_pointer = ASRUtils::expr_value(x.m_array) != nullptr;
                 int64_t copy_size = std::min(source_size, target_size);
                 if (is_struct_type) {
                     // Struct types with allocatable components need element-wise
@@ -5976,8 +5978,9 @@ public:
                             llvm::ConstantInt::get(i64_ty, 1)), elem_idx);
                     });
                     for (int64_t i = 0; i < copy_size; i++) {
-                        llvm::Value* src_elem = llvm_utils->create_gep2(
-                            src_target_type, array, checked_integer_cast<int>(i));
+                        llvm::Value* src_elem = source_is_element_pointer ?
+                            llvm_utils->create_ptr_gep2(llvm_data_type, array, checked_integer_cast<int>(i)) :
+                            llvm_utils->create_gep2(src_target_type, array, checked_integer_cast<int>(i));
                         llvm::Value* dest_elem = builder->CreateConstGEP2_32(
                             flat_target_type, target, 0, checked_integer_cast<unsigned>(i));
                         llvm_utils->deepcopy(const_cast<ASR::expr_t*>(x.m_array),
@@ -6074,7 +6077,8 @@ public:
                         }
                     }
 
-                    llvm::Value* source_base = llvm_utils->create_gep2(src_target_type, array, 0);
+                    llvm::Value* source_base = source_is_element_pointer ? array :
+                        llvm_utils->create_gep2(src_target_type, array, 0);
 
                     llvm::ArrayType* idx_arr_type = llvm::ArrayType::get(llvm::Type::getInt64Ty(context), n);
                     llvm::Value* I_arr = llvm_utils->CreateAlloca(idx_arr_type, nullptr, "reshape_I");
