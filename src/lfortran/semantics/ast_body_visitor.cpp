@@ -1404,6 +1404,126 @@ public:
             current_function_dependencies);
     }
 
+    // The call of the runtime's procedure `name` that connects (to a copy
+    // of the internal file `record`) or disconnects the unit `unit` through
+    // which the child READ statements of a defined input procedure read from
+    // an internal file. Like NEWUNIT=, the procedure is taken from the
+    // runtime module under a name no user symbol can have.
+    ASR::asr_t* make_dtio_internal_read_call(const std::string &name,
+            ASR::expr_t* unit, ASR::expr_t* record, const Location& loc) {
+        SymbolTable *tu_symtab = ASRUtils::get_tu_symtab(current_scope);
+        std::set<std::string> empty_set;
+        ASR::Module_t *m = ASRUtils::load_module(al, tu_symtab,
+            "lfortran_intrinsic_custom", loc, true, empty_set,
+            compiler_options.po, !diag.has_error(),
+            [&](const std::string &msg, const Location &loc) {
+                diag.add(Diagnostic(msg, Level::Error, Stage::Semantic,
+                    {Label("", {loc})}));
+                throw SemanticAbort();
+            }, lm, compiler_options.separate_compilation);
+        ASR::symbol_t *specific = m->m_symtab->get_symbol(name);
+        LCOMPILERS_ASSERT(specific != nullptr);
+        ASR::symbol_t *proc = import_generic_specific(specific, "dtio");
+        Vec<ASR::call_arg_t> args;
+        args.reserve(al, 2);
+        ASR::call_arg_t arg;
+        arg.loc = loc;
+        arg.m_value = unit;
+        args.push_back(al, arg);
+        if (record != nullptr) {
+            arg.m_value = record;
+            args.push_back(al, arg);
+        }
+        return ASRUtils::make_SubroutineCall_t_util(al, loc, proc, nullptr,
+            args.p, args.size(), nullptr, nullptr, false, current_scope,
+            current_function_dependencies);
+    }
+
+    // Whether the format `fmt` is a single DT edit descriptor (F2023 R1307):
+    // DT, an optional character literal constant and an optional v-list, in
+    // parentheses. Sets the iotype argument of the defined input/output
+    // procedure it calls, `DT` followed by the characters of the literal, and
+    // the values of its v-list.
+    static bool parse_dt_edit_descriptor(const std::string &fmt,
+            std::string &iotype, std::vector<int64_t> &v_list) {
+        // Blanks are not significant outside the character literal
+        std::string f;
+        for (char c : fmt) {
+            if (c != ' ') f += c;
+        }
+        if (f.size() < 4 || f[0] != '(' || f.back() != ')' ||
+                std::toupper(static_cast<unsigned char>(f[1])) != 'D' ||
+                std::toupper(static_cast<unsigned char>(f[2])) != 'T') {
+            return false;
+        }
+        size_t i = fmt.find_first_of("tT") + 1;
+        auto skip_blanks = [&]() {
+            while (i < fmt.size() && fmt[i] == ' ') i++;
+        };
+        skip_blanks();
+        iotype = "DT";
+        if (i < fmt.size() && (fmt[i] == '\'' || fmt[i] == '"')) {
+            char quote = fmt[i++];
+            while (true) {
+                if (i >= fmt.size()) return false;
+                if (fmt[i] == quote) {
+                    if (i + 1 < fmt.size() && fmt[i + 1] == quote) {
+                        iotype += quote;
+                        i += 2;
+                        continue;
+                    }
+                    i++;
+                    break;
+                }
+                iotype += fmt[i++];
+            }
+            skip_blanks();
+        }
+        std::vector<int64_t> values;
+        if (i < fmt.size() && fmt[i] == '(') {
+            i++;
+            while (true) {
+                skip_blanks();
+                bool negative = false;
+                if (i < fmt.size() && (fmt[i] == '+' || fmt[i] == '-')) {
+                    negative = fmt[i] == '-';
+                    i++;
+                    skip_blanks();
+                }
+                if (i >= fmt.size() ||
+                        !std::isdigit(static_cast<unsigned char>(fmt[i]))) {
+                    return false;
+                }
+                int64_t v = 0;
+                while (i < fmt.size() &&
+                        (std::isdigit(static_cast<unsigned char>(fmt[i])) || fmt[i] == ' ')) {
+                    if (fmt[i] != ' ') {
+                        v = v * 10 + (fmt[i] - '0');
+                        if (v > INT32_MAX) return false;
+                    }
+                    i++;
+                }
+                values.push_back(negative ? -v : v);
+                if (i < fmt.size() && fmt[i] == ',') {
+                    i++;
+                    continue;
+                }
+                if (i < fmt.size() && fmt[i] == ')') {
+                    i++;
+                    break;
+                }
+                return false;
+            }
+            skip_blanks();
+        }
+        // Only the closing parenthesis of the format is left
+        if (i != fmt.find_last_not_of(' ') || fmt[i] != ')') {
+            return false;
+        }
+        v_list = values;
+        return true;
+    }
+
     void visit_Open(const AST::Open_t& x) {
         mark_IO_side_effect();
         ASR::expr_t *a_newunit = nullptr, *a_filename = nullptr, *a_status = nullptr, *a_form = nullptr,
@@ -3868,50 +3988,51 @@ public:
         }
         std::string tmp_iostat_name;
         std::string tmp_iomsg_name;
+        std::string dtio_internal_unit_name;
+        ASR::expr_t* dtio_internal_unit = nullptr;
         if (n_values > 0 && !dtio_through_formatter) {
             Vec<ASR::expr_t*> overload_args;
             overload_args.reserve(al, 2);
             overload_args.push_back(al, a_values_vec[0]);
-            overload_args.push_back(al, a_unit);
+            // The child READ statements of a defined input procedure read
+            // from the record of an internal file through a unit that is
+            // connected to it during the call (F2023 12.6.4.8.3).
+            if (_type == AST::decl_stmtType::Read && formatted && a_nml == nullptr &&
+                    a_unit != nullptr && !(a_fmt && ASR::is_a<ASR::IntegerConstant_t>(*a_fmt)) &&
+                    ASRUtils::is_character(*ASRUtils::expr_type(a_unit)) &&
+                    ASRUtils::extract_n_dims_from_ttype(ASRUtils::expr_type(a_unit)) <= 1) {
+                dtio_internal_unit_name = current_scope->get_unique_name("__lfortran_dtio_unit");
+                ASR::symbol_t* unit_sym = declare_implicit_variable2(loc,
+                    dtio_internal_unit_name, ASRUtils::intent_local,
+                    ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4)));
+                dtio_internal_unit = ASRUtils::EXPR(ASR::make_Var_t(al, loc, unit_sym));
+                overload_args.push_back(al, dtio_internal_unit);
+            } else {
+                overload_args.push_back(al, a_unit);
+            }
+            std::vector<int64_t> dt_v_list;
             if (formatted) {
                 if (a_fmt) {
                     // For user-defined derived-type I/O, the iotype argument
                     // should be "DT" (or "DT<suffix>"), not the full format
-                    // string like "(dt)" or "(dt'suffix')".
+                    // string like "(dt)" or "(dt'suffix')", and the v-list
+                    // of the edit descriptor is the `v_list` argument.
                     ASR::expr_t* iotype_arg = a_fmt;
-                    if (ASR::is_a<ASR::StringConstant_t>(*a_fmt)) {
-                        std::string fmt_str = ASR::down_cast<ASR::StringConstant_t>(a_fmt)->m_s;
-                        // Strip outer parentheses if present
-                        if (fmt_str.size() >= 2 && fmt_str[0] == '(' && fmt_str.back() == ')') {
-                            fmt_str = fmt_str.substr(1, fmt_str.size() - 2);
-                        }
-                        // Check if the format descriptor is "dt" (case-insensitive)
-                        if (fmt_str.size() >= 2 &&
-                            (fmt_str[0] == 'd' || fmt_str[0] == 'D') &&
-                            (fmt_str[1] == 't' || fmt_str[1] == 'T')) {
-                            std::string iotype_str = "DT";
-                            // Extract optional suffix (e.g., dt"mysuffix" or dt'mysuffix')
-                            if (fmt_str.size() > 2) {
-                                std::string suffix = fmt_str.substr(2);
-                                // Remove surrounding quotes if present
-                                if (suffix.size() >= 2 &&
-                                    ((suffix[0] == '\'' && suffix.back() == '\'') ||
-                                     (suffix[0] == '"' && suffix.back() == '"'))) {
-                                    suffix = suffix.substr(1, suffix.size() - 2);
-                                }
-                                iotype_str += suffix;
-                            }
-                            ASR::ttype_t* char_type = ASRUtils::TYPE(
-                                ASR::make_String_t(
-                                    al, loc, 1,
-                                    ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc,
-                                        static_cast<int64_t>(iotype_str.size()),
-                                        ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4)))),
-                                    ASR::string_length_kindType::ExpressionLength,
-                                    ASR::string_physical_typeType::DescriptorString));
-                            iotype_arg = ASRUtils::EXPR(
-                                ASR::make_StringConstant_t(al, loc, s2c(al, iotype_str), char_type));
-                        }
+                    std::string iotype_str;
+                    if (ASR::is_a<ASR::StringConstant_t>(*a_fmt) &&
+                            parse_dt_edit_descriptor(
+                                ASR::down_cast<ASR::StringConstant_t>(a_fmt)->m_s,
+                                iotype_str, dt_v_list)) {
+                        ASR::ttype_t* char_type = ASRUtils::TYPE(
+                            ASR::make_String_t(
+                                al, loc, 1,
+                                ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc,
+                                    static_cast<int64_t>(iotype_str.size()),
+                                    ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4)))),
+                                ASR::string_length_kindType::ExpressionLength,
+                                ASR::string_physical_typeType::DescriptorString));
+                        iotype_arg = ASRUtils::EXPR(
+                            ASR::make_StringConstant_t(al, loc, s2c(al, iotype_str), char_type));
                     }
                     overload_args.push_back(al, iotype_arg);
                 } else {
@@ -3933,12 +4054,17 @@ public:
                 ASR::dimension_t dim;
                 dim.loc = loc;
                 dim.m_start = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, 1, int_type));
-                dim.m_length = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, 0, int_type));
+                dim.m_length = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc,
+                    static_cast<int64_t>(dt_v_list.size()), int_type));
                 dims.push_back(al, dim);
                 ASR::ttype_t* arr_type = ASRUtils::TYPE(ASR::make_Array_t(al, loc, int_type,
                     dims.p, dims.n, ASR::array_physical_typeType::FixedSizeArray, ASR::memory_spaceType::Global));
                 Vec<ASR::expr_t*> arr_args;
-                arr_args.reserve(al, 0);
+                arr_args.reserve(al, dt_v_list.size());
+                for (int64_t v : dt_v_list) {
+                    arr_args.push_back(al, ASRUtils::EXPR(
+                        ASR::make_IntegerConstant_t(al, loc, v, int_type)));
+                }
                 overload_args.push_back(al, ASRUtils::EXPR(ASRUtils::make_ArrayConstructor_t_util(
                     al, loc, arr_args.p, arr_args.n, arr_type, ASR::arraystorageType::ColMajor)));
             }
@@ -4114,6 +4240,10 @@ public:
                 needs_internal_iostat = true;
             } else {
                 // No DTIO overload found; remove temp variables from scope
+                if (dtio_internal_unit != nullptr) {
+                    current_scope->erase_symbol(dtio_internal_unit_name);
+                    dtio_internal_unit = nullptr;
+                }
                 if (!tmp_iostat_name.empty()) {
                     current_scope->erase_symbol(tmp_iostat_name);
                 }
@@ -4291,7 +4421,18 @@ public:
             file_write->m_label = m_label;
             tmp_vec.push_back(file_write_asr_t);
         }
+        if (dtio_internal_unit != nullptr) {
+            tmp_vec.push_back(make_dtio_internal_read_call(
+                ASRUtils::is_array(ASRUtils::expr_type(a_unit))
+                    ? "dtio_internal_read_begin_array"
+                    : "dtio_internal_read_begin_scalar",
+                dtio_internal_unit, a_unit, loc));
+        }
         tmp_vec.push_back(tmp);
+        if (dtio_internal_unit != nullptr) {
+            tmp_vec.push_back(make_dtio_internal_read_call("dtio_internal_read_end",
+                dtio_internal_unit, nullptr, loc));
+        }
         if (has_read_labels) {
             emit_read_label_branches(tmp, end_label, err_label, eor_label,
                 a_iostat, inserted_iostat, loc, tmp_vec);

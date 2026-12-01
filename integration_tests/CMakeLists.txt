@@ -4394,6 +4394,7 @@ RUN(NAME file_76 LABELS gfortran llvm)
 RUN(NAME file_76_fail LABELS gfortran llvm FAIL)
 RUN(NAME file_77 LABELS gfortran llvm) # write to a never-opened unit goes to fort.<unit> (#3924)
 RUN(NAME file_78 LABELS gfortran llvm) # ACCESS='APPEND' is sequential, positioned at end (#19453)
+RUN(NAME file_79 LABELS gfortran llvm) # DELIM= does not apply to output with an explicit format
 
 RUN(NAME file_close_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME file_close_02 LABELS gfortran llvm)
@@ -5588,6 +5589,7 @@ RUN(NAME dtio_write_17 LABELS gfortran llvm)
 RUN(NAME dtio_write_18 LABELS gfortran llvm) # list-directed write through a generic write(formatted) interface, stdlib string_type pattern (#7697)
 
 RUN(NAME do_loop_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc c cpp wasm mlir x86)
+RUN(NAME dtio_read_01 LABELS gfortran llvm) # defined input from an internal file, list-directed and DT with a v_list
 
 RUN(NAME iso_c_binding_01 LABELS lean gfortran llvm fortran)
 RUN(NAME iso_c_binding_02 LABELS gfortran llvm)
