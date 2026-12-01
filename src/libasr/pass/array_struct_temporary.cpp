@@ -3549,6 +3549,36 @@ static bool same_pure_array_call(ASR::FunctionCall_t* first,
     return true;
 }
 
+// A nonelemental array-valued call produces one whole array. It may be the
+// whole right-hand side or a subexpression such as `f(a) + 0`. An elemental
+// call is not included: it stays in the WHERE and runs per true element.
+static bool expr_has_nonelemental_array_call(ASR::expr_t* expr) {
+    if( expr == nullptr ) {
+        return false;
+    }
+    class FindCall: public ASR::BaseWalkVisitor<FindCall> {
+    public:
+        bool found = false;
+        FindCall() {
+            visit_compile_time_value = false;
+        }
+        void visit_FunctionCall(const ASR::FunctionCall_t& x) {
+            if( found ) {
+                return ;
+            }
+            if( !ASRUtils::is_elemental(x.m_name) &&
+                    ASRUtils::is_array(x.m_type) ) {
+                found = true;
+                return ;
+            }
+            ASR::BaseWalkVisitor<FindCall>::visit_FunctionCall(x);
+        }
+        void visit_ttype(const ASR::ttype_t& /*x*/) {}
+    } find;
+    find.visit_expr(*expr);
+    return find.found;
+}
+
 class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
 {
 
@@ -4697,6 +4727,12 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
                  is_vectorise_able(expr))) &&
             (expr->type != allowed_expr)
         ) {
+            // A nonelemental array call in WHERE must run when its statement
+            // is reached, after earlier assignments. A temporary here is
+            // inserted before the whole construct.
+            if( inside_where && expr_has_nonelemental_array_call(expr) ) {
+                return expr;
+            }
             visit_expr(*expr);
             ASR::expr_t* array_var_temporary = call_create_and_allocate_temporary_variable(expr, al, current_body, name_hint, current_scope, exprs_with_target);
             return array_var_temporary;
@@ -5898,7 +5934,8 @@ class ReplaceExprWithTemporary: public ASR::BaseExprReplacer<ReplaceExprWithTemp
         // A nonelemental array-valued function in WHERE is evaluated without
         // masked control (F2023 10.2.3.2). The whole result is saved here,
         // not one element passed back as the function result. visit_Where
-        // places this insertion after earlier assignments of the construct.
+        // places this insertion after earlier assignments of the construct,
+        // including when the call is not the whole right-hand side.
         // An elemental function stays in the construct and is evaluated per
         // true element.
         bool where_array_result = inside_where &&
@@ -6555,28 +6592,13 @@ class ReplaceExprWithTemporaryVisitor:
             &omit_current_statement);
     }
 
-    // The right-hand side is a nonelemental array-valued call, so the call
-    // produces one whole array, not one element of the target.
-    static bool is_nonelemental_array_call(ASR::expr_t* value) {
-        if( value == nullptr ) {
-            return false;
-        }
-        value = ASRUtils::get_past_array_physical_cast(value);
-        if( !ASR::is_a<ASR::FunctionCall_t>(*value) ) {
-            return false;
-        }
-        ASR::FunctionCall_t* call = ASR::down_cast<ASR::FunctionCall_t>(value);
-        return !ASRUtils::is_elemental(call->m_name) &&
-            ASRUtils::is_array(call->m_type);
-    }
-
     static bool is_where_array_call_assignment(ASR::stmt_t* stmt) {
         if( !ASR::is_a<ASR::Assignment_t>(*stmt) ) {
             return false;
         }
         ASR::Assignment_t* assignment = ASR::down_cast<ASR::Assignment_t>(stmt);
         return assignment->m_overloaded == nullptr &&
-            is_nonelemental_array_call(assignment->m_value);
+            expr_has_nonelemental_array_call(assignment->m_value);
     }
 
     static bool stmts_have_where_array_call(ASR::stmt_t** stmts, size_t n) {
@@ -6586,7 +6608,10 @@ class ReplaceExprWithTemporaryVisitor:
             }
             if( ASR::is_a<ASR::Where_t>(*stmts[i]) ) {
                 ASR::Where_t* nested = ASR::down_cast<ASR::Where_t>(stmts[i]);
-                if( stmts_have_where_array_call(nested->m_body, nested->n_body) ||
+                // A call in the nested mask runs when that construct is
+                // reached, after assignments already executed out here.
+                if( expr_has_nonelemental_array_call(nested->m_test) ||
+                        stmts_have_where_array_call(nested->m_body, nested->n_body) ||
                         stmts_have_where_array_call(nested->m_orelse, nested->n_orelse) ) {
                     return true;
                 }
@@ -6595,9 +6620,19 @@ class ReplaceExprWithTemporaryVisitor:
         return false;
     }
 
+    // Calls in the statements. The construct's own mask is evaluated before
+    // those statements, so it does not by itself require this split.
     static bool where_has_array_call(const ASR::Where_t& x) {
         return stmts_have_where_array_call(x.m_body, x.n_body) ||
             stmts_have_where_array_call(x.m_orelse, x.n_orelse);
+    }
+
+    // A nested construct is emitted on its own when its mask or its
+    // statements contain a call, so the mask call sees enclosing
+    // assignments that have already run and not those that have not.
+    static bool where_orders_array_call(const ASR::Where_t& x) {
+        return expr_has_nonelemental_array_call(x.m_test) ||
+            where_has_array_call(x);
     }
 
     ASR::expr_t* logical_not_array(ASR::expr_t* mask) {
@@ -6611,9 +6646,9 @@ class ReplaceExprWithTemporaryVisitor:
             ASRUtils::expr_type(left), nullptr));
     }
 
-    // `mask` is the control mask for every statement in this list. A bare
+    // `mask` is the control mask for every statement in this list. A
     // nonelemental array call is evaluated after the preceding statements,
-    // outside the mask, and assigned back under the same mask.
+    // outside the mask. The assignment that uses the result stays masked.
     void emit_where_chunk(ASR::expr_t* mask, Vec<ASR::stmt_t*>& chunk) {
         if( chunk.size() == 0 ) {
             return ;
@@ -6633,11 +6668,13 @@ class ReplaceExprWithTemporaryVisitor:
         for( size_t i = 0; i < n; i++ ) {
             ASR::stmt_t* stmt = stmts[i];
             if( is_where_array_call_assignment(stmt) ) {
+                // Flush first. Visiting the statement saves the call into
+                // current_body, which must follow the assignments it reads.
                 emit_where_chunk(mask, chunk);
                 visit_stmt(*stmt);
                 chunk.push_back(al, stmt);
             } else if( ASR::is_a<ASR::Where_t>(*stmt) &&
-                    where_has_array_call(*ASR::down_cast<ASR::Where_t>(stmt)) ) {
+                    where_orders_array_call(*ASR::down_cast<ASR::Where_t>(stmt)) ) {
                 emit_where_chunk(mask, chunk);
                 emit_ordered_where(*ASR::down_cast<ASR::Where_t>(stmt), mask);
             } else {
@@ -6704,8 +6741,9 @@ class ReplaceExprWithTemporaryVisitor:
             parent_body_for_where = current_body;
         }
         replacer.inside_where = true;
-        // Split around each bare nonelemental array call so the call runs
-        // after earlier assignments. The mask is saved once and reused.
+        // Split around each nonelemental array call so the call runs after
+        // earlier assignments, even when it is not the whole right-hand
+        // side. The mask is saved once and reused.
         if( !inside_where_copy && where_has_array_call(x) ) {
             emit_ordered_where(x, nullptr);
             omit_current_statement = true;
@@ -7165,10 +7203,12 @@ class ReplaceExprWithTemporaryVisitor:
 
 };
 
-// F2023 10.2.3.2: the mask is evaluated first, then each assignment in
-// order. A nonelemental array function that is the whole right-hand side
-// runs when that statement is reached, after earlier assignments and not
-// under the mask. An elsewhere statement is reached after the where-block.
+// F2023 10.2.3.2: the mask is evaluated first and saved, then each
+// assignment runs in order. A nonelemental array function runs when its
+// statement is reached, after earlier assignments and not under the mask,
+// whether or not the call is the whole right-hand side. A call in a nested
+// mask runs when that nested construct is reached. The saved mask is not
+// evaluated again. An elsewhere statement is reached after the where-block.
 void ReplaceExprWithTemporaryVisitor::emit_ordered_where(
         const ASR::Where_t& x, ASR::expr_t* inherited_mask) {
     bool evaluate_once_copy = replacer.evaluate_function_references_once;
