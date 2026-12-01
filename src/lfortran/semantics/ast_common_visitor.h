@@ -21263,7 +21263,7 @@ public:
                             elem_type, dims.p, dims.size(), ASR::abiType::Source, false, 
                             ASR::array_physical_typeType::DescriptorArray, false, false, true
                             );
-                        if (intrinsic_name == "move_alloc" &&
+                        if (intrinsic_name == "move_alloc" && rank > 0 &&
                                 ASRUtils::is_allocatable(variable->m_type)) {
                             desc_type = ASRUtils::TYPE(ASR::make_Allocatable_t(al,
                                 arg_expr->base.loc, desc_type));
