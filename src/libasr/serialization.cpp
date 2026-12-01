@@ -408,6 +408,28 @@ public:
 
 };
 
+// The value of a defined assignment is the second argument of its call, but
+// the module file stores them as two copies. Make them one node again.
+class ShareDefinedAssignmentValueVisitor :
+    public BaseWalkVisitor<ShareDefinedAssignmentValueVisitor>
+{
+public:
+    void visit_Assignment(const Assignment_t &x) {
+        BaseWalkVisitor<ShareDefinedAssignmentValueVisitor>::visit_Assignment(x);
+        if (x.m_overloaded == nullptr || !is_a<SubroutineCall_t>(*x.m_overloaded)) {
+            return;
+        }
+        SubroutineCall_t* call = down_cast<SubroutineCall_t>(x.m_overloaded);
+        if (call->n_args != 2 || call->m_args[1].m_value == nullptr) {
+            return;
+        }
+        expr_t* arg = ASRUtils::get_past_array_physical_cast(call->m_args[1].m_value);
+        if (arg->type == x.m_value->type) {
+            const_cast<Assignment_t&>(x).m_value = arg;
+        }
+    }
+};
+
 } // namespace ASR
 
 // Fix ExternalSymbol's symbol to point to symbols from `external_symtab`
@@ -438,6 +460,8 @@ ASR::asr_t* deserialize_asr(Allocator &al, const std::string &s,
     // Connect the `parent` member of symbol tables
     // Also set the `asr_owner` member correctly for all symbol tables
     ASR::fix_symbol_table_parents(*tu);
+    ASR::ShareDefinedAssignmentValueVisitor share_values;
+    share_values.visit_TranslationUnit(*tu);
 
 #if defined(WITH_LFORTRAN_ASSERT)
     diag::Diagnostics diagnostics;
