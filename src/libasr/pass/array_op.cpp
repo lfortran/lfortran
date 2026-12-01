@@ -3519,6 +3519,16 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
                     x.m_overloaded)->m_name)) {
             return ;
         }
+        // An elemental defined assignment assigns the value given to its call, which may be a temporary
+        if (x.m_overloaded != nullptr &&
+                ASR::is_a<ASR::SubroutineCall_t>(*x.m_overloaded)) {
+            ASR::SubroutineCall_t* call = ASR::down_cast<ASR::SubroutineCall_t>(
+                x.m_overloaded);
+            if (call->n_args == 2 && call->m_args[1].m_value != nullptr &&
+                    ASRUtils::is_array(ASRUtils::expr_type(call->m_args[1].m_value))) {
+                const_cast<ASR::Assignment_t&>(x).m_value = call->m_args[1].m_value;
+            }
+        }
         if (ASRUtils::is_simd_array(x.m_target)) {
             if( !(ASRUtils::is_allocatable(x.m_value) ||
                   ASRUtils::is_pointer(ASRUtils::expr_type(x.m_value))) ) {
