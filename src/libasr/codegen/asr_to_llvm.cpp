@@ -5945,9 +5945,135 @@ public:
                     *ASRUtils::extract_type(element_type));
                 llvm::Type* src_target_type = llvm_utils->get_type_from_ttype_t_util(
                     x.m_array, x_m_array_type, module.get());
-                // A constant `source` is already a pointer to its first element
-                bool source_is_element_pointer = ASRUtils::expr_value(x.m_array) != nullptr;
+                // A constant `source` or an array constructor is already a
+                // pointer to its first element
+                bool source_is_element_pointer = ASRUtils::expr_value(x.m_array) != nullptr ||
+                    ASR::is_a<ASR::ArrayConstructor_t>(*x.m_array);
+                llvm::Value* source_base = nullptr;
+                if (x.m_order != nullptr || is_struct_type) {
+                    source_base = source_is_element_pointer ? array :
+                        llvm_utils->create_gep2(src_target_type, array, 0);
+                }
                 int64_t copy_size = std::min(source_size, target_size);
+
+                // With `order`, element `i` of the result is element
+                // `order_source_index(i)` of `source` followed by `pad`.
+                std::function<llvm::Value*(int64_t)> order_source_index;
+                llvm::Type* i64_type = llvm::Type::getInt64Ty(context);
+                std::vector<llvm::Value*> shape_values;
+                llvm::Value* order_data_base = nullptr;
+                llvm::Type* llvm_order_type = nullptr;
+                llvm::ArrayType* idx_arr_type = nullptr;
+                llvm::Value* I_arr = nullptr;
+                if (x.m_order != nullptr) {
+                    this->visit_expr(*x.m_order);
+                    llvm::Value* order_base = tmp;
+
+                    ASR::dimension_t* result_dims = nullptr;
+                    size_t rank = ASRUtils::extract_dimensions_from_ttype(x.m_type, result_dims);
+                    int64_t n = static_cast<int64_t>(rank);
+                    ASR::ttype_t* order_elem_type = ASRUtils::type_get_past_array(
+                        ASRUtils::type_get_past_allocatable(
+                        ASRUtils::type_get_past_pointer(ASRUtils::expr_type(x.m_order))));
+                    llvm_order_type = llvm_utils->get_el_type(x.m_order, order_elem_type, module.get());
+                    llvm::Type* order_array_type = llvm_utils->get_type_from_ttype_t_util(
+                        x.m_order, ASRUtils::type_get_past_allocatable_pointer(ASRUtils::expr_type(x.m_order)), module.get());
+
+                    order_data_base = order_base;
+                    ASR::array_physical_typeType order_physical_type = ASRUtils::extract_physical_type(ASRUtils::expr_type(x.m_order));
+                    if (order_physical_type == ASR::array_physical_typeType::DescriptorArray) {
+                        order_data_base = llvm_utils->create_gep2(order_array_type, order_base, 0);
+                        order_data_base = llvm_utils->CreateLoad2(llvm_order_type->getPointerTo(), order_data_base);
+                    } else if (order_physical_type == ASR::array_physical_typeType::FixedSizeArray && 
+                                !ASRUtils::expr_value(x.m_order)) {
+                        order_data_base = llvm_utils->create_gep2(order_array_type, order_base, 0);
+                    }
+
+                    ASR::ttype_t* shape_expr_type = ASRUtils::expr_type(x.m_shape);
+                    ASR::ttype_t* shape_elem_type = ASRUtils::type_get_past_array(
+                        ASRUtils::type_get_past_allocatable(
+                        ASRUtils::type_get_past_pointer(shape_expr_type)));
+                    llvm::Type* llvm_shape_type = llvm_utils->get_el_type(x.m_shape, shape_elem_type, module.get());
+                    llvm::Type* shape_array_type = llvm_utils->get_type_from_ttype_t_util(
+                        x.m_shape, shape_expr_type, module.get());
+
+                    llvm::Value* shape_data_base = shape;
+                    ASR::array_physical_typeType shape_physical_type = ASRUtils::extract_physical_type(shape_expr_type);
+                    if (shape_physical_type == ASR::array_physical_typeType::DescriptorArray) {
+                        shape_data_base = llvm_utils->create_gep2(shape_array_type, shape, 0);
+                        shape_data_base = llvm_utils->CreateLoad2(llvm_shape_type->getPointerTo(), shape_data_base);
+                    } else if (shape_physical_type == ASR::array_physical_typeType::FixedSizeArray &&
+                                !ASRUtils::expr_value(x.m_shape)) {
+                        shape_data_base = llvm_utils->create_gep2(shape_array_type, shape, 0);
+                    }
+
+                    shape_values.resize(n);
+                    for (int64_t i = 0; i < n; i++) {
+                        int64_t shape_i = -1;
+                        bool shape_is_constant = ASRUtils::extract_value(result_dims[i].m_length, shape_i);
+                        if (shape_is_constant) {
+                            shape_values[i] = llvm::ConstantInt::get(context, llvm::APInt(64, shape_i));
+                        } else {
+                            llvm::Value* shape_i_val = llvm_utils->CreateLoad2(
+                                llvm_shape_type,
+                                llvm_utils->create_ptr_gep2(
+                                    llvm_shape_type,
+                                    shape_data_base,
+                                    llvm::ConstantInt::get(context, llvm::APInt(32, i))));
+                            shape_values[i] = builder->CreateSExtOrTrunc(shape_i_val, i64_type);
+                        }
+                    }
+
+                    idx_arr_type = llvm::ArrayType::get(i64_type, n);
+                    I_arr = llvm_utils->CreateAlloca(idx_arr_type, nullptr, "reshape_I");
+                    order_source_index = [&, n](int64_t i) -> llvm::Value* {
+                        llvm::Value* temp_val = llvm::ConstantInt::get(context, llvm::APInt(64, i));
+                        // Decode result linear index i into result subscripts
+                        // in normal Fortran column-major order.
+                        for (int64_t j = 0; j < n; j++) {
+                            llvm::Value* shape_dim = shape_values[j];
+
+                            llvm::Value* d_j = builder->CreateSRem(temp_val, shape_dim);
+                            temp_val = builder->CreateSDiv(temp_val, shape_dim);
+
+                            llvm::Value* I_j_ptr = llvm_utils->create_gep2(
+                                idx_arr_type, I_arr,
+                                llvm::ConstantInt::get(context, llvm::APInt(64, j)));
+                            builder->CreateStore(d_j, I_j_ptr);
+                        }
+
+                        // Build source linear index using ORDER permutation.
+                        llvm::Value* source_index = llvm::ConstantInt::get(context, llvm::APInt(64, 0));
+                        llvm::Value* stride = llvm::ConstantInt::get(context, llvm::APInt(64, 1));
+                        for (int64_t j = 0; j < n; j++) {
+                            llvm::Value* order_j = llvm_utils->CreateLoad2(
+                                llvm_order_type,
+                                llvm_utils->create_ptr_gep2(
+                                    llvm_order_type, order_data_base,
+                                    llvm::ConstantInt::get(context, llvm::APInt(32, j))));
+                            order_j = builder->CreateSExtOrTrunc(order_j, i64_type);
+                            llvm::Value* dim = builder->CreateSub(order_j,
+                                llvm::ConstantInt::get(context, llvm::APInt(64, 1)));
+
+                            llvm::Value* I_dim_ptr = llvm_utils->create_gep2(idx_arr_type, I_arr, dim);
+                            llvm::Value* I_dim = llvm_utils->CreateLoad2(i64_type, I_dim_ptr);
+                            llvm::Value* term = builder->CreateMul(I_dim, stride);
+                            source_index = builder->CreateAdd(source_index, term);
+
+                            llvm::Value* shape_dim = shape_values[0];
+                            for (int64_t k = 1; k < n; k++) {
+                                llvm::Value* cond = builder->CreateICmpEQ(dim,
+                                    llvm::ConstantInt::get(context, llvm::APInt(64, k)));
+                                shape_dim = builder->CreateSelect(cond,
+                                    shape_values[k],
+                                    shape_dim);
+                            }
+                            stride = builder->CreateMul(stride, shape_dim);
+                        }
+                        return source_index;
+                    };
+                }
+
                 if (is_struct_type) {
                     // Struct types with allocatable components need element-wise
                     // deep copy; a flat memcpy would share allocatable pointers.
@@ -5977,15 +6103,32 @@ public:
                         builder->CreateStore(builder->CreateAdd(idx_val,
                             llvm::ConstantInt::get(i64_ty, 1)), elem_idx);
                     });
-                    for (int64_t i = 0; i < copy_size; i++) {
-                        llvm::Value* src_elem = source_is_element_pointer ?
-                            llvm_utils->create_ptr_gep2(llvm_data_type, array, checked_integer_cast<int>(i)) :
-                            llvm_utils->create_gep2(src_target_type, array, checked_integer_cast<int>(i));
-                        llvm::Value* dest_elem = builder->CreateConstGEP2_32(
-                            flat_target_type, target, 0, checked_integer_cast<unsigned>(i));
-                        llvm_utils->deepcopy(const_cast<ASR::expr_t*>(x.m_array),
-                            src_elem, dest_elem, element_type, element_type,
-                            module.get());
+                    if (x.m_order != nullptr) {
+                        // Each result element is deep copied from the
+                        // `source` element that `order` maps to it.
+                        for (int64_t i = 0; i < target_size; i++) {
+                            llvm::Value* source_index = order_source_index(i);
+                            llvm::Value* dest_elem = builder->CreateConstGEP2_32(
+                                flat_target_type, target, 0, checked_integer_cast<unsigned>(i));
+                            llvm_utils->create_if_else(builder->CreateICmpSLT(source_index,
+                                    llvm::ConstantInt::get(i64_type, source_size)), [&]() {
+                                llvm::Value* src_elem = llvm_utils->create_ptr_gep2(
+                                    llvm_data_type, source_base, source_index);
+                                llvm_utils->deepcopy(const_cast<ASR::expr_t*>(x.m_array),
+                                    src_elem, dest_elem, element_type, element_type,
+                                    module.get());
+                            }, []() {});
+                        }
+                    } else {
+                        for (int64_t i = 0; i < copy_size; i++) {
+                            llvm::Value* src_elem = llvm_utils->create_ptr_gep2(
+                                llvm_data_type, source_base, checked_integer_cast<int>(i));
+                            llvm::Value* dest_elem = builder->CreateConstGEP2_32(
+                                flat_target_type, target, 0, checked_integer_cast<unsigned>(i));
+                            llvm_utils->deepcopy(const_cast<ASR::expr_t*>(x.m_array),
+                                src_elem, dest_elem, element_type, element_type,
+                                module.get());
+                        }
                     }
                 } else {
                     llvm::Value* copy_bytes = llvm::ConstantInt::get(
@@ -6016,137 +6159,22 @@ public:
                                 builder->CreateConstGEP1_32(llvm_data_type, target_, checked_integer_cast<unsigned>(i)));
                         }
                     }
-                }
-
-                if (x.m_order != nullptr) {
-                    this->visit_expr(*x.m_order);
-                    llvm::Value* order_base = tmp;
-
-                    ASR::dimension_t* result_dims = nullptr;
-                    size_t rank = ASRUtils::extract_dimensions_from_ttype(x.m_type, result_dims);
-                    int64_t n = static_cast<int64_t>(rank);
-                    ASR::ttype_t* order_elem_type = ASRUtils::type_get_past_array(
-                        ASRUtils::type_get_past_allocatable(
-                        ASRUtils::type_get_past_pointer(ASRUtils::expr_type(x.m_order))));
-                    llvm::Type* llvm_order_type = llvm_utils->get_el_type(x.m_order, order_elem_type, module.get());
-                    llvm::Type* order_array_type = llvm_utils->get_type_from_ttype_t_util(
-                        x.m_order, ASRUtils::type_get_past_allocatable_pointer(ASRUtils::expr_type(x.m_order)), module.get());
-
-                    llvm::Value* order_data_base = order_base;
-                    ASR::array_physical_typeType order_physical_type = ASRUtils::extract_physical_type(ASRUtils::expr_type(x.m_order));
-                    if (order_physical_type == ASR::array_physical_typeType::DescriptorArray) {
-                        order_data_base = llvm_utils->create_gep2(order_array_type, order_base, 0);
-                        order_data_base = llvm_utils->CreateLoad2(llvm_order_type->getPointerTo(), order_data_base);
-                    } else if (order_physical_type == ASR::array_physical_typeType::FixedSizeArray && 
-                                !ASRUtils::expr_value(x.m_order)) {
-                        order_data_base = llvm_utils->create_gep2(order_array_type, order_base, 0);
-                    }
-
-                    ASR::ttype_t* shape_expr_type = ASRUtils::expr_type(x.m_shape);
-                    ASR::ttype_t* shape_elem_type = ASRUtils::type_get_past_array(
-                        ASRUtils::type_get_past_allocatable(
-                        ASRUtils::type_get_past_pointer(shape_expr_type)));
-                    llvm::Type* llvm_shape_type = llvm_utils->get_el_type(x.m_shape, shape_elem_type, module.get());
-                    llvm::Type* shape_array_type = llvm_utils->get_type_from_ttype_t_util(
-                        x.m_shape, shape_expr_type, module.get());
-
-                    llvm::Value* shape_data_base = shape;
-                    ASR::array_physical_typeType shape_physical_type = ASRUtils::extract_physical_type(shape_expr_type);
-                    if (shape_physical_type == ASR::array_physical_typeType::DescriptorArray) {
-                        shape_data_base = llvm_utils->create_gep2(shape_array_type, shape, 0);
-                        shape_data_base = llvm_utils->CreateLoad2(llvm_shape_type->getPointerTo(), shape_data_base);
-                    } else if (shape_physical_type == ASR::array_physical_typeType::FixedSizeArray &&
-                                !ASRUtils::expr_value(x.m_shape)) {
-                        shape_data_base = llvm_utils->create_gep2(shape_array_type, shape, 0);
-                    }
-
-                    std::vector<llvm::Value*> shape_values(n);
-                    for (int64_t i = 0; i < n; i++) {
-                        int64_t shape_i = -1;
-                        bool shape_is_constant = ASRUtils::extract_value(result_dims[i].m_length, shape_i);
-                        if (shape_is_constant) {
-                            shape_values[i] = llvm::ConstantInt::get(context, llvm::APInt(64, shape_i));
-                        } else {
-                            llvm::Value* shape_i_val = llvm_utils->CreateLoad2(
-                                llvm_shape_type,
-                                llvm_utils->create_ptr_gep2(
-                                    llvm_shape_type,
-                                    shape_data_base,
-                                    llvm::ConstantInt::get(context, llvm::APInt(32, i))));
-                            shape_values[i] = builder->CreateSExtOrTrunc(shape_i_val, llvm::Type::getInt64Ty(context));
+                    if (x.m_order != nullptr) {
+                        for (int64_t i = 0; i < target_size; i++) {
+                            llvm::Value* source_index = order_source_index(i);
+                            llvm::Value* in_source = builder->CreateICmpSLT(
+                                source_index,
+                                llvm::ConstantInt::get(context, llvm::APInt(64, source_size)));
+                            llvm::Value* safe_source_index = builder->CreateSelect(
+                                in_source,
+                                source_index,
+                                llvm::ConstantInt::get(context, llvm::APInt(64, 0)));
+                            llvm::Value* source_elem = llvm_utils->CreateLoad2(
+                                llvm_data_type,
+                                llvm_utils->create_ptr_gep2(llvm_data_type, source_base, safe_source_index));
+                            builder->CreateStore(source_elem,
+                                builder->CreateConstGEP1_32(llvm_data_type, target_, checked_integer_cast<unsigned>(i)));
                         }
-                    }
-
-                    llvm::Value* source_base = source_is_element_pointer ? array :
-                        llvm_utils->create_gep2(src_target_type, array, 0);
-
-                    llvm::ArrayType* idx_arr_type = llvm::ArrayType::get(llvm::Type::getInt64Ty(context), n);
-                    llvm::Value* I_arr = llvm_utils->CreateAlloca(idx_arr_type, nullptr, "reshape_I");
-                    for (int64_t i = 0; i < target_size; i++) {
-                        llvm::Value* temp_val = llvm::ConstantInt::get(context, llvm::APInt(64, i));
-                        for (int64_t j = 0; j < n; j++) {
-                            llvm::Value* ij_ptr = llvm_utils->create_gep2(
-                                idx_arr_type, I_arr,
-                                llvm::ConstantInt::get(context, llvm::APInt(64, j)));
-                            builder->CreateStore(llvm::ConstantInt::get(context, llvm::APInt(64, 0)), ij_ptr);
-                        }
-
-                        // Decode result linear index i into result subscripts
-                        // in normal Fortran column-major order.
-                        for (int64_t j = 0; j < n; j++) {
-                            llvm::Value* shape_dim = shape_values[j];
-
-                            llvm::Value* d_j = builder->CreateSRem(temp_val, shape_dim);
-                            temp_val = builder->CreateSDiv(temp_val, shape_dim);
-
-                            llvm::Value* I_j_ptr = llvm_utils->create_gep2(
-                                idx_arr_type, I_arr,
-                                llvm::ConstantInt::get(context, llvm::APInt(64, j)));
-                            builder->CreateStore(d_j, I_j_ptr);
-                        }
-
-                        // Build source linear index using ORDER permutation.
-                        llvm::Value* source_index = llvm::ConstantInt::get(context, llvm::APInt(64, 0));
-                        llvm::Value* stride = llvm::ConstantInt::get(context, llvm::APInt(64, 1));
-                        for (int64_t j = 0; j < n; j++) {
-                            llvm::Value* order_j = llvm_utils->CreateLoad2(
-                                llvm_order_type,
-                                llvm_utils->create_ptr_gep2(
-                                    llvm_order_type, order_data_base,
-                                    llvm::ConstantInt::get(context, llvm::APInt(32, j))));
-                            order_j = builder->CreateSExtOrTrunc(order_j, llvm::Type::getInt64Ty(context));
-                            llvm::Value* dim = builder->CreateSub(order_j,
-                                llvm::ConstantInt::get(context, llvm::APInt(64, 1)));
-
-                            llvm::Value* I_dim_ptr = llvm_utils->create_gep2(idx_arr_type, I_arr, dim);
-                            llvm::Value* I_dim = llvm_utils->CreateLoad2(llvm::Type::getInt64Ty(context), I_dim_ptr);
-                            llvm::Value* term = builder->CreateMul(I_dim, stride);
-                            source_index = builder->CreateAdd(source_index, term);
-
-                            llvm::Value* shape_dim = shape_values[0];
-                            for (int64_t k = 1; k < n; k++) {
-                                llvm::Value* cond = builder->CreateICmpEQ(dim,
-                                    llvm::ConstantInt::get(context, llvm::APInt(64, k)));
-                                shape_dim = builder->CreateSelect(cond,
-                                    shape_values[k],
-                                    shape_dim);
-                            }
-                            stride = builder->CreateMul(stride, shape_dim);
-                        }
-
-                        llvm::Value* in_source = builder->CreateICmpSLT(
-                            source_index,
-                            llvm::ConstantInt::get(context, llvm::APInt(64, source_size)));
-                        llvm::Value* safe_source_index = builder->CreateSelect(
-                            in_source,
-                            source_index,
-                            llvm::ConstantInt::get(context, llvm::APInt(64, 0)));
-                        llvm::Value* source_elem = llvm_utils->CreateLoad2(
-                            llvm_data_type,
-                            llvm_utils->create_ptr_gep2(llvm_data_type, source_base, safe_source_index));
-
-                        builder->CreateStore(source_elem,
-                            builder->CreateConstGEP1_32(llvm_data_type, target_, checked_integer_cast<unsigned>(i)));
                     }
                 }
                 tmp = target;
