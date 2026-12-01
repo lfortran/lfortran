@@ -1564,128 +1564,93 @@ static inline void push_reduce_zero_assignment(Allocator& al, const Location& lo
     }
 }
 
-static inline void generate_body_for_reduce_array_input(Allocator& al, const Location& loc,
-    ASR::expr_t* array, ASR::expr_t* operation, ASR::expr_t* return_var, SymbolTable* fn_scope,
-    Vec<ASR::stmt_t*>& fn_body,
-    ASR::symbol_t* caller_array_struct_sym,
-    int index_kind = 4) {
-    ASRBuilder builder(al, loc);
+// Builds the body of `reduce`: `result` (one element, or one per position
+// along the other dimensions when `dim` is given) starts as the first element
+// of `array` that `mask` selects, and `operation` folds the other selected
+// elements into it in array element order. With no selected element,
+// `result` keeps the zero assigned first.
+static inline void generate_body_for_reduce(Allocator& al, const Location& loc,
+    ASR::expr_t* array, ASR::expr_t* operation, ASR::expr_t* dim, ASR::expr_t* mask,
+    ASR::expr_t* result, SymbolTable* fn_scope, Vec<ASR::stmt_t*>& fn_body,
+    ASR::symbol_t* caller_array_struct_sym, int index_kind) {
+    ASRBuilder b(al, loc);
+    ASR::symbol_t* struct_sym = get_reduce_struct_sym(array, caller_array_struct_sym);
+    ASR::ttype_t* element_type = ASRUtils::duplicate_type_without_dims(al,
+        ASRUtils::expr_type(array), loc);
+    ASR::expr_t* found = b.Variable(fn_scope, fn_scope->get_unique_name("found", false),
+        ASRUtils::TYPE(ASR::make_Logical_t(al, loc, 4)), ASR::intentType::Local);
+    int n_dims = ASRUtils::extract_n_dims_from_ttype(ASRUtils::expr_type(array));
     Vec<ASR::expr_t*> idx_vars;
-    Vec<ASR::stmt_t*> doloop_body;
-    builder.generate_reduction_intrinsic_stmts_for_scalar_output(loc,
-        array, fn_scope, fn_body, idx_vars, doloop_body,
-        [=, &al, &fn_body, &builder] {
-            push_reduce_zero_assignment(al, loc, builder, return_var,
-                get_reduce_struct_sym(array, caller_array_struct_sym), fn_scope, fn_body);
-        },
-        [=, &al, &idx_vars, &doloop_body, &builder, &operation] () {
-            ASR::expr_t* array_ref = PassUtils::create_array_ref(array, idx_vars, al);
-            ASR::ttype_t* array_type = ASRUtils::expr_type(array);
-            ASR::ttype_t* element_type = ASRUtils::duplicate_type_without_dims(al, array_type, loc);
-            ASR::expr_t* reduce_val = make_reduce_op_call(al, loc, builder, operation,
-                return_var, array_ref, element_type);
-            ASR::stmt_t* loop_invariant = builder.Assignment(return_var, reduce_val);
-            doloop_body.push_back(al, loop_invariant);
-        }, index_kind);
-}
+    PassUtils::create_idx_vars(idx_vars, n_dims, loc, al, fn_scope, "_i", index_kind);
 
-static inline void generate_body_for_reduce_array_mask_input(Allocator& al, const Location& loc,
-    ASR::expr_t* array, ASR::expr_t* mask, ASR::expr_t* operation, ASR::expr_t* return_var,
-    SymbolTable* fn_scope, Vec<ASR::stmt_t*>& fn_body,
-    ASR::symbol_t* caller_array_struct_sym,
-    int index_kind = 4) {
-    ASRBuilder builder(al, loc);
-    Vec<ASR::expr_t*> idx_vars;
-    Vec<ASR::stmt_t*> doloop_body;
-    builder.generate_reduction_intrinsic_stmts_for_scalar_output(loc,
-        array, fn_scope, fn_body, idx_vars, doloop_body,
-        [=, &al, &fn_body, &builder] {
-            push_reduce_zero_assignment(al, loc, builder, return_var,
-                get_reduce_struct_sym(array, caller_array_struct_sym), fn_scope, fn_body);
-        },
-        [=, &al, &idx_vars, &doloop_body, &builder, &operation] () {
-            ASR::expr_t* array_ref = PassUtils::create_array_ref(array, idx_vars, al);
-            ASR::expr_t* mask_ref = PassUtils::create_array_ref(mask, idx_vars, al);
-            ASR::ttype_t* array_type = ASRUtils::expr_type(array);
-            ASR::ttype_t* element_type = ASRUtils::duplicate_type_without_dims(al, array_type, loc);
-            ASR::expr_t* reduce_val = make_reduce_op_call(al, loc, builder, operation,
-                return_var, array_ref, element_type);
-            ASR::stmt_t* loop_invariant = builder.Assignment(return_var, reduce_val);
-            Vec<ASR::stmt_t*> if_mask;
-            if_mask.reserve(al, 1);
-            if_mask.push_back(al, loop_invariant);
-            ASR::stmt_t* if_mask_ = ASRUtils::STMT(ASR::make_If_t(al, loc,
-                                        nullptr,
-                                        mask_ref, if_mask.p, if_mask.size(),
-                                        nullptr, 0));
-            doloop_body.push_back(al, if_mask_);
-    }, index_kind);
-}
+    // `target` starts as the first selected element and takes
+    // `operation(target, element)` for each one after it.
+    auto fold = [&](ASR::expr_t* target) {
+        ASR::expr_t* array_ref = PassUtils::create_array_ref(array, idx_vars, al, fn_scope);
+        ASR::stmt_t* stmt = b.If(found,
+            {b.Assignment(target, make_reduce_op_call(al, loc, b, operation,
+                target, array_ref, element_type))},
+            {b.Assignment(target, array_ref), b.Assignment(found, b.logical_true())});
+        if (mask != nullptr) {
+            stmt = b.If(PassUtils::create_array_ref(mask, idx_vars, al, fn_scope), {stmt}, {});
+        }
+        return stmt;
+    };
+    // Loops over the dimensions `dims` of `array`, the first one innermost.
+    auto loops = [&](const std::vector<int>& dims, std::vector<ASR::stmt_t*> body) {
+        for (int d: dims) {
+            body = {b.DoLoop(idx_vars[d],
+                PassUtils::get_bound(array, d + 1, "lbound", al, index_kind),
+                PassUtils::get_bound(array, d + 1, "ubound", al, index_kind), body)};
+        }
+        return body;
+    };
+    // Starts `target` from zero and folds the elements along `dims` into it.
+    auto reduce_into = [&](ASR::expr_t* target, const std::vector<int>& dims) {
+        Vec<ASR::stmt_t*> start;
+        start.reserve(al, 2);
+        push_reduce_zero_assignment(al, loc, b, target, struct_sym, fn_scope, start);
+        start.push_back(al, b.Assignment(found, b.logical_false()));
+        std::vector<ASR::stmt_t*> body(start.p, start.p + start.size());
+        for (ASR::stmt_t* s: loops(dims, {fold(target)})) {
+            body.push_back(s);
+        }
+        return body;
+    };
 
-static inline void generate_body_for_reduce_array_dim_input(
-    Allocator& al, const Location& loc,
-    ASR::expr_t* array, ASR::expr_t* dim, ASR::expr_t* operation, ASR::expr_t* result,
-    SymbolTable* fn_scope, Vec<ASR::stmt_t*>& fn_body,
-    ASR::symbol_t* caller_array_struct_sym,
-    int index_kind = 4) {
-    ASRBuilder builder(al, loc);
-    Vec<ASR::expr_t*> idx_vars, target_idx_vars;
-    Vec<ASR::stmt_t*> doloop_body;
-    builder.generate_reduction_intrinsic_stmts_for_array_output(
-        loc, array, dim, fn_scope, fn_body,
-        idx_vars, target_idx_vars, doloop_body,
-        [=, &al, &fn_body, &builder] () {
-            push_reduce_zero_assignment(al, loc, builder, result,
-                get_reduce_struct_sym(array, caller_array_struct_sym), fn_scope, fn_body);
-        },
-        [=, &al, &idx_vars, &target_idx_vars, &doloop_body, &builder, &result, &operation] () {
-            ASR::expr_t* result_ref = PassUtils::create_array_ref(result, target_idx_vars, al);
-            ASR::expr_t* array_ref = PassUtils::create_array_ref(array, idx_vars, al);
-            ASR::ttype_t* array_type = ASRUtils::expr_type(array);
-            ASR::ttype_t* element_type = ASRUtils::duplicate_type_without_dims(al, array_type, loc);
-            ASR::expr_t* reduce_val = make_reduce_op_call(al, loc, builder, operation,
-                result_ref, array_ref, element_type);
-            ASR::stmt_t* loop_invariant = builder.Assignment(result_ref, reduce_val);
-            doloop_body.push_back(al, loop_invariant);
-        }, index_kind);
-}
-
-static inline void generate_body_for_reduce_array_dim_mask_input(
-    Allocator& al, const Location& loc,
-    ASR::expr_t* array, ASR::expr_t* dim,
-    ASR::expr_t* mask, ASR::expr_t* operation, ASR::expr_t* result,
-    SymbolTable* fn_scope, Vec<ASR::stmt_t*>& fn_body,
-    ASR::symbol_t* caller_array_struct_sym,
-    int index_kind = 4) {
-    ASRBuilder builder(al, loc);
-    Vec<ASR::expr_t*> idx_vars, target_idx_vars;
-    Vec<ASR::stmt_t*> doloop_body;
-    builder.generate_reduction_intrinsic_stmts_for_array_output(
-        loc, array, dim, fn_scope, fn_body,
-        idx_vars, target_idx_vars, doloop_body,
-        [=, &al, &fn_body, &builder] () {
-            push_reduce_zero_assignment(al, loc, builder, result,
-                get_reduce_struct_sym(array, caller_array_struct_sym), fn_scope, fn_body);
-        },
-        [=, &al, &idx_vars, &target_idx_vars, &doloop_body, &builder, &result, &operation] () {
-            ASR::expr_t* result_ref = PassUtils::create_array_ref(result, target_idx_vars, al);
-            ASR::expr_t* array_ref = PassUtils::create_array_ref(array, idx_vars, al);
-            ASR::expr_t* mask_ref = PassUtils::create_array_ref(mask, idx_vars, al);
-            ASR::ttype_t* array_type = ASRUtils::expr_type(array);
-            ASR::ttype_t* element_type = ASRUtils::duplicate_type_without_dims(al, array_type, loc);
-            ASR::expr_t* reduce_val = make_reduce_op_call(al, loc, builder, operation,
-                result_ref, array_ref, element_type);
-            ASR::stmt_t* loop_invariant = builder.Assignment(result_ref, reduce_val);
-            Vec<ASR::stmt_t*> if_mask;
-            if_mask.reserve(al, 1);
-            if_mask.push_back(al, loop_invariant);
-            ASR::stmt_t* if_mask_ = ASRUtils::STMT(ASR::make_If_t(al, loc,
-                                        nullptr,
-                                        mask_ref, if_mask.p, if_mask.size(),
-                                        nullptr, 0));
-            doloop_body.push_back(al, if_mask_);
-        }, index_kind
-    );
+    if (dim == nullptr) {
+        std::vector<int> all_dims;
+        for (int d = 0; d < n_dims; d++) {
+            all_dims.push_back(d);
+        }
+        for (ASR::stmt_t* s: reduce_into(result, all_dims)) {
+            fn_body.push_back(al, s);
+        }
+        return;
+    }
+    // One branch per value of `dim`; the loop along `dim` is innermost, so
+    // each element of `result` is done before the next one starts.
+    std::vector<ASR::stmt_t*> else_body;
+    for (int i = n_dims; i >= 1; i--) {
+        Vec<ASR::expr_t*> target_idx_vars;
+        target_idx_vars.reserve(al, n_dims - 1);
+        std::vector<int> other_dims;
+        for (int d = 0; d < n_dims; d++) {
+            if (d != i - 1) {
+                target_idx_vars.push_back(al, idx_vars[d]);
+                other_dims.push_back(d);
+            }
+        }
+        ASR::expr_t* target = result;
+        if (n_dims > 1) {
+            target = PassUtils::create_array_ref(result, target_idx_vars, al, fn_scope);
+        }
+        std::vector<ASR::stmt_t*> branch = loops(other_dims, reduce_into(target, {i - 1}));
+        ASR::expr_t* dim_value = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, i,
+            ASRUtils::expr_type(dim)));
+        else_body = {b.If(b.Eq(dim, dim_value), branch, else_body)};
+    }
+    fn_body.push_back(al, else_body[0]);
 }
 
 static inline ASR::expr_t* instantiate_ArrIntrinsic(Allocator &al,
@@ -4766,7 +4731,7 @@ namespace Reduce {
             static_cast<int64_t>(IntrinsicArrayFunctions::Reduce));
         ASRBuilder builder(al, loc);
         ASRBuilder& b = builder;
-        int64_t id_array = 0, id_array_dim = 1, id_array_mask = 2, id_array_dim_mask = 3;
+        int64_t id_array_dim = 1, id_array_mask = 2, id_array_dim_mask = 3;
 
         ASR::ttype_t* arg_type = ASRUtils::type_get_past_allocatable(
             ASRUtils::type_get_past_pointer(arg_types[0]));
@@ -4929,18 +4894,13 @@ namespace Reduce {
         } else {
             output_var = args[(int) args.size() - 1];
         }
-        if( overload_id == id_array ) {
-            ArrIntrinsic::generate_body_for_reduce_array_input(al, loc, args[0], args[1], output_var,
-                fn_symtab, body, caller_array_struct_sym, index_kind);
-        } else if( overload_id == id_array_dim ) {
-            ArrIntrinsic::generate_body_for_reduce_array_dim_input(al, loc, args[0], args[2], args[1], output_var,
-                fn_symtab, body, caller_array_struct_sym, dim_index_kind);
-        } else if( overload_id == id_array_dim_mask ) {
-            ArrIntrinsic::generate_body_for_reduce_array_dim_mask_input(al, loc, args[0], args[2], args[3], args[1],
-                output_var, fn_symtab, body, caller_array_struct_sym, dim_index_kind);
-        } else if( overload_id == id_array_mask ) {
-            ArrIntrinsic::generate_body_for_reduce_array_mask_input(al, loc, args[0], args[2], args[1], output_var,
-                fn_symtab, body, caller_array_struct_sym, index_kind);
+        {
+            bool has_dim = overload_id == id_array_dim || overload_id == id_array_dim_mask;
+            bool has_mask = overload_id == id_array_mask || overload_id == id_array_dim_mask;
+            ArrIntrinsic::generate_body_for_reduce(al, loc, args[0], args[1],
+                has_dim ? args[2] : nullptr, has_mask ? args[has_dim ? 3 : 2] : nullptr,
+                output_var, fn_symtab, body, caller_array_struct_sym,
+                has_dim ? dim_index_kind : index_kind);
         }
 
         Vec<char *> dep;
