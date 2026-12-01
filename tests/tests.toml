@@ -8270,3 +8270,9 @@ llvm = true
 [[test]]
 filename = "read_implied_do_impure_subscript_01.f90"
 asr = true
+
+# `call getenv` is accepted as a GNU extension, with a warning that points to
+# the standard `get_environment_variable`.
+[[test]]
+filename = "../integration_tests/getenv_01.f90"
+semantics_only_cc = true

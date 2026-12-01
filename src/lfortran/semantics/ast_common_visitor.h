@@ -24763,6 +24763,13 @@ public:
             "standard Fortran has no chdir intrinsic; call the platform function through a bind(c) interface");
     }
 
+    void warn_getenv_extension(const Location& loc) {
+        diag.semantic_warning_label(
+            "`getenv` is a GNU extension",
+            {loc},
+            "use the standard `get_environment_variable` intrinsic subroutine instead");
+    }
+
     ASR::asr_t* create_SizeOf(const AST::FuncCallOrArray_t& x) {
         diag.semantic_warning_label(
             "`sizeof` is an LFortran extension",

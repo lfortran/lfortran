@@ -1,0 +1,23 @@
+warning: `getenv` is a GNU extension
+ --> tests/../integration_tests/getenv_01.f90:8:9
+  |
+8 |         call getenv(name, d)
+  |         ^^^^^^^^^^^^^^^^^^^^ use the standard `get_environment_variable` intrinsic subroutine instead
+
+warning: `getenv` is a GNU extension
+  --> tests/../integration_tests/getenv_01.f90:19:5
+   |
+19 |     call getenv('PATH', val)
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^ use the standard `get_environment_variable` intrinsic subroutine instead
+
+warning: `getenv` is a GNU extension
+  --> tests/../integration_tests/getenv_01.f90:26:5
+   |
+26 |     call getenv('LFORTRAN_GETENV_01_NONEXISTENT_VAR', val)
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ use the standard `get_environment_variable` intrinsic subroutine instead
+
+warning: `getenv` is a GNU extension
+  --> tests/../integration_tests/getenv_01.f90:31:5
+   |
+31 |     call getenv(trim('PATH '), val)
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ use the standard `get_environment_variable` intrinsic subroutine instead
