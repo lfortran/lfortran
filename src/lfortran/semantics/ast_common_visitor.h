@@ -10887,6 +10887,10 @@ public:
                                     || (!place_fits(target, storage) && inner_start >= 0
                                         && inner_start + ASRUtils::get_type_byte_size(&storage.arr->base)
                                             <= ASRUtils::get_type_byte_size(&target.arr->base));
+                                int64_t start = storage.byte - target.byte;
+                                bool past_end = !place_fits(target, storage) && start >= 0
+                                    && start + ASRUtils::get_type_byte_size(&target.arr->base)
+                                        > ASRUtils::get_type_byte_size(&storage.arr->base);
                                 if (mid_element) {
                                     // Lower the set as main did, with a warning.
                                     diag.semantic_warning_label(equivalence_mid_element_text,
@@ -10898,6 +10902,12 @@ public:
                                         asr_eq2 = original_eq2;
                                         array_elements = false;
                                     }
+                                } else if (past_end && (placed_scalar_variable(original_eq1) != nullptr
+                                        || placed_scalar_variable(original_eq2) != nullptr)) {
+                                    // No object holds the others (#19513): a set with a placed scalar keeps main's path.
+                                    asr_eq1 = original_eq1;
+                                    asr_eq2 = original_eq2;
+                                    array_elements = false;
                                 }
                             }
 
