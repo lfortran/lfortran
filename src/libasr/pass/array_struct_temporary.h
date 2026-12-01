@@ -19,6 +19,11 @@ namespace LCompilers {
         ASR::expr_t* value, SymbolTable* scope, std::string name_hint,
         bool is_pointer_required=false, bool override_physical_type=false);
 
+    // Whether `x` designates exactly the elements of the assignment target
+    // `target`: the same variable or component, or the same section of it
+    // with the same subscripts.
+    bool is_same_designator_as_target(ASR::expr_t* x, ASR::expr_t* target);
+
     ASR::expr_t* create_temporary_variable_for_scalar(Allocator& al,
         ASR::expr_t* value, SymbolTable* scope, std::string name_hint, bool is_pointer_required=false);
 
