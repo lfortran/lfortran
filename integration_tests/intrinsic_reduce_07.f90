@@ -3,6 +3,7 @@ program intrinsic_reduce_07
     implicit none
     integer :: a(3), grid(2, 3), k, row(2)
     logical :: on
+    logical(1) :: m1(3)
     a = [2, 3, 4]
     grid = reshape([1, 2, 3, 4, 5, 6], [2, 3])
 
@@ -23,6 +24,11 @@ program intrinsic_reduce_07
     if (any(row /= [9, 12])) error stop 6
     k = reduce(a, add, mask=[.true., .false., .true.], identity=0)
     if (k /= 6) error stop 7
+    m1 = a > 2
+    k = reduce(a, add, m1)
+    if (k /= 7) error stop 8
+    k = reduce(a, add, m1, 0)
+    if (k /= 7) error stop 9
     print *, k, row
 contains
     pure integer function add(x, y)
