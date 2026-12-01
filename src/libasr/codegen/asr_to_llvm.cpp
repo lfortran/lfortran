@@ -6131,14 +6131,22 @@ public:
                         }
                     }
                 } else {
+                    // `source` followed by `pad` is built in the result, or,
+                    // with `order`, in a temporary that is then permuted.
+                    llvm::Value* sequence = target_;
+                    if (x.m_order != nullptr) {
+                        sequence = llvm_utils->create_gep2(flat_target_type,
+                            llvm_utils->CreateAlloca(flat_target_type, nullptr,
+                                "reshape_source_and_pad"), 0);
+                    }
                     llvm::Value* copy_bytes = llvm::ConstantInt::get(
                         context, llvm::APInt(64, copy_size * data_size));
-                    builder->CreateMemCpy(target_, llvm::MaybeAlign(), array, llvm::MaybeAlign(), copy_bytes);
+                    builder->CreateMemCpy(sequence, llvm::MaybeAlign(), array, llvm::MaybeAlign(), copy_bytes);
                     // Fill remaining elements with pad (cycling).
                     if (x.m_pad != nullptr && target_size > source_size &&
                             is_reshape_pad_size_known_at_run_time_only(x.m_pad)) {
                         fill_reshape_result_from_descriptor_pad(x.m_pad, llvm_data_type,
-                            target_, source_size, target_size);
+                            sequence, source_size, target_size);
                     } else if (x.m_pad != nullptr && target_size > source_size) {
                         int64_t pad_size = ASRUtils::get_fixed_size_of_array(ASRUtils::expr_type(x.m_pad));
                         this->visit_expr(*x.m_pad);
@@ -6156,22 +6164,22 @@ public:
                                 builder->CreateConstGEP1_32(llvm_data_type, pad_base,
                                     checked_integer_cast<unsigned>((i - source_size) % pad_size)));
                             builder->CreateStore(pad_elem,
-                                builder->CreateConstGEP1_32(llvm_data_type, target_, checked_integer_cast<unsigned>(i)));
+                                builder->CreateConstGEP1_32(llvm_data_type, sequence, checked_integer_cast<unsigned>(i)));
                         }
                     }
                     if (x.m_order != nullptr) {
                         for (int64_t i = 0; i < target_size; i++) {
                             llvm::Value* source_index = order_source_index(i);
-                            llvm::Value* in_source = builder->CreateICmpSLT(
+                            llvm::Value* in_sequence = builder->CreateICmpSLT(
                                 source_index,
-                                llvm::ConstantInt::get(context, llvm::APInt(64, source_size)));
+                                llvm::ConstantInt::get(context, llvm::APInt(64, target_size)));
                             llvm::Value* safe_source_index = builder->CreateSelect(
-                                in_source,
+                                in_sequence,
                                 source_index,
                                 llvm::ConstantInt::get(context, llvm::APInt(64, 0)));
                             llvm::Value* source_elem = llvm_utils->CreateLoad2(
                                 llvm_data_type,
-                                llvm_utils->create_ptr_gep2(llvm_data_type, source_base, safe_source_index));
+                                llvm_utils->create_ptr_gep2(llvm_data_type, sequence, safe_source_index));
                             builder->CreateStore(source_elem,
                                 builder->CreateConstGEP1_32(llvm_data_type, target_, checked_integer_cast<unsigned>(i)));
                         }
