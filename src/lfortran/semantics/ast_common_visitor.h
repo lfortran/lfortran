@@ -11574,13 +11574,21 @@ public:
                                     ::AttrAllocatable ) {
                                 is_allocatable = true;
                             } else if (sa->m_attr == AST::simple_attributeType
-                                    ::AttrPointer) {
+                                  ::AttrPointer) {
                                 is_pointer = true;
                             } else if (sa->m_attr == AST::simple_attributeType
                                     ::AttrOptional) {
+                                if (is_procedure_result(s.m_name)) {
+                                    diag.add(Diagnostic(
+                                        "Optional attribute cannot be applied to a function result",
+                                        Level::Error, Stage::Semantic, {
+                                            Label("", {a->base.loc})
+                                        }));
+                                    throw SemanticAbort();
+                                }
                                 s_presence = ASR::presenceType::Optional;
                             } else if (sa->m_attr == AST::simple_attributeType
-                                    ::AttrTarget) {
+                                     ::AttrTarget) {
                                 target_attr = true;
                                 if (storage_type == ASR::storage_typeType::Parameter) {
                                     diag.add(Diagnostic(
@@ -14188,6 +14196,13 @@ public:
     }
 
     void visit_EnumUtil(const AST::Enum_t &x) {
+        if (x.n_items == 0) {
+    diag.add(diag::Diagnostic(
+        "ENUM definition must contain at least one ENUMERATOR",
+        diag::Level::Error, diag::Stage::Semantic, {
+            diag::Label("", {x.base.base.loc})}));
+    throw SemanticAbort();
+    }
         SymbolTable *parent_scope = current_scope;
         current_scope = al.make_new<SymbolTable>(parent_scope);
         std::string sym_name = "lcompilers__nameless_enum";
