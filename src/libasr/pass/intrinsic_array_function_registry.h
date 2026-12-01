@@ -4882,6 +4882,8 @@ namespace Reduce {
         int64_t base_id = overload_id % 4;
         bool scalar_mask = (base_id == id_array_mask || base_id == id_array_dim_mask) &&
             !ASRUtils::is_array(arg_types[base_id == id_array_dim_mask ? 3 : 2]);
+        int mask_kind = reduce_args.mask ?
+            ASRUtils::extract_kind_from_ttype_t(arg_types[reduce_args.mask_idx]) : 4;
 
         ASR::ttype_t* arg_type = ASRUtils::type_get_past_allocatable(
             ASRUtils::type_get_past_pointer(arg_types[0]));
@@ -4891,6 +4893,7 @@ namespace Reduce {
                                 "_" + std::to_string(rank) +
                                 "_" + std::to_string(overload_id) +
                                 (scalar_mask ? "_scalar_mask" : "") +
+                                (mask_kind != 4 ? "_mask" + std::to_string(mask_kind) : "") +
                                 "_idx" + std::to_string(index_kind) +
                                 "_op_" + type_to_str_python_expr(arg_types[1], new_args[1].m_value);
         {
@@ -4989,7 +4992,7 @@ namespace Reduce {
                 mask_dims.push_back(al, mask_dim);
             }
             ASR::ttype_t* mask_type = ASRUtils::TYPE(ASR::make_Logical_t(
-                al, arg_type->base.loc, 4));
+                al, arg_type->base.loc, mask_kind));
             if( mask_dims.size() > 0 && !scalar_mask ) {
                 mask_type = ASRUtils::make_Array_t_util(al, arg_type->base.loc,
                     mask_type, mask_dims.p, mask_dims.size());
