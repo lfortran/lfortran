@@ -2826,6 +2826,12 @@ struct ImpliedDoExpansion {
 ImpliedDoExpansion expand_implied_do_loop(Allocator &al,
     ASR::ImpliedDoLoop_t* idl, Vec<ASR::expr_t*> &result);
 
+// Returns a copy of `expr`, a value of an implied-do loop with the variable
+// `var`, with every reference to `var` replaced by `value`, e.g. the value
+// of the variable in one iteration of the loop.
+ASR::expr_t* substitute_implied_do_loop_var(Allocator &al, ASR::expr_t* expr,
+    ASR::symbol_t* var, ASR::expr_t* value);
+
 // Whether an implied-do loop of the input/output list `values` contains
 // another one.
 static inline bool has_nested_implied_do_loop(ASR::expr_t** values, size_t n_values) {

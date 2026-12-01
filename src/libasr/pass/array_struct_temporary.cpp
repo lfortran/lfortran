@@ -4308,9 +4308,16 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
             x.m_value = call_create_and_allocate_temporary_variable(x.m_value, al,
                 current_body, "_complex_part_value_", current_scope, exprs_with_target);
         }
-        ASR::expr_t*& arg = ASR::is_a<ASR::ComplexRe_t>(*x.m_target)
-            ? ASR::down_cast<ASR::ComplexRe_t>(x.m_target)->m_arg
-            : ASR::down_cast<ASR::ComplexIm_t>(x.m_target)->m_arg;
+        bind_complex_part_target(x.m_target);
+    }
+
+    // Binds the section that the array real or imaginary part `target` of
+    // a complex array designator is taken of to a pointer temporary, so that
+    // `target` is defined in place rather than through a copy of the section
+    void bind_complex_part_target(ASR::expr_t* target) {
+        ASR::expr_t*& arg = ASR::is_a<ASR::ComplexRe_t>(*target)
+            ? ASR::down_cast<ASR::ComplexRe_t>(target)->m_arg
+            : ASR::down_cast<ASR::ComplexIm_t>(target)->m_arg;
         ASR::expr_t* designator = ASRUtils::get_past_array_physical_cast(arg);
         if (ASR::is_a<ASR::ArraySection_t>(*designator)) {
             arg = bind_section_to_pointer(designator, "complex_part_target");
@@ -4625,11 +4632,16 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
 
     void visit_FileRead(const ASR::FileRead_t& x) {
         // For FileRead, skip ImpliedDoLoop (handled directly in codegen)
-        // Process only non-ImpliedDoLoop values through visit_IO
+        // Process only non-ImpliedDoLoop values through visit_IO. An array
+        // real or imaginary part is read in place, as it is assigned.
         Vec<ASR::expr_t*> non_idl_values;
         non_idl_values.reserve(al, x.n_values);
         for (size_t i = 0; i < x.n_values; i++) {
-            if (!ASR::is_a<ASR::ImpliedDoLoop_t>(*x.m_values[i])) {
+            if ((ASR::is_a<ASR::ComplexRe_t>(*x.m_values[i]) ||
+                    ASR::is_a<ASR::ComplexIm_t>(*x.m_values[i])) &&
+                    ASRUtils::is_array(ASRUtils::expr_type(x.m_values[i]))) {
+                bind_complex_part_target(x.m_values[i]);
+            } else if (!ASR::is_a<ASR::ImpliedDoLoop_t>(*x.m_values[i])) {
                 non_idl_values.push_back(al, x.m_values[i]);
             }
         }

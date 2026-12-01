@@ -7400,6 +7400,16 @@ public:
 
 }
 
+ASR::expr_t* substitute_implied_do_loop_var(Allocator &al, ASR::expr_t* expr,
+        ASR::symbol_t* var, ASR::expr_t* value) {
+    ExprStmtDuplicator duplicator(al);
+    ASR::expr_t* substituted = duplicator.duplicate_expr(expr);
+    ImpliedDoLoopVarSubstituter substituter(var, value);
+    substituter.current_expr = &substituted;
+    substituter.replace_expr(substituted);
+    return substituted;
+}
+
 static ASR::expr_t* get_ImpliedDoLoop_sum(Allocator& al, ASR::ImpliedDoLoop_t* idl,
         ASR::expr_t* term, ASR::expr_t* trip_count) {
     const Location& loc = idl->base.base.loc;

@@ -3452,8 +3452,8 @@ subroutine cc1_external_name_user()
     print *, cc1_external_name_fn  ! {Error} Variable 'cc1_external_name_fn' is not declared
 end subroutine cc1_external_name_user
 
-! Reading into the real or imaginary part of a complex variable is not
-! supported yet.
+! Reading into the real or imaginary part of a complex array with a vector
+! subscript is not supported yet; other complex parts can be read.
 module cc1_read_complex_part
 implicit none
 contains
@@ -3461,8 +3461,8 @@ contains
         complex :: z, w(3)
         character(len=20) :: s
         s = '1 2 3'
-        read(s, *) z%re  ! {Error} reading into the real or imaginary part of a complex variable is not supported yet
-        read(s, *) w(1:3:2)%im  ! {Error} reading into the real or imaginary part of a complex variable is not supported yet
+        read(s, *) z%re, w(1:3:2)%im
+        read(s, *) w([1, 3])%im  ! {Error} reading into the real or imaginary part of a complex array with a vector subscript is not supported yet
     end subroutine cc1_rcp_use
 end module cc1_read_complex_part
 
@@ -5406,3 +5406,12 @@ subroutine cc1_access_append_extension()
     integer :: cc1_aa_u
     open(newunit=cc1_aa_u, file='cc1_access_append.txt', access='append')
 end subroutine cc1_access_append_extension
+
+! An input item cannot be the variable of an implied-do loop around it.
+subroutine cc1_read_item_is_implied_do_var()
+    character(8) :: cc1_riv_s
+    integer :: cc1_riv_a(4), cc1_riv_i, cc1_riv_j
+    cc1_riv_s = "1 2 3 4"
+    read(cc1_riv_s, *) (cc1_riv_a(cc1_riv_i), cc1_riv_i, cc1_riv_i = 1, 2)  ! {Error} input item cannot be the variable of an implied-do loop that contains it
+    read(cc1_riv_s, *) ((cc1_riv_a(cc1_riv_j), cc1_riv_i, cc1_riv_j = 1, 2), cc1_riv_i = 1, 2)  ! {Error} input item cannot be the variable of an implied-do loop that contains it
+end subroutine

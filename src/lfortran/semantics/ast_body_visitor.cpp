@@ -2643,12 +2643,11 @@ public:
         idl->m_type = type;
     }
 
-    // Expands the implied-do loops of a READ input list. Expansion
-    // substitutes a loop variable only in a plain subscript of an element,
-    // and the backend does a formatted READ with a nested implied-do loop as
-    // one data transfer that runs its loops. So such a READ keeps its list
-    // unexpanded if the expansion keeps a nested loop or a reference to a
-    // variable of an expanded loop.
+    // Expands the implied-do loops of a READ input list. The backend does a
+    // formatted READ with a nested implied-do loop as one data transfer that
+    // runs its loops. So such a READ keeps its list unexpanded if the
+    // expansion keeps a nested loop or a reference to a variable of an
+    // expanded loop.
     void expand_implied_do_loops_for_read(Vec<ASR::expr_t*>& values,
             std::vector<ASR::stmt_t*>& post_stmts, bool formatted) {
         Vec<ASR::expr_t*> expanded;
@@ -2706,9 +2705,24 @@ public:
             }
         }
 
+        ASR::symbol_t* loop_var = ASR::down_cast<ASR::Var_t>(idl->m_var)->m_v;
+        if (constant_bounds) {
+            // A nested loop that reuses the variable (not conforming) keeps
+            // the loop unexpanded.
+            std::vector<ASR::symbol_t*> nested_vars;
+            for (size_t j = 0; j < idl->n_values; j++) {
+                collect_implied_do_vars(idl->m_values[j], nested_vars);
+            }
+            if (std::find(nested_vars.begin(), nested_vars.end(), loop_var)
+                    != nested_vars.end()) {
+                constant_bounds = false;
+            }
+        }
+
         if (constant_bounds && inc_val != 0) {
-            // Expand to individual elements
-            ASR::Var_t* loop_var = ASR::down_cast<ASR::Var_t>(idl->m_var);
+            // Expand to individual elements, with the loop variable replaced
+            // by its value everywhere in them, e.g. in `a(idx(i))`, and in
+            // the bounds of a nested loop.
             int64_t idx = start_val;
             for (;
                  (inc_val > 0) ? (idx <= end_val) : (idx >= end_val);
@@ -2718,18 +2732,13 @@ public:
                     al, idl->m_var->base.loc, idx, int_type));
                 for (size_t j = 0; j < idl->n_values; j++) {
                     ASR::expr_t* value = idl->m_values[j];
+                    if (ASRUtils::expr_references_symbol(value, loop_var)) {
+                        value = ASRUtils::substitute_implied_do_loop_var(
+                            al, value, loop_var, idx_const);
+                    }
                     if (ASR::is_a<ASR::ImpliedDoLoop_t>(*value)) {
-                        ASR::ImpliedDoLoop_t* inner_idl =
-                            ASR::down_cast<ASR::ImpliedDoLoop_t>(value);
-                        ASR::ImpliedDoLoop_t* substituted_idl =
-                            substitute_loop_var_in_idl(inner_idl, loop_var, idx_const);
-                        expand_implied_do_for_read(substituted_idl, out, post_stmts);
-                    } else if (ASR::is_a<ASR::ArrayItem_t>(*value)) {
-                        // Replace loop variable with constant index
-                        ASR::ArrayItem_t* arr_item = ASR::down_cast<ASR::ArrayItem_t>(value);
-                        ASR::expr_t* new_item = substitute_loop_var_in_array_item(
-                            arr_item, loop_var, idx_const);
-                        out.push_back(al, new_item);
+                        expand_implied_do_for_read(
+                            ASR::down_cast<ASR::ImpliedDoLoop_t>(value), out, post_stmts);
                     } else {
                         out.push_back(al, value);
                     }
@@ -2744,54 +2753,6 @@ public:
         } else {
             out.push_back(al, ASRUtils::EXPR((ASR::asr_t*)idl));
         }
-    }
-
-    ASR::expr_t* substitute_loop_var_in_array_item(
-            ASR::ArrayItem_t* arr_item, ASR::Var_t* loop_var,
-            ASR::expr_t* idx_const) {
-        Vec<ASR::array_index_t> new_args;
-        new_args.reserve(al, arr_item->n_args);
-        for (size_t k = 0; k < arr_item->n_args; k++) {
-            ASR::array_index_t arg = arr_item->m_args[k];
-            if (arg.m_right && ASR::is_a<ASR::Var_t>(*arg.m_right)) {
-                ASR::Var_t* var = ASR::down_cast<ASR::Var_t>(arg.m_right);
-                if (var->m_v == loop_var->m_v) {
-                    arg.m_right = idx_const;
-                }
-            }
-            new_args.push_back(al, arg);
-        }
-        return ASRUtils::EXPR(ASR::make_ArrayItem_t(
-            al, arr_item->base.base.loc, arr_item->m_v,
-            new_args.p, new_args.size(), arr_item->m_type,
-            arr_item->m_storage_format, arr_item->m_value, false));
-    }
-
-    ASR::ImpliedDoLoop_t* substitute_loop_var_in_idl(
-            ASR::ImpliedDoLoop_t* idl, ASR::Var_t* loop_var,
-            ASR::expr_t* idx_const) {
-        Vec<ASR::expr_t*> new_values;
-        new_values.reserve(al, idl->n_values);
-        for (size_t i = 0; i < idl->n_values; i++) {
-            ASR::expr_t* value = idl->m_values[i];
-            if (ASR::is_a<ASR::ArrayItem_t>(*value)) {
-                ASR::ArrayItem_t* arr_item = ASR::down_cast<ASR::ArrayItem_t>(value);
-                new_values.push_back(al, substitute_loop_var_in_array_item(
-                    arr_item, loop_var, idx_const));
-            } else if (ASR::is_a<ASR::ImpliedDoLoop_t>(*value)) {
-                ASR::ImpliedDoLoop_t* inner_idl =
-                    ASR::down_cast<ASR::ImpliedDoLoop_t>(value);
-                ASR::ImpliedDoLoop_t* substituted =
-                    substitute_loop_var_in_idl(inner_idl, loop_var, idx_const);
-                new_values.push_back(al, ASRUtils::EXPR((ASR::asr_t*)substituted));
-            } else {
-                new_values.push_back(al, value);
-            }
-        }
-        return ASR::down_cast2<ASR::ImpliedDoLoop_t>(ASR::make_ImpliedDoLoop_t(
-            al, idl->base.base.loc, new_values.p, new_values.size(),
-            idl->m_var, idl->m_start, idl->m_end, idl->m_increment,
-            idl->m_type, idl->m_value));
     }
 
     // The values of IOSTAT_END and IOSTAT_EOR in ISO_FORTRAN_ENV, which the
@@ -4077,7 +4038,9 @@ public:
             if (_type == AST::decl_stmtType::Write) {
                 expr = cast_assumed_rank_io_item(expr, loc, "write");
             } else if (_type == AST::decl_stmtType::Read) {
-                check_read_item_not_complex_part(expr);
+                check_read_item_not_vector_subscripted_complex_part(expr);
+                std::vector<ASR::symbol_t*> loop_vars;
+                check_read_item_not_implied_do_var(expr, loop_vars);
                 expr = cast_assumed_rank_io_item(expr, loc, "read");
             }
             a_values_vec.push_back(al, expr);
@@ -11791,21 +11754,78 @@ public:
         throw SemanticAbort();
     }
 
-    // An input item that is the real or imaginary part of a complex
-    // variable cannot be read yet.
-    void check_read_item_not_complex_part(ASR::expr_t *expr) {
+    // An input item that is the real or imaginary part of a complex array
+    // with a vector subscript, `w(iv)%re`, cannot be read yet: it would be
+    // read into a copy of the selected elements.
+    void check_read_item_not_vector_subscripted_complex_part(ASR::expr_t *expr) {
         if (ASR::is_a<ASR::ImpliedDoLoop_t>(*expr)) {
             ASR::ImpliedDoLoop_t *idl = ASR::down_cast<ASR::ImpliedDoLoop_t>(expr);
             for (size_t i = 0; i < idl->n_values; i++) {
-                check_read_item_not_complex_part(idl->m_values[i]);
+                check_read_item_not_vector_subscripted_complex_part(idl->m_values[i]);
             }
             return;
         }
         if (!ASR::is_a<ASR::ComplexRe_t>(*expr) && !ASR::is_a<ASR::ComplexIm_t>(*expr)) {
             return;
         }
+        ASR::expr_t *designator = ASR::is_a<ASR::ComplexRe_t>(*expr)
+            ? ASR::down_cast<ASR::ComplexRe_t>(expr)->m_arg
+            : ASR::down_cast<ASR::ComplexIm_t>(expr)->m_arg;
+        bool vector_subscript = false;
+        while (designator && !vector_subscript) {
+            designator = ASRUtils::get_past_array_physical_cast(designator);
+            ASR::array_index_t *args = nullptr;
+            size_t n_args = 0;
+            if (ASR::is_a<ASR::ArrayItem_t>(*designator)) {
+                ASR::ArrayItem_t *item = ASR::down_cast<ASR::ArrayItem_t>(designator);
+                args = item->m_args;
+                n_args = item->n_args;
+                designator = item->m_v;
+            } else if (ASR::is_a<ASR::ArraySection_t>(*designator)) {
+                ASR::ArraySection_t *section = ASR::down_cast<ASR::ArraySection_t>(designator);
+                args = section->m_args;
+                n_args = section->n_args;
+                designator = section->m_v;
+            } else if (ASR::is_a<ASR::StructInstanceMember_t>(*designator)) {
+                designator = ASR::down_cast<ASR::StructInstanceMember_t>(designator)->m_v;
+            } else {
+                designator = nullptr;
+            }
+            vector_subscript = ASRUtils::is_array_indexed_with_array_indices(
+                args, n_args);
+        }
+        if (!vector_subscript) {
+            return;
+        }
         diag.add(Diagnostic("reading into the real or imaginary part of a "
-            "complex variable is not supported yet",
+            "complex array with a vector subscript is not supported yet",
+            Level::Error, Stage::Semantic, {
+            Label("", {expr->base.loc})
+        }));
+        throw SemanticAbort();
+    }
+
+    // An input item shall not be the variable of an implied-do loop that
+    // contains it (F2018 12.6.3). `loop_vars` are the variables of the loops
+    // around `expr`.
+    void check_read_item_not_implied_do_var(ASR::expr_t *expr,
+            std::vector<ASR::symbol_t*> &loop_vars) {
+        if (ASR::is_a<ASR::ImpliedDoLoop_t>(*expr)) {
+            ASR::ImpliedDoLoop_t *idl = ASR::down_cast<ASR::ImpliedDoLoop_t>(expr);
+            loop_vars.push_back(ASR::down_cast<ASR::Var_t>(idl->m_var)->m_v);
+            for (size_t i = 0; i < idl->n_values; i++) {
+                check_read_item_not_implied_do_var(idl->m_values[i], loop_vars);
+            }
+            loop_vars.pop_back();
+            return;
+        }
+        if (!ASR::is_a<ASR::Var_t>(*expr) || std::find(loop_vars.begin(),
+                loop_vars.end(), ASR::down_cast<ASR::Var_t>(expr)->m_v)
+                == loop_vars.end()) {
+            return;
+        }
+        diag.add(Diagnostic("input item cannot be the variable of an "
+            "implied-do loop that contains it",
             Level::Error, Stage::Semantic, {
             Label("", {expr->base.loc})
         }));
