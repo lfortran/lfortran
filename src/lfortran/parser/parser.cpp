@@ -456,6 +456,17 @@ void is_within_string(
     }
 }
 
+// Returns true if the line starting at `pos` is a preprocessor line marker
+// (`# 3 "file"` or `#line 3 "file"`), as written by cpp.
+bool is_line_marker(const std::string &s, size_t pos) {
+    if (s[pos] != '#') return false;
+    pos++;
+    while (s[pos] == ' ' || s[pos] == '\t') pos++;
+    if (s[pos] >= '0' && s[pos] <= '9') return true;
+    return s.compare(pos, 4, "line") == 0
+        && (s[pos+4] == ' ' || s[pos+4] == '\t');
+}
+
 void cont1(
     const std::string &s,
     size_t &pos,
@@ -464,6 +475,15 @@ void cont1(
     bool &ws_or_comment
 ) {
     ws_or_comment = true;
+    if (s[pos-1] == '\n' && is_line_marker(s, pos)) {
+        // A line marker between continuation lines is skipped like a
+        // comment line, even inside a character literal
+        size_t end = s.find('\n', pos);
+        if (end != std::string::npos) {
+            pos = end + 1;
+            return;
+        }
+    }
     bool in_comment = false;
     while (s[pos] != '\n') {
         // when in a comment, as everything is ignore, wearen't in string
