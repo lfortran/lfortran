@@ -5342,3 +5342,11 @@ subroutine cc1_equivalence_mid_element()
     character(len=2) :: cc1_eme_q(6)
     equivalence (cc1_eme_p(1), cc1_eme_q(2))  ! {Error} equivalence of objects that start before the storage array or in the middle of one of its elements is not supported yet
 end subroutine
+
+! An EQUIVALENCE chain where the array that holds the others holds one of them in the middle of its element.
+subroutine cc1_equivalence_mid_chain()
+    implicit none
+    integer(4) :: cc1_emc_a(4), cc1_emc_c(2)
+    integer(8) :: cc1_emc_b(4)
+    equivalence (cc1_emc_a(2), cc1_emc_b(2)), (cc1_emc_b(4), cc1_emc_c(2))  ! {Error} equivalence of objects that start before the storage array or in the middle of one of its elements is not supported yet
+end subroutine

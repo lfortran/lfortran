@@ -2189,6 +2189,12 @@ semantic error: equivalence of objects that start before the storage array or in
 5343 |     equivalence (cc1_eme_p(1), cc1_eme_q(2))  ! {Error} equivalence of objects that start before the storage array or in the middle of one of its elements is not supported yet
      |                  ^^^^^^^^^^^^ unsupported equivalence
 
+semantic error: equivalence of objects that start before the storage array or in the middle of one of its elements is not supported yet
+    --> tests/errors/continue_compilation_1.f90:5351:18
+     |
+5351 |     equivalence (cc1_emc_a(2), cc1_emc_b(2)), (cc1_emc_b(4), cc1_emc_c(2))  ! {Error} equivalence of objects that start before the storage array or in the middle of one of its elements is not supported yet
+     |                  ^^^^^^^^^^^^ unsupported equivalence
+
 semantic error: Restriction type mismatch with provided function argument
     --> tests/errors/continue_compilation_1.f90:1832:33
      |
