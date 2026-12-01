@@ -5327,3 +5327,8 @@ subroutine associated_target_not_variable_in_continue_compilation_1()
     a => null()
     if (associated(a, 11)) print *, "bad"  ! {Error} 'target' argument of 'associated' intrinsic must be a pointer or target variable or function
 end subroutine
+
+! OPTIONAL is not allowed on a function result.
+function cc1_optional_function_result() result(cc1_ofr_result)
+    integer, optional :: cc1_ofr_result  ! {Error} Optional attribute cannot be applied to a function result
+end function
