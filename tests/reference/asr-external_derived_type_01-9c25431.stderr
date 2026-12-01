@@ -1,0 +1,5 @@
+semantic error: EXTERNAL attribute cannot be applied to derived type 't'
+ --> tests/errors/external_derived_type_01.f90:6:16
+  |
+6 |    external :: t
+  |                ^ 

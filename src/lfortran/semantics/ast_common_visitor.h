@@ -9927,6 +9927,16 @@ public:
                                     }
                                 } else if (sa->m_attr == AST::simple_attributeType
                                         ::AttrExternal) {
+                                    ASR::symbol_t* local_sym = current_scope->get_symbol(sym);
+                                    if (local_sym != nullptr &&
+                                            ASR::is_a<ASR::Struct_t>(*ASRUtils::symbol_get_past_external(local_sym))) {
+                                        diag.add(Diagnostic(
+                                            "EXTERNAL attribute cannot be applied to derived type '" + sym + "'",
+                                            Level::Error, Stage::Semantic, {
+                                                Label("", {x.m_syms[i].loc})
+                                            }));
+                                        throw SemanticAbort();
+                                    }
                                     create_external_function(sym, x.m_syms[i].loc);
                                 } else if (sa->m_attr == AST::simple_attributeType
                                         ::AttrContiguous) {
