@@ -6,6 +6,8 @@
 #include <libasr/pass/pass_utils.h>
 #include <libasr/pass/replace_where.h>
 #include <libasr/pass/array_struct_temporary.h>
+#include <libasr/pass/access_paths.h>
+#include <libasr/pass/intrinsic_array_function_registry.h>
 
 #include <map>
 #include <set>
@@ -40,32 +42,11 @@ to:
         end if
     end do
 
-All assignments of the WHERE block run before the ELSEWHERE block starts. One
-loop gives the same result only when each block reads and writes the arrays
-the other block writes at the same element. Otherwise the blocks get separate
-loops, and the mask is first copied into a temporary when a block writes an
-array the mask reads:
-
-    where (m)
-        a(1:3) = 1
-    else where
-        a(2:4) = 2
-    endwhere
-
-becomes:
-
-    if (m) a(1:3) = 1
-    if (m) then
-    else
-        a(2:4) = 2
-    end if
 */
 
 namespace {
 
-// What each pointer associated by the statements just before a WHERE
-// construct points to, such as `dst(1:3)` for the pointer that
-// array_struct_temporary makes for that section.
+// What each pointer associated just before a WHERE construct points to.
 typedef std::map<ASR::symbol_t*, ASR::expr_t*> Pointees;
 
 ASR::expr_t* get_past_pointee(ASR::expr_t* x, const Pointees& pointees) {
@@ -79,19 +60,6 @@ ASR::expr_t* get_past_pointee(ASR::expr_t* x, const Pointees& pointees) {
     return x;
 }
 
-class CallFinder: public ASR::BaseWalkVisitor<CallFinder> {
-    public:
-    bool found = false;
-
-    void visit_FunctionCall(const ASR::FunctionCall_t& /*x*/) {
-        found = true;
-    }
-
-    void visit_SubroutineCall(const ASR::SubroutineCall_t& /*x*/) {
-        found = true;
-    }
-};
-
 class SymbolCollector: public ASR::BaseWalkVisitor<SymbolCollector> {
     public:
     std::set<ASR::symbol_t*> symbols;
@@ -101,8 +69,7 @@ class SymbolCollector: public ASR::BaseWalkVisitor<SymbolCollector> {
     }
 };
 
-// Adds to `changed` the variables `x` may change, other than through
-// pointer assignments, and returns false when that is not known.
+// Adds the variables `x` changes to `changed`; false if `x` may associate a pointer.
 bool collect_changed_variables(ASR::stmt_t* x, std::set<ASR::symbol_t*>& changed) {
     SymbolCollector collector;
     switch( x->type ) {
@@ -125,12 +92,13 @@ bool collect_changed_variables(ASR::stmt_t* x, std::set<ASR::symbol_t*>& changed
             collector.visit_stmt(*x);
             break;
         case ASR::stmtType::Assignment: {
-            CallFinder finder;
-            finder.visit_stmt(*x);
-            if( finder.found ) {
+            ASR::Assignment_t* assignment = ASR::down_cast<ASR::Assignment_t>(x);
+            if( assignment->m_overloaded ||
+                    ASRUtils::contains_function_reference(assignment->m_target) ||
+                    ASRUtils::contains_function_reference(assignment->m_value) ) {
                 return false;
             }
-            collector.visit_expr(*ASR::down_cast<ASR::Assignment_t>(x)->m_target);
+            collector.visit_expr(*assignment->m_target);
             break;
         }
         default:
@@ -140,8 +108,7 @@ bool collect_changed_variables(ASR::stmt_t* x, std::set<ASR::symbol_t*>& changed
     return true;
 }
 
-// The variable of a designator such as `a`, `a(1:3)`, `a(2)` or `s%a`, or
-// nullptr for any other expression.
+// The variable of a designator such as `a(1:3)` or `s%a`, or nullptr.
 ASR::symbol_t* designator_root(ASR::expr_t* x, const Pointees& pointees) {
     while( true ) {
         x = get_past_pointee(x, pointees);
@@ -164,58 +131,34 @@ ASR::symbol_t* designator_root(ASR::expr_t* x, const Pointees& pointees) {
     }
 }
 
-bool is_pointer_variable(ASR::symbol_t* sym) {
-    return ASR::is_a<ASR::Variable_t>(*sym) &&
-        ASRUtils::is_pointer(ASR::down_cast<ASR::Variable_t>(sym)->m_type);
-}
-
-// Whether a pointer may point into `sym`.
-bool may_be_pointee(ASR::symbol_t* sym) {
-    if( !ASR::is_a<ASR::Variable_t>(*sym) ) {
+// Whether two different variables may share storage.
+bool may_share_storage(ASR::symbol_t* a, ASR::symbol_t* b) {
+    if( a == b ) {
         return false;
     }
-    ASR::Variable_t* var = ASR::down_cast<ASR::Variable_t>(sym);
-    return var->m_target_attr || ASRUtils::is_pointer(var->m_type) ||
-        ASRUtils::is_array(var->m_type);
+    if( AccessPaths::is_pointer_variable(a) || AccessPaths::is_pointer_variable(b) ) {
+        return true;
+    }
+    return !is_unaliased_variable(a) && !is_unaliased_variable(b);
 }
 
-// The arrays that the statements of one block of a WHERE construct write.
+// The arrays the statements of one block of a WHERE construct write.
 struct BlockWrites {
     const Pointees& pointees;
-    // The designators the assignments write, such as `a(1:3)`.
     std::vector<ASR::expr_t*> targets;
-    // The variables of those designators.
     std::set<ASR::symbol_t*> roots;
-    // The variables a statement other than an assignment (a defined
-    // assignment) may write, through any element.
+    // Written through any element, by a statement other than an assignment.
     std::set<ASR::symbol_t*> any_element_roots;
-    // The written pointers whose target is not known, and the written
-    // variables a pointer may point into.
-    std::set<ASR::symbol_t*> pointer_roots, pointee_roots;
 
     BlockWrites(const Pointees& pointees_): pointees(pointees_) {}
 
-    void add_root(ASR::symbol_t* root, bool any_element) {
-        roots.insert(root);
-        if( any_element ) {
-            any_element_roots.insert(root);
+    bool may_share_storage_with(ASR::symbol_t* root) const {
+        for( ASR::symbol_t* written: roots ) {
+            if( may_share_storage(root, written) ) {
+                return true;
+            }
         }
-        if( is_pointer_variable(root) ) {
-            pointer_roots.insert(root);
-        }
-        if( may_be_pointee(root) ) {
-            pointee_roots.insert(root);
-        }
-    }
-
-    // Whether `root` may share storage with a written variable other than
-    // itself.
-    bool may_alias_written(ASR::symbol_t* root) const {
-        auto has_other = [&](const std::set<ASR::symbol_t*>& set) {
-            return set.size() > 1 || (set.size() == 1 && set.count(root) == 0);
-        };
-        return (is_pointer_variable(root) && has_other(pointee_roots)) ||
-            (may_be_pointee(root) && has_other(pointer_roots));
+        return false;
     }
 };
 
@@ -226,8 +169,10 @@ class VariableCollector: public ASR::BaseWalkVisitor<VariableCollector> {
     VariableCollector(BlockWrites& writes_): writes(writes_) {}
 
     void visit_Var(const ASR::Var_t& x) {
-        writes.add_root(designator_root(const_cast<ASR::expr_t*>(&x.base),
-            writes.pointees), true);
+        ASR::symbol_t* root = designator_root(
+            const_cast<ASR::expr_t*>(&x.base), writes.pointees);
+        writes.roots.insert(root);
+        writes.any_element_roots.insert(root);
     }
 };
 
@@ -238,7 +183,7 @@ void collect_writes(ASR::stmt_t** body, size_t n_body, BlockWrites& writes) {
             ASR::symbol_t* root = designator_root(target, writes.pointees);
             if( root ) {
                 writes.targets.push_back(get_past_pointee(target, writes.pointees));
-                writes.add_root(root, false);
+                writes.roots.insert(root);
                 continue;
             }
         } else if( ASR::is_a<ASR::If_t>(*body[i]) ) {
@@ -252,40 +197,7 @@ void collect_writes(ASR::stmt_t** body, size_t n_body, BlockWrites& writes) {
     }
 }
 
-// Whether each element of `x` is computed from the elements of its operands
-// at the same position only.
-bool is_elementwise(ASR::expr_t* x) {
-    switch( x->type ) {
-        case ASR::exprType::IntegerBinOp:
-        case ASR::exprType::RealBinOp:
-        case ASR::exprType::ComplexBinOp:
-        case ASR::exprType::LogicalBinOp:
-        case ASR::exprType::IntegerCompare:
-        case ASR::exprType::RealCompare:
-        case ASR::exprType::ComplexCompare:
-        case ASR::exprType::LogicalCompare:
-        case ASR::exprType::StringCompare:
-        case ASR::exprType::StringConcat:
-        case ASR::exprType::IntegerUnaryMinus:
-        case ASR::exprType::RealUnaryMinus:
-        case ASR::exprType::ComplexUnaryMinus:
-        case ASR::exprType::IntegerBitNot:
-        case ASR::exprType::LogicalNot:
-        case ASR::exprType::Cast:
-        case ASR::exprType::ArrayPhysicalCast:
-        case ASR::exprType::ArrayBroadcast:
-        case ASR::exprType::IntrinsicElementalFunction:
-            return true;
-        case ASR::exprType::FunctionCall:
-            return ASRUtils::is_elemental(
-                ASR::down_cast<ASR::FunctionCall_t>(x)->m_name);
-        default:
-            return false;
-    }
-}
-
-// Finds a reference to an array that `writes` writes, other than through
-// one of the designators it writes, read element by element.
+// Finds a use of a written array other than element by element through a written designator.
 class WrittenArrayFinder: public ASR::BaseWalkVisitor<WrittenArrayFinder> {
     private:
     const BlockWrites& writes;
@@ -312,15 +224,16 @@ class WrittenArrayFinder: public ASR::BaseWalkVisitor<WrittenArrayFinder> {
         ASR::expr_t* expr = const_cast<ASR::expr_t*>(&x);
         ASR::symbol_t* root = designator_root(expr, writes.pointees);
         if( root == nullptr ) {
-            visit_children(x, is_elementwise(expr));
+            visit_children(x, ASRUtils::ElementwiseReduction::is_elementwise_operation_of(
+                expr, [](ASR::expr_t*) { return true; }, true, true));
             return;
         }
-        if( writes.may_alias_written(root) || writes.any_element_roots.count(root) ) {
+        if( writes.may_share_storage_with(root) ||
+                writes.any_element_roots.count(root) ) {
             found = true;
             return;
         }
         if( writes.roots.count(root) == 0 ) {
-            // The subscripts of a designator are not read element by element.
             visit_children(x, false);
             return;
         }
@@ -435,16 +348,12 @@ class TransformWhereVisitor: public ASR::CallReplacerOnExpressionsVisitor<Transf
             ASR::down_cast<ASR::If_t>(x)->m_test));
     }
 
-    // A run of statements of a block that share one loop, or (`masked` is
-    // false) a statement that runs before the next loop on whole arrays,
-    // such as the copy of a mask into a temporary.
+    // Statements that share one loop, or (not `masked`) one statement before the next loop.
     struct BlockPart {
         bool masked;
         Vec<ASR::stmt_t*> stmts;
     };
 
-    // Splits the statements of a block where a WHERE construct inside it is
-    // split.
     std::vector<BlockPart> split_block(ASR::stmt_t** body, size_t n_body) {
         std::vector<BlockPart> parts;
         BlockPart current {true, {}};
@@ -483,10 +392,7 @@ class TransformWhereVisitor: public ASR::CallReplacerOnExpressionsVisitor<Transf
         return parts;
     }
 
-    // Appends to `out` the statements that run `x`, an IF statement made
-    // from a WHERE construct. A block gets its own loop when one loop would
-    // let it see elements of an array the other block has not written yet;
-    // so does each block of a WHERE construct inside it that is split.
+    // Appends `x` to `out`, or one IF statement per block when one loop would give a wrong result.
     void split_where_blocks(ASR::If_t* x, Vec<ASR::stmt_t*>& out) {
         std::vector<BlockPart> body_parts = split_block(x->m_body, x->n_body);
         std::vector<BlockPart> orelse_parts = split_block(x->m_orelse, x->n_orelse);
@@ -505,11 +411,13 @@ class TransformWhereVisitor: public ASR::CallReplacerOnExpressionsVisitor<Transf
         BlockWrites all_writes(pointees);
         collect_writes(x->m_body, x->n_body, all_writes);
         collect_writes(x->m_orelse, x->n_orelse, all_writes);
-        // The mask must not see any element the blocks write.
         all_writes.any_element_roots = all_writes.roots;
         WrittenArrayFinder mask_finder(all_writes);
         mask_finder.visit_expr(*mask);
-        if( mask_finder.found ) {
+        // The mask is evaluated once, before the blocks.
+        if( !ASRUtils::is_value_constant(ASRUtils::expr_value(mask)) &&
+                (mask_finder.found || !ASR::is_a<ASR::Var_t>(
+                    *ASRUtils::get_past_array_physical_cast(mask))) ) {
             mask = create_temporary_variable_for_array(al, x->m_test,
                 current_scope, "_where_mask_");
             insert_allocate_stmt_for_array(al, mask, x->m_test, &out);
@@ -537,9 +445,7 @@ class TransformWhereVisitor: public ASR::CallReplacerOnExpressionsVisitor<Transf
         ASR::stmt_t* if_stmt = transform_Where_to_If(x);
         pointees.clear();
         LCOMPILERS_ASSERT(parent_body != nullptr);
-        // The pointer assignments before the construct, back to a statement
-        // that may change what they point to. A pointer is not resolved when
-        // a later statement changes it or a variable of its target.
+        // A pointer is resolved only if nothing after its association changes it or its target.
         std::set<ASR::symbol_t*> changed;
         for( size_t i = parent_body->size(); i > 0; i-- ) {
             ASR::stmt_t* stmt = (*parent_body)[i - 1];
