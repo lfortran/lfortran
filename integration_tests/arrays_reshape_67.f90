@@ -13,6 +13,7 @@ program arrays_reshape_67
         arrays_reshape_67_t(2, 'b'), arrays_reshape_67_t(3, 'c'), arrays_reshape_67_t(4, 'd')]
     type(arrays_reshape_67_t) :: tv(4), tb(2,2), tp(2,3)
     type(arrays_reshape_67_a) :: av(4), ab(2,2), ap(2,3), pad(1)
+    type(arrays_reshape_67_a), allocatable :: avd(:)
     integer :: o(2), i
 
     o = [2, 1]
@@ -46,5 +47,14 @@ program arrays_reshape_67
     if (ap(1,1)%a(1) /= 1 .or. ap(2,1)%a(1) /= 99) error stop 10
     if (ap(1,2)%a(1) /= 2 .or. ap(2,2)%a(1) /= 0) error stop 11
     if (ap(1,3)%a(1) /= 3 .or. ap(2,3)%a(1) /= 0) error stop 12
+
+    ! assigning again frees what the target elements held before
+    allocate(avd(4))
+    do i = 1, 3
+        ab = reshape(av, [2, 2], order=o)
+        avd = av
+        ab = reshape(avd, [2, 2], order=o)
+    end do
+    if (ab(2,1)%a(1) /= 3 .or. ab(1,2)%a(1) /= 2) error stop 13
     print *, "ok"
 end program arrays_reshape_67
