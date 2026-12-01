@@ -1944,6 +1944,34 @@ namespace LCompilers {
         return success;
     }
 
+    // The value `x2` of the call of the defined assignment `x`, if it is still
+    // the value `value` of `x`.
+    static inline ASR::expr_t** get_defined_assignment_value_arg(
+            const ASR::Assignment_t& x, ASR::expr_t* value) {
+        if( x.m_overloaded == nullptr ||
+            !ASR::is_a<ASR::SubroutineCall_t>(*x.m_overloaded) ) {
+            return nullptr;
+        }
+        ASR::SubroutineCall_t* call = ASR::down_cast<ASR::SubroutineCall_t>(
+            x.m_overloaded);
+        if( call->n_args != 2 || call->m_args[1].m_value == nullptr ||
+            ASRUtils::get_past_array_physical_cast(call->m_args[1].m_value) !=
+            ASRUtils::get_past_array_physical_cast(value) ) {
+            return nullptr;
+        }
+        return &call->m_args[1].m_value;
+    }
+
+    // Make the value `x2` of the call of the defined assignment `x` its value again.
+    static inline void set_defined_assignment_value(ASR::Assignment_t& x) {
+        ASR::SubroutineCall_t* call = ASR::down_cast<ASR::SubroutineCall_t>(
+            x.m_overloaded);
+        ASR::expr_t* value = ASRUtils::get_past_array_physical_cast(
+            call->m_args[1].m_value);
+        if( value != ASRUtils::get_past_array_physical_cast(x.m_value) ) {
+            x.m_value = value;
+        }
+    }
 
     } // namespace PassUtils
 

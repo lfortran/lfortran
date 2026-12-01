@@ -4522,7 +4522,12 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
                 }
             }
         }
+        bool value_is_call_arg = PassUtils::get_defined_assignment_value_arg(
+            x, xx.m_value) != nullptr;
         ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>::visit_Assignment(x);
+        if (value_is_call_arg) {
+            PassUtils::set_defined_assignment_value(xx);
+        }
         lhs_var = nullptr;
         matmul_into_target = nullptr;
         matmul_target = nullptr;
@@ -6959,24 +6964,6 @@ class ReplaceExprWithTemporaryVisitor:
         }
     }
 
-    // The value `x2` of the call of the defined assignment `x`, if it is still
-    // the value `value` of `x`.
-    ASR::expr_t** get_defined_assignment_value_arg(const ASR::Assignment_t& x,
-            ASR::expr_t* value) {
-        if( x.m_overloaded == nullptr ||
-            !ASR::is_a<ASR::SubroutineCall_t>(*x.m_overloaded) ) {
-            return nullptr;
-        }
-        ASR::SubroutineCall_t* call = ASR::down_cast<ASR::SubroutineCall_t>(
-            x.m_overloaded);
-        if( call->n_args != 2 || call->m_args[1].m_value == nullptr ||
-            ASRUtils::get_past_array_physical_cast(call->m_args[1].m_value) !=
-            ASRUtils::get_past_array_physical_cast(value) ) {
-            return nullptr;
-        }
-        return &call->m_args[1].m_value;
-    }
-
     // F2018 10.2.1.4: the defined assignment `x1 = x2` is the call
     // `s(x1, (x2))`, so its value is evaluated before any element of the
     // target is defined, which matters because a target section is defined
@@ -6988,7 +6975,7 @@ class ReplaceExprWithTemporaryVisitor:
     // (see `traverse_call_args`), is left alone.
     void pass_evaluated_value_to_defined_assignment(const ASR::Assignment_t& x,
             ASR::expr_t* value_before_replacement) {
-        ASR::expr_t** value_arg_ptr = get_defined_assignment_value_arg(
+        ASR::expr_t** value_arg_ptr = PassUtils::get_defined_assignment_value_arg(
             x, value_before_replacement);
         if( value_arg_ptr == nullptr ||
             ASRUtils::is_pointer(ASRUtils::expr_type(x.m_value)) ) {
@@ -7074,7 +7061,7 @@ class ReplaceExprWithTemporaryVisitor:
         // The value of a defined assignment is evaluated into a temporary
         // also when it names an array pointer, e.g. `b(4:1:-1) = p`.
         bool is_defined_assignment_value_aliasing_target =
-            get_defined_assignment_value_arg(x, x.m_value) != nullptr &&
+            PassUtils::get_defined_assignment_value_arg(x, x.m_value) != nullptr &&
             lhs_array_var && ASRUtils::is_array(ASRUtils::expr_type(x.m_value)) &&
             can_rhs_refer_to_lhs(al, lhs_array_var, x.m_value, dummies_sharing_actual);
         current_expr = const_cast<ASR::expr_t**>(&(x.m_value));
@@ -7117,7 +7104,13 @@ class ReplaceExprWithTemporaryVisitor:
             visit_expr(*x.m_value);
         }
         if (x.m_overloaded) {
+            bool value_is_call_arg = PassUtils::get_defined_assignment_value_arg(
+                x, x.m_value) != nullptr;
             visit_stmt(*x.m_overloaded);
+            if (value_is_call_arg) {
+                PassUtils::set_defined_assignment_value(
+                    const_cast<ASR::Assignment_t&>(x));
+            }
         }
     }
 
