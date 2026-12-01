@@ -21,5 +21,17 @@ if (any(b%x /= [5, 4, 3, 2])) error stop 4
 
 call fill_ints(a)
 if (any(a%i /= [8, 10, 12])) error stop 5
+
+b%x = [1, 2, 3, 4]
+call reverse_rank(b)
+if (any(b%x /= [5, 4, 3, 2])) error stop 6
+
+ncalls = 0
+call fill_sum(a)
+if (any(a%i /= 120)) error stop 7
+if (ncalls /= 1) error stop 8
+
+a = [t(1), t(2), t(3)]
+if (any(a%i /= [2, 3, 4])) error stop 9
 print *, row%x, b%x, a%i
 end program defined_assignment_value_02

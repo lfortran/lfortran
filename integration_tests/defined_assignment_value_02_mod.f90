@@ -37,15 +37,24 @@ subroutine reverse(b)
     type(pt), intent(inout) :: b(4)
     b(4:1:-1) = b
 end subroutine reverse
+
+subroutine reverse_rank(b)
+    type(pt), intent(inout) :: b(..)
+    select rank (b)
+    rank (1)
+        b(4:1:-1) = b
+    end select
+end subroutine reverse_rank
 end module defined_assignment_value_02_m1
 
 module defined_assignment_value_02_m2
+use defined_assignment_value_02_m1, only: ncalls
 implicit none
 type :: t
     integer :: i = 0
 end type t
 interface assignment(=)
-    module procedure set_t
+    module procedure set_t, copy_t
 end interface
 contains
 elemental subroutine set_t(lhs, rhs)
@@ -53,6 +62,25 @@ elemental subroutine set_t(lhs, rhs)
     integer, intent(in) :: rhs
     lhs%i = 2*rhs
 end subroutine set_t
+
+elemental subroutine copy_t(lhs, rhs)
+    type(t), intent(out) :: lhs
+    type(t), intent(in) :: rhs
+    lhs%i = rhs%i + 1
+end subroutine copy_t
+
+function iv(n) result(r)
+    integer, intent(in) :: n
+    integer :: r(n)
+    integer :: k
+    ncalls = ncalls + 1
+    r = [(10*k, k = 1, n)]
+end function iv
+
+subroutine fill_sum(a)
+    type(t), intent(inout) :: a(3)
+    a = sum(iv(3))
+end subroutine fill_sum
 
 subroutine fill_ints(a)
     type(t), intent(inout) :: a(3)
