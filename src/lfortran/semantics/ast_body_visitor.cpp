@@ -12589,6 +12589,15 @@ public:
             } else {
                 this->visit_expr(*x.m_goto_label);
                 ASR::expr_t *goto_label = ASRUtils::EXPR(tmp);
+                ASR::ttype_t *goto_type = ASRUtils::expr_type(goto_label);
+                if (!ASRUtils::is_integer(*goto_type) || ASRUtils::is_array(goto_type)) {
+                    diag.add(Diagnostic(
+                        "Computed `GO TO` selector must be a scalar integer expression",
+                        Level::Error, Stage::Semantic, {
+                            Label("", {goto_label->base.loc})
+                        }));
+                    throw SemanticAbort();
+                }
 
                 // n_labels GOTO
                 Vec<ASR::case_stmt_t*> a_body_vec;
