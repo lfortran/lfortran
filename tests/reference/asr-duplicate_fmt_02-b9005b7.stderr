@@ -1,0 +1,5 @@
+semantic error: Duplicate value of `fmt` found, it has already been specified via arguments or keyword arguments
+ --> tests/errors/duplicate_fmt_02.f90:4:5
+  |
+4 |     read(10, fmt=*, fmt=*) i
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^ 

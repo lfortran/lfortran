@@ -1,0 +1,13 @@
+{
+    "basename": "asr-duplicate_fmt_01-63cc9dd",
+    "cmd": "lfortran --semantics-only --continue-compilation --no-color {infile}",
+    "infile": "tests/errors/duplicate_fmt_01.f90",
+    "infile_hash": "40fc294614cb8bea783f9ffbd3b8366aa17f577b382ec9baa3d2b9fc",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "asr-duplicate_fmt_01-63cc9dd.stderr",
+    "stderr_hash": "270b21c746ea06d18c2a7c1345349262abb17284c906f0032a9beb10",
+    "returncode": 1
+}

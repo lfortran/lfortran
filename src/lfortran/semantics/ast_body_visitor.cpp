@@ -3392,6 +3392,7 @@ public:
             }
         }
         std::vector<ASR::asr_t*> newline_for_advance;
+        bool fmt_explicit = (n_args == 2 && !nml_in_positional_args) || (a_fmt != nullptr);
         for( std::uint32_t i = 0; i < n_kwargs; i++ ) {
             AST::kw_argstar_t kwarg = m_kwargs[i];
             std::string m_arg_str(kwarg.m_arg);
@@ -3537,7 +3538,7 @@ public:
                         throw SemanticAbort();
                 }
             } else if( m_arg_str == std::string("fmt")  ) {
-                if( a_fmt != nullptr ) {
+                if( fmt_explicit || a_fmt != nullptr ) {
                     diag.add(Diagnostic(
                         R"""(Duplicate value of `fmt` found, it has already been specified via arguments or keyword arguments)""",
                         Level::Error, Stage::Semantic, {
@@ -3545,6 +3546,7 @@ public:
                         }));
                     throw SemanticAbort();
                 }
+                fmt_explicit = true;
                 if (kwarg.m_value != nullptr) {
                     tmp = nullptr;
                     this->visit_expr(*kwarg.m_value);
