@@ -342,6 +342,15 @@ class FixTypeVisitor: public ASR::CallReplacerOnExpressionsVisitor<FixTypeVisito
         }
     }
 
+    void visit_StringSection(const ASR::StringSection_t& x) {
+        ASR::CallReplacerOnExpressionsVisitor<FixTypeVisitor>::visit_StringSection(x);
+        if( ASRUtils::is_array(x.m_type) &&
+                !ASRUtils::is_array(ASRUtils::expr_type(x.m_arg)) ) {
+            ASR::StringSection_t& xx = const_cast<ASR::StringSection_t&>(x);
+            xx.m_type = ASRUtils::extract_type(x.m_type);
+        }
+    }
+
     void visit_CoarrayRef(const ASR::CoarrayRef_t& x) {
         ASR::CallReplacerOnExpressionsVisitor<FixTypeVisitor>::visit_CoarrayRef(x);
         ASR::CoarrayRef_t& xx = const_cast<ASR::CoarrayRef_t&>(x);

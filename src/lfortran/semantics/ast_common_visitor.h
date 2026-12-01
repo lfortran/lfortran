@@ -18036,6 +18036,25 @@ public:
                         char_type = ASRUtils::TYPE(
                             ASR::make_String_t(al, loc, ASRUtils::extract_kind_from_ttype_t(v_type), a_len_expr, ASR::ExpressionLength, ASR::DescriptorString));
                     }
+                    if (v_expr && ASRUtils::is_array(ASRUtils::expr_type(v_expr))) {
+                        // The component of an array of derived-type objects
+                        // is an array of the shape of that array, and so is
+                        // its substring: the substrings of the component of
+                        // each element.
+                        ASR::dimension_t* base_dims = nullptr;
+                        size_t n_base_dims = ASRUtils::extract_dimensions_from_ttype(
+                            ASRUtils::type_get_past_allocatable_pointer(
+                                ASRUtils::expr_type(v_expr)), base_dims);
+                        Vec<ASR::dimension_t> dims;
+                        dims.from_pointer_n(base_dims, n_base_dims);
+                        ASR::StructInstanceMember_t* member =
+                            ASR::down_cast<ASR::StructInstanceMember_t>(v_Var);
+                        member->m_type = ASRUtils::duplicate_type(al,
+                            ASRUtils::type_get_past_allocatable_pointer(member->m_type), &dims);
+                        char_type = ASRUtils::duplicate_type(al,
+                            ASRUtils::extract_type(char_type), &dims);
+                        arr_ref_val = nullptr;
+                    }
                     return ASR::make_StringSection_t(al, loc, v_Var, l,
                             r, casted_step, char_type, arr_ref_val);
                 }
@@ -20533,6 +20552,20 @@ public:
     void make_ArrayItem_from_struct_m_args(AST::fnarg_t* struct_m_args, size_t struct_n_args, ASR::expr_t* expr, ASR::asr_t* &array_item_node, const Location &loc) {
         if (struct_n_args == 0) {
             return;
+        }
+        if (ASR::is_a<ASR::Var_t>(*expr) &&
+                ASRUtils::is_assumed_rank_array(ASRUtils::expr_type(expr))) {
+            // In a RANK (n) block of SELECT RANK, the assumed-rank selector
+            // is an array of rank n
+            auto rank = assumed_rank_arrays.find(ASRUtils::symbol_name(
+                ASR::down_cast<ASR::Var_t>(expr)->m_v));
+            if (rank != assumed_rank_arrays.end()) {
+                ASR::ttype_t* array_type = ASRUtils::create_array_type_with_empty_dims(
+                    al, rank->second, ASRUtils::extract_type(ASRUtils::expr_type(expr)));
+                expr = ASRUtils::EXPR(ASRUtils::make_ArrayPhysicalCast_t_util(al,
+                    expr->base.loc, expr, ASR::array_physical_typeType::AssumedRankArray,
+                    ASR::array_physical_typeType::DescriptorArray, array_type, nullptr));
+            }
         }
         ASR::asr_t* tmp_copy = tmp;
         Vec<ASR::array_index_t> indices;

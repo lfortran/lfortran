@@ -5711,10 +5711,8 @@ public:
         switch (ASRUtils::extract_physical_type(ASRUtils::expr_type(reshape->m_array))) {
             case ASR::array_physical_typeType::FixedSizeArray:
             case ASR::array_physical_typeType::DescriptorArray:
-                return true;
             case ASR::array_physical_typeType::PointerArray:
-                return ASRUtils::extract_physical_type(reshape->m_type) ==
-                    ASR::array_physical_typeType::DescriptorArray;
+                return true;
             default:
                 return false;
         }
@@ -6154,8 +6152,11 @@ public:
                 ASR::array_physical_typeType result_ptype = ASRUtils::extract_physical_type(
                     ASRUtils::expr_type(const_cast<ASR::expr_t*>(&(x.base))));
                 // A character array is only reshaped through a descriptor for
-                // `order`, whose element by element copy is done there.
+                // `order`, whose element by element copy is done there. A
+                // derived-type array always is: its elements are deep copied
+                // there, rather than copied as raw bytes below.
                 if (x.m_order != nullptr ||
+                    ASR::is_a<ASR::StructType_t>(*ASRUtils::extract_type(x_m_array_type)) ||
                     ((result != nullptr ||
                       result_ptype == ASR::array_physical_typeType::DescriptorArray) &&
                      !ASRUtils::is_character(*x_m_array_type))) {
@@ -26425,6 +26426,13 @@ public:
                 // `%S` takes (data, character count, character kind): the
                 // runtime transcodes the code units to UTF-8 on the way out.
                 fmt.back() = "%S";
+            } else if (!is_string && x.m_is_formatted && n_values == 1 &&
+                    ASR::is_a<ASR::StringFormat_t>(*m_values[i]) &&
+                    ASR::down_cast<ASR::StringFormat_t>(m_values[i])->m_fmt) {
+                // `%F` is a record that an explicit format produced: the
+                // DELIM= mode of the unit applies only to list-directed and
+                // namelist output (12.5.6.8), so it is written as it is.
+                fmt.back() = "%F";
             }
 
             // Push the length of the string to args
