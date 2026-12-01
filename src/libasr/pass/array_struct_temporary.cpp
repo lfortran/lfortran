@@ -3718,7 +3718,6 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
                 call->m_args[arg].m_value);
             ASR::symbol_t* actual_sym = ASR::down_cast<ASR::Var_t>(actual)->m_v;
             ASR::expr_t** orig_args = get_dummy_args(call->m_name);
-            ASR::Variable_t* dummy = ASRUtils::expr_to_variable_or_null(orig_args[arg]);
             // The branches of one optional share its temporary
             ASR::symbol_t*& pointer_temporary = optional_pointer_temporaries[
                 std::make_pair(current_scope, actual_sym)];
@@ -3727,7 +3726,7 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
                 pointer_temporary = ASR::down_cast<ASR::Var_t>(
                     create_temporary_variable_for_array(al, loc, current_scope,
                         "_subroutine_call_", pointer_type, actual,
-                        dummy->m_type_declaration))->m_v;
+                        ASRUtils::get_struct_sym_from_struct_expr(actual)))->m_v;
             }
             ASRUtils::ExprStmtDuplicator duplicator(al);
             ASR::SubroutineCall_t* absent_call = ASR::down_cast<ASR::SubroutineCall_t>(
@@ -4119,7 +4118,8 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
                     ASR::ttype_t* pointer_type = get_pointer_type_for_target(
                         al, target, target->base.loc);
                     pass_associated_pointer_temporary(x_m_args_vec, target,
-                        pointer_type, orig_variable->m_type_declaration, name_hint);
+                        pointer_type, ASRUtils::get_struct_sym_from_struct_expr(target),
+                        name_hint);
                     continue;
                 }
                 if (orig_variable &&
