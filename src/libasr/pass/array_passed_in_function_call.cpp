@@ -1126,17 +1126,68 @@ public:
         }, nullptr);
     }
 
+    // Whether `expr` is an array of a declared (not unlimited) polymorphic
+    // type. Its elements are as far apart as the size of their dynamic type.
+    bool is_class_array_actual( ASR::expr_t* expr ) {
+        ASR::expr_t* inner = ASRUtils::get_past_array_physical_cast(expr);
+        ASR::ttype_t* inner_type = ASRUtils::expr_type(inner);
+        return ASRUtils::is_array(inner_type) &&
+            ASRUtils::is_class_type(ASRUtils::extract_type(inner_type)) &&
+            !ASRUtils::is_unlimited_polymorphic_type(inner) &&
+            ASRUtils::extract_physical_type(inner_type) ==
+                ASR::array_physical_typeType::DescriptorArray;
+    }
+
+    // `type`, an array of a polymorphic derived type, with elements of the
+    // nonpolymorphic type `struct_sym`.
+    ASR::ttype_t* to_nonpolymorphic_array_type( ASR::ttype_t* type,
+            ASR::symbol_t* struct_sym ) {
+        ASR::ttype_t* new_type = ASRUtils::duplicate_type(al, type);
+        ASR::down_cast<ASR::Array_t>(ASRUtils::type_get_past_allocatable_pointer(
+            new_type))->m_type = ASRUtils::get_struct_signature(struct_sym);
+        return new_type;
+    }
+
+    // The presence flag of `expr` when it names an optional dummy of the
+    // enclosing procedure, or null. transform_optional_argument_functions
+    // passes a placeholder array for an absent one.
+    ASR::expr_t* get_presence_flag( ASR::expr_t* expr ) {
+        ASR::expr_t* inner = ASRUtils::get_past_array_physical_cast(expr);
+        if ( !ASR::is_a<ASR::Var_t>(*inner) ) {
+            return nullptr;
+        }
+        ASR::symbol_t* sym = ASR::down_cast<ASR::Var_t>(inner)->m_v;
+        if ( !ASR::is_a<ASR::Variable_t>(*sym) ||
+             ASR::down_cast<ASR::Variable_t>(sym)->m_intent == ASR::intentType::Local ) {
+            return nullptr;
+        }
+        ASR::symbol_t* flag = ASRUtils::symbol_parent_symtab(sym)->get_symbol(
+            "__libasr_is_present_" + std::string(ASRUtils::symbol_name(sym)));
+        if ( flag == nullptr || !ASR::is_a<ASR::Variable_t>(*flag) ||
+             !ASR::is_a<ASR::Logical_t>(*ASR::down_cast<ASR::Variable_t>(flag)->m_type) ) {
+            return nullptr;
+        }
+        return ASRUtils::EXPR(ASR::make_Var_t(al, inner->base.loc, flag));
+    }
+
     void traverse_call_args(Vec<ASR::call_arg_t>& x_m_args_vec, ASR::call_arg_t* x_m_args,
         size_t x_n_args, const std::string& name_hint, std::vector<bool> is_arg_intent_out = {},
-        std::vector<bool> is_arg_contiguous_dummy = {}) {
+        std::vector<bool> is_arg_contiguous_dummy = {}, std::vector<bool> is_arg_type_dummy = {}) {
         /* For other frontends, we might need to traverse the arguments
            in reverse order. */
         for( size_t i = 0; i < x_n_args; i++ ) {
             ASR::expr_t* arg_expr = x_m_args[i].m_value;
+            // A class array passed to a dummy of a nonpolymorphic derived
+            // type is always copied: the dummy's elements are of the
+            // declared type, which may be smaller than the dynamic type.
+            bool is_class_to_type = arg_expr &&
+                i < is_arg_type_dummy.size() && is_arg_type_dummy[i] &&
+                is_class_array_actual(arg_expr);
             if ( arg_expr &&
                  (is_descriptor_array_casted_to_pointer_to_data(arg_expr) ||
                   (i < is_arg_contiguous_dummy.size() && is_arg_contiguous_dummy[i] &&
-                   is_discontiguous_actual_of_contiguous_dummy(arg_expr))) &&
+                   is_discontiguous_actual_of_contiguous_dummy(arg_expr)) ||
+                  is_class_to_type) &&
                  !ASR::is_a<ASR::FunctionParam_t>(*ASRUtils::get_past_array_physical_cast(arg_expr))
                  && !ASRUtils::is_stringToArray_cast(ASRUtils::get_past_array_physical_cast(arg_expr))) {
                 // The cast of the actual argument to the physical type of the
@@ -1162,6 +1213,18 @@ public:
                 }
                 ASR::expr_t* array_var_temporary = create_temporary_variable_for_array(
                     al, array_view, current_scope, name_hint, true);
+                ASR::ttype_t* cast_type = array_physical_cast ? array_physical_cast->m_type : nullptr;
+                if ( is_class_to_type ) {
+                    // A copy of the declared type: a polymorphic copy would
+                    // copy whole elements of the larger dynamic type into it.
+                    ASR::Variable_t* tmp_var = ASRUtils::EXPR2VAR(array_var_temporary);
+                    tmp_var->m_type = to_nonpolymorphic_array_type(tmp_var->m_type,
+                        tmp_var->m_type_declaration);
+                    if ( cast_type ) {
+                        cast_type = to_nonpolymorphic_array_type(cast_type,
+                            tmp_var->m_type_declaration);
+                    }
+                }
                 ASR::call_arg_t array_var_temporary_arg;
                 array_var_temporary_arg.loc = loc;
                 const bool unhandled_case = ASRUtils::is_unlimited_polymorphic_type(ASRUtils::expr_type(arg_expr)) || 
@@ -1172,7 +1235,7 @@ public:
                     array_var_temporary_arg.m_value = array_physical_cast ?
                         ASRUtils::EXPR(ASR::make_ArrayPhysicalCast_t(al, loc,
                             array_var_temporary, ASR::array_physical_typeType::DescriptorArray, array_physical_cast->m_new,
-                            array_physical_cast->m_type, nullptr)) :
+                            cast_type, nullptr)) :
                         array_var_temporary;
                     x_m_args_vec.push_back(al, array_var_temporary_arg);
                     // This should be always true as we pass `true` to `create_temporary_variable_for_array`
@@ -1201,10 +1264,31 @@ public:
                 
                     Vec<ASR::expr_t*> dealloc_args; dealloc_args.reserve(al, 1);
                     dealloc_args.push_back(al, array_var_temporary);
-                    ASR::expr_t* is_contiguous = ASRUtils::EXPR(ASR::make_ArrayIsContiguous_t(al, loc,
-                        arg_expr_past_cast, ASRUtils::TYPE(ASR::make_Logical_t(al, loc, 4)), nullptr));
-                    ASR::expr_t* not_is_contiguous = ASRUtils::EXPR(ASR::make_LogicalNot_t(al, loc, is_contiguous,
-                        ASRUtils::expr_type(is_contiguous), nullptr));
+                    ASR::ttype_t* logical_type = ASRUtils::TYPE(ASR::make_Logical_t(al, loc, 4));
+                    // Whether the array is copied; null when it always is.
+                    ASR::expr_t* not_is_contiguous = nullptr;
+                    if ( is_class_to_type ) {
+                        // Copied unless it is an absent optional dummy
+                        // passed on, which is only a placeholder.
+                        not_is_contiguous = get_presence_flag(arg_expr_past_cast);
+                    } else {
+                        ASR::expr_t* is_contiguous = ASRUtils::EXPR(ASR::make_ArrayIsContiguous_t(al, loc,
+                            arg_expr_past_cast, logical_type, nullptr));
+                        not_is_contiguous = ASRUtils::EXPR(ASR::make_LogicalNot_t(al, loc, is_contiguous,
+                            ASRUtils::expr_type(is_contiguous), nullptr));
+                    }
+                    // Adds `copied` to `body`, or `uncopied` when the array is not copied.
+                    auto push_copy_case = [&](Vec<ASR::stmt_t*>* body,
+                            std::vector<ASR::stmt_t*> copied,
+                            std::vector<ASR::stmt_t*> uncopied) {
+                        if ( not_is_contiguous ) {
+                            body->push_back(al, b.If(not_is_contiguous, copied, uncopied));
+                        } else {
+                            for ( ASR::stmt_t* stmt: copied ) {
+                                body->push_back(al, stmt);
+                            }
+                        }
+                    };
                     ASR::dimension_t* array_dims = nullptr;
                     int array_rank = checked_integer_cast<int>(ASRUtils::extract_dimensions_from_ttype(ASRUtils::expr_type(array_var_temporary), array_dims));
                     std::vector<ASR::expr_t*> do_loop_variables;
@@ -1218,8 +1302,7 @@ public:
                         do_loop_variables.push_back(b.Variable(current_scope, var_name, loop_var_type, ASR::intentType::Local));
                     }
                     int integer_kind = pass_options.descriptor_index_64 ? 8 : 4;
-                    current_body->push_back(al,
-                        b.If(not_is_contiguous, {
+                    push_copy_case(current_body, {
                             ASRUtils::STMT(ASR::make_ExplicitDeallocate_t(al,
                                 array_var_temporary->base.loc, dealloc_args.p, dealloc_args.size(), nullptr, nullptr)),
                             ASRUtils::STMT(ASR::make_Allocate_t(al,
@@ -1229,12 +1312,11 @@ public:
                         }, {
                             ASRUtils::STMT(ASR::make_Associate_t(
                                 al, loc, array_var_temporary, array_view, ASR::pointer_bounds_formType::NoPointerBounds))
-                        })
-                    );
+                        });
                     if ( is_arg_intent_out.size() > 0 && is_arg_intent_out[i] ) {
-                        body_after_curr_stmt->push_back(al, b.If(not_is_contiguous, {
+                        push_copy_case(body_after_curr_stmt, {
                             create_do_loop(al, loc, do_loop_variables, array_view, array_var_temporary, array_rank, integer_kind)
-                        }, {}));
+                        }, {});
                     }
                     // Nullify the pointer after the call if it was associated (contiguous case).
                     // This prevents double-free on the next loop iteration: without nullification,
@@ -1242,11 +1324,11 @@ public:
                     // that belongs to the source array (was aliased via Associate).
                     // In the non-contiguous case, deallocate the heap-allocated temporary
                     // that was used for copy-in (and copy-out).
-                    body_after_curr_stmt->push_back(al, b.If(is_contiguous, {
-                        ASRUtils::STMT(ASR::make_Nullify_t(al, loc, dealloc_args.p, dealloc_args.size()))
-                    }, {
+                    push_copy_case(body_after_curr_stmt, {
                         ASRUtils::STMT(ASR::make_ExplicitDeallocate_t(al, loc, dealloc_args.p, dealloc_args.size(), nullptr, nullptr))
-                    }));
+                    }, {
+                        ASRUtils::STMT(ASR::make_Nullify_t(al, loc, dealloc_args.p, dealloc_args.size()))
+                    });
                 } else {
                     x_m_args_vec.push_back(al, x_m_args[i]);
                 }
@@ -1338,6 +1420,8 @@ public:
             // CONTIGUOUS assumed-shape and assumed-rank dummies, which take
             // an array descriptor of contiguous data.
             std::vector<bool> is_arg_contiguous_dummy(x.n_args, false);
+            // Array dummies of a nonpolymorphic derived type.
+            std::vector<bool> is_arg_type_dummy(x.n_args, false);
             for (size_t i = 0; func && i < func->n_args && i < x.n_args; i++ ) {
                 ASR::Variable_t* var = ASRUtils::expr_to_variable_or_null(func->m_args[i]);
                 is_arg_intent_out[i] = var && (
@@ -1352,10 +1436,15 @@ public:
                         ASR::array_physical_typeType::DescriptorArray ||
                      ASRUtils::extract_physical_type(var->m_type) ==
                         ASR::array_physical_typeType::AssumedRankArray);
+                is_arg_type_dummy[i] = var && ASRUtils::is_array(var->m_type) &&
+                    !ASRUtils::is_allocatable(var->m_type) &&
+                    !ASRUtils::is_pointer(var->m_type) &&
+                    ASR::is_a<ASR::StructType_t>(*ASRUtils::extract_type(var->m_type)) &&
+                    !ASRUtils::is_class_type(ASRUtils::extract_type(var->m_type));
             }
             traverse_call_args(x_m_args, x.m_args, x.n_args,
                 name_hint + ASRUtils::symbol_name(x.m_name), is_arg_intent_out,
-                is_arg_contiguous_dummy);
+                is_arg_contiguous_dummy, is_arg_type_dummy);
         } else {
             traverse_call_args(x_m_args, x.m_args, x.n_args,
                 name_hint + ASRUtils::symbol_name(x.m_name));
