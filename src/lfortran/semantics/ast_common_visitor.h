@@ -2848,11 +2848,16 @@ public:
         ASR::Array_t *array;
         int64_t offset;
         Location loc;
+        bool lowered_as_main = false;
     };
     std::map<SymbolTable*, std::map<ASR::Variable_t*, EquivalenceArrayAlias>> equivalence_array_aliases;
+    // Per scope, the arrays that main's lowering of EQUIVALENCE would have made pointers.
+    std::map<SymbolTable*, std::set<ASR::Variable_t*>> equivalence_main_pointers;
 
-    static constexpr const char *unsupported_equivalence_text =
-        "equivalence of objects that start before the storage array or in the middle of one of its elements is not supported yet";
+    static constexpr const char *equivalence_starts_before_text =
+        "equivalence object starts before the array that holds its storage; results may be wrong";
+    static constexpr const char *equivalence_mid_element_text =
+        "equivalence of an object that starts in the middle of an element of its storage is not supported yet; results may be wrong";
 
     // Warns about each EQUIVALENCE object that, after all sets of the scope, starts before the array that holds it.
     void check_equivalence_storage() {
@@ -2864,8 +2869,8 @@ public:
             return a.first < b.first;
         });
         for (const Location &loc : locs) {
-            diag.semantic_warning_label(unsupported_equivalence_text, {loc},
-                "starts before the array that holds its storage, the result may be wrong");
+            diag.semantic_warning_label(equivalence_starts_before_text, {loc},
+                "starts before the array that holds its storage");
         }
     }
     // global save variable
@@ -10445,18 +10450,12 @@ public:
                         return ASR::down_cast<ASR::Array_t>(type_unwrap(storage->m_type));
                     };
 
-                    auto unsupported_equivalence = [&](const Location& loc) {
-                        diag.semantic_error_label(unsupported_equivalence_text,
-                            {loc}, "unsupported equivalence");
-                        throw SemanticAbort();
-                    };
-
                     auto storage_element = [&](const Location& loc,
                             ASR::Variable_t* storage, int64_t byte,
                             ASR::ttype_t* int_type) -> ASR::ArrayItem_t* {
                         ASR::Array_t* storage_arr = storage_array(storage);
                         if (byte % element_size(storage_arr) != 0) {
-                            unsupported_equivalence(loc);
+                            equivalence_constant_error(loc);
                         }
                         Vec<ASR::array_index_t> args = make_array_indices(loc,
                             storage_arr, byte / element_size(storage_arr), int_type);
@@ -10489,6 +10488,10 @@ public:
                         auto it = array_aliases.find(var);
                         if (it != array_aliases.end()) {
                             const EquivalenceArrayAlias& alias = it->second;
+                            if (alias.lowered_as_main) {
+                                // Main gave this error for an array that an earlier set made a pointer.
+                                equivalence_constant_error(item->base.base.loc);
+                            }
                             return {alias.storage, storage_array(alias.storage), alias.offset
                                 + get_linear_offset(item, alias.array) * element_size(alias.array)};
                         }
@@ -10519,9 +10522,11 @@ public:
                     };
 
                     // Points every earlier pointer into `var` at the same bytes of `storage`, which `var` starts at byte `start` of.
+                    // Returns the index of the first pointer statement left on `var` (not at an element of `storage`), or -1.
                     auto move_pointers_into = [&](const Location& loc, ASR::Variable_t* var,
                             ASR::Array_t* var_arr, ASR::Variable_t* storage, int64_t start,
-                            ASR::ttype_t* int_type) {
+                            ASR::ttype_t* int_type) -> int64_t {
+                        bool kept = false;
                         auto moved_cptr = [&](ASR::expr_t* cptr) -> ASR::asr_t* {
                             if (cptr == nullptr || !ASR::is_a<ASR::PointerToCPtr_t>(*cptr)) return nullptr;
                             ASR::expr_t* arg = ASR::down_cast<ASR::PointerToCPtr_t>(cptr)->m_arg;
@@ -10534,6 +10539,10 @@ public:
                                 byte = get_linear_offset(item, var_arr) * element_size(var_arr);
                             } else if (!ASR::is_a<ASR::Var_t>(*object)
                                     || ASR::down_cast<ASR::Var_t>(object)->m_v != &var->base) {
+                                return nullptr;
+                            }
+                            if ((start + byte) % element_size(storage_array(storage)) != 0) {
+                                kept = true;
                                 return nullptr;
                             }
                             return storage_cptr(loc, storage, start + byte, int_type);
@@ -10555,23 +10564,38 @@ public:
                                         ASR::make_Var_t(al, loc, item.second)), nullptr);
                                 }
                             }
-                            return;
+                            return -1;
                         }
-                        for (ASR::stmt_t* stmt : data_structure[current_scope->counter]) {
-                            if (!ASR::is_a<ASR::CPtrToPointer_t>(*stmt)) continue;
-                            ASR::CPtrToPointer_t* c2p = ASR::down_cast<ASR::CPtrToPointer_t>(stmt);
+                        int64_t first_kept = -1;
+                        std::vector<ASR::stmt_t*>& stmts = data_structure[current_scope->counter];
+                        for (size_t j = 0; j < stmts.size(); j++) {
+                            if (!ASR::is_a<ASR::CPtrToPointer_t>(*stmts[j])) continue;
+                            ASR::CPtrToPointer_t* c2p = ASR::down_cast<ASR::CPtrToPointer_t>(stmts[j]);
+                            kept = false;
                             ASR::asr_t* moved = moved_cptr(c2p->m_cptr);
                             if (moved != nullptr) {
                                 c2p->m_cptr = ASRUtils::EXPR(moved);
+                            } else if (kept && first_kept < 0) {
+                                first_kept = j;
                             }
                         }
+                        return first_kept;
+                    };
+
+                    // Moves the pointer statement just emitted to `index`, before the pointers left on its variable.
+                    auto emit_before = [&](int64_t index) {
+                        std::vector<ASR::stmt_t*>& stmts = data_structure[current_scope->counter];
+                        if (index < 0 || (in_module && !in_Subroutine) || stmts.empty()) return;
+                        ASR::stmt_t* last = stmts.back();
+                        stmts.pop_back();
+                        stmts.insert(stmts.begin() + index, last);
                     };
 
                     // Makes array `var` start at byte `start` of `storage`, for this set and the later ones.
                     auto relocate_array = [&](const Location& loc, ASR::Variable_t* var,
                             ASR::Array_t* var_arr, ASR::Variable_t* storage, int64_t start,
-                            ASR::ttype_t* int_type) {
-                        move_pointers_into(loc, var, var_arr, storage, start, int_type);
+                            ASR::ttype_t* int_type) -> int64_t {
+                        int64_t first_kept = move_pointers_into(loc, var, var_arr, storage, start, int_type);
                         for (auto& entry : array_aliases) {
                             if (entry.second.storage == var) {
                                 entry.second.storage = storage;
@@ -10579,6 +10603,7 @@ public:
                             }
                         }
                         array_aliases[var] = {storage, var_arr, start, loc};
+                        return first_kept;
                     };
 
                     // The first element of a whole array, or the element itself.
@@ -10696,18 +10721,18 @@ public:
                         ASR::asr_t* cptr = nullptr;
                         if (place.byte % element_size(place.arr) == 0) {
                             cptr = storage_cptr(loc, place.root, place.byte, int_type);
-                        } else if (ASR::is_a<ASR::ArrayItem_t>(*object)) {
-                            cptr = make_cptr_from_expr(loc, object, ASRUtils::expr_type(object));
                         } else {
-                            unsupported_equivalence(loc);
+                            cptr = make_cptr_from_expr(loc, object, ASRUtils::type_get_past_pointer(
+                                ASRUtils::expr_type(object)));
                         }
-                        move_pointers_into(loc, var, nullptr, place.root, place.byte, int_type);
+                        int64_t first_kept = move_pointers_into(loc, var, nullptr, place.root, place.byte, int_type);
                         if (!(in_module && !in_Subroutine)) {
                             var->m_type = ASRUtils::TYPE(ASR::make_Pointer_t(al, loc,
                                 clone_type(loc, var->m_type)));
                         }
                         emit_cptr_to_pointer(loc, cptr, ASRUtils::EXPR(
                             ASR::make_Var_t(al, loc, &var->base)), nullptr);
+                        emit_before(first_kept);
                         array_aliases[var] = {place.root, nullptr, place.byte, loc};
                     };
 
@@ -10725,7 +10750,13 @@ public:
                           AST::expr_t *anchor = eq->m_args[i].m_set_list[n_set - 1];
                           this->visit_expr(*anchor);
                           ASR::expr_t* asr_anchor = ASRUtils::EXPR(tmp);
+                          std::set<ASR::Variable_t*>& main_pointers = equivalence_main_pointers[current_scope];
+                          ASR::Variable_t* pending_main_pointer = nullptr;
                           for (size_t eq_idx = 0; eq_idx < n_set - 1; eq_idx++) {
+                            if (pending_main_pointer != nullptr) {
+                                main_pointers.insert(pending_main_pointer);
+                                pending_main_pointer = nullptr;
+                            }
                             AST::expr_t *eq1 = eq->m_args[i].m_set_list[eq_idx];
                             AST::expr_t *eq2 = anchor;
                             this->visit_expr(*eq1);
@@ -10749,15 +10780,66 @@ public:
                             ASR::ttype_t* place_int_type = ASRUtils::TYPE(ASR::make_Integer_t(al,
                                 asr_eq1->base.loc, compiler_options.po.default_integer_kind));
                             EquivalencePlace place1 = {nullptr, nullptr, 0}, place2 = {nullptr, nullptr, 0};
+                            ASR::expr_t* original_eq1 = asr_eq1;
+                            ASR::expr_t* original_eq2 = asr_eq2;
                             bool array_elements = AST::is_a<AST::FuncCallOrArray_t>(*eq1)
                                 && AST::is_a<AST::FuncCallOrArray_t>(*eq2);
-                            if (array_elements) {
+                            bool element_pair = array_elements;
+                            // The array that main's lowering made a pointer for this pair.
+                            if (element_pair) {
+                                ASR::ArrayItem_t* item1 = ASR::down_cast<ASR::ArrayItem_t>(asr_eq1);
+                                ASR::ArrayItem_t* item2 = ASR::down_cast<ASR::ArrayItem_t>(asr_eq2);
+                                pending_main_pointer = eq_idx > 0 ? array_item_variable(item1)
+                                    : array_item_variable(item2);
+                                if (eq_idx == 0 && n_set == 2 && array_item_variable(item1) != nullptr
+                                        && array_item_variable(item2) != nullptr) {
+                                    auto own_array = [&](ASR::ArrayItem_t* item) -> ASR::Array_t* {
+                                        auto it = array_aliases.find(array_item_variable(item));
+                                        return it != array_aliases.end() && it->second.array != nullptr
+                                            ? it->second.array : get_array_type(item);
+                                    };
+                                    ASR::Array_t* arr1 = own_array(item1);
+                                    ASR::Array_t* arr2 = own_array(item2);
+                                    int64_t offset1 = get_linear_offset(item1, arr1);
+                                    int64_t offset2 = get_linear_offset(item2, arr2);
+                                    int64_t size1 = ASRUtils::get_type_byte_size(&arr1->base);
+                                    int64_t size2 = ASRUtils::get_type_byte_size(&arr2->base);
+                                    int64_t element1 = ASRUtils::get_type_byte_size(arr1->m_type);
+                                    if (offset2 >= offset1 && size1 > 0 && size2 > size1 && element1 > 0
+                                            && element1 == ASRUtils::get_type_byte_size(arr2->m_type)
+                                            && (offset2 - offset1) * element1 + size1 <= size2) {
+                                        pending_main_pointer = array_item_variable(item1);
+                                    }
+                                }
+                            } else if (ASR::is_a<ASR::Var_t>(*asr_eq1) && ASR::is_a<ASR::Var_t>(*asr_eq2)
+                                    && ASRUtils::is_array(ASRUtils::expr_type(asr_eq1))
+                                    && ASRUtils::is_array(ASRUtils::expr_type(asr_eq2))) {
+                                pending_main_pointer = ASRUtils::EXPR2VAR(asr_eq1);
+                            }
+                            // After the first pair of a set was lowered as main, main lowers the later pairs too.
+                            bool main_lowering = false;
+                            if (element_pair && eq_idx > 0) {
+                                auto it = array_aliases.find(array_item_variable(
+                                    ASR::down_cast<ASR::ArrayItem_t>(asr_eq2)));
+                                main_lowering = it != array_aliases.end() && it->second.lowered_as_main;
+                            }
+                            if (array_elements && !main_lowering) {
                                 place1 = element_place(ASR::down_cast<ASR::ArrayItem_t>(asr_eq1));
                                 place2 = element_place(ASR::down_cast<ASR::ArrayItem_t>(asr_eq2));
                             }
                             ASR::Variable_t* free_scalar = nullptr;
                             ASR::expr_t* scalar_object = nullptr;
-                            if (!array_elements && !(in_module && !in_Subroutine)) {
+                            auto lowered_as_main = [&](ASR::expr_t* expr) -> bool {
+                                ASR::expr_t* var_expr = ASR::is_a<ASR::ArrayItem_t>(*expr)
+                                    ? ASR::down_cast<ASR::ArrayItem_t>(expr)->m_v : expr;
+                                if (!ASR::is_a<ASR::Var_t>(*var_expr)) return false;
+                                ASR::symbol_t* sym = ASR::down_cast<ASR::Var_t>(var_expr)->m_v;
+                                if (!ASR::is_a<ASR::Variable_t>(*sym)) return false;
+                                auto it = array_aliases.find(ASR::down_cast<ASR::Variable_t>(sym));
+                                return it != array_aliases.end() && it->second.lowered_as_main;
+                            };
+                            if (!array_elements && !(in_module && !in_Subroutine)
+                                    && !lowered_as_main(asr_eq1) && !lowered_as_main(asr_eq2)) {
                                 // A whole array or a scalar in a set with an object placed by EQUIVALENCE before.
                                 ASR::expr_t* source1 = scalar_pointer_source(asr_eq1);
                                 ASR::expr_t* source2 = scalar_pointer_source(asr_eq2);
@@ -10791,6 +10873,34 @@ public:
                                 }
                             }
 
+                            // The anchor points into the first object, later objects into the anchor's storage.
+                            EquivalencePlace storage = eq_idx == 0 ? place1 : place2;
+                            EquivalencePlace target = eq_idx == 0 ? place2 : place1;
+                            ASR::expr_t* target_expr = eq_idx == 0 ? asr_eq2 : asr_eq1;
+                            if (array_elements && !main_lowering && place1.root != place2.root) {
+                                if (!place_fits(target, storage) && place_fits(storage, target)) {
+                                    std::swap(storage, target);
+                                    target_expr = target_expr == asr_eq1 ? asr_eq2 : asr_eq1;
+                                }
+                                int64_t inner_start = target.byte - storage.byte;
+                                bool mid_element = (storage.byte - target.byte) % element_size(storage.arr) != 0
+                                    || (!place_fits(target, storage) && inner_start >= 0
+                                        && inner_start + ASRUtils::get_type_byte_size(&storage.arr->base)
+                                            <= ASRUtils::get_type_byte_size(&target.arr->base));
+                                if (mid_element) {
+                                    // Lower the set as main did, with a warning.
+                                    diag.semantic_warning_label(equivalence_mid_element_text,
+                                        {target_expr->base.loc}, "starts in the middle of an element of its storage");
+                                    if (element_pair) {
+                                        main_lowering = true;
+                                    } else {
+                                        asr_eq1 = original_eq1;
+                                        asr_eq2 = original_eq2;
+                                        array_elements = false;
+                                    }
+                                }
+                            }
+
                             if (free_scalar != nullptr) {
                                 place_scalar(asr_eq1->base.loc, free_scalar, place1,
                                     scalar_object, place_int_type);
@@ -10799,7 +10909,7 @@ public:
                                 ASR::ttype_t* int_type = place_int_type;
                                 ASR::expr_t* one = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, 1, int_type));
 
-                                if (place1.root == place2.root) {
+                                if (!main_lowering && place1.root == place2.root) {
                                     if (place1.byte != place2.byte) {
                                         diag.semantic_error_label(
                                             "inconsistent equivalence: the objects already share storage at a different offset",
@@ -10808,20 +10918,41 @@ public:
                                     }
                                     continue;
                                 }
-                                // The anchor points into the first object, later objects into the anchor's storage.
-                                EquivalencePlace storage = eq_idx == 0 ? place1 : place2;
-                                EquivalencePlace target = eq_idx == 0 ? place2 : place1;
-                                ASR::expr_t* target_expr = eq_idx == 0 ? asr_eq2 : asr_eq1;
-                                if (!place_fits(target, storage) && place_fits(storage, target)) {
-                                    std::swap(storage, target);
-                                    target_expr = target_expr == asr_eq1 ? asr_eq2 : asr_eq1;
-                                }
-                                int64_t inner_start = target.byte - storage.byte;
-                                if (!place_fits(target, storage) && inner_start >= 0
-                                        && inner_start + ASRUtils::get_type_byte_size(&storage.arr->base)
-                                            <= ASRUtils::get_type_byte_size(&target.arr->base)) {
-                                    // The target holds the storage, but not at one of its elements.
-                                    unsupported_equivalence(loc);
+                                int64_t start = storage.byte - target.byte;
+                                if (main_lowering) {
+                                    // As main: the anchor, or a later object, starts where its subscripts say in the first object's elements.
+                                    ASR::ArrayItem_t* source_item = ASR::down_cast<ASR::ArrayItem_t>(asr_eq1);
+                                    ASR::ArrayItem_t* target_item = ASR::down_cast<ASR::ArrayItem_t>(asr_eq2);
+                                    if (eq_idx > 0) {
+                                        this->visit_expr(*eq->m_args[i].m_set_list[0]);
+                                        if (!ASR::is_a<ASR::ArrayItem_t>(*ASRUtils::EXPR(tmp))) {
+                                            equivalence_constant_error(asr_eq1->base.loc);
+                                        }
+                                        source_item = ASR::down_cast<ASR::ArrayItem_t>(ASRUtils::EXPR(tmp));
+                                        target_item = ASR::down_cast<ASR::ArrayItem_t>(asr_eq1);
+                                    }
+                                    auto placed_array = [&](ASR::ArrayItem_t* item) -> bool {
+                                        auto it = array_aliases.find(array_item_variable(item));
+                                        return it != array_aliases.end() && it->second.array != nullptr;
+                                    };
+                                    // Main gave this error for an array its earlier sets made a pointer.
+                                    if (eq_idx == 0 && main_pointers.count(array_item_variable(source_item))) {
+                                        equivalence_constant_error(source_item->base.base.loc);
+                                    }
+                                    if (main_pointers.count(array_item_variable(target_item))
+                                            || placed_array(target_item)) {
+                                        equivalence_constant_error(target_item->base.base.loc);
+                                    }
+                                    ASR::Array_t* source_arr = placed_array(source_item)
+                                        ? array_aliases[array_item_variable(source_item)].array
+                                        : get_array_type(source_item);
+                                    EquivalencePlace source_place = element_place(source_item);
+                                    target = {array_item_variable(target_item), get_array_type(target_item), 0};
+                                    storage = source_place;
+                                    target_expr = &target_item->base;
+                                    if (storage.root == target.root) continue;
+                                    start = source_place.byte - get_linear_offset(target_item, target.arr)
+                                        * element_size(source_arr);
                                 }
                                 ASR::ttype_t* type = clone_type(loc, target.arr->m_type);
                                 if (!type) {
@@ -10830,14 +10961,15 @@ public:
                                         {x.base.base.loc}, "ignored for now");
                                     continue;
                                 }
-                                ASR::asr_t* cptr = storage_cptr(loc, storage.root,
-                                    storage.byte - target.byte, int_type);
-                                relocate_array(target_expr->base.loc, target.root, target.arr, storage.root,
-                                    storage.byte - target.byte, int_type);
+                                ASR::asr_t* cptr = storage_cptr(loc, storage.root, start, int_type);
+                                int64_t first_kept = relocate_array(target_expr->base.loc, target.root,
+                                    target.arr, storage.root, start, int_type);
+                                array_aliases[target.root].lowered_as_main = main_lowering;
                                 make_var_ptr_array(loc, target.root, type, target.arr->n_dims);
                                 ASR::asr_t* shape = make_shape_from_arr(loc, target.arr, int_type, one);
                                 emit_cptr_to_pointer(loc, cptr, ASRUtils::EXPR(
                                     ASR::make_Var_t(al, loc, &target.root->base)), shape);
+                                emit_before(first_kept);
                             } else {
                                 if (AST::is_a<AST::FuncCallOrArray_t>(*eq1)) {
                                     ASR::ttype_t* arg_type1 = ASRUtils::type_get_past_allocatable(
@@ -11287,8 +11419,8 @@ public:
                                                     ? ASRUtils::EXPR2VAR(target_expr) : nullptr;
                                                 if (target_var != nullptr && !(in_module && !in_Subroutine) &&
                                                         ASR::is_a<ASR::Array_t>(*target_var->m_type)) {
-                                                    relocate_array(alias_expr->base.loc, alias_var__,
-                                                        alias_arr, target_var, 0, int_type);
+                                                    emit_before(relocate_array(alias_expr->base.loc, alias_var__,
+                                                        alias_arr, target_var, 0, int_type));
                                                 }
                                             }
                                         } else {
@@ -11429,6 +11561,7 @@ public:
                                 }
                             }
                           }
+                          if (pending_main_pointer != nullptr) main_pointers.insert(pending_main_pointer);
                         } else {
                             diag.semantic_warning_label(
                                 "This equivalence statement is not implemented yet, for now we will ignore it",

@@ -5335,20 +5335,20 @@ subroutine cc1_equivalence_inconsistent()
     equivalence (cc1_ei_a(1), cc1_ei_b(2)), (cc1_ei_b(1), cc1_ei_a(1))  ! {Error} inconsistent equivalence: the objects already share storage at a different offset
 end subroutine
 
-! An EQUIVALENCE that puts an object in the middle of an element of the storage array.
+! An EQUIVALENCE that puts an object in the middle of an element of the storage array gives a warning.
 subroutine cc1_equivalence_mid_element()
     implicit none
     character(len=3) :: cc1_eme_p(4)
     character(len=2) :: cc1_eme_q(6)
-    equivalence (cc1_eme_p(1), cc1_eme_q(2))  ! {Error} equivalence of objects that start before the storage array or in the middle of one of its elements is not supported yet
+    equivalence (cc1_eme_p(1), cc1_eme_q(2))
 end subroutine
 
-! An EQUIVALENCE chain where the array that holds the others holds one of them in the middle of its element.
+! An EQUIVALENCE object in the middle of an element gives a warning, and a later set that names it gives the error main gave.
 subroutine cc1_equivalence_mid_chain()
     implicit none
     integer(4) :: cc1_emc_a(4), cc1_emc_c(2)
     integer(8) :: cc1_emc_b(4)
-    equivalence (cc1_emc_a(2), cc1_emc_b(2)), (cc1_emc_b(4), cc1_emc_c(2))  ! {Error} equivalence of objects that start before the storage array or in the middle of one of its elements is not supported yet
+    equivalence (cc1_emc_a(2), cc1_emc_b(2)), (cc1_emc_b(4), cc1_emc_c(2))  ! {Error} equivalence array bounds and subscripts must be constant
 end subroutine
 
 ! An EQUIVALENCE object that starts before the array that holds its storage gives a warning.
