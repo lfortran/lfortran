@@ -1105,7 +1105,9 @@ public:
     }
 
 
-    ASR::stmt_t* create_do_loop(Allocator &al, const Location &loc, std::vector<ASR::expr_t*> do_loop_variables, ASR::expr_t* left_arr, ASR::expr_t* right_arr, int curr_idx, int integer_kind) {
+    // `copy`: the assignment only copies the value, as copy-in and copy-out do, so the target is not finalized.
+    ASR::stmt_t* create_do_loop(Allocator &al, const Location &loc, std::vector<ASR::expr_t*> do_loop_variables, ASR::expr_t* left_arr, ASR::expr_t* right_arr, int curr_idx, int integer_kind,
+            bool copy = false) {
         ASRUtils::ASRBuilder b(al, loc);
 
         if (curr_idx == 1) {
@@ -1116,13 +1118,16 @@ public:
             return b.DoLoop(do_loop_variables[curr_idx - 1],
                 PassUtils::get_bound(left_arr, curr_idx, "lbound", al, integer_kind),
                 PassUtils::get_bound(left_arr, curr_idx, "ubound", al, integer_kind), {
-                b.Assignment(b.ArrayItem_01(left_arr, vars), b.ArrayItem_01(right_arr, vars))
+                ASRUtils::STMT(ASRUtils::make_Assignment_t_util(al, loc,
+                    b.ArrayItem_01(left_arr, vars), b.ArrayItem_01(right_arr, vars),
+                    nullptr, false, false, copy))
             }, nullptr);
         }
         return b.DoLoop(do_loop_variables[curr_idx - 1],
             PassUtils::get_bound(left_arr, curr_idx, "lbound", al, integer_kind),
             PassUtils::get_bound(left_arr, curr_idx, "ubound", al, integer_kind), {
-            create_do_loop(al, loc, do_loop_variables, left_arr, right_arr, curr_idx - 1, integer_kind)
+            create_do_loop(al, loc, do_loop_variables, left_arr, right_arr, curr_idx - 1, integer_kind,
+                copy)
         }, nullptr);
     }
 
@@ -1308,14 +1313,14 @@ public:
                             ASRUtils::STMT(ASR::make_Allocate_t(al,
                                 array_var_temporary->base.loc, alloc_args.p, alloc_args.size(),
                                 nullptr, nullptr, nullptr)),
-                                create_do_loop(al, loc, do_loop_variables, array_var_temporary, array_view, array_rank, integer_kind)
+                                create_do_loop(al, loc, do_loop_variables, array_var_temporary, array_view, array_rank, integer_kind, true)
                         }, {
                             ASRUtils::STMT(ASR::make_Associate_t(
                                 al, loc, array_var_temporary, array_view, ASR::pointer_bounds_formType::NoPointerBounds))
                         });
                     if ( is_arg_intent_out.size() > 0 && is_arg_intent_out[i] ) {
                         push_copy_case(body_after_curr_stmt, {
-                            create_do_loop(al, loc, do_loop_variables, array_view, array_var_temporary, array_rank, integer_kind)
+                            create_do_loop(al, loc, do_loop_variables, array_view, array_var_temporary, array_rank, integer_kind, true)
                         }, {});
                     }
                     // Nullify the pointer after the call if it was associated (contiguous case).

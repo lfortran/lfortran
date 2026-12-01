@@ -3020,6 +3020,12 @@ class ASRToLLVMVisitor;
 
 /*>>>>>>>>>>>>>>>>>>>>> Entry <<<<<<<<<<<<<<<<<<<<<<< */
 
+        /// Generates code with `fin` that frees memory without calling final subroutines.
+        template <typename Fn>
+        void without_final_subroutines(Fn fin) {
+            with_final_subroutines(false, fin);
+        }
+
         /**
          * Call the final subroutine of `struct_sym` whose dummy argument is a
          * scalar (`select_final_procedure` for rank 0), if the type has one,
