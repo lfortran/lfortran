@@ -1592,7 +1592,11 @@ static inline void generate_body_for_reduce(Allocator& al, const Location& loc,
                 target, array_ref, element_type))},
             {b.Assignment(target, array_ref), b.Assignment(found, b.logical_true())});
         if (mask != nullptr) {
-            stmt = b.If(PassUtils::create_array_ref(mask, idx_vars, al, fn_scope), {stmt}, {});
+            ASR::expr_t* mask_ref = mask;
+            if (ASRUtils::is_array(ASRUtils::expr_type(mask))) {
+                mask_ref = PassUtils::create_array_ref(mask, idx_vars, al, fn_scope);
+            }
+            stmt = b.If(mask_ref, {stmt}, {});
         }
         return stmt;
     };
@@ -4561,7 +4565,7 @@ namespace Reduce {
                 }
                 if (args.size() > 3 && args[3] && is_logical(*ASRUtils::expr_type(args[3]))) {
                     mask = args[3];
-                    if (!ASRUtils::is_value_constant(mask)) {
+                    if (!ASRUtils::is_value_constant(mask) && ASRUtils::is_array(ASRUtils::expr_type(mask))) {
                         if (!ArrIntrinsic::is_same_shape(array, mask, intrinsic_func_name, diag, {args[0]->base.loc, args[3]->base.loc})) {
                             return nullptr;
                         }
@@ -4587,7 +4591,7 @@ namespace Reduce {
                     identity = args[3];
                 }
                 mask = args[2];
-                if (!ASRUtils::is_value_constant(mask)) {
+                if (!ASRUtils::is_value_constant(mask) && ASRUtils::is_array(ASRUtils::expr_type(mask))) {
                     if (!ArrIntrinsic::is_same_shape(array, mask, intrinsic_func_name, diag, {args[0]->base.loc, args[2]->base.loc})) {
                         return nullptr;
                     }
@@ -4604,7 +4608,7 @@ namespace Reduce {
                 return nullptr;
             }
             mask = args[3];
-            if (!ASRUtils::is_value_constant(mask)) {
+            if (!ASRUtils::is_value_constant(mask) && ASRUtils::is_array(ASRUtils::expr_type(mask))) {
                 if (!ArrIntrinsic::is_same_shape(array, mask, intrinsic_func_name, diag, {args[0]->base.loc, args[3]->base.loc})) {
                     return nullptr;
                 }
@@ -4703,11 +4707,11 @@ namespace Reduce {
         }
         if( identity ) {
             arr_intrinsic_args.push_back(al, identity);
+            overload_id += id_identity;
         }
         return ASRUtils::make_IntrinsicArrayFunction_t_util(al, loc,
             static_cast<int64_t>(IntrinsicArrayFunctions::Reduce),
             arr_intrinsic_args.p, arr_intrinsic_args.n, overload_id, return_type, nullptr);
-            overload_id += id_identity;
     }
 
     // An interface for the procedure `reduce` is given, built from the
@@ -4799,6 +4803,8 @@ namespace Reduce {
         int64_t id_identity = 4;
         bool has_identity = overload_id >= id_identity;
         int64_t base_id = overload_id % id_identity;
+        bool scalar_mask = (base_id == id_array_mask || base_id == id_array_dim_mask) &&
+            !ASRUtils::is_array(arg_types[base_id == id_array_dim_mask ? 3 : 2]);
 
         ASR::ttype_t* arg_type = ASRUtils::type_get_past_allocatable(
             ASRUtils::type_get_past_pointer(arg_types[0]));
@@ -4807,6 +4813,7 @@ namespace Reduce {
         std::string new_name = intrinsic_func_name + "_" + std::to_string(kind) +
                                 "_" + std::to_string(rank) +
                                 "_" + std::to_string(overload_id) +
+                                (scalar_mask ? "_scalar_mask" : "") +
                                 "_idx" + std::to_string(index_kind) +
                                 "_op_" + type_to_str_python_expr(arg_types[1], new_args[1].m_value);
         {
@@ -4906,7 +4913,7 @@ namespace Reduce {
             }
             ASR::ttype_t* mask_type = ASRUtils::TYPE(ASR::make_Logical_t(
                 al, arg_type->base.loc, 4));
-            if( mask_dims.size() > 0 ) {
+            if( mask_dims.size() > 0 && !scalar_mask ) {
                 mask_type = ASRUtils::make_Array_t_util(al, arg_type->base.loc,
                     mask_type, mask_dims.p, mask_dims.size());
             }
