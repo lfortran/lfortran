@@ -4597,6 +4597,18 @@ namespace Reduce {
                     args[2]->base.loc);
                 return nullptr;
             }
+        } else if (args.size() > 3 && args[3]) {
+            if (!is_logical(*ASRUtils::expr_type(args[3]))) {
+                append_error(diag, "`mask` argument to `" + intrinsic_func_name + "` must be a scalar or array of logical type",
+                    args[3]->base.loc);
+                return nullptr;
+            }
+            mask = args[3];
+            if (!ASRUtils::is_value_constant(mask)) {
+                if (!ArrIntrinsic::is_same_shape(array, mask, intrinsic_func_name, diag, {args[0]->base.loc, args[3]->base.loc})) {
+                    return nullptr;
+                }
+            }
         }
         if (dim) {
             size_t dim_rank = ASRUtils::extract_n_dims_from_ttype(ASRUtils::expr_type(dim));
