@@ -6871,6 +6871,7 @@ RUN(NAME transfer_41 LABELS gfortran llvm) # transfer of a C character buffer or
 RUN(NAME transfer_43 LABELS gfortran llvm) # transfer of an array element to an element of another type
 RUN(NAME transfer_44 LABELS gfortran llvm) # transfer of an integer array section to a character array mold (#17266)
 RUN(NAME transfer_45 LABELS gfortran llvm) # transfer of a strided pointer array to an array mold of another element size
+RUN(NAME transfer_46 LABELS gfortran llvm) # transfer of an allocatable, pointer, component or rank-2 array to an array mold (#17587)
 RUN(NAME transfer_48 LABELS gfortran llvm) # transfer of an allocatable, section or component array to a scalar mold or with a size argument
 RUN(NAME transfer_49 LABELS gfortran llvm) # transfer of a source that is not contiguous to a scalar mold (#17608)
 RUN(NAME transfer_assumed_shape_01 LABELS gfortran llvm)
