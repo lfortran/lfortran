@@ -5350,3 +5350,10 @@ subroutine cc1_equivalence_mid_chain()
     integer(8) :: cc1_emc_b(4)
     equivalence (cc1_emc_a(2), cc1_emc_b(2)), (cc1_emc_b(4), cc1_emc_c(2))  ! {Error} equivalence of objects that start before the storage array or in the middle of one of its elements is not supported yet
 end subroutine
+
+! An EQUIVALENCE object that starts before the array that holds its storage gives a warning.
+subroutine cc1_equivalence_starts_before()
+    implicit none
+    integer :: cc1_esb_a(5), cc1_esb_b(5)
+    equivalence (cc1_esb_a(1), cc1_esb_b(2))
+end subroutine
