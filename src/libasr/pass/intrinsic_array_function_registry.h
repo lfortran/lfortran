@@ -1586,7 +1586,7 @@ static inline void generate_body_for_reduce(Allocator& al, const Location& loc,
     // `target` starts as the first selected element and takes
     // `operation(target, element)` for each one after it.
     auto fold = [&](ASR::expr_t* target) {
-        ASR::expr_t* array_ref = PassUtils::create_array_ref(array, idx_vars, al, fn_scope);
+        ASR::expr_t* array_ref = PassUtils::create_array_ref(array, idx_vars, al);
         ASR::stmt_t* stmt = b.If(found,
             {b.Assignment(target, make_reduce_op_call(al, loc, b, operation,
                 target, array_ref, element_type))},
@@ -1594,7 +1594,7 @@ static inline void generate_body_for_reduce(Allocator& al, const Location& loc,
         if (mask != nullptr) {
             ASR::expr_t* mask_ref = mask;
             if (ASRUtils::is_array(ASRUtils::expr_type(mask))) {
-                mask_ref = PassUtils::create_array_ref(mask, idx_vars, al, fn_scope);
+                mask_ref = PassUtils::create_array_ref(mask, idx_vars, al);
             }
             stmt = b.If(mask_ref, {stmt}, {});
         }
@@ -1651,7 +1651,7 @@ static inline void generate_body_for_reduce(Allocator& al, const Location& loc,
         }
         ASR::expr_t* target = result;
         if (n_dims > 1) {
-            target = PassUtils::create_array_ref(result, target_idx_vars, al, fn_scope);
+            target = PassUtils::create_array_ref(result, target_idx_vars, al);
         }
         std::vector<ASR::stmt_t*> branch = loops(other_dims, reduce_into(target, {i - 1}));
         ASR::expr_t* dim_value = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, i,
