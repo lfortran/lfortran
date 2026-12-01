@@ -15,6 +15,7 @@
 #include <lfortran/semantics/comptime_eval.h>
 #include <lfortran/semantics/asr_implicit_cast_rules.h>
 #include <lfortran/semantics/elemental_checks.h>
+#include <algorithm>
 #include <libasr/pass/instantiate_template.h>
 #include <libasr/pass/pass_utils.h>
 #include <libasr/runtime/lfortran_float128_quadmath.h>
@@ -2850,15 +2851,21 @@ public:
     };
     std::map<SymbolTable*, std::map<ASR::Variable_t*, EquivalenceArrayAlias>> equivalence_array_aliases;
 
-    // Reports an EQUIVALENCE object that, after all sets of the scope, starts before the array that holds it.
+    static constexpr const char *unsupported_equivalence_text =
+        "equivalence of objects that start before the storage array or in the middle of one of its elements is not supported yet";
+
+    // Warns about each EQUIVALENCE object that, after all sets of the scope, starts before the array that holds it.
     void check_equivalence_storage() {
+        std::vector<Location> locs;
         for (auto &entry : equivalence_array_aliases[current_scope]) {
-            if (entry.second.offset >= 0) continue;
-            diag.semantic_error_label(
-                "equivalence of objects that start before the storage array or in the middle of one of its elements is not supported yet",
-                {entry.second.loc}, "unsupported equivalence");
-            if (!compiler_options.continue_compilation) throw SemanticAbort();
-            return;
+            if (entry.second.offset < 0) locs.push_back(entry.second.loc);
+        }
+        std::sort(locs.begin(), locs.end(), [](const Location &a, const Location &b) {
+            return a.first < b.first;
+        });
+        for (const Location &loc : locs) {
+            diag.semantic_warning_label(unsupported_equivalence_text, {loc},
+                "starts before the array that holds its storage, the result may be wrong");
         }
     }
     // global save variable
@@ -10439,8 +10446,7 @@ public:
                     };
 
                     auto unsupported_equivalence = [&](const Location& loc) {
-                        diag.semantic_error_label(
-                            "equivalence of objects that start before the storage array or in the middle of one of its elements is not supported yet",
+                        diag.semantic_error_label(unsupported_equivalence_text,
                             {loc}, "unsupported equivalence");
                         throw SemanticAbort();
                     };
@@ -10805,8 +10811,10 @@ public:
                                 // The anchor points into the first object, later objects into the anchor's storage.
                                 EquivalencePlace storage = eq_idx == 0 ? place1 : place2;
                                 EquivalencePlace target = eq_idx == 0 ? place2 : place1;
+                                ASR::expr_t* target_expr = eq_idx == 0 ? asr_eq2 : asr_eq1;
                                 if (!place_fits(target, storage) && place_fits(storage, target)) {
                                     std::swap(storage, target);
+                                    target_expr = target_expr == asr_eq1 ? asr_eq2 : asr_eq1;
                                 }
                                 int64_t inner_start = target.byte - storage.byte;
                                 if (!place_fits(target, storage) && inner_start >= 0
@@ -10824,7 +10832,7 @@ public:
                                 }
                                 ASR::asr_t* cptr = storage_cptr(loc, storage.root,
                                     storage.byte - target.byte, int_type);
-                                relocate_array(loc, target.root, target.arr, storage.root,
+                                relocate_array(target_expr->base.loc, target.root, target.arr, storage.root,
                                     storage.byte - target.byte, int_type);
                                 make_var_ptr_array(loc, target.root, type, target.arr->n_dims);
                                 ASR::asr_t* shape = make_shape_from_arr(loc, target.arr, int_type, one);
