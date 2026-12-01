@@ -18174,13 +18174,25 @@ public:
                 ctor_args.reserve(al, 1);
                 ctor_args.push_back(al, implied_do);
 
-                // Result type: Array(String(len), [:])
+                // Result type: Array(String(len), [n]) when the loop count n is known, else [:]
                 Vec<ASR::dimension_t> result_dims;
                 result_dims.reserve(al, 1);
                 ASR::dimension_t dim;
                 dim.loc = loc;
                 dim.m_start = nullptr;
                 dim.m_length = nullptr;
+                int64_t lb_n, ub_n, step_n;
+                if (n_range_dims == 1 &&
+                    ASRUtils::extract_value(ASRUtils::expr_value(do_lb), lb_n) &&
+                    ASRUtils::extract_value(ASRUtils::expr_value(do_ub), ub_n) &&
+                    ASRUtils::extract_value(ASRUtils::expr_value(do_step), step_n) &&
+                    step_n != 0) {
+                    int64_t n_elements = std::max<int64_t>(0, (ub_n - lb_n + step_n) / step_n);
+                    dim.m_start = ASRUtils::EXPR(ASR::make_IntegerConstant_t(
+                        al, loc, 1, sub_int_type));
+                    dim.m_length = ASRUtils::EXPR(ASR::make_IntegerConstant_t(
+                        al, loc, n_elements, sub_int_type));
+                }
                 result_dims.push_back(al, dim);
                 ASR::ttype_t* result_type = ASRUtils::duplicate_type(
                     al, string_tt, &result_dims);
