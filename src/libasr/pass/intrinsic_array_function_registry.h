@@ -208,6 +208,18 @@ static inline ASR::ttype_t* reduce_array_element_base_type(ASR::ttype_t* array_t
     return elem;
 }
 
+// False if `identity` and the elements of `array` are of different derived types.
+static inline bool same_reduce_struct(ASR::expr_t* identity, ASR::expr_t* array) {
+    if (!ASR::is_a<ASR::StructType_t>(*ASRUtils::extract_type(ASRUtils::expr_type(identity)))) {
+        return true;
+    }
+    ASR::symbol_t* identity_struct = ASRUtils::get_struct_sym_from_struct_expr(identity);
+    ASR::symbol_t* array_struct = ASRUtils::get_struct_sym_from_struct_expr(array);
+    return identity_struct == nullptr || array_struct == nullptr ||
+        ASRUtils::symbol_get_past_external(identity_struct) ==
+        ASRUtils::symbol_get_past_external(array_struct);
+}
+
 static inline void verify_reduce_array(ASR::expr_t* array, ASR::ttype_t* return_type,
     const Location& loc, diag::Diagnostics& diagnostics, ASRUtils::IntrinsicArrayFunctions intrinsic_func_id) {
     std::string intrinsic_func_name = ASRUtils::get_array_intrinsic_name(static_cast<int64_t>(intrinsic_func_id));
@@ -4484,7 +4496,8 @@ namespace Reduce {
                 ASRUtils::check_equal_type(
                     ASRUtils::type_get_past_allocatable_pointer(ASRUtils::expr_type(identity)),
                     ArrIntrinsic::reduce_array_element_base_type(ASRUtils::expr_type(x.m_args[0])),
-                    identity, x.m_args[0]),
+                    identity, x.m_args[0]) &&
+                ArrIntrinsic::same_reduce_struct(identity, x.m_args[0]),
                 "`identity` argument of `reduce` must be a scalar of the type of `array`",
                 x.base.base.loc, diagnostics);
         }
@@ -4622,11 +4635,19 @@ namespace Reduce {
                 return nullptr;
             }
             if (!ASRUtils::check_equal_type(ASRUtils::type_get_past_allocatable_pointer(identity_type),
-                    elem, identity, array)) {
+                    elem, identity, array) || !ArrIntrinsic::same_reduce_struct(identity, array)) {
+                auto type_name = [](ASR::ttype_t* t, ASR::expr_t* e) {
+                    ASR::symbol_t* s = ASR::is_a<ASR::StructType_t>(*ASRUtils::extract_type(t))
+                        ? ASRUtils::get_struct_sym_from_struct_expr(e) : nullptr;
+                    if (s != nullptr) {
+                        return "type(" + std::string(ASRUtils::symbol_name(
+                            ASRUtils::symbol_get_past_external(s))) + ")";
+                    }
+                    return ASRUtils::type_to_str_with_kind(t, e);
+                };
                 append_error(diag, "`identity` argument to `" + intrinsic_func_name +
                     "` must have the same type as `array`, found " +
-                    ASRUtils::type_to_str_with_kind(identity_type, identity) + " and " +
-                    ASRUtils::type_to_str_with_kind(elem, array),
+                    type_name(identity_type, identity) + " and " + type_name(elem, array),
                     identity->base.loc);
                 return nullptr;
             }
