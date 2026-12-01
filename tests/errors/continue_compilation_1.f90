@@ -5327,3 +5327,17 @@ subroutine associated_target_not_variable_in_continue_compilation_1()
     a => null()
     if (associated(a, 11)) print *, "bad"  ! {Error} 'target' argument of 'associated' intrinsic must be a pointer or target variable or function
 end subroutine
+
+! The `identity` argument of `reduce` has the type of `array`, and its
+! `ordered` argument is a logical scalar.
+subroutine cc1_reduce_identity_ordered()
+    integer :: cc1_rio_a(3), cc1_rio_k
+    cc1_rio_a = 1
+    cc1_rio_k = reduce(cc1_rio_a, cc1_rio_add, identity=0.0)  ! {Error} `identity` argument to `reduce` must have the same type as `array`, found real(4) and integer(4)
+    cc1_rio_k = reduce(cc1_rio_a, cc1_rio_add, identity=0, ordered=1)  ! {Error} `ordered` argument to `reduce` must be a logical scalar
+contains
+    pure integer function cc1_rio_add(x, y)
+        integer, intent(in) :: x, y
+        cc1_rio_add = x + y
+    end function
+end subroutine

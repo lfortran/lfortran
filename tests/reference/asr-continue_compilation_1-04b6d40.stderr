@@ -6569,6 +6569,18 @@ semantic error: 'target' argument of 'associated' intrinsic must be a pointer or
 5328 |     if (associated(a, 11)) print *, "bad"  ! {Error} 'target' argument of 'associated' intrinsic must be a pointer or target variable or function
      |         ^^^^^^^^^^^^^^^^^ 
 
+semantic error: `identity` argument to `reduce` must have the same type as `array`, found real(4) and integer(4)
+    --> tests/errors/continue_compilation_1.f90:5336:57
+     |
+5336 |     cc1_rio_k = reduce(cc1_rio_a, cc1_rio_add, identity=0.0)  ! {Error} `identity` argument to `reduce` must have the same type as `array`, found real(4) and integer(4)
+     |                                                         ^^^ 
+
+semantic error: `ordered` argument to `reduce` must be a logical scalar
+    --> tests/errors/continue_compilation_1.f90:5337:68
+     |
+5337 |     cc1_rio_k = reduce(cc1_rio_a, cc1_rio_add, identity=0, ordered=1)  ! {Error} `ordered` argument to `reduce` must be a logical scalar
+     |                                                                    ^ 
+
 semantic error: branch to label 20 enters a DO loop from outside it
     --> tests/errors/continue_compilation_1.f90:4024:9
      |

@@ -1562,6 +1562,8 @@ RUN(NAME intrinsic_reduce_derived_type_01 LABELS llvm)
 RUN(NAME intrinsic_reduce_02 LABELS gfortran llvm)
 RUN(NAME intrinsic_reduce_03 LABELS gfortran llvm)
 RUN(NAME intrinsic_reduce_04 LABELS gfortran llvm)
+RUN(NAME intrinsic_reduce_05 LABELS gfortran llvm)
+RUN(NAME intrinsic_reduce_06 LABELS llvm) # gfortran 15 does not give identity for a zero-sized array
 RUN(NAME product_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME product_02 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME product_03 LABELS gfortran llvm)
