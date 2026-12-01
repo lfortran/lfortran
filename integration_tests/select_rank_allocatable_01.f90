@@ -71,11 +71,6 @@ contains
         end select
     end subroutine
 
-    subroutine fill(b)
-        integer, intent(inout) :: b(:)
-        b = 3
-    end subroutine
-
     subroutine s(a)
         integer, allocatable, intent(inout) :: a(..)
         select rank (a)
@@ -130,11 +125,15 @@ contains
         end select
     end subroutine
 
-    subroutine s_fill(a)
+    subroutine s_kw(a, n)
         integer, allocatable, intent(inout) :: a(..)
+        integer, intent(out) :: n
+        n = 0
         select rank (a)
         rank (1)
-            call fill(a)
+            call realloc_1(b=a)
+        rank (2)
+            n = count_2(b=a)
         end select
     end subroutine
 end module
@@ -146,6 +145,7 @@ program select_rank_allocatable_01
     real(8), allocatable :: r(:, :)
     integer, pointer :: p(:)
     type(box) :: o
+    integer :: n
 
     allocate(x(2))
     call s(x)
@@ -176,8 +176,9 @@ program select_rank_allocatable_01
     if (size(x) /= 6) error stop 12
     if (any(x /= 5)) error stop 13
 
-    call s_fill(x)
-    if (any(x /= 3)) error stop 14
+    call s_kw(x, n)
+    if (size(x) /= 4) error stop 14
+    if (any(x /= 9)) error stop 18
 
     deallocate(x)
     allocate(x(2))
@@ -188,6 +189,8 @@ program select_rank_allocatable_01
     call s_grow(y, o)
     if (any(shape(y) /= [2, 2])) error stop 16
     if (any(y /= 8)) error stop 17
+    call s_kw(y, n)
+    if (n /= 4) error stop 19
 
     print *, "ok"
 end program
