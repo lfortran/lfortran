@@ -1028,8 +1028,10 @@ bool set_allocation_size(
                 if ( !m_dims[i].m_length || !m_dims[i].m_start ) {
                     m_dims[i].loc = loc;
                     m_dims[i].m_start = int32_one;
+                    ASR::expr_t* dim = n_dims > 1 ? ASRUtils::EXPR(ASR::make_IntegerConstant_t(
+                        al, loc, i + 1, ASRUtils::expr_type(int32_one))) : nullptr;
                     m_dims[i].m_length = ASRUtils::EXPR(ASRUtils::make_ArraySize_t_util(
-                        al, loc, value, nullptr, ASRUtils::expr_type(int32_one), nullptr, false));
+                        al, loc, value, dim, ASRUtils::expr_type(int32_one), nullptr, false));
                 }
                 allocate_dims.push_back(al, m_dims[i]);
             }
@@ -5230,6 +5232,17 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
             !ASRUtils::is_array_of_strings(ASRUtils::expr_type(xx.m_array))) {
             xx.m_type = ASRUtils::duplicate_type(al, xx.m_type, nullptr,
                 ASR::array_physical_typeType::FixedSizeArray, true);
+        }
+    }
+
+    void visit_BitCast(const ASR::BitCast_t& x) {
+        ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>::visit_BitCast(x);
+        ASR::BitCast_t& xx = const_cast<ASR::BitCast_t&>(x);
+        // The backend reads the bytes of the source in order, so it gets a contiguous copy
+        if( current_body != nullptr && ASRUtils::is_array(ASRUtils::expr_type(x.m_source)) &&
+                !ASRUtils::is_simply_contiguous(x.m_source) ) {
+            xx.m_source = create_and_allocate_temporary_variable_for_array(x.m_source,
+                "_transfer_source_", al, current_body, current_scope, exprs_with_target);
         }
     }
 

@@ -15625,17 +15625,22 @@ public:
                         src_i8, llvm::MaybeAlign(1),
                         nbytes);
                 } else if (is_descriptor_src && llvm_src_arr_type) {
-                    // Runtime-sized descriptor source: get size from descriptor
+                    // array_struct_temporary copies a source that may have strides, so
+                    // its elements are next to each other from the offset on
                     llvm::Value* num_elements = llvm_utils->arr_api->get_array_size(
                         llvm_src_arr_type, src_desc, nullptr, 4);
                     llvm::Value* nbytes = builder->CreateMul(
                         builder->CreateZExtOrTrunc(num_elements,
                             llvm::Type::getInt64Ty(context)),
                         src_elem_bytes);
+                    llvm::Value* offset_bytes = builder->CreateMul(
+                        builder->CreateSExtOrTrunc(arr_descr->get_offset(llvm_src_arr_type, src_desc),
+                            llvm::Type::getInt64Ty(context)),
+                        src_elem_bytes);
                     builder->CreateMemCpy(
                         dest_i8, llvm::MaybeAlign(1),
-                        src_i8, llvm::MaybeAlign(1),
-                        nbytes);
+                        builder->CreateGEP(llvm::Type::getInt8Ty(context), src_i8, offset_bytes),
+                        llvm::MaybeAlign(1), nbytes);
                 } else {
                     // Source is FixedSizeArray with runtime dimensions
                     // (e.g., after pass_array_by_data converted descriptor to
