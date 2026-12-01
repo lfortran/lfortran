@@ -1,0 +1,17 @@
+semantic error: `external` attribute conflicts with `intrinsic` attribute
+ --> tests/errors/external_intrinsic_conflict_01.f90:4:16
+  |
+4 |    external :: sin
+  |                ^^^ 
+
+semantic error: `external` attribute conflicts with `intrinsic` attribute
+ --> tests/errors/external_intrinsic_conflict_01.f90:5:22
+  |
+5 |    real, external :: cos
+  |                      ^^^ 
+
+semantic error: `external` attribute conflicts with `intrinsic` attribute
+ --> tests/errors/external_intrinsic_conflict_01.f90:6:33
+  |
+6 |    real, intrinsic, external :: tan
+  |                                 ^^^ 
