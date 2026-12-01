@@ -12241,12 +12241,15 @@ public:
             ASR::expr_t *var = ASRUtils::EXPR(ASR::make_Var_t(al, x.base.base.loc, index_sym));
             visit_expr(*h.m_start);
             ASR::expr_t *start = ASRUtils::EXPR(tmp);
+            check_forall_bound_integer(start, "start");
             visit_expr(*h.m_end);
             ASR::expr_t *end = ASRUtils::EXPR(tmp);
+            check_forall_bound_integer(end, "end");
             ASR::expr_t *increment;
             if (h.m_increment) {
                 visit_expr(*h.m_increment);
                 increment = ASRUtils::EXPR(tmp);
+                check_forall_bound_integer(increment, "step");
             } else {
                 increment = nullptr;
             }
@@ -12372,6 +12375,19 @@ public:
         all_loops_blocks_nesting -= 1;
     }
 
+    void check_forall_bound_integer(ASR::expr_t *bound, const char *which) {
+        ASR::ttype_t *btype = ASRUtils::type_get_past_allocatable_pointer(
+            ASRUtils::expr_type(bound));
+        if (!ASR::is_a<ASR::Integer_t>(*btype)) {
+            diag.add(Diagnostic(
+                std::string("FORALL ") + which + " expression must be a scalar INTEGER",
+                Level::Error, Stage::Semantic, {
+                    Label("", {bound->base.loc})
+                }));
+            throw SemanticAbort();
+        }
+    }
+
     void visit_ForAllSingle(const AST::ForAllSingle_t &x) {
         all_loops_blocks_nesting += 1;
         for (size_t i = 0; i < x.n_control; i++) {
@@ -12423,12 +12439,15 @@ public:
             );
             visit_expr(*h.m_start);
             ASR::expr_t *start = ASRUtils::EXPR(tmp);
+            check_forall_bound_integer(start, "start");
             visit_expr(*h.m_end);
             ASR::expr_t *end = ASRUtils::EXPR(tmp);
+            check_forall_bound_integer(end, "end");
             ASR::expr_t *increment;
             if (h.m_increment) {
                 visit_expr(*h.m_increment);
                 increment = ASRUtils::EXPR(tmp);
+                check_forall_bound_integer(increment, "step");
             } else {
                 increment = nullptr;
             }
@@ -12484,12 +12503,15 @@ public:
             ASR::expr_t *var = ASRUtils::EXPR(resolve_variable(x.base.base.loc, to_lower(h.m_var)));
             visit_expr(*h.m_start);
             ASR::expr_t *start = ASRUtils::EXPR(tmp);
+            check_forall_bound_integer(start, "start");
             visit_expr(*h.m_end);
             ASR::expr_t *end = ASRUtils::EXPR(tmp);
+            check_forall_bound_integer(end, "end");
             ASR::expr_t *increment;
             if (h.m_increment) {
                 visit_expr(*h.m_increment);
                 increment = ASRUtils::EXPR(tmp);
+                check_forall_bound_integer(increment, "step");
             } else {
                 increment = nullptr;
             }

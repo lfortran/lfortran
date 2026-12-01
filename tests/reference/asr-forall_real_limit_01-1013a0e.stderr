@@ -1,0 +1,11 @@
+semantic error: FORALL start expression must be a scalar INTEGER
+ --> tests/errors/forall_real_limit_01.f90:4:13
+  |
+4 |   forall (i=1.0:5.0) a(i) = i
+  |             ^^^ 
+
+semantic error: FORALL step expression must be a scalar INTEGER
+ --> tests/errors/forall_real_limit_01.f90:5:17
+  |
+5 |   forall (i=1:5:1.5)
+  |                 ^^^ 
