@@ -1152,6 +1152,25 @@ public:
         }
     }
 
+    // `allocated(expr)` or `associated(expr)` for an allocatable or pointer `expr`, else null.
+    ASR::expr_t* get_has_data_check( ASR::expr_t* expr, const Location& loc ) {
+        ASR::expr_t* inner = ASRUtils::get_past_array_physical_cast(expr);
+        ASR::ttype_t* inner_type = ASRUtils::expr_type(inner);
+        ASR::ttype_t* logical_type = ASRUtils::TYPE(ASR::make_Logical_t(al, loc, 4));
+        if ( ASRUtils::is_pointer(inner_type) ) {
+            return ASRUtils::EXPR(ASR::make_PointerAssociated_t(al, loc, inner,
+                nullptr, logical_type, nullptr));
+        }
+        if ( ASRUtils::is_allocatable(inner_type) ) {
+            Vec<ASR::expr_t*> allocated_args; allocated_args.reserve(al, 1);
+            allocated_args.push_back(al, inner);
+            return ASRUtils::EXPR(ASR::make_IntrinsicImpureFunction_t(al, loc,
+                static_cast<int64_t>(ASRUtils::IntrinsicImpureFunctions::Allocated),
+                allocated_args.p, allocated_args.size(), 0, logical_type, nullptr));
+        }
+        return nullptr;
+    }
+
     // `type`, an array of a polymorphic derived type, with elements of the
     // nonpolymorphic type `struct_sym`.
     ASR::ttype_t* to_nonpolymorphic_array_type( ASR::ttype_t* type,
@@ -1186,7 +1205,8 @@ public:
 
     void traverse_call_args(Vec<ASR::call_arg_t>& x_m_args_vec, ASR::call_arg_t* x_m_args,
         size_t x_n_args, const std::string& name_hint, std::vector<bool> is_arg_intent_out = {},
-        std::vector<bool> is_arg_contiguous_dummy = {}, std::vector<bool> is_arg_type_dummy = {}) {
+        std::vector<bool> is_arg_contiguous_dummy = {}, std::vector<bool> is_arg_type_dummy = {},
+        std::vector<bool> is_arg_optional_dummy = {}) {
         /* For other frontends, we might need to traverse the arguments
            in reverse order. */
         for( size_t i = 0; i < x_n_args; i++ ) {
@@ -1291,9 +1311,18 @@ public:
                     // Whether the array is copied; null when it always is.
                     ASR::expr_t* not_is_contiguous = nullptr;
                     if ( is_class_to_type ) {
-                        // Copied unless it is an absent optional dummy
-                        // passed on, which is only a placeholder.
+                        // Not copied when absent (F2018 15.5.2.12): it is then only a placeholder or unallocated.
                         not_is_contiguous = get_presence_flag(arg_expr_past_cast);
+                        ASR::expr_t* has_data = i < is_arg_optional_dummy.size() &&
+                            is_arg_optional_dummy[i] ?
+                            get_has_data_check(arg_expr_past_cast, loc) : nullptr;
+                        if ( not_is_contiguous && has_data ) {
+                            not_is_contiguous = ASRUtils::EXPR(ASR::make_LogicalBinOp_t(al, loc,
+                                not_is_contiguous, ASR::logicalbinopType::And, has_data,
+                                logical_type, nullptr));
+                        } else if ( has_data ) {
+                            not_is_contiguous = has_data;
+                        }
                     } else {
                         ASR::expr_t* is_contiguous = ASRUtils::EXPR(ASR::make_ArrayIsContiguous_t(al, loc,
                             arg_expr_past_cast, logical_type, nullptr));
@@ -1445,6 +1474,8 @@ public:
             std::vector<bool> is_arg_contiguous_dummy(x.n_args, false);
             // Array dummies of a nonpolymorphic derived type.
             std::vector<bool> is_arg_type_dummy(x.n_args, false);
+            // Optional dummies.
+            std::vector<bool> is_arg_optional_dummy(x.n_args, false);
             for (size_t i = 0; func && i < func->n_args && i < x.n_args; i++ ) {
                 ASR::Variable_t* var = ASRUtils::expr_to_variable_or_null(func->m_args[i]);
                 is_arg_intent_out[i] = var && (
@@ -1464,10 +1495,13 @@ public:
                     !ASRUtils::is_pointer(var->m_type) &&
                     ASR::is_a<ASR::StructType_t>(*ASRUtils::extract_type(var->m_type)) &&
                     !ASRUtils::is_class_type(ASRUtils::extract_type(var->m_type));
+                is_arg_optional_dummy[i] = var && (
+                    var->m_presence == ASR::presenceType::Optional ||
+                    get_presence_flag(func->m_args[i]) != nullptr);
             }
             traverse_call_args(x_m_args, x.m_args, x.n_args,
                 name_hint + ASRUtils::symbol_name(x.m_name), is_arg_intent_out,
-                is_arg_contiguous_dummy, is_arg_type_dummy);
+                is_arg_contiguous_dummy, is_arg_type_dummy, is_arg_optional_dummy);
         } else {
             traverse_call_args(x_m_args, x.m_args, x.n_args,
                 name_hint + ASRUtils::symbol_name(x.m_name));
