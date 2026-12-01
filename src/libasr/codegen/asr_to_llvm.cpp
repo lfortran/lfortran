@@ -5703,7 +5703,7 @@ public:
         }
         ASR::ArrayReshape_t* reshape = ASR::down_cast<ASR::ArrayReshape_t>(x.m_value);
         ASR::ttype_t* elem_type = ASRUtils::extract_type(reshape->m_type);
-        if (reshape->m_value != nullptr || reshape->m_order != nullptr ||
+        if (reshape->m_value != nullptr ||
                 !ASR::is_a<ASR::StructType_t>(*elem_type) ||
                 ASRUtils::is_class_type(elem_type)) {
             return false;
