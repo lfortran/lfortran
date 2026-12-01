@@ -2846,8 +2846,21 @@ public:
         ASR::Variable_t *storage;
         ASR::Array_t *array;
         int64_t offset;
+        Location loc;
     };
     std::map<SymbolTable*, std::map<ASR::Variable_t*, EquivalenceArrayAlias>> equivalence_array_aliases;
+
+    // Reports an EQUIVALENCE object that, after all sets of the scope, starts before the array that holds it.
+    void check_equivalence_storage() {
+        for (auto &entry : equivalence_array_aliases[current_scope]) {
+            if (entry.second.offset >= 0) continue;
+            diag.semantic_error_label(
+                "equivalence of objects that start before the storage array or in the middle of one of its elements is not supported yet",
+                {entry.second.loc}, "unsupported equivalence");
+            if (!compiler_options.continue_compilation) throw SemanticAbort();
+            return;
+        }
+    }
     // global save variable
     bool is_global_save_enabled = false;
     std::set<std::string> explicit_save_symbols;
@@ -10427,7 +10440,7 @@ public:
 
                     auto unsupported_equivalence = [&](const Location& loc) {
                         diag.semantic_error_label(
-                            "equivalence of objects that do not start at an element of the storage array is not supported yet",
+                            "equivalence of objects that start before the storage array or in the middle of one of its elements is not supported yet",
                             {loc}, "unsupported equivalence");
                         throw SemanticAbort();
                     };
@@ -10559,7 +10572,7 @@ public:
                                 entry.second.offset += start;
                             }
                         }
-                        array_aliases[var] = {storage, var_arr, start};
+                        array_aliases[var] = {storage, var_arr, start, loc};
                     };
 
                     // The first element of a whole array, or the element itself.
@@ -10689,7 +10702,7 @@ public:
                         }
                         emit_cptr_to_pointer(loc, cptr, ASRUtils::EXPR(
                             ASR::make_Var_t(al, loc, &var->base)), nullptr);
-                        array_aliases[var] = {place.root, nullptr, place.byte};
+                        array_aliases[var] = {place.root, nullptr, place.byte, loc};
                     };
 
                     // --- End helpers ---
@@ -10794,6 +10807,13 @@ public:
                                 EquivalencePlace target = eq_idx == 0 ? place2 : place1;
                                 if (!place_fits(target, storage) && place_fits(storage, target)) {
                                     std::swap(storage, target);
+                                }
+                                int64_t inner_start = target.byte - storage.byte;
+                                if (!place_fits(target, storage) && inner_start >= 0
+                                        && inner_start + ASRUtils::get_type_byte_size(&storage.arr->base)
+                                            <= ASRUtils::get_type_byte_size(&target.arr->base)) {
+                                    // The target holds the storage, but not at one of its elements.
+                                    unsupported_equivalence(loc);
                                 }
                                 ASR::ttype_t* type = clone_type(loc, target.arr->m_type);
                                 if (!type) {

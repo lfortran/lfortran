@@ -5340,5 +5340,5 @@ subroutine cc1_equivalence_mid_element()
     implicit none
     character(len=3) :: cc1_eme_p(4)
     character(len=2) :: cc1_eme_q(6)
-    equivalence (cc1_eme_p(1), cc1_eme_q(2))  ! {Error} equivalence of objects that do not start at an element of the storage array is not supported yet
+    equivalence (cc1_eme_p(1), cc1_eme_q(2))  ! {Error} equivalence of objects that start before the storage array or in the middle of one of its elements is not supported yet
 end subroutine
