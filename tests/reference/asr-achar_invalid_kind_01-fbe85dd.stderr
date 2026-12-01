@@ -1,0 +1,11 @@
+semantic error: Unsupported Achar kind '0' in `achar()`, must be one of: 1, 4
+ --> tests/errors/achar_invalid_kind_01.f90:3:27
+  |
+3 |   print *, achar(65, kind=0)
+  |                           ^ 
+
+semantic error: Unsupported Char kind '0' in `char()`, must be one of: 1, 4
+ --> tests/errors/achar_invalid_kind_01.f90:4:26
+  |
+4 |   print *, char(65, kind=0)
+  |                          ^ 

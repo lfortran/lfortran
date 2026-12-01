@@ -1,0 +1,5 @@
+semantic error: Unsupported Achar kind '0' in `achar()`, must be one of: 1, 4
+ --> tests/errors/achar_invalid_kind_01.f90:3:27
+  |
+3 |   print *, achar(65, kind=0)
+  |                           ^ 
