@@ -5341,3 +5341,22 @@ contains
         cc1_rio_add = x + y
     end function
 end subroutine
+
+! The `identity` argument of `reduce` has the type of `array`, not an
+! extension of it.
+subroutine cc1_reduce_identity_extended()
+    type :: cc1_rie_p
+        integer :: x = 0
+    end type
+    type, extends(cc1_rie_p) :: cc1_rie_q
+        integer :: z = 0
+    end type
+    type(cc1_rie_p) :: cc1_rie_a(2), cc1_rie_s
+    cc1_rie_s = reduce(cc1_rie_a, cc1_rie_add, identity=cc1_rie_q(1, 2))  ! {Error} `identity` argument to `reduce` must have the same type as `array`, found type(cc1_rie_q) and type(cc1_rie_p)
+contains
+    pure function cc1_rie_add(x, y) result(r)
+        type(cc1_rie_p), intent(in) :: x, y
+        type(cc1_rie_p) :: r
+        r%x = x%x + y%x
+    end function
+end subroutine

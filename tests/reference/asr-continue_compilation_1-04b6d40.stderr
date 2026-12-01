@@ -6581,6 +6581,12 @@ semantic error: `ordered` argument to `reduce` must be a logical scalar
 5337 |     cc1_rio_k = reduce(cc1_rio_a, cc1_rio_add, identity=0, ordered=1)  ! {Error} `ordered` argument to `reduce` must be a logical scalar
      |                                                                    ^ 
 
+semantic error: `identity` argument to `reduce` must have the same type as `array`, found type(cc1_rie_q) and type(cc1_rie_p)
+    --> tests/errors/continue_compilation_1.f90:5355:57
+     |
+5355 |     cc1_rie_s = reduce(cc1_rie_a, cc1_rie_add, identity=cc1_rie_q(1, 2))  ! {Error} `identity` argument to `reduce` must have the same type as `array`, found type(cc1_rie_q) and type(cc1_rie_p)
+     |                                                         ^^^^^^^^^^^^^^^ 
+
 semantic error: branch to label 20 enters a DO loop from outside it
     --> tests/errors/continue_compilation_1.f90:4024:9
      |
