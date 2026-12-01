@@ -5711,10 +5711,8 @@ public:
         switch (ASRUtils::extract_physical_type(ASRUtils::expr_type(reshape->m_array))) {
             case ASR::array_physical_typeType::FixedSizeArray:
             case ASR::array_physical_typeType::DescriptorArray:
-                return true;
             case ASR::array_physical_typeType::PointerArray:
-                return ASRUtils::extract_physical_type(reshape->m_type) ==
-                    ASR::array_physical_typeType::DescriptorArray;
+                return true;
             default:
                 return false;
         }
