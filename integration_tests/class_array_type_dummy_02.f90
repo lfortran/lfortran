@@ -1,6 +1,5 @@
 ! A present optional class(point) array dummy passed on to an optional
-! type(point) array dummy (issue #17237). Labelled llvm-only: gfortran 15
-! segfaults on this pattern.
+! type(point) array dummy (issue #17237)
 module class_array_type_dummy_02_m
     implicit none
     type :: point
