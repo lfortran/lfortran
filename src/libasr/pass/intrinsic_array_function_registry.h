@@ -1568,10 +1568,10 @@ static inline void push_reduce_zero_assignment(Allocator& al, const Location& lo
 // along the other dimensions when `dim` is given) starts as the first element
 // of `array` that `mask` selects, and `operation` folds the other selected
 // elements into it in array element order. With no selected element,
-// `result` keeps the zero assigned first.
+// `result` keeps `identity`, or the zero if `identity` is null.
 static inline void generate_body_for_reduce(Allocator& al, const Location& loc,
     ASR::expr_t* array, ASR::expr_t* operation, ASR::expr_t* dim, ASR::expr_t* mask,
-    ASR::expr_t* result, SymbolTable* fn_scope, Vec<ASR::stmt_t*>& fn_body,
+    ASR::expr_t* identity, ASR::expr_t* result, SymbolTable* fn_scope, Vec<ASR::stmt_t*>& fn_body,
     ASR::symbol_t* caller_array_struct_sym, int index_kind) {
     ASRBuilder b(al, loc);
     ASR::symbol_t* struct_sym = get_reduce_struct_sym(array, caller_array_struct_sym);
@@ -1605,11 +1605,15 @@ static inline void generate_body_for_reduce(Allocator& al, const Location& loc,
         }
         return body;
     };
-    // Starts `target` from zero and folds the elements along `dims` into it.
+    // Starts `target` from `identity` or zero and folds the elements along `dims` into it.
     auto reduce_into = [&](ASR::expr_t* target, const std::vector<int>& dims) {
         Vec<ASR::stmt_t*> start;
         start.reserve(al, 2);
-        push_reduce_zero_assignment(al, loc, b, target, struct_sym, fn_scope, start);
+        if (identity != nullptr) {
+            start.push_back(al, b.Assignment(target, identity));
+        } else {
+            push_reduce_zero_assignment(al, loc, b, target, struct_sym, fn_scope, start);
+        }
         start.push_back(al, b.Assignment(found, b.logical_false()));
         std::vector<ASR::stmt_t*> body(start.p, start.p + start.size());
         for (ASR::stmt_t* s: loops(dims, {fold(target)})) {
@@ -4425,21 +4429,30 @@ namespace Reduce {
             "first argument of `" + intrinsic_func_name + "` must be an array",
             x.base.base.loc, diagnostics);
         const int64_t id_array = 0, id_array_dim = 1, id_array_mask = 2, id_array_dim_mask = 3;
-        switch( x.m_overload_id ) {
+        // `identity`, when given, is the last argument and adds 4 to the overload id
+        const int64_t id_identity = 4;
+        const int64_t base_id = x.m_overload_id % id_identity;
+        const size_t n_identity = x.m_overload_id >= id_identity ? 1 : 0;
+        ASRUtils::require_impl(x.m_overload_id >= 0 && x.m_overload_id < 2 * id_identity,
+            "Unrecognised overload id in " + intrinsic_func_name + " intrinsic",
+            x.base.base.loc, diagnostics);
+        switch( base_id ) {
             case id_array: {
+                ASRUtils::require_impl(x.n_args == 2 + n_identity,
+                    "`reduce` has a wrong number of arguments", x.base.base.loc, diagnostics);
                 ArrIntrinsic::verify_reduce_array(x.m_args[0], x.m_type, x.base.base.loc, diagnostics,
                     IntrinsicArrayFunctions::Reduce);
                 break;
             }
             case id_array_mask: {
-                ASRUtils::require_impl(x.n_args == 3 && x.m_args[2] != nullptr,
+                ASRUtils::require_impl(x.n_args == 3 + n_identity && x.m_args[2] != nullptr,
                     "`mask` argument cannot be nullptr", x.base.base.loc, diagnostics);
                 ArrIntrinsic::verify_reduce_array(x.m_args[0], x.m_type, x.base.base.loc, diagnostics,
                     IntrinsicArrayFunctions::Reduce);
                 break;
             }
             case id_array_dim: {
-                ASRUtils::require_impl(x.n_args == 3 && x.m_args[2] != nullptr,
+                ASRUtils::require_impl(x.n_args == 3 + n_identity && x.m_args[2] != nullptr,
                     "`dim` argument to `reduce` cannot be nullptr",
                     x.base.base.loc, diagnostics);
                 ArrIntrinsic::verify_reduce_array_dim(x.m_args[0], x.m_args[2], x.m_type, x.base.base.loc, diagnostics,
@@ -4447,7 +4460,7 @@ namespace Reduce {
                 break;
             }
             case id_array_dim_mask: {
-                ASRUtils::require_impl(x.n_args == 4 && x.m_args[3] != nullptr,
+                ASRUtils::require_impl(x.n_args == 4 + n_identity && x.m_args[3] != nullptr,
                     "`mask` argument cannot be nullptr", x.base.base.loc, diagnostics);
                 ASRUtils::require_impl(x.n_args >= 3 && x.m_args[2] != nullptr,
                     "`dim` argument to `reduce` cannot be nullptr",
@@ -4461,11 +4474,21 @@ namespace Reduce {
                              x.base.base.loc, diagnostics);
             }
         }
-        if( x.m_overload_id == id_array_mask || x.m_overload_id == id_array_dim_mask ) {
+        if( n_identity == 1 && x.m_args[x.n_args - 1] != nullptr ) {
+            ASR::expr_t* identity = x.m_args[x.n_args - 1];
+            ASRUtils::require_impl(!ASRUtils::is_array(ASRUtils::expr_type(identity)) &&
+                ASRUtils::check_equal_type(
+                    ASRUtils::type_get_past_allocatable_pointer(ASRUtils::expr_type(identity)),
+                    ArrIntrinsic::reduce_array_element_base_type(ASRUtils::expr_type(x.m_args[0])),
+                    identity, x.m_args[0]),
+                "`identity` argument of `reduce` must be a scalar of the type of `array`",
+                x.base.base.loc, diagnostics);
+        }
+        if( base_id == id_array_mask || base_id == id_array_dim_mask ) {
             ASR::expr_t* mask = nullptr;
-            if( x.m_overload_id == id_array_mask ) {
+            if( base_id == id_array_mask ) {
                 mask = x.m_args[2];
-            } else if( x.m_overload_id == id_array_dim_mask ) {
+            } else if( base_id == id_array_dim_mask ) {
                 mask = x.m_args[3];
             }
             ASR::dimension_t *array_dims, *mask_dims;
@@ -4492,6 +4515,7 @@ namespace Reduce {
             Vec<ASR::expr_t*>& args, diag::Diagnostics& diag) {
         std::string intrinsic_func_name = "reduce";
         int64_t id_array = 0, id_array_dim = 1, id_array_mask = 2, id_array_dim_mask = 3;
+        int64_t id_identity = 4;
         int64_t overload_id = id_array;
 
         if (args.size() < 2) {
@@ -4502,13 +4526,15 @@ namespace Reduce {
         ASR::expr_t* operation = args[1];
         ASR::expr_t *dim = nullptr;
         ASR::expr_t *mask = nullptr;
+        ASR::expr_t *identity = args.size() > 4 ? args[4] : nullptr;
+        ASR::expr_t *ordered = args.size() > 5 ? args[5] : nullptr;
         ASR::ttype_t* array_type = ASRUtils::expr_type(array);
         if (!is_array(array_type)){
             append_error(diag, "Argument to intrinsic `" + intrinsic_func_name + "` is expected to be an array, found: " + type_to_str_fortran_expr(array_type, array), loc);
             return nullptr;
         }
+        ASR::ttype_t* elem = ArrIntrinsic::reduce_array_element_base_type(array_type);
         {
-            ASR::ttype_t* elem = ArrIntrinsic::reduce_array_element_base_type(array_type);
             if (!is_integer(*elem) && !is_real(*elem) && !is_complex(*elem) &&
                     !ASR::is_a<ASR::StructType_t>(*elem)) {
                 diag.add(diag::Diagnostic("Input to `reduce` is expected to be numeric or derived type, but got " +
@@ -4546,10 +4572,19 @@ namespace Reduce {
                     return nullptr;
                 }
             } else if (is_logical(*ASRUtils::expr_type(args[2]))) {
+                // reduce(array, operation, mask, identity, ordered): an
+                // argument given by position after `mask` sits one slot
+                // before the slot of its keyword.
                 if (args.size() > 3 && args[3]) {
-                    append_error(diag, "unexpected extra argument after `mask` in `" + intrinsic_func_name + "`",
-                        args[3]->base.loc);
-                    return nullptr;
+                    if (identity && ordered) {
+                        append_error(diag, "too many arguments to `" + intrinsic_func_name + "`",
+                            ordered->base.loc);
+                        return nullptr;
+                    }
+                    if (identity) {
+                        ordered = identity;
+                    }
+                    identity = args[3];
                 }
                 mask = args[2];
                 if (!ASRUtils::is_value_constant(mask)) {
@@ -4573,6 +4608,31 @@ namespace Reduce {
                 if (!ArrIntrinsic::is_same_shape(array, mask, intrinsic_func_name, diag, {args[0]->base.loc, args[3]->base.loc})) {
                     return nullptr;
                 }
+            }
+        }
+        if (identity) {
+            ASR::ttype_t* identity_type = ASRUtils::expr_type(identity);
+            if (ASRUtils::is_array(identity_type)) {
+                append_error(diag, "`identity` argument to `" + intrinsic_func_name + "` must be a scalar",
+                    identity->base.loc);
+                return nullptr;
+            }
+            if (!ASRUtils::check_equal_type(ASRUtils::type_get_past_allocatable_pointer(identity_type),
+                    elem, identity, array)) {
+                append_error(diag, "`identity` argument to `" + intrinsic_func_name +
+                    "` must have the same type as `array`, found " +
+                    ASRUtils::type_to_str_with_kind(identity_type, identity) + " and " +
+                    ASRUtils::type_to_str_with_kind(elem, array),
+                    identity->base.loc);
+                return nullptr;
+            }
+        }
+        if (ordered) {
+            ASR::ttype_t* ordered_type = ASRUtils::expr_type(ordered);
+            if (!is_logical(*ordered_type) || ASRUtils::is_array(ordered_type)) {
+                append_error(diag, "`ordered` argument to `" + intrinsic_func_name + "` must be a logical scalar",
+                    ordered->base.loc);
+                return nullptr;
             }
         }
         if (dim) {
@@ -4632,7 +4692,7 @@ namespace Reduce {
         }
 
         Vec<ASR::expr_t*> arr_intrinsic_args;
-        arr_intrinsic_args.reserve(al, 4);
+        arr_intrinsic_args.reserve(al, 5);
         arr_intrinsic_args.push_back(al, array);
         arr_intrinsic_args.push_back(al, operation);
         if( dim ) {
@@ -4641,9 +4701,13 @@ namespace Reduce {
         if( mask ) {
             arr_intrinsic_args.push_back(al, mask);
         }
+        if( identity ) {
+            arr_intrinsic_args.push_back(al, identity);
+        }
         return ASRUtils::make_IntrinsicArrayFunction_t_util(al, loc,
             static_cast<int64_t>(IntrinsicArrayFunctions::Reduce),
             arr_intrinsic_args.p, arr_intrinsic_args.n, overload_id, return_type, nullptr);
+            overload_id += id_identity;
     }
 
     // An interface for the procedure `reduce` is given, built from the
@@ -4732,6 +4796,9 @@ namespace Reduce {
         ASRBuilder builder(al, loc);
         ASRBuilder& b = builder;
         int64_t id_array_dim = 1, id_array_mask = 2, id_array_dim_mask = 3;
+        int64_t id_identity = 4;
+        bool has_identity = overload_id >= id_identity;
+        int64_t base_id = overload_id % id_identity;
 
         ASR::ttype_t* arg_type = ASRUtils::type_get_past_allocatable(
             ASRUtils::type_get_past_pointer(arg_types[0]));
@@ -4821,13 +4888,13 @@ namespace Reduce {
             args.push_back(al, op_arg);
         }
         int dim_index_kind = index_kind;
-        if( overload_id == id_array_dim || overload_id == id_array_dim_mask ) {
+        if( base_id == id_array_dim || base_id == id_array_dim_mask ) {
             dim_index_kind = ASRUtils::extract_kind_from_ttype_t(arg_types[2]);
             ASR::ttype_t* dim_type = ASRUtils::TYPE(ASR::make_Integer_t(
                 al, arg_type->base.loc, dim_index_kind));
             fill_func_arg("dim", dim_type);
         }
-        if( overload_id == id_array_mask || overload_id == id_array_dim_mask ) {
+        if( base_id == id_array_mask || base_id == id_array_dim_mask ) {
             Vec<ASR::dimension_t> mask_dims;
             mask_dims.reserve(al, rank);
             for( int j = 0; j < rank; j++ ) {
@@ -4844,6 +4911,19 @@ namespace Reduce {
                     mask_type, mask_dims.p, mask_dims.size());
             }
             fill_func_arg("mask", mask_type);
+        }
+        ASR::expr_t* identity = nullptr;
+        if( has_identity ) {
+            ASR::expr_t* identity_arg = new_args[new_args.size() - 1].m_value;
+            ASR::symbol_t* identity_type_decl = array_type_decl;
+            if (identity_type_decl == nullptr && ASR::is_a<ASR::StructType_t>(
+                    *ASRUtils::extract_type(ASRUtils::expr_type(identity_arg)))) {
+                identity_type_decl = ASRUtils::get_struct_sym_from_struct_expr(identity_arg);
+            }
+            identity = b.Variable(fn_symtab, "identity",
+                ASRUtils::type_get_past_allocatable_pointer(arg_types[arg_types.size() - 1]),
+                ASR::intentType::In, identity_type_decl);
+            args.push_back(al, identity);
         }
 
         int result_dims = extract_n_dims_from_ttype(return_type);
@@ -4895,11 +4975,11 @@ namespace Reduce {
             output_var = args[(int) args.size() - 1];
         }
         {
-            bool has_dim = overload_id == id_array_dim || overload_id == id_array_dim_mask;
-            bool has_mask = overload_id == id_array_mask || overload_id == id_array_dim_mask;
+            bool has_dim = base_id == id_array_dim || base_id == id_array_dim_mask;
+            bool has_mask = base_id == id_array_mask || base_id == id_array_dim_mask;
             ArrIntrinsic::generate_body_for_reduce(al, loc, args[0], args[1],
                 has_dim ? args[2] : nullptr, has_mask ? args[has_dim ? 3 : 2] : nullptr,
-                output_var, fn_symtab, body, caller_array_struct_sym,
+                identity, output_var, fn_symtab, body, caller_array_struct_sym,
                 has_dim ? dim_index_kind : index_kind);
         }
 
