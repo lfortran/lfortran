@@ -2841,7 +2841,7 @@ public:
     };
     // Maps symbols that need casting inside select type blocks to their cast info
     std::map<ASR::symbol_t*, SelectTypeCastInfo> select_type_casts_map;
-    // Per scope, each array that EQUIVALENCE made point into an array: that array, the declared type and the starting byte.
+    // Per scope, each array or scalar that EQUIVALENCE made point into an array: that array, the declared array type (null for a scalar) and the starting byte.
     struct EquivalenceArrayAlias {
         ASR::Variable_t *storage;
         ASR::Array_t *array;
@@ -10566,13 +10566,21 @@ public:
                     auto first_array_element = [&](ASR::expr_t* expr,
                             ASR::ttype_t* int_type) -> ASR::ArrayItem_t* {
                         if (ASR::is_a<ASR::ArrayItem_t>(*expr)) {
-                            return ASR::down_cast<ASR::ArrayItem_t>(expr);
+                            ASR::ArrayItem_t* item = ASR::down_cast<ASR::ArrayItem_t>(expr);
+                            ASR::Variable_t* var = array_item_variable(item);
+                            if (var == nullptr || (!array_aliases.count(var)
+                                    && ASR::is_a<ASR::Pointer_t>(*var->m_type))) {
+                                return nullptr;
+                            }
+                            return item;
                         }
                         if (!ASR::is_a<ASR::Var_t>(*expr)) return nullptr;
                         ASR::symbol_t* sym = ASR::down_cast<ASR::Var_t>(expr)->m_v;
                         if (!ASR::is_a<ASR::Variable_t>(*sym)) return nullptr;
                         ASR::Variable_t* var = ASR::down_cast<ASR::Variable_t>(sym);
                         auto it = array_aliases.find(var);
+                        if (it != array_aliases.end() && it->second.array == nullptr) return nullptr;
+                        if (it == array_aliases.end() && ASR::is_a<ASR::Pointer_t>(*var->m_type)) return nullptr;
                         ASR::ttype_t* type = it != array_aliases.end()
                             ? &it->second.array->base : type_unwrap(var->m_type);
                         if (!ASR::is_a<ASR::Array_t>(*type)) return nullptr;
@@ -10602,12 +10610,86 @@ public:
                         ASR::symbol_t* sym = ASR::down_cast<ASR::Var_t>(expr)->m_v;
                         if (!ASR::is_a<ASR::Variable_t>(*sym)) return nullptr;
                         ASR::Variable_t* var = ASR::down_cast<ASR::Variable_t>(sym);
-                        if (ASRUtils::is_array(var->m_type) || ASR::is_a<ASR::Pointer_t>(*var->m_type)
+                        if (array_aliases.count(var) || ASRUtils::is_array(var->m_type)
+                                || ASR::is_a<ASR::Pointer_t>(*var->m_type)
                                 || ASR::is_a<ASR::Allocatable_t>(*var->m_type)
                                 || clone_type(expr->base.loc, var->m_type) == nullptr) {
                             return nullptr;
                         }
                         return var;
+                    };
+
+                    // The scalar that an earlier set of two scalars made `expr` point to, or `expr` itself.
+                    auto scalar_pointer_source = [&](ASR::expr_t* expr) -> ASR::expr_t* {
+                        if (!ASR::is_a<ASR::Var_t>(*expr)) return expr;
+                        ASR::symbol_t* sym = ASR::down_cast<ASR::Var_t>(expr)->m_v;
+                        if (!ASR::is_a<ASR::Variable_t>(*sym)) return expr;
+                        ASR::Variable_t* var = ASR::down_cast<ASR::Variable_t>(sym);
+                        if (array_aliases.count(var) || !ASR::is_a<ASR::Pointer_t>(*var->m_type)
+                                || ASRUtils::is_array(var->m_type)) {
+                            return expr;
+                        }
+                        for (ASR::stmt_t* stmt : data_structure[current_scope->counter]) {
+                            if (!ASR::is_a<ASR::CPtrToPointer_t>(*stmt)) continue;
+                            ASR::CPtrToPointer_t* c2p = ASR::down_cast<ASR::CPtrToPointer_t>(stmt);
+                            if (!ASR::is_a<ASR::Var_t>(*c2p->m_ptr)
+                                    || ASR::down_cast<ASR::Var_t>(c2p->m_ptr)->m_v != sym
+                                    || !ASR::is_a<ASR::PointerToCPtr_t>(*c2p->m_cptr)) {
+                                continue;
+                            }
+                            ASR::expr_t* arg = ASR::down_cast<ASR::PointerToCPtr_t>(c2p->m_cptr)->m_arg;
+                            if (ASR::is_a<ASR::GetPointer_t>(*arg)) {
+                                ASR::expr_t* source = ASR::down_cast<ASR::GetPointer_t>(arg)->m_arg;
+                                if (ASR::is_a<ASR::Var_t>(*source)) return source;
+                            }
+                        }
+                        return expr;
+                    };
+
+                    // A scalar that an earlier set made point into an array.
+                    auto placed_scalar_variable = [&](ASR::expr_t* expr) -> ASR::Variable_t* {
+                        if (!ASR::is_a<ASR::Var_t>(*expr)) return nullptr;
+                        ASR::symbol_t* sym = ASR::down_cast<ASR::Var_t>(expr)->m_v;
+                        if (!ASR::is_a<ASR::Variable_t>(*sym)) return nullptr;
+                        auto it = array_aliases.find(ASR::down_cast<ASR::Variable_t>(sym));
+                        if (it == array_aliases.end() || it->second.array != nullptr) return nullptr;
+                        return it->first;
+                    };
+
+                    // The storage place of an array element, of the first element of a whole array, or of a placed scalar.
+                    auto object_place = [&](ASR::expr_t* expr, ASR::ttype_t* int_type,
+                            EquivalencePlace& place) -> bool {
+                        ASR::Variable_t* scalar = placed_scalar_variable(expr);
+                        if (scalar != nullptr) {
+                            const EquivalenceArrayAlias& alias = array_aliases[scalar];
+                            place = {alias.storage, storage_array(alias.storage), alias.offset};
+                            return true;
+                        }
+                        ASR::ArrayItem_t* item = first_array_element(expr, int_type);
+                        if (item == nullptr) return false;
+                        place = element_place(item);
+                        return true;
+                    };
+
+                    // Makes the scalar `var` point at byte `place.byte` of `place.root`; `object` names that place.
+                    auto place_scalar = [&](const Location& loc, ASR::Variable_t* var,
+                            const EquivalencePlace& place, ASR::expr_t* object, ASR::ttype_t* int_type) {
+                        ASR::asr_t* cptr = nullptr;
+                        if (place.byte % element_size(place.arr) == 0) {
+                            cptr = storage_cptr(loc, place.root, place.byte, int_type);
+                        } else if (ASR::is_a<ASR::ArrayItem_t>(*object)) {
+                            cptr = make_cptr_from_expr(loc, object, ASRUtils::expr_type(object));
+                        } else {
+                            unsupported_equivalence(loc);
+                        }
+                        move_pointers_into(loc, var, nullptr, place.root, place.byte, int_type);
+                        if (!(in_module && !in_Subroutine)) {
+                            var->m_type = ASRUtils::TYPE(ASR::make_Pointer_t(al, loc,
+                                clone_type(loc, var->m_type)));
+                        }
+                        emit_cptr_to_pointer(loc, cptr, ASRUtils::EXPR(
+                            ASR::make_Var_t(al, loc, &var->base)), nullptr);
+                        array_aliases[var] = {place.root, nullptr, place.byte};
                     };
 
                     // --- End helpers ---
@@ -10645,49 +10727,59 @@ public:
                                 continue;
                             }
 
+                            ASR::ttype_t* place_int_type = ASRUtils::TYPE(ASR::make_Integer_t(al,
+                                asr_eq1->base.loc, compiler_options.po.default_integer_kind));
+                            EquivalencePlace place1 = {nullptr, nullptr, 0}, place2 = {nullptr, nullptr, 0};
                             bool array_elements = AST::is_a<AST::FuncCallOrArray_t>(*eq1)
                                 && AST::is_a<AST::FuncCallOrArray_t>(*eq2);
-                            ASR::Variable_t* placed_scalar = nullptr;
-                            if (!array_elements) {
-                                // A whole array or a scalar in a set with an array placed by EQUIVALENCE before.
-                                ASR::ttype_t* int_type = ASRUtils::TYPE(ASR::make_Integer_t(al,
-                                    asr_eq1->base.loc, compiler_options.po.default_integer_kind));
-                                ASR::ArrayItem_t* first1 = first_array_element(asr_eq1, int_type);
-                                ASR::ArrayItem_t* first2 = first_array_element(asr_eq2, int_type);
-                                bool placed1 = first1 != nullptr && placed_by_array_set(first1);
-                                bool placed2 = first2 != nullptr && placed_by_array_set(first2);
-                                if (first1 != nullptr && first2 != nullptr && (placed1 || placed2)) {
-                                    asr_eq1 = &first1->base;
-                                    asr_eq2 = &first2->base;
+                            if (array_elements) {
+                                place1 = element_place(ASR::down_cast<ASR::ArrayItem_t>(asr_eq1));
+                                place2 = element_place(ASR::down_cast<ASR::ArrayItem_t>(asr_eq2));
+                            }
+                            ASR::Variable_t* free_scalar = nullptr;
+                            ASR::expr_t* scalar_object = nullptr;
+                            if (!array_elements && !(in_module && !in_Subroutine)) {
+                                // A whole array or a scalar in a set with an object placed by EQUIVALENCE before.
+                                ASR::expr_t* source1 = scalar_pointer_source(asr_eq1);
+                                ASR::expr_t* source2 = scalar_pointer_source(asr_eq2);
+                                if ((source1 != asr_eq1 && plain_scalar(source1) != nullptr
+                                        && first_array_element(asr_eq2, place_int_type) != nullptr)
+                                        || (source2 != asr_eq2 && plain_scalar(source2) != nullptr
+                                        && first_array_element(asr_eq1, place_int_type) != nullptr)) {
+                                    asr_eq1 = source1;
+                                    asr_eq2 = source2;
+                                }
+                                ASR::ArrayItem_t* first1 = first_array_element(asr_eq1, place_int_type);
+                                ASR::ArrayItem_t* first2 = first_array_element(asr_eq2, place_int_type);
+                                bool tracked1 = placed_scalar_variable(asr_eq1) != nullptr
+                                    || (first1 != nullptr && placed_by_array_set(first1));
+                                bool tracked2 = placed_scalar_variable(asr_eq2) != nullptr
+                                    || (first2 != nullptr && placed_by_array_set(first2));
+                                bool placeable1 = first1 != nullptr || placed_scalar_variable(asr_eq1) != nullptr;
+                                bool placeable2 = first2 != nullptr || placed_scalar_variable(asr_eq2) != nullptr;
+                                if (placeable1 && placeable2 && (tracked1 || tracked2)) {
+                                    object_place(asr_eq1, place_int_type, place1);
+                                    object_place(asr_eq2, place_int_type, place2);
                                     array_elements = true;
-                                } else if (placed2 && plain_scalar(asr_eq1) != nullptr) {
-                                    placed_scalar = plain_scalar(asr_eq1);
-                                    asr_eq2 = &first2->base;
-                                } else if (placed1 && plain_scalar(asr_eq2) != nullptr) {
-                                    placed_scalar = plain_scalar(asr_eq2);
-                                    asr_eq2 = &first1->base;
+                                } else if (placeable2 && plain_scalar(asr_eq1) != nullptr) {
+                                    free_scalar = plain_scalar(asr_eq1);
+                                    scalar_object = first2 != nullptr ? &first2->base : asr_eq2;
+                                    object_place(asr_eq2, place_int_type, place1);
+                                } else if (placeable1 && plain_scalar(asr_eq2) != nullptr) {
+                                    free_scalar = plain_scalar(asr_eq2);
+                                    scalar_object = first1 != nullptr ? &first1->base : asr_eq1;
+                                    object_place(asr_eq1, place_int_type, place1);
                                 }
                             }
 
-                            if (placed_scalar != nullptr) {
-                                const Location& loc = asr_eq1->base.loc;
-                                ASR::ttype_t* int_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, compiler_options.po.default_integer_kind));
-                                EquivalencePlace place = element_place(ASR::down_cast<ASR::ArrayItem_t>(asr_eq2));
-                                ASR::asr_t* cptr = storage_cptr(loc, place.root, place.byte, int_type);
-                                move_pointers_into(loc, placed_scalar, nullptr, place.root, place.byte, int_type);
-                                if (!(in_module && !in_Subroutine)) {
-                                    placed_scalar->m_type = ASRUtils::TYPE(ASR::make_Pointer_t(al, loc,
-                                        clone_type(loc, placed_scalar->m_type)));
-                                }
-                                emit_cptr_to_pointer(loc, cptr, ASRUtils::EXPR(
-                                    ASR::make_Var_t(al, loc, &placed_scalar->base)), nullptr);
+                            if (free_scalar != nullptr) {
+                                place_scalar(asr_eq1->base.loc, free_scalar, place1,
+                                    scalar_object, place_int_type);
                             } else if (array_elements) {
                                 const Location& loc = asr_eq1->base.loc;
-                                ASR::ttype_t* int_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, compiler_options.po.default_integer_kind));
+                                ASR::ttype_t* int_type = place_int_type;
                                 ASR::expr_t* one = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, 1, int_type));
 
-                                EquivalencePlace place1 = element_place(ASR::down_cast<ASR::ArrayItem_t>(asr_eq1));
-                                EquivalencePlace place2 = element_place(ASR::down_cast<ASR::ArrayItem_t>(asr_eq2));
                                 if (place1.root == place2.root) {
                                     if (place1.byte != place2.byte) {
                                         diag.semantic_error_label(
@@ -10703,14 +10795,15 @@ public:
                                 if (!place_fits(target, storage) && place_fits(storage, target)) {
                                     std::swap(storage, target);
                                 }
-                                ASR::asr_t* cptr = storage_cptr(loc, storage.root,
-                                    storage.byte - target.byte, int_type);
                                 ASR::ttype_t* type = clone_type(loc, target.arr->m_type);
                                 if (!type) {
                                     diag.semantic_warning_label(
                                         "This equivalence statement is not implemented yet, for now we will ignore it",
                                         {x.base.base.loc}, "ignored for now");
+                                    continue;
                                 }
+                                ASR::asr_t* cptr = storage_cptr(loc, storage.root,
+                                    storage.byte - target.byte, int_type);
                                 relocate_array(loc, target.root, target.arr, storage.root,
                                     storage.byte - target.byte, int_type);
                                 make_var_ptr_array(loc, target.root, type, target.arr->n_dims);
@@ -11164,7 +11257,7 @@ public:
                                                 emit_cptr_to_pointer(alias_expr->base.loc, pointer_to_cptr, alias_expr, shape_constant);
                                                 ASR::Variable_t* target_var = ASR::is_a<ASR::Var_t>(*target_expr)
                                                     ? ASRUtils::EXPR2VAR(target_expr) : nullptr;
-                                                if (target_var != nullptr &&
+                                                if (target_var != nullptr && !(in_module && !in_Subroutine) &&
                                                         ASR::is_a<ASR::Array_t>(*target_var->m_type)) {
                                                     relocate_array(alias_expr->base.loc, alias_var__,
                                                         alias_arr, target_var, 0, int_type);
