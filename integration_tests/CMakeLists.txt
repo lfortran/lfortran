@@ -1569,6 +1569,7 @@ RUN(NAME intrinsic_reduce_08 LABELS gfortran llvm)
 RUN(NAME intrinsic_reduce_09 LABELS llvm) # gfortran 15 reads an absent optional mask
 RUN(NAME intrinsic_reduce_10 LABELS gfortran llvm fortran)
 RUN(NAME intrinsic_reduce_11 LABELS gfortran llvm)
+RUN(NAME intrinsic_reduce_12 LABELS llvm) # gfortran 15 crashes on an absent optional mask
 RUN(NAME product_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME product_02 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME product_03 LABELS gfortran llvm)
