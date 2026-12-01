@@ -1642,7 +1642,18 @@ static inline void generate_body_for_reduce(Allocator& al, const Location& loc,
             return fold(target);
         }
         ASR::expr_t* mask_ref = mask;
-        if (ASRUtils::is_array(ASRUtils::expr_type(mask))) {
+        if (ASRUtils::is_allocatable(ASRUtils::expr_type(mask)) &&
+                ASRUtils::is_array(ASRUtils::expr_type(mask))) {
+            // An allocatable mask keeps its own lower bounds
+            Vec<ASR::expr_t*> mask_idx_vars;
+            mask_idx_vars.reserve(al, n_dims);
+            for (int d = 0; d < n_dims; d++) {
+                mask_idx_vars.push_back(al, b.Add(b.Sub(idx_vars[d],
+                    PassUtils::get_bound(array, d + 1, "lbound", al, index_kind)),
+                    PassUtils::get_bound(mask, d + 1, "lbound", al, index_kind)));
+            }
+            mask_ref = PassUtils::create_array_ref(mask, mask_idx_vars, al);
+        } else if (ASRUtils::is_array(ASRUtils::expr_type(mask))) {
             mask_ref = PassUtils::create_array_ref(mask, idx_vars, al);
         }
         ASR::stmt_t* stmt = b.If(mask_ref, {fold(target)}, {});
@@ -4884,6 +4895,15 @@ namespace Reduce {
             !ASRUtils::is_array(arg_types[base_id == id_array_dim_mask ? 3 : 2]);
         int mask_kind = reduce_args.mask ?
             ASRUtils::extract_kind_from_ttype_t(arg_types[reduce_args.mask_idx]) : 4;
+        // An optional allocatable `mask` or `identity` may be absent, so its dummy is allocatable too.
+        auto is_allocatable_arg = [&](size_t i) {
+            return ASRUtils::is_allocatable(ASRUtils::expr_type(
+                ASRUtils::get_past_array_physical_cast(new_args[i].m_value)));
+        };
+        bool allocatable_mask = reduce_args.mask_present &&
+            is_allocatable_arg(reduce_args.mask_idx);
+        bool allocatable_identity = reduce_args.identity_present &&
+            is_allocatable_arg(reduce_args.identity_idx);
 
         ASR::ttype_t* arg_type = ASRUtils::type_get_past_allocatable(
             ASRUtils::type_get_past_pointer(arg_types[0]));
@@ -4894,6 +4914,8 @@ namespace Reduce {
                                 "_" + std::to_string(overload_id) +
                                 (scalar_mask ? "_scalar_mask" : "") +
                                 (mask_kind != 4 ? "_mask" + std::to_string(mask_kind) : "") +
+                                (allocatable_mask ? "_allocatable_mask" : "") +
+                                (allocatable_identity ? "_allocatable_identity" : "") +
                                 "_idx" + std::to_string(index_kind) +
                                 "_op_" + type_to_str_python_expr(arg_types[1], new_args[1].m_value);
         {
@@ -4997,6 +5019,9 @@ namespace Reduce {
                 mask_type = ASRUtils::make_Array_t_util(al, arg_type->base.loc,
                     mask_type, mask_dims.p, mask_dims.size());
             }
+            if( allocatable_mask ) {
+                mask_type = ASRUtils::TYPE(ASRUtils::make_Allocatable_t_util(al, loc, mask_type));
+            }
             fill_func_arg("mask", mask_type);
         }
         ASR::expr_t* identity = nullptr;
@@ -5007,8 +5032,12 @@ namespace Reduce {
                     *ASRUtils::extract_type(ASRUtils::expr_type(identity_arg)))) {
                 identity_type_decl = ASRUtils::get_struct_sym_from_struct_expr(identity_arg);
             }
-            identity = b.Variable(fn_symtab, "identity",
-                ASRUtils::type_get_past_allocatable_pointer(arg_types[reduce_args.identity_idx]),
+            ASR::ttype_t* identity_type = ASRUtils::type_get_past_allocatable_pointer(
+                arg_types[reduce_args.identity_idx]);
+            if( allocatable_identity ) {
+                identity_type = ASRUtils::TYPE(ASRUtils::make_Allocatable_t_util(al, loc, identity_type));
+            }
+            identity = b.Variable(fn_symtab, "identity", identity_type,
                 ASR::intentType::In, identity_type_decl);
             args.push_back(al, identity);
         }
