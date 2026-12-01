@@ -61,6 +61,18 @@ contains
         b = 7
     end subroutine
 
+    subroutine point_any(b)
+        integer, pointer, intent(in) :: b(..)
+        if (rank(b) /= 1) error stop 30
+        select rank (b)
+        rank (1)
+            if (size(b) /= 3) error stop 31
+            if (any(b /= 7)) error stop 32
+        rank default
+            error stop 33
+        end select
+    end subroutine
+
     subroutine realloc_any(b)
         integer, allocatable, intent(inout) :: b(..)
         select rank (b)
@@ -101,6 +113,7 @@ contains
         select rank (a)
         rank (1)
             call point_1(a)
+            call point_any(a)
         end select
     end subroutine
 
