@@ -1131,16 +1131,25 @@ public:
         }, nullptr);
     }
 
-    // Whether `expr` is an array of a declared (not unlimited) polymorphic
-    // type. Its elements are as far apart as the size of their dynamic type.
+    // Whether `expr` is a copyable array of a polymorphic type other than class(*).
     bool is_class_array_actual( ASR::expr_t* expr ) {
         ASR::expr_t* inner = ASRUtils::get_past_array_physical_cast(expr);
         ASR::ttype_t* inner_type = ASRUtils::expr_type(inner);
-        return ASRUtils::is_array(inner_type) &&
-            ASRUtils::is_class_type(ASRUtils::extract_type(inner_type)) &&
-            !ASRUtils::is_unlimited_polymorphic_type(inner) &&
-            ASRUtils::extract_physical_type(inner_type) ==
-                ASR::array_physical_typeType::DescriptorArray;
+        if ( !ASRUtils::is_array(inner_type) ||
+             !ASRUtils::is_class_type(ASRUtils::extract_type(inner_type)) ||
+             ASRUtils::is_unlimited_polymorphic_type(inner) ) {
+            return false;
+        }
+        switch ( ASRUtils::extract_physical_type(inner_type) ) {
+            case ASR::array_physical_typeType::DescriptorArray:
+            case ASR::array_physical_typeType::PointerArray:
+                return true;
+            case ASR::array_physical_typeType::AssumedRankArray:
+                return ASR::is_a<ASR::Var_t>(*inner) &&
+                    get_select_rank(ASR::down_cast<ASR::Var_t>(inner)->m_v) >= 1;
+            default:
+                return false;
+        }
     }
 
     // `type`, an array of a polymorphic derived type, with elements of the
@@ -1219,12 +1228,21 @@ public:
                 ASR::expr_t* array_var_temporary = create_temporary_variable_for_array(
                     al, array_view, current_scope, name_hint, true);
                 ASR::ttype_t* cast_type = array_physical_cast ? array_physical_cast->m_type : nullptr;
+                ASR::array_physical_typeType cast_new = array_physical_cast ?
+                    array_physical_cast->m_new : ASR::array_physical_typeType::DescriptorArray;
                 if ( is_class_to_type ) {
                     // A copy of the declared type: a polymorphic copy would
                     // copy whole elements of the larger dynamic type into it.
                     ASR::Variable_t* tmp_var = ASRUtils::EXPR2VAR(array_var_temporary);
                     tmp_var->m_type = to_nonpolymorphic_array_type(tmp_var->m_type,
                         tmp_var->m_type_declaration);
+                    ASR::ttype_t* actual_type = ASRUtils::expr_type(arg_expr_past_cast);
+                    if ( !cast_type && ASRUtils::extract_physical_type(actual_type) !=
+                            ASR::array_physical_typeType::DescriptorArray ) {
+                        // An explicit-shape array is passed as its data, so the copy is too.
+                        cast_type = ASRUtils::type_get_past_allocatable_pointer(actual_type);
+                        cast_new = ASRUtils::extract_physical_type(actual_type);
+                    }
                     if ( cast_type ) {
                         cast_type = to_nonpolymorphic_array_type(cast_type,
                             tmp_var->m_type_declaration);
@@ -1237,9 +1255,9 @@ public:
                         && ASRUtils::is_unlimited_polymorphic_type(ASRUtils::expr_type(
                             ASR::down_cast<ASR::ArrayPhysicalCast_t>(arg_expr)->m_arg))); // TODO : remove -- Look `class_95.f90`  
                 if( ASRUtils::is_pointer(ASRUtils::expr_type(array_var_temporary)) && !unhandled_case ) {
-                    array_var_temporary_arg.m_value = array_physical_cast ?
+                    array_var_temporary_arg.m_value = cast_type ?
                         ASRUtils::EXPR(ASR::make_ArrayPhysicalCast_t(al, loc,
-                            array_var_temporary, ASR::array_physical_typeType::DescriptorArray, array_physical_cast->m_new,
+                            array_var_temporary, ASR::array_physical_typeType::DescriptorArray, cast_new,
                             cast_type, nullptr)) :
                         array_var_temporary;
                     x_m_args_vec.push_back(al, array_var_temporary_arg);
