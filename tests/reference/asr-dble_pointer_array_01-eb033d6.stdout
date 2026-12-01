@@ -1,0 +1,316 @@
+(TranslationUnit
+    (SymbolTable
+        1
+        {
+            dble_ptr_rank:
+                (Program
+                    (SymbolTable
+                        2
+                        {
+                            p:
+                                (Variable
+                                    2
+                                    p
+                                    []
+                                    Local
+                                    ()
+                                    ()
+                                    Default
+                                    (Pointer
+                                        (Array
+                                            (Real 4)
+                                            [(()
+                                            ())]
+                                            DescriptorArray
+                                            Global
+                                        )
+                                    )
+                                    ()
+                                    Source
+                                    Public
+                                    Required
+                                    .false.
+                                    .false.
+                                    .false.
+                                    ()
+                                    .false.
+                                    .false.
+                                    .false.
+                                    NotMethod
+                                    ()
+                                    []
+                                    ()
+                                ),
+                            show:
+                                (Function
+                                    (SymbolTable
+                                        3
+                                        {
+                                            a:
+                                                (Variable
+                                                    3
+                                                    a
+                                                    []
+                                                    In
+                                                    ()
+                                                    ()
+                                                    Default
+                                                    (Array
+                                                        (Real 8)
+                                                        [(()
+                                                        ())]
+                                                        DescriptorArray
+                                                        Global
+                                                    )
+                                                    ()
+                                                    Source
+                                                    Public
+                                                    Required
+                                                    .false.
+                                                    .false.
+                                                    .false.
+                                                    ()
+                                                    .false.
+                                                    .false.
+                                                    .false.
+                                                    NotMethod
+                                                    ()
+                                                    []
+                                                    ()
+                                                )
+                                        })
+                                    show
+                                    (FunctionType
+                                        [(Array
+                                            (Real 8)
+                                            [(()
+                                            ())]
+                                            DescriptorArray
+                                            Global
+                                        )]
+                                        ()
+                                        Source
+                                        Implementation
+                                        ()
+                                        .false.
+                                        .false.
+                                        .false.
+                                        .false.
+                                        .false.
+                                        []
+                                        .false.
+                                        Host
+                                    )
+                                    []
+                                    [(Var 3 a)]
+                                    [(If
+                                        ()
+                                        (IntegerCompare
+                                            (ArraySize
+                                                (Var 3 a)
+                                                ()
+                                                (Integer 4)
+                                                ()
+                                            )
+                                            NotEq
+                                            (IntegerConstant 2 (Integer 4) Decimal)
+                                            (Logical 4)
+                                            ()
+                                        )
+                                        [(ErrorStop
+                                            (StringConstant
+                                                "size"
+                                                (String 1 (IntegerConstant 4 (Integer 4) Decimal) ExpressionLength DescriptorString)
+                                            )
+                                        )]
+                                        []
+                                    )
+                                    (If
+                                        ()
+                                        (RealCompare
+                                            (IntrinsicElementalFunction
+                                                Abs
+                                                [(RealBinOp
+                                                    (ArrayItem
+                                                        (Var 3 a)
+                                                        [(()
+                                                        (IntegerConstant 1 (Integer 4) Decimal)
+                                                        ())]
+                                                        (Real 8)
+                                                        ColMajor
+                                                        ()
+                                                        .false.
+                                                    )
+                                                    Sub
+                                                    (RealConstant
+                                                        1.000000
+                                                        (Real 8)
+                                                    )
+                                                    (Real 8)
+                                                    ()
+                                                )]
+                                                0
+                                                (Real 8)
+                                                ()
+                                            )
+                                            Gt
+                                            (RealConstant
+                                                0.000000
+                                                (Real 8)
+                                            )
+                                            (Logical 4)
+                                            ()
+                                        )
+                                        [(ErrorStop
+                                            (StringConstant
+                                                "a1"
+                                                (String 1 (IntegerConstant 2 (Integer 4) Decimal) ExpressionLength DescriptorString)
+                                            )
+                                        )]
+                                        []
+                                    )
+                                    (If
+                                        ()
+                                        (RealCompare
+                                            (IntrinsicElementalFunction
+                                                Abs
+                                                [(RealBinOp
+                                                    (ArrayItem
+                                                        (Var 3 a)
+                                                        [(()
+                                                        (IntegerConstant 2 (Integer 4) Decimal)
+                                                        ())]
+                                                        (Real 8)
+                                                        ColMajor
+                                                        ()
+                                                        .false.
+                                                    )
+                                                    Sub
+                                                    (RealConstant
+                                                        1.000000
+                                                        (Real 8)
+                                                    )
+                                                    (Real 8)
+                                                    ()
+                                                )]
+                                                0
+                                                (Real 8)
+                                                ()
+                                            )
+                                            Gt
+                                            (RealConstant
+                                                0.000000
+                                                (Real 8)
+                                            )
+                                            (Logical 4)
+                                            ()
+                                        )
+                                        [(ErrorStop
+                                            (StringConstant
+                                                "a2"
+                                                (String 1 (IntegerConstant 2 (Integer 4) Decimal) ExpressionLength DescriptorString)
+                                            )
+                                        )]
+                                        []
+                                    )
+                                    (Print
+                                        (StringConstant
+                                            "ok"
+                                            (String 1 (IntegerConstant 2 (Integer 4) Decimal) ExpressionLength DescriptorString)
+                                        )
+                                    )]
+                                    ()
+                                    Public
+                                    .false.
+                                    .false.
+                                    ()
+                                )
+                        })
+                    dble_ptr_rank
+                    []
+                    [(Allocate
+                        [((Var 2 p)
+                        [((IntegerConstant 1 (Integer 4) Decimal)
+                        (IntegerConstant 2 (Integer 4) Decimal))]
+                        []
+                        ()
+                        ()
+                        ())]
+                        ()
+                        ()
+                        ()
+                    )
+                    (Assignment
+                        (Var 2 p)
+                        (ArrayBroadcast
+                            (RealConstant
+                                1.000000
+                                (Real 4)
+                            )
+                            (IntrinsicArrayFunction
+                                Shape
+                                [(Var 2 p)]
+                                0
+                                (Array
+                                    (Integer 4)
+                                    [((IntegerConstant 1 (Integer 4) Decimal)
+                                    (IntegerConstant 1 (Integer 4) Decimal))]
+                                    FixedSizeArray
+                                    Global
+                                )
+                                ()
+                            )
+                            (Pointer
+                                (Array
+                                    (Real 4)
+                                    [(()
+                                    ())]
+                                    DescriptorArray
+                                    Global
+                                )
+                            )
+                            ()
+                        )
+                        ()
+                        .false.
+                        .false.
+                        .false.
+                        .false.
+                    )
+                    (SubroutineCall
+                        2 show
+                        ()
+                        [((ArrayPhysicalCast
+                            (Cast
+                                (Var 2 p)
+                                RealToReal
+                                (Array
+                                    (Real 8)
+                                    [(()
+                                    ())]
+                                    DescriptorArray
+                                    Global
+                                )
+                                ()
+                                ()
+                            )
+                            DescriptorArray
+                            DescriptorArray
+                            (Array
+                                (Real 8)
+                                [(()
+                                ())]
+                                DescriptorArray
+                                Global
+                            )
+                            ()
+                        ))]
+                        ()
+                        .false.
+                    )]
+                    ()
+                )
+        })
+    []
+    ()
+)

@@ -1,0 +1,13 @@
+{
+    "basename": "asr-dble_pointer_array_01-eb033d6",
+    "cmd": "lfortran --show-asr --no-color {infile} -o {outfile}",
+    "infile": "tests/dble_pointer_array_01.f90",
+    "infile_hash": "69da26d344be2d12083dc2551859aa8ef04d506b93daa145304a37c0",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": "asr-dble_pointer_array_01-eb033d6.stdout",
+    "stdout_hash": "4809e565b6c73f8c4fc9c1d883ebf68dff6585ba10539fca59c6476c",
+    "stderr": null,
+    "stderr_hash": null,
+    "returncode": 0
+}
