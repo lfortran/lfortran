@@ -3223,8 +3223,24 @@ public:
             visit_expr(*x.m_args[0]);
             out += src;
         }
-        for (size_t i = 1; i < x.n_args; i++) {
+        // Name `mask` and `identity` of `reduce`: by position they read as other arguments.
+        size_t n_args = x.n_args, reduce_mask_idx = x.n_args, reduce_identity_idx = x.n_args;
+        if (x.m_arr_intrinsic_id == static_cast<int64_t>(
+                ASRUtils::IntrinsicArrayFunctions::Reduce)) {
+            ASRUtils::ArrIntrinsic::ReduceArgs reduce_args(x.m_overload_id);
+            if (reduce_args.mask) reduce_mask_idx = reduce_args.mask_idx;
+            if (reduce_args.identity) reduce_identity_idx = reduce_args.identity_idx;
+            // The present() arguments are not arguments of `reduce` in Fortran
+            if (reduce_args.mask_present) n_args = reduce_args.mask_present_idx;
+            else if (reduce_args.identity_present) n_args = reduce_args.identity_present_idx;
+        }
+        for (size_t i = 1; i < n_args; i++) {
             out += ", ";
+            if (i == reduce_mask_idx) {
+                out += "mask=";
+            } else if (i == reduce_identity_idx) {
+                out += "identity=";
+            }
             visit_expr(*x.m_args[i]);
             out += src;
         }
