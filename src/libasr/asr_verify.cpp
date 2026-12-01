@@ -5960,7 +5960,13 @@ public:
         require(x.m_start, "StringSection start member must be provided")
         require(x.m_end, "StringSection end member must be provided")
         require(x.m_step, "StringSection step member must be provided")
-        require(ASR::is_a<ASR::String_t>(*x.m_type), "StringSection return type must be a string")
+        // A substring of an array of strings, such as a component of an
+        // array of derived-type objects, is an array of the same rank.
+        require(ASR::is_a<ASR::String_t>(*ASRUtils::type_get_past_array(x.m_type)),
+            "StringSection return type must be a string")
+        require(ASRUtils::extract_n_dims_from_ttype(x.m_type) ==
+                ASRUtils::extract_n_dims_from_ttype(ASRUtils::expr_type(x.m_arg)),
+            "StringSection must have the rank of its string")
         require(ASRUtils::get_string_type(x.m_type)->m_len, "StringSection's string-return node must have length expression (NOT nullptr)")
         BaseWalkVisitor<VerifyVisitor>::visit_StringSection(x);
     }
