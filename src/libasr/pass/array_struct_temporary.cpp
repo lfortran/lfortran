@@ -5898,6 +5898,17 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
         }
     }
 
+    void visit_BitCast(const ASR::BitCast_t& x) {
+        ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>::visit_BitCast(x);
+        ASR::BitCast_t& xx = const_cast<ASR::BitCast_t&>(x);
+        // The backend reads the bytes of the source in order, so it gets a contiguous copy
+        if( current_body != nullptr && ASRUtils::is_array(ASRUtils::expr_type(x.m_source)) &&
+                !ASRUtils::is_simply_contiguous(x.m_source) ) {
+            xx.m_source = create_and_allocate_temporary_variable_for_array(x.m_source,
+                "_transfer_source_", al, current_body, current_scope, exprs_with_target);
+        }
+    }
+
     void visit_ArrayIsContiguous(const ASR::ArrayIsContiguous_t& x) {
         ASR::ArrayIsContiguous_t& xx = const_cast<ASR::ArrayIsContiguous_t&>(x);
         ASR::expr_t* m_array = x.m_array;
