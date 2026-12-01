@@ -4750,6 +4750,7 @@ RUN(NAME class_array_deepcopy_01 LABELS gfortran llvm)
 RUN(NAME class_array_type_dummy_01 LABELS gfortran llvm)
 RUN(NAME class_array_type_dummy_02 LABELS llvm) # gfortran 15 segfaults on it
 RUN(NAME class_array_type_dummy_03 LABELS gfortran llvm)
+RUN(NAME class_array_type_dummy_04 LABELS gfortran llvm)
 RUN(NAME intent_out_finalize_01 LABELS gfortran llvm)
 RUN(NAME intent_out_finalize_02 LABELS gfortran llvm)
 RUN(NAME intent_out_finalize_03 LABELS llvm) # does not work with GFortran version at CI
