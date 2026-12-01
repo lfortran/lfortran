@@ -7560,7 +7560,7 @@ public:
                     Vec<ASR::stmt_t*> type_stmt_type_body;
                     type_stmt_type_body.reserve(al, type_stmt_type->n_body);
                     if( assoc_sym ) {
-                        ASR::expr_t* assoc_value = m_selector;
+                        ASR::expr_t* assoc_value = descriptor_selector;
                         if (is_selector_array) {
                             // For arrays, apply ArrayPhysicalCast if element types differ
                             bool needs_cast = selector_ttype &&
@@ -7590,12 +7590,19 @@ public:
                                         ASR::abiType::Source, false, assoc_arr->m_physical_type, true);
                                 }
                                 ASR::array_physical_typeType old_ptype =
-                                    ASRUtils::extract_physical_type(ASRUtils::expr_type(m_selector));
+                                    ASRUtils::extract_physical_type(ASRUtils::expr_type(assoc_value));
                                 ASR::array_physical_typeType new_ptype =
                                     ASRUtils::extract_physical_type(assoc_variable->m_type);
-                                assoc_value = ASRUtils::EXPR(ASRUtils::make_ArrayPhysicalCast_t_util(
-                                    al, type_stmt_type->base.base.loc, assoc_value,
-                                    old_ptype, new_ptype, cast_type, nullptr));
+                                if (assoc_value != m_selector) {
+                                    // Keep the class(*) descriptor: the util would fold the two casts into one.
+                                    assoc_value = ASRUtils::EXPR(ASR::make_ArrayPhysicalCast_t(
+                                        al, type_stmt_type->base.base.loc, assoc_value,
+                                        old_ptype, new_ptype, cast_type, nullptr));
+                                } else {
+                                    assoc_value = ASRUtils::EXPR(ASRUtils::make_ArrayPhysicalCast_t_util(
+                                        al, type_stmt_type->base.base.loc, assoc_value,
+                                        old_ptype, new_ptype, cast_type, nullptr));
+                                }
                             }
                         }
                         // Do NOT wrap in ClassToIntrinsic at the Associate level.
