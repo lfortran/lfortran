@@ -5095,6 +5095,7 @@ RUN(NAME implied_do_loops61 LABELS gfortran llvm)
 RUN(NAME implied_do_loops62 LABELS gfortran llvm)
 RUN(NAME implied_do_loops63 LABELS gfortran llvm)
 RUN(NAME implied_do_loops64 LABELS gfortran llvm)
+RUN(NAME implied_do_loops65 LABELS gfortran llvm EXTRA_ARGS --realloc-lhs-arrays)
 RUN(NAME internal_write_trim_idl_01 LABELS gfortran llvm)
 
 RUN(NAME minpack_01 LABELS gfortran llvm_rtlib EXTRAFILES
