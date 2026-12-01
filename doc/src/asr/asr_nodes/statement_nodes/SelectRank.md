@@ -17,7 +17,7 @@ SelectRank(identifier? name, expr selector, rank_stmt* body,
 |----------|-------------|
 | `name` | the construct name, or `nil`. |
 | `selector` | the assumed-rank dummy argument being examined. |
-| `body` | the branches, each a [rank_stmt](../helper_nodes/rank_stmt.md) matching one rank. |
+| `body` | the branches, each a [rank_stmt](../helper_nodes/rank_stmt.md): `rank (n)` or `rank (*)`. |
 | `default` | the statements of `rank default`. |
 
 ### Return values

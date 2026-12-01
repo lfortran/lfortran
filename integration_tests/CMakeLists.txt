@@ -1316,7 +1316,7 @@ RUN(NAME assumed_rank_08 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME assumed_rank_09 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME assumed_rank_10 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME assumed_rank_11 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
-COMPILE(NAME assumed_rank_12 COMPILERS gfortran llvm llvm_wasm) # move to RUN with llvm once assumed-size -> assumed-rank codegen is supported (#11851)
+RUN(NAME assumed_rank_12 LABELS gfortran llvm llvm_wasm)
 
 RUN(NAME assumed_rank_14 LABELS gfortran llvm)
 RUN(NAME assumed_rank_15 LABELS gfortran llvm)
@@ -1344,6 +1344,7 @@ RUN(NAME assumed_rank_pointer_associated_01 LABELS gfortran llvm)
 RUN(NAME assumed_rank_logical_01 LABELS gfortran llvm)
 RUN(NAME assumed_rank_35 LABELS gfortran llvm)
 RUN(NAME assumed_rank_36 LABELS gfortran llvm)
+RUN(NAME assumed_rank_37 LABELS gfortran llvm) # assumed-size actual passed to an assumed-rank dummy
 RUN(NAME assumed_rank_class_01 LABELS gfortran llvm)
 RUN(NAME assumed_rank_class_02 LABELS gfortran llvm)
 RUN(NAME assume_rank_shape_product_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
@@ -1405,6 +1406,15 @@ RUN(NAME select_rank_51 LABELS gfortran llvm)
 RUN(NAME select_rank_52 LABELS gfortran llvm EXTRAFILES select_rank_52c.c)
 RUN(NAME select_rank_53 LABELS gfortran llvm)
 RUN(NAME select_rank_54 LABELS gfortran llvm)
+RUN(NAME select_rank_55 LABELS gfortran llvm) # rank (*) with an assumed-size actual
+RUN(NAME select_rank_56 LABELS llvm) # the rank (*) selector passed on as a whole array; GFortran 15 passes its descriptor
+RUN(NAME select_rank_57 LABELS gfortran llvm EXTRAFILES select_rank_57c.c) # assumed-size arrays and C descriptors with extent -1
+RUN(NAME select_rank_58 LABELS gfortran llvm) # sections of a character selector in rank (*)
+RUN(NAME select_rank_59 LABELS llvm) # the rank (*) selector passed by keyword; GFortran 15 passes its descriptor
+RUN(NAME select_rank_60 LABELS llvm) # select type with an associate name in rank (*); GFortran 15 rejects select rank on class(*)
+RUN(NAME select_rank_61 LABELS gfortran llvm) # component of an element of the selector in rank (*)
+RUN(NAME select_rank_62 LABELS gfortran llvm) # an associate name that hides the selector of a rank (*) block
+RUN(NAME select_rank_63 LABELS llvm) # the same with select type; GFortran 15 rejects select type on a class(*) assumed-rank selector
 RUN(NAME select_rank_logical_01 LABELS gfortran llvm)
 RUN(NAME select_rank_logical_02 LABELS llvm)
 RUN(NAME select_rank_component_01 LABELS gfortran llvm)
