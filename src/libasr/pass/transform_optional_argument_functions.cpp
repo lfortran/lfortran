@@ -160,6 +160,82 @@ class ReplacePresentCallsVisitor : public ASR::CallReplacerOnExpressionsVisitor<
 
 };
 
+/*
+    An absent optional dummy argument given as the `order` of `reshape`
+    means that `order` is not given. A statement that assigns such a
+    `reshape` is run with `order` only when the argument is present:
+
+        x = reshape(source, shape, order=o)
+
+    becomes
+
+        if (is_o_present_) then
+            x = reshape(source, shape, order=o)
+        else
+            x = reshape(source, shape)
+        end if
+
+    Earlier passes have already moved each `reshape` into an assignment
+    of its own.
+*/
+class GuardReshapeOrderOfOptionalArgument: public PassUtils::PassVisitor<GuardReshapeOrderOfOptionalArgument> {
+
+    private:
+
+        ASR::Function_t* f;
+        const std::vector<int32_t>& optional_arg_indices;
+
+        // The presence argument of the optional dummy argument `expr`, or null
+        ASR::expr_t* get_presence_argument(ASR::expr_t* expr) {
+            if (expr == nullptr || !ASR::is_a<ASR::Var_t>(*expr)) {
+                return nullptr;
+            }
+            ASR::symbol_t* sym = ASR::down_cast<ASR::Var_t>(expr)->m_v;
+            for (int32_t i: optional_arg_indices) {
+                if (ASR::down_cast<ASR::Var_t>(f->m_args[i])->m_v == sym) {
+                    return f->m_args[i + 1];
+                }
+            }
+            return nullptr;
+        }
+
+    public:
+
+        GuardReshapeOrderOfOptionalArgument(Allocator& al_, ASR::Function_t* f_,
+            const std::vector<int32_t>& optional_arg_indices_):
+            PassVisitor(al_, f_->m_symtab), f{f_},
+            optional_arg_indices{optional_arg_indices_} {
+            pass_result.reserve(al, 1);
+        }
+
+        void visit_Assignment(const ASR::Assignment_t& x) {
+            if (!ASR::is_a<ASR::ArrayReshape_t>(*x.m_value)) {
+                return;
+            }
+            ASR::expr_t* presence = get_presence_argument(
+                ASR::down_cast<ASR::ArrayReshape_t>(x.m_value)->m_order);
+            if (presence == nullptr) {
+                return;
+            }
+            const Location& loc = x.base.base.loc;
+            ASRUtils::ExprStmtDuplicator duplicator(al);
+            ASR::expr_t* value_without_order = duplicator.duplicate_expr(x.m_value);
+            ASR::down_cast<ASR::ArrayReshape_t>(value_without_order)->m_order = nullptr;
+            Vec<ASR::stmt_t*> body;
+            body.reserve(al, 1);
+            body.push_back(al, const_cast<ASR::stmt_t*>(&x.base));
+            Vec<ASR::stmt_t*> orelse;
+            orelse.reserve(al, 1);
+            orelse.push_back(al, ASRUtils::STMT(ASR::make_Assignment_t(al, loc,
+                duplicator.duplicate_expr(x.m_target), value_without_order,
+                x.m_overloaded, x.m_realloc_lhs, x.m_move_allocation,
+                x.m_new_target, x.m_new_allocation)));
+            pass_result.push_back(al, ASRUtils::STMT(ASR::make_If_t(al, loc, nullptr,
+                presence, body.p, body.size(), orelse.p, orelse.size())));
+        }
+
+};
+
 class TransformFunctionsWithOptionalArguments: public PassUtils::PassVisitor<TransformFunctionsWithOptionalArguments> {
 
     public:
@@ -202,6 +278,9 @@ class TransformFunctionsWithOptionalArguments: public PassUtils::PassVisitor<Tra
             s->n_args = new_args.size();
             ReplacePresentCallsVisitor present_replacer(al, s);
             present_replacer.visit_Function(*s);
+            GuardReshapeOrderOfOptionalArgument reshape_order_guard(al, s,
+                sym2optionalargidx[&(s->base)]);
+            reshape_order_guard.visit_Function(*s);
         }
 
         bool is_presence_optional(ASR::symbol_t* sym, bool set_presence_to_required=false) {
