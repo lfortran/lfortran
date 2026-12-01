@@ -5497,6 +5497,7 @@ RUN(NAME read_130 LABELS gfortran llvm) # list-directed read of a Q exponent int
 RUN(NAME read_131 FAIL LABELS gfortran llvm) # end of file with ERR= only and a FORMAT statement after the READ
 RUN(NAME read_132 LABELS gfortran llvm) # nested implied-do formatted read whose bound is another component (#18546)
 RUN(NAME read_133 LABELS gfortran llvm) # run-time implied-do formatted READ finishes its record (#15699)
+RUN(NAME read_134 LABELS gfortran llvm) # array implied-do READ, and finish of a record with no newline (#15699)
 RUN(NAME read_nonadvance_eor_01 LABELS gfortran llvm) # non-advancing READ branches to EOR= (#17302)
 RUN(NAME read_nonadvance_eor_02 LABELS gfortran llvm) # EOR= with a FORMAT statement after the READ
 RUN(NAME read_nonadvance_eor_03 FAIL LABELS gfortran llvm) # end of file with EOR= only and a FORMAT statement after the READ

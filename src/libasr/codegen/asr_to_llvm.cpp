@@ -233,6 +233,22 @@ public:
     }
 };
 
+// As ReferencedVariables, except a shape inquiry is not a read of the
+// array. A section colon is an ArrayBound of that array, not a value
+// this READ statement transfers.
+class ReferencedInputValues : public ASR::BaseWalkVisitor<ReferencedInputValues> {
+public:
+    std::vector<ASR::symbol_t*> variables;
+
+    void visit_Var(const ASR::Var_t &x) {
+        variables.push_back(ASRUtils::symbol_get_past_external(x.m_v));
+    }
+
+    void visit_ArrayBound(const ASR::ArrayBound_t &) {}
+
+    void visit_ArraySize(const ASR::ArraySize_t &) {}
+};
+
 static ASR::expr_t* skip_read_item_casts(ASR::expr_t* e) {
     while (e && (ASR::is_a<ASR::ArrayPhysicalCast_t>(*e) ||
             ASR::is_a<ASR::Cast_t>(*e))) {
@@ -333,7 +349,7 @@ static void collect_read_subscript_exprs(ASR::expr_t* e,
 static bool expr_references_input_symbol(ASR::expr_t* e,
         const std::set<ASR::symbol_t*>& syms, ASR::symbol_t* except_var) {
     if (!e || syms.empty()) return false;
-    ReferencedVariables vars;
+    ReferencedInputValues vars;
     vars.visit_expr(*e);
     ASR::symbol_t* except_past = except_var ?
         ASRUtils::symbol_get_past_external(except_var) : nullptr;
@@ -24489,8 +24505,27 @@ public:
     // array that is contiguous by construction, is its contiguous data; the
     // runtime reads any other array in place, in array element order,
     // through the extents and strides of its descriptor.
+    //
+    // visit_ArraySection returns the base array, not a section descriptor.
+    // An implied-DO item such as a(i, :) is left as that section, so build
+    // the descriptor here and read through it.
     void push_input_array_args(ASR::expr_t* val_expr, ASR::ttype_t* val_type,
             llvm::Value* var_ptr, std::vector<llvm::Value*>& args) {
+        ASR::expr_t* designator = skip_read_item_casts(val_expr);
+        if (designator && ASR::is_a<ASR::ArraySection_t>(*designator)) {
+            ASR::ttype_t* desc_type = ASRUtils::duplicate_type_with_empty_dims(al,
+                ASRUtils::type_get_past_allocatable(
+                    ASRUtils::type_get_past_pointer(ASRUtils::expr_type(designator))),
+                ASR::array_physical_typeType::DescriptorArray, true);
+            llvm::Type* desc_llvm = llvm_utils->get_type_from_ttype_t_util(
+                designator, desc_type, module.get());
+            llvm::Value* desc = arr_descr->create_descriptor_alloca(
+                desc_llvm, "read_section_descriptor");
+            fill_array_section_descriptor(designator, desc, desc_llvm, desc_type);
+            arr_descr->push_descriptor_array_args(designator, desc_type, val_type,
+                desc, module.get(), args);
+            return;
+        }
         ASR::ttype_t* type = ASRUtils::expr_type(val_expr);
         if (ASRUtils::extract_physical_type(type) ==
                 ASR::array_physical_typeType::PointerArray) {
@@ -24638,8 +24673,42 @@ public:
                 this->visit_expr(*item);
                 is_assignment_target = is_assignment_target_copy;
                 ptr_loads = ptr_loads_copy;
+                ASR::ttype_t* item_type = ASRUtils::expr_type(item);
+                if (ASRUtils::is_array(item_type)) {
+                    // One scalar target per element, in the same order as a
+                    // descriptor array read. The record is then finished by
+                    // the single formatted read of this list.
+                    ASR::ttype_t* val_type = ASRUtils::type_get_past_array(
+                        ASRUtils::type_get_past_allocatable_pointer(item_type));
+                    std::vector<llvm::Value*> desc;
+                    push_input_array_args(item, val_type, tmp, desc);
+                    LCOMPILERS_ASSERT(desc.size() >= 7);
+                    llvm::Value* elem_len = llvm::ConstantInt::get(llvm_utils->i64, 0);
+                    llvm::Value* char_kind = llvm::ConstantInt::get(llvm_utils->i32, 1);
+                    if (desc.size() > 7) {
+                        elem_len = desc[7];
+                        if (elem_len->getType() != llvm_utils->i64) {
+                            elem_len = builder->CreateIntCast(elem_len, llvm_utils->i64, true);
+                        }
+                    }
+                    if (desc.size() > 8) {
+                        char_kind = desc[8];
+                        if (char_kind->getType() != llvm_utils->i32) {
+                            char_kind = builder->CreateIntCast(char_kind, llvm_utils->i32, false);
+                        }
+                    }
+                    llvm::Function* push_arr = LLVM::get_or_declare_function(*module,
+                        "_lfortran_read_target_list_push_array", llvm_utils->void_type,
+                        {character_type->getPointerTo(), llvm_utils->i32, character_type,
+                         llvm_utils->i32, llvm_utils->i32,
+                         llvm_utils->i32->getPointerTo(), llvm_utils->i32->getPointerTo(),
+                         llvm_utils->i64, llvm_utils->i32});
+                    builder->CreateCall(push_arr, {list, desc[1], desc[2], desc[3],
+                        desc[4], desc[5], desc[6], elem_len, char_kind});
+                    continue;
+                }
                 for (const FormattedReadScalar &t :
-                        get_formatted_read_scalars(ASRUtils::expr_type(item), tmp)) {
+                        get_formatted_read_scalars(item_type, tmp)) {
                     // The data pointer of a string may be a temporary: push
                     // the data itself
                     llvm::Value* ptr = t.len ? llvm_utils->CreateLoad2(character_type, t.ptr)
@@ -24656,34 +24725,21 @@ public:
     }
 
     // Position an external file as an advancing formatted READ does after
-    // its items, without reading another value. `chunk` is left alone: this
-    // is not a SIZE= result.
+    // its items, without reading another value. `no_values` is 1 only when
+    // this statement transferred nothing, so a last record with no newline
+    // is not an end-of-file condition. ADVANCE='NO' leaves the record open.
     void emit_external_formatted_read_advance(llvm::Value* unit_val,
             llvm::Value* iostat, llvm::Value* advance, llvm::Value* advance_len,
-            llvm::Value* fmt_data, llvm::Value* fmt_len,
-            llvm::Value* pad_data, llvm::Value* pad_len) {
-        llvm::Value* null_chunk = llvm::ConstantPointerNull::get(
-            llvm::Type::getInt32Ty(context)->getPointerTo());
-        std::vector<llvm::Value*> args = {
-            unit_val, iostat, null_chunk, advance, advance_len,
-            fmt_data, fmt_len,
-            llvm::ConstantInt::get(llvm::Type::getInt32Ty(context), 0),
-            pad_data, pad_len
-        };
+            llvm::Value* no_values) {
         llvm::Function* fn = LLVM::get_or_declare_function(*module,
-            "_lfortran_formatted_read", llvm_utils->void_type, {
+            "_lfortran_formatted_finish_record", llvm_utils->void_type, {
                 llvm_utils->i32,
-                llvm_utils->i32->getPointerTo(),
                 llvm_utils->i32->getPointerTo(),
                 character_type,
                 llvm_utils->i64,
-                character_type,
-                llvm_utils->i64,
-                llvm_utils->i32,
-                character_type,
-                llvm_utils->i64
-            }, true);
-        builder->CreateCall(fn, args);
+                llvm_utils->i32
+            });
+        builder->CreateCall(fn, {unit_val, iostat, advance, advance_len, no_values});
     }
 
     void emit_formatted_read_with_idl(const ASR::FileRead_t &x, ASR::expr_t** values,
@@ -24712,6 +24768,13 @@ public:
 
         llvm::AllocaInst* loop_iostat = llvm_utils->CreateAlloca(llvm::Type::getInt32Ty(context), nullptr, "loop_iostat");
         builder->CreateStore(llvm::ConstantInt::get(llvm::Type::getInt32Ty(context), 0), loop_iostat);
+        llvm::AllocaInst* read_any_item = llvm_utils->CreateAlloca(
+            llvm::Type::getInt32Ty(context), nullptr, "read_any_item");
+        builder->CreateStore(llvm::ConstantInt::get(llvm::Type::getInt32Ty(context), 0), read_any_item);
+        auto mark_item_read = [&]() {
+            builder->CreateStore(llvm::ConstantInt::get(
+                llvm::Type::getInt32Ty(context), 1), read_any_item);
+        };
 
         for (size_t i = 0; i < n_values; i++) {
             ASR::expr_t* val_expr = values[i];
@@ -24818,6 +24881,7 @@ public:
                         }
                     }
 
+                    mark_item_read();
                     emit_single_formatted_read(idl_val, unit_val, loop_iostat, read_size,
                                                no_advance_str, no_advance_len,
                                                fmt_data, fmt_len, pad_data, pad_len,
@@ -24855,6 +24919,7 @@ public:
                     builder->CreateStore(cur_val, real_var_ptr);
                 }
             } else {
+                mark_item_read();
                 emit_single_formatted_read(val_expr, unit_val, loop_iostat, read_size,
                                            no_advance_str, no_advance_len,
                                            fmt_data, fmt_len, pad_data, pad_len,
@@ -24869,10 +24934,16 @@ public:
                 llvm::Type::getInt32Ty(context), loop_iostat);
             llvm::Value* ok = builder->CreateICmpEQ(status,
                 llvm::ConstantInt::get(llvm::Type::getInt32Ty(context), 0));
+            llvm::Value* any_item = builder->CreateLoad(
+                llvm::Type::getInt32Ty(context), read_any_item);
+            llvm::Value* no_values = builder->CreateSelect(
+                builder->CreateICmpEQ(any_item, llvm::ConstantInt::get(
+                    llvm::Type::getInt32Ty(context), 0)),
+                llvm::ConstantInt::get(llvm::Type::getInt32Ty(context), 1),
+                llvm::ConstantInt::get(llvm::Type::getInt32Ty(context), 0));
             llvm_utils->create_if_else(ok, [&]() {
                 emit_external_formatted_read_advance(unit_val, iostat,
-                    advance, advance_length, fmt_data, fmt_len,
-                    pad_data, pad_len);
+                    advance, advance_length, no_values);
             }, []() {});
         }
     }

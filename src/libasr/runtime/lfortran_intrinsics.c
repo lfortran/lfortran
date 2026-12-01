@@ -16522,6 +16522,44 @@ static int64_t get_array_read_offset(const ArrayReadCont *arr_cont, int32_t idx)
     return offset;
 }
 
+// Expand one array input item into scalar targets, in descriptor element
+// order (dimension 0 fastest). A complex element is two component targets.
+LFORTRAN_API void _lfortran_read_target_list_push_array(void** list,
+        int32_t type_code, void* data, int32_t n_elems, int32_t rank,
+        int32_t* extents, int32_t* strides, int64_t elem_len, int32_t char_kind)
+{
+    if (n_elems <= 0) {
+        return;
+    }
+    bool is_char = (type_code == 0 || type_code == 8);
+    bool is_complex = is_formatted_read_complex(type_code);
+    size_t component_sz = is_char ? 0 : formatted_read_component_size(type_code);
+    size_t elem_bytes = is_char
+        ? (size_t)elem_len * (size_t)(char_kind > 0 ? char_kind : 1)
+        : (is_complex ? 2 * component_sz : component_sz);
+    int32_t component_tc = type_code;
+    if (is_complex) {
+        component_tc = (type_code == 6) ? 4 : (type_code == 15) ? 14
+            : (type_code == 17) ? 16 : 5;
+    }
+    ArrayReadCont shape = {0};
+    shape.rank = rank;
+    shape.extents = extents;
+    shape.strides = strides;
+    for (int32_t i = 0; i < n_elems; i++) {
+        char* elem = (char*)data + get_array_read_offset(&shape, i) * (int64_t)elem_bytes;
+        if (is_char) {
+            _lfortran_read_target_list_push(list, type_code, elem, elem_len,
+                char_kind > 0 ? char_kind : 1);
+        } else if (is_complex) {
+            _lfortran_read_target_list_push(list, component_tc, elem, 0, 1);
+            _lfortran_read_target_list_push(list, component_tc, elem + component_sz, 0, 1);
+        } else {
+            _lfortran_read_target_list_push(list, type_code, elem, 0, 1);
+        }
+    }
+}
+
 // Start reading the numeric or logical descriptor array `data_ptr` of type
 // `elem_tc`, one component per edit, resetting all of `arr_cont`. Returns
 // false if `accepts` (the item types the edit can read) rejects `elem_tc`.
@@ -17933,6 +17971,27 @@ LFORTRAN_API void _lfortran_empty_read(int32_t unit_num, int32_t* iostat, int32_
             }
             seq_unf_state_reset(find_unit(unit_num));
         }
+    }
+}
+
+// Finish the record after the items of an advancing formatted READ.
+// Unlike _lfortran_formatted_read with no arguments, a record that was
+// already consumed and has no newline is not end of file. `no_values`
+// is 1 only when this statement transferred nothing. ADVANCE='NO' does
+// not move to the next record.
+LFORTRAN_API void _lfortran_formatted_finish_record(int32_t unit_num,
+        int32_t* iostat, fchar* advance, int64_t advance_length,
+        int32_t no_values)
+{
+    if (_lfortran_is_streql_NCS((char*)advance, advance_length, "no", 2)) {
+        return;
+    }
+    int32_t local_status = 0;
+    int32_t* status = iostat ? iostat : &local_status;
+    _lfortran_empty_read(unit_num, status, no_values);
+    if (!iostat && no_values && *status != 0) {
+        fprintf(stderr, "Runtime Error: End of file\n");
+        error_exit();
     }
 }
 

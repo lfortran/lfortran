@@ -7015,6 +7015,69 @@ class ReplaceExprWithTemporaryVisitor:
         }
     }
 
+    // The values of a READ implied DO are destinations. Walk their
+    // subscripts, and the loop bounds, without replacing a value by a
+    // temporary: an array section is read in place.
+    void visit_read_implied_do(const ASR::ImpliedDoLoop_t& x) {
+        for (size_t i = 0; i < x.n_values; i++) {
+            if (!x.m_values[i]) {
+                continue;
+            }
+            if (ASR::is_a<ASR::ImpliedDoLoop_t>(*x.m_values[i])) {
+                visit_read_implied_do(
+                    *ASR::down_cast<ASR::ImpliedDoLoop_t>(x.m_values[i]));
+            } else {
+                visit_expr(*x.m_values[i]);
+            }
+        }
+        auto replace_and_visit = [this](ASR::expr_t* const* slot) {
+            if (!slot || !*slot) {
+                return;
+            }
+            ASR::expr_t** saved = current_expr;
+            current_expr = const_cast<ASR::expr_t**>(slot);
+            call_replacer();
+            current_expr = saved;
+            if (*slot) {
+                visit_expr(**slot);
+            }
+        };
+        replace_and_visit(&x.m_var);
+        replace_and_visit(&x.m_start);
+        replace_and_visit(&x.m_end);
+        replace_and_visit(&x.m_increment);
+    }
+
+    void visit_FileRead(const ASR::FileRead_t& x) {
+        ASR::FileRead_t& xx = const_cast<ASR::FileRead_t&>(x);
+        size_t n_values = xx.n_values;
+        ASR::expr_t** values = xx.m_values;
+        xx.n_values = 0;
+        xx.m_values = nullptr;
+        ASR::CallReplacerOnExpressionsVisitor<ReplaceExprWithTemporaryVisitor>::visit_FileRead(x);
+        xx.n_values = n_values;
+        xx.m_values = values;
+        for (size_t i = 0; i < n_values; i++) {
+            if (!xx.m_values[i]) {
+                continue;
+            }
+            if (ASR::is_a<ASR::ImpliedDoLoop_t>(*xx.m_values[i])) {
+                // Replacing the loop builds a temporary of one element per
+                // trip. That drops an array-valued item such as a(i, :).
+                visit_read_implied_do(
+                    *ASR::down_cast<ASR::ImpliedDoLoop_t>(xx.m_values[i]));
+                continue;
+            }
+            ASR::expr_t** saved = current_expr;
+            current_expr = &xx.m_values[i];
+            call_replacer();
+            current_expr = saved;
+            if (visit_expr_after_replacement) {
+                visit_expr(*xx.m_values[i]);
+            }
+        }
+    }
+
     void visit_FileWrite(const ASR::FileWrite_t& x) {
         // Skip temporary creation inside FileWrite Nodes
         // for char array units as array_op pass handles element-wise looping.
