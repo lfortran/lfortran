@@ -4643,6 +4643,17 @@ static inline bool is_allocatable(ASR::expr_t* expr) {
     return ASR::is_a<ASR::Allocatable_t>(*ASRUtils::expr_type(expr));
 }
 
+// The type that holds the ALLOCATABLE or POINTER attribute of the actual argument `expr`.
+static inline ASR::ttype_t* actual_argument_attribute_type(ASR::expr_t* expr) {
+    if (ASR::is_a<ASR::ArrayPhysicalCast_t>(*expr) &&
+            ASR::down_cast<ASR::ArrayPhysicalCast_t>(expr)->m_old ==
+                ASR::array_physical_typeType::AssumedRankArray &&
+            ASRUtils::is_array(ASRUtils::expr_type(expr))) {
+        return ASRUtils::expr_type(ASR::down_cast<ASR::ArrayPhysicalCast_t>(expr)->m_arg);
+    }
+    return ASRUtils::expr_type(expr);
+}
+
 static inline bool is_allocatable(ASR::ttype_t* type) {
     return ASR::is_a<ASR::Allocatable_t>(*type);
 }

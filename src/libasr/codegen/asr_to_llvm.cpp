@@ -17743,6 +17743,16 @@ public:
                 } else {
                     tmp = llvm_utils->CreateLoad2(data_type, data_ptr);
                 }
+            } else if ((ASR::is_a<ASR::Allocatable_t>(*ASRUtils::expr_type(m_arg)) ||
+                        ASR::is_a<ASR::Pointer_t>(*ASRUtils::expr_type(m_arg))) &&
+                       (ASR::is_a<ASR::Allocatable_t>(*m_type) ||
+                        ASR::is_a<ASR::Pointer_t>(*m_type))) {
+                // Reuse the selector's %array.15**, so a reallocation reaches the caller.
+                llvm::Type* target_desc_type = llvm_utils->get_type_from_ttype_t_util(
+                    m_arg, ASRUtils::type_get_past_allocatable_pointer(m_type),
+                    module.get());
+                tmp = builder->CreateBitCast(arg,
+                    target_desc_type->getPointerTo()->getPointerTo());
             } else {
 
             llvm::Type* target_desc_type = llvm_utils->get_type_from_ttype_t_util(
@@ -17833,8 +17843,13 @@ public:
                                      x.m_new == ASR::array_physical_typeType::DescriptorArray &&
                                      target_n_dims > src_n_dims &&
                                      is_src_alloc_or_ptr && is_dst_alloc_or_ptr);
+        // The `rank (N)` view of an allocatable or pointer selector also needs %array.15**.
+        bool is_alloc_rank_view = (x.m_old == ASR::array_physical_typeType::AssumedRankArray &&
+                                   x.m_new == ASR::array_physical_typeType::DescriptorArray &&
+                                   ASRUtils::is_array(x.m_type) &&
+                                   is_src_alloc_or_ptr && is_dst_alloc_or_ptr);
         int64_t ptr_loads_copy = ptr_loads;
-        if (is_alloc_rank_expand) {
+        if (is_alloc_rank_expand || is_alloc_rank_view) {
             ptr_loads = 0;
         } else {
             ptr_loads = 2 - LLVM::is_llvm_pointer(*src_asr_type);
