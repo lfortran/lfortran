@@ -5277,6 +5277,9 @@ public:
                                         new_scope, s2c(al, name), nullptr, 0);
         Vec<ASR::stmt_t*> body;
         body.reserve(al, x.n_body);
+        // Copies the values of associate names back to their selectors
+        Vec<ASR::stmt_t*> copy_back_stmts;
+        copy_back_stmts.reserve(al, 0);
         for( size_t i = 0; i < x.n_syms; i++ ) {
             if (AST::is_a<AST::BOZ_t>(*x.m_syms[i].m_initializer)) {
                 diag.add(Diagnostic(
@@ -5291,6 +5294,7 @@ public:
             ASR::ttype_t* tmp_type = ASRUtils::expr_type(tmp_expr);
             ASR::storage_typeType tmp_storage = ASR::storage_typeType::Default;
             bool create_associate_stmt = false;
+            bool copy_back = false;
             bool selector_is_constant = ASRUtils::is_value_constant(tmp_expr) ||
                 selector_has_constant_or_non_definable_base(tmp_expr);
 
@@ -5319,7 +5323,17 @@ public:
                         tmp_type = sim->m_type;
                     }
                 } else if (ASR::is_a<ASR::StringSection_t>(*tmp_expr)) {
-                    create_associate_stmt = !selector_is_constant;
+                    if (ASRUtils::is_array(tmp_type)) {
+                        // The substrings of an array of strings, such as of
+                        // a component of an array of derived-type objects,
+                        // are not an array that a descriptor can describe.
+                        // The associate name holds a copy of them, which is
+                        // copied back at the end of the construct (but not
+                        // when a branch leaves the construct early).
+                        copy_back = !selector_is_constant;
+                    } else {
+                        create_associate_stmt = !selector_is_constant;
+                    }
                 } else if (ASR::is_a<ASR::ComplexRe_t>(*tmp_expr) ||
                            ASR::is_a<ASR::ComplexIm_t>(*tmp_expr)) {
                     // Complex parts are designators. Associate them with the
@@ -5368,7 +5382,17 @@ public:
                         tmp_type = ASRUtils::duplicate_type_with_empty_dims(al, tmp_type);
                     }
                 } else if (ASR::is_a<ASR::ArrayItem_t>(*tmp_expr)) {
-                    create_associate_stmt = !selector_is_constant;
+                    if (ASRUtils::is_array(tmp_type) && ASR::is_a<ASR::StructInstanceMember_t>(
+                            *ASR::down_cast<ASR::ArrayItem_t>(tmp_expr)->m_v)) {
+                        // An element of an array component of each element of
+                        // an array of derived-type objects, such as
+                        // `x(:)%a(3)`, is not an array that a descriptor can
+                        // describe: the associate name holds a copy, copied
+                        // back at the end of the construct, as above.
+                        copy_back = !selector_is_constant;
+                    } else {
+                        create_associate_stmt = !selector_is_constant;
+                    }
                 } else if (ASR::is_a<ASR::ArrayReshape_t>(*tmp_expr)) {
                     create_associate_stmt = !selector_is_constant;
                 } else if (ASR::is_a<ASR::FunctionCall_t>(*tmp_expr) &&
@@ -5423,9 +5447,11 @@ public:
                     // variable when the assignment allocates it. It is
                     // allocated with the shape of the variable first. A
                     // polymorphic array and a string whose length is not an
-                    // expression are left to the assignment.
+                    // expression are left to the assignment. The copy of the
+                    // substrings of an array of strings is allocated with
+                    // their shape as well.
                     ASR::ttype_t* element_type = ASRUtils::extract_type(tmp_type);
-                    allocate_with_selector_shape = ASR::is_a<ASR::Var_t>(*tmp_expr) &&
+                    allocate_with_selector_shape = (ASR::is_a<ASR::Var_t>(*tmp_expr) || copy_back) &&
                         !ASRUtils::is_class_type(element_type) &&
                         !(ASR::is_a<ASR::String_t>(*element_type) &&
                           ASR::down_cast<ASR::String_t>(element_type)->m_len_kind !=
@@ -5480,12 +5506,15 @@ public:
                     Vec<ASR::dimension_t> dims; dims.reserve(al, n_dims);
                     ASR::ttype_t* int_type = ASRUtils::TYPE(ASR::make_Integer_t(
                         al, tmp_expr->base.loc, 4));
+                    // Substrings have the shape of their strings
+                    ASR::expr_t* shaped = ASR::is_a<ASR::StringSection_t>(*tmp_expr)
+                        ? ASR::down_cast<ASR::StringSection_t>(tmp_expr)->m_arg : tmp_expr;
                     for ( size_t d = 0; d < n_dims; d++ ) {
                         ASR::dimension_t dim;
                         dim.loc = tmp_expr->base.loc;
                         dim.m_start = ASRUtils::EXPR(ASR::make_IntegerConstant_t(
                             al, tmp_expr->base.loc, 1, int_type));
-                        dim.m_length = ASRUtils::get_size(tmp_expr, d + 1, al);
+                        dim.m_length = ASRUtils::get_size(shaped, d + 1, al);
                         dims.push_back(al, dim);
                     }
                     ASR::alloc_arg_t alloc_arg;
@@ -5510,12 +5539,24 @@ public:
                 // the target variable whose dimensions may be runtime-determined.
                 ASR::stmt_t* assign_stmt = ASRUtils::STMT(ASRUtils::make_Assignment_t_util(al, tmp_expr->base.loc, target_var, tmp_expr, nullptr, true, false));
                 body.push_back(al, assign_stmt);
+                if (copy_back) {
+                    ASRUtils::ExprStmtDuplicator duplicator(al);
+                    copy_back_stmts.push_back(al, ASRUtils::STMT(
+                        ASRUtils::make_Assignment_t_util(al, tmp_expr->base.loc,
+                            duplicator.duplicate_expr(tmp_expr),
+                            ASRUtils::EXPR(ASR::make_Var_t(al, v->loc,
+                                ASR::down_cast<ASR::symbol_t>(v))),
+                            nullptr, false, false)));
+                }
             }
         }
         SymbolTable* current_scope_copy = current_scope;
         current_scope = new_scope;
         transform_stmts(body, x.n_body, x.m_body);
         current_scope = current_scope_copy;
+        for (size_t i = 0; i < copy_back_stmts.size(); i++) {
+            body.push_back(al, copy_back_stmts[i]);
+        }
         for( auto &item: new_scope->get_scope() ) {
             non_definable_associate_variables.erase(item.second);
         }
