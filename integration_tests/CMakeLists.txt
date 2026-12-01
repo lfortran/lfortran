@@ -3673,6 +3673,7 @@ RUN(NAME defined_assignment_override_01 LABELS gfortran llvm)
 RUN(NAME defined_assignment_same_name_01 LABELS gfortran llvm)
 RUN(NAME defined_assignment_free_interface_01 LABELS gfortran llvm flang)
 RUN(NAME defined_assignment_value_01 LABELS gfortran llvm)
+RUN(NAME defined_assignment_value_02 LABELS gfortran llvm EXTRAFILES defined_assignment_value_02_mod.f90)
 
 RUN(NAME derived_type_with_default_init LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME derived_type_with_default_init_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
