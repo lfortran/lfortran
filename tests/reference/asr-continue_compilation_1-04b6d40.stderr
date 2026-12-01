@@ -2177,6 +2177,12 @@ semantic error: a conditional expression is not allowed in a constant expression
 5311 |     parameter (cc1_cepp_k = ( .true. ? 1 : 0 ))  ! {Error} a conditional expression is not allowed in a constant expression
      |                             ~~~~~~~~~~~~~~~~~~ help: Fortran 2023 10.1.12 does not list a conditional expression among the permitted primaries; use `merge`, which is permitted here
 
+semantic error: inconsistent equivalence: the objects already share storage at a different offset
+    --> tests/errors/continue_compilation_1.f90:5335:46
+     |
+5335 |     equivalence (cc1_ei_a(1), cc1_ei_b(2)), (cc1_ei_b(1), cc1_ei_a(1))  ! {Error} inconsistent equivalence: the objects already share storage at a different offset
+     |                                              ^^^^^^^^^^^ inconsistent equivalence
+
 semantic error: Restriction type mismatch with provided function argument
     --> tests/errors/continue_compilation_1.f90:1832:33
      |

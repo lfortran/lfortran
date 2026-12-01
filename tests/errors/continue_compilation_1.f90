@@ -5327,3 +5327,10 @@ subroutine associated_target_not_variable_in_continue_compilation_1()
     a => null()
     if (associated(a, 11)) print *, "bad"  ! {Error} 'target' argument of 'associated' intrinsic must be a pointer or target variable or function
 end subroutine
+
+! Two EQUIVALENCE sets that place the same two arrays at different offsets.
+subroutine cc1_equivalence_inconsistent()
+    implicit none
+    integer :: cc1_ei_a(2), cc1_ei_b(4)
+    equivalence (cc1_ei_a(1), cc1_ei_b(2)), (cc1_ei_b(1), cc1_ei_a(1))  ! {Error} inconsistent equivalence: the objects already share storage at a different offset
+end subroutine
