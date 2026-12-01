@@ -15878,10 +15878,24 @@ void ReplaceWithFunctionParamVisitor::replace_Var(ASR::Var_t* x) {
     }
 }
 
+// Copies a procedure argument's type so dimension and length expressions can
+// mention FunctionParam, but keeps a derived type as the one node stored for
+// its definition. A deep copy of StructType is the expanded component tree.
+class ShareStructTypeDuplicator
+    : public ASR::BaseExprStmtDuplicator<ShareStructTypeDuplicator> {
+public:
+    ShareStructTypeDuplicator(Allocator &al_)
+        : ASR::BaseExprStmtDuplicator<ShareStructTypeDuplicator>(al_) {}
+
+    ASR::asr_t* duplicate_StructType(ASR::StructType_t* x) {
+        return (ASR::asr_t*) x;
+    }
+};
+
 ASR::ttype_t* ReplaceWithFunctionParamVisitor::replace_args_with_FunctionParam(ASR::ttype_t* t, SymbolTable* current_scope) {
     this->current_scope = current_scope;
 
-    ASRUtils::ExprStmtDuplicator duplicator(al);
+    ShareStructTypeDuplicator duplicator(al);
     duplicator.allow_procedure_calls = true;
 
     // We need to substitute all direct argument variable references with

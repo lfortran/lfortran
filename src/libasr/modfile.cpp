@@ -11,6 +11,11 @@ namespace LCompilers {
 
 const std::string lfortran_modfile_type_string = "LCompilers Modfile";
 
+// ASR type nodes are interned by pointer identity (serialization.cpp). A
+// module written without those ids is not this format, so the version string
+// differs from LFORTRAN_VERSION and load_modfile rejects it.
+const std::string lfortran_modfile_version = std::string(LFORTRAN_VERSION) + "+ttype-sharing";
+
 // The INCLUDE files of `file`, recursively. An INCLUDE file is not
 // preprocessed, so only the locations of the prescanner are saved.
 template <typename Writer>
@@ -58,7 +63,7 @@ inline void save_asr(const ASR::TranslationUnit_t &m, std::string& asr_string, L
 #endif
     // Header
     b.write_string(lfortran_modfile_type_string);
-    b.write_string(LFORTRAN_VERSION);
+    b.write_string(lfortran_modfile_version);
 
     // AST section: Original module source code:
     // Currently empty.
@@ -193,9 +198,9 @@ inline bool load_serialised_asr(const std::string &s, std::string& asr_binary,
         return false;
     }
     std::string version = b.read_string();
-    if (version != LFORTRAN_VERSION) {
+    if (version != lfortran_modfile_version) {
         error_message = "Incompatible format: LFortran Modfile was generated using version '"
-                        + version + "', but current LFortran version is '" + LFORTRAN_VERSION + "'";
+                        + version + "', but current LFortran version is '" + lfortran_modfile_version + "'";
         return false;  // Error code for incompatible version
     }
     LCompilers::LocationManager serialized_lm;

@@ -3658,6 +3658,23 @@ RUN(NAME derived_types_261 LABELS gfortran llvm) # allocate a character(len=3), 
 RUN(NAME derived_types_262 LABELS gfortran llvm) # copy and SELECT CASE on a character component of a SEQUENCE type (#17335)
 RUN(NAME c_module_fixed_array_scope_01 LABELS gfortran llvm c)
 RUN(NAME derived_types_263 LABELS gfortran llvm) # substring of a character component of an array of derived-type objects, also as an ASSOCIATE selector
+# Pointer components of depth 10 must not expand into a huge .mod (#19495).
+# The size check is LFortran's module format; GFortran's .mod is unrelated.
+RUN(NAME derived_types_264 LABELS gfortran llvm)
+list(APPEND LFORTRAN_REGISTERED_TESTS derived_types_264_mod_size)
+if (LFORTRAN_BACKEND STREQUAL "llvm" AND NOT LFORTRAN_SMOKE
+        AND NOT "derived_types_264_mod_size" IN_LIST LFORTRAN_EXCLUDE_TESTS)
+    add_test(NAME derived_types_264_mod_size
+        COMMAND ${CMAKE_COMMAND}
+            -DCOMPILER=lfortran
+            -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/derived_types_264.f90
+            -DWORKDIR=${CMAKE_CURRENT_BINARY_DIR}/derived_types_264_mod_size
+            -DLIMIT=65536
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/derived_types_264_mod_size.cmake)
+    set_tests_properties(derived_types_264_mod_size PROPERTIES
+        LABELS "llvm"
+        WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+endif()
 RUN(NAME derived_types_same_name_01 LABELS gfortran llvm EXTRAFILES derived_types_same_name_01_base.f90 derived_types_same_name_01_small.f90 derived_types_same_name_01_big.f90 EXTRA_ARGS --separate-compilation --realloc-lhs-arrays) # two modules with a private derived type of the same name, vtable and type info must not be shared
 RUN(NAME parent_component_01 LABELS gfortran llvm) # parent component reference, v%a_t, with the types in a program or procedure (#13073)
 RUN(NAME derived_types_vector_subscript_01 LABELS gfortran llvm) # vector subscript then component, c(idx)%n and z(idx)%re (#16913)
