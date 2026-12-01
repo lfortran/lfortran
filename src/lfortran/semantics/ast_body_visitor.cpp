@@ -7133,6 +7133,14 @@ public:
             selector_variable_dependencies = selector_variable->m_dependencies;
             selector_variable_n_dependencies = selector_variable->n_dependencies;
         }
+        // The associate name points to a descriptor, so an explicit-shape
+        // array selector is first converted to one.
+        ASR::expr_t* descriptor_selector = m_selector;
+        if (ASRUtils::is_array(ASRUtils::expr_type(m_selector)) &&
+                ASRUtils::extract_physical_type(ASRUtils::expr_type(m_selector)) ==
+                    ASR::array_physical_typeType::PointerArray) {
+            descriptor_selector = ASRUtils::cast_to_descriptor(al, m_selector);
+        }
 
         auto make_typed_selector_view_type = [&](const Location& loc,
                 ASR::ttype_t* selector_type, ASR::ttype_t* guard_type) -> ASR::ttype_t* {
@@ -7246,10 +7254,10 @@ public:
                     ASR::expr_t* dest_expr = assoc_sym ?
                         ASRUtils::EXPR(ASR::make_Var_t(al, class_stmt->base.base.loc, assoc_sym)) :
                         m_selector;
-                    ASR::expr_t* casted_selector = m_selector;
+                    ASR::expr_t* casted_selector = descriptor_selector;
                     if (!ASRUtils::is_unlimited_polymorphic_type(m_selector)) {
                         casted_selector = ASRUtils::EXPR(ASR::make_Cast_t(al,
-                            class_stmt->base.base.loc, m_selector, ASR::cast_kindType::ClassToClass,
+                            class_stmt->base.base.loc, descriptor_selector, ASR::cast_kindType::ClassToClass,
                             assoc_variable->m_type, nullptr, dest_expr));
                     }
                     if( assoc_sym ) {
@@ -7324,10 +7332,10 @@ public:
                     ASR::expr_t* dest_expr_tsn = assoc_sym ?
                         ASRUtils::EXPR(ASR::make_Var_t(al, type_stmt_name->base.base.loc, assoc_sym)) :
                         m_selector;
-                    ASR::expr_t* casted_selector_tsn = m_selector;
+                    ASR::expr_t* casted_selector_tsn = descriptor_selector;
                     if (!ASRUtils::is_unlimited_polymorphic_type(m_selector)) {
                         casted_selector_tsn = ASRUtils::EXPR(ASR::make_Cast_t(al,
-                            type_stmt_name->base.base.loc, m_selector, ASR::cast_kindType::ClassToStruct,
+                            type_stmt_name->base.base.loc, descriptor_selector, ASR::cast_kindType::ClassToStruct,
                             assoc_variable->m_type, nullptr, dest_expr_tsn));
                     }
                     if( assoc_sym ) {
@@ -7433,10 +7441,10 @@ public:
                         ASR::expr_t* dest_expr_tsn = assoc_sym
                             ? ASRUtils::EXPR(ASR::make_Var_t(al, type_stmt_type->base.base.loc, assoc_sym))
                             : m_selector;
-                        ASR::expr_t* casted_selector_tsn = m_selector;
+                        ASR::expr_t* casted_selector_tsn = descriptor_selector;
                         if (!ASRUtils::is_unlimited_polymorphic_type(m_selector)) {
                             casted_selector_tsn = ASRUtils::EXPR(ASR::make_Cast_t(al,
-                                type_stmt_type->base.base.loc, m_selector,
+                                type_stmt_type->base.base.loc, descriptor_selector,
                                 ASR::cast_kindType::ClassToStruct,
                                 assoc_variable->m_type, nullptr, dest_expr_tsn));
                         }
@@ -7655,15 +7663,19 @@ public:
                                 selector_variable ? select_variable_m_type_declaration
                                     : ASRUtils::get_struct_sym_from_struct_expr(m_selector),
                                 current_scope);
-                        assoc_variable->m_dependencies = selector_variable_dependencies;
-                        assoc_variable->n_dependencies = selector_variable_n_dependencies;
+                        SetChar assoc_deps;
+                        assoc_deps.reserve(al, 1);
+                        ASRUtils::collect_variable_dependencies(al, assoc_deps, target_type,
+                            nullptr, nullptr, assoc_variable->m_name);
+                        assoc_variable->m_dependencies = assoc_deps.p;
+                        assoc_variable->n_dependencies = assoc_deps.size();
                     }
                     Vec<ASR::stmt_t*> class_default_body;
                     class_default_body.reserve(al, class_default->n_body);
                     if( assoc_sym && class_default->n_body > 0 ) {
                         class_default_body.push_back(al, ASRUtils::STMT(ASRUtils::make_Associate_t_util(al,
                             class_default->base.base.loc, ASRUtils::EXPR(ASR::make_Var_t(al,
-                            class_default->base.base.loc, assoc_sym)), m_selector)) );
+                            class_default->base.base.loc, assoc_sym)), descriptor_selector)) );
                     }
                     std::string block_name = parent_scope->get_unique_name("~select_type_block_");
                     ASR::symbol_t* block_sym = ASR::down_cast<ASR::symbol_t>(ASR::make_Block_t(
