@@ -5334,3 +5334,11 @@ subroutine cc1_equivalence_inconsistent()
     integer :: cc1_ei_a(2), cc1_ei_b(4)
     equivalence (cc1_ei_a(1), cc1_ei_b(2)), (cc1_ei_b(1), cc1_ei_a(1))  ! {Error} inconsistent equivalence: the objects already share storage at a different offset
 end subroutine
+
+! An EQUIVALENCE that puts an object in the middle of an element of the storage array.
+subroutine cc1_equivalence_mid_element()
+    implicit none
+    character(len=3) :: cc1_eme_p(4)
+    character(len=2) :: cc1_eme_q(6)
+    equivalence (cc1_eme_p(1), cc1_eme_q(2))  ! {Error} equivalence of objects that do not start at an element of the storage array is not supported yet
+end subroutine

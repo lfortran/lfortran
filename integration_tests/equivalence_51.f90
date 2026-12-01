@@ -8,6 +8,7 @@ program equivalence_51
     integer :: m1(2,2), m2(2,3), m3(3,3)
     real :: head4(3), body4(4), tail4(6)
     integer :: w1(3), w2(3), w3(3)
+    real :: t1(3), t2(6), t3(2)
     equivalence (head(1), body(2)), (body(1), tail(1))
     equivalence (body2(1), tail2(1)), (head2(1), body2(2))
     equivalence (a(1), b(2))
@@ -16,6 +17,7 @@ program equivalence_51
     equivalence (m1(1,1), m2(2,1)), (m2(1,1), m3(1,1))
     equivalence (body4, tail4), (head4(1), body4(2))
     equivalence (w1, w2), (w2, w3)
+    equivalence (t1(1), t2(2), t3(1))
 
     tail = 0.0
     body(2) = 5.0
@@ -51,6 +53,10 @@ program equivalence_51
     if (w1(2) /= 2 .or. w2(3) /= 3) error stop 14
     w1(1) = 10
     if (w3(1) /= 10) error stop 15
+
+    t2 = 0.0
+    t2(2) = 5.0
+    if (t1(1) /= 5.0 .or. t3(1) /= 5.0) error stop 16
 
     print *, "OK"
 end program

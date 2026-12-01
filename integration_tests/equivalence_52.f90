@@ -10,6 +10,8 @@ program equivalence_52
     character(len=4) :: cb(2)
     character(len=1) :: cc(10)
     integer :: a(2), d(6), e(2), f(4), k, m, i
+    integer :: g(2), h(6), n, p(2), q(6), n2
+    integer :: ga(3), gb(5), k3, m3
     equivalence (b(2), x(1)), (c, b)
     equivalence (b2(2), x2(1)), (c2(3), b2(1))
     equivalence (b3(2), y(3))
@@ -17,6 +19,9 @@ program equivalence_52
     equivalence (ca(1), cb(1)), (cb(2), cc(5))
     equivalence (k, a(2)), (a(1), d(3))
     equivalence (e(1), f(2)), (m, e)
+    equivalence (n, g(1)), (n, h(3))
+    equivalence (p(1), n2), (q(3), n2)
+    equivalence (k3, m3), (k3, ga(2)), (ga(1), gb(2))
 
     c = [(i, i = 1, 12)]
     if (x(1) /= 3 .or. x(2) /= 4) error stop 1
@@ -41,6 +46,13 @@ program equivalence_52
 
     f = [(i, i = 1, 4)]
     if (m /= 2 .or. e(2) /= 3) error stop 9
+
+    h = [(i, i = 1, 6)]
+    if (n /= 3 .or. g(2) /= 4) error stop 10
+    q = [(i, i = 1, 6)]
+    if (n2 /= 3 .or. p(2) /= 4) error stop 11
+    gb = [(i, i = 1, 5)]
+    if (k3 /= 3 .or. m3 /= 3 .or. ga(1) /= 2) error stop 12
 
     print *, "OK"
 end program
