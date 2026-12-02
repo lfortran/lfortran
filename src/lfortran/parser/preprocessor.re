@@ -1991,10 +1991,16 @@ bool binary_op_is_unsigned(CPPTokenType type, const CPPValue &lhs, const CPPValu
 }
 
 /*
-Applies a binary operator in intmax_t, or in uintmax_t if an operand is
-unsigned (C11 6.10.1p4).
+Applies the binary operator `op` in intmax_t, or in uintmax_t if an operand
+is unsigned (C11 6.10.1p4). A division by zero is an error; dividing the
+most negative intmax_t by -1 wraps around, as in cpp.
 */
-CPPValue apply_binary_op(CPPTokenType type, const CPPValue &lhs, const CPPValue &rhs) {
+CPPValue apply_binary_op(const CPPExprToken &op, const CPPValue &lhs, const CPPValue &rhs) {
+    CPPTokenType type = op.type;
+    if ((type == CPPTokenType::TK_DIV || type == CPPTokenType::TK_PERCENT)
+            && rhs.bits == 0) {
+        throw PreprocessorError("division by zero in #if", op.loc);
+    }
     bool is_unsigned = binary_op_is_unsigned(type, lhs, rhs);
     bool compare_unsigned = lhs.is_unsigned || rhs.is_unsigned;
     uintmax_t a = lhs.bits, b = rhs.bits;
@@ -2017,8 +2023,14 @@ CPPValue apply_binary_op(CPPTokenType type, const CPPValue &lhs, const CPPValue 
         case (TK_PLUS)    : bits = a + b; break;
         case (TK_MINUS)   : bits = a - b; break;
         case (TK_MUL)     : bits = a * b; break;
-        case (TK_DIV)     : bits = is_unsigned ? a / b : sa / sb; break;
-        case (TK_PERCENT) : bits = is_unsigned ? a % b : sa % sb; break;
+        case (TK_DIV)     : {
+            bits = is_unsigned ? a / b : sb == -1 ? 0 - a : sa / sb;
+            break;
+        }
+        case (TK_PERCENT) : {
+            bits = is_unsigned ? a % b : sb == -1 ? 0 : sa % sb;
+            break;
+        }
         default           : {
             LCOMPILERS_ASSERT(false);
             bits = 0;
@@ -2046,7 +2058,8 @@ CPPValue parse_binary(const std::vector<CPPExprToken> &tokens, size_t &pos, cons
     CPPValue lhs = parse_factor(tokens, pos, macro_definitions, evaluate);
     for (;;) {
         size_t old_pos = pos;
-        CPPTokenType type = next_token(tokens, pos).type;
+        const CPPExprToken &op = next_token(tokens, pos);
+        CPPTokenType type = op.type;
         int precedence = binary_op_precedence(type);
         if (precedence == 0 || precedence < min_precedence) {
             pos = old_pos; // Revert the last token, as we will not consume it
@@ -2059,7 +2072,7 @@ CPPValue parse_binary(const std::vector<CPPExprToken> &tokens, size_t &pos, cons
             evaluate_rhs = evaluate && lhs.bits == 0;
         }
         CPPValue rhs = parse_binary(tokens, pos, macro_definitions, precedence + 1, evaluate_rhs);
-        lhs = evaluate ? apply_binary_op(type, lhs, rhs)
+        lhs = evaluate ? apply_binary_op(op, lhs, rhs)
             : CPPValue{0, binary_op_is_unsigned(type, lhs, rhs)};
     }
 }
