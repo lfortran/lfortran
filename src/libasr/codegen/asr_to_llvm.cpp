@@ -13815,18 +13815,31 @@ public:
         llvm::Value* target_ptr = tmp;
         ptr_loads = ptr_loads_copy;
 
-        // Visit the base struct array
-        ptr_loads_copy = ptr_loads;
-        ptr_loads = 1 - !LLVM::is_llvm_pointer(*base_type);
-        visit_expr(*sim->m_v);
-        llvm::Value* base_array_desc = tmp;
-        ptr_loads = ptr_loads_copy;
+        llvm::Type* base_array_llvm_type = llvm_utils->get_type_from_ttype_t_util(
+            sim->m_v, base_struct_array_type, module.get());
+        llvm::Value* base_array_desc = nullptr;
+        if (ASR::is_a<ASR::ArraySection_t>(*sim->m_v) &&
+                ASRUtils::extract_physical_type(base_struct_array_type) ==
+                    ASR::array_physical_typeType::DescriptorArray &&
+                !ASRUtils::is_array_indexed_with_array_indices(
+                    ASR::down_cast<ASR::ArraySection_t>(sim->m_v))) {
+            // A section of the base, as in a(2:4)%x, gets a descriptor of its own.
+            base_array_desc = arr_descr->create_descriptor_alloca(
+                base_array_llvm_type, "component_array_base_section");
+            fill_array_section_descriptor(sim->m_v, base_array_desc,
+                base_array_llvm_type, base_struct_array_type);
+        } else {
+            // Visit the base struct array
+            ptr_loads_copy = ptr_loads;
+            ptr_loads = 1 - !LLVM::is_llvm_pointer(*base_type);
+            visit_expr(*sim->m_v);
+            base_array_desc = tmp;
+            ptr_loads = ptr_loads_copy;
+        }
 
         // Get LLVM types
         llvm::Type* target_desc_type = llvm_utils->get_type_from_ttype_t_util(
             x.m_target, ASRUtils::type_get_past_pointer(target_type), module.get());
-        llvm::Type* base_array_llvm_type = llvm_utils->get_type_from_ttype_t_util(
-            sim->m_v, base_struct_array_type, module.get());
         llvm::Type* struct_llvm_type = llvm_utils->get_type_from_ttype_t_util(
             sim->m_v, struct_elem_type, module.get());
         llvm::Type* component_llvm_type = llvm_utils->get_type_from_ttype_t_util(
