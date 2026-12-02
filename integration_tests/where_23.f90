@@ -4,6 +4,7 @@
 module where_23_mod
     implicit none
     integer :: ncalls = 0
+    real, target :: store(3)
 contains
     function counted(x) result(y)
         real, intent(in) :: x(:)
@@ -25,7 +26,7 @@ contains
     function ptr_twice(x) result(y)
         real, intent(in) :: x(:)
         real, pointer :: y(:)
-        allocate(y(size(x)))
+        y => store(1:size(x))
         y = 2*x
     end function
     pure function names(x) result(y)
