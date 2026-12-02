@@ -1,0 +1,13 @@
+{
+    "basename": "llvm-class_array_section_component_01-0e20f96",
+    "cmd": "lfortran --no-color --show-llvm {infile} -o {outfile}",
+    "infile": "tests/errors/class_array_section_component_01.f90",
+    "infile_hash": "e3c2d4aab2aed7bc6c837a039079c0c3c99eaf03017cb078fbf9cf68",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "llvm-class_array_section_component_01-0e20f96.stderr",
+    "stderr_hash": "be7205f4425f644d1723c64be06ae573048248d0ae37a29fe678a1a5",
+    "returncode": 1
+}
