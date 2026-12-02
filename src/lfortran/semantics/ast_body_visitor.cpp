@@ -2524,6 +2524,148 @@ public:
         }
     }
 
+    // An array section in an implied-do loop of a READ input list, such as
+    // c(:,i) in (ct(i), c(:,i), i=1,n), stands for its elements in array
+    // element order. It is read as the implied-do loops over them,
+    // (c(j,i), j=lbound(c,1),ubound(c,1)). A section with a vector
+    // subscript, or a stride that is not a positive constant, is kept. So is
+    // one that calls a procedure that is not pure: its designator is
+    // evaluated once per iteration of the enclosing loop, but the loops
+    // would evaluate it once per element.
+    ASR::expr_t* read_section_as_implied_do_loop(ASR::ArraySection_t* section) {
+        if (ASRUtils::is_array_indexed_with_array_indices(section)) {
+            return nullptr;
+        }
+        CallFinder call_finder;
+        call_finder.visit_expr(section->base);
+        if (call_finder.found) {
+            return nullptr;
+        }
+        const Location& loc = section->base.base.loc;
+        ASRUtils::ASRBuilder b(al, loc);
+        Vec<ASR::array_index_t> args;
+        args.reserve(al, section->n_args);
+        // The variable, start, end and increment of the loop over each
+        // dimension of the section, the first one innermost.
+        std::vector<ASR::array_index_t> loops;
+        std::vector<ASR::expr_t*> loop_vars;
+        std::vector<int64_t> steps(section->n_args, 1);
+        for (size_t i = 0; i < section->n_args; i++) {
+            ASR::expr_t* step = section->m_args[i].m_step;
+            if (step != nullptr && (!ASRUtils::extract_value(
+                    ASRUtils::expr_value(step), steps[i]) || steps[i] <= 0)) {
+                return nullptr;
+            }
+        }
+        for (size_t i = 0; i < section->n_args; i++) {
+            ASR::array_index_t arg = section->m_args[i];
+            if (arg.m_left == nullptr && arg.m_step == nullptr && arg.m_right != nullptr) {
+                args.push_back(al, arg);
+                continue;
+            }
+            ASR::array_index_t loop;
+            loop.loc = arg.loc;
+            loop.m_left = arg.m_left ? arg.m_left : b.ArrayLBound(section->m_v, i + 1);
+            loop.m_right = arg.m_right ? arg.m_right : b.ArrayUBound(section->m_v, i + 1);
+            loop.m_step = steps[i] == 1 ? nullptr : arg.m_step;
+            // A bound known at compile time, such as that of a fixed-size
+            // array, is used as a constant, so that the loop has constant
+            // bounds, as if it had been written with them.
+            if (ASR::expr_t* left = ASRUtils::expr_value(loop.m_left)) {
+                loop.m_left = left;
+            }
+            if (ASR::expr_t* right = ASRUtils::expr_value(loop.m_right)) {
+                loop.m_right = right;
+            }
+            if (loop.m_step) {
+                if (ASR::expr_t* step = ASRUtils::expr_value(loop.m_step)) {
+                    loop.m_step = step;
+                }
+            }
+            ASR::ttype_t* int_type = ASRUtils::type_get_past_allocatable_pointer(
+                ASRUtils::expr_type(loop.m_left));
+            int kind = ASRUtils::extract_kind_from_ttype_t(int_type);
+            if (ASRUtils::extract_kind_from_ttype_t(
+                    ASRUtils::expr_type(loop.m_right)) != kind) {
+                loop.m_right = b.i2i_t(loop.m_right, int_type);
+            }
+            if (loop.m_step && ASRUtils::extract_kind_from_ttype_t(
+                    ASRUtils::expr_type(loop.m_step)) != kind) {
+                loop.m_step = b.i2i_t(loop.m_step, int_type);
+            }
+            ASR::symbol_t* var_sym = declare_implicit_variable2(loc,
+                current_scope->get_unique_name("lfortran_read_section_index"),
+                ASRUtils::intent_local, int_type);
+            ASR::expr_t* var = ASRUtils::EXPR(ASR::make_Var_t(al, loc, var_sym));
+            ASR::array_index_t index;
+            index.loc = arg.loc;
+            index.m_left = nullptr;
+            index.m_right = var;
+            index.m_step = nullptr;
+            args.push_back(al, index);
+            loops.push_back(loop);
+            loop_vars.push_back(var);
+        }
+        ASR::expr_t* value = ASRUtils::EXPR(ASRUtils::make_ArrayItem_t_util(al, loc,
+            section->m_v, args.p, args.size(), section->m_type,
+            ASR::arraystorageType::ColMajor, nullptr, false));
+        for (size_t i = 0; i < loops.size(); i++) {
+            Vec<ASR::expr_t*> values;
+            values.reserve(al, 1);
+            values.push_back(al, value);
+            ASR::ttype_t* type = ASRUtils::type_get_past_allocatable(
+                ASRUtils::expr_type(value));
+            value = ASRUtils::EXPR(ASR::make_ImpliedDoLoop_t(al, loc, values.p,
+                values.size(), loop_vars[i], loops[i].m_left, loops[i].m_right,
+                loops[i].m_step, type, nullptr));
+        }
+        return value;
+    }
+
+    // Rewrites the array sections in the implied-do loop `idl` of a READ
+    // input list, and in the loops nested in it, as implied-do loops over
+    // their elements (see read_section_as_implied_do_loop).
+    void read_sections_as_implied_do_loops(ASR::ImpliedDoLoop_t* idl) {
+        bool changed = false;
+        for (size_t i = 0; i < idl->n_values; i++) {
+            ASR::expr_t* value = idl->m_values[i];
+            if (ASR::is_a<ASR::ImpliedDoLoop_t>(*value)) {
+                read_sections_as_implied_do_loops(
+                    ASR::down_cast<ASR::ImpliedDoLoop_t>(value));
+            } else if (ASR::is_a<ASR::ArraySection_t>(*value)) {
+                ASR::expr_t* loop = read_section_as_implied_do_loop(
+                    ASR::down_cast<ASR::ArraySection_t>(value));
+                if (loop) {
+                    idl->m_values[i] = loop;
+                    changed = true;
+                }
+            }
+        }
+        if (!changed) return;
+        // The type of the loop is that of its values, as for any other
+        // implied-do loop.
+        ASR::ttype_t* type = nullptr;
+        bool unique_type = true;
+        Vec<ASR::ttype_t*> type_tuple;
+        type_tuple.reserve(al, idl->n_values);
+        for (size_t i = 0; i < idl->n_values; i++) {
+            ASR::ttype_t* type_ = ASRUtils::type_get_past_allocatable(
+                ASRUtils::expr_type(idl->m_values[i]));
+            if (type == nullptr) {
+                type = type_;
+            } else if (unique_type && !implied_do_value_types_equal(
+                    type_, idl->m_values[i], type, idl->m_values[0])) {
+                unique_type = false;
+            }
+            type_tuple.push_back(al, type_);
+        }
+        if (!unique_type) {
+            type = ASRUtils::TYPE(ASR::make_Tuple_t(al, idl->base.base.loc,
+                type_tuple.p, type_tuple.size()));
+        }
+        idl->m_type = type;
+    }
+
     // Expands the implied-do loops of a READ input list. Expansion
     // substitutes a loop variable only in a plain subscript of an element,
     // and the backend does a formatted READ with a nested implied-do loop as
@@ -3964,6 +4106,12 @@ public:
             a_values_vec.push_back(al, expr);
         }
         if (_type == AST::decl_stmtType::Read) {
+            for (size_t i = 0; i < a_values_vec.size(); i++) {
+                if (ASR::is_a<ASR::ImpliedDoLoop_t>(*a_values_vec[i])) {
+                    read_sections_as_implied_do_loops(
+                        ASR::down_cast<ASR::ImpliedDoLoop_t>(a_values_vec[i]));
+                }
+            }
             expand_implied_do_loops_for_read(a_values_vec, post_stmts, a_fmt != nullptr);
         }
 
@@ -5760,10 +5908,121 @@ public:
             ASRUtils::EXPR(tmp), kind_expr->base.loc, diag);
     }
 
+    // The derived-type-spec `t(4, k=8)` of a typed allocation, which the
+    // parser reads as the function reference or array element `t(4, k=8)`,
+    // as the AttrType that the declaration `type(t(4, k=8))` has.
+    AST::AttrType_t* func_call_to_derived_type_spec(const AST::FuncCallOrArray_t& x) {
+        if (x.n_member > 0 || x.n_subargs > 0 || x.n_temp_args > 0) {
+            diag.add(Diagnostic(
+                "invalid derived type type-spec in ALLOCATE statement",
+                Level::Error, Stage::Semantic, {Label("", {x.base.base.loc})}));
+            throw SemanticAbort();
+        }
+        Vec<AST::kind_item_t> kinds;
+        kinds.reserve(al, x.n_args + x.n_keywords);
+        for (size_t i = 0; i < x.n_args; i++) {
+            const AST::fnarg_t& arg = x.m_args[i];
+            AST::kind_item_t item;
+            item.loc = arg.loc;
+            item.m_id = nullptr;
+            item.m_value = nullptr;
+            if (!arg.m_start && arg.m_end && !arg.m_step) {
+                item.m_value = arg.m_end;
+                item.m_type = AST::kind_item_typeType::Value;
+            } else if (!arg.m_start && !arg.m_end && arg.m_step) {
+                // `t(:)`
+                item.m_type = AST::kind_item_typeType::Colon;
+            } else {
+                diag.add(Diagnostic(
+                    "invalid type parameter value in a type-spec",
+                    Level::Error, Stage::Semantic, {Label("", {arg.loc})}));
+                throw SemanticAbort();
+            }
+            kinds.push_back(al, item);
+        }
+        for (size_t i = 0; i < x.n_keywords; i++) {
+            AST::kind_item_t item;
+            item.loc = x.m_keywords[i].loc;
+            item.m_id = x.m_keywords[i].m_arg;
+            item.m_value = x.m_keywords[i].m_value;
+            item.m_type = AST::kind_item_typeType::Value;
+            kinds.push_back(al, item);
+        }
+        return AST::down_cast2<AST::AttrType_t>(AST::make_AttrType_t(al,
+            x.base.base.loc, AST::decl_typeType::TypeType, kinds.p,
+            kinds.size(), nullptr, x.m_func, AST::symbolType::None));
+    }
+
+    // Lowers the derived-type-spec `spec` of a typed allocation into the
+    // type fields of `alloc_arg`. Returns the symbol that the type name
+    // resolves to, the template of a parameterized derived type.
+    ASR::symbol_t* lower_allocate_derived_type_spec(AST::AttrType_t* spec,
+            ASR::alloc_arg_t& alloc_arg, const Location& loc) {
+        ASR::symbol_t* sym = resolve_derived_type_spec(spec);
+        alloc_arg.m_type = ASRUtils::make_StructType_t_util(al, loc, sym, true);
+        alloc_arg.m_sym_subclass = sym;
+        return current_scope->resolve_symbol(to_lower(spec->m_name));
+    }
+
+    // C938 and C940: a derived-type-spec in an ALLOCATE statement specifies
+    // the declared type of a nonpolymorphic allocate-object, or an extension
+    // of the declared type of a polymorphic one, with the same kind type
+    // parameter values.
+    void check_allocate_derived_type_spec(ASR::expr_t* object,
+            ASR::symbol_t* spec_sym, ASR::symbol_t* spec_template,
+            const Location& spec_loc) {
+        bool polymorphic = ASRUtils::is_class_type(
+            ASRUtils::extract_type(ASRUtils::expr_type(object)));
+        switch (derived_type_spec_mismatch(spec_sym, spec_template, object,
+                polymorphic)) {
+            case TypeSpecMismatch::None: {
+                return;
+            }
+            case TypeSpecMismatch::KindParameters: {
+                diag.add(Diagnostic(
+                    "the kind type parameter values of the type-spec must be "
+                    "the same as those of the allocate-object",
+                    Level::Error, Stage::Semantic, {
+                        Label("type-spec", {spec_loc}),
+                        Label("allocate-object", {object->base.loc}, false)}));
+                throw SemanticAbort();
+            }
+            case TypeSpecMismatch::Type: {
+                diag.add(Diagnostic(polymorphic
+                    ? "the type-spec must specify an extension of the "
+                      "declared type of the polymorphic allocate-object"
+                    : "the type-spec must specify the declared type of the "
+                      "nonpolymorphic allocate-object",
+                    Level::Error, Stage::Semantic, {
+                        Label("type-spec", {spec_loc}),
+                        Label("allocate-object", {object->base.loc}, false)}));
+                throw SemanticAbort();
+            }
+        }
+    }
+
     // Lowers the type-spec of a typed allocation into the type fields of
-    // `alloc_arg`.
-    void lower_allocate_type_spec(AST::expr_t* type_spec, ASR::alloc_arg_t& alloc_arg,
+    // `alloc_arg`. Returns the symbol that the type name of a derived-type-spec
+    // resolves to, and nullptr for an intrinsic type-spec.
+    ASR::symbol_t* lower_allocate_type_spec(AST::expr_t* type_spec, ASR::alloc_arg_t& alloc_arg,
             const Location& loc) {
+        if( AST::is_a<AST::TypeSpec_t>(*type_spec) ) {
+            AST::AttrType_t* spec = AST::down_cast<AST::AttrType_t>(
+                AST::down_cast<AST::TypeSpec_t>(type_spec)->m_vartype);
+            std::string type_name = to_lower(spec->m_name);
+            if( type_name == "character" || type_name == "integer"
+                    || type_name == "real" || type_name == "complex"
+                    || type_name == "logical" ) {
+                diag.add(Diagnostic(
+                    "The type-spec: `" + std::string(spec->m_name)
+                    + "` with a type parameter value `*` or `:` is not supported yet",
+                    Level::Error, Stage::Semantic, {
+                        Label("",{type_spec->base.loc})
+                    }));
+                throw SemanticAbort();
+            }
+            return lower_allocate_derived_type_spec(spec, alloc_arg, loc);
+        }
         if( AST::is_a<AST::FuncCallOrArray_t>(*type_spec) ) {
             AST::FuncCallOrArray_t* func_call_t =
                 AST::down_cast<AST::FuncCallOrArray_t>(type_spec);
@@ -5817,13 +6076,8 @@ public:
                         loc, kind));
                 }
             } else {
-                diag.add(Diagnostic(
-                    "The type-spec: `" + std::string(func_call_t->m_func)
-                    + "` is not supported yet",
-                    Level::Error, Stage::Semantic, {
-                        Label("",{type_spec->base.loc})
-                    }));
-                throw SemanticAbort();
+                return lower_allocate_derived_type_spec(
+                    func_call_to_derived_type_spec(*func_call_t), alloc_arg, loc);
             }
         } else if( AST::is_a<AST::Name_t>(*type_spec) ) {
             AST::Name_t* name_t = AST::down_cast<AST::Name_t>(type_spec);
@@ -5842,7 +6096,16 @@ public:
                     loc, 4));
             } else {
                 ASR::symbol_t *v = current_scope->resolve_symbol(name_lower);
-                if (v) {
+                if (v && ASRUtils::symbol_get_past_external(v)
+                        && ASR::is_a<ASR::Struct_t>(*ASRUtils::symbol_get_past_external(v))) {
+                    // `t` is `t()`, with the default kind type parameter
+                    // values of a parameterized derived type
+                    AST::AttrType_t* spec = AST::down_cast2<AST::AttrType_t>(
+                        AST::make_AttrType_t(al, type_spec->base.loc,
+                            AST::decl_typeType::TypeType, nullptr, 0, nullptr,
+                            name_t->m_id, AST::symbolType::None));
+                    return lower_allocate_derived_type_spec(spec, alloc_arg, loc);
+                } else if (v) {
                     ASR::ttype_t* struct_t = ASRUtils::make_StructType_t_util(al, loc, v, true);
                     alloc_arg.m_type = struct_t;
                     alloc_arg.m_sym_subclass = v;
@@ -5859,6 +6122,7 @@ public:
         } else {
             LCOMPILERS_ASSERT_MSG(false, std::to_string(type_spec->type));
         }
+        return nullptr;
     }
 
     // The dynamic type that MOLD= gives a polymorphic `target`, when the
@@ -5885,12 +6149,25 @@ public:
         // the first one only. Lower it once for the whole statement.
         bool has_type_spec = x.n_args > 0 && x.m_args[0].m_start &&
             !x.m_args[0].m_end && x.m_args[0].m_step;
+        for( size_t i = 0; i < x.n_args; i++ ) {
+            if( x.m_args[i].m_start && !x.m_args[i].m_end && !x.m_args[i].m_step ) {
+                // `allocate(t(*) :: )`
+                diag.add(Diagnostic(
+                    "an allocate-object must follow the type-spec",
+                    Level::Error, Stage::Semantic, {
+                        Label("", {x.m_args[i].m_start->base.loc})
+                    }));
+                throw SemanticAbort();
+            }
+        }
         ASR::alloc_arg_t type_spec_arg;
         type_spec_arg.m_len_expr = nullptr;
         type_spec_arg.m_type = nullptr;
         type_spec_arg.m_sym_subclass = nullptr;
+        ASR::symbol_t* type_spec_template = nullptr;
         if( has_type_spec ) {
-            lower_allocate_type_spec(x.m_args[0].m_start, type_spec_arg, x.base.base.loc);
+            type_spec_template = lower_allocate_type_spec(x.m_args[0].m_start,
+                type_spec_arg, x.base.base.loc);
             ASR::expr_t* len_expr = type_spec_arg.m_len_expr;
             if( x.n_args > 1 && len_expr && !ASRUtils::expr_value(len_expr) &&
                     !ASR::is_a<ASR::Var_t>(*len_expr) ) {
@@ -5931,6 +6208,9 @@ public:
             new_arg.n_codims = 0;
             ASR::expr_t* tmp_stmt = nullptr;
             new_arg.loc = x.base.base.loc;
+            // The derived-type-spec of this allocation and its type name's symbol
+            AST::expr_t* arg_type_spec = nullptr;
+            ASR::symbol_t* arg_type_spec_template = nullptr;
             auto visit_ast_alloc_expr = [&](AST::expr_t* ast_target) -> ASR::expr_t* {
                 if (AST::is_a<AST::CoarrayRef_t>(*ast_target)) {
                     const AST::CoarrayRef_t &coarray_ast = *AST::down_cast<AST::CoarrayRef_t>(ast_target);
@@ -6033,6 +6313,8 @@ public:
                     }
                 }
                 new_arg.m_sym_subclass = type_spec_arg.m_sym_subclass;
+                arg_type_spec = x.m_args[0].m_start;
+                arg_type_spec_template = type_spec_template;
             } else if( plain_object ) {
                 tmp_stmt = visit_ast_alloc_expr(x.m_args[i].m_end);
 
@@ -6046,7 +6328,9 @@ public:
                 }
             } else if( x.m_args[i].m_start && !x.m_args[i].m_end && x.m_args[i].m_step ) {
                 tmp_stmt = visit_ast_alloc_expr(x.m_args[i].m_step);
-                lower_allocate_type_spec(x.m_args[i].m_start, new_arg, x.base.base.loc);
+                arg_type_spec = x.m_args[i].m_start;
+                arg_type_spec_template = lower_allocate_type_spec(
+                    x.m_args[i].m_start, new_arg, x.base.base.loc);
             }
             ASR::expr_t *array_stmt = tmp_stmt;
             // Assume that tmp is an `ArraySection` or `ArrayItem`
@@ -6098,6 +6382,11 @@ public:
                 new_arg.m_a = array_stmt;
                 new_arg.m_dims = nullptr;
                 new_arg.n_dims = 0;
+            }
+            if( arg_type_spec_template && new_arg.m_a ) {
+                check_allocate_derived_type_spec(new_arg.m_a,
+                    new_arg.m_sym_subclass, arg_type_spec_template,
+                    arg_type_spec->base.loc);
             }
             alloc_args_vec.push_back(al, new_arg);
         }
@@ -7224,10 +7513,35 @@ public:
             } else if (selector_variable) {
                 assoc_variable = selector_variable;
             }
-            switch( x.m_body[i]->type ) {
+            // `class is (t(4))` is a TypeStmtType with a CLASS derived-type-spec
+            AST::AttrType_t* class_guard_spec = nullptr;
+            if( AST::is_a<AST::TypeStmtType_t>(*x.m_body[i]) ) {
+                AST::decl_attribute_t* vartype =
+                    AST::down_cast<AST::TypeStmtType_t>(x.m_body[i])->m_vartype;
+                if( vartype && AST::is_a<AST::AttrType_t>(*vartype) &&
+                        AST::down_cast<AST::AttrType_t>(vartype)->m_type
+                            == AST::decl_typeType::TypeClass ) {
+                    class_guard_spec = AST::down_cast<AST::AttrType_t>(vartype);
+                }
+            }
+            switch( class_guard_spec ? AST::type_stmtType::ClassStmt : x.m_body[i]->type ) {
                 case AST::type_stmtType::ClassStmt: {
-                    AST::ClassStmt_t* class_stmt = AST::down_cast<AST::ClassStmt_t>(x.m_body[i]);
-                    ASR::symbol_t* sym = current_scope->resolve_symbol(to_lower(std::string(class_stmt->m_id)));
+                    ASR::symbol_t* sym = nullptr;
+                    const Location& guard_loc = x.m_body[i]->base.loc;
+                    AST::decl_stmt_t** guard_body = nullptr;
+                    size_t guard_n_body = 0;
+                    if( class_guard_spec ) {
+                        AST::TypeStmtType_t* type_stmt =
+                            AST::down_cast<AST::TypeStmtType_t>(x.m_body[i]);
+                        guard_body = type_stmt->m_body;
+                        guard_n_body = type_stmt->n_body;
+                        sym = resolve_derived_type_spec(class_guard_spec);
+                    } else {
+                        AST::ClassStmt_t* class_stmt = AST::down_cast<AST::ClassStmt_t>(x.m_body[i]);
+                        guard_body = class_stmt->m_body;
+                        guard_n_body = class_stmt->n_body;
+                        sym = current_scope->resolve_symbol(to_lower(std::string(class_stmt->m_id)));
+                    }
                     if( assoc_variable ) {
                         ASR::ttype_t* selector_type = nullptr;
                         ASR::symbol_t* selector_m_type_declaration = nullptr;
@@ -7238,7 +7552,7 @@ public:
                             if (selector_variable_type && ASRUtils::is_array(selector_variable_type)) {
                                 // Use the guard type (selector_type) as element type, preserving array structure from selector
                                 selector_type = make_typed_selector_view_type(
-                                    class_stmt->base.base.loc, ASRUtils::type_get_past_allocatable(selector_variable_type), selector_type);
+                                    guard_loc, ASRUtils::type_get_past_allocatable(selector_variable_type), selector_type);
                             } else if (!selector_variable_type || ASRUtils::is_pointer(selector_variable_type) || assoc_sym) {
                                 selector_type = ASRUtils::make_Pointer_t_util(al, sym->base.loc, ASRUtils::extract_type(selector_type));
                             }
@@ -7247,7 +7561,7 @@ public:
                             diag.add(Diagnostic(
                                 "Only class and derived type in select type test expressions.",
                                 Level::Error, Stage::Semantic, {
-                                    Label("",{class_stmt->base.base.loc})
+                                    Label("",{guard_loc})
                                 }));
                             throw SemanticAbort();
                         }
@@ -7265,23 +7579,23 @@ public:
                                 assoc_variable->m_parent_symtab);
                     }
                     Vec<ASR::stmt_t*> class_stmt_body;
-                    class_stmt_body.reserve(al, class_stmt->n_body);
+                    class_stmt_body.reserve(al, guard_n_body);
                     ASR::expr_t* dest_expr = assoc_sym ?
-                        ASRUtils::EXPR(ASR::make_Var_t(al, class_stmt->base.base.loc, assoc_sym)) :
+                        ASRUtils::EXPR(ASR::make_Var_t(al, guard_loc, assoc_sym)) :
                         m_selector;
                     ASR::expr_t* casted_selector = m_selector;
                     if (!ASRUtils::is_unlimited_polymorphic_type(m_selector)) {
                         casted_selector = ASRUtils::EXPR(ASR::make_Cast_t(al,
-                            class_stmt->base.base.loc, m_selector, ASR::cast_kindType::ClassToClass,
+                            guard_loc, m_selector, ASR::cast_kindType::ClassToClass,
                             assoc_variable->m_type, nullptr, dest_expr));
                     }
                     if( assoc_sym ) {
                         class_stmt_body.push_back(al, ASRUtils::STMT(ASRUtils::make_Associate_t_util(al,
-                            class_stmt->base.base.loc, dest_expr, casted_selector)) );
+                            guard_loc, dest_expr, casted_selector)) );
                     }
                     std::string block_name = parent_scope->get_unique_name("~select_type_block_");
                     ASR::symbol_t* block_sym = ASR::down_cast<ASR::symbol_t>(ASR::make_Block_t(
-                                                    al, class_stmt->base.base.loc,
+                                                    al, guard_loc,
                                                     current_scope, s2c(al, block_name),
                                                     nullptr, 0));
                     // Set up select_type_casts_map for direct selector variable access without assoc_name
@@ -7292,7 +7606,7 @@ public:
                         ASR::ttype_t* cast_type = assoc_variable->m_type;
                         select_type_casts_map[selector_sym_for_map] = {ASR::cast_kindType::ClassToClass, cast_type, sym};
                     }
-                    transform_stmts(class_stmt_body, class_stmt->n_body, class_stmt->m_body);
+                    transform_stmts(class_stmt_body, guard_n_body, guard_body);
                     // Clear the map entry
                     if (selector_sym_for_map) {
                         select_type_casts_map.erase(selector_sym_for_map);
@@ -7303,9 +7617,9 @@ public:
                     parent_scope->add_symbol(block_name, block_sym);
                     Vec<ASR::stmt_t*> block_call_stmt;
                     block_call_stmt.reserve(al, 1);
-                    block_call_stmt.push_back(al, ASRUtils::STMT(ASR::make_BlockCall_t(al, class_stmt->base.base.loc, -1, block_sym)));
+                    block_call_stmt.push_back(al, ASRUtils::STMT(ASR::make_BlockCall_t(al, guard_loc, -1, block_sym)));
                     select_type_body.push_back(al, ASR::down_cast<ASR::type_stmt_t>(ASR::make_ClassStmt_t(al,
-                        class_stmt->base.base.loc, sym, block_call_stmt.p, block_call_stmt.size())));
+                        guard_loc, sym, block_call_stmt.p, block_call_stmt.size())));
                     break;
                 }
                 case AST::type_stmtType::TypeStmtName: {

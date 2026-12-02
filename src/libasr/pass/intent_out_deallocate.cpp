@@ -128,6 +128,12 @@ ASR::Function_t *select_final_procedure(ASR::Struct_t *st, int rank) {
         sym = ASRUtils::symbol_get_past_external(sym);
         if (!ASR::is_a<ASR::Function_t>(*sym)) continue;
         ASR::Function_t *fn = ASR::down_cast<ASR::Function_t>(sym);
+        if (fn->n_args == 0) continue;
+        // The dummy of a final subroutine is of the type itself (C789): a
+        // specialization of a parameterized type has the final subroutines
+        // of every kind of its template, each for its own kind values.
+        ASR::symbol_t *arg_struct = ASRUtils::get_struct_sym_from_struct_expr(fn->m_args[0]);
+        if (arg_struct && ASRUtils::symbol_get_past_external(arg_struct) != &st->base) continue;
         if (ASRUtils::extract_n_dims_from_ttype(
                 ASRUtils::expr_type(fn->m_args[0])) == rank) return fn;
         if (ASRUtils::is_elemental(sym)) elemental = fn;

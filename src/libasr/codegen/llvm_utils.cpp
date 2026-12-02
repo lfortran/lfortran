@@ -10386,10 +10386,11 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
         std::vector<llvm::Type*> type_info_member_types = {
             llvm_utils->i8_ptr,
             llvm_utils->i8_ptr,
+            llvm_utils->i8_ptr,
             llvm_utils->i8_ptr
         };
         std::vector<llvm::Constant*> type_info_member_values;
-        type_info_member_values.reserve(3); // A type-info object has 3 members.
+        type_info_member_values.reserve(4); // A type-info object has 4 members.
 
         // Intrinsic type ttype number + kind (used as a unique tag)
         type_info_member_values.push_back(llvm::ConstantExpr::getIntToPtr(
@@ -10403,6 +10404,8 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
                 llvm::ConstantInt::get(llvm::Type::getInt64Ty(context), type_size),
                 llvm_utils->i8_ptr));
         // No parent for intrinsic types
+        type_info_member_values.push_back(llvm::ConstantPointerNull::get(llvm_utils->i8_ptr));
+        // No type family: the type is its own family
         type_info_member_values.push_back(llvm::ConstantPointerNull::get(llvm_utils->i8_ptr));
 
         llvm::StructType* type_info_struct_type = llvm::StructType::get(context, type_info_member_types, false);
@@ -10521,6 +10524,32 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
         fill_allocate_struct_body(struct_sym, allocate_array_members_function, module);
     }
 
+    llvm::Constant* LLVMStruct::get_type_family(ASR::Struct_t* struct_t, llvm::Module* module)
+    {
+        ASR::Struct_t* kind_template = ASRUtils::get_kind_template(struct_t);
+        bool has_kind_params = false;
+        for (ASR::Struct_t* t = kind_template; t && !has_kind_params;
+                t = ASRUtils::get_struct_parent(t)) {
+            has_kind_params = t->n_kind_params > 0;
+        }
+        if (!has_kind_params) {
+            return llvm::ConstantPointerNull::get(llvm_utils->i8_ptr);
+        }
+        // Only the address of the family object is used. It is writable, so
+        // that it is never merged with another one.
+        const std::string family_name = "_Type_Family_"
+            + qualified_struct_name(&kind_template->base);
+        llvm::GlobalVariable* family = module->getNamedGlobal(family_name);
+        if (family == nullptr) {
+            family = new llvm::GlobalVariable(*module,
+                llvm::Type::getInt8Ty(context), false,
+                llvm::GlobalValue::LinkOnceODRLinkage,
+                llvm::ConstantInt::get(llvm::Type::getInt8Ty(context), 0),
+                family_name);
+        }
+        return llvm::ConstantExpr::getBitCast(family, llvm_utils->i8_ptr);
+    }
+
     void LLVMStruct::create_type_info_for_struct(ASR::symbol_t* struct_sym, llvm::Module* module)
     {
         if (newclass2typeinfo.find(struct_sym) != newclass2typeinfo.end()) return;
@@ -10536,10 +10565,11 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
         std::vector<llvm::Type*> type_info_member_types = {
             llvm_utils->i8_ptr,
             llvm_utils->i8_ptr,
+            llvm_utils->i8_ptr,
             llvm_utils->i8_ptr
         };
         std::vector<llvm::Constant*> type_info_member_values;
-        type_info_member_values.reserve(3); // A type-info object has 3 members.
+        type_info_member_values.reserve(4); // A type-info object has 4 members.
 
         if (struct_t->m_parent) {
             create_type_info_for_struct(struct_t->m_parent, module);
@@ -10564,6 +10594,11 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
             // No parent — null pointer
             type_info_member_values.push_back(llvm::ConstantPointerNull::get(llvm_utils->i8_ptr));
         }
+        // The type family: the specializations of a type with kind type
+        // parameters share one, which SAME_TYPE_AS and EXTENDS_TYPE_OF
+        // compare, as they do not consider kind type parameters. Any other
+        // type is its own family (null).
+        type_info_member_values.push_back(get_type_family(struct_t, module));
 
         llvm::StructType* type_info_struct_type = llvm::StructType::get(context, type_info_member_types, false);
         

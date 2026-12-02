@@ -3460,6 +3460,9 @@ class ASRToLLVMVisitor;
                                                 llvm::Module* module);
             void create_type_info_for_struct(ASR::symbol_t* struct_sym,
                                             llvm::Module* module);
+            // The type family of `struct_t` its type-info object names.
+            llvm::Constant* get_type_family(ASR::Struct_t* struct_t,
+                                            llvm::Module* module);
 
             llvm::Function* define_allocate_struct_function(ASR::symbol_t* struct_sym, llvm::Module* module);
             void fill_allocate_struct_body(ASR::symbol_t* struct_sym, llvm::Function* func, llvm::Module* module);

@@ -136,6 +136,7 @@
                                     ()
                                     15 toml_structure
                                     []
+                                    ()
                                 ),
                             toml_structure:
                                 (Struct
@@ -174,6 +175,7 @@
                                     ()
                                     ()
                                     []
+                                    ()
                                 )
                         })
                     tomlf_structure_base
@@ -660,6 +662,7 @@
                                     ()
                                     4 toml_value
                                     []
+                                    ()
                                 ),
                             toml_ordered:
                                 (ExternalSymbol
@@ -837,6 +840,7 @@
                                     ()
                                     ()
                                     []
+                                    ()
                                 )
                         })
                     tomlf_type_value

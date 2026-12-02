@@ -1,0 +1,13 @@
+{
+    "basename": "asr_preprocess-cpp_include_warn1-b577f40",
+    "cmd": "lfortran --cpp --show-asr --no-color {infile} -o {outfile}",
+    "infile": "tests/warnings/cpp_include_warn1.f90",
+    "infile_hash": "2802452ce57df487f80146aaf7f8a9b4ee5b5428b891764d1e402bb4",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": "asr_preprocess-cpp_include_warn1-b577f40.stdout",
+    "stdout_hash": "2b45b640b59838031e87079e2731200395669a3815142bf311abf769",
+    "stderr": "asr_preprocess-cpp_include_warn1-b577f40.stderr",
+    "stderr_hash": "2d522de52b7a66d450f1e9b6e867723bbddbb126064cc066cf111ee3",
+    "returncode": 0
+}

@@ -3117,6 +3117,35 @@ ASR::ttype_t* make_StructType_t_util(Allocator& al,
                                                  ASR::symbol_t* derived_type_sym,
                                                  bool is_cstruct);
 
+static inline ASR::Struct_t* get_struct_parent(ASR::Struct_t* s) {
+    if (!s->m_parent) return nullptr;
+    ASR::symbol_t* p = symbol_get_past_external(s->m_parent);
+    return ASR::is_a<ASR::Struct_t>(*p) ? ASR::down_cast<ASR::Struct_t>(p) : nullptr;
+}
+
+// The type `s` was declared as, before its kind type parameters were given
+// values: the template a kind specialization was made from, or `s` itself.
+static inline ASR::Struct_t* get_kind_template(ASR::Struct_t* s) {
+    if (!s->m_kind_template) return s;
+    ASR::symbol_t* t = symbol_get_past_external(s->m_kind_template);
+    return ASR::is_a<ASR::Struct_t>(*t) ? ASR::down_cast<ASR::Struct_t>(t) : s;
+}
+
+// Whether `a` and `b` are the same type when kind type parameters are not
+// considered, as by SAME_TYPE_AS (16.9.183).
+static inline bool same_type_ignoring_kinds(ASR::Struct_t* a, ASR::Struct_t* b) {
+    return a == b || get_kind_template(a) == get_kind_template(b);
+}
+
+// Whether `a` is an extension of `mold` (or of the same type) when kind type
+// parameters are not considered, as by EXTENDS_TYPE_OF (16.9.80).
+static inline bool extends_type_ignoring_kinds(ASR::Struct_t* a, ASR::Struct_t* mold) {
+    for (ASR::Struct_t* t = a; t; t = get_struct_parent(t)) {
+        if (same_type_ignoring_kinds(t, mold)) return true;
+    }
+    return false;
+}
+
 // The type of an instance of the derived type `struct_sym`, which is not
 // polymorphic (`asr.verify.struct.signature_is_instance_type`).
 static inline ASR::ttype_t* get_struct_signature(ASR::symbol_t* struct_sym) {
@@ -4005,6 +4034,10 @@ class ReplaceWithFunctionParamVisitor: public ASR::BaseExprReplacer<ReplaceWithF
         al(al_), m_args(m_args_), n_args(n_args_), current_scope(nullptr) {}
 
     void replace_Var(ASR::Var_t* x);
+
+    // A derived type's component tree is the type definition, not this
+    // procedure. Walking it would rewrite that shared node and copy it.
+    void replace_StructType(ASR::StructType_t* /*x*/) {}
 
     ASR::ttype_t* replace_args_with_FunctionParam(ASR::ttype_t* t, SymbolTable* current_scope);
 

@@ -2713,7 +2713,8 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
                 ASR::make_IntrinsicElementalFunction_t(al, loc,
                     static_cast<int64_t>(
                         ASRUtils::IntrinsicElementalFunctions::SameTypeAs),
-                    same_type_as_args.p, same_type_as_args.size(), 0,
+                    same_type_as_args.p, same_type_as_args.size(),
+                    ASRUtils::SameTypeAs::exact_dynamic_type,
                     logical_type, nullptr));
             deallocate_if_other_type = b.If(b.Not(same_type),
                 {deallocate_if_other_type}, {});
@@ -4318,7 +4319,8 @@ public:
                 ASR::make_IntrinsicElementalFunction_t(al, loc,
                     static_cast<int64_t>(
                         ASRUtils::IntrinsicElementalFunctions::SameTypeAs),
-                    same_type_as_args.p, same_type_as_args.size(), 0,
+                    same_type_as_args.p, same_type_as_args.size(),
+                    ASRUtils::SameTypeAs::exact_dynamic_type,
                     ASRUtils::TYPE(ASR::make_Logical_t(al, loc, 4)),
                     nullptr));
             pass_result.push_back(al, b.If(make_allocated(target, loc),

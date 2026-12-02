@@ -580,7 +580,27 @@ filename = "errors/cpp_err10.f90"
 asr_preprocess = true
 
 [[test]]
+filename = "errors/cpp_err11.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "errors/cpp_err12.f90"
+asr_preprocess = true
+
+[[test]]
 filename = "warnings/cpp_warn1.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "errors/cpp_include_err1.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "errors/cpp_include_err2.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "warnings/cpp_include_warn1.f90"
 asr_preprocess = true
 
 [[test]]
@@ -7183,6 +7203,11 @@ run = true
 options = "< tests/stdin_read_advance_01.in"
 
 [[test]]
+filename = "stdin_read_list_directed_repeat_01.f90"
+run = true
+options = "< tests/stdin_read_list_directed_repeat_01.in"
+
+[[test]]
 filename = "mangle_underscore_external_01.f90"
 llvm = true
 options = "--mangle-underscore-external"
@@ -7382,6 +7407,31 @@ filename = "errors/include_location_06.f90"
 extrafiles = "errors/include_location_06_module.f90"
 asr_json = true
 
+# Errors raised while prescanning an INCLUDE file are reported in that file:
+# an unterminated literal in a nested INCLUDE file (fixed form) and an
+# unterminated file name of an INCLUDE line in an INCLUDE file (free form)
+[[test]]
+filename = "errors/include_location_07.f"
+ast = true
+
+[[test]]
+filename = "errors/include_location_08.f90"
+ast = true
+
+# A missing INCLUDE file is reported at its INCLUDE line: in fixed form, in
+# free form after continuation lines, and in an INCLUDE file
+[[test]]
+filename = "errors/include_location_09.f"
+ast = true
+
+[[test]]
+filename = "errors/include_location_10.f90"
+ast = true
+
+[[test]]
+filename = "errors/include_location_11.f90"
+ast = true
+
 [[test]]
 filename = "coarray_teams_01.f90"
 fortran = true
@@ -7532,6 +7582,10 @@ asr = true
 
 [[test]]
 filename = "asr/verify/associate_block_call_target_is_function.asr"
+asr = true
+
+[[test]]
+filename = "asr/verify/struct_kind_template_is_function.asr"
 asr = true
 
 [[test]]
@@ -8163,3 +8217,20 @@ gpu_cuda_kernel = true
 filename = "../integration_tests/gpu_overlap_trigger_01.f90"
 gpu_cuda_kernel = true
 options = "--gpu-overlap"
+
+[[test]]
+filename = "pdt_type_spec1.f90"
+ast = true
+ast_f90 = true
+
+# A READ whose implied-do bound designates an array with a subscript the READ
+# defines is reported, not run with the old subscript (#18938).
+[[test]]
+filename = "errors/read_implied_do_bound_01.f90"
+llvm = true
+
+# A section of a READ implied-do list that calls an impure function in a
+# subscript is kept as a section, not read element by element (#18938).
+[[test]]
+filename = "read_implied_do_impure_subscript_01.f90"
+asr = true

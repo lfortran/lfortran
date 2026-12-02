@@ -107,6 +107,7 @@
                                     ()
                                     ()
                                     []
+                                    ()
                                 ),
                             build_target_t:
                                 (Struct
@@ -195,6 +196,7 @@
                                     ()
                                     ()
                                     []
+                                    ()
                                 ),
                             func:
                                 (Function

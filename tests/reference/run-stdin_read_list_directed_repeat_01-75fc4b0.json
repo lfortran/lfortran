@@ -1,0 +1,13 @@
+{
+    "basename": "run-stdin_read_list_directed_repeat_01-75fc4b0",
+    "cmd": "lfortran --no-color {infile}",
+    "infile": "tests/stdin_read_list_directed_repeat_01.f90",
+    "infile_hash": "f35ce4bd9ca2f35078ef959bb41cbdfb363920046a0a022ba9de3029",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": null,
+    "stderr_hash": null,
+    "returncode": 0
+}

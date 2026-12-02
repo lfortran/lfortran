@@ -923,10 +923,13 @@ namespace LCompilers {
 
         llvm::Value* SimpleCMODescriptor::cmo_convertor_single_element(
             llvm::Type* type, llvm::Value* arr, std::vector<llvm::Value*>& m_args,
-            int n_args, bool check_for_bounds, LocationManager& lm, std::string array_name, std::string infile, Location loc) {
+            int n_args, bool check_for_bounds, LocationManager& lm, std::string array_name, std::string infile, Location loc,
+            bool unit_first_stride, llvm::Value** invariant_part) {
             unsigned index_bit_width = index_type->getIntegerBitWidth();
             llvm::Value* dim_des_arr_ptr = get_pointer_to_dimension_descriptor_array(type, arr);
             llvm::Value* idx = llvm::ConstantInt::get(context, llvm::APInt(index_bit_width, 0));
+            llvm::Value* first_idx = nullptr;
+            llvm::Value* first_lbound = nullptr;
             for( int r = 0; r < n_args; r++ ) {
                 llvm::Value* req_idx = m_args[r];
                 llvm::Value* curr_llvm_idx = req_idx;
@@ -956,11 +959,38 @@ namespace LCompilers {
                                                      lval,
                                                      ubound);
                 }
+                // The elements of an allocatable array are contiguous
+                // (F2018 8.5.7), so its first dimension has unit stride.
+                // Not loading it lets LLVM see consecutive accesses.
+                if (r == 0 && unit_first_stride) {
+                    first_idx = req_idx;
+                    first_lbound = lval;
+                    continue;
+                }
                 llvm::Value* stride = llvm_utils->CreateLoad2(index_type, llvm_utils->create_gep2(dim_des, dim_des_ptr, DIM_STRIDE));
                 idx = builder->CreateAdd(idx, builder->CreateMul(stride, curr_llvm_idx));
             }
             llvm::Value* offset_val = this->get_offset(type, arr);
-            return builder->CreateAdd(idx, offset_val);
+            if (first_idx == nullptr) {
+                return builder->CreateAdd(idx, offset_val);
+            }
+            // first_idx + ((offset - lbound) + idx): the terms that do not
+            // depend on the first subscript are grouped, so that LLVM
+            // computes them once outside a loop over that subscript. Under
+            // --fast the subscripts are within the bounds of the array, so
+            // the sums are offsets of its elements and do not overflow.
+            bool nsw = co.po.assume_no_runtime_errors();
+            llvm::Value* rest = builder->CreateAdd(
+                builder->CreateSub(offset_val, first_lbound, "", false, nsw),
+                idx, "", false, nsw);
+            if (invariant_part != nullptr) {
+                // The caller adds the two parts to the address separately,
+                // so that the address of the elements of a loop over the
+                // first subscript is computed from one invariant pointer.
+                *invariant_part = rest;
+                return first_idx;
+            }
+            return builder->CreateAdd(first_idx, rest, "", false, nsw);
         }
 
         llvm::Value* SimpleCMODescriptor::cmo_convertor_single_element_data_only(
@@ -1048,7 +1078,16 @@ namespace LCompilers {
             } else {
                 llvm::Type* array_type = llvm_utils->get_type_from_ttype_t_util(
                     expr, ASRUtils::type_get_past_allocatable_pointer(asr_type), llvm_utils->module);
-                idx = cmo_convertor_single_element(array_type, array, m_args, n_args, check_for_bounds, lm, array_name, infile, expr->base.loc);
+                // The address of an element of a numeric array is formed
+                // as (data + invariant_part) + idx, see
+                // cmo_convertor_single_element.
+                bool plain_element = !ASRUtils::is_character(*asr_type) &&
+                    !ASRUtils::non_unlimited_polymorphic_class(
+                        ASRUtils::extract_type(asr_type)) && !polymorphic;
+                llvm::Value* invariant_part = nullptr;
+                idx = cmo_convertor_single_element(array_type, array, m_args, n_args, check_for_bounds, lm, array_name, infile, expr->base.loc,
+                    ASRUtils::is_allocatable(asr_type),
+                    plain_element ? &invariant_part : nullptr);
                 llvm::Value* ptr_to_data_ptr = get_pointer_to_data(
                     expr, ASRUtils::type_get_past_allocatable_pointer(asr_type), array, llvm_utils->module);
                 llvm::Value* full_array = nullptr;
@@ -1141,7 +1180,15 @@ namespace LCompilers {
                         }
                     } else {
                         full_array = llvm_utils->CreateLoad2(type->getPointerTo(), ptr_to_data_ptr);
-                        tmp = llvm_utils->create_ptr_gep2(type, full_array, idx);
+                        if (invariant_part != nullptr) {
+                            // data + invariant_part may lie before the
+                            // array, so neither address is inbounds.
+                            tmp = builder->CreateGEP(type,
+                                builder->CreateGEP(type, full_array,
+                                    invariant_part), idx);
+                        } else {
+                            tmp = llvm_utils->create_ptr_gep2(type, full_array, idx);
+                        }
                     }
                 }
             }

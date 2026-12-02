@@ -138,6 +138,7 @@ std::string get_line(std::string str, int n)
 // that file has to be read from disk
 static const std::string *populate_span_linecol(diag::Span &s,
         const LocationManager &lm, bool skip_output_to_input) {
+    if (s.located) return nullptr;
     std::string first_filename, last_filename;
     const std::string *source = nullptr;
     if (skip_output_to_input) {

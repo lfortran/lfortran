@@ -12494,7 +12494,7 @@ ASR::symbol_t* import_struct_type(Allocator& al, ASR::symbol_t* struct_sym,
             upt_symtab, s2c(al, struct_name), nullptr, nullptr, 0,
             nullptr, 0, nullptr, 0, ASR::abiType::Source,
             ASR::accessType::Public, false, true, false, nullptr, 0,
-            nullptr, nullptr, nullptr, 0);
+            nullptr, nullptr, nullptr, 0, nullptr);
         ASR::symbol_t* new_sym = ASR::down_cast<ASR::symbol_t>(dtype);
         ASR::ttype_t* sig = ASRUtils::make_StructType_t_util(
             al, struct_sym->base.loc, new_sym, true);
@@ -15878,10 +15878,24 @@ void ReplaceWithFunctionParamVisitor::replace_Var(ASR::Var_t* x) {
     }
 }
 
+// Copies a procedure argument's type so dimension and length expressions can
+// mention FunctionParam, but keeps a derived type as the one node stored for
+// its definition. A deep copy of StructType is the expanded component tree.
+class ShareStructTypeDuplicator
+    : public ASR::BaseExprStmtDuplicator<ShareStructTypeDuplicator> {
+public:
+    ShareStructTypeDuplicator(Allocator &al_)
+        : ASR::BaseExprStmtDuplicator<ShareStructTypeDuplicator>(al_) {}
+
+    ASR::asr_t* duplicate_StructType(ASR::StructType_t* x) {
+        return (ASR::asr_t*) x;
+    }
+};
+
 ASR::ttype_t* ReplaceWithFunctionParamVisitor::replace_args_with_FunctionParam(ASR::ttype_t* t, SymbolTable* current_scope) {
     this->current_scope = current_scope;
 
-    ASRUtils::ExprStmtDuplicator duplicator(al);
+    ShareStructTypeDuplicator duplicator(al);
     duplicator.allow_procedure_calls = true;
 
     // We need to substitute all direct argument variable references with
@@ -16414,7 +16428,8 @@ ASR::symbol_t* SymbolDuplicator::duplicate_Struct(ASR::Struct_t* struct_type_t,
         struct_type_t->m_is_sequence,
         struct_type_t->m_initializers, struct_type_t->n_initializers, struct_type_t->m_alignment,
         struct_type_t->m_parent,
-        struct_type_t->m_kind_params, struct_type_t->n_kind_params));
+        struct_type_t->m_kind_params, struct_type_t->n_kind_params,
+        struct_type_t->m_kind_template));
 }
 
 ASR::symbol_t* SymbolDuplicator::duplicate_Enum(ASR::Enum_t* enum_t,

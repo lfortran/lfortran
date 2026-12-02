@@ -5626,28 +5626,6 @@ public:
         sync_pdt_specialization_symbols(clss, current_scope);
     }
 
-    bool is_pdt_instantiation_of(ASR::symbol_t* candidate_sym, ASR::symbol_t* template_sym) {
-        candidate_sym = ASRUtils::symbol_get_past_external(candidate_sym);
-        template_sym = ASRUtils::symbol_get_past_external(template_sym);
-        if (candidate_sym == nullptr || template_sym == nullptr ||
-            !ASR::is_a<ASR::Struct_t>(*candidate_sym) ||
-            !ASR::is_a<ASR::Struct_t>(*template_sym)) {
-            return false;
-        }
-
-        ASR::Struct_t* candidate_struct = ASR::down_cast<ASR::Struct_t>(candidate_sym);
-        ASR::Struct_t* template_struct = ASR::down_cast<ASR::Struct_t>(template_sym);
-        if (template_struct->n_kind_params == 0) {
-            return false;
-        }
-
-        std::string template_name = template_struct->m_name;
-        std::string candidate_name = candidate_struct->m_name;
-        return startswith(candidate_name, template_name + "_") &&
-            ASRUtils::symbol_parent_symtab(candidate_sym) ==
-                ASRUtils::symbol_parent_symtab(template_sym);
-    }
-
     bool arg_type_equal_to_class(ASR::expr_t* var_expr, ASR::symbol_t* clss_sym) {
         ASR::ttype_t* var_type = ASRUtils::expr_type(var_expr);
         // Get past pointer type if present

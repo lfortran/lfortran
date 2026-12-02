@@ -1,0 +1,5 @@
+ASR verify pass error [asr.verify.struct.kind_template_is_struct]: Struct::m_kind_template of 'base' must be a derived type that is not a kind specialization
+   --> tests/asr/verify/struct_kind_template_is_function.asr:102:21
+    |
+102 |             "base" (Struct
+    |                     ^^^^^^ failed here
