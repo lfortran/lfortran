@@ -13733,23 +13733,38 @@ public:
         tmp = llvm_utils->CreateLoad2(llvm::Type::getInt1Ty(context), res);
     }
 
-    // True if `ptr` is an associate name or a local variable without save of the current scope.
+    // True if `ptr` is a local variable without save of the procedure or program being compiled.
     bool is_pointer_local_to_current_scope(ASR::expr_t* ptr) {
         if (!ASR::is_a<ASR::Var_t>(*ptr)) {
             return false;
         }
-        ASR::symbol_t* sym = ASR::down_cast<ASR::Var_t>(ptr)->m_v;
+        ASR::symbol_t* sym = ASRUtils::symbol_get_past_external(
+            ASR::down_cast<ASR::Var_t>(ptr)->m_v);
         if (!ASR::is_a<ASR::Variable_t>(*sym)) {
             return false;
         }
-        ASR::symbol_t* owner = ASRUtils::get_asr_owner(sym);
-        if (owner && ASR::is_a<ASR::AssociateBlock_t>(*owner)) {
-            return true;
-        }
         ASR::Variable_t* var = ASR::down_cast<ASR::Variable_t>(sym);
-        return var->m_parent_symtab == current_scope &&
-            var->m_intent == ASR::intentType::Local &&
-            var->m_storage != ASR::storage_typeType::Save;
+        if (var->m_intent != ASR::intentType::Local) {
+            return false;
+        }
+        // BLOCK and ASSOCIATE are lowered inline, so look past them to the procedure.
+        auto frame_owner = [](SymbolTable* s) -> ASR::symbol_t* {
+            for (; s != nullptr; s = s->parent) {
+                if (s->asr_owner && ASR::is_a<ASR::symbol_t>(*s->asr_owner)) {
+                    ASR::symbol_t* owner = ASR::down_cast<ASR::symbol_t>(s->asr_owner);
+                    if (ASR::is_a<ASR::Function_t>(*owner) || ASR::is_a<ASR::Program_t>(*owner)) {
+                        return owner;
+                    }
+                }
+            }
+            return nullptr;
+        };
+        ASR::symbol_t* owner = frame_owner(var->m_parent_symtab);
+        if (owner == nullptr || owner != frame_owner(current_scope)) {
+            return false;
+        }
+        return ASR::is_a<ASR::Program_t>(*owner) ||
+            var->m_storage == ASR::storage_typeType::Default;
     }
 
     // Check if the expression is a component array: an array formed by
