@@ -20740,16 +20740,21 @@ public:
                             )
                         );
                     current_scope->add_symbol(tmp_name, tmp_sym);
-                    current_body->push_back(
-                        al, ASRUtils::STMT(
-                            ASR::make_Assignment_t(
-                                al, val->base.loc,
-                                ASRUtils::EXPR(
-                                    ASR::make_Var_t(al, val->base.loc, tmp_sym)
-                                ),
-                                val, nullptr, false, false, false, false)
-                        )
-                    );
+                    ASR::expr_t* tmp_var = ASRUtils::EXPR(
+                        ASR::make_Var_t(al, val->base.loc, tmp_sym));
+                    if (ASRUtils::is_pointer(tmp_type)) {
+                        // A pointer result is the pointer itself: associate
+                        // the temporary with its target, so that pointer,
+                        // target and intent(inout) dummies see the target.
+                        current_body->push_back(al, ASRUtils::STMT(
+                            ASRUtils::make_Associate_t_util(al,
+                                val->base.loc, tmp_var, val)));
+                    } else {
+                        current_body->push_back(al, ASRUtils::STMT(
+                            ASR::make_Assignment_t(al, val->base.loc,
+                                tmp_var, val, nullptr, false, false, false,
+                                false)));
+                    }
                     arg.m_value =
                         ASRUtils::EXPR(
                             ASR::make_Var_t(al, val->base.loc, tmp_sym)
