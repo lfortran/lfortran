@@ -27,6 +27,7 @@
 #include <llvm/IR/LLVMContext.h>
 #include <llvm/IR/Module.h>
 #include <llvm/IR/MDBuilder.h>
+#include <llvm/IR/ValueHandle.h>
 #include <llvm/IR/Operator.h>
 #include <llvm/IR/GetElementPtrTypeIterator.h>
 #include <llvm/IR/Type.h>
@@ -5726,6 +5727,7 @@ public:
             }
         }
         record_component_data_address(x.base, tmp);
+        record_variable_element_address(x, tmp);
         current_der_type_name = array_der_type_name;
         if( ASR::is_a<ASR::StructType_t>(*ASRUtils::extract_type(x.m_type)) && !ASRUtils::is_class_type(x.m_type) ) {
             current_der_type_name = get_type_key(
@@ -11408,6 +11410,290 @@ public:
     // for the variable reads or writes, so these accesses are "descriptor".
     std::set<llvm::Value*> descriptor_pointer_globals;
 
+    // Under --fast the elements of distinct allocatable arrays named by
+    // variables of one procedure get alias scopes, so that LLVM knows that
+    // a store to an element of one does not change an element of another
+    // (see add_variable_alias_scopes). An allocatable variable without the
+    // TARGET or POINTER attribute is the only name of its storage within a
+    // procedure: a pointer cannot be associated with it, an ASSOCIATE name
+    // or an inlined dummy argument is a pointer (and its accesses stay
+    // without scope), and an allocatable dummy argument cannot be accessed
+    // through another name while it is modified (F2018 15.5.2.13). Only a
+    // move of the allocation gives the same storage another name, so each
+    // procedure leaves out the variables it moves (moved_variables), and no
+    // scopes are given at all if the allocation of a variable that another
+    // procedure can name moves to another such variable
+    // (allocation_moves_between_names), which MOVE_ALLOC does.
+    struct VariableElementAddress {
+        llvm::WeakVH address;
+        llvm::Function *function;
+        const ASR::Variable_t *variable;
+    };
+    std::vector<VariableElementAddress> variable_element_addresses;
+    std::map<llvm::Function*, std::set<const ASR::Variable_t*>> moved_variables;
+    bool allocation_moves_between_names = false;
+
+    // The variable that `array` names, if any.
+    static const ASR::Variable_t* named_variable(ASR::expr_t *array) {
+        array = ASRUtils::get_past_array_physical_cast(array);
+        if (!ASR::is_a<ASR::Var_t>(*array)) {
+            return nullptr;
+        }
+        ASR::symbol_t *sym = ASRUtils::symbol_get_past_external(
+            ASR::down_cast<ASR::Var_t>(array)->m_v);
+        if (!ASR::is_a<ASR::Variable_t>(*sym)) {
+            return nullptr;
+        }
+        return ASR::down_cast<ASR::Variable_t>(sym);
+    }
+
+    // Whether the elements of the allocatable array variable `v` can get
+    // an alias scope (see variable_element_addresses).
+    static bool is_scoped_allocatable_variable(const ASR::Variable_t *v) {
+        if (v == nullptr || !ASRUtils::is_allocatable(v->m_type) ||
+                ASRUtils::is_pointer(v->m_type) ||
+                !ASRUtils::is_array(v->m_type) ||
+                v->m_target_attr || v->m_value_attr ||
+                v->m_is_volatile || v->m_is_asynchronous ||
+                v->n_codims != 0 || v->m_common_block != nullptr ||
+                v->m_storage == ASR::storage_typeType::ResultArgument ||
+                ASRUtils::has_scoped_variable_attribute(*v,
+                    v->m_parent_symtab)) {
+            return false;
+        }
+        ASR::ttype_t *element_type = ASRUtils::type_get_past_array(
+            ASRUtils::type_get_past_allocatable(v->m_type));
+        if (!ASR::is_a<ASR::Integer_t>(*element_type) &&
+                !ASR::is_a<ASR::UnsignedInteger_t>(*element_type) &&
+                !ASR::is_a<ASR::Real_t>(*element_type) &&
+                !ASR::is_a<ASR::Complex_t>(*element_type) &&
+                !ASR::is_a<ASR::Logical_t>(*element_type)) {
+            return false;
+        }
+        return true;
+    }
+
+    // A pointer array variable of a procedure, such as the pointer to a
+    // section that array_struct_temporary creates, may be associated only
+    // with sections of one allocatable variable in that procedure. Its
+    // elements are then elements of that variable and get its scope
+    // (section_pointer_bases, see add_variable_alias_scopes). No pointer
+    // can otherwise be associated with an allocatable variable without the
+    // TARGET attribute.
+    struct PointerElementAddress {
+        llvm::WeakVH address;
+        llvm::Function *function;
+        const ASR::Variable_t *pointer;
+    };
+    std::vector<PointerElementAddress> pointer_element_addresses;
+    // For each procedure and pointer variable: the allocatable variable of
+    // whose sections each association of the pointer is, or nullptr if
+    // some association is not to a section of such a variable.
+    std::map<llvm::Function*, std::map<const ASR::Variable_t*,
+        const ASR::Variable_t*>> section_pointer_bases;
+
+    static bool is_procedure_pointer_array(const ASR::Variable_t *p) {
+        return p != nullptr && ASRUtils::is_pointer(p->m_type) &&
+            ASRUtils::is_array(p->m_type) &&
+            p->m_intent == ASR::intentType::Local &&
+            ASRUtils::has_own_storage(*p) &&
+            !p->m_is_volatile && !p->m_is_asynchronous;
+    }
+
+    void record_variable_element_address(const ASR::ArrayItem_t &x,
+            llvm::Value *address) {
+        if (!alias_info_enabled() || !address->getType()->isPointerTy() ||
+                builder->GetInsertBlock() == nullptr) {
+            return;
+        }
+        llvm::Function *F = builder->GetInsertBlock()->getParent();
+        const ASR::Variable_t *v = named_variable(x.m_v);
+        if (is_scoped_allocatable_variable(v)) {
+            variable_element_addresses.push_back({llvm::WeakVH(address), F, v});
+        } else if (is_procedure_pointer_array(v)) {
+            pointer_element_addresses.push_back({llvm::WeakVH(address), F, v});
+        }
+    }
+
+    // Notes the variable whose section the pointer association `x` is
+    // to (see section_pointer_bases).
+    void note_pointer_association(const ASR::Associate_t &x) {
+        if (!alias_info_enabled() || builder->GetInsertBlock() == nullptr) {
+            return;
+        }
+        const ASR::Variable_t *p = named_variable(x.m_target);
+        if (p == nullptr) {
+            return;
+        }
+        const ASR::Variable_t *base = nullptr;
+        if (x.m_form == ASR::pointer_bounds_formType::NoPointerBounds &&
+                ASR::is_a<ASR::ArraySection_t>(*x.m_value)) {
+            base = named_variable(
+                ASR::down_cast<ASR::ArraySection_t>(x.m_value)->m_v);
+            if (!is_scoped_allocatable_variable(base)) {
+                base = nullptr;
+            }
+        }
+        auto &bases = section_pointer_bases[
+            builder->GetInsertBlock()->getParent()];
+        auto it = bases.find(p);
+        if (it == bases.end()) {
+            bases[p] = base;
+        } else if (it->second != base) {
+            it->second = nullptr;
+        }
+    }
+
+    // Whether only the procedure that declares `v` can name it: a local
+    // variable of a procedure, not a dummy argument, a module variable or
+    // a variable of a host.
+    static bool is_procedure_local_name(const ASR::Variable_t &v) {
+        if (v.m_intent != ASR::intentType::Local ||
+                !ASRUtils::has_own_storage(v)) {
+            return false;
+        }
+        ASR::asr_t *owner = v.m_parent_symtab->asr_owner;
+        return !(owner != nullptr && ASR::is_a<ASR::symbol_t>(*owner) &&
+            ASR::is_a<ASR::Module_t>(*ASR::down_cast<ASR::symbol_t>(owner)));
+    }
+
+    // Notes the variables whose allocation the move assignment `x`
+    // transfers (see variable_element_addresses).
+    void note_allocation_move(const ASR::Assignment_t &x) {
+        if (!alias_info_enabled() || builder->GetInsertBlock() == nullptr) {
+            return;
+        }
+        llvm::Function *F = builder->GetInsertBlock()->getParent();
+        int non_local_names = 0;
+        for (ASR::expr_t *e: {x.m_target, x.m_value}) {
+            e = ASRUtils::get_past_array_physical_cast(e);
+            if (!ASR::is_a<ASR::Var_t>(*e)) {
+                continue;
+            }
+            ASR::symbol_t *sym = ASRUtils::symbol_get_past_external(
+                ASR::down_cast<ASR::Var_t>(e)->m_v);
+            if (!ASR::is_a<ASR::Variable_t>(*sym)) {
+                continue;
+            }
+            const ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(sym);
+            moved_variables[F].insert(v);
+            if (!is_procedure_local_name(*v)) {
+                non_local_names++;
+            }
+        }
+        if (non_local_names == 2) {
+            allocation_moves_between_names = true;
+        }
+    }
+
+    // Gives the loads and stores of the elements of each variable recorded
+    // in variable_element_addresses an alias scope of its own in a domain
+    // of its procedure, and marks them as not aliasing the elements of the
+    // other variables recorded in that procedure. The scopes of a procedure
+    // that LLVM inlines are cloned for each call, so they say nothing about
+    // the accesses of its caller.
+    void add_variable_alias_scopes() {
+        if (allocation_moves_between_names ||
+                variable_element_addresses.empty()) {
+            return;
+        }
+        std::map<llvm::Function*, std::map<llvm::Value*,
+            const ASR::Variable_t*>> addresses;
+        std::map<llvm::Function*, std::set<const ASR::Variable_t*>> variables;
+        std::vector<VariableElementAddress> all_addresses =
+            variable_element_addresses;
+        for (const PointerElementAddress &a: pointer_element_addresses) {
+            auto bases = section_pointer_bases.find(a.function);
+            if (bases == section_pointer_bases.end()) {
+                continue;
+            }
+            auto base = bases->second.find(a.pointer);
+            if (base != bases->second.end() && base->second != nullptr) {
+                all_addresses.push_back({a.address, a.function, base->second});
+            }
+        }
+        for (const VariableElementAddress &a: all_addresses) {
+            llvm::Value *address = a.address;
+            if (address == nullptr ||
+                    tbaa_functions.find(a.function) == tbaa_functions.end() ||
+                    moved_variables[a.function].count(a.variable)) {
+                continue;
+            }
+            addresses[a.function][address] = a.variable;
+            variables[a.function].insert(a.variable);
+        }
+        llvm::MDBuilder mdb(context);
+        for (auto &item: variables) {
+            llvm::Function *F = item.first;
+            if (item.second.size() < 2) {
+                continue;
+            }
+            llvm::MDNode *domain = mdb.createAnonymousAliasScopeDomain(
+                F->getName());
+            std::map<const ASR::Variable_t*, llvm::MDNode*> scope;
+            for (const ASR::Variable_t *v: item.second) {
+                scope[v] = mdb.createAnonymousAliasScope(domain, v->m_name);
+            }
+            std::map<const ASR::Variable_t*, llvm::MDNode*> scope_list, others;
+            for (const ASR::Variable_t *v: item.second) {
+                std::vector<llvm::Metadata*> other;
+                for (const ASR::Variable_t *w: item.second) {
+                    if (w != v) {
+                        other.push_back(scope[w]);
+                    }
+                }
+                scope_list[v] = llvm::MDNode::get(context, {scope[v]});
+                others[v] = llvm::MDNode::get(context, other);
+            }
+            std::map<llvm::Value*, const ASR::Variable_t*> &f_addresses =
+                addresses[F];
+            std::set<const ASR::Variable_t*> tagged;
+            for (llvm::BasicBlock &BB: *F) {
+                for (llvm::Instruction &I: BB) {
+                    llvm::Value *ptr = nullptr;
+                    if (llvm::LoadInst *load = llvm::dyn_cast<llvm::LoadInst>(&I)) {
+                        if (load->isSimple()) {
+                            ptr = load->getPointerOperand();
+                        }
+                    } else if (llvm::StoreInst *store =
+                            llvm::dyn_cast<llvm::StoreInst>(&I)) {
+                        if (store->isSimple()) {
+                            ptr = store->getPointerOperand();
+                        }
+                    }
+                    if (ptr == nullptr) {
+                        continue;
+                    }
+                    while (llvm::BitCastInst *cast =
+                            llvm::dyn_cast<llvm::BitCastInst>(ptr)) {
+                        ptr = cast->getOperand(0);
+                    }
+                    auto it = f_addresses.find(ptr);
+                    if (it == f_addresses.end()) {
+                        continue;
+                    }
+                    I.setMetadata(llvm::LLVMContext::MD_alias_scope,
+                        scope_list[it->second]);
+                    I.setMetadata(llvm::LLVMContext::MD_noalias,
+                        others[it->second]);
+                    tagged.insert(it->second);
+                }
+            }
+#if LLVM_VERSION_MAJOR >= 12
+            // The claims hold within one execution of the procedure. Each
+            // scope is declared at its entry, so that where the procedure
+            // is inlined into a loop, LLVM gives the copies of its body in
+            // different iterations (when it unrolls the loop) scopes of
+            // their own instead of treating them as one instance.
+            llvm::IRBuilder<> entry(&F->getEntryBlock(),
+                F->getEntryBlock().getFirstInsertionPt());
+            for (const ASR::Variable_t *v: tagged) {
+                entry.CreateNoAliasScopeDeclaration(scope_list[v]);
+            }
+#endif
+        }
+    }
+
     static bool is_dummy_array_storage(const ASR::Variable_t &arg) {
         if (arg.m_storage == ASR::storage_typeType::ResultArgument ||
                 arg.m_value_attr ||
@@ -11623,8 +11909,13 @@ public:
     llvm::MDNode* tbaa_access_tag(llvm::Value *ptr, llvm::Type *type,
             llvm::MDNode *descriptor, llvm::MDNode *data,
             llvm::MDNode *inline_component, llvm::MDNode *allocated_component) {
+        // A whole complex element is loaded and stored as its struct.
+        bool is_complex = type == llvm_utils->complex_type_4 ||
+            type == llvm_utils->complex_type_8 ||
+            type == llvm_utils->complex_type_10 ||
+            type == llvm_utils->complex_type_16;
         if (!type->isIntegerTy() && !type->isFloatingPointTy() &&
-                !type->isPointerTy()) {
+                !type->isPointerTy() && !is_complex) {
             return nullptr;
         }
         if (!type->isPointerTy() && !type->isIntegerTy(8)) {
@@ -14372,6 +14663,32 @@ public:
         }
     }
 
+    // Whether `target` is a pointer array variable of this procedure, whose
+    // descriptor is on the stack of the procedure from its entry on.
+    static bool owns_stack_descriptor(ASR::expr_t* target) {
+        if (!ASR::is_a<ASR::Var_t>(*target)) {
+            return false;
+        }
+        ASR::symbol_t* sym = ASR::down_cast<ASR::Var_t>(target)->m_v;
+        if (!ASR::is_a<ASR::Variable_t>(*sym)) {
+            return false;
+        }
+        ASR::Variable_t* v = ASR::down_cast<ASR::Variable_t>(sym);
+        return v->m_intent == ASR::intentType::Local &&
+            v->m_storage == ASR::storage_typeType::Default &&
+            ASRUtils::has_own_storage(*v) &&
+            ASRUtils::is_pointer(v->m_type) &&
+            ASRUtils::extract_physical_type(v->m_type) ==
+                ASR::array_physical_typeType::DescriptorArray &&
+            !ASRUtils::is_class_type(ASRUtils::extract_type(v->m_type)) &&
+            v->m_parent_symtab->asr_owner != nullptr &&
+            ASR::is_a<ASR::symbol_t>(*v->m_parent_symtab->asr_owner) &&
+            (ASR::is_a<ASR::Function_t>(*ASR::down_cast<ASR::symbol_t>(
+                v->m_parent_symtab->asr_owner)) ||
+             ASR::is_a<ASR::Program_t>(*ASR::down_cast<ASR::symbol_t>(
+                v->m_parent_symtab->asr_owner)));
+    }
+
     void handle_array_section_association_to_pointer(const ASR::Associate_t& x) {
         ASR::ttype_t* target_desc_type = ASRUtils::duplicate_type_with_empty_dims(al,
             ASRUtils::type_get_past_allocatable(
@@ -14417,6 +14734,15 @@ public:
         // the finalizer of a derived type would free that stack slot.
         llvm::Value* owned_desc = llvm_utils->CreateLoad2(
             target_type->getPointerTo(), target_desc);
+        // The descriptor of a pointer array variable of this procedure is
+        // on its stack, so the section is copied into it without testing
+        // it, which lets LLVM keep the descriptor in registers.
+        if (!ASRUtils::is_character(*target_desc_type) &&
+                owns_stack_descriptor(x.m_target)) {
+            builder->CreateStore(llvm_utils->CreateLoad2(target_type, target),
+                owned_desc);
+            return;
+        }
         llvm_utils->create_if_else(builder->CreateIsNull(owned_desc), [&]() {
             builder->CreateStore(target, target_desc);
         }, [&]() {
@@ -14452,6 +14778,7 @@ public:
     }
 
     void visit_Associate(const ASR::Associate_t& x) {
+        note_pointer_association(x);
         if (x.m_form != ASR::pointer_bounds_formType::NoPointerBounds) {
             handle_pointer_section_target(x);
         } else if( ASR::is_a<ASR::ArraySection_t>(*x.m_value) ) {
@@ -15361,6 +15688,9 @@ public:
         DeallocateStringsScope _scope(this);
         if (compiler_options.emit_debug_info) debug_emit_loc(x);
 
+        if (x.m_move_allocation) {
+            note_allocation_move(x);
+        }
         if (x.m_move_allocation && !ASRUtils::is_array(ASRUtils::expr_type(x.m_target))) {
             move_scalar_allocation(x.m_target, x.m_value);
             return;
@@ -32695,6 +33025,7 @@ Result<std::unique_ptr<LLVMModule>> asr_to_llvm(ASR::TranslationUnit_t &asr,
     try {
         v.visit_asr((ASR::asr_t&)asr);
         v.add_tbaa_metadata();
+        v.add_variable_alias_scopes();
         v.mark_fresh_allocations_noalias();
         v.mark_allocator_accessors_pure();
     } catch (const CodeGenError &e) {
