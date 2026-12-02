@@ -65,6 +65,7 @@
                       :member_function_types []
                       :is_cstruct true
                       :is_unlimited_polymorphic false
+                      :len_values []
                     )
                     :type_declaration (SymbolRef 2 "frame")
                     :abi :Source
@@ -129,6 +130,7 @@
                       :member_function_types []
                       :is_cstruct true
                       :is_unlimited_polymorphic false
+                      :len_values []
                     )
                     :dependencies []
                     :members [
@@ -144,6 +146,8 @@
                     :alignment nil
                     :parent nil
                     :kind_params []
+                    :type_params []
+                    :len_members []
                     :kind_template nil
                   )
                   "inner" (Function
@@ -169,6 +173,7 @@
                             :member_function_types []
                             :is_cstruct true
                             :is_unlimited_polymorphic false
+                            :len_values []
                           )
                           :type_declaration (SymbolRef 2 "frame")
                           :abi :Source
@@ -240,6 +245,7 @@
                           :member_function_types []
                           :is_cstruct true
                           :is_unlimited_polymorphic false
+                          :len_values []
                         )
                       ]
                       :return_var_type nil

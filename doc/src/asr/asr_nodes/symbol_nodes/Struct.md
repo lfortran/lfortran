@@ -12,7 +12,8 @@ Struct(symbol_table symtab, identifier name, ttype struct_signature,
     identifier* member_functions, abi abi, access access,
     bool is_packed, bool is_abstract, bool is_sequence,
     call_arg* initializers, expr? alignment, symbol? parent,
-    identifier* kind_params, symbol? kind_template)
+    identifier* kind_params, identifier* type_params,
+    len_member* len_members, symbol? kind_template)
 ```
 
 ### Arguments
@@ -34,6 +35,8 @@ Struct(symbol_table symtab, identifier name, ttype struct_signature,
 | `alignment` | an explicit alignment in bytes, or `nil`. |
 | `parent` | the type this one extends, or `nil`. |
 | `kind_params` | the names of the kind type parameters of the type. |
+| `type_params` | the names of all type parameters, kind and length, of the type's own derived-type-stmt, in the order it lists them; the parameters of a parent type are not repeated. Empty for a type without length type parameters. |
+| `len_members` | one [len_member](../helper_nodes/len_member.md) for each component whose declared type depends on a length type parameter. |
 | `kind_template` | for a specialization of a type with kind type parameters, the type it was made from (whose own `kind_template` is `nil`); `nil` otherwise. |
 
 ### Return values
@@ -50,6 +53,17 @@ holds the component types.
 `members` is authoritative for layout. The symbol table is a mapping and says
 nothing about order, so a backend that walks components must walk `members` and
 look each name up, never iterate the symbol table.
+
+A length type parameter is a data component of its own: an integer
+[Variable](Variable.md) of `Default` storage, listed in `members` and in
+`type_params`, whose `symbolic_value` is the default value, if there is one.
+Every object holds the values of its length type parameters. A kind type
+parameter is a `Parameter` [Variable](Variable.md) instead, whose value is
+known at compile time. The components whose sizes depend on the length type
+parameters are listed in `len_members`, and their member Variables have an
+allocatable storage type (see [len_member](../helper_nodes/len_member.md)).
+The values of the length type parameters of a declared entity are the
+`len_values` of its [StructType](../type_nodes/StructType.md).
 
 Kind type parameters are not represented in the types of entities: the
 frontend makes a separate Struct for each combination of kind type parameter
@@ -72,6 +86,12 @@ An ASR text document that uses it:
 :language: clojure
 ```
 
+A type with length type parameters:
+
+```{literalinclude} ../../examples/struct_len_params.asr
+:language: clojure
+```
+
 ## See Also
 
-[StructType](../type_nodes/StructType.md), [StructInstanceMember](../expression_nodes/StructInstanceMember.md), [StructConstructor](../expression_nodes/StructConstructor.md), [StructMethodDeclaration](StructMethodDeclaration.md), [Union](Union.md)
+[len_member](../helper_nodes/len_member.md), [type_param_value](../helper_nodes/type_param_value.md), [StructType](../type_nodes/StructType.md), [StructInstanceMember](../expression_nodes/StructInstanceMember.md), [StructConstructor](../expression_nodes/StructConstructor.md), [StructMethodDeclaration](StructMethodDeclaration.md), [Union](Union.md)

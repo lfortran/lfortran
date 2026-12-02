@@ -31,6 +31,7 @@
                                         []
                                         .true.
                                         .false.
+                                        []
                                     )
                                     7 toml_tokenizer_
                                     Source
@@ -65,11 +66,13 @@
                                                     []
                                                     .true.
                                                     .false.
+                                                    []
                                                 )
                                             )]
                                             []
                                             .false.
                                             .false.
+                                            []
                                         )
                                     )
                                     7 toml_tokenizer
@@ -171,11 +174,13 @@
                                                                 []
                                                                 .true.
                                                                 .false.
+                                                                []
                                                             )
                                                         )]
                                                         []
                                                         .false.
                                                         .false.
+                                                        []
                                                     )
                                                     2 toml_tokenizer
                                                     Source
@@ -208,6 +213,7 @@
                                                             []
                                                             .true.
                                                             .false.
+                                                            []
                                                         )
                                                     )
                                                     2 toml_table
@@ -236,11 +242,13 @@
                                                     []
                                                     .true.
                                                     .false.
+                                                    []
                                                 )
                                             )]
                                             []
                                             .false.
                                             .false.
+                                            []
                                         )]
                                         ()
                                         Source
@@ -270,6 +278,7 @@
                                                     []
                                                     .true.
                                                     .false.
+                                                    []
                                                 )
                                             )
                                             ()
@@ -327,6 +336,7 @@
                                         []
                                         .true.
                                         .false.
+                                        []
                                     )
                                     []
                                     [inline]
@@ -339,6 +349,8 @@
                                     []
                                     ()
                                     ()
+                                    []
+                                    []
                                     []
                                     ()
                                 ),
@@ -360,6 +372,7 @@
                                                                 []
                                                                 .true.
                                                                 .false.
+                                                                []
                                                             )
                                                         )
                                                         (Var 4 current)
@@ -371,6 +384,7 @@
                                                                 []
                                                                 .true.
                                                                 .false.
+                                                                []
                                                             )
                                                         )
                                                         (Var 4 current)
@@ -382,6 +396,7 @@
                                                             []
                                                             .true.
                                                             .false.
+                                                            []
                                                         )
                                                     )
                                                     2 toml_table
@@ -409,11 +424,13 @@
                                                 []
                                                 .true.
                                                 .false.
+                                                []
                                             )
                                         )]
                                         []
                                         .true.
                                         .false.
+                                        []
                                     )
                                     [toml_table]
                                     [current]
@@ -426,6 +443,8 @@
                                     []
                                     ()
                                     ()
+                                    []
+                                    []
                                     []
                                     ()
                                 ),
@@ -442,6 +461,7 @@
                                         []
                                         .true.
                                         .false.
+                                        []
                                     )
                                     []
                                     []
@@ -454,6 +474,8 @@
                                     []
                                     ()
                                     2 toml_tokenizer
+                                    []
+                                    []
                                     []
                                     ()
                                 )

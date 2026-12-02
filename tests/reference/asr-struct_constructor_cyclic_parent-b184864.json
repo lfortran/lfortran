@@ -2,12 +2,12 @@
     "basename": "asr-struct_constructor_cyclic_parent-b184864",
     "cmd": "lfortran --show-asr --no-color {infile} -o {outfile}",
     "infile": "tests/asr/verify/struct_constructor_cyclic_parent.asr",
-    "infile_hash": "00b1bee5218a86d702a1743c359454e7dd7da44c2b75dcb3526ab679",
+    "infile_hash": "3e7c0d18c50cd8a4a3dc3a50c782eee7f3f5e0c16d0e6be3eae7744d",
     "outfile": null,
     "outfile_hash": null,
     "stdout": null,
     "stdout_hash": null,
     "stderr": "asr-struct_constructor_cyclic_parent-b184864.stderr",
-    "stderr_hash": "c14dba3f3035f563c43e70f39f5f035e1497be7bc184ef82b62bce36",
+    "stderr_hash": "d62bf2775bcdc4509511f1259ebf7b58690fcb715032d6d37eeb9cd0",
     "returncode": 2
 }

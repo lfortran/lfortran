@@ -33,6 +33,7 @@
                     :member_function_types []
                     :is_cstruct true
                     :is_unlimited_polymorphic false
+                    :len_values []
                   )
                 :value nil
                 )
@@ -48,6 +49,7 @@
                   :member_function_types []
                   :is_cstruct true
                   :is_unlimited_polymorphic false
+                  :len_values []
                 )
                 :dims [
                   (dimension
@@ -141,6 +143,7 @@
                 :member_function_types []
                 :is_cstruct true
                 :is_unlimited_polymorphic false
+                :len_values []
               )
               :dependencies []
               :members [
@@ -156,6 +159,8 @@
               :alignment nil
               :parent nil
               :kind_params []
+              :type_params []
+              :len_members []
               :kind_template nil
             )
           }

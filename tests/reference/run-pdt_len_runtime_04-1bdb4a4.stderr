@@ -1,0 +1,5 @@
+runtime error: length type parameter mismatch in intrinsic assignment: the expression has n = 4, but variable 'x' is declared with n = 3
+  --> tests/errors/pdt_len_runtime_04.f90:16:9
+   |
+16 |         x = y   ! Error: x has the nondeferred len 3, y%n is 4
+   |         ^^^^^ the variable and the expression must have equal length type parameters

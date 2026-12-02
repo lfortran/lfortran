@@ -17,6 +17,7 @@
                 []
                 true
                 false
+                []
               )
               []
               []
@@ -29,6 +30,8 @@
               []
               nil
               nil
+              []
+              []
               []
               nil
             )
@@ -43,6 +46,7 @@
                 []
                 true
                 false
+                []
               )
               []
               []
@@ -55,6 +59,8 @@
               []
               nil
               (SymbolRef 1 "base")
+              []
+              []
               []
               nil
             )

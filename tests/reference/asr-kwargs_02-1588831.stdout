@@ -74,6 +74,7 @@
                                                         []
                                                         .false.
                                                         .false.
+                                                        []
                                                     )
                                                     2 logger_type
                                                     Source
@@ -125,6 +126,7 @@
                                             []
                                             .false.
                                             .false.
+                                            []
                                         )
                                         (String 1 () AssumedLength DescriptorString)
                                         (Integer 4)]
@@ -232,6 +234,7 @@
                                                         []
                                                         .false.
                                                         .false.
+                                                        []
                                                     )
                                                     2 logger_type
                                                     Source
@@ -283,6 +286,7 @@
                                             []
                                             .false.
                                             .false.
+                                            []
                                         )
                                         (Integer 4)
                                         (String 1 () AssumedLength DescriptorString)
@@ -348,6 +352,7 @@
                                         []
                                         .true.
                                         .false.
+                                        []
                                     )
                                     []
                                     []
@@ -360,6 +365,8 @@
                                     []
                                     ()
                                     ()
+                                    []
+                                    []
                                     []
                                     ()
                                 )

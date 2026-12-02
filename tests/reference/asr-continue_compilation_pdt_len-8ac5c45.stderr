@@ -1,0 +1,475 @@
+semantic error: the type parameter 'n' of the derived type 't' is not declared
+  --> tests/errors/continue_compilation_pdt_len.f90:13:18
+   |
+13 |     type :: t(k, n)
+   |                  ^ help: declare it in the type definition, e.g. with `integer, len :: n` or `integer, kind :: n`
+
+semantic error: the type parameter 'n' must be declared with the KIND or LEN attribute
+  --> tests/errors/continue_compilation_pdt_len.f90:27:20
+   |
+27 |         integer :: n
+   |                    ^ declared here without KIND or LEN, which makes it a component
+   |
+26 |     type :: t(n)
+   |               ~ listed here as a type parameter
+
+semantic error: 'm' is not in the type parameter list of the derived type 't'
+  --> tests/errors/continue_compilation_pdt_len.f90:39:28
+   |
+39 |         integer, len :: n, m
+   |                            ^ declared here as a type parameter
+
+semantic error: the type parameter 'n' appears more than once in the type parameter list of the derived type 't'
+  --> tests/errors/continue_compilation_pdt_len.f90:50:18
+   |
+50 |     type :: t(n, n)
+   |                  ^ repeated here
+   |
+50 |     type :: t(n, n)
+   |               ~ first listed here
+
+semantic error: the type parameter 'n' is declared more than once
+  --> tests/errors/continue_compilation_pdt_len.f90:62:25
+   |
+62 |         integer, len :: n
+   |                         ^ declared again here
+   |
+61 |         integer, len :: n
+   |                         ~ first declared here
+
+semantic error: a type parameter cannot have both the KIND and the LEN attribute
+  --> tests/errors/continue_compilation_pdt_len.f90:74:24
+   |
+74 |         integer, kind, len :: n
+   |                        ^^^ 
+
+semantic error: a type parameter must be of type integer
+  --> tests/errors/continue_compilation_pdt_len.f90:86:9
+   |
+86 |         real, len :: n
+   |         ^^^^ 
+
+semantic error: a type parameter must be a scalar
+  --> tests/errors/continue_compilation_pdt_len.f90:98:25
+   |
+98 |         integer, len :: n(2)
+   |                         ^^^^ declared with an array specification
+
+semantic error: only the KIND or the LEN attribute can be given to a type parameter
+   --> tests/errors/continue_compilation_pdt_len.f90:109:23
+    |
+109 |         integer, len, allocatable :: n
+    |                       ^^^^^^^^^^^ not allowed for a type parameter
+
+semantic error: only the KIND or the LEN attribute can be given to a type parameter
+   --> tests/errors/continue_compilation_pdt_len.f90:121:23
+    |
+121 |         integer, len, private :: n
+    |                       ^^^^^^^ not allowed for a type parameter
+
+semantic error: the LEN attribute is allowed only for a type parameter of a derived type
+   --> tests/errors/continue_compilation_pdt_len.f90:130:14
+    |
+130 |     integer, len :: n
+    |              ^^^ 
+
+semantic error: a sequence type cannot have type parameters
+   --> tests/errors/continue_compilation_pdt_len.f90:138:9
+    |
+138 |         sequence
+    |         ^^^^^^^^ the derived type 't' has type parameters
+
+semantic error: a derived type with the BIND attribute cannot have type parameters
+   --> tests/errors/continue_compilation_pdt_len.f90:151:11
+    |
+151 |     type, bind(c) :: t(k)
+    |           ^^^^^^^ 
+
+semantic error: the component 'a' cannot have a default initialization, because its array bounds or type parameters depend on a length type parameter
+   --> tests/errors/continue_compilation_pdt_len.f90:169:27
+    |
+169 |         integer :: a(n) = 0
+    |                           ^ 
+
+semantic error: the component 's' cannot have a default initialization, because its array bounds or type parameters depend on a length type parameter
+   --> tests/errors/continue_compilation_pdt_len.f90:181:33
+    |
+181 |         character(len=n) :: s = 'x'
+    |                                 ^^^ 
+
+semantic error: an assumed type parameter value `*` is not allowed in a component declaration
+   --> tests/errors/continue_compilation_pdt_len.f90:197:20
+    |
+197 |         type(inner(*)) :: c
+    |                    ^ help: use a component specification expression or a deferred value `:` with ALLOCATABLE or POINTER
+
+semantic error: too many type parameter values for the derived type 't'
+   --> tests/errors/continue_compilation_pdt_len.f90:216:15
+    |
+216 |     type(t(3, 4)) :: x
+    |               ^ 
+
+semantic error: the type parameter 'n' of the derived type 't' has no default value, so it must be given a value
+   --> tests/errors/continue_compilation_pdt_len.f90:228:5
+    |
+228 |     type(t) :: x
+    |     ^^^^^^^^^^^^ 
+
+semantic error: 'm' is not a type parameter of the derived type 't'
+   --> tests/errors/continue_compilation_pdt_len.f90:240:17
+    |
+240 |     type(t(n=3, m=3)) :: x
+    |                 ^^^ 
+
+semantic error: a positional type parameter value cannot follow a keyword type parameter value
+   --> tests/errors/continue_compilation_pdt_len.f90:252:17
+    |
+252 |     type(t(n=3, 4)) :: x
+    |                 ^ 
+
+semantic error: the type parameter 'n' is given more than one value
+   --> tests/errors/continue_compilation_pdt_len.f90:265:15
+    |
+265 |     type(t(3, n=4)) :: x
+    |               ^^^ 
+
+semantic error: derived type `plain` has no type parameters
+   --> tests/errors/continue_compilation_pdt_len.f90:276:16
+    |
+276 |     type(plain(3)) :: x
+    |                ^ 
+
+semantic error: the value of the length type parameter 'n' must be of type integer, not real(4)
+   --> tests/errors/continue_compilation_pdt_len.f90:288:12
+    |
+288 |     type(t(2.5)) :: x
+    |            ^^^ 
+
+semantic error: the value of the kind type parameter 'k' must be a constant expression
+   --> tests/errors/continue_compilation_pdt_len.f90:302:12
+    |
+302 |     type(t(m, 3)) :: x
+    |            ^ 
+
+semantic error: the kind type parameter 'k' cannot be assumed or deferred
+   --> tests/errors/continue_compilation_pdt_len.f90:317:16
+    |
+317 |         type(t(*, *)), intent(in) :: x
+    |                ^ 
+
+semantic error: the kind type parameter 'k' cannot be assumed or deferred
+   --> tests/errors/continue_compilation_pdt_len.f90:331:12
+    |
+331 |     type(t(:, :)), allocatable :: x
+    |            ^ 
+
+semantic error: a deferred type parameter value `:` is allowed only for an entity with the ALLOCATABLE or POINTER attribute
+   --> tests/errors/continue_compilation_pdt_len.f90:346:12
+    |
+346 |     type(t(:)) :: x
+    |            ^ 'x' is neither allocatable nor a pointer
+
+semantic error: a deferred type parameter value `:` is allowed only for an entity with the ALLOCATABLE or POINTER attribute
+   --> tests/errors/continue_compilation_pdt_len.f90:360:16
+    |
+360 |         type(t(:)), intent(in) :: x
+    |                ^ 'x' is neither allocatable nor a pointer
+
+semantic error: an assumed type parameter value `*` is allowed only for a dummy argument
+   --> tests/errors/continue_compilation_pdt_len.f90:385:12
+    |
+385 |     type(t(*)) :: x
+    |            ^ 'x' is not a dummy argument
+
+semantic error: an assumed type parameter value `*` is allowed only for a dummy argument
+   --> tests/errors/continue_compilation_pdt_len.f90:397:12
+    |
+397 |     type(t(*)), parameter :: c = t(3)([1, 2, 3])
+    |            ^ only a named constant of type character can assume its length
+
+semantic error: the variable 'm' is local to this scoping unit, so it cannot appear in a specification expression
+   --> tests/errors/continue_compilation_pdt_len.f90:415:12
+    |
+415 |     type(t(m)) :: x
+    |            ^ the value of 'm' is read to give a length type parameter value
+    |
+414 |     integer :: m = 3
+    |                ~~~~~ 'm' is declared here
+
+semantic error: an automatic object cannot have the SAVE attribute
+   --> tests/errors/continue_compilation_pdt_len.f90:427:25
+    |
+427 |     type(t(m)), save :: x
+    |                         ^ 'x' has the SAVE attribute
+    |
+427 |     type(t(m)), save :: x
+    |            ~ 'x' is an automatic object, because this type parameter value is not a constant expression
+
+semantic error: an automatic object cannot be initialized
+   --> tests/errors/continue_compilation_pdt_len.f90:440:23
+    |
+440 |     type(t(m)) :: x = t(3)([1, 2, 3])
+    |                       ^^^^^^^^^^^^^^^ 
+    |
+440 |     type(t(m)) :: x = t(3)([1, 2, 3])
+    |            ~ 'x' is an automatic object, because this type parameter value is not a constant expression
+
+semantic error: the optional dummy argument 'm' cannot appear in a specification expression
+   --> tests/errors/continue_compilation_pdt_len.f90:453:12
+    |
+453 |     type(t(m)) :: x
+    |            ^ the value of 'm' is read to give a length type parameter value
+
+semantic error: a length type parameter value of a named constant must be a constant expression
+   --> tests/errors/continue_compilation_pdt_len.f90:466:12
+    |
+466 |     type(t(m)), parameter :: c = t(3)([1, 2, 3])
+    |            ^ 
+
+semantic error: a length type parameter of the result of elemental function 'f' can use dummy argument 'm' only as the argument of an inquiry function such as size
+   --> tests/errors/continue_compilation_pdt_len.f90:482:16
+    |
+482 |         type(t(m)) :: r
+    |                ^ 
+
+semantic error: a dummy argument of a procedure with the BIND attribute must be interoperable, so it cannot be of a parameterized derived type
+   --> tests/errors/continue_compilation_pdt_len.f90:778:35
+    |
+778 |         type(t(4)), intent(in) :: x
+    |                                   ^ 'x' is of a parameterized derived type
+
+semantic error: ambiguous interfaces in generic 'show' for 'show3' and 'show4'
+   --> tests/errors/continue_compilation_pdt_len.f90:793:9
+    |
+793 |         module procedure show3, show4
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 'show4' is not distinguishable from 'show3' by its arguments
+
+semantic error: all length type parameters of the passed-object dummy argument 'self' of 'show' must be assumed
+   --> tests/errors/continue_compilation_pdt_len.f90:822:17
+    |
+822 |         class(t(3)), intent(in) :: self
+    |                 ^ help: use `*` for this length type parameter
+    |
+818 |         procedure :: show
+    |         ~~~~~~~~~~~~~~~~~~ type-bound procedure
+
+semantic error: the passed-object dummy argument 'self' of 'show' cannot be allocatable
+   --> tests/errors/continue_compilation_pdt_len.f90:839:49
+    |
+839 |         class(t(:)), allocatable, intent(in) :: self
+    |                                                 ^^^^ 
+    |
+835 |         procedure :: show
+    |         ~~~~~~~~~~~~~~~~~~ type-bound procedure
+
+warning: Passed-object dummy argument 'self' of type-bound procedure 'show' has the POINTER attribute, which is a non-standard extension.
+   --> tests/errors/continue_compilation_pdt_len.f90:852:9
+    |
+852 |         procedure :: show
+    |         ^^^^^^^^^^^^^^^^^^ 
+
+semantic error: all length type parameters of the dummy argument of the final subroutine 'fin' of 't' must be assumed
+   --> tests/errors/continue_compilation_pdt_len.f90:873:16
+    |
+873 |         type(t(3)), intent(inout) :: x
+    |                ^ help: use `*` for this length type parameter
+
+semantic error: the final subroutines 'fin_a' and 'fin_b' of 't' have dummy arguments with the same kind type parameters and rank
+   --> tests/errors/continue_compilation_pdt_len.f90:896:45
+    |
+896 |         type(t(k=4, n=*)), intent(inout) :: x
+    |                                             ^ 
+    |
+892 |         type(t(4, *)), intent(inout) :: x
+    |                                         ~ the dummy argument of 'fin_a'
+
+semantic error: all length type parameters of the dtv argument of the defined input/output procedure 'wr' must be assumed
+   --> tests/errors/continue_compilation_pdt_len.f90:914:17
+    |
+914 |         class(t(3)), intent(in) :: dtv
+    |                 ^ help: use `*` for this length type parameter
+
+semantic error: the type parameter 'n' of the derived type 'ext' has the same name as a type parameter of its parent type 'base'
+   --> tests/errors/continue_compilation_pdt_len.f90:937:32
+    |
+937 |     type, extends(base) :: ext(n)
+    |                                ^ 'n' is inherited from 'base'
+
+semantic error: the variable 'm' is local to this scoping unit, so it cannot appear in a specification expression
+    --> tests/errors/continue_compilation_pdt_len.f90:1057:12
+     |
+1057 |     type(t(m)) :: x
+     |            ^ the value of 'm' is read to give a length type parameter value
+     |
+1056 |     integer :: m
+     |                ~ 'm' is declared here
+
+semantic error: a deferred type parameter value `:` is not allowed in a structure constructor
+   --> tests/errors/continue_compilation_pdt_len.f90:374:11
+    |
+374 |     x = t(:)([1.0, 2.0])
+    |           ^ help: give the type parameter a value
+
+semantic error: the type parameter 'n' of the derived type 't' has no default value, so it must be given a value
+   --> tests/errors/continue_compilation_pdt_len.f90:501:9
+    |
+501 |     x = t([1.0, 2.0, 3.0])
+    |         ^^^^^^^^^^^^^^^^^^ help: type parameters are not inferred from the component values; give them before the component values, e.g. `t(n)(...)`
+
+semantic error: the values of an array constructor without a type-spec must have the same declared type and kind type parameter values
+   --> tests/errors/continue_compilation_pdt_len.f90:517:23
+    |
+517 |     print *, size([x, y])
+    |                       ^ 
+    |
+517 |     print *, size([x, y])
+    |                    ~ the type of the first value
+
+semantic error: a type parameter inquiry is not a variable, so it cannot be assigned to
+   --> tests/errors/continue_compilation_pdt_len.f90:533:5
+    |
+533 |     x%n = 4
+    |     ^^^ 'n' is a type parameter of the derived type 't', not a component
+
+semantic error: a type parameter inquiry is not a variable, so it cannot be an input item
+   --> tests/errors/continue_compilation_pdt_len.f90:545:13
+    |
+545 |     read *, x%n
+    |             ^^^ 'n' is a type parameter of the derived type 't', not a component
+
+semantic error: Variable 'x' doesn't have any member named, 'm'.
+   --> tests/errors/continue_compilation_pdt_len.f90:557:14
+    |
+557 |     print *, x%m
+    |              ^^^ 
+
+semantic error: Variable 'x' doesn't have any member named, 'm'.
+   --> tests/errors/continue_compilation_pdt_len.f90:575:18
+    |
+575 |         print *, x%m
+    |                  ^^^ 
+
+semantic error: The leftmost part-ref in a data-ref cannot be a function reference
+   --> tests/errors/continue_compilation_pdt_len.f90:594:18
+    |
+594 |         print *, f(3)%n
+    |                  ^^^^^^ 
+
+semantic error: a type parameter inquiry is not a designator, so '%kind' cannot be applied to it
+   --> tests/errors/continue_compilation_pdt_len.f90:609:14
+    |
+609 |     print *, x%k%kind
+    |              ^^^^^^^^ 'k' is a type parameter, not a component
+
+semantic error: Unexpected args, Kind expects (int) or (real) or (bool) or (char) or (complex) as arguments
+   --> tests/errors/continue_compilation_pdt_len.f90:623:14
+    |
+623 |     print *, kind(x)
+    |              ^^^^^^^ 
+
+semantic error: Argument of 'len' intrinsic must be CHARACTER, found t instead.
+   --> tests/errors/continue_compilation_pdt_len.f90:636:18
+    |
+636 |     print *, len(x)
+    |                  ^ 
+
+semantic error: the type parameter 'n' of the allocate-object is assumed, so the type-spec must give it as `*`
+   --> tests/errors/continue_compilation_pdt_len.f90:655:20
+    |
+655 |         allocate(t(3) :: x)
+    |                    ^ 
+    |
+655 |         allocate(t(3) :: x)
+    |                          ~ allocate-object
+
+semantic error: an allocate-object with a deferred type parameter needs a type-spec, SOURCE= or MOLD=
+   --> tests/errors/continue_compilation_pdt_len.f90:668:14
+    |
+668 |     allocate(x)
+    |              ^ 
+
+semantic error: the kind type parameter values of the type-spec must be the same as those of the allocate-object
+   --> tests/errors/continue_compilation_pdt_len.f90:681:14
+    |
+681 |     allocate(t(8, 3) :: x)
+    |              ^^^^^^^ type-spec
+    |
+681 |     allocate(t(8, 3) :: x)
+    |                         ~ allocate-object
+
+semantic error: an ALLOCATE statement cannot have both a type-spec and SOURCE=
+   --> tests/errors/continue_compilation_pdt_len.f90:695:14
+    |
+695 |     allocate(t(3) :: x, source=y)
+    |              ^^^^ 
+
+semantic error: an assumed type parameter value `*` in the type-spec requires each allocate-object to be a dummy argument whose type parameter 'n' is assumed
+   --> tests/errors/continue_compilation_pdt_len.f90:707:16
+    |
+707 |     allocate(t(*) :: x)
+    |                ^ 
+    |
+707 |     allocate(t(*) :: x)
+    |                      ~ allocate-object
+
+semantic error: Type mismatch in assignment, the types must be compatible
+   --> tests/errors/continue_compilation_pdt_len.f90:728:5
+    |
+728 |     x = y
+    |     ^   ^ type mismatch (t_4 and t_8)
+
+semantic error: type mismatch in pointer assignment, the types must be compatible
+   --> tests/errors/continue_compilation_pdt_len.f90:743:5
+    |
+743 |     p => x
+    |     ^    ^ type mismatch (type(t_4) and type(t_8))
+
+semantic error: the type parameter 'n' of the allocatable dummy argument 'x' is deferred, so it must also be deferred in the actual argument
+   --> tests/errors/continue_compilation_pdt_len.f90:764:16
+    |
+764 |         call s(y)
+    |                ^ 
+    |
+759 |         type(t(:)), allocatable, intent(inout) :: x
+    |                                                   ~ dummy argument declared here
+
+semantic error: every length type parameter in the derived-type-spec of a type guard must be assumed
+   --> tests/errors/continue_compilation_pdt_len.f90:959:20
+    |
+959 |         type is (t(3))
+    |                    ^ help: use `*` for this length type parameter
+
+semantic error: the kind type parameter 'k' cannot be assumed or deferred
+   --> tests/errors/continue_compilation_pdt_len.f90:978:20
+    |
+978 |         type is (t(*, *))
+    |                    ^ 
+
+semantic error: the type 'u' of the type guard is not an extension of the declared type 't' of the selector
+    --> tests/errors/continue_compilation_pdt_len.f90:1000:9 - 1001:25
+     |
+1000 |            type is (u(*))
+     |            ^^^^^^^^^^^^^^...
+...
+     |
+1001 |                print *, x%b
+     | ...^^^^^^^^^^^^^^^^^^^^^^^^^ 
+     |
+ 999 |         select type (x)
+     |                      ~ selector
+
+semantic error: the same type and kind type parameter values are specified in more than one TYPE IS type guard
+    --> tests/errors/continue_compilation_pdt_len.f90:1022:9 - 1023:30
+     |
+1022 |            type is (t(k=4, n=*))
+     |            ^^^^^^^^^^^^^^^^^^^^^...
+...
+     |
+1023 |                print *, 'second'
+     | ...^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: every length type parameter in the derived-type-spec of a type guard must be assumed
+    --> tests/errors/continue_compilation_pdt_len.f90:1038:17
+     |
+1038 |     class is (t(:))
+     |                 ^ help: use `*` for this length type parameter

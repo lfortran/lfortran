@@ -79,6 +79,7 @@
                 :member_function_types []
                 :is_cstruct true
                 :is_unlimited_polymorphic false
+                :len_values []
               )
               :dependencies []
               :members [
@@ -95,6 +96,8 @@
               :alignment nil
               :parent nil
               :kind_params []
+              :type_params []
+              :len_members []
               :kind_template nil
             )
           }
@@ -159,6 +162,7 @@
                 :member_function_types []
                 :is_cstruct false
                 :is_unlimited_polymorphic false
+                :len_values []
               )
               :type_declaration (SymbolRef 3 "point")
               :abi :Source

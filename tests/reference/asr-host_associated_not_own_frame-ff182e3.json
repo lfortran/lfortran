@@ -2,12 +2,12 @@
     "basename": "asr-host_associated_not_own_frame-ff182e3",
     "cmd": "lfortran --show-asr --no-color {infile} -o {outfile}",
     "infile": "tests/asr/verify/host_associated_not_own_frame.asr",
-    "infile_hash": "f4cc5ab14213cc7c45c974ec2df9b091f637af53fc7036d97db92722",
+    "infile_hash": "36b1d730ebaec840e5203143234e9bf76ae6d524fe581694fc6dbde6",
     "outfile": null,
     "outfile_hash": null,
     "stdout": null,
     "stdout_hash": null,
     "stderr": "asr-host_associated_not_own_frame-ff182e3.stderr",
-    "stderr_hash": "588dfeb9c19630bf1d1cf6e5a40c43b8c04621864598d005178d5250",
+    "stderr_hash": "36a16d12e8373a9ae259cd36f6e8b3652e1b8783a08f3b68381dadad",
     "returncode": 2
 }

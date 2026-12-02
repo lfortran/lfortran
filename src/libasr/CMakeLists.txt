@@ -58,6 +58,7 @@ set(SRC
     pass/dtio_callbacks.cpp
     pass/array_passed_in_function_call.cpp
     pass/string_length_arguments.cpp
+    pass/pdt_len_arguments.cpp
     pass/string_format_array_args.cpp
     pass/openmp.cpp
     pass/parallel_canonicalize.cpp
@@ -65,6 +66,7 @@ set(SRC
     pass/param_to_const.cpp
     pass/for_all.cpp
     pass/while_else.cpp
+    pass/pdt_len_checks.cpp
     pass/global_stmts.cpp
     pass/select_case.cpp
     pass/init_expr.cpp

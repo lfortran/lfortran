@@ -67,6 +67,7 @@
                                         []
                                         .true.
                                         .false.
+                                        []
                                     )
                                     []
                                     [newline]
@@ -79,6 +80,8 @@
                                     []
                                     ()
                                     ()
+                                    []
+                                    []
                                     []
                                     ()
                                 ),
@@ -184,6 +187,7 @@
                                             []
                                             .true.
                                             .false.
+                                            []
                                         )
                                     )
                                     (StructConstant
@@ -197,6 +201,7 @@
                                             []
                                             .true.
                                             .false.
+                                            []
                                         )
                                     )
                                     Parameter
@@ -205,6 +210,7 @@
                                         []
                                         .true.
                                         .false.
+                                        []
                                     )
                                     2 enum_escape
                                     Source

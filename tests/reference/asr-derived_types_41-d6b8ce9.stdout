@@ -322,6 +322,7 @@
                                         []
                                         .true.
                                         .false.
+                                        []
                                     )
                                     []
                                     [a
@@ -336,6 +337,8 @@
                                     []
                                     ()
                                     ()
+                                    []
+                                    []
                                     []
                                     ()
                                 ),
@@ -391,6 +394,7 @@
                                             []
                                             .true.
                                             .false.
+                                            []
                                         )
                                     )
                                     (StructConstant
@@ -439,6 +443,7 @@
                                             []
                                             .true.
                                             .false.
+                                            []
                                         )
                                     )
                                     Default
@@ -461,6 +466,7 @@
                                         []
                                         .true.
                                         .false.
+                                        []
                                     )
                                     2 mytype
                                     Source

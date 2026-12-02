@@ -49,6 +49,7 @@
                 []
                 true
                 false
+                []
               )
               []
               [
@@ -63,6 +64,8 @@
               []
               nil
               (SymbolRef 1 "b")
+              []
+              []
               []
               nil
             )
@@ -109,6 +112,7 @@
                 []
                 true
                 false
+                []
               )
               []
               [
@@ -123,6 +127,8 @@
               []
               nil
               (SymbolRef 1 "a")
+              []
+              []
               []
               nil
             )
@@ -143,6 +149,7 @@
                 []
                 true
                 false
+                []
               )
               (SymbolRef 1 "a")
               :Source
@@ -191,6 +198,7 @@
                 []
                 true
                 false
+                []
               )
               nil
             )

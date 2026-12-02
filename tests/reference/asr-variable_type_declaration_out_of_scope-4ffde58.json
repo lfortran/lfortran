@@ -2,12 +2,12 @@
     "basename": "asr-variable_type_declaration_out_of_scope-4ffde58",
     "cmd": "lfortran --show-asr --no-color {infile} -o {outfile}",
     "infile": "tests/asr/verify/variable_type_declaration_out_of_scope.asr",
-    "infile_hash": "12d4a25efb94c567abe3bd8bf11d1992658662b9584e1a42f11e8eb9",
+    "infile_hash": "8eee6abe82fa55b6f4177cbf8b633517f24c5414639c1dc806261d3c",
     "outfile": null,
     "outfile_hash": null,
     "stdout": null,
     "stdout_hash": null,
     "stderr": "asr-variable_type_declaration_out_of_scope-4ffde58.stderr",
-    "stderr_hash": "4138a162f99922f8ef9c6d81e4b4ac2b3deacbdfea3f340534aa9592",
+    "stderr_hash": "a7be8bbcf699ace815c69c35accb633bd143f56da79f8cce71f72bda",
     "returncode": 2
 }

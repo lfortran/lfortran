@@ -18,6 +18,7 @@
 
 #include <libasr/pass/replace_for_all.h>
 #include <libasr/pass/while_else.h>
+#include <libasr/pass/pdt_len_checks.h>
 #include <libasr/pass/replace_init_expr.h>
 #include <libasr/pass/global_init.h>
 #include <libasr/pass/replace_implied_do_loops.h>
@@ -61,6 +62,7 @@
 #include <libasr/pass/dtio_callbacks.h>
 #include <libasr/pass/replace_array_passed_in_function_call.h>
 #include <libasr/pass/string_length_arguments.h>
+#include <libasr/pass/pdt_len_arguments.h>
 #include <libasr/pass/string_format_array_args.h>
 #include <libasr/pass/replace_openmp.h>
 #include <libasr/pass/parallel_canonicalize.h>
@@ -132,6 +134,7 @@ namespace LCompilers {
         std::map<std::string, pass_function> _passes_db = {
             {"replace_with_compile_time_values", &pass_replace_with_compile_time_values},
             {"while_else", &pass_while_else},
+            {"pdt_len_checks", &pass_pdt_len_checks},
             {"global_stmts", &pass_wrap_global_stmts},
             {"implied_do_loops", &pass_replace_implied_do_loops},
             {"array_op", &pass_replace_array_op},
@@ -167,6 +170,7 @@ namespace LCompilers {
             {"dtio_callbacks", &pass_dtio_callbacks},
             {"array_passed_in_function_call", &pass_replace_array_passed_in_function_call},
             {"string_length_arguments", &pass_string_length_arguments},
+            {"pdt_len_arguments", &pass_pdt_len_arguments},
             {"string_format_array_args", &pass_string_format_array_args},
             {"openmp", &pass_replace_openmp},
             {"parallel_canonicalize", &pass_parallel_canonicalize},
@@ -350,12 +354,21 @@ namespace LCompilers {
             c_skip_pass{false} {
             _pipeline = {
                 {"global_stmts"},
+                // The run-time checks of length type parameters of derived
+                // types compare the objects of the statements as written.
+                {"pdt_len_checks"},
                 {"init_expr"},
                 // A declaration initializer no target can lay out as static
                 // data becomes an executable statement of a startup
                 // initializer here, which the passes below lower like any
                 // other procedure body.
                 {"global_init"},
+                // Each allocatable or pointer dummy with an assumed length
+                // type parameter gets its value in a hidden argument here,
+                // before any pass below adds procedures or lowers calls, and
+                // before nested_vars, so that an internal procedure reaches
+                // the hidden argument of its host.
+                {"pdt_len_arguments"},
                 // The bounds and the extent (never negative) of every
                 // explicit-shape array are fixed on entry here, before any
                 // pass below copies its type or sizes a temporary from it.
@@ -560,6 +573,8 @@ namespace LCompilers {
             // These are re-write passes which are already handled
             // appropriately in C backend.
             _c_skip_passes = {
+                // Only the LLVM backend lowers RuntimeCheck.
+                "pdt_len_checks",
                 // The C backend prints the OpenMP constructs as pragmas and
                 // lets the C compiler lower them, so the passes that take
                 // them apart have nothing to do there.

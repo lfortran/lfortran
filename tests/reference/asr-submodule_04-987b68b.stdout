@@ -52,6 +52,7 @@
                                                         []
                                                         .false.
                                                         .false.
+                                                        []
                                                     )
                                                     2 open_hashmap_type
                                                     Source
@@ -77,6 +78,7 @@
                                             []
                                             .false.
                                             .false.
+                                            []
                                         )
                                         (Integer 4)]
                                         ()
@@ -126,6 +128,7 @@
                                         []
                                         .true.
                                         .false.
+                                        []
                                     )
                                     []
                                     []
@@ -138,6 +141,8 @@
                                     []
                                     ()
                                     ()
+                                    []
+                                    []
                                     []
                                     ()
                                 )
@@ -227,6 +232,7 @@
                                                         []
                                                         .false.
                                                         .false.
+                                                        []
                                                     )
                                                     5 open_hashmap_type
                                                     Source
@@ -252,6 +258,7 @@
                                             []
                                             .false.
                                             .false.
+                                            []
                                         )
                                         (Integer 4)]
                                         ()
@@ -360,6 +367,7 @@
                                         []
                                         .true.
                                         .false.
+                                        []
                                     )
                                     7 open_hashmap_type
                                     Source

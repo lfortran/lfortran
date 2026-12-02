@@ -239,6 +239,11 @@ class GlobalInitVisitor {
         // `local` is set for a variable of a procedure or a block.
         bool needs_runtime_init(const ASR::Variable_t &v, bool local) {
             if (v.m_symbolic_value == nullptr) return false;
+            // An object of a derived type with length type parameters stores
+            // the components that depend on them as allocatables, which
+            // static data cannot hold, so its initial value is assigned, also
+            // that of a named constant.
+            if (is_len_pdt_object(v)) return ASRUtils::has_own_storage(v);
             if (v.m_storage == ASR::storage_typeType::Parameter) return false;
             // The initial value of a variable in a common block is the
             // initial value of the block's static storage, and the
@@ -331,10 +336,54 @@ class GlobalInitVisitor {
                     v.m_symbolic_value);
         }
 
+        static bool is_len_pdt_object(const ASR::Variable_t &v) {
+            ASR::ttype_t *t = ASRUtils::type_get_past_array(
+                ASRUtils::type_get_past_allocatable_pointer(v.m_type));
+            if (!ASR::is_a<ASR::StructType_t>(*t) || v.m_type_declaration == nullptr) {
+                return false;
+            }
+            ASR::symbol_t *s = ASRUtils::symbol_get_past_external(v.m_type_declaration);
+            return ASR::is_a<ASR::Struct_t>(*s) &&
+                ASRUtils::has_len_type_params(ASR::down_cast<ASR::Struct_t>(s));
+        }
+
+        // `e` with the constant values of its structure and array
+        // constructors dropped, so that it is evaluated by executable code.
+        ASR::expr_t *without_constant_values(ASR::expr_t *e) {
+            if (ASR::is_a<ASR::StructConstant_t>(*e)) {
+                ASR::StructConstant_t *c = ASR::down_cast<ASR::StructConstant_t>(e);
+                return ASRUtils::EXPR(ASR::make_StructConstructor_t(al, e->base.loc,
+                    c->m_dt_sym, c->m_args, c->n_args, c->m_type, nullptr));
+            }
+            if (ASR::is_a<ASR::StructConstructor_t>(*e)) {
+                ASR::StructConstructor_t *c = ASR::down_cast<ASR::StructConstructor_t>(e);
+                c->m_value = nullptr;
+            } else if (ASR::is_a<ASR::ArrayConstructor_t>(*e)) {
+                ASR::ArrayConstructor_t *c = ASR::down_cast<ASR::ArrayConstructor_t>(e);
+                c->m_value = nullptr;
+                for (size_t i = 0; i < c->n_args; i++) {
+                    c->m_args[i] = without_constant_values(c->m_args[i]);
+                }
+            } else if (ASR::is_a<ASR::ArrayBroadcast_t>(*e)) {
+                ASR::ArrayBroadcast_t *c = ASR::down_cast<ASR::ArrayBroadcast_t>(e);
+                c->m_value = nullptr;
+                c->m_array = without_constant_values(c->m_array);
+            }
+            return e;
+        }
+
         // Take the declaration initializer off `v` and append the statements
         // that replace it to `stmts`.
         void take_initializer(ASR::Variable_t *v, Vec<ASR::stmt_t*> &stmts) {
             const Location &loc = v->base.base.loc;
+            if (is_len_pdt_object(*v)) {
+                v->m_symbolic_value = without_constant_values(v->m_symbolic_value);
+                if (v->m_storage == ASR::storage_typeType::Parameter) {
+                    // A named constant whose value is assigned once: nothing
+                    // else defines it.
+                    v->m_storage = ASR::storage_typeType::Save;
+                }
+            }
             ASR::expr_t *target = ASRUtils::EXPR(ASR::make_Var_t(
                 al, loc, &v->base));
             if (is_pointer_initializer(*v)) {

@@ -1412,6 +1412,9 @@ public:
             ASR::symbol_t *type_declaration, bool target = false,
             bool is_volatile = false, bool is_asynchronous = false) {
         std::string name = scope->get_unique_name(hint, false);
+        // The length type parameter values of a host object refer to the
+        // host's entities; the object, created by its host, has them itself.
+        type = ASRUtils::strip_struct_len_values(al, type);
         SetChar deps;
         deps.reserve(al, 1);
         ASRUtils::collect_variable_dependencies(al, deps, type, symbolic_value,
@@ -1494,7 +1497,7 @@ public:
             members_scope, s2c(al, type_name), nullptr, dependencies.p,
             dependencies.size(), member_names.p, member_names.size(), nullptr, 0,
             ASR::abiType::Source, ASR::accessType::Public, false, false, false,
-            nullptr, 0, nullptr, nullptr, nullptr, 0, nullptr));
+            nullptr, 0, nullptr, nullptr, nullptr, 0, nullptr, 0, nullptr, 0, nullptr));
         ASR::down_cast<ASR::Struct_t>(frame.type)->m_struct_signature =
             ASRUtils::make_StructType_t_util(al, loc, frame.type, true);
         host->add_symbol(type_name, frame.type);
@@ -2188,7 +2191,7 @@ public:
             loc, members_scope, s2c(al, type_name), nullptr, dependencies.p,
             dependencies.size(), member_names.p, member_names.size(), nullptr, 0,
             ASR::abiType::Source, ASR::accessType::Public, false, false, false,
-            nullptr, 0, nullptr, nullptr, nullptr, 0, nullptr));
+            nullptr, 0, nullptr, nullptr, nullptr, 0, nullptr, 0, nullptr, 0, nullptr));
         ASR::down_cast<ASR::Struct_t>(type)->m_struct_signature =
             ASRUtils::make_StructType_t_util(al, loc, type, true);
         host->add_symbol(type_name, type);

@@ -1,0 +1,13 @@
+{
+    "basename": "run-pdt_len_runtime_06-faf459a",
+    "cmd": "lfortran --no-color {infile}",
+    "infile": "tests/errors/pdt_len_runtime_06.f90",
+    "infile_hash": "def44b3f415c131e662d4c1bc2b021ea1f4500a88229c69d84783da8",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "run-pdt_len_runtime_06-faf459a.stderr",
+    "stderr_hash": "404acf7e59cf32ed3b7d9361adcc612c3fd5b757f6d7554a74502358",
+    "returncode": 1
+}

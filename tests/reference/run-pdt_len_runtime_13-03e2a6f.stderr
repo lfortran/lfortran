@@ -1,0 +1,5 @@
+runtime error: length type parameter mismatch in eoshift: boundary has n = 3, but array has n = 2
+  --> tests/errors/pdt_len_runtime_13.f90:19:15
+   |
+19 |         res = eoshift(arr, 1, bnd)   ! Error: arr%n is 2, bnd%n is 3
+   |               ^^^^^^^^^^^^^^^^^^^^ boundary must have the length type parameters of array

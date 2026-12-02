@@ -1,0 +1,5 @@
+runtime error: length type parameter mismatch in intrinsic assignment: the variable has n = 3, but the expression has n = 5
+  --> tests/errors/pdt_len_runtime_14.f90:20:9
+   |
+20 |         h%v = w   ! Error: h%v%n is 3, w%n is 5
+   |         ^^^^^^^ the variable and the expression must have equal length type parameters

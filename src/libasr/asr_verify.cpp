@@ -3062,6 +3062,19 @@ public:
         BaseWalkVisitor<VerifyVisitor>::visit_ArraySize(x);
     }
 
+    void visit_RuntimeCheck(const ASR::RuntimeCheck_t& x) {
+        require(ASRUtils::is_logical(*ASRUtils::expr_type(x.m_test))
+            && !ASRUtils::is_array(ASRUtils::expr_type(x.m_test)),
+            "RuntimeCheck::m_test must be a scalar logical");
+        for (size_t i = 0; i < x.n_args; i++) {
+            ASR::ttype_t* t = ASRUtils::expr_type(x.m_args[i]);
+            require(ASRUtils::is_integer(*t) && !ASRUtils::is_array(t)
+                && ASRUtils::extract_kind_from_ttype_t(t) == 8,
+                "RuntimeCheck::m_args must be scalar integer(8) values");
+        }
+        BaseWalkVisitor<VerifyVisitor>::visit_RuntimeCheck(x);
+    }
+
     void visit_DebugCheckArrayBounds(const ASR::DebugCheckArrayBounds_t& x) {
         if (check_external) {
             require(ASRUtils::is_array(ASRUtils::expr_type(x.m_target)), "DebugCheckArrayBounds::m_target must have an Array type");
@@ -4978,6 +4991,11 @@ public:
     void visit_StructType(const StructType_t& x) {
         for (size_t i = 0; i < x.n_data_member_types; i++) {
             visit_member_type(*x.m_data_member_types[i]);
+        }
+        for (size_t i = 0; i < x.n_len_values; i++) {
+            if (x.m_len_values[i].m_value) {
+                visit_expr(*x.m_len_values[i].m_value);
+            }
         }
     }
 

@@ -49,6 +49,7 @@
                 :member_function_types []
                 :is_cstruct true
                 :is_unlimited_polymorphic false
+                :len_values []
               )
               :dependencies []
               :members [
@@ -64,6 +65,8 @@
               :alignment nil
               :parent nil
               :kind_params []
+              :type_params []
+              :len_members []
               :kind_template nil
             )
             "vec_add" (Function
@@ -87,6 +90,7 @@
                       :member_function_types []
                       :is_cstruct false
                       :is_unlimited_polymorphic false
+                      :len_values []
                     )
                     :type_declaration (SymbolRef 1 "vec")
                     :abi :Source
@@ -121,6 +125,7 @@
                       :member_function_types []
                       :is_cstruct false
                       :is_unlimited_polymorphic false
+                      :len_values []
                     )
                     :type_declaration (SymbolRef 1 "vec")
                     :abi :Source
@@ -155,6 +160,7 @@
                       :member_function_types []
                       :is_cstruct false
                       :is_unlimited_polymorphic false
+                      :len_values []
                     )
                     :type_declaration (SymbolRef 1 "vec")
                     :abi :Source
@@ -186,6 +192,7 @@
                     :member_function_types []
                     :is_cstruct false
                     :is_unlimited_polymorphic false
+                    :len_values []
                   )
                   (StructType
                     :data_member_types [
@@ -196,6 +203,7 @@
                     :member_function_types []
                     :is_cstruct false
                     :is_unlimited_polymorphic false
+                    :len_values []
                   )
                 ]
                 :return_var_type (StructType
@@ -207,6 +215,7 @@
                   :member_function_types []
                   :is_cstruct false
                   :is_unlimited_polymorphic false
+                  :len_values []
                 )
                 :abi :Source
                 :deftype :Implementation
@@ -259,6 +268,7 @@
                       :member_function_types []
                       :is_cstruct false
                       :is_unlimited_polymorphic false
+                      :len_values []
                     )
                     :type_declaration (SymbolRef 1 "vec")
                     :abi :Source
@@ -293,6 +303,7 @@
                       :member_function_types []
                       :is_cstruct false
                       :is_unlimited_polymorphic false
+                      :len_values []
                     )
                     :type_declaration (SymbolRef 1 "vec")
                     :abi :Source
@@ -327,6 +338,7 @@
                       :member_function_types []
                       :is_cstruct false
                       :is_unlimited_polymorphic false
+                      :len_values []
                     )
                     :type_declaration (SymbolRef 1 "vec")
                     :abi :Source
@@ -358,6 +370,7 @@
                     :member_function_types []
                     :is_cstruct false
                     :is_unlimited_polymorphic false
+                    :len_values []
                   )
                   (StructType
                     :data_member_types [
@@ -368,6 +381,7 @@
                     :member_function_types []
                     :is_cstruct false
                     :is_unlimited_polymorphic false
+                    :len_values []
                   )
                 ]
                 :return_var_type (StructType
@@ -379,6 +393,7 @@
                   :member_function_types []
                   :is_cstruct false
                   :is_unlimited_polymorphic false
+                  :len_values []
                 )
                 :abi :Source
                 :deftype :Implementation
@@ -431,6 +446,7 @@
                       :member_function_types []
                       :is_cstruct false
                       :is_unlimited_polymorphic false
+                      :len_values []
                     )
                     :type_declaration (SymbolRef 1 "vec")
                     :abi :Source
@@ -465,6 +481,7 @@
                       :member_function_types []
                       :is_cstruct false
                       :is_unlimited_polymorphic false
+                      :len_values []
                     )
                     :type_declaration (SymbolRef 1 "vec")
                     :abi :Source
@@ -523,6 +540,7 @@
                     :member_function_types []
                     :is_cstruct false
                     :is_unlimited_polymorphic false
+                    :len_values []
                   )
                   (StructType
                     :data_member_types [
@@ -533,6 +551,7 @@
                     :member_function_types []
                     :is_cstruct false
                     :is_unlimited_polymorphic false
+                    :len_values []
                   )
                 ]
                 :return_var_type (Logical
@@ -589,6 +608,7 @@
                       :member_function_types []
                       :is_cstruct false
                       :is_unlimited_polymorphic false
+                      :len_values []
                     )
                     :type_declaration (SymbolRef 1 "vec")
                     :abi :Source
@@ -623,6 +643,7 @@
                       :member_function_types []
                       :is_cstruct false
                       :is_unlimited_polymorphic false
+                      :len_values []
                     )
                     :type_declaration (SymbolRef 1 "vec")
                     :abi :Source
@@ -654,6 +675,7 @@
                     :member_function_types []
                     :is_cstruct false
                     :is_unlimited_polymorphic false
+                    :len_values []
                   )
                 ]
                 :return_var_type (StructType
@@ -665,6 +687,7 @@
                   :member_function_types []
                   :is_cstruct false
                   :is_unlimited_polymorphic false
+                  :len_values []
                 )
                 :abi :Source
                 :deftype :Implementation
@@ -714,6 +737,7 @@
                       :member_function_types []
                       :is_cstruct false
                       :is_unlimited_polymorphic false
+                      :len_values []
                     )
                     :type_declaration (SymbolRef 1 "vec")
                     :abi :Source
@@ -817,6 +841,7 @@
                     :member_function_types []
                     :is_cstruct false
                     :is_unlimited_polymorphic false
+                    :len_values []
                   )
                   (String
                     :kind 1
@@ -940,6 +965,7 @@
                 :member_function_types []
                 :is_cstruct false
                 :is_unlimited_polymorphic false
+                :len_values []
               )
               :type_declaration (SymbolRef 8 "vec")
               :abi :Source
@@ -974,6 +1000,7 @@
                 :member_function_types []
                 :is_cstruct false
                 :is_unlimited_polymorphic false
+                :len_values []
               )
               :type_declaration (SymbolRef 8 "vec")
               :abi :Source
@@ -1109,6 +1136,7 @@
                 :member_function_types []
                 :is_cstruct false
                 :is_unlimited_polymorphic false
+                :len_values []
               )
               :value nil
               :overloaded (FunctionCall
@@ -1135,6 +1163,7 @@
                   :member_function_types []
                   :is_cstruct false
                   :is_unlimited_polymorphic false
+                  :len_values []
                 )
                 :value nil
                 :dt nil
@@ -1207,6 +1236,7 @@
                 :member_function_types []
                 :is_cstruct false
                 :is_unlimited_polymorphic false
+                :len_values []
               )
               :value nil
               :overloaded (FunctionCall
@@ -1228,6 +1258,7 @@
                   :member_function_types []
                   :is_cstruct false
                   :is_unlimited_polymorphic false
+                  :len_values []
                 )
                 :value nil
                 :dt nil
@@ -1260,6 +1291,7 @@
                 :member_function_types []
                 :is_cstruct false
                 :is_unlimited_polymorphic false
+                :len_values []
               )
               :value nil
               :overloaded (FunctionCall
@@ -1286,6 +1318,7 @@
                   :member_function_types []
                   :is_cstruct false
                   :is_unlimited_polymorphic false
+                  :len_values []
                 )
                 :value nil
                 :dt nil

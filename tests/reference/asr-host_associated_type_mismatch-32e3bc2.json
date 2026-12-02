@@ -2,12 +2,12 @@
     "basename": "asr-host_associated_type_mismatch-32e3bc2",
     "cmd": "lfortran --show-asr --no-color {infile} -o {outfile}",
     "infile": "tests/asr/verify/host_associated_type_mismatch.asr",
-    "infile_hash": "c856868b7a1196f86d261849c8bb87caa8c6cc498f3673a45f35ce38",
+    "infile_hash": "21f76fad0022fce6f6167893c135d0f475bd1382b813c05691c4e1ec",
     "outfile": null,
     "outfile_hash": null,
     "stdout": null,
     "stdout_hash": null,
     "stderr": "asr-host_associated_type_mismatch-32e3bc2.stderr",
-    "stderr_hash": "20c91721e58faeb3984bf9fa954d5afebe4b61128db272cd3a158de9",
+    "stderr_hash": "1fffb2ce09e43e2852e42ac45474d0b24953adca797c870ce150b193",
     "returncode": 2
 }

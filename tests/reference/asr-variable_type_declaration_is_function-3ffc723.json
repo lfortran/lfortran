@@ -2,7 +2,7 @@
     "basename": "asr-variable_type_declaration_is_function-3ffc723",
     "cmd": "lfortran --show-asr --no-color {infile} -o {outfile}",
     "infile": "tests/asr/verify/variable_type_declaration_is_function.asr",
-    "infile_hash": "629c561996d6122b51c5d82d1a1bbc92cc5285cc6bb6e8e38ef83247",
+    "infile_hash": "939801550d607e5a8fbfe9f310733c54e8ab09db8878879cc6e30238",
     "outfile": null,
     "outfile_hash": null,
     "stdout": null,

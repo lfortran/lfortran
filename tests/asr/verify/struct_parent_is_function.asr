@@ -110,6 +110,7 @@
                 []
                 true
                 false
+                []
               )
               []
               []
@@ -122,6 +123,8 @@
               []
               nil
               (SymbolRef 1 "helper")
+              []
+              []
               []
               nil
             )

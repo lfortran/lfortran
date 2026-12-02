@@ -32,6 +32,7 @@
                 []
                 true
                 false
+                []
               )
               (SymbolRef 1 "pair")
               :Source
@@ -60,6 +61,7 @@
                 []
                 true
                 false
+                []
               )
               []
               []
@@ -72,6 +74,8 @@
               []
               nil
               nil
+              []
+              []
               []
               nil
             )

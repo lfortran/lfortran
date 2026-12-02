@@ -1,0 +1,5 @@
+runtime error: length type parameter mismatch in an array constructor: ac-value 2 has n = 3, but ac-value 1 has n = 2
+  --> tests/errors/pdt_len_runtime_08.f90:18:19
+   |
+18 |         arr = [u, v]   ! Error: u%n is 2, v%n is 3
+   |                   ^ ac-values must have equal length type parameters

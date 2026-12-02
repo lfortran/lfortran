@@ -22,9 +22,11 @@ dimension
 do_loop_head
 dtio_binding
 interface_body
+len_member
 rank_stmt
 reduction_expr
 require_instantiation
 tbind
+type_param_value
 type_stmt
 ```

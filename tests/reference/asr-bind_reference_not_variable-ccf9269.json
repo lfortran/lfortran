@@ -2,12 +2,12 @@
     "basename": "asr-bind_reference_not_variable-ccf9269",
     "cmd": "lfortran --show-asr --no-color {infile} -o {outfile}",
     "infile": "tests/asr/verify/bind_reference_not_variable.asr",
-    "infile_hash": "83b54c7205bf0ad7073b9631a2e3ef3a521056f322de259e9e4324de",
+    "infile_hash": "cafab530b06f656396f7b4f50ac09df30340fcadf8df0b4b90799b12",
     "outfile": null,
     "outfile_hash": null,
     "stdout": null,
     "stdout_hash": null,
     "stderr": "asr-bind_reference_not_variable-ccf9269.stderr",
-    "stderr_hash": "0a483de051211994ef27eac089fbf4c14ab2c4cb376f6702267c4347",
+    "stderr_hash": "621303b9be0b187e98cd032a6332b4ac4c2d6e01783f72ca1ad21105",
     "returncode": 2
 }

@@ -102,6 +102,7 @@
                                         []
                                         .true.
                                         .false.
+                                        []
                                     )
                                     6 rectangle
                                     Source
@@ -156,6 +157,7 @@
                                         []
                                         .true.
                                         .false.
+                                        []
                                     )
                                     6 shape
                                     Source
@@ -449,6 +451,7 @@
                                                         []
                                                         .false.
                                                         .false.
+                                                        []
                                                     )
                                                     2 shape
                                                     Source
@@ -529,6 +532,7 @@
                                             []
                                             .false.
                                             .false.
+                                            []
                                         )
                                         (Integer 4)
                                         (Logical 4)
@@ -680,6 +684,7 @@
                                         []
                                         .true.
                                         .false.
+                                        []
                                     )
                                     []
                                     [length
@@ -693,6 +698,8 @@
                                     []
                                     ()
                                     2 shape
+                                    []
+                                    []
                                     []
                                     ()
                                 ),
@@ -827,6 +834,7 @@
                                         []
                                         .true.
                                         .false.
+                                        []
                                     )
                                     []
                                     [color
@@ -842,6 +850,8 @@
                                     []
                                     ()
                                     ()
+                                    []
+                                    []
                                     []
                                     ()
                                 )

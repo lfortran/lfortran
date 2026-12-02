@@ -1,0 +1,5 @@
+runtime error: length type parameter mismatch in allocate: the source has n = 5, but 'x' is declared with n = 3
+  --> tests/errors/pdt_len_runtime_06.f90:16:18
+   |
+16 |         allocate(x, source=src)   ! Error: the declared len is 3, the source len is 5
+   |                  ^ allocation of 'x'

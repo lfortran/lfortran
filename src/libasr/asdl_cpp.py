@@ -1402,6 +1402,7 @@ class ExprStmtDuplicatorVisitor(ASDLVisitor):
             field.type == "omp_clause" or
             field.type == "ttype" or
             field.type == "dimension" or
+            field.type == "type_param_value" or
             field.type == "dtio_binding"):
             level = 2
             if field.seq:
@@ -1412,6 +1413,7 @@ class ExprStmtDuplicatorVisitor(ASDLVisitor):
                     field.type != "alloc_arg" and
                     field.type != "reduction_expr" and
                     field.type != "dimension" and
+                    field.type != "type_param_value" and
                     field.type != "dtio_binding" and
                     field.type != "do_loop_head"):
                     pointer_char = '*'
@@ -1482,6 +1484,10 @@ class ExprStmtDuplicatorVisitor(ASDLVisitor):
                     self.emit("    dim_copy.m_start = self().duplicate_expr(x->m_%s[i].m_start);"%(field.name), level)
                     self.emit("    dim_copy.m_length = self().duplicate_expr(x->m_%s[i].m_length);"%(field.name), level)
                     self.emit("    m_%s.push_back(al, dim_copy);" % (field.name), level)
+                elif field.type == "type_param_value":
+                    self.emit("    ASR::type_param_value_t value_copy = x->m_%s[i];"%(field.name), level)
+                    self.emit("    value_copy.m_value = self().duplicate_expr(x->m_%s[i].m_value);"%(field.name), level)
+                    self.emit("    m_%s.push_back(al, value_copy);" % (field.name), level)
                 elif field.type == "do_loop_head":
                     self.emit("    ASR::do_loop_head_t head;", level)
                     self.emit("    head.loc = x->m_head[i].loc;", level)
@@ -1629,6 +1635,7 @@ class ExprBaseReplacerVisitor(ASDLVisitor):
             field.type == "call_arg" or
             field.type == "ttype" or
             field.type == "dimension" or
+            field.type == "type_param_value" or
             field.type == "array_index"):
             level = 2
             if field.seq:
@@ -1667,6 +1674,14 @@ class ExprBaseReplacerVisitor(ASDLVisitor):
                     self.emit("    current_expr = &(x->m_%s[i]);" % (field.name), level)
                     self.emit("    self().replace_expr(x->m_%s[i]);"%(field.name), level)
                     self.emit("    current_expr = current_expr_copy_%d;" % (self.current_expr_copy_variable_count), level)
+                    self.current_expr_copy_variable_count += 1
+                elif field.type == "type_param_value":
+                    self.emit("    if (x->m_%s[i].m_value != nullptr) {" % (field.name), level)
+                    self.emit("    ASR::expr_t** current_expr_copy_%d = current_expr;" % (self.current_expr_copy_variable_count), level + 1)
+                    self.emit("    current_expr = &(x->m_%s[i].m_value);" % (field.name), level + 1)
+                    self.emit("    self().replace_expr(x->m_%s[i].m_value);"%(field.name), level + 1)
+                    self.emit("    current_expr = current_expr_copy_%d;" % (self.current_expr_copy_variable_count), level + 1)
+                    self.emit("    }", level)
                     self.current_expr_copy_variable_count += 1
                 elif field.type == "ttype":
                     self.emit("    self().replace_%s(x->m_%s[i]);" % (field.type, field.name), level)

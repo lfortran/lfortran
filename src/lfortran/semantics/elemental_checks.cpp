@@ -343,6 +343,25 @@ public:
         BaseWalkVisitor<DummyOutsideInquiry>::visit_TypeInquiry(x);
     }
 
+    // A type parameter inquiry `x%n` (9.4.5) is a specification inquiry.
+    void visit_StructInstanceMember(const ASR::StructInstanceMember_t &x) {
+        ASR::symbol_t *m = ASRUtils::symbol_get_past_external(x.m_m);
+        if (ASR::is_a<ASR::Variable_t>(*m)) {
+            ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(m);
+            ASR::asr_t *owner = v->m_parent_symtab->asr_owner;
+            if (owner && ASR::is_a<ASR::symbol_t>(*owner)
+                    && ASR::is_a<ASR::Struct_t>(*ASR::down_cast<ASR::symbol_t>(owner))) {
+                ASR::Struct_t *s = ASR::down_cast<ASR::Struct_t>(
+                    ASR::down_cast<ASR::symbol_t>(owner));
+                if (v->m_storage == ASR::storage_typeType::Parameter
+                        || ASRUtils::is_len_type_param(s, v->m_name)) {
+                    allow(x.m_v);
+                }
+            }
+        }
+        BaseWalkVisitor<DummyOutsideInquiry>::visit_StructInstanceMember(x);
+    }
+
 private:
     // The Var at the bottom of a designator such as x%a(i)(j:k), or nullptr.
     static const ASR::Var_t *base_var(const ASR::expr_t *e) {
@@ -394,10 +413,29 @@ bool ElementalChecks::result_type_params(const ASR::Function_t &f,
     return false;
 }
 
-bool ElementalChecks::result_derived_type_params(const ASR::Function_t &,
-        const ASR::Variable_t &, const std::string &, diag::Diagnostics &) {
-    // TODO: check the length parameter expressions of a derived-type result
-    return true;
+bool ElementalChecks::result_derived_type_params(const ASR::Function_t &f,
+        const ASR::Variable_t &r, const std::string &proc_name,
+        diag::Diagnostics &diag) {
+    ASR::ttype_t *type = ASRUtils::extract_type(r.m_type);
+    if (!ASR::is_a<ASR::StructType_t>(*type)) return true;
+    ASR::StructType_t *st = ASR::down_cast<ASR::StructType_t>(type);
+    bool ok = true;
+    for (size_t i = 0; i < st->n_len_values; i++) {
+        ASR::expr_t *value = st->m_len_values[i].m_value;
+        if (value == nullptr) continue;
+        DummyOutsideInquiry v(f);
+        v.visit_expr(*value);
+        if (v.found == nullptr) continue;
+        std::string dummy = ASRUtils::symbol_name(v.found->m_v);
+        diag.add(diag::Diagnostic(
+            "a length type parameter of the result of elemental function '"
+            + proc_name + "' can use dummy argument '" + dummy +
+            "' only as the argument of an inquiry function such as size",
+            diag::Level::Error, diag::Stage::Semantic, {
+                diag::Label("", {v.found->base.base.loc})}));
+        ok = false;
+    }
+    return ok;
 }
 
 bool ElementalChecks::is_nonintrinsic_elemental(ASR::symbol_t *sym) {

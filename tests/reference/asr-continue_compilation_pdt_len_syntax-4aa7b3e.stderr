@@ -1,0 +1,95 @@
+syntax error: Token ')' is unexpected here
+ --> tests/errors/continue_compilation_pdt_len_syntax.f90:8:15
+  |
+8 |     type :: t()
+  |               ^ 
+
+syntax error: Token 'end type' is unexpected here
+  --> tests/errors/continue_compilation_pdt_len_syntax.f90:10:5
+   |
+10 |     end type
+   |     ^^^^^^^^ 
+
+syntax error: Token '*' is unexpected here
+  --> tests/errors/continue_compilation_pdt_len_syntax.f90:16:15
+   |
+16 |     type :: t(*)
+   |               ^ 
+
+syntax error: Token 'end type' is unexpected here
+  --> tests/errors/continue_compilation_pdt_len_syntax.f90:18:5
+   |
+18 |     end type
+   |     ^^^^^^^^ 
+
+syntax error: Token ':' is unexpected here
+  --> tests/errors/continue_compilation_pdt_len_syntax.f90:24:15
+   |
+24 |     type :: t(:)
+   |               ^ 
+
+syntax error: Token 'end type' is unexpected here
+  --> tests/errors/continue_compilation_pdt_len_syntax.f90:26:5
+   |
+26 |     end type
+   |     ^^^^^^^^ 
+
+syntax error: Newline is unexpected here
+  --> tests/errors/continue_compilation_pdt_len_syntax.f90:32:16
+   |
+32 |     type :: t(n
+   |                ^ 
+
+syntax error: Token 'end type' is unexpected here
+  --> tests/errors/continue_compilation_pdt_len_syntax.f90:35:5
+   |
+35 |     end type
+   |     ^^^^^^^^ 
+
+syntax error: Token '::' is unexpected here
+  --> tests/errors/continue_compilation_pdt_len_syntax.f90:45:15
+   |
+45 |     type(t()) :: x
+   |               ^^ 
+
+syntax error: Token '(' is unexpected here
+  --> tests/errors/continue_compilation_pdt_len_syntax.f90:57:23
+   |
+57 |     type, extends(base(3)) :: ext
+   |                       ^ 
+
+syntax error: Token 'end type' is unexpected here
+  --> tests/errors/continue_compilation_pdt_len_syntax.f90:59:5
+   |
+59 |     end type
+   |     ^^^^^^^^ 
+
+syntax error: Token ')' is unexpected here
+  --> tests/errors/continue_compilation_pdt_len_syntax.f90:76:12
+   |
+76 |     x = t(*)([1.0, 2.0])
+   |            ^ 
+
+semantic error: the LEN attribute is allowed only for a type parameter of a derived type
+  --> tests/errors/continue_compilation_pdt_len_syntax.f90:33:18
+   |
+33 |         integer, len :: n
+   |                  ^^^ 
+
+semantic error: the variable 'n' is local to this scoping unit, so it cannot appear in a specification expression
+  --> tests/errors/continue_compilation_pdt_len_syntax.f90:34:19
+   |
+34 |         real :: a(n)
+   |                   ^ the value of 'n' is read to give an array bound
+   |
+33 |         integer, len :: n
+   |                         ~ 'n' is declared here
+   |
+34 |         real :: a(n)
+   |                   ~ help: Fortran 2023 10.1.11 allows a dummy argument, a variable in a common block, and one made accessible by use or host association; a named constant, and an inquiry such as `size` or `len` about a local, are also allowed
+
+semantic error: Variable 'x' not declared
+  --> tests/errors/continue_compilation_pdt_len_syntax.f90:46:5
+   |
+46 |     x%a = 1
+   |     ^^^ 

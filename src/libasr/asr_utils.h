@@ -3117,6 +3117,30 @@ ASR::ttype_t* make_StructType_t_util(Allocator& al,
                                                  ASR::symbol_t* derived_type_sym,
                                                  bool is_cstruct);
 
+// The type of an instance of the derived type `struct_sym`, which is not
+// polymorphic (`asr.verify.struct.signature_is_instance_type`).
+// Length type parameters of derived types (F2023 7.5.3). A length parameter
+// is an integer member of every object of the type; it is listed in
+// `Struct::m_type_params` and, unlike a kind parameter, is not a named
+// constant. A component whose type depends on length parameters is stored as
+// an allocatable and listed in `Struct::m_len_members` with its declared
+// type; it is allocated whenever an object is created.
+
+static inline bool is_len_type_param(ASR::Struct_t* s, const std::string &name) {
+    bool listed = false;
+    for (size_t i = 0; i < s->n_type_params; i++) {
+        if (name == s->m_type_params[i]) {
+            listed = true;
+            break;
+        }
+    }
+    if (!listed) return false;
+    ASR::symbol_t* sym = s->m_symtab->get_symbol(name);
+    return sym && ASR::is_a<ASR::Variable_t>(*sym) &&
+        ASR::down_cast<ASR::Variable_t>(sym)->m_storage
+            != ASR::storage_typeType::Parameter;
+}
+
 static inline ASR::Struct_t* get_struct_parent(ASR::Struct_t* s) {
     if (!s->m_parent) return nullptr;
     ASR::symbol_t* p = symbol_get_past_external(s->m_parent);
@@ -3146,8 +3170,77 @@ static inline bool extends_type_ignoring_kinds(ASR::Struct_t* a, ASR::Struct_t* 
     return false;
 }
 
-// The type of an instance of the derived type `struct_sym`, which is not
-// polymorphic (`asr.verify.struct.signature_is_instance_type`).
+// The length type parameters of `s` in type parameter order (7.5.3.2): those
+// of its ancestors first. Each is returned with the type that declares it.
+static inline std::vector<std::pair<ASR::Struct_t*, ASR::Variable_t*>>
+        get_len_type_params(ASR::Struct_t* s) {
+    std::vector<std::pair<ASR::Struct_t*, ASR::Variable_t*>> result;
+    if (ASR::Struct_t* p = get_struct_parent(s)) {
+        result = get_len_type_params(p);
+    }
+    for (size_t i = 0; i < s->n_type_params; i++) {
+        if (is_len_type_param(s, s->m_type_params[i])) {
+            result.push_back({s, ASR::down_cast<ASR::Variable_t>(
+                s->m_symtab->get_symbol(s->m_type_params[i]))});
+        }
+    }
+    return result;
+}
+
+static inline bool has_len_type_params(ASR::Struct_t* s) {
+    for (ASR::Struct_t* t = s; t; t = get_struct_parent(t)) {
+        for (size_t i = 0; i < t->n_type_params; i++) {
+            if (is_len_type_param(t, t->m_type_params[i])) return true;
+        }
+    }
+    return false;
+}
+
+// Whether the member `name` of `s` (or of an ancestor) is a length type
+// parameter, which is not a component (7.5.4.1 NOTE 1).
+static inline bool is_len_type_param_member(ASR::Struct_t* s, const std::string &name) {
+    for (ASR::Struct_t* t = s; t; t = get_struct_parent(t)) {
+        if (is_len_type_param(t, name)) return true;
+    }
+    return false;
+}
+
+// Whether `member` is a type parameter, kind or length, of the derived type
+// that declares it. A kind type parameter is the only member that is a named
+// constant.
+static inline bool is_type_param_member(ASR::Variable_t* member) {
+    if (member->m_storage == ASR::storage_typeType::Parameter) return true;
+    ASR::symbol_t* owner = member->m_parent_symtab->asr_owner
+        && ASR::is_a<ASR::symbol_t>(*member->m_parent_symtab->asr_owner)
+        ? ASR::down_cast<ASR::symbol_t>(member->m_parent_symtab->asr_owner) : nullptr;
+    return owner && ASR::is_a<ASR::Struct_t>(*owner) &&
+        is_len_type_param(ASR::down_cast<ASR::Struct_t>(owner), member->m_name);
+}
+
+static inline ASR::len_member_t* get_len_member(ASR::Struct_t* s, const std::string &name) {
+    for (ASR::Struct_t* t = s; t; t = get_struct_parent(t)) {
+        for (size_t i = 0; i < t->n_len_members; i++) {
+            if (name == t->m_len_members[i].m_name) return &t->m_len_members[i];
+        }
+    }
+    return nullptr;
+}
+
+// Gives the derived type that the fresh type `to` is (an array, pointer or
+// allocatable of) the length type parameter values of that of `from`, for a
+// copy of the type of a variable made in its own scope (`duplicate_type` does
+// not keep them, as they refer to the variable's scope).
+static inline void copy_struct_len_values(ASR::ttype_t* from, ASR::ttype_t* to) {
+    from = type_get_past_array(type_get_past_allocatable_pointer(from));
+    to = type_get_past_array(type_get_past_allocatable_pointer(to));
+    if (ASR::is_a<ASR::StructType_t>(*from) && ASR::is_a<ASR::StructType_t>(*to)) {
+        ASR::StructType_t* f = ASR::down_cast<ASR::StructType_t>(from);
+        ASR::StructType_t* t = ASR::down_cast<ASR::StructType_t>(to);
+        t->m_len_values = f->m_len_values;
+        t->n_len_values = f->n_len_values;
+    }
+}
+
 static inline ASR::ttype_t* get_struct_signature(ASR::symbol_t* struct_sym) {
     return ASR::down_cast<ASR::Struct_t>(
         symbol_get_past_external(struct_sym))->m_struct_signature;
@@ -3177,6 +3270,31 @@ bool ttype_set_dimensions(ASR::ttype_t** x,
 bool is_aggregate_type(ASR::ttype_t* asr_type);
 
 ASR::dimension_t* duplicate_dimensions(Allocator& al, ASR::dimension_t* m_dims, size_t n_dims);
+
+// A copy of `e` in which every reference to a symbol of `subs` is replaced by
+// a copy of its expression, such as a length type parameter of a derived
+// type by the value of an object's parameter.
+ASR::expr_t* substitute_vars(Allocator& al, ASR::expr_t* e,
+    const std::map<ASR::symbol_t*, ASR::expr_t*> &subs);
+
+// The length type parameter values of `st` when none refers to a symbol (all
+// are constants, assumed or deferred), so that a copy of the type can be used
+// in any scope; nullptr otherwise.
+ASR::type_param_value_t* scope_free_len_values(ASR::StructType_t* st);
+
+// `t` without the length type parameter values of the derived type it is (an
+// array, pointer or allocatable of): an object of it has its own values.
+ASR::ttype_t* strip_struct_len_values(Allocator& al, ASR::ttype_t* t);
+
+// `t` with `substitute_vars` applied to its bounds, character lengths and
+// length type parameter values.
+ASR::ttype_t* substitute_vars_in_type(Allocator& al, ASR::ttype_t* t,
+    const std::map<ASR::symbol_t*, ASR::expr_t*> &subs);
+
+// The IntegerConstant that the integer expression `e` evaluates to at compile
+// time, such as `n + 1` once a length type parameter `n` is replaced by its
+// constant value, or nullptr when it is not constant.
+ASR::expr_t* fold_integer_expr(Allocator& al, ASR::expr_t* e);
 
 // A copy of `m_dims` with every lower bound 1 and the same lengths, for an
 // array that is not a whole array, such as `z%re` or `pts%x`.
@@ -3518,6 +3636,20 @@ inline int extract_kind(ASR::expr_t* kind_expr, const Location& loc, diag::Diagn
                 throw SemanticAbort();
             }
             break;
+        }
+        // allow type parameter inquiries (e.g. 'x%k'), which are constant
+        case ASR::exprType::StructInstanceMember: {
+            ASR::expr_t* value = ASRUtils::expr_value(kind_expr);
+            int a_kind = -1;
+            if (value == nullptr || !ASRUtils::extract_value(value, a_kind)) {
+                diag.add(diag::Diagnostic(
+                    "Only Integer literals or expressions which "
+                    "reduce to constant Integer are accepted as kind parameters",
+                    diag::Level::Error, diag::Stage::Semantic, {
+                        diag::Label("", {loc})}));
+                throw SemanticAbort();
+            }
+            return a_kind;
         }
         // allow integer binary operator kinds (e.g. '1 + 7')
         case ASR::exprType::IntegerBinOp:

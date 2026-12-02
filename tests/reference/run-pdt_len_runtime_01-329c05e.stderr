@@ -1,0 +1,5 @@
+runtime error: length type parameter mismatch in a call to 'use_three': the actual argument has n = 4, but dummy argument 'x' requires n = 3
+  --> tests/errors/pdt_len_runtime_01.f90:25:24
+   |
+25 |         call use_three(y)   ! Error: y%n is 4, the dummy requires 3
+   |                        ^ actual argument for 'x'

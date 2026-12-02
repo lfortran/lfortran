@@ -2,12 +2,12 @@
     "basename": "asr-sequence_type_extended-2ad0b60",
     "cmd": "lfortran --show-asr --no-color {infile} -o {outfile}",
     "infile": "tests/asr/verify/sequence_type_extended.asr",
-    "infile_hash": "e72c5c38a86d41d60fc1265fa33206f892a729be911b93c11a1cf14b",
+    "infile_hash": "850b9e44373cf1d300e41b742bd2daec5b47811415136bb961526e37",
     "outfile": null,
     "outfile_hash": null,
     "stdout": null,
     "stdout_hash": null,
     "stderr": "asr-sequence_type_extended-2ad0b60.stderr",
-    "stderr_hash": "b43295602a5ebfceee475527976b61548d68f7367d5ef8e2a993f3c6",
+    "stderr_hash": "18fe8ba43610d258e262a4026d07137c66d13bb4dd42c7ffbd2b77cf",
     "returncode": 2
 }
