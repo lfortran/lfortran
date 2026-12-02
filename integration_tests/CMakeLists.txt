@@ -5838,6 +5838,7 @@ RUN(NAME array_section_substring_01 LABELS gfortran llvm)
 RUN(NAME array_section_substring_02 LABELS gfortran llvm)
 RUN(NAME array_section_substring_03 LABELS gfortran llvm)
 RUN(NAME array_section_substring_04 LABELS gfortran llvm)
+RUN(NAME array_section_substring_05 LABELS gfortran llvm)
 
 RUN(NAME statement_01 LABELS llvm gfortran llvmImplicit)
 RUN(NAME statement_02 LABELS gfortran llvmImplicit)
