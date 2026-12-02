@@ -14372,6 +14372,32 @@ public:
         }
     }
 
+    // Whether `target` is a pointer array variable of this procedure, whose
+    // descriptor is on the stack of the procedure from its entry on.
+    static bool owns_stack_descriptor(ASR::expr_t* target) {
+        if (!ASR::is_a<ASR::Var_t>(*target)) {
+            return false;
+        }
+        ASR::symbol_t* sym = ASR::down_cast<ASR::Var_t>(target)->m_v;
+        if (!ASR::is_a<ASR::Variable_t>(*sym)) {
+            return false;
+        }
+        ASR::Variable_t* v = ASR::down_cast<ASR::Variable_t>(sym);
+        return v->m_intent == ASR::intentType::Local &&
+            v->m_storage == ASR::storage_typeType::Default &&
+            ASRUtils::has_own_storage(*v) &&
+            ASRUtils::is_pointer(v->m_type) &&
+            ASRUtils::extract_physical_type(v->m_type) ==
+                ASR::array_physical_typeType::DescriptorArray &&
+            !ASRUtils::is_class_type(ASRUtils::extract_type(v->m_type)) &&
+            v->m_parent_symtab->asr_owner != nullptr &&
+            ASR::is_a<ASR::symbol_t>(*v->m_parent_symtab->asr_owner) &&
+            (ASR::is_a<ASR::Function_t>(*ASR::down_cast<ASR::symbol_t>(
+                v->m_parent_symtab->asr_owner)) ||
+             ASR::is_a<ASR::Program_t>(*ASR::down_cast<ASR::symbol_t>(
+                v->m_parent_symtab->asr_owner)));
+    }
+
     void handle_array_section_association_to_pointer(const ASR::Associate_t& x) {
         ASR::ttype_t* target_desc_type = ASRUtils::duplicate_type_with_empty_dims(al,
             ASRUtils::type_get_past_allocatable(
@@ -14417,6 +14443,15 @@ public:
         // the finalizer of a derived type would free that stack slot.
         llvm::Value* owned_desc = llvm_utils->CreateLoad2(
             target_type->getPointerTo(), target_desc);
+        // The descriptor of a pointer array variable of this procedure is
+        // on its stack, so the section is copied into it without testing
+        // it, which lets LLVM keep the descriptor in registers.
+        if (!ASRUtils::is_character(*target_desc_type) &&
+                owns_stack_descriptor(x.m_target)) {
+            builder->CreateStore(llvm_utils->CreateLoad2(target_type, target),
+                owned_desc);
+            return;
+        }
         llvm_utils->create_if_else(builder->CreateIsNull(owned_desc), [&]() {
             builder->CreateStore(target, target_desc);
         }, [&]() {
