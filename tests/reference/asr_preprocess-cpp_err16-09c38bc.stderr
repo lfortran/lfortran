@@ -1,0 +1,5 @@
+C preprocessor error: missing binary operator before token '!'
+ --> tests/errors/cpp_err16.f90:4:7
+  |
+4 | #if 0 ! note
+  |       ^ 

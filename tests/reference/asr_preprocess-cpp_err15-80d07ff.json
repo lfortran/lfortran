@@ -1,0 +1,13 @@
+{
+    "basename": "asr_preprocess-cpp_err15-80d07ff",
+    "cmd": "lfortran --cpp --show-asr --no-color {infile} -o {outfile}",
+    "infile": "tests/errors/cpp_err15.f90",
+    "infile_hash": "5c91ed48859ac896b98de33649dea5c57a2f2cfc163dbff840936cc8",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "asr_preprocess-cpp_err15-80d07ff.stderr",
+    "stderr_hash": "5738258f87e834c516bda45edb394c6de2770dd4d4a3d420a6a40daf",
+    "returncode": 2
+}

@@ -527,7 +527,7 @@ struct ConditionalDirective {
 
 namespace {
 
-int evaluate_expression(unsigned char *string_start, unsigned char *&cur, const cpp_symtab &macro_definitions);
+int evaluate_expression(unsigned char *string_start, unsigned char *cur, const cpp_symtab &macro_definitions);
 
 }
 
@@ -1071,7 +1071,6 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 if_directive.loc = loc;
                 if (if_directive.active) {
                     bool test_true = evaluate_expression(string_start, t1, macro_definitions) != 0;
-                    cur = t1;
                     if (test_true) {
                         if_directive.branch_enabled = true;
                         if_directive.enabled_branch_executed = true;
@@ -1123,7 +1122,6 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 if (ifdef.active) {
                     if (!ifdef.branch_enabled && !ifdef.enabled_branch_executed) {
                         bool test_true = evaluate_expression(string_start, t1, macro_definitions) != 0;
-                        cur = t1;
                         if (test_true) {
                             ifdef.branch_enabled = true;
                             ifdef.enabled_branch_executed = true;
@@ -2123,21 +2121,23 @@ int parse_factor(const std::vector<CPPExprToken> &tokens, size_t &pos, const cpp
 }
 
 /*
-Evaluates the controlling expression of #if or #elif that starts at `cur`.
-`cur` is left at the first token after the expression.
+Evaluates the controlling expression of #if or #elif that starts at `cur`
+and extends to the end of the line, which must contain nothing else.
 */
-int evaluate_expression(unsigned char *string_start, unsigned char *&cur, const cpp_symtab &macro_definitions) {
+int evaluate_expression(unsigned char *string_start, unsigned char *cur, const cpp_symtab &macro_definitions) {
     std::vector<CPPExprToken> tokens = expand_expression(
         lex_expression(string_start, cur), macro_definitions);
     size_t pos = 0;
     int value = parse_bexpr(tokens, pos, macro_definitions, true);
-    const CPPExprToken &t = tokens[pos];
-    if (t.type != CPPTokenType::TK_EOF && !t.macro.empty()) {
-        throw PreprocessorError("Unexpected token '"
-            + token_type_to_string(t.type)
-            + "' in the expansion of macro '" + t.macro + "'", t.loc);
+    const CPPExprToken &t = next_token(tokens, pos);
+    if (t.type == CPPTokenType::TK_RPAREN) {
+        throw PreprocessorError("missing '(' in expression", t.loc);
+    } else if (t.type == CPPTokenType::TK_COLON) {
+        throw PreprocessorError("':' without preceding '?'", t.loc);
+    } else if (t.type != CPPTokenType::TK_EOF) {
+        throw PreprocessorError("missing binary operator before token '"
+            + t.spelling + "'", t.loc);
     }
-    cur = string_start + t.ws_first;
     return value;
 }
 
