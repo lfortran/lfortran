@@ -394,6 +394,7 @@ void yyerror(YYLTYPE *yyloc, LCompilers::LFortran::Parser &p,
 %type <ast> designator
 %type <ast> signed_numeric_constant
 %type <ast> expr
+%type <ast> array_ctor_type_spec
 %type <ast> def_unary_operand
 %type <ast> cond_expr_tail
 %type <ast> cond_consequent
@@ -2658,15 +2659,33 @@ def_unary_operand
     | "[" id "::" expr_list_opt rbracket { $$ = ARRAY_IN3($2, $4, @$); }
     ;
 
+// The type-spec of an array constructor, as an ArrayInitializer without
+// values. `integer(ip)` and `t(4)` are both a var_type and an id with
+// arguments; the GLR parses of the two merge here by %dprec, before `::`,
+// instead of running in parallel over all the values of the constructor,
+// which exhausts the parser for long constructors.
+array_ctor_type_spec
+    : var_type %dprec 2 {
+            Vec<ast_t*> none; none.reserve(p.m_a, 0);
+            $$ = ARRAY_IN2($1, none, @$); }
+    | id %dprec 1 {
+            Vec<ast_t*> none; none.reserve(p.m_a, 0);
+            $$ = ARRAY_IN3($1, none, @$); }
+    | id "(" fnarray_arg_list_opt ")" %dprec 1 {
+            Vec<kind_item_t> kind = fnargs_to_kind_items(p.m_a, $3, p.diag);
+            Vec<ast_t*> none; none.reserve(p.m_a, 0);
+            $$ = ARRAY_IN4($1, ATTR_TYPE_NAME_KIND(Type, $1, kind, SPAN(@1, @4)),
+                none, @$); }
+    ;
+
 expr
 // ### primary
     : designator { $$ = $1; }
     | "[" expr_list_opt rbracket { $$ = ARRAY_IN1($2, @$); }
-    | "[" var_type "::" expr_list_opt rbracket %dprec 2 { $$ = ARRAY_IN2($2, $4, @$); }
-    | "[" id "::" expr_list_opt rbracket %dprec 1 { $$ = ARRAY_IN3($2, $4, @$); }
-    | "[" id "(" fnarray_arg_list_opt ")" "::" expr_list_opt rbracket %dprec 1 {
-            Vec<kind_item_t> kind = fnargs_to_kind_items(p.m_a, $4, p.diag);
-            $$ = ARRAY_IN4($2, ATTR_TYPE_NAME_KIND(Type, $2, kind, SPAN(@2, @5)), $7, @$); }
+    | "[" array_ctor_type_spec "::" expr_list_opt rbracket {
+            ArrayInitializer_t *spec = down_cast2<ArrayInitializer_t>($2);
+            $$ = make_ArrayInitializer_t(p.m_a, @$, spec->m_vartype,
+                spec->m_classtype, EXPRS($4), $4.size()); }
     | TK_INTEGER { $$ = INTEGER($1, @$); }
     | TK_REAL { $$ = REAL($1, @$); }
     | TK_STRING { $$ = STRING($1, @$); }
