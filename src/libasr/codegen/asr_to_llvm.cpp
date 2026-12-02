@@ -13901,7 +13901,12 @@ public:
 
         uint64_t stride_multiplier = struct_size / component_size;
 
-        // These cases give wrong values for rank 1 (#17245, #17247), so stop at rank 2 and more.
+        // These cases give wrong values for rank 1 (#14403, #17245, #17247), so stop at rank 2 and more.
+        if (n_dims > 1 && current_type_name != struct_name) {
+            throw CodeGenError("an associate name or a pointer for an inherited component "
+                "of an array of derived type of rank 2 or more is not supported yet",
+                x.base.base.loc);
+        }
         if (n_dims > 1 && ASRUtils::is_character(*component_elem_type)) {
             throw CodeGenError("an associate name or a pointer for a character component "
                 "of an array of derived type of rank 2 or more is not supported yet",
