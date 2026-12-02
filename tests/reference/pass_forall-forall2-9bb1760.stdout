@@ -732,6 +732,7 @@
                         (Var 4 __libasr_forall_index)]
                         ()
                         ()
+                        .true.
                     )]
                     ()
                     Public

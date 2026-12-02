@@ -1137,6 +1137,7 @@
                         [(Var 2 __libasr__created__var__0__array_constructor_)]
                         ()
                         ()
+                        .true.
                     )
                     (Allocate
                         [((Var 2 __libasr__created__var__0__array_constructor_)
@@ -1263,6 +1264,7 @@
                         [(Var 2 __libasr__created__var__1__array_constructor_)]
                         ()
                         ()
+                        .true.
                     )
                     (Allocate
                         [((Var 2 __libasr__created__var__1__array_constructor_)

@@ -1406,6 +1406,7 @@
                                         [(Var 3 c_copy)]
                                         ()
                                         ()
+                                        .true.
                                     )]
                                     ()
                                     Public
@@ -1502,6 +1503,7 @@
                         [(Var 2 a)]
                         ()
                         ()
+                        .true.
                     )
                     (Allocate
                         [((Var 2 b)
@@ -1593,6 +1595,7 @@
                         [(Var 2 b)]
                         ()
                         ()
+                        .true.
                     )
                     (Allocate
                         [((Var 2 c)
@@ -1716,6 +1719,7 @@
                         [(Var 2 c)]
                         ()
                         ()
+                        .true.
                     )
                     (Allocate
                         [((Var 2 a)

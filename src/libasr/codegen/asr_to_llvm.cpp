@@ -4088,243 +4088,224 @@ public:
             }
         };
         for( size_t i = 0; i < x.n_vars; i++ ) {
-            auto deallocate_var = [&]() {
-                ASR::expr_t* tmp_expr = x.m_vars[i];
-                ASR::symbol_t* curr_obj = nullptr;
-                ASR::abiType abt = ASR::abiType::Source;
-                if( ASR::is_a<ASR::Var_t>(*tmp_expr) ) {
-                    const ASR::Var_t* tmp_var = ASR::down_cast<ASR::Var_t>(tmp_expr);
-                    curr_obj = tmp_var->m_v;
-                    ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(
-                                        symbol_get_past_external(curr_obj));
-                    int64_t ptr_loads_copy = ptr_loads;
-                    ptr_loads = 0;
-                    if (!ASRUtils::is_class_type(ASRUtils::extract_type(v->m_type))) {
-                        fetch_var(v);
-                    } else {
-                        uint64_t h = get_hash((ASR::asr_t*)v);
-                        tmp = llvm_symtab[h];
-                    }
-                    ptr_loads = ptr_loads_copy;
-                    abt = v->m_abi;
-                } else if (ASR::is_a<ASR::StructInstanceMember_t>(*tmp_expr)) {
-                    ASR::StructInstanceMember_t* sm = ASR::down_cast<ASR::StructInstanceMember_t>(tmp_expr);
-                    ASR::ttype_t* caller_type = ASRUtils::type_get_past_allocatable(
-                            ASRUtils::expr_type(sm->m_v));
-                    int64_t ptr_loads_copy = ptr_loads;
-                    ptr_loads = 1;
-                    this->visit_expr_wrapper(sm->m_v, ASRUtils::is_class_type(ASRUtils::extract_type(caller_type)));
-                    ptr_loads = ptr_loads_copy;
-                    llvm::Value* dt = tmp;
-                    ASR::symbol_t *struct_sym = nullptr;
-                    llvm::Type* dt_type = llvm_utils->getStructType(
-                        ASR::down_cast<ASR::Struct_t>(
-                            ASRUtils::symbol_get_past_external(ASRUtils::get_struct_sym_from_struct_expr(sm->m_v))),
+            ASR::expr_t* tmp_expr = x.m_vars[i];
+            ASR::symbol_t* curr_obj = nullptr;
+            ASR::abiType abt = ASR::abiType::Source;
+            if( ASR::is_a<ASR::Var_t>(*tmp_expr) ) {
+                const ASR::Var_t* tmp_var = ASR::down_cast<ASR::Var_t>(tmp_expr);
+                curr_obj = tmp_var->m_v;
+                ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(
+                                    symbol_get_past_external(curr_obj));
+                int64_t ptr_loads_copy = ptr_loads;
+                ptr_loads = 0;
+                if (!ASRUtils::is_class_type(ASRUtils::extract_type(v->m_type))) {
+                    fetch_var(v);
+                } else {
+                    uint64_t h = get_hash((ASR::asr_t*)v);
+                    tmp = llvm_symtab[h];
+                }
+                ptr_loads = ptr_loads_copy;
+                abt = v->m_abi;
+            } else if (ASR::is_a<ASR::StructInstanceMember_t>(*tmp_expr)) {
+                ASR::StructInstanceMember_t* sm = ASR::down_cast<ASR::StructInstanceMember_t>(tmp_expr);
+                ASR::ttype_t* caller_type = ASRUtils::type_get_past_allocatable(
+                        ASRUtils::expr_type(sm->m_v));
+                int64_t ptr_loads_copy = ptr_loads;
+                ptr_loads = 1;
+                this->visit_expr_wrapper(sm->m_v, ASRUtils::is_class_type(ASRUtils::extract_type(caller_type)));
+                ptr_loads = ptr_loads_copy;
+                llvm::Value* dt = tmp;
+                ASR::symbol_t *struct_sym = nullptr;
+                llvm::Type* dt_type = llvm_utils->getStructType(
+                    ASR::down_cast<ASR::Struct_t>(
+                        ASRUtils::symbol_get_past_external(ASRUtils::get_struct_sym_from_struct_expr(sm->m_v))),
+                    module.get());
+                struct_sym = ASRUtils::symbol_get_past_external(
+                    ASRUtils::symbol_get_past_external(ASRUtils::get_struct_sym_from_struct_expr(sm->m_v)));
+                if (ASRUtils::is_class_type(ASRUtils::extract_type(caller_type))) {
+                    llvm::Type* dt_type_poly = llvm_utils->get_type_from_ttype_t_util(sm->m_v,
+                        ASRUtils::type_get_past_pointer(ASRUtils::type_get_past_allocatable(caller_type)),
                         module.get());
-                    struct_sym = ASRUtils::symbol_get_past_external(
-                        ASRUtils::symbol_get_past_external(ASRUtils::get_struct_sym_from_struct_expr(sm->m_v)));
-                    if (ASRUtils::is_class_type(ASRUtils::extract_type(caller_type))) {
-                        llvm::Type* dt_type_poly = llvm_utils->get_type_from_ttype_t_util(sm->m_v,
-                            ASRUtils::type_get_past_pointer(ASRUtils::type_get_past_allocatable(caller_type)),
-                            module.get());
-                        if (!dt->getType()->isPointerTy()) {
-                            llvm::Value* dt_val = dt;
-                            llvm::Value* alloca_tmp = builder->CreateAlloca(dt_val->getType());
-                            builder->CreateStore(dt_val, alloca_tmp);
-                            dt = alloca_tmp;
-                        }
-                        llvm::Value* dt_ptr = llvm_utils->create_gep2(dt_type_poly, dt, 1);
-                        dt = llvm_utils->CreateLoad2(dt_type->getPointerTo(), dt_ptr);
-                    } else if (ASR::is_a<ASR::StructInstanceMember_t>(*sm->m_v) &&
-                               ASRUtils::is_allocatable_or_pointer(ASRUtils::expr_type(sm->m_v))) {
-                        dt = llvm_utils->CreateLoad2(dt_type->getPointerTo(), dt);
-                    }
-
-                    std::string curr_struct = get_type_key(struct_sym);
-                    std::string member_name = ASRUtils::symbol_name(ASRUtils::symbol_get_past_external(sm->m_m));
-                    while( name2memidx[curr_struct].find(member_name) == name2memidx[curr_struct].end() ) {
-                        if( dertype2parent.find(curr_struct) == dertype2parent.end() ) {
-                            throw CodeGenError(curr_struct + " doesn't have any member named " + member_name,
-                                                x.base.base.loc);
-                        }
-                        dt = llvm_utils->create_gep2(name2dertype[curr_struct], dt, 0);
-                        curr_struct = dertype2parent[curr_struct];
-                    }
-                    int dt_idx = 0;
-                    dt_idx = name2memidx[curr_struct][member_name];
-                    std::vector<llvm::Value*> idx_vars = {llvm::ConstantInt::get(context, llvm::APInt(32, 0)),
-                        llvm::ConstantInt::get(context, llvm::APInt(32, dt_idx))};
-                    if (dt->getType() != name2dertype[curr_struct]->getPointerTo()) {
+                    if (!dt->getType()->isPointerTy()) {
                         llvm::Value* dt_val = dt;
-                        llvm::Value* alloca_tmp = builder->CreateAlloca(name2dertype[curr_struct]);
+                        llvm::Value* alloca_tmp = builder->CreateAlloca(dt_val->getType());
                         builder->CreateStore(dt_val, alloca_tmp);
                         dt = alloca_tmp;
                     }
-                    LCOMPILERS_ASSERT(dt->getType()->isPointerTy());
-                    llvm::Value* dt_1 = builder->CreateGEP(name2dertype[curr_struct], dt, idx_vars);
-                    tmp = dt_1;
-                } else {
-                    throw CodeGenError("Cannot deallocate variables in expression " +
-                                        ASRUtils::type_to_str_python_expr(ASRUtils::expr_type(tmp_expr), tmp_expr),
-                                        tmp_expr->base.loc);
+                    llvm::Value* dt_ptr = llvm_utils->create_gep2(dt_type_poly, dt, 1);
+                    dt = llvm_utils->CreateLoad2(dt_type->getPointerTo(), dt_ptr);
+                } else if (ASR::is_a<ASR::StructInstanceMember_t>(*sm->m_v) &&
+                           ASRUtils::is_allocatable_or_pointer(ASRUtils::expr_type(sm->m_v))) {
+                    dt = llvm_utils->CreateLoad2(dt_type->getPointerTo(), dt);
                 }
-                ASR::ttype_t *cur_type = ASRUtils::expr_type(tmp_expr);
-                ASR::ttype_t *cur_type_past = ASRUtils::type_get_past_allocatable_pointer(cur_type);
-                bool in_struct = ASR::is_a<ASR::StructInstanceMember_t>(*tmp_expr);
-                ASR::Struct_t* struct_sym = nullptr;
-                if (cur_type_past->type == ASR::StructType ||
-                    (cur_type_past->type == ASR::Array &&
-                     ASR::down_cast<ASR::Array_t>(cur_type_past)->m_type->type == ASR::StructType)) {
-                    ASR::symbol_t* sym = ASRUtils::symbol_get_past_external(
-                        ASRUtils::get_struct_sym_from_struct_expr(tmp_expr));
-                    struct_sym = ASR::down_cast<ASR::Struct_t>(sym);
-                }
-                int dims = ASRUtils::extract_n_dims_from_ttype(cur_type);
-                if(ASRUtils::is_character(*cur_type)) { // Handle Strings (array of strings or just string)
-                    tmp = LLVM::is_llvm_pointer(*cur_type) ?
-                        builder->CreateLoad(llvm_utils->get_type_from_ttype_t_util(tmp_expr, cur_type, module.get()), tmp)
-                        : tmp ;
-                    ASR::String_t* str_type = ASR::down_cast<ASR::String_t>(
-                        ASRUtils::extract_type(cur_type));
-                    if (abt == ASR::abiType::BindC && ASRUtils::is_allocatable(cur_type) &&
-                        str_type->m_physical_type == ASR::string_physical_typeType::DescriptorString) {
-                        tmp = llvm_utils->CreateLoad2(
-                            llvm_utils->string_descriptor->getPointerTo(), tmp);
-                    }
-                    if (ASRUtils::is_array(cur_type)
-                            && ASRUtils::extract_physical_type(cur_type)
-                                == ASR::array_physical_typeType::DescriptorArray) {
-                        // An unallocated array or a disassociated pointer has no data.
-                        llvm::Value* desc = tmp;
-                        llvm_utils->create_if_else(arr_descr->get_is_allocated_flag(desc, tmp_expr), [&]() {
-                            llvm_utils->free_strings(tmp_expr, desc);
-                        }, set_stat_not_allocated);
-                    } else if (ASRUtils::is_string_only(cur_type)) {
-                        // An unallocated string or a disassociated pointer has no data.
-                        llvm::Value* str = tmp;
-                        llvm::Value* data = str_type->m_physical_type == ASR::string_physical_typeType::CChar
-                            ? llvm_utils->CreateLoad2(character_type, str)
-                            : llvm_utils->get_string_data(str_type, str);
-                        llvm_utils->create_if_else(builder->CreateIsNotNull(data), [&]() {
-                            llvm_utils->free_strings(tmp_expr, str);
-                        }, set_stat_not_allocated);
-                    } else {
-                        llvm_utils->free_strings(tmp_expr, tmp);
-                    }
-                } else {
-                    if (dims == 0 && !ASRUtils::is_assumed_rank_array(cur_type)) {
-                        llvm::Type* llvm_data_type;
-                        llvm::Value* tmp_ = tmp;
-                        if (LLVM::is_llvm_pointer(*cur_type)) {
-                            llvm::Type* typ = llvm_utils->get_type_from_ttype_t_util(tmp_expr, cur_type, module.get());
-                            tmp = llvm_utils->CreateLoad2(typ, tmp);
-                        }
-                        if (ASRUtils::is_class_type(ASRUtils::extract_type(cur_type))) {
-                            // If it is a class type, we need to get the pointer to the struct
-                            llvm::Type* class_type = llvm_utils->get_type_from_ttype_t_util(
-                                tmp_expr,
-                                ASRUtils::type_get_past_pointer(ASRUtils::type_get_past_allocatable(cur_type)),
-                                module.get());
-                            llvm_data_type = class_type;
-                            tmp = llvm_utils->CreateLoad2(llvm_data_type->getPointerTo(), tmp_);
-                        } else {
-                            llvm_data_type = llvm_utils->get_type_from_ttype_t_util(tmp_expr,
-                                ASRUtils::type_get_past_array(
-                                    ASRUtils::type_get_past_pointer(
-                                        ASRUtils::type_get_past_allocatable(cur_type))),
-                                module.get(), abt);
-                        }
-                        llvm::Value *cond = builder->CreateICmpNE(
-                            builder->CreatePtrToInt(tmp, llvm::Type::getInt64Ty(context)),
-                            builder->CreatePtrToInt(
-                                llvm::ConstantPointerNull::get(llvm_data_type->getPointerTo()),
-                                llvm::Type::getInt64Ty(context)) );
-                        llvm_utils->create_if_else(cond, [=]() {
-                            // Call user-defined FINAL procedures (Fortran 2018 §7.5.6.3).
-                            // A polymorphic entity is finalized as its dynamic type
-                            // by finalize_before_deallocate, through the finalizer in
-                            // its vtable, so the final procedures of the declared
-                            // type are not called here as well.
-                            if (struct_sym != nullptr &&
-                                    !ASRUtils::is_class_type(ASRUtils::extract_type(cur_type))) {
-                                llvm_symtab_finalizer.call_scalar_final_procedure(tmp, struct_sym);
-                            }
-                            llvm_symtab_finalizer.finalize_before_deallocate(tmp, cur_type, struct_sym, in_struct);
-                            // Deallocate data of class first
-                            if( ASRUtils::is_pointer(cur_type) || 
-                                !ASR::is_a<ASR::StructType_t>(*ASRUtils::type_get_past_allocatable_pointer(cur_type)) ) { // TODO : Clean this by coordinating with `finalize_before_deallocate()`
-                                if(ASRUtils::non_unlimited_polymorphic_class(ASRUtils::type_get_past_allocatable_pointer(cur_type)) && ASRUtils::is_pointer(cur_type) ){
-                                    auto const inner_struct = llvm_utils->CreateLoad2(llvm_utils->getStructType(struct_sym, module.get(), true), llvm_utils->create_gep2(llvm_data_type, tmp, 1));
-                                    llvm_utils->lfortran_free(inner_struct);
-                                }
-                                if (ASRUtils::is_pointer(cur_type)
-                                        && ASRUtils::is_class_type(ASRUtils::extract_type(cur_type))) {
-                                    disassociate_class_pointer(tmp_expr, tmp_, llvm_data_type);
-                                    return;
-                                }
-                                llvm::AllocaInst *arg_tmp = llvm_utils->CreateAlloca(*builder, character_type);
-                                builder->CreateStore(builder->CreateBitCast(tmp, character_type), arg_tmp);
-                                std::vector<llvm::Value*> args = {allocator, llvm_utils->CreateLoad2(character_type, arg_tmp)};
-                                builder->CreateCall(free_fn, args);
-                            }
-                            builder->CreateStore(
-                                llvm::ConstantPointerNull::get(llvm_data_type->getPointerTo()), tmp_); // Store NULL as identifier for deallocated variable.
-                        }, set_stat_not_allocated);
-                    } else {
-                        if( LLVM::is_llvm_pointer(*cur_type) ) {
-                            llvm::Type* typ = llvm_utils->get_type_from_ttype_t_util(tmp_expr, cur_type, module.get());
-                            tmp = llvm_utils->CreateLoad2(typ, tmp);
-                        }
-                        llvm::Type* typ = llvm_utils->get_type_from_ttype_t_util(tmp_expr,
-                            ASRUtils::type_get_past_pointer(
-                                ASRUtils::type_get_past_allocatable(cur_type)),
-                        module.get(), abt);
-                        ASR::ttype_t* element_type = ASRUtils::type_get_past_array(
-                            ASRUtils::type_get_past_pointer(
-                                ASRUtils::type_get_past_allocatable(cur_type)));
-                        // Use the array element *storage* type (e.g. logical arrays are i8-backed).
-                        llvm::Type* llvm_data_type = llvm_utils->get_el_type(tmp_expr, element_type, module.get());
-                        llvm::Value *cond = arr_descr->get_is_allocated_flag(tmp, tmp_expr);
-                        llvm_utils->create_if_else(cond, [=]() {
-                            if (struct_sym != nullptr && !ASRUtils::is_class_type(element_type)) {
-                                llvm_symtab_finalizer.call_array_final_before_deallocate(tmp,
-                                    ASRUtils::type_get_past_allocatable_pointer(cur_type), struct_sym);
-                            }
-                            llvm_symtab_finalizer.finalize_before_deallocate(tmp, cur_type, struct_sym, in_struct);
 
-                            if (ASRUtils::non_unlimited_polymorphic_class(element_type)) {
-                                // Non-unlimited polymorphic class arrays use a single
-                                // wrapper {vptr, data*} stored as the descriptor's data
-                                // pointer. finalize_before_deallocate already frees the
-                                // per-element payloads, the consecutive struct block and
-                                // the wrapper itself, so skip call_lfortran_free to avoid
-                                // a double-free; just null the descriptor's data pointer.
-                                arr_descr->reset_is_allocated_flag(typ, tmp, llvm_data_type);
-                            } else {
-                                call_lfortran_free(free_fn, typ,  llvm_data_type);
-                            }
-                        }, set_stat_not_allocated);
+                std::string curr_struct = get_type_key(struct_sym);
+                std::string member_name = ASRUtils::symbol_name(ASRUtils::symbol_get_past_external(sm->m_m));
+                while( name2memidx[curr_struct].find(member_name) == name2memidx[curr_struct].end() ) {
+                    if( dertype2parent.find(curr_struct) == dertype2parent.end() ) {
+                        throw CodeGenError(curr_struct + " doesn't have any member named " + member_name,
+                                            x.base.base.loc);
                     }
+                    dt = llvm_utils->create_gep2(name2dertype[curr_struct], dt, 0);
+                    curr_struct = dertype2parent[curr_struct];
                 }
-            };
-            if (is_compiler_made_copy(x.m_vars[i])) {
-                llvm_symtab_finalizer.without_final_subroutines(deallocate_var);
+                int dt_idx = 0;
+                dt_idx = name2memidx[curr_struct][member_name];
+                std::vector<llvm::Value*> idx_vars = {llvm::ConstantInt::get(context, llvm::APInt(32, 0)),
+                    llvm::ConstantInt::get(context, llvm::APInt(32, dt_idx))};
+                if (dt->getType() != name2dertype[curr_struct]->getPointerTo()) {
+                    llvm::Value* dt_val = dt;
+                    llvm::Value* alloca_tmp = builder->CreateAlloca(name2dertype[curr_struct]);
+                    builder->CreateStore(dt_val, alloca_tmp);
+                    dt = alloca_tmp;
+                }
+                LCOMPILERS_ASSERT(dt->getType()->isPointerTy());
+                llvm::Value* dt_1 = builder->CreateGEP(name2dertype[curr_struct], dt, idx_vars);
+                tmp = dt_1;
             } else {
-                deallocate_var();
+                throw CodeGenError("Cannot deallocate variables in expression " +
+                                    ASRUtils::type_to_str_python_expr(ASRUtils::expr_type(tmp_expr), tmp_expr),
+                                    tmp_expr->base.loc);
+            }
+            ASR::ttype_t *cur_type = ASRUtils::expr_type(tmp_expr);
+            ASR::ttype_t *cur_type_past = ASRUtils::type_get_past_allocatable_pointer(cur_type);
+            bool in_struct = ASR::is_a<ASR::StructInstanceMember_t>(*tmp_expr);
+            ASR::Struct_t* struct_sym = nullptr;
+            if (cur_type_past->type == ASR::StructType ||
+                (cur_type_past->type == ASR::Array &&
+                 ASR::down_cast<ASR::Array_t>(cur_type_past)->m_type->type == ASR::StructType)) {
+                ASR::symbol_t* sym = ASRUtils::symbol_get_past_external(
+                    ASRUtils::get_struct_sym_from_struct_expr(tmp_expr));
+                struct_sym = ASR::down_cast<ASR::Struct_t>(sym);
+            }
+            int dims = ASRUtils::extract_n_dims_from_ttype(cur_type);
+            if(ASRUtils::is_character(*cur_type)) { // Handle Strings (array of strings or just string)
+                tmp = LLVM::is_llvm_pointer(*cur_type) ?
+                    builder->CreateLoad(llvm_utils->get_type_from_ttype_t_util(tmp_expr, cur_type, module.get()), tmp)
+                    : tmp ;
+                ASR::String_t* str_type = ASR::down_cast<ASR::String_t>(
+                    ASRUtils::extract_type(cur_type));
+                if (abt == ASR::abiType::BindC && ASRUtils::is_allocatable(cur_type) &&
+                    str_type->m_physical_type == ASR::string_physical_typeType::DescriptorString) {
+                    tmp = llvm_utils->CreateLoad2(
+                        llvm_utils->string_descriptor->getPointerTo(), tmp);
+                }
+                if (ASRUtils::is_array(cur_type)
+                        && ASRUtils::extract_physical_type(cur_type)
+                            == ASR::array_physical_typeType::DescriptorArray) {
+                    // An unallocated array or a disassociated pointer has no data.
+                    llvm::Value* desc = tmp;
+                    llvm_utils->create_if_else(arr_descr->get_is_allocated_flag(desc, tmp_expr), [&]() {
+                        llvm_utils->free_strings(tmp_expr, desc);
+                    }, set_stat_not_allocated);
+                } else if (ASRUtils::is_string_only(cur_type)) {
+                    // An unallocated string or a disassociated pointer has no data.
+                    llvm::Value* str = tmp;
+                    llvm::Value* data = str_type->m_physical_type == ASR::string_physical_typeType::CChar
+                        ? llvm_utils->CreateLoad2(character_type, str)
+                        : llvm_utils->get_string_data(str_type, str);
+                    llvm_utils->create_if_else(builder->CreateIsNotNull(data), [&]() {
+                        llvm_utils->free_strings(tmp_expr, str);
+                    }, set_stat_not_allocated);
+                } else {
+                    llvm_utils->free_strings(tmp_expr, tmp);
+                }
+            } else {
+                if (dims == 0 && !ASRUtils::is_assumed_rank_array(cur_type)) {
+                    llvm::Type* llvm_data_type;
+                    llvm::Value* tmp_ = tmp;
+                    if (LLVM::is_llvm_pointer(*cur_type)) {
+                        llvm::Type* typ = llvm_utils->get_type_from_ttype_t_util(tmp_expr, cur_type, module.get());
+                        tmp = llvm_utils->CreateLoad2(typ, tmp);
+                    }
+                    if (ASRUtils::is_class_type(ASRUtils::extract_type(cur_type))) {
+                        // If it is a class type, we need to get the pointer to the struct
+                        llvm::Type* class_type = llvm_utils->get_type_from_ttype_t_util(
+                            tmp_expr,
+                            ASRUtils::type_get_past_pointer(ASRUtils::type_get_past_allocatable(cur_type)),
+                            module.get());
+                        llvm_data_type = class_type;
+                        tmp = llvm_utils->CreateLoad2(llvm_data_type->getPointerTo(), tmp_);
+                    } else {
+                        llvm_data_type = llvm_utils->get_type_from_ttype_t_util(tmp_expr,
+                            ASRUtils::type_get_past_array(
+                                ASRUtils::type_get_past_pointer(
+                                    ASRUtils::type_get_past_allocatable(cur_type))),
+                            module.get(), abt);
+                    }
+                    llvm::Value *cond = builder->CreateICmpNE(
+                        builder->CreatePtrToInt(tmp, llvm::Type::getInt64Ty(context)),
+                        builder->CreatePtrToInt(
+                            llvm::ConstantPointerNull::get(llvm_data_type->getPointerTo()),
+                            llvm::Type::getInt64Ty(context)) );
+                    llvm_utils->create_if_else(cond, [=]() {
+                        // Call user-defined FINAL procedures (Fortran 2018 §7.5.6.3).
+                        // A polymorphic entity is finalized as its dynamic type
+                        // by finalize_before_deallocate, through the finalizer in
+                        // its vtable, so the final procedures of the declared
+                        // type are not called here as well.
+                        if (struct_sym != nullptr &&
+                                !ASRUtils::is_class_type(ASRUtils::extract_type(cur_type))) {
+                            llvm_symtab_finalizer.call_scalar_final_procedure(tmp, struct_sym);
+                        }
+                        llvm_symtab_finalizer.finalize_before_deallocate(tmp, cur_type, struct_sym, in_struct);
+                        // Deallocate data of class first
+                        if( ASRUtils::is_pointer(cur_type) || 
+                            !ASR::is_a<ASR::StructType_t>(*ASRUtils::type_get_past_allocatable_pointer(cur_type)) ) { // TODO : Clean this by coordinating with `finalize_before_deallocate()`
+                            if(ASRUtils::non_unlimited_polymorphic_class(ASRUtils::type_get_past_allocatable_pointer(cur_type)) && ASRUtils::is_pointer(cur_type) ){
+                                auto const inner_struct = llvm_utils->CreateLoad2(llvm_utils->getStructType(struct_sym, module.get(), true), llvm_utils->create_gep2(llvm_data_type, tmp, 1));
+                                llvm_utils->lfortran_free(inner_struct);
+                            }
+                            if (ASRUtils::is_pointer(cur_type)
+                                    && ASRUtils::is_class_type(ASRUtils::extract_type(cur_type))) {
+                                disassociate_class_pointer(tmp_expr, tmp_, llvm_data_type);
+                                return;
+                            }
+                            llvm::AllocaInst *arg_tmp = llvm_utils->CreateAlloca(*builder, character_type);
+                            builder->CreateStore(builder->CreateBitCast(tmp, character_type), arg_tmp);
+                            std::vector<llvm::Value*> args = {allocator, llvm_utils->CreateLoad2(character_type, arg_tmp)};
+                            builder->CreateCall(free_fn, args);
+                        }
+                        builder->CreateStore(
+                            llvm::ConstantPointerNull::get(llvm_data_type->getPointerTo()), tmp_); // Store NULL as identifier for deallocated variable.
+                    }, set_stat_not_allocated);
+                } else {
+                    if( LLVM::is_llvm_pointer(*cur_type) ) {
+                        llvm::Type* typ = llvm_utils->get_type_from_ttype_t_util(tmp_expr, cur_type, module.get());
+                        tmp = llvm_utils->CreateLoad2(typ, tmp);
+                    }
+                    llvm::Type* typ = llvm_utils->get_type_from_ttype_t_util(tmp_expr,
+                        ASRUtils::type_get_past_pointer(
+                            ASRUtils::type_get_past_allocatable(cur_type)),
+                    module.get(), abt);
+                    ASR::ttype_t* element_type = ASRUtils::type_get_past_array(
+                        ASRUtils::type_get_past_pointer(
+                            ASRUtils::type_get_past_allocatable(cur_type)));
+                    // Use the array element *storage* type (e.g. logical arrays are i8-backed).
+                    llvm::Type* llvm_data_type = llvm_utils->get_el_type(tmp_expr, element_type, module.get());
+                    llvm::Value *cond = arr_descr->get_is_allocated_flag(tmp, tmp_expr);
+                    llvm_utils->create_if_else(cond, [=]() {
+                        if (struct_sym != nullptr && !ASRUtils::is_class_type(element_type)) {
+                            llvm_symtab_finalizer.call_array_final_before_deallocate(tmp,
+                                ASRUtils::type_get_past_allocatable_pointer(cur_type), struct_sym);
+                        }
+                        llvm_symtab_finalizer.finalize_before_deallocate(tmp, cur_type, struct_sym, in_struct);
+
+                        if (ASRUtils::non_unlimited_polymorphic_class(element_type)) {
+                            // Non-unlimited polymorphic class arrays use a single
+                            // wrapper {vptr, data*} stored as the descriptor's data
+                            // pointer. finalize_before_deallocate already frees the
+                            // per-element payloads, the consecutive struct block and
+                            // the wrapper itself, so skip call_lfortran_free to avoid
+                            // a double-free; just null the descriptor's data pointer.
+                            arr_descr->reset_is_allocated_flag(typ, tmp, llvm_data_type);
+                        } else {
+                            call_lfortran_free(free_fn, typ,  llvm_data_type);
+                        }
+                    }, set_stat_not_allocated);
+                }
             }
         }
-    }
-
-    // Whether `expr` is a pointer made by an ASR pass, which deallocates only a copy that is not finalized.
-    bool is_compiler_made_copy(ASR::expr_t* expr) {
-        if (!ASR::is_a<ASR::Var_t>(*expr)) {
-            return false;
-        }
-        ASR::symbol_t* sym = ASRUtils::symbol_get_past_external(
-            ASR::down_cast<ASR::Var_t>(expr)->m_v);
-        return ASR::is_a<ASR::Variable_t>(*sym) &&
-            ASRUtils::is_pointer(ASR::down_cast<ASR::Variable_t>(sym)->m_type) &&
-            ASRUtils::is_compiler_generated_name(ASRUtils::symbol_name(sym));
     }
 
     void visit_ImplicitDeallocate(const ASR::ImplicitDeallocate_t& x) {
@@ -4332,7 +4313,13 @@ public:
     }
 
     void visit_ExplicitDeallocate(const ASR::ExplicitDeallocate_t& x) {
-        visit_Deallocate(x, x.m_stat);
+        if (x.m_finalize) {
+            visit_Deallocate(x, x.m_stat);
+        } else {
+            llvm_symtab_finalizer.without_final_subroutines([&]() {
+                visit_Deallocate(x, x.m_stat);
+            });
+        }
     }
 
     void visit_ListConstant(const ASR::ListConstant_t& x) {

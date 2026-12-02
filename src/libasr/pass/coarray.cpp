@@ -3186,7 +3186,7 @@ class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayP
             then_body.push_back(replacer.al, ASRUtils::STMT(ASR::make_Assignment_t(
                 replacer.al, loc, a, tmp_var, nullptr, false, false, false, false)));
             then_body.push_back(replacer.al, ASRUtils::STMT(ASR::make_ExplicitDeallocate_t(
-                replacer.al, loc, dealloc_vars.p, dealloc_vars.n, nullptr, nullptr)));
+                replacer.al, loc, dealloc_vars.p, dealloc_vars.n, nullptr, nullptr, true)));
 
             Vec<ASR::stmt_t*> else_body; else_body.reserve(replacer.al, 1);
             else_body.push_back(replacer.al, call_orig);
@@ -3466,7 +3466,7 @@ class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayP
                         }
                         if (non_coarray_vars.size() > 0) {
                             ASR::stmt_t *new_dealloc = ASRUtils::STMT(ASR::make_ExplicitDeallocate_t(
-                                replacer.al, x->base.base.loc, non_coarray_vars.p, non_coarray_vars.size(), x->m_stat, x->m_errmsg));
+                                replacer.al, x->base.base.loc, non_coarray_vars.p, non_coarray_vars.size(), x->m_stat, x->m_errmsg, x->m_finalize));
                             body.push_back(replacer.al, new_dealloc);
                         }
                     } else {

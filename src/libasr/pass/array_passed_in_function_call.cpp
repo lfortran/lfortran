@@ -1356,7 +1356,7 @@ public:
                     int integer_kind = pass_options.descriptor_index_64 ? 8 : 4;
                     push_copy_case(current_body, {
                             ASRUtils::STMT(ASR::make_ExplicitDeallocate_t(al,
-                                array_var_temporary->base.loc, dealloc_args.p, dealloc_args.size(), nullptr, nullptr)),
+                                array_var_temporary->base.loc, dealloc_args.p, dealloc_args.size(), nullptr, nullptr, false)),
                             ASRUtils::STMT(ASR::make_Allocate_t(al,
                                 array_var_temporary->base.loc, alloc_args.p, alloc_args.size(),
                                 nullptr, nullptr, nullptr)),
@@ -1377,7 +1377,7 @@ public:
                     // In the non-contiguous case, deallocate the heap-allocated temporary
                     // that was used for copy-in (and copy-out).
                     push_copy_case(body_after_curr_stmt, {
-                        ASRUtils::STMT(ASR::make_ExplicitDeallocate_t(al, loc, dealloc_args.p, dealloc_args.size(), nullptr, nullptr))
+                        ASRUtils::STMT(ASR::make_ExplicitDeallocate_t(al, loc, dealloc_args.p, dealloc_args.size(), nullptr, nullptr, false))
                     }, {
                         ASRUtils::STMT(ASR::make_Nullify_t(al, loc, dealloc_args.p, dealloc_args.size()))
                     });
