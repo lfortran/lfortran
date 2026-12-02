@@ -588,6 +588,14 @@ filename = "errors/cpp_err12.f90"
 asr_preprocess = true
 
 [[test]]
+filename = "errors/cpp_err13.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "errors/cpp_err14.f90"
+asr_preprocess = true
+
+[[test]]
 filename = "warnings/cpp_warn1.f90"
 asr_preprocess = true
 
