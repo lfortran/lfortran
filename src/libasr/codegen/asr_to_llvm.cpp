@@ -13733,6 +13733,25 @@ public:
         tmp = llvm_utils->CreateLoad2(llvm::Type::getInt1Ty(context), res);
     }
 
+    // True if `ptr` is an associate name or a local variable without save of the current scope.
+    bool is_pointer_local_to_current_scope(ASR::expr_t* ptr) {
+        if (!ASR::is_a<ASR::Var_t>(*ptr)) {
+            return false;
+        }
+        ASR::symbol_t* sym = ASR::down_cast<ASR::Var_t>(ptr)->m_v;
+        if (!ASR::is_a<ASR::Variable_t>(*sym)) {
+            return false;
+        }
+        ASR::symbol_t* owner = ASRUtils::get_asr_owner(sym);
+        if (owner && ASR::is_a<ASR::AssociateBlock_t>(*owner)) {
+            return true;
+        }
+        ASR::Variable_t* var = ASR::down_cast<ASR::Variable_t>(sym);
+        return var->m_parent_symtab == current_scope &&
+            var->m_intent == ASR::intentType::Local &&
+            var->m_storage != ASR::storage_typeType::Save;
+    }
+
     // Check if the expression is a component array: an array formed by
     // accessing a scalar struct member across an array of structs
     // e.g., token%first where token is array of structs and first is scalar member
@@ -13892,6 +13911,13 @@ public:
             throw CodeGenError("an associate name or a pointer for a component of an array "
                 "of derived type of rank 2 or more is not supported yet when the size of "
                 "the derived type is not a multiple of the size of the component",
+                x.base.base.loc);
+        }
+        // new_desc is on this procedure's stack, so a pointer that outlives it would dangle (#17246).
+        if (n_dims > 1 && !is_pointer_local_to_current_scope(x.m_target)) {
+            throw CodeGenError("a pointer to a component of an array of derived type "
+                "of rank 2 or more is not supported yet when the pointer is not a local "
+                "variable of this procedure, or has the save attribute",
                 x.base.base.loc);
         }
 
