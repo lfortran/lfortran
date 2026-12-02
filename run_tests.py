@@ -828,7 +828,7 @@ def single_test(test: Dict, verbose: bool, no_llvm: bool, skip_run_with_dbg: boo
     if run_with_dbg:
         if skip_run_with_dbg:
             log.info(f"{filename} * run_with_dbg   SKIPPED as requested")
-        else:
+        elif compile_extrafiles("run_with_dbg"):
             run_test(
                 filename, "run_dbg",
                 "lfortran {infile} -g --no-color",
