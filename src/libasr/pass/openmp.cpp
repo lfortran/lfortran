@@ -3794,8 +3794,12 @@ class ParallelRegionVisitor :
         // the loop may share the original with the other threads of an
         // enclosing parallel region. A private variable of another type is
         // not copied yet (as for a worksharing construct, #13032): it is
-        // rejected when the threads of an enclosing region share it, and it
-        // keeps using the original otherwise, where no other thread uses it.
+        // rejected when the threads of an enclosing region share it, or when
+        // it is static storage (a module variable or a saved variable of a
+        // procedure) that threads calling the procedure share. Otherwise it
+        // keeps using the original, which is local to the thread, except for
+        // a dummy argument of a procedure called from a parallel region: the
+        // actual argument may be shared, which the pass cannot see.
         void visit_OMPSimd(const ASR::OMPRegion_t &x) {
             nested_lowered_body = {};
             Location loc = x.base.base.loc;
@@ -3845,14 +3849,37 @@ class ParallelRegionVisitor :
                     if (shared && ASR::is_a<ASR::Pointer_t>(*type)) {
                         type = ASR::down_cast<ASR::Pointer_t>(type)->m_type;
                     }
+                    // A variable of a module, or a variable of a procedure
+                    // with the save attribute, is one storage that every
+                    // thread running the procedure uses, even when the simd
+                    // construct is not inside a parallel region of its own
+                    // procedure. A variable of the main program is not: the
+                    // main program runs on one thread, except in a parallel
+                    // region, which was outlined into a function.
+                    ASR::symbol_t* owner = ASRUtils::get_asr_owner(sym);
+                    while (owner != nullptr && ASR::is_a<ASR::Block_t>(*owner)) {
+                        owner = ASRUtils::get_asr_owner(owner);
+                    }
+                    ASR::storage_typeType storage
+                        = ASR::down_cast<ASR::Variable_t>(sym)->m_storage;
+                    bool module_variable = owner != nullptr
+                        && ASR::is_a<ASR::Module_t>(*owner);
+                    bool saved_variable = owner != nullptr
+                        && ASR::is_a<ASR::Function_t>(*owner)
+                        && storage == ASR::storage_typeType::Save;
+                    bool static_storage = storage != ASR::storage_typeType::Threadprivate
+                        && (module_variable || saved_variable);
                     if (!(ASR::is_a<ASR::Integer_t>(*type) || ASR::is_a<ASR::Real_t>(*type)
                             || ASR::is_a<ASR::Complex_t>(*type)
                             || ASR::is_a<ASR::Logical_t>(*type))) {
-                        if (shared) {
+                        if (shared || static_storage) {
+                            std::string reason = shared ? "inside a parallel region"
+                                : module_variable ? "declared in a module"
+                                : "with the save attribute";
                             program_procedure_copies.failed = true;
                             program_procedure_copies.diagnostics.message_label(
                                 "private variable '" + name + "' of a simd construct "
-                                "inside a parallel region is not supported yet",
+                                + reason + " is not supported yet",
                                 {c->m_vars[j]->base.loc},
                                 "only an integer, real, complex or logical scalar is supported here",
                                 diag::Level::Error, diag::Stage::ASRPass);

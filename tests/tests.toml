@@ -6710,6 +6710,11 @@ llvm = true
 options = "--openmp"
 
 [[test]]
+filename = "errors/openmp_simd_04.f90"
+llvm = true
+options = "--openmp"
+
+[[test]]
 filename = "errors/intrinsics3.f90"
 asr = true
 
