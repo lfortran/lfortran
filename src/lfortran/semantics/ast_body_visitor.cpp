@@ -2504,11 +2504,18 @@ public:
     // An array section in an implied-do loop of a READ input list, such as
     // c(:,i) in (ct(i), c(:,i), i=1,n), stands for its elements in array
     // element order. It is read as the implied-do loops over them,
-    // (c(j,i), j=lbound(c,1),ubound(c,1)), which evaluate its subscripts in
-    // each iteration of the enclosing loop. A section with a vector
-    // subscript, or a stride that is not a positive constant, is kept.
+    // (c(j,i), j=lbound(c,1),ubound(c,1)). A section with a vector
+    // subscript, or a stride that is not a positive constant, is kept. So is
+    // one that calls a procedure that is not pure: its designator is
+    // evaluated once per iteration of the enclosing loop, but the loops
+    // would evaluate it once per element.
     ASR::expr_t* read_section_as_implied_do_loop(ASR::ArraySection_t* section) {
         if (ASRUtils::is_array_indexed_with_array_indices(section)) {
+            return nullptr;
+        }
+        CallFinder call_finder;
+        call_finder.visit_expr(section->base);
+        if (call_finder.found) {
             return nullptr;
         }
         const Location& loc = section->base.base.loc;
