@@ -32,13 +32,23 @@ program implied_do_loops66
     buf = ""
     write(buf, "(*(i0,1x))") (a(i:3), i = 1, 5)
     if (trim(buf) /= "1 2 3 2 3 3") error stop 11
-    print *, (a(i:3), i = 1, 5)
+
+    ! k is not elemental: its result is not the size of its argument
+    call check([(k(a(1:i)), i = 1, 3)], [1, 1, 3, 3, 3, 3, 6, 6, 6, 6, 6, 6], 12)
+    call check([(k(a(1:2)), i = 1, 2)], [3, 3, 3, 3, 3, 3, 3, 3], 13)
 contains
     function f(n) result(r)
         integer, intent(in) :: n
         integer, allocatable :: r(:)
         allocate(r(n))
         r = -n
+    end function
+
+    function k(v) result(r)
+        integer, intent(in) :: v(:)
+        integer, allocatable :: r(:)
+        allocate(r(2 * size(v)))
+        r = sum(v)
     end function
 
     subroutine check(x, expected, code)
