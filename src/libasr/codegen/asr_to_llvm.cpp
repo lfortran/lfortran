@@ -13759,6 +13759,38 @@ public:
         return ASRUtils::is_array(base_type) && !ASRUtils::is_array(member_type);
     }
 
+    // True if `target` is an associate name or a local variable without save of the procedure being compiled (or of a block in it).
+    bool is_pointer_local_to_current_scope(ASR::expr_t* target) {
+        if (!ASR::is_a<ASR::Var_t>(*target)) {
+            return false;
+        }
+        ASR::symbol_t* sym = ASRUtils::symbol_get_past_external(
+            ASR::down_cast<ASR::Var_t>(target)->m_v);
+        if (!ASR::is_a<ASR::Variable_t>(*sym)) {
+            return false;
+        }
+        ASR::Variable_t* v = ASR::down_cast<ASR::Variable_t>(sym);
+        if (v->m_intent != ASR::intentType::Local) {
+            return false;
+        }
+        auto frame_owner = [](SymbolTable* s) -> ASR::symbol_t* {
+            for (; s != nullptr; s = s->parent) {
+                if (s->asr_owner && ASR::is_a<ASR::symbol_t>(*s->asr_owner)) {
+                    ASR::symbol_t* owner = ASR::down_cast<ASR::symbol_t>(s->asr_owner);
+                    if (ASR::is_a<ASR::Function_t>(*owner) || ASR::is_a<ASR::Program_t>(*owner)) {
+                        return owner;
+                    }
+                }
+            }
+            return nullptr;
+        };
+        ASR::symbol_t* owner = frame_owner(v->m_parent_symtab);
+        if (owner == nullptr || owner != frame_owner(current_scope)) {
+            return false;
+        }
+        return ASR::is_a<ASR::Program_t>(*owner) || v->m_storage != ASR::storage_typeType::Save;
+    }
+
     // Handle associate statement where the value is a component array
     // e.g., associate(first => token%first)
     // This creates a descriptor with proper stride to access struct members.
@@ -13841,6 +13873,12 @@ public:
                 ? "a character component of a polymorphic array"
                 : "an inherited character component of an array of derived type") +
                 " is not supported yet", x.base.base.loc);
+        }
+        // The new descriptor lives on this stack frame (#17246).
+        if (class_base && !is_pointer_local_to_current_scope(x.m_target)) {
+            throw CodeGenError("a pointer to a component of a polymorphic array is not "
+                "supported yet when the pointer is not a local variable of this procedure, or "
+                "has the save attribute", x.base.base.loc);
         }
 
         // Get the base array data pointer (pointer to first struct)
