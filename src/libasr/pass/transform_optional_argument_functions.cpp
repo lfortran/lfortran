@@ -614,6 +614,7 @@ bool fill_new_args(Vec<ASR::call_arg_t>& new_args, Allocator& al,
                     }
                 }
                 ASR::symbol_t* arg_decl = func_arg_j->m_type_declaration;
+                bool is_disassociated_pointer = false;
                 if( ASR::is_a<ASR::Array_t>(*arg_type) &&
                     ASR::down_cast<ASR::Array_t>(arg_type)->m_physical_type ==
                         ASR::array_physical_typeType::AssumedRankArray ) {
@@ -624,6 +625,17 @@ bool fill_new_args(Vec<ASR::call_arg_t>& new_args, Allocator& al,
                     // the element type is enough.
                     arg_type = ASRUtils::duplicate_type(al,
                         ASR::down_cast<ASR::Array_t>(arg_type)->m_type);
+                } else if( ASR::is_a<ASR::Array_t>(*arg_type) &&
+                        ASRUtils::is_class_type(
+                            ASR::down_cast<ASR::Array_t>(arg_type)->m_type) ) {
+                    // A local non-allocatable polymorphic array has no
+                    // dynamic type, so it cannot stand in for the absent
+                    // argument. Pass a disassociated pointer instead; it is
+                    // never accessed.
+                    arg_type = ASRUtils::TYPE(ASR::make_Pointer_t(al, arg_type->base.loc,
+                        ASRUtils::duplicate_type_with_empty_dims(al, arg_type,
+                            ASR::array_physical_typeType::DescriptorArray, true)));
+                    is_disassociated_pointer = true;
                 } else if( ASR::is_a<ASR::Array_t>(*arg_type) ) { // Create dummy array dims
                     ASR::Array_t* array_t = ASR::down_cast<ASR::Array_t>(arg_type);
                     Vec<ASR::dimension_t> dims;
@@ -644,6 +656,16 @@ bool fill_new_args(Vec<ASR::call_arg_t>& new_args, Allocator& al,
                 }
                 ASR::expr_t* m_arg_i = PassUtils::create_auxiliary_variable(
                     x.m_args[i].loc, m_arg_i_name, al, scope, arg_type, ASR::intentType::Local, arg_decl, func->m_args[j]);
+                if( is_disassociated_pointer ) {
+                    // CONTIGUOUS keeps an explicit-shape dummy from copying
+                    // the disassociated pointer in and out.
+                    ASRUtils::EXPR2VAR(m_arg_i)->m_contiguous_attr = true;
+                    Vec<ASR::expr_t*> nullify_vars;
+                    nullify_vars.reserve(al, 1);
+                    nullify_vars.push_back(al, m_arg_i);
+                    pass_result.push_back(al, ASRUtils::STMT(ASR::make_Nullify_t(al,
+                        x.m_args[i].loc, nullify_vars.p, nullify_vars.size())));
+                }
                 arg_type = ASRUtils::expr_type(m_arg_i);
                 if( ASRUtils::is_array(arg_type) &&
                     ASRUtils::extract_physical_type(arg_type) !=

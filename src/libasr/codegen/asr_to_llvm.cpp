@@ -30442,26 +30442,33 @@ public:
                 llvm::BasicBlock *optional_check_mergeBB = nullptr;
                 if (i + 1 < x.n_args && x.m_args[i + 1].m_value != nullptr) {
                     ASR::expr_t* next_arg = x.m_args[i + 1].m_value;
-                    if (ASR::is_a<ASR::Var_t>(*next_arg) &&
-                        ASR::is_a<ASR::Variable_t>(*ASRUtils::symbol_get_past_external(
-                            ASR::down_cast<ASR::Var_t>(next_arg)->m_v))) {
-                        ASR::Variable_t* next_var = ASRUtils::EXPR2VAR(next_arg);
-                        std::string var_name = std::string(next_var->m_name);
-                        ASR::ttype_t* var_type = ASRUtils::type_get_past_pointer(next_var->m_type);
-                        std::string prefix = "__libasr_is_present_";
-                        if (var_name.size() > prefix.size() && 
-                            var_name.substr(0, prefix.size()) == prefix &&
-                            ASR::is_a<ASR::Logical_t>(*var_type)) {
-                          
-                            this->visit_expr_wrapper(next_arg, true);
-                            is_present_flag = tmp; 
-                            
-                            llvm::Function *fn = builder->GetInsertBlock()->getParent();
-                            llvm::BasicBlock *present_checkBB = llvm::BasicBlock::Create(context, "optional_present", fn);
-                            optional_check_mergeBB = llvm::BasicBlock::Create(context, "optional_merge");
-                            builder->CreateCondBr(llvm_utils->to_i1(is_present_flag), present_checkBB, optional_check_mergeBB);
-                            builder->SetInsertPoint(present_checkBB);
+                    std::string prefix = "__libasr_is_present_";
+                    auto is_presence_flag = [&](ASR::expr_t* e) {
+                        if (!ASR::is_a<ASR::Var_t>(*e) ||
+                            !ASR::is_a<ASR::Variable_t>(*ASRUtils::symbol_get_past_external(
+                                ASR::down_cast<ASR::Var_t>(e)->m_v))) {
+                            return false;
                         }
+                        ASR::Variable_t* var = ASRUtils::EXPR2VAR(e);
+                        std::string var_name = std::string(var->m_name);
+                        return var_name.size() > prefix.size() &&
+                            var_name.substr(0, prefix.size()) == prefix &&
+                            ASR::is_a<ASR::Logical_t>(*ASRUtils::type_get_past_pointer(var->m_type));
+                    };
+                    // The presence of an omitted argument is a constant
+                    // passed to the presence flag dummy of the callee
+                    if (is_presence_flag(next_arg) ||
+                        (ASR::is_a<ASR::LogicalConstant_t>(*next_arg) &&
+                         function != nullptr && i + 1 < function->n_args &&
+                         is_presence_flag(function->m_args[i + 1]))) {
+                        this->visit_expr_wrapper(next_arg, true);
+                        is_present_flag = tmp;
+
+                        llvm::Function *fn = builder->GetInsertBlock()->getParent();
+                        llvm::BasicBlock *present_checkBB = llvm::BasicBlock::Create(context, "optional_present", fn);
+                        optional_check_mergeBB = llvm::BasicBlock::Create(context, "optional_merge");
+                        builder->CreateCondBr(llvm_utils->to_i1(is_present_flag), present_checkBB, optional_check_mergeBB);
+                        builder->SetInsertPoint(present_checkBB);
                     }
                 }
 
