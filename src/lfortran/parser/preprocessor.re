@@ -1608,17 +1608,10 @@ int parse_bexpr(unsigned char *string_start, unsigned char *&cur, const cpp_symt
     std::string str;
     unsigned char *old_cur = cur;
     get_next_token(string_start, cur, type, str);
-    while (type == CPPTokenType::TK_AND || type == CPPTokenType::TK_OR || type == CPPTokenType::TK_BITOR
-        || type == CPPTokenType::TK_BITAND || type == CPPTokenType::TK_BITXOR) {
+    while (type == CPPTokenType::TK_AND || type == CPPTokenType::TK_OR) {
         bool factor = parse_relation(string_start, cur, macro_definitions) > 0;
         if (type == CPPTokenType::TK_AND) {
             tmp = (int)( (tmp > 0) && factor );
-        } else if (type == CPPTokenType::TK_BITOR) {
-            tmp = (int)( (tmp > 0) | factor );
-        } else if (type == CPPTokenType::TK_BITAND) {
-            tmp = (int)( (tmp > 0) & factor );
-        } else if (type == CPPTokenType::TK_BITXOR) {
-            tmp = (int)( (tmp > 0) ^ factor );
         } else {
             tmp = (int)( (tmp > 0) || factor );
         }
