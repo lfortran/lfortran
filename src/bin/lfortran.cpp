@@ -2627,7 +2627,8 @@ int link_executable(const std::vector<std::string> &infiles,
 #endif
             std::string dwarf_scripts_path = LCompilers::LFortran::get_dwarf_scripts_dir();
             // `--keep-paths`: the runtime stacktrace prints these file
-            // names (e.g. of INCLUDE files) relative to the current directory
+            // names (e.g. of INCLUDE files) as recorded in the line table,
+            // relative to the directory of the compilation
             cmd += file_name + "_ldd.txt && (" + dwarf_scripts_path + "/dwarf_convert.py "
                 + "--keep-paths " + file_name + "_ldd.txt " + file_name + "_lines.txt "
                 + file_name + "_lines.dat && " + dwarf_scripts_path + "/dat_convert.py "
