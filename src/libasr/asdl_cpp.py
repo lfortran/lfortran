@@ -3490,8 +3490,11 @@ class DeserializationVisitorVisitor(ASDLVisitor):
                     if field.type == "symbol":
                         rhs = "self().read_symbol()"
                     else:
-                        rhs = "down_cast<%s_t>(deserialize_%s())" % (field.type,
-                            field.type)
+                        # self() so a derived visitor's deserialize_ttype
+                        # (module-file type interning) is reached. A direct
+                        # call would bind to this base method.
+                        rhs = "down_cast<%s_t>(self().deserialize_%s())" % (
+                            field.type, field.type)
                 if field.opt:
                     self.emit('if (present) {', 3)
                 self.emit('x.m_%s = %s;' % (field.name, rhs), 4)

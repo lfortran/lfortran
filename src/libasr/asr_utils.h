@@ -4006,6 +4006,10 @@ class ReplaceWithFunctionParamVisitor: public ASR::BaseExprReplacer<ReplaceWithF
 
     void replace_Var(ASR::Var_t* x);
 
+    // A derived type's component tree is the type definition, not this
+    // procedure. Walking it would rewrite that shared node and copy it.
+    void replace_StructType(ASR::StructType_t* /*x*/) {}
+
     ASR::ttype_t* replace_args_with_FunctionParam(ASR::ttype_t* t, SymbolTable* current_scope);
 
 };
