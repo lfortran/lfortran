@@ -2902,9 +2902,8 @@ public:
         try {
             add_class_procedures();
             set_aside_procedure_generic_class_procedures();
-            // An external procedure, or a templated one, which can be
-            // instantiated before its host is complete, is a program unit.
-            if (grandparent_scope->parent == nullptr || x.n_temp_args > 0) {
+            // An external procedure is a program unit.
+            if (grandparent_scope->parent == nullptr) {
                 add_procedure_generic_class_procedures();
             }
         } catch (SemanticAbort &e) {
@@ -3865,9 +3864,8 @@ public:
         try {
             add_class_procedures();
             set_aside_procedure_generic_class_procedures();
-            // An external procedure, or a templated one, which can be
-            // instantiated before its host is complete, is a program unit.
-            if (grandparent_scope->parent == nullptr || x.n_temp_args > 0) {
+            // An external procedure is a program unit.
+            if (grandparent_scope->parent == nullptr) {
                 add_procedure_generic_class_procedures();
             }
         } catch (SemanticAbort &e) {
@@ -6387,7 +6385,10 @@ public:
     // The generic bindings of the derived types declared in a procedure.
     // They are added once the program unit that contains the procedure is
     // complete, after all specific bindings, including those added once the
-    // module's procedures are defined.
+    // module's procedures are defined. This also holds for a templated
+    // procedure: an instantiation in a body, the only kind that gets a body
+    // (#13731), copies its body and local types once all bodies of the
+    // translation unit exist, after this visitor.
     struct LaterGenericClassProcedures {
         SymbolTable *scope;
         // The number of scopes that enclose `scope`.
