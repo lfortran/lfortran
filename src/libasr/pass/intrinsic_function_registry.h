@@ -75,6 +75,7 @@ inline std::string get_intrinsic_name(int64_t x) {
         INTRINSIC_NAME_CASE(Rand)
         INTRINSIC_NAME_CASE(ThisImage)
         INTRINSIC_NAME_CASE(NumImages)
+        INTRINSIC_NAME_CASE(GetTeam)
         INTRINSIC_NAME_CASE(Spacing)
         INTRINSIC_NAME_CASE(Modulo)
         INTRINSIC_NAME_CASE(OutOfRange)
@@ -344,6 +345,8 @@ namespace IntrinsicElementalFunctionRegistry {
             {nullptr, &ThisImage::verify_args, &ThisImage::create_ThisImage}},
         {static_cast<int64_t>(IntrinsicElementalFunctions::NumImages),
             {nullptr, &NumImages::verify_args, &NumImages::create_NumImages}},
+        {static_cast<int64_t>(IntrinsicElementalFunctions::GetTeam),
+            {nullptr, &GetTeam::verify_args, &GetTeam::create_GetTeam}},
         {static_cast<int64_t>(IntrinsicElementalFunctions::Spacing),
             {&Spacing::instantiate_Spacing, &Spacing::verify_args, &Spacing::create_Spacing}},
         {static_cast<int64_t>(IntrinsicElementalFunctions::Modulo),
@@ -616,6 +619,8 @@ namespace IntrinsicElementalFunctionRegistry {
             {nullptr, &ThisImage::verify_args, &ThisImage::create_ThisImage}},
         {static_cast<int64_t>(IntrinsicElementalFunctions::NumImages),
             {nullptr, &NumImages::verify_args, &NumImages::create_NumImages}},
+        {static_cast<int64_t>(IntrinsicElementalFunctions::GetTeam),
+            {nullptr, &GetTeam::verify_args, &GetTeam::create_GetTeam}},
         {static_cast<int64_t>(IntrinsicElementalFunctions::LCoBound),
             {nullptr, &LCoBound::verify_args, &LCoBound::create_LCoBound}},
         {static_cast<int64_t>(IntrinsicElementalFunctions::UCoBound),
@@ -697,6 +702,7 @@ namespace IntrinsicElementalFunctionRegistry {
                 {"rand", {&Rand::create_Rand, nullptr}},
                 {"this_image", {&ThisImage::create_ThisImage, &ThisImage::eval_ThisImage}},
                 {"num_images", {&NumImages::create_NumImages, &NumImages::eval_NumImages}},
+                {"get_team", {&GetTeam::create_GetTeam, &GetTeam::eval_GetTeam}},
                 {"lcobound", {&LCoBound::create_LCoBound, &LCoBound::eval_LCoBound}},
                 {"ucobound", {&UCoBound::create_UCoBound, &UCoBound::eval_UCoBound}},
                 {"spacing", {&Spacing::create_Spacing, &Spacing::eval_Spacing}},
@@ -998,6 +1004,7 @@ namespace IntrinsicElementalFunctionRegistry {
             case IntrinsicElementalFunctions::CompilerVersion: return &CompilerVersion::eval_CompilerVersion;
             case IntrinsicElementalFunctions::ThisImage: return &ThisImage::eval_ThisImage;
             case IntrinsicElementalFunctions::NumImages: return &NumImages::eval_NumImages;
+            case IntrinsicElementalFunctions::GetTeam: return &GetTeam::eval_GetTeam;
             case IntrinsicElementalFunctions::LCoBound: return &LCoBound::eval_LCoBound;
             case IntrinsicElementalFunctions::UCoBound: return &UCoBound::eval_UCoBound;
             case IntrinsicElementalFunctions::SignFromValue: return &SignFromValue::eval_SignFromValue;
