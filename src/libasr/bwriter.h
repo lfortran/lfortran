@@ -335,14 +335,6 @@ public:
         }
     }
 
-private:
-    void write_varint(uint64_t i) {
-        while (i >= 0x80) {
-            s.push_back(static_cast<char>((i & 0x7F) | 0x80));
-            i >>= 7;
-        }
-        s.push_back(static_cast<char>(i));
-    }
 };
 
 class TextReader

@@ -1,6 +1,7 @@
 #include <tests/doctest.h>
 #include <iostream>
 
+#include <libasr/config.h>
 #include <libasr/bwriter.h>
 #include <libasr/serialization.h>
 #include <lfortran/ast_serialization.h>
@@ -130,6 +131,21 @@ void asr_mod(const std::string &src) {
     LCOMPILERS_ASSERT(LCompilers::asr_verify(*asr2, true, diagnostics));
 
     CHECK(LCompilers::pickle(*asr) == LCompilers::pickle(*asr2));
+
+#ifdef WITH_LFORTRAN_BINARY_MODFILES
+    // A module file of another format version is rejected. The version is
+    // the varint after the length and text of "LCompilers Modfile".
+    std::string other_format = modfile;
+    size_t version_pos = 1 + std::string("LCompilers Modfile").size();
+    REQUIRE(other_format[version_pos] == 1);
+    other_format[version_pos] = 2;
+    LCompilers::SymbolTable symtab2(nullptr);
+    LCompilers::Result<LCompilers::ASR::TranslationUnit_t*, LCompilers::ErrorMessage> res2
+        = LCompilers::load_modfile(al, other_format, true, symtab2, lm);
+    REQUIRE(!res2.ok);
+    CHECK(res2.error.message == "Incompatible format: LFortran Modfile has "
+        "format version 2, but this LFortran reads format version 1");
+#endif
 }
 
 TEST_CASE("Varint encoding") {

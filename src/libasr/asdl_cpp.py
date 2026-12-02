@@ -3380,10 +3380,17 @@ class DeserializationVisitorVisitor(ASDLVisitor):
         self.emit(  "}", 1)
         # Counterpart of SerializationBaseVisitor::write_location().
         self.emit(  "Location read_location() {", 1)
-        self.emit(    "int64_t first = (int64_t)previous_loc_first + zigzag_decode(self().read_int64());", 2)
-        self.emit(    "int64_t last = first + zigzag_decode(self().read_int64());", 2)
-        self.emit(    "if (first < 0 || first > std::numeric_limits<uint32_t>::max()", 2)
-        self.emit(    "        || last < 0 || last > std::numeric_limits<uint32_t>::max()) {", 2)
+        # A difference of two positions fits in 33 bits; checking that first
+        # keeps the sums below from overflowing on a corrupt file.
+        self.emit(    "int64_t d_first = zigzag_decode(self().read_int64());", 2)
+        self.emit(    "int64_t d_last = zigzag_decode(self().read_int64());", 2)
+        self.emit(    "const int64_t max_d = std::numeric_limits<uint32_t>::max();", 2)
+        self.emit(    "if (d_first < -max_d || d_first > max_d || d_last < -max_d || d_last > max_d) {", 2)
+        self.emit(      'throw LCompilersException("Location position out of range in deserialization");', 3)
+        self.emit(    "}", 2)
+        self.emit(    "int64_t first = (int64_t)previous_loc_first + d_first;", 2)
+        self.emit(    "int64_t last = first + d_last;", 2)
+        self.emit(    "if (first < 0 || first > max_d || last < 0 || last > max_d) {", 2)
         self.emit(      'throw LCompilersException("Location position out of range in deserialization");', 3)
         self.emit(    "}", 2)
         self.emit(    "previous_loc_first = static_cast<uint32_t>(first);", 2)
