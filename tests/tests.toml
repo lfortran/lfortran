@@ -6230,6 +6230,7 @@ run_with_dbg = true
 filename = "errors/runtime_stacktrace_04.f90"
 options = "-g"
 llvm = true
+run_with_dbg = true
 
 [[test]]
 filename = "../integration_tests/legacy_array_sections_01.f90"

@@ -602,7 +602,10 @@ struct Stacktrace {
 
     uint64_t addresses[LCOMPILERS_MAX_STACKTRACE_LENGTH];
     uint64_t line_numbers[LCOMPILERS_MAX_STACKTRACE_LENGTH];
+    // Index into the file table in `filenames_path` (UINT64_MAX if unknown)
+    uint64_t file_ids[LCOMPILERS_MAX_STACKTRACE_LENGTH];
     uint64_t stack_size;
+    char filenames_path[4096];
 };
 
 // Styles and Colors
@@ -20395,6 +20398,7 @@ uint32_t get_file_size(int64_t fp) {
 void get_local_info_dwarfdump(struct Stacktrace *d) {
     // TODO: Read the contents of lines.dat from here itself.
     d->stack_size = 0;
+    d->filenames_path[0] = '\0';
     // Use the binary executable path instead of source_filename to avoid
     // Ninja preprocessed filename mismatches (e.g. *.f90-pp.f90).
     const char *exe_path = binary_executable_path;
@@ -20418,6 +20422,10 @@ void get_local_info_dwarfdump(struct Stacktrace *d) {
     if (snprintf(filename, sizeof(filename), "%.*s_lines.dat.txt",
                  (int)stem_len, exe_path) >= (int)sizeof(filename)) {
         return;
+    }
+    if (snprintf(d->filenames_path, sizeof(d->filenames_path), "%.*s_lines.txt",
+                 (int)stem_len, exe_path) >= (int)sizeof(d->filenames_path)) {
+        d->filenames_path[0] = '\0';
     }
     int64_t fd = _lpython_open(filename, "r");
     if (fd < 0) {
@@ -20443,8 +20451,8 @@ void get_local_info_dwarfdump(struct Stacktrace *d) {
     // Sized independently of LCOMPILERS_MAX_STACKTRACE_LENGTH; always
     // bounds-checked so a corrupt/malformed lines file cannot overflow.
     char s[32];
-    // Field within the current line: 0 = address, 1 = line number, >=2 ignored
-    // (dat_convert.py writes three uint64s per line: addr, line, unused).
+    // Field within the current line: 0 = address, 1 = line number,
+    // 2 = file id (dat_convert.py writes three uint64s per line).
     int field = 0;
     uint32_t j = 0;
     for (size_t i = 0; i < nread; i++) {
@@ -20457,6 +20465,9 @@ void get_local_info_dwarfdump(struct Stacktrace *d) {
         }
         char c = file_contents[i];
         if (c == '\n') {
+            s[j] = '\0';
+            d->file_ids[d->stack_size] = (field == 2 && j > 0)
+                ? (uint64_t)strtoull(s, NULL, 10) : UINT64_MAX;
             j = 0;
             field = 0;
             d->stack_size++;
@@ -20507,6 +20518,43 @@ char *read_line_from_file(char *filename, uint32_t line_number, int64_t *out_len
 
     *out_len = read_len; // length includes '\n' if present
     return line;         // caller knows length; can ignore '\0'
+}
+
+/*
+ * Returns the name of the source file of the line table row `index`, read
+ * from the file table in `<stem>_lines.txt` (written by dwarf_convert.py: the
+ * number of files, then one name per line), or NULL if it is not available.
+ * The caller frees the result.
+ */
+static char *get_row_filename(struct Stacktrace *d, uint64_t index) {
+    uint64_t file_id = d->file_ids[index];
+    if (file_id == UINT64_MAX || d->filenames_path[0] == '\0') {
+        return NULL;
+    }
+    int64_t len;
+    char *count = read_line_from_file(d->filenames_path, 1, &len);
+    if (count == NULL) {
+        return NULL;
+    }
+    uint64_t file_count = (uint64_t)strtoull(count, NULL, 10);
+    internal_free(count);
+    if (file_id >= file_count || file_id > UINT32_MAX - 2) {
+        return NULL;
+    }
+    char *name = read_line_from_file(d->filenames_path,
+        (uint32_t)file_id + 2, &len);
+    if (name == NULL) {
+        return NULL;
+    }
+    while (len > 0 && (name[len-1] == '\n' || name[len-1] == '\r')) {
+        len--;
+    }
+    if (len == 0) {
+        internal_free(name);
+        return NULL;
+    }
+    name[len] = '\0';
+    return name;
 }
 
 // Return the largest index idx with vec[idx] <= i (assuming vec sorted
@@ -20573,8 +20621,12 @@ LFORTRAN_API void print_stacktrace_addresses(char *filename, bool use_colors) {
     for (int32_t i = d.local_pc_size-2; i >= 0; i--) {
 #endif
         uint64_t index = bisection(d.addresses, d.stack_size, d.local_pc[i]);
+        // The frame's own file (e.g. an INCLUDE file) from the line table
+        char *row_filename = get_row_filename(&d, index);
+        char *frame_filename = row_filename != NULL
+            ? row_filename : source_filename;
         int64_t line_len;
-        char* line = read_line_from_file(source_filename, d.line_numbers[index], &line_len);
+        char* line = read_line_from_file(frame_filename, d.line_numbers[index], &line_len);
         char* trimmed = "";
         if (line != NULL) {
             trimmed = remove_whitespace(line, &line_len);
@@ -20587,7 +20639,7 @@ LFORTRAN_API void print_stacktrace_addresses(char *filename, bool use_colors) {
 #else
                 DIM ", line %" PRIu64 "\n" S_RESET
 #endif
-                "    %.*s\n", source_filename, d.line_numbers[index],
+                "    %.*s\n", frame_filename, d.line_numbers[index],
                 (int)line_len, trimmed);
         } else {
             fprintf(stderr, "  File \"%s\", "
@@ -20596,10 +20648,11 @@ LFORTRAN_API void print_stacktrace_addresses(char *filename, bool use_colors) {
 #else
                 "line %" PRIu64 "\n    %.*s\n",
 #endif
-                source_filename, d.line_numbers[index],
+                frame_filename, d.line_numbers[index],
                 (int)line_len, trimmed);
         }
         internal_free(line);
+        internal_free(row_filename);
 #ifdef HAVE_LFORTRAN_MACHO
     }
 #else
