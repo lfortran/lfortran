@@ -1,0 +1,5 @@
+tokenizer error: unterminated character literal
+ --> tests/errors/include_location_07b.inc:3:16
+  |
+3 |       PRINT *, 'UNTERMINATED
+  |                ^ not closed before the end of the line

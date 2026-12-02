@@ -877,6 +877,25 @@ bool check_newlines(const std::string &s, const std::vector<uint32_t> &newlines)
     return true;
 }
 
+bool prescan_into(std::string &out, const std::string &s, LocationManager &lm,
+        bool fixed_form, bool openmp,
+        std::vector<std::filesystem::path> &include_dirs,
+        diag::Diagnostics &diagnostics);
+
+// Moves the locations of the diagnostics from `first` on by `offset`
+void shift_diagnostics(diag::Diagnostics &diagnostics, size_t first,
+        uint32_t offset)
+{
+    for (size_t i = first; i < diagnostics.diagnostics.size(); i++) {
+        for (auto &label : diagnostics.diagnostics[i].labels) {
+            for (auto &span : label.spans) {
+                span.loc.first += offset;
+                span.loc.last += offset;
+            }
+        }
+    }
+}
+
 bool process_include(std::string& out, const std::string& s,
                      LocationManager& lm, size_t& pos, bool fixed_form,
                      bool openmp,
@@ -913,9 +932,14 @@ bool process_include(std::string& out, const std::string& s,
     }
 
     if (!file_found) {
+        // Map the current output position to the opening quote. `pos` is a
+        // position in the original code `s`, not in the output, so it
+        // cannot be used as the location.
+        lm.files.back().out_start.push_back(source_offset(out.size()));
+        lm.files.back().in_start.push_back(source_offset(quote_pos));
         Location loc;
-        loc.first = source_offset(pos);
-        loc.last = source_offset(pos);
+        loc.first = source_offset(out.size());
+        loc.last = source_offset(out.size());
         diagnostics.add(diag::Diagnostic(
             "Include file '" + include_filename
             + "' not found. If an include path "
@@ -930,22 +954,24 @@ bool process_include(std::string& out, const std::string& s,
         fl.in_filename = include_filename;
         lm_tmp.files.push_back(fl);
     }
-    Result<std::string> include_res = prescan(include, lm_tmp, fixed_form,
-        openmp, include_dirs, diagnostics);
-    if (include_res.ok) {
-        include = include_res.result;
-    } else {
-        return false;
-    }
+    size_t n_diagnostics = diagnostics.diagnostics.size();
+    std::string include_out;
+    bool ok = prescan_into(include_out, include, lm_tmp, fixed_form, openmp,
+        include_dirs, diagnostics);
 
     // The included code is an interval of its own, which maps into the
-    // INCLUDE file with the locations collected in `lm_tmp`
+    // INCLUDE file with the locations collected in `lm_tmp`. This is also
+    // done when the prescan of the INCLUDE file fails, with the code
+    // prescanned so far, so that its errors are reported in that file: they
+    // are located in its prescanned code, which starts at `out.size()`.
     lm.files.back().out_start.push_back(source_offset(out.size()));
     lm.files.back().in_start.push_back(source_offset(quote_pos));
     lm.files.back().include_intervals.push_back(
         source_offset(lm.files.back().out_start.size()-1));
     lm.files.back().includes.push_back(lm_tmp.files.back());
-    out += include;
+    shift_diagnostics(diagnostics, n_diagnostics, source_offset(out.size()));
+    out += include_out;
+    if (!ok) return false;
     while (pos < s.size() && s[pos] != '\n') pos++;
     lm.files.back().out_start.push_back(source_offset(out.size()));
     lm.files.back().in_start.push_back(source_offset(pos));
@@ -1221,20 +1247,29 @@ std::string enable_omp_conditional_lines(const std::string &s)
     return r;
 }
 
+// Prescans `s` into `out`. Returns false on an error, with the code
+// prescanned before it in `out`.
+bool prescan_into(std::string &out, const std::string &s, LocationManager &lm,
+        bool fixed_form, bool openmp,
+        std::vector<std::filesystem::path> &include_dirs,
+        diag::Diagnostics &diagnostics)
+{
+    if (openmp && !fixed_form) {
+        return prescan_impl(out, enable_omp_conditional_lines(s), lm,
+            fixed_form, openmp, include_dirs, diagnostics);
+    }
+    return prescan_impl(out, s, lm, fixed_form, openmp, include_dirs,
+        diagnostics);
+}
+
 Result<std::string> prescan(const std::string &s, LocationManager &lm,
         bool fixed_form, bool openmp,
         std::vector<std::filesystem::path> &include_dirs,
         diag::Diagnostics &diagnostics)
 {
     std::string out;
-    bool ok;
-    if (openmp && !fixed_form) {
-        ok = prescan_impl(out, enable_omp_conditional_lines(s), lm, fixed_form,
-            openmp, include_dirs, diagnostics);
-    } else {
-        ok = prescan_impl(out, s, lm, fixed_form, openmp, include_dirs,
-            diagnostics);
-    }
+    bool ok = prescan_into(out, s, lm, fixed_form, openmp, include_dirs,
+        diagnostics);
     cover_output(lm, out);
     if (!ok) return Error();
     return out;
