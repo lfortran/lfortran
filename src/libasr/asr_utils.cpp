@@ -11121,6 +11121,11 @@ ASR::ttype_t* duplicate_type(Allocator& al, const ASR::ttype_t* t,
     Vec<ASR::dimension_t>* dims,
     ASR::array_physical_typeType physical_type,
     bool override_physical_type) {
+    if (dims == nullptr && !override_physical_type
+            && ASR::ttype_is_own_interned(al, t)) {
+        // An interned type is its own copy.
+        return const_cast<ASR::ttype_t*>(t);
+    }
     size_t dimsn = 0;
     ASR::dimension_t* dimsp = nullptr;
     if (dims != nullptr) {

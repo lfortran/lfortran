@@ -242,6 +242,9 @@ class ASTNodeVisitor(ASDLVisitor):
                     "(asr_type_table.cpp).")
                 self.emit("ttype_t* intern_ttype(Allocator &al, "
                     "const ttype_t *candidate);")
+                self.emit("// Whether `t` is a type interned in `al` and interning is not paused,")
+                self.emit("// so that `t` is its own copy in `al`.")
+                self.emit("bool ttype_is_own_interned(Allocator &al, const ttype_t *t);")
                 self.emit("")
             for cons in sum.types:
                 self.visit(cons, base, sum.attributes)
@@ -1209,6 +1212,10 @@ class ExprStmtDuplicatorVisitor(ASDLVisitor):
         self.emit("")
         self.emit("    BaseExprStmtDuplicator(Allocator& al_) : al(al_), success(false), allow_procedure_calls(true), allow_reshape(true) {}")
         self.emit("")
+        self.emit("    // A duplicator that overrides the copy of a type node sets this, so")
+        self.emit("    // that duplicate_ttype() visits interned types too.")
+        self.emit("    static constexpr bool rewrites_types = false;")
+        self.emit("")
         self.duplicate_stmt.append(("    ASR::stmt_t* duplicate_stmt(ASR::stmt_t* x) {", 0))
         self.duplicate_stmt.append(("    if( !x ) {", 1))
         self.duplicate_stmt.append(("    return nullptr;", 2))
@@ -1226,6 +1233,12 @@ class ExprStmtDuplicatorVisitor(ASDLVisitor):
         self.duplicate_ttype.append(("    ASR::ttype_t* duplicate_ttype(ASR::ttype_t* x) {", 0))
         self.duplicate_ttype.append(("    if( !x ) {", 1))
         self.duplicate_ttype.append(("    return nullptr;", 2))
+        self.duplicate_ttype.append(("    }", 1))
+        # An interned type holds only values, and its copy is the same node,
+        # if it is a type of `al`. While interning is paused the caller wants
+        # a copy it may change.
+        self.duplicate_ttype.append(("    if (!StructType::rewrites_types && ttype_is_own_interned(al, x)) {", 1))
+        self.duplicate_ttype.append(("        return x;", 1))
         self.duplicate_ttype.append(("    }", 1))
         self.duplicate_ttype.append(("", 0))
         self.duplicate_ttype.append(("    switch(x->type) {", 1))

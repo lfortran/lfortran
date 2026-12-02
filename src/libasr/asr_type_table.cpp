@@ -78,6 +78,15 @@ ttype_t* intern_ttype_tree(Allocator &al, ttype_t *t) {
     return ttype_intern_tree_impl(al, t, intern_ttype_node);
 }
 
+bool ttype_is_own_interned(Allocator &al, const ttype_t *t) {
+    if (t->intern_id == 0 || al.type_table == nullptr) {
+        return false;
+    }
+    TypeTable &table = type_table(al);
+    return table.paused == 0 && t->intern_id <= table.types.size()
+        && table.types[t->intern_id - 1] == t;
+}
+
 TypeInterningPause::TypeInterningPause(Allocator &al) : al(al) {
     type_table(al).paused++;
 }
