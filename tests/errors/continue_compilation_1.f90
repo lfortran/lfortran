@@ -5397,3 +5397,12 @@ subroutine cc1_array_constructor_derived_type_spec()
     cc1_acdts_arr = [cc1_acdts_pt :: cc1_acdts_a]  ! {Error} the kind type parameter values of an array constructor value must be the same as those of the type-spec
     cc1_acdts_parr = [cc1_acdts_plain :: cc1_acdts_p, cc1_acdts_o]  ! {Error} an array constructor value must be of the derived type that the type-spec specifies
 end subroutine
+
+! ACCESS='APPEND' is a non-standard extension: sequential access positioned
+! at the end of the file. The standard spelling is access='sequential',
+! position='append'.
+subroutine cc1_access_append_extension()
+    implicit none
+    integer :: cc1_aa_u
+    open(newunit=cc1_aa_u, file='cc1_access_append.txt', access='append')
+end subroutine cc1_access_append_extension

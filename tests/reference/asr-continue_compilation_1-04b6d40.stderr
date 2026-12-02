@@ -6680,6 +6680,12 @@ semantic error: an array constructor value must be of the derived type that the 
 5398 |     cc1_acdts_parr = [cc1_acdts_plain :: cc1_acdts_p, cc1_acdts_o]  ! {Error} an array constructor value must be of the derived type that the type-spec specifies
      |                      ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ array constructor
 
+warning: `access='append'` is a non-standard extension
+    --> tests/errors/continue_compilation_1.f90:5407:65
+     |
+5407 |     open(newunit=cc1_aa_u, file='cc1_access_append.txt', access='append')
+     |                                                                 ^^^^^^^^ use access='sequential', position='append'
+
 semantic error: branch to label 20 enters a DO loop from outside it
     --> tests/errors/continue_compilation_1.f90:4024:9
      |
