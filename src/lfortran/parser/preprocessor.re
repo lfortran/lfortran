@@ -448,6 +448,20 @@ std::vector<std::string> parse_arguments(unsigned char *string_start,
     return args;
 }
 
+// Reports a call of the function-like macro `macro_name` with `n_args`
+// arguments if it has a different number `n_params` of parameters.
+void check_macro_argument_count(const std::string &macro_name,
+        size_t n_params, size_t n_args, const Location &loc) {
+    if (n_args != n_params) {
+        auto arguments = [](size_t n) {
+            return std::to_string(n) + (n == 1 ? " argument" : " arguments");
+        };
+        throw PreprocessorError("macro '" + macro_name + "' requires "
+            + arguments(n_params) + ", but " + std::to_string(n_args)
+            + " given", loc);
+    }
+}
+
 // Match the arguments of a function-like macro call to the macro parameters.
 // The single empty argument of `M()` means no arguments if `M` has no
 // parameters.
@@ -459,14 +473,7 @@ void check_macro_arguments(const std::string &macro_name,
         args.clear();
         if (argument_tokens) argument_tokens->clear();
     }
-    if (args.size() != params.size()) {
-        auto arguments = [](size_t n) {
-            return std::to_string(n) + (n == 1 ? " argument" : " arguments");
-        };
-        throw PreprocessorError("macro '" + macro_name + "' requires "
-            + arguments(params.size()) + ", but " + std::to_string(args.size())
-            + " given", loc);
-    }
+    check_macro_argument_count(macro_name, params.size(), args.size(), loc);
 }
 
 void interval_end(LocationManager &lm, size_t output_len,
@@ -519,7 +526,7 @@ struct ConditionalDirective {
 
 namespace {
 
-int parse_bexpr(unsigned char *string_start, unsigned char *&cur, const cpp_symtab &macro_definitions, bool evaluate=true);
+int evaluate_expression(unsigned char *string_start, unsigned char *&cur, const cpp_symtab &macro_definitions);
 
 }
 
@@ -1062,7 +1069,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 loc.last = loc.first;
                 if_directive.loc = loc;
                 if (if_directive.active) {
-                    bool test_true = parse_bexpr(string_start, t1, macro_definitions) != 0;
+                    bool test_true = evaluate_expression(string_start, t1, macro_definitions) != 0;
                     cur = t1;
                     if (test_true) {
                         if_directive.branch_enabled = true;
@@ -1114,7 +1121,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 ConditionalDirective ifdef = ConditionalDirective_stack[ConditionalDirective_stack.size()-1];
                 if (ifdef.active) {
                     if (!ifdef.branch_enabled && !ifdef.enabled_branch_executed) {
-                        bool test_true = parse_bexpr(string_start, t1, macro_definitions) != 0;
+                        bool test_true = evaluate_expression(string_start, t1, macro_definitions) != 0;
                         cur = t1;
                         if (test_true) {
                             ifdef.branch_enabled = true;
@@ -1540,7 +1547,7 @@ enum CPPTokenType {
     TK_LPAREN, TK_RPAREN, TK_LT, TK_GT, TK_LTE, TK_GTE, TK_NE, TK_EQ,
     TK_PLUS, TK_MINUS, TK_MUL, TK_DIV, TK_PERCENT, TK_LSHIFT, TK_RSHIFT,
     TK_BITAND, TK_BITOR, TK_BITXOR, TK_BITNOT, TK_QUESTION, TK_COLON,
-    TK_COMMA
+    TK_COMMA, TK_HASH, TK_HASHHASH, TK_OTHER
 };
 
 std::string token_type_to_string(CPPTokenType type) {
@@ -1574,14 +1581,21 @@ std::string token_type_to_string(CPPTokenType type) {
         case (TK_QUESTION): return "?";
         case (TK_COLON)   : return ":";
         case (TK_COMMA)   : return ",";
+        case (TK_HASH)    : return "#";
+        case (TK_HASHHASH): return "##";
+        case (TK_OTHER)   : return "other";
     }
     return "";
 }
 
-void get_next_token(unsigned char *string_start, unsigned char *&cur, CPPTokenType &type, std::string &str) {
-    std::string output;
+/*
+Scans the next token of an #if expression starting at `cur`; `tok` is set to
+its first character. A character that does not start a token is returned as
+TK_OTHER, so that it is reported only if the expression parser reaches it.
+*/
+void get_next_token(unsigned char *&cur, unsigned char *&tok, CPPTokenType &type, std::string &str) {
     for (;;) {
-        unsigned char *tok = cur;
+        tok = cur;
         unsigned char *mar;
         /*!re2c
             re2c:define:YYCURSOR = cur;
@@ -1592,13 +1606,7 @@ void get_next_token(unsigned char *string_start, unsigned char *&cur, CPPTokenTy
             long_suffix = [lL] | "ll" | "LL";
             int_suffix = [uU] long_suffix? | long_suffix [uU]?;
 
-            * {
-                std::string t = token(tok, cur);
-                Location loc;
-                loc.first = source_offset(tok - string_start);
-                loc.last = source_offset(cur-1 - string_start);
-                throw PreprocessorError("Unknown token '" + t + "'", loc);
-            }
+            * { type = CPPTokenType::TK_OTHER; return; }
             end { type = CPPTokenType::TK_EOF; return; }
             newline { type = CPPTokenType::TK_EOF; return; }
             whitespace { continue; }
@@ -1618,6 +1626,10 @@ void get_next_token(unsigned char *string_start, unsigned char *&cur, CPPTokenTy
             "?" { type = CPPTokenType::TK_QUESTION; return; }
             ":" { type = CPPTokenType::TK_COLON; return; }
             "," { type = CPPTokenType::TK_COMMA; return; }
+            "#" { type = CPPTokenType::TK_HASH; return; }
+            "##" { type = CPPTokenType::TK_HASHHASH; return; }
+            ["] [^"\n\x00]* ["] { type = CPPTokenType::TK_STRING; return; }
+            ['] [^'\n\x00]* ['] { type = CPPTokenType::TK_STRING; return; }
             "&&" { type = CPPTokenType::TK_AND; return; }
             "||" { type = CPPTokenType::TK_OR; return; }
             "!" { type = CPPTokenType::TK_NEG; return; }
@@ -1655,7 +1667,6 @@ void get_next_token(unsigned char *string_start, unsigned char *&cur, CPPTokenTy
                 return;
             }
             name {
-                str = token(tok, cur);
                 type = CPPTokenType::TK_NAME;
                 return;
             }
@@ -1665,34 +1676,239 @@ void get_next_token(unsigned char *string_start, unsigned char *&cur, CPPTokenTy
 
 namespace {
 
-void accept(unsigned char *string_start, unsigned char *&cur, CPPTokenType type_expected) {
+/*
+A token of an #if expression. Tokens produced by a macro replacement are
+located at the macro invocation in the directive.
+*/
+struct CPPExprToken {
     CPPTokenType type;
+    // The value of an integer, otherwise the spelling
     std::string str;
-    unsigned char *old_cur = cur;
-    get_next_token(string_start, cur, type, str);
-    if (type != type_expected) {
-        Location loc;
-        loc.first = source_offset(old_cur - string_start);
-        loc.last = source_offset(cur - string_start);
-        throw PreprocessorError("Unexpected token '" + token_type_to_string(type) + "', expected '" + token_type_to_string(type_expected) + "'", loc);
+    std::string spelling;
+    Location loc;
+    // Start of the whitespace that precedes the token in the directive
+    uint32_t ws_first;
+    // The innermost macro whose replacement produced the token ("" if the
+    // token is from the directive itself)
+    std::string macro;
+    // Number of nested macro replacements that produced the token
+    int depth = 0;
+};
+
+// The maximum nesting of macro replacements in an #if expression
+const int max_macro_replacement_depth = 200;
+
+// Location to report for an unexpected token: from the whitespace that
+// precedes it to its end, or the macro invocation that produced it
+Location unexpected_loc(const CPPExprToken &t) {
+    if (!t.macro.empty()) return t.loc;
+    Location loc;
+    loc.first = t.ws_first;
+    loc.last = t.loc.last + 1;
+    return loc;
+}
+
+/*
+Splits the rest of the line starting at `cur` into tokens, terminated by a
+TK_EOF token.
+*/
+std::vector<CPPExprToken> lex_expression(unsigned char *string_start, unsigned char *cur) {
+    std::vector<CPPExprToken> tokens;
+    for (;;) {
+        CPPExprToken t;
+        unsigned char *ws = cur;
+        unsigned char *tok;
+        get_next_token(cur, tok, t.type, t.str);
+        t.spelling = token(tok, cur);
+        if (t.type != CPPTokenType::TK_INTEGER) t.str = t.spelling;
+        t.ws_first = source_offset(ws - string_start);
+        t.loc.first = source_offset(tok - string_start);
+        t.loc.last = t.type == CPPTokenType::TK_EOF ? t.loc.first
+            : source_offset(cur - 1 - string_start);
+        tokens.push_back(t);
+        if (t.type == CPPTokenType::TK_EOF) return tokens;
     }
 }
 
-std::string accept_name(unsigned char *string_start, unsigned char *&cur) {
-    CPPTokenType type;
-    std::string str;
-    unsigned char *old_cur = cur;
-    get_next_token(string_start, cur, type, str);
-    if (type != CPPTokenType::TK_NAME) {
-        Location loc;
-        loc.first = source_offset(old_cur - string_start);
-        loc.last = source_offset(cur - string_start);
-        throw PreprocessorError("Unexpected token '" + token_type_to_string(type) + "', expected '" + token_type_to_string(TK_NAME) + "'", loc);
-    }
-    return str;
+std::vector<CPPExprToken> lex_macro_body(const std::string &body) {
+    std::string text = body;
+    unsigned char *start = (unsigned char*)(&text[0]);
+    return lex_expression(start, start);
 }
 
-int parse_factor(unsigned char *string_start, unsigned char *&cur, const cpp_symtab &macro_definitions, bool evaluate);
+std::vector<CPPExprToken> expand_expression(std::vector<CPPExprToken> tokens,
+        const cpp_symtab &macro_definitions);
+
+/*
+Collects the arguments of the invocation of the function-like macro `m`
+whose "(" is `tokens[lparen]`. Returns the index one past its ")".
+*/
+size_t collect_macro_arguments(const std::vector<CPPExprToken> &tokens,
+        size_t lparen, const std::string &name, const CPPMacro &m,
+        std::vector<std::vector<CPPExprToken>> &args) {
+    size_t k = lparen + 1;
+    int depth = 0;
+    args.emplace_back();
+    for (;; k++) {
+        const CPPExprToken &t = tokens[k];
+        if (t.type == CPPTokenType::TK_EOF) {
+            throw PreprocessorError("Argument list is not closed with ')'",
+                tokens[lparen].loc);
+        } else if (t.type == CPPTokenType::TK_LPAREN) {
+            depth++;
+        } else if (t.type == CPPTokenType::TK_RPAREN) {
+            if (depth == 0) break;
+            depth--;
+        } else if (t.type == CPPTokenType::TK_COMMA && depth == 0) {
+            args.emplace_back();
+            continue;
+        }
+        args.back().push_back(t);
+    }
+    if (m.args.empty() && args.size() == 1 && args[0].empty()) {
+        args.clear();
+    }
+    check_macro_argument_count(name, m.args.size(), args.size(),
+        tokens[lparen - 1].loc);
+    return k + 1;
+}
+
+/*
+The replacement list of the function-like macro `m` with its parameters
+replaced by the arguments `args` (C11 6.10.3.1, 6.10.3.3): an argument is
+fully macro-replaced first, unless it is an operand of "##".
+*/
+std::vector<CPPExprToken> substitute_macro_arguments(const CPPMacro &m,
+        const std::vector<std::vector<CPPExprToken>> &args,
+        const cpp_symtab &macro_definitions) {
+    std::vector<CPPExprToken> body = lex_macro_body(m.expansion);
+    std::vector<CPPExprToken> output;
+    bool paste = false;
+    for (size_t k = 0; body[k].type != CPPTokenType::TK_EOF; k++) {
+        const CPPExprToken &t = body[k];
+        if (t.type == CPPTokenType::TK_HASHHASH && !output.empty()) {
+            paste = true;
+            continue;
+        }
+        std::vector<CPPExprToken> part;
+        auto param = std::find(m.args.begin(), m.args.end(), t.str);
+        if (t.type == CPPTokenType::TK_NAME && param != m.args.end()) {
+            const std::vector<CPPExprToken> &arg
+                = args[std::distance(m.args.begin(), param)];
+            part = arg;
+            if (!paste && body[k + 1].type != CPPTokenType::TK_HASHHASH) {
+                part.push_back(body.back());
+                part = expand_expression(part, macro_definitions);
+                part.pop_back();
+            }
+        } else {
+            part.push_back(t);
+        }
+        if (paste && !part.empty()) {
+            std::vector<CPPExprToken> pasted = lex_macro_body(
+                output.back().spelling + part.front().spelling);
+            pasted.pop_back();
+            output.pop_back();
+            output.insert(output.end(), pasted.begin(), pasted.end());
+            part.erase(part.begin());
+        }
+        paste = false;
+        output.insert(output.end(), part.begin(), part.end());
+    }
+    return output;
+}
+
+/*
+Replaces the macros in `tokens` (terminated by TK_EOF) as in the text of the
+program (C11 6.10.1p4): the replacement of a macro is rescanned together with
+the tokens that follow it (C11 6.10.3.4). The operand of `defined` is not
+replaced. The remaining identifiers are left for the parser.
+*/
+std::vector<CPPExprToken> expand_expression(std::vector<CPPExprToken> tokens,
+        const cpp_symtab &macro_definitions) {
+    std::vector<CPPExprToken> output;
+    size_t i = 0;
+    while (i < tokens.size()) {
+        const CPPExprToken t = tokens[i];
+        if (t.type != CPPTokenType::TK_NAME) {
+            output.push_back(t);
+            i++;
+            continue;
+        }
+        if (t.str == "defined") {
+            size_t n = 1;
+            if (tokens[i + 1].type == CPPTokenType::TK_NAME) {
+                n = 2;
+            } else if (tokens[i + 1].type == CPPTokenType::TK_LPAREN
+                    && tokens[i + 2].type == CPPTokenType::TK_NAME) {
+                n = 3;
+            }
+            output.insert(output.end(), tokens.begin() + i, tokens.begin() + i + n);
+            i += n;
+            continue;
+        }
+        auto search = macro_definitions.find(t.str);
+        if (search == macro_definitions.end() || (search->second.function_like
+                && tokens[i + 1].type != CPPTokenType::TK_LPAREN)) {
+            output.push_back(t);
+            i++;
+            continue;
+        }
+        if (t.depth == max_macro_replacement_depth) {
+            throw PreprocessorError("maximum recursion limit reached", t.loc);
+        }
+        const CPPMacro &m = search->second;
+        size_t end = i + 1;
+        std::vector<CPPExprToken> replacement;
+        if (m.function_like) {
+            std::vector<std::vector<CPPExprToken>> args;
+            end = collect_macro_arguments(tokens, i + 1, t.str, m, args);
+            replacement = substitute_macro_arguments(m, args, macro_definitions);
+        } else {
+            replacement = lex_macro_body(m.expansion);
+            replacement.pop_back();
+        }
+        for (auto &r : replacement) {
+            r.loc = t.loc;
+            r.ws_first = t.loc.first;
+            if (r.macro.empty()) r.macro = t.str;
+            r.depth = t.depth + 1;
+        }
+        tokens.erase(tokens.begin() + i, tokens.begin() + end);
+        tokens.insert(tokens.begin() + i, replacement.begin(), replacement.end());
+    }
+    return output;
+}
+
+/*
+Returns the token at `pos` and moves past it, but never past TK_EOF.
+*/
+const CPPExprToken &next_token(const std::vector<CPPExprToken> &tokens, size_t &pos) {
+    const CPPExprToken &t = tokens[pos];
+    if (t.type == CPPTokenType::TK_OTHER) {
+        throw PreprocessorError("Unknown token '" + t.spelling + "'", t.loc);
+    }
+    if (t.type != CPPTokenType::TK_EOF) pos++;
+    return t;
+}
+
+void accept(const std::vector<CPPExprToken> &tokens, size_t &pos, CPPTokenType type_expected) {
+    const CPPExprToken &t = next_token(tokens, pos);
+    if (t.type != type_expected) {
+        throw PreprocessorError("Unexpected token '" + token_type_to_string(t.type) + "', expected '" + token_type_to_string(type_expected) + "'", unexpected_loc(t));
+    }
+}
+
+std::string accept_name(const std::vector<CPPExprToken> &tokens, size_t &pos) {
+    const CPPExprToken &t = next_token(tokens, pos);
+    if (t.type != CPPTokenType::TK_NAME) {
+        throw PreprocessorError("Unexpected token '" + token_type_to_string(t.type) + "', expected '" + token_type_to_string(TK_NAME) + "'", unexpected_loc(t));
+    }
+    return t.str;
+}
+
+int parse_bexpr(const std::vector<CPPExprToken> &tokens, size_t &pos, const cpp_symtab &macro_definitions, bool evaluate);
+int parse_factor(const std::vector<CPPExprToken> &tokens, size_t &pos, const cpp_symtab &macro_definitions, bool evaluate);
 
 /*
 The binary operators of an #if expression, from the loosest to the tightest
@@ -1764,16 +1980,14 @@ operators are not applied and its value is not used. The right operand of `&&` a
 `||` is not evaluated when the left one decides the result (C11 6.5.13,
 6.5.14).
 */
-int parse_binary(unsigned char *string_start, unsigned char *&cur, const cpp_symtab &macro_definitions, int min_precedence, bool evaluate) {
-    int lhs = parse_factor(string_start, cur, macro_definitions, evaluate);
+int parse_binary(const std::vector<CPPExprToken> &tokens, size_t &pos, const cpp_symtab &macro_definitions, int min_precedence, bool evaluate) {
+    int lhs = parse_factor(tokens, pos, macro_definitions, evaluate);
     for (;;) {
-        CPPTokenType type;
-        std::string str;
-        unsigned char *old_cur = cur;
-        get_next_token(string_start, cur, type, str);
+        size_t old_pos = pos;
+        CPPTokenType type = next_token(tokens, pos).type;
         int precedence = binary_op_precedence(type);
         if (precedence == 0 || precedence < min_precedence) {
-            cur = old_cur; // Revert the last token, as we will not consume it
+            pos = old_pos; // Revert the last token, as we will not consume it
             return lhs;
         }
         bool evaluate_rhs = evaluate;
@@ -1782,7 +1996,7 @@ int parse_binary(unsigned char *string_start, unsigned char *&cur, const cpp_sym
         } else if (type == CPPTokenType::TK_OR) {
             evaluate_rhs = evaluate && lhs == 0;
         }
-        int rhs = parse_binary(string_start, cur, macro_definitions, precedence + 1, evaluate_rhs);
+        int rhs = parse_binary(tokens, pos, macro_definitions, precedence + 1, evaluate_rhs);
         lhs = evaluate ? apply_binary_op(type, lhs, rhs) : 0;
     }
 }
@@ -1793,19 +2007,16 @@ conditional
 
 Right-associative; only the selected operand is evaluated (C11 6.5.15).
 */
-int parse_conditional(unsigned char *string_start, unsigned char *&cur, const cpp_symtab &macro_definitions, bool evaluate) {
-    int condition = parse_binary(string_start, cur, macro_definitions, 1, evaluate);
-    CPPTokenType type;
-    std::string str;
-    unsigned char *old_cur = cur;
-    get_next_token(string_start, cur, type, str);
-    if (type != CPPTokenType::TK_QUESTION) {
-        cur = old_cur; // Revert the last token, as we will not consume it
+int parse_conditional(const std::vector<CPPExprToken> &tokens, size_t &pos, const cpp_symtab &macro_definitions, bool evaluate) {
+    int condition = parse_binary(tokens, pos, macro_definitions, 1, evaluate);
+    size_t old_pos = pos;
+    if (next_token(tokens, pos).type != CPPTokenType::TK_QUESTION) {
+        pos = old_pos; // Revert the last token, as we will not consume it
         return condition;
     }
-    int if_true = parse_bexpr(string_start, cur, macro_definitions, evaluate && condition != 0);
-    accept(string_start, cur, CPPTokenType::TK_COLON);
-    int if_false = parse_conditional(string_start, cur, macro_definitions, evaluate && condition == 0);
+    int if_true = parse_bexpr(tokens, pos, macro_definitions, evaluate && condition != 0);
+    accept(tokens, pos, CPPTokenType::TK_COLON);
+    int if_false = parse_conditional(tokens, pos, macro_definitions, evaluate && condition == 0);
     return condition != 0 ? if_true : if_false;
 }
 
@@ -1815,18 +2026,15 @@ b-expr
 
 The value of the comma operator is its right operand (C11 6.5.17).
 */
-int parse_bexpr(unsigned char *string_start, unsigned char *&cur, const cpp_symtab &macro_definitions, bool evaluate) {
-    int value = parse_conditional(string_start, cur, macro_definitions, evaluate);
+int parse_bexpr(const std::vector<CPPExprToken> &tokens, size_t &pos, const cpp_symtab &macro_definitions, bool evaluate) {
+    int value = parse_conditional(tokens, pos, macro_definitions, evaluate);
     for (;;) {
-        CPPTokenType type;
-        std::string str;
-        unsigned char *old_cur = cur;
-        get_next_token(string_start, cur, type, str);
-        if (type != CPPTokenType::TK_COMMA) {
-            cur = old_cur; // Revert the last token, as we will not consume it
+        size_t old_pos = pos;
+        if (next_token(tokens, pos).type != CPPTokenType::TK_COMMA) {
+            pos = old_pos; // Revert the last token, as we will not consume it
             return value;
         }
-        value = parse_conditional(string_start, cur, macro_definitions, evaluate);
+        value = parse_conditional(tokens, pos, macro_definitions, evaluate);
     }
 }
 
@@ -1838,121 +2046,85 @@ factor
     | TK_NAME
     | (-,+,!,~) factor
     | "(" b-expr ")"
+
+Macros have already been replaced, so a name is an identifier that is not a
+macro and evaluates to 0.
 */
-int parse_factor(unsigned char *string_start, unsigned char *&cur, const cpp_symtab &macro_definitions, bool evaluate) {
-    CPPTokenType type;
-    std::string str;
-    unsigned char *old_cur = cur;
-    get_next_token(string_start, cur, type, str);
-    if (type == CPPTokenType::TK_NAME && str == "defined") {
+int parse_factor(const std::vector<CPPExprToken> &tokens, size_t &pos, const cpp_symtab &macro_definitions, bool evaluate) {
+    const CPPExprToken &t = next_token(tokens, pos);
+    if (t.type == CPPTokenType::TK_NAME && t.str == "defined") {
         std::string macro_name;
-        get_next_token(string_start, cur, type, str);
-        if (type == CPPTokenType::TK_LPAREN) {
-            macro_name = accept_name(string_start, cur);
-            accept(string_start, cur, CPPTokenType::TK_RPAREN);
-        } else if (type == CPPTokenType::TK_NAME) {
-            macro_name = str;
+        const CPPExprToken &operand = next_token(tokens, pos);
+        if (operand.type == CPPTokenType::TK_LPAREN) {
+            macro_name = accept_name(tokens, pos);
+            accept(tokens, pos, CPPTokenType::TK_RPAREN);
+        } else if (operand.type == CPPTokenType::TK_NAME) {
+            macro_name = operand.str;
         } else {
             Location loc;
-            loc.first = source_offset(old_cur - string_start);
+            loc.first = t.macro.empty() ? t.ws_first : t.loc.first;
             loc.last = loc.first;
             throw PreprocessorError("Unexpected token "
-                + token_type_to_string(type)
+                + token_type_to_string(operand.type)
                 + ", expected '(' or 'name'", loc);
         }
         return macro_definitions.find(macro_name) != macro_definitions.end();
-    } else if (type == CPPTokenType::TK_NAME) {
-        if (macro_definitions.find(str) != macro_definitions.end()) {
-            const std::string macro_name = str;
-            Location name_loc;
-            name_loc.first = source_offset(cur - macro_name.size() - string_start);
-            name_loc.last = source_offset(cur - 1 - string_start);
-            std::string v;
-            if (macro_definitions.at(str).function_like) {
-                unsigned char *saved_cur = cur;
-                while (*cur == ' ' || *cur == '\t') cur++;
-                if (*cur != '(') {
-                    cur = saved_cur;
-                    return 0;
-                }
-                std::vector<std::string> args;
-                args = parse_arguments(string_start, cur, false);
-                if (*cur != ')') {
-                    Location loc;
-                    loc.first = source_offset(cur - string_start);
-                    loc.last = loc.first;
-                    throw PreprocessorError("expected ')'", loc);
-                }
-                cur++;
-                check_macro_arguments(macro_name, macro_definitions.at(str).args,
-                    args, nullptr, name_loc);
-                std::vector<std::string> margs = macro_definitions.at(str).args;
-                std::string mexpansion = macro_definitions.at(str).expansion;
-                v = function_like_macro_expansion(
-                    margs,
-                    mexpansion,
-                    args,
-                    args);
-            } else {
-                v = macro_definitions.at(str).expansion;
-            }
-            // The body is evaluated as a whole expression. It is a separate
-            // buffer, so locations inside it are relative to `body`; errors
-            // in it are reported at the macro name.
-            unsigned char *body = (unsigned char*)(&v[0]);
-            unsigned char *cur2 = body;
-            int i;
-            try {
-                i = parse_bexpr(body, cur2, macro_definitions, evaluate);
-                get_next_token(body, cur2, type, str);
-                if (type != CPPTokenType::TK_EOF) {
-                    throw PreprocessorError("Unexpected token '"
-                        + token_type_to_string(type)
-                        + "' in the expansion of macro '" + macro_name
-                        + "'", name_loc);
-                }
-            } catch (const PreprocessorError &e) {
-                throw PreprocessorError(e.d.message, name_loc);
-            }
-            return i;
-        } else {
-            // If the variable/macro is not defined, we evaluate it as 0
-            return 0;
-        }
-    } else if (type == CPPTokenType::TK_INTEGER) {
-        int i = std::stoi(str);
+    } else if (t.type == CPPTokenType::TK_NAME) {
+        return 0;
+    } else if (t.type == CPPTokenType::TK_INTEGER) {
+        int i = std::stoi(t.str);
         return i;
-    } else if (type == CPPTokenType::TK_MINUS) {
-        int result = parse_factor(string_start, cur, macro_definitions, evaluate);
+    } else if (t.type == CPPTokenType::TK_MINUS) {
+        int result = parse_factor(tokens, pos, macro_definitions, evaluate);
         return -result;
-    } else if (type == CPPTokenType::TK_PLUS) {
-        int result = parse_factor(string_start, cur, macro_definitions, evaluate);
+    } else if (t.type == CPPTokenType::TK_PLUS) {
+        int result = parse_factor(tokens, pos, macro_definitions, evaluate);
         return +result;
-    } else if (type == CPPTokenType::TK_NEG) {
-        int result = parse_factor(string_start, cur, macro_definitions, evaluate);
+    } else if (t.type == CPPTokenType::TK_NEG) {
+        int result = parse_factor(tokens, pos, macro_definitions, evaluate);
         return !result;
-    } else if (type == CPPTokenType::TK_BITNOT) {
-        int result = parse_factor(string_start, cur, macro_definitions, evaluate);
+    } else if (t.type == CPPTokenType::TK_BITNOT) {
+        int result = parse_factor(tokens, pos, macro_definitions, evaluate);
         return ~result;
-    } else if (type == CPPTokenType::TK_LPAREN) {
-        int result = parse_bexpr(string_start, cur, macro_definitions, evaluate);
-        accept(string_start, cur, CPPTokenType::TK_RPAREN);
+    } else if (t.type == CPPTokenType::TK_LPAREN) {
+        int result = parse_bexpr(tokens, pos, macro_definitions, evaluate);
+        accept(tokens, pos, CPPTokenType::TK_RPAREN);
         return result;
 
     // This is the only place where we can get unexpected tokens. Let us
     // handle them here:
-    } else if (type == CPPTokenType::TK_EOF) {
-        // EOF means the expression is not complete
+    } else if (t.type == CPPTokenType::TK_EOF) {
+        // EOF means the expression is not complete. If it ends with a macro
+        // replacement, report the macro.
         Location loc;
-        loc.first = source_offset(old_cur - string_start);
+        loc.first = t.ws_first;
         loc.last = loc.first;
+        if (pos > 0 && !tokens[pos - 1].macro.empty()) {
+            loc = tokens[pos - 1].loc;
+        }
         throw PreprocessorError("factor(): The expression is not complete, expecting integer, name, +, - or (", loc);
     } else {
-        Location loc;
-        loc.first = source_offset(old_cur - string_start);
-        loc.last = source_offset(cur - string_start);
-        throw PreprocessorError("Unexpected token '" + token_type_to_string(type) + "' in factor()", loc);
+        throw PreprocessorError("Unexpected token '" + token_type_to_string(t.type) + "' in factor()", unexpected_loc(t));
     }
+}
+
+/*
+Evaluates the controlling expression of #if or #elif that starts at `cur`.
+`cur` is left at the first token after the expression.
+*/
+int evaluate_expression(unsigned char *string_start, unsigned char *&cur, const cpp_symtab &macro_definitions) {
+    std::vector<CPPExprToken> tokens = expand_expression(
+        lex_expression(string_start, cur), macro_definitions);
+    size_t pos = 0;
+    int value = parse_bexpr(tokens, pos, macro_definitions, true);
+    const CPPExprToken &t = tokens[pos];
+    if (t.type != CPPTokenType::TK_EOF && !t.macro.empty()) {
+        throw PreprocessorError("Unexpected token '"
+            + token_type_to_string(t.type)
+            + "' in the expansion of macro '" + t.macro + "'", t.loc);
+    }
+    cur = string_start + t.ws_first;
+    return value;
 }
 
 }
