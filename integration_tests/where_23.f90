@@ -64,6 +64,11 @@ contains
         logical :: y(size(x,1), size(x,2))
         y = x > 1
     end function
+
+    elemental real function add1(x)
+        real, intent(in) :: x
+        add1 = x + 1
+    end function
 end module where_23_mod
 
 program where_23
@@ -175,5 +180,24 @@ program where_23
         end where
     end where
     if (any(g /= reshape([2., 0., 1., 0., 1., 0.], [2,3]))) error stop 12
+    ! the actual of an elemental function, in an assignment and in a mask
+    m = [.true., .false., .true.]
+    a = [1, 2, 3]
+    b = 0
+    where (m)
+        a = 0
+        b = add1(twice(a))
+    end where
+    if (any(b /= [1.0, 0.0, 1.0])) error stop 13
+
+    a = [1, 2, 3]
+    c = 0
+    where (m)
+        a = -1
+        where (add1(twice(a)) > 0)
+            c = 5
+        end where
+    end where
+    if (any(c /= 0)) error stop 14
     print *, "ok"
 end program where_23

@@ -7068,6 +7068,12 @@ static bool expr_has_nonelemental_array_call(ASR::expr_t* expr) {
             }
             ASR::BaseWalkVisitor<FindCall>::visit_FunctionCall(x);
         }
+        // Not skipped with compile-time values, which share its field name
+        void visit_call_arg(const ASR::call_arg_t& x) {
+            if( x.m_value ) {
+                visit_expr(*x.m_value);
+            }
+        }
         void visit_ttype(const ASR::ttype_t& /*x*/) {}
     } find;
     find.visit_expr(*expr);
