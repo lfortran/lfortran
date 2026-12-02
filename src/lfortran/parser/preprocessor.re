@@ -3,6 +3,7 @@
 #include <charconv>
 #include <iostream>
 #include <map>
+#include <set>
 
 #include <lfortran/parser/preprocessor.h>
 #include <libasr/assert.h>
@@ -1691,12 +1692,11 @@ struct CPPExprToken {
     // The innermost macro whose replacement produced the token ("" if the
     // token is from the directive itself)
     std::string macro;
-    // Number of nested macro replacements that produced the token
-    int depth = 0;
+    // The macros that must not replace the token: the macros whose
+    // replacement produced it (C11 6.10.3.4p2, a name in its own
+    // replacement is "painted blue")
+    std::set<std::string> hideset;
 };
-
-// The maximum nesting of macro replacements in an #if expression
-const int max_macro_replacement_depth = 200;
 
 // Location to report for an unexpected token: from the whitespace that
 // precedes it to its end, or the macro invocation that produced it
@@ -1823,6 +1823,11 @@ Replaces the macros in `tokens` (terminated by TK_EOF) as in the text of the
 program (C11 6.10.1p4): the replacement of a macro is rescanned together with
 the tokens that follow it (C11 6.10.3.4). The operand of `defined` is not
 replaced. The remaining identifiers are left for the parser.
+
+The name of a macro found during the rescan of its own replacement is not
+replaced (C11 6.10.3.4p2). Each token carries the set of such macros (its
+"hide set", as in Prosser's algorithm), so that a self-referential macro
+ends up as an identifier instead of being replaced forever.
 */
 std::vector<CPPExprToken> expand_expression(std::vector<CPPExprToken> tokens,
         const cpp_symtab &macro_definitions) {
@@ -1848,31 +1853,40 @@ std::vector<CPPExprToken> expand_expression(std::vector<CPPExprToken> tokens,
             continue;
         }
         auto search = macro_definitions.find(t.str);
-        if (search == macro_definitions.end() || (search->second.function_like
-                && tokens[i + 1].type != CPPTokenType::TK_LPAREN)) {
+        if (search == macro_definitions.end() || t.hideset.count(t.str) > 0
+                || (search->second.function_like
+                    && tokens[i + 1].type != CPPTokenType::TK_LPAREN)) {
             output.push_back(t);
             i++;
             continue;
         }
-        if (t.depth == max_macro_replacement_depth) {
-            throw PreprocessorError("maximum recursion limit reached", t.loc);
-        }
         const CPPMacro &m = search->second;
         size_t end = i + 1;
         std::vector<CPPExprToken> replacement;
+        std::set<std::string> hideset = t.hideset;
         if (m.function_like) {
             std::vector<std::vector<CPPExprToken>> args;
             end = collect_macro_arguments(tokens, i + 1, t.str, m, args);
             replacement = substitute_macro_arguments(m, args, macro_definitions);
+            // The macros hiding both the name and the closing ")"
+            const std::set<std::string> &rparen_hideset = tokens[end - 1].hideset;
+            for (auto it = hideset.begin(); it != hideset.end();) {
+                if (rparen_hideset.count(*it) == 0) {
+                    it = hideset.erase(it);
+                } else {
+                    ++it;
+                }
+            }
         } else {
             replacement = lex_macro_body(m.expansion);
             replacement.pop_back();
         }
+        hideset.insert(t.str);
         for (auto &r : replacement) {
             r.loc = t.loc;
             r.ws_first = t.loc.first;
             if (r.macro.empty()) r.macro = t.str;
-            r.depth = t.depth + 1;
+            r.hideset.insert(hideset.begin(), hideset.end());
         }
         tokens.erase(tokens.begin() + i, tokens.begin() + end);
         tokens.insert(tokens.begin() + i, replacement.begin(), replacement.end());

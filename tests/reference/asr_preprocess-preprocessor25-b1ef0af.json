@@ -1,0 +1,13 @@
+{
+    "basename": "asr_preprocess-preprocessor25-b1ef0af",
+    "cmd": "lfortran --cpp --show-asr --no-color {infile} -o {outfile}",
+    "infile": "tests/preprocessor25.f90",
+    "infile_hash": "34927e2a71b894f957a43afffdac309d0fc7710d155050ab8f0d09c9",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": "asr_preprocess-preprocessor25-b1ef0af.stdout",
+    "stdout_hash": "4b15ee93518122c7ea674f2b3db6d9a59f61a361b0dceb693e6e473c",
+    "stderr": null,
+    "stderr_hash": null,
+    "returncode": 0
+}
