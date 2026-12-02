@@ -932,9 +932,14 @@ bool process_include(std::string& out, const std::string& s,
     }
 
     if (!file_found) {
+        // Map the current output position to the opening quote. `pos` is a
+        // position in the original code `s`, not in the output, so it
+        // cannot be used as the location.
+        lm.files.back().out_start.push_back(source_offset(out.size()));
+        lm.files.back().in_start.push_back(source_offset(quote_pos));
         Location loc;
-        loc.first = source_offset(pos);
-        loc.last = source_offset(pos);
+        loc.first = source_offset(out.size());
+        loc.last = source_offset(out.size());
         diagnostics.add(diag::Diagnostic(
             "Include file '" + include_filename
             + "' not found. If an include path "

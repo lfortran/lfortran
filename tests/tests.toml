@@ -7397,6 +7397,20 @@ ast = true
 filename = "errors/include_location_08.f90"
 ast = true
 
+# A missing INCLUDE file is reported at its INCLUDE line: in fixed form, in
+# free form after continuation lines, and in an INCLUDE file
+[[test]]
+filename = "errors/include_location_09.f"
+ast = true
+
+[[test]]
+filename = "errors/include_location_10.f90"
+ast = true
+
+[[test]]
+filename = "errors/include_location_11.f90"
+ast = true
+
 [[test]]
 filename = "coarray_teams_01.f90"
 fortran = true
