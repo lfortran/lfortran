@@ -13444,6 +13444,12 @@ public:
             ASR::OMPRegion_t* omp_region = ASR::down_cast<ASR::OMPRegion_t>(omp_region_body.back());
             omp_region->m_body = tmp_body.p;
             omp_region->n_body = tmp_body.size();
+            if (region_type == ASR::omp_region_typeType::Simd && omp_region->n_body > 0
+                    && !ASR::is_a<ASR::DoLoop_t>(*omp_region->m_body[0])) {
+                diag.add(Diagnostic("a simd directive must be followed by a DO loop",
+                    Level::Error, Stage::Semantic, {Label("", {omp_region->base.base.loc})}));
+                throw SemanticAbort();
+            }
             closed_omp_regions.insert(omp_region);
         }
     }
