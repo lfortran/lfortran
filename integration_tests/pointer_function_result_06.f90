@@ -25,7 +25,8 @@ contains
 
     integer function byval(x)
         integer, value :: x
-        byval = x + 1
+        x = x + 100
+        byval = x
     end function
 
     integer function byref(x)
@@ -70,7 +71,8 @@ program pointer_function_result_06
     integer :: k
     integer, allocatable :: a(:)
 
-    if (byval(ip()) /= 4) error stop
+    if (byval(ip()) /= 103) error stop
+    if (t /= 3) error stop
     if (byref(ip()) /= 4) error stop
     k = pureg(ip())
     if (k /= 5) error stop
