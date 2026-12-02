@@ -355,8 +355,7 @@ public:
         // Whether these are the module procedures of a module or submodule,
         // and then its specification part.
         bool is_module;
-        // Whether these are the procedures of a template, which are not
-        // internal procedures.
+        // Whether these are the procedures of a template.
         bool is_template = false;
         AST::decl_stmt_t **module_items;
         size_t n_module_items;
@@ -390,6 +389,13 @@ public:
                 }
             }
             return nullptr;
+        }
+
+        // Whether these are internal procedures, those that a main program
+        // or a procedure contains. The procedures of a module, a submodule
+        // or a template are not.
+        bool are_internal() const {
+            return !is_module && !is_template;
         }
 
         // Whether an interface body of the module's specification part
@@ -483,12 +489,14 @@ public:
         return ProcedureDeclaredLater::No;
     }
 
-    bool host_contains_procedure(SymbolTable *scope, const std::string &name) {
+    bool host_being_visited(SymbolTable *scope, const std::string &name,
+            bool &contains_internal) {
         for (ContainedProcedureScope *procedures = contained_procedure_scope;
                 procedures; procedures = procedures->enclosing) {
             if (procedures->scope == scope) {
-                return !procedures->is_module && !procedures->is_template
+                contains_internal = procedures->are_internal()
                     && procedures->find(name);
+                return true;
             }
         }
         return false;
