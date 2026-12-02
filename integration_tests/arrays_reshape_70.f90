@@ -15,6 +15,8 @@ program arrays_reshape_70
     call check_variable([1, 3, 2, 4], [2, 1])
     call check_explicit([1, 2, 3, 4])
     call check_explicit([1, 3, 2, 4], [2, 1])
+    call check_associate([1, 2, 3, 4])
+    call check_associate([1, 3, 2, 4], [2, 1])
 
     allocate(tv(4))
     do i = 1, 4
@@ -58,6 +60,20 @@ contains
         b = reshape(s, [2, 2], order=oo)
         if (any(b /= reshape(expected, [2, 2]))) error stop 5
     end subroutine check_explicit
+
+    subroutine check_associate(expected, oo)
+        integer, intent(in) :: expected(4)
+        integer, intent(in), optional :: oo(:)
+        integer, parameter :: s(4) = [1, 2, 3, 4]
+        integer :: x(4)
+        x = [1, 2, 3, 4]
+        associate (r => reshape(s, [2, 2], order=oo))
+            if (any(r /= reshape(expected, [2, 2]))) error stop 7
+        end associate
+        associate (q => reshape(x, [2, 2], order=oo))
+            if (any(q /= reshape(expected, [2, 2]))) error stop 8
+        end associate
+    end subroutine check_associate
 
     subroutine check_type(expected, oo)
         integer, intent(in) :: expected(4)
