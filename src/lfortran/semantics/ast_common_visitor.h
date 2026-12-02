@@ -9195,14 +9195,11 @@ public:
         uint32_t fl, fc, ll, lc;
         std::string f1, f2;
 
-        lm.pos_to_linecol(
-            lm.output_to_input_pos(s.m_initializer->base.loc.first, false),
-            fl, fc, f1
-        );
-        lm.pos_to_linecol(
-            lm.output_to_input_pos(s.m_initializer->base.loc.last, true),
-            ll, lc, f2
-        );
+        // Map to the file the initializer is in, which can be an INCLUDE file
+        lm.output_pos_to_linecol(s.m_initializer->base.loc.first, false,
+            fl, fc, f1);
+        lm.output_pos_to_linecol(s.m_initializer->base.loc.last, true,
+            ll, lc, f2);
 
         if (f1 == f2) {
             std::string src;
