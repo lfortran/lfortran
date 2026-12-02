@@ -1683,109 +1683,96 @@ std::string accept_name(unsigned char *string_start, unsigned char *&cur) {
     return str;
 }
 
-int parse_term(unsigned char *string_star, unsigned char *&cur, const cpp_symtab &macro_definitions);
 int parse_factor(unsigned char *string_start, unsigned char *&cur, const cpp_symtab &macro_definitions);
-int parse_relation(unsigned char *string_start, unsigned char *&cur, const cpp_symtab &macro_definitions);
+
+/*
+The binary operators of an #if expression, from the loosest to the tightest
+binding (C11 6.5). All of them are left-associative. Returns 0 for a token
+that is not a binary operator.
+*/
+int binary_op_precedence(CPPTokenType type) {
+    switch (type) {
+        case (TK_OR)      : return 1;
+        case (TK_AND)     : return 2;
+        case (TK_BITOR)   : return 3;
+        case (TK_BITXOR)  : return 4;
+        case (TK_BITAND)  : return 5;
+        case (TK_EQ)      :
+        case (TK_NE)      : return 6;
+        case (TK_LT)      :
+        case (TK_GT)      :
+        case (TK_LTE)     :
+        case (TK_GTE)     : return 7;
+        case (TK_LSHIFT)  :
+        case (TK_RSHIFT)  : return 8;
+        case (TK_PLUS)    :
+        case (TK_MINUS)   : return 9;
+        case (TK_MUL)     :
+        case (TK_DIV)     :
+        case (TK_PERCENT) : return 10;
+        default           : return 0;
+    }
+}
+
+int apply_binary_op(CPPTokenType type, int lhs, int rhs) {
+    switch (type) {
+        case (TK_OR)      : return lhs || rhs;
+        case (TK_AND)     : return lhs && rhs;
+        case (TK_BITOR)   : return lhs | rhs;
+        case (TK_BITXOR)  : return lhs ^ rhs;
+        case (TK_BITAND)  : return lhs & rhs;
+        case (TK_EQ)      : return lhs == rhs;
+        case (TK_NE)      : return lhs != rhs;
+        case (TK_LT)      : return lhs < rhs;
+        case (TK_GT)      : return lhs > rhs;
+        case (TK_LTE)     : return lhs <= rhs;
+        case (TK_GTE)     : return lhs >= rhs;
+        case (TK_LSHIFT)  : return lhs << rhs;
+        case (TK_RSHIFT)  : return lhs >> rhs;
+        case (TK_PLUS)    : return lhs + rhs;
+        case (TK_MINUS)   : return lhs - rhs;
+        case (TK_MUL)     : return lhs * rhs;
+        case (TK_DIV)     : return lhs / rhs;
+        case (TK_PERCENT) : return lhs % rhs;
+        default           : {
+            LCOMPILERS_ASSERT(false);
+            return 0;
+        }
+    }
+}
+
+/*
+binary(p)
+    = factor (op binary(precedence(op) + 1))*
+      where each op has precedence(op) >= p
+
+Precedence climbing: parses the longest expression whose binary operators
+all bind at least as tightly as `min_precedence`, leaving `cur` at the first
+token that is not part of it.
+*/
+int parse_binary(unsigned char *string_start, unsigned char *&cur, const cpp_symtab &macro_definitions, int min_precedence) {
+    int lhs = parse_factor(string_start, cur, macro_definitions);
+    for (;;) {
+        CPPTokenType type;
+        std::string str;
+        unsigned char *old_cur = cur;
+        get_next_token(string_start, cur, type, str);
+        int precedence = binary_op_precedence(type);
+        if (precedence == 0 || precedence < min_precedence) {
+            cur = old_cur; // Revert the last token, as we will not consume it
+            return lhs;
+        }
+        int rhs = parse_binary(string_start, cur, macro_definitions, precedence + 1);
+        lhs = apply_binary_op(type, lhs, rhs);
+    }
+}
 
 /*
 b-expr
-    = relation (("&&"|"||") relation)*
+    = binary(1)
 */
 int parse_bexpr(unsigned char *string_start, unsigned char *&cur, const cpp_symtab &macro_definitions) {
-    int tmp = parse_relation(string_start, cur, macro_definitions);
-
-    CPPTokenType type;
-    std::string str;
-    unsigned char *old_cur = cur;
-    get_next_token(string_start, cur, type, str);
-    while (type == CPPTokenType::TK_AND || type == CPPTokenType::TK_OR) {
-        bool factor = parse_relation(string_start, cur, macro_definitions) != 0;
-        if (type == CPPTokenType::TK_AND) {
-            tmp = (int)( (tmp != 0) && factor );
-        } else {
-            tmp = (int)( (tmp != 0) || factor );
-        }
-        old_cur = cur;
-        get_next_token(string_start, cur, type, str);
-    }
-    cur = old_cur; // Revert the last token, as we will not consume it
-    return tmp;
-}
-
-/*
-expr
-    = term ((+,-) term)*
-*/
-int parse_expr(unsigned char *string_start, unsigned char *&cur, const cpp_symtab &macro_definitions) {
-    int tmp;
-    tmp = parse_term(string_start, cur, macro_definitions);
-
-    CPPTokenType type;
-    std::string str;
-    unsigned char *old_cur = cur;
-    get_next_token(string_start, cur, type, str);
-    while (type == CPPTokenType::TK_PLUS || type == CPPTokenType::TK_MINUS) {
-        int term = parse_term(string_start, cur, macro_definitions);
-        if (type == CPPTokenType::TK_PLUS) {
-            tmp = tmp + term;
-        } else {
-            tmp = tmp - term;
-        }
-        old_cur = cur;
-        get_next_token(string_start, cur, type, str);
-    }
-    cur = old_cur; // Revert the last token, as we will not consume it
-    return tmp;
-}
-
-/*
-term
-    = factor ((*,/,%,<<,>>,&,|) factor)*
-*/
-int parse_term(unsigned char *string_start, unsigned char *&cur, const cpp_symtab &macro_definitions) {
-    int tmp;
-    tmp = parse_factor(string_start, cur, macro_definitions);
-
-    CPPTokenType type;
-    std::string str;
-    unsigned char *old_cur = cur;
-    get_next_token(string_start, cur, type, str);
-    while (type == CPPTokenType::TK_MUL ||
-           type == CPPTokenType::TK_DIV ||
-           type == CPPTokenType::TK_PERCENT ||
-           type == CPPTokenType::TK_LSHIFT ||
-           type == CPPTokenType::TK_RSHIFT ||
-           type == CPPTokenType::TK_BITAND ||
-           type == CPPTokenType::TK_BITOR ||
-           type == CPPTokenType::TK_BITXOR) {
-        int term = parse_factor(string_start, cur, macro_definitions);
-        if (type == CPPTokenType::TK_MUL) {
-            tmp = tmp * term;
-        } else if (type == CPPTokenType::TK_DIV) {
-            tmp = tmp / term;
-        } else if (type == CPPTokenType::TK_PERCENT) {
-            tmp = tmp % term;
-        } else if (type == CPPTokenType::TK_LSHIFT) {
-            tmp = tmp << term;
-        } else if (type == CPPTokenType::TK_RSHIFT) {
-            tmp = tmp >> term;
-        } else if (type == CPPTokenType::TK_BITAND) {
-            tmp = tmp & term;
-        } else if (type == CPPTokenType::TK_BITOR) {
-            tmp = tmp | term;
-        } else if (type == CPPTokenType::TK_BITXOR) {
-            tmp = tmp ^ term;
-        } else {
-            Location loc;
-            loc.first = source_offset(old_cur - string_start);
-            loc.last = source_offset(cur - string_start);
-            throw PreprocessorError("Unknown operator '" + token_type_to_string(type) + "'", loc);
-        }
-        old_cur = cur;
-        get_next_token(string_start, cur, type, str);
-    }
-    cur = old_cur; // Revert the last token, as we will not consume it
-    return tmp;
+    return parse_binary(string_start, cur, macro_definitions, 1);
 }
 
 /*
@@ -1907,45 +1894,6 @@ int parse_factor(unsigned char *string_start, unsigned char *&cur, const cpp_sym
         loc.first = source_offset(old_cur - string_start);
         loc.last = source_offset(cur - string_start);
         throw PreprocessorError("Unexpected token '" + token_type_to_string(type) + "' in factor()", loc);
-    }
-}
-
-/*
-relation
-    = expr
-    | expr (<,>,>=,<=,/=,!=,==) expr
-*/
-int parse_relation(unsigned char *string_start, unsigned char *&cur, const cpp_symtab &macro_definitions) {
-    int lhs;
-    lhs = parse_expr(string_start, cur, macro_definitions);
-    unsigned char *old_cur = cur;
-
-    CPPTokenType type;
-    std::string str;
-    get_next_token(string_start, cur, type, str);
-    if (type >= CPPTokenType::TK_LT && type <= CPPTokenType::TK_EQ) {
-        int rhs = parse_expr(string_start, cur, macro_definitions);
-        if (type == CPPTokenType::TK_LT) {
-            return lhs < rhs;
-        } else if (type == CPPTokenType::TK_GT) {
-            return lhs > rhs;
-        } else if (type == CPPTokenType::TK_LTE) {
-            return lhs <= rhs;
-        } else if (type == CPPTokenType::TK_GTE) {
-            return lhs >= rhs;
-        } else if (type == CPPTokenType::TK_NE) {
-            return lhs != rhs;
-        } else if (type == CPPTokenType::TK_EQ) {
-            return lhs == rhs;
-        } else {
-            Location loc;
-            loc.first = source_offset(cur - string_start);
-            loc.last = loc.first;
-            throw PreprocessorError("Unknown operator '" + token_type_to_string(type) + "' in if", loc);
-        }
-    } else {
-        cur = old_cur; // Revert the last token, as we will not consume it
-        return lhs;
     }
 }
 
