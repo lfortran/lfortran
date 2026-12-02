@@ -960,7 +960,7 @@ namespace LCompilers {
                                                      ubound);
                 }
                 // The elements of an allocatable array are contiguous
-                // (F2018 8.5.3), so its first dimension has unit stride.
+                // (F2018 8.5.7), so its first dimension has unit stride.
                 // Not loading it lets LLVM see consecutive accesses.
                 if (r == 0 && unit_first_stride) {
                     first_idx = req_idx;
