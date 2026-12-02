@@ -3070,6 +3070,10 @@ filename = "errors/inherited_component_size_01.f90"
 llvm = true
 
 [[test]]
+filename = "errors/class_array_component_outlive_01.f90"
+llvm = true
+
+[[test]]
 filename = "host_assoc_frame_01.f90"
 fortran = true
 pass = "nested_vars"

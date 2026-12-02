@@ -1,0 +1,5 @@
+code generation error: a pointer to a component of a polymorphic array is not supported yet when the pointer is not a local variable of this procedure, or has the save attribute
+  --> tests/errors/class_array_component_outlive_01.f90:11:9
+   |
+11 |         levels => gs%level
+   |         ^^^^^^^^^^^^^^^^^^ 
