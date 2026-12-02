@@ -11647,6 +11647,7 @@ public:
             }
             std::map<llvm::Value*, const ASR::Variable_t*> &f_addresses =
                 addresses[F];
+            std::set<const ASR::Variable_t*> tagged;
             for (llvm::BasicBlock &BB: *F) {
                 for (llvm::Instruction &I: BB) {
                     llvm::Value *ptr = nullptr;
@@ -11675,8 +11676,21 @@ public:
                         scope_list[it->second]);
                     I.setMetadata(llvm::LLVMContext::MD_noalias,
                         others[it->second]);
+                    tagged.insert(it->second);
                 }
             }
+#if LLVM_VERSION_MAJOR >= 12
+            // The claims hold within one execution of the procedure. Each
+            // scope is declared at its entry, so that where the procedure
+            // is inlined into a loop, LLVM gives the copies of its body in
+            // different iterations (when it unrolls the loop) scopes of
+            // their own instead of treating them as one instance.
+            llvm::IRBuilder<> entry(&F->getEntryBlock(),
+                F->getEntryBlock().getFirstInsertionPt());
+            for (const ASR::Variable_t *v: tagged) {
+                entry.CreateNoAliasScopeDeclaration(scope_list[v]);
+            }
+#endif
         }
     }
 
