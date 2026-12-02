@@ -13779,7 +13779,7 @@ public:
             ASRUtils::type_get_past_allocatable(base_type));
         ASR::ttype_t* struct_elem_type = ASRUtils::type_get_past_array(base_struct_array_type);
         if (ASRUtils::is_class_type(struct_elem_type) && ASR::is_a<ASR::ArraySection_t>(*sim->m_v)) {
-            throw CodeGenError("a pointer or associate name for a component of a section of a "
+            throw CodeGenError("an associate name or a pointer for a component of a section of a "
                 "polymorphic array is not supported yet", x.base.base.loc);
         }
 
@@ -13832,6 +13832,16 @@ public:
             current_type_name = dertype2parent[current_type_name];
         }
         member_idx = name2memidx[current_type_name][member_name];
+
+        // Character components give wrong values (#17247); stop on the paths that main did not compile.
+        bool class_base = ASRUtils::is_class_type(struct_elem_type);
+        bool inherited_member = current_type_name != struct_name;
+        if ((class_base || inherited_member) && ASRUtils::is_character(*component_elem_type)) {
+            throw CodeGenError(std::string("an associate name or a pointer for ") + (class_base
+                ? "a character component of a polymorphic array"
+                : "an inherited character component of an array of derived type") +
+                " is not supported yet", x.base.base.loc);
+        }
 
         // Get the base array data pointer (pointer to first struct)
         ASR::array_physical_typeType base_ptype = ASRUtils::extract_physical_type(base_struct_array_type);
@@ -13912,9 +13922,22 @@ public:
         llvm::Value* stride_multiplier = llvm::ConstantInt::get(
             arr_descr->get_index_type(), struct_size / component_size);
         if (class_elem_size) {
+            llvm::Value* llvm_component_size = llvm::ConstantInt::get(
+                class_elem_size->getType(), component_size);
+            // The stride counts whole components (#17245), so the dynamic type size must be a multiple.
+            llvm_utils->generate_runtime_error(builder->CreateICmpNE(
+                    builder->CreateURem(class_elem_size, llvm_component_size),
+                    llvm::ConstantInt::get(class_elem_size->getType(), 0)),
+                "an associate name or a pointer for a component of a polymorphic array is not "
+                "supported yet when the size of its dynamic type is not a multiple of the size "
+                "of the component", {LLVMUtils::RuntimeLabel("", {x.base.base.loc})},
+                infile, location_manager);
             stride_multiplier = builder->CreateSExtOrTrunc(builder->CreateUDiv(class_elem_size,
-                llvm::ConstantInt::get(class_elem_size->getType(), component_size)),
-                arr_descr->get_index_type());
+                llvm_component_size), arr_descr->get_index_type());
+        } else if (inherited_member && struct_size % component_size != 0) {
+            throw CodeGenError("an associate name or a pointer for an inherited component of an "
+                "array of derived type is not supported yet when the size of the derived type "
+                "is not a multiple of the size of the component", x.base.base.loc);
         }
 
         if (base_ptype == ASR::array_physical_typeType::DescriptorArray) {

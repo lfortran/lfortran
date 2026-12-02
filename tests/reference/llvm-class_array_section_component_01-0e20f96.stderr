@@ -1,4 +1,4 @@
-code generation error: a pointer or associate name for a component of a section of a polymorphic array is not supported yet
+code generation error: an associate name or a pointer for a component of a section of a polymorphic array is not supported yet
   --> tests/errors/class_array_section_component_01.f90:11:9
    |
 11 |         lv => gs(1:3:2)%level
