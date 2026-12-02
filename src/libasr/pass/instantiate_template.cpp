@@ -3423,8 +3423,6 @@ public:
 
     /* utility */
 
-    static constexpr bool rewrites_types = true;
-
     // The generated duplicator visits expression types recursively, including
     // array and allocatable wrappers, so substitute their deferred leaves.
     ASR::asr_t* duplicate_TypeParameter(ASR::TypeParameter_t* x) {

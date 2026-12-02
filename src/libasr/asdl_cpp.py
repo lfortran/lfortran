@@ -1182,6 +1182,7 @@ class ExprStmtDuplicatorVisitor(ASDLVisitor):
         self.duplicate_stmt = []
         self.duplicate_expr = []
         self.duplicate_ttype = []
+        self.ttype_names = []
         self.duplicate_case_stmt = []
         self.duplicate_type_stmt = []
         self.duplicate_rank_stmt = []
@@ -1212,10 +1213,6 @@ class ExprStmtDuplicatorVisitor(ASDLVisitor):
         self.emit("")
         self.emit("    BaseExprStmtDuplicator(Allocator& al_) : al(al_), success(false), allow_procedure_calls(true), allow_reshape(true) {}")
         self.emit("")
-        self.emit("    // A duplicator that overrides the copy of a type node sets this, so")
-        self.emit("    // that duplicate_ttype() visits interned types too.")
-        self.emit("    static constexpr bool rewrites_types = false;")
-        self.emit("")
         self.duplicate_stmt.append(("    ASR::stmt_t* duplicate_stmt(ASR::stmt_t* x) {", 0))
         self.duplicate_stmt.append(("    if( !x ) {", 1))
         self.duplicate_stmt.append(("    return nullptr;", 2))
@@ -1237,7 +1234,7 @@ class ExprStmtDuplicatorVisitor(ASDLVisitor):
         # An interned type holds only values, and its copy is the same node,
         # if it is a type of `al`. While interning is paused the caller wants
         # a copy it may change.
-        self.duplicate_ttype.append(("    if (!StructType::rewrites_types && ttype_is_own_interned(al, x)) {", 1))
+        self.duplicate_ttype.append(("    if (!rewrites_types() && ttype_is_own_interned(al, x)) {", 1))
         self.duplicate_ttype.append(("        return x;", 1))
         self.duplicate_ttype.append(("    }", 1))
         self.duplicate_ttype.append(("", 0))
@@ -1329,6 +1326,18 @@ class ExprStmtDuplicatorVisitor(ASDLVisitor):
         for line, level in self.duplicate_ttype:
             self.emit(line, level=level)
         self.emit("")
+        # &StructType::duplicate_X has the type of a pointer to a member of
+        # this class unless StructType declares its own duplicate_X.
+        self.emit("    // Whether StructType overrides the copy of a type node, or of an")
+        self.emit("    // integer constant (which an interned type may hold): then")
+        self.emit("    // duplicate_ttype() copies interned types too.")
+        self.emit("    static constexpr bool rewrites_types() {")
+        conds = ["!std::is_same_v<decltype(&StructType::duplicate_%s), "
+            "decltype(&BaseExprStmtDuplicator::duplicate_%s)>" % (n, n)
+            for n in self.ttype_names + ["IntegerConstant"]]
+        self.emit("        return " + "\n            || ".join(conds) + ";")
+        self.emit("    }")
+        self.emit("")
         for line, level in self.duplicate_case_stmt:
             self.emit(line, level=level)
         for line, level in self.duplicate_type_stmt:
@@ -1407,6 +1416,7 @@ class ExprStmtDuplicatorVisitor(ASDLVisitor):
             self.duplicate_expr.append(("    return down_cast<ASR::expr_t>(self().duplicate_%s(down_cast<ASR::%s_t>(x)));" % (name, name), 3))
             self.duplicate_expr.append(("    }", 2))
         elif self.is_ttype:
+            self.ttype_names.append(name)
             self.duplicate_ttype.append(("    case ASR::ttypeType::%s: {" % name, 2))
             self.duplicate_ttype.append(("    return down_cast<ASR::ttype_t>(self().duplicate_%s(down_cast<ASR::%s_t>(x)));" % (name, name), 3))
             self.duplicate_ttype.append(("    }", 2))
@@ -4382,6 +4392,7 @@ HEAD_VISITOR = r"""#pragma once
 
 #include <cstring>
 #include <limits>
+#include <type_traits>
 
 #include <libasr/alloc.h>
 #include <libasr/location.h>
