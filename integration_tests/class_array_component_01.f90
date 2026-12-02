@@ -4,7 +4,7 @@ implicit none
 type :: gauge
     integer :: tag
     real :: level
-    character(len=3) :: label
+    character(len=3) :: label  ! read per element only: a pointer to it is not supported yet (#17247)
 end type
 contains
     subroutine check_assumed(gs)
@@ -16,6 +16,7 @@ contains
         if (any(lv /= [0.5, 1.5, 2.5])) error stop 2
         tv => gs%tag
         if (any(tv /= [1, 2, 3])) error stop 3
+        if (gs(2)%label /= "g02") error stop 4
         associate (a => gs%level)
             if (size(a) /= 3) error stop 5
             if (any(a /= [0.5, 1.5, 2.5])) error stop 6
