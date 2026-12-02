@@ -999,6 +999,7 @@ public:
         assgn_proc_names_locations.clear();
         class_procedures.clear();
         later_module_procedure_bindings.clear();
+        later_generic_class_procedures.clear();
         // Access assigned by name in an earlier module of the same file must
         // not carry over to a same-named entity of this module.
         assgnd_access.clear();
@@ -2898,7 +2899,7 @@ public:
         entry_function_args.clear();
         try {
             add_class_procedures();
-            add_generic_class_procedures();
+            add_procedure_generic_class_procedures();
         } catch (SemanticAbort &e) {
             if ( !compiler_options.continue_compilation ) throw e;
         }
@@ -3856,7 +3857,7 @@ public:
         }
         try {
             add_class_procedures();
-            add_generic_class_procedures();
+            add_procedure_generic_class_procedures();
         } catch (SemanticAbort &e) {
             if ( !compiler_options.continue_compilation ) throw e;
         }
@@ -6371,6 +6372,36 @@ public:
         std::map<std::string, Location> attributes;
     };
     std::vector<LaterModuleProcedureBinding> later_module_procedure_bindings;
+    // The generic bindings of the derived types declared in such a
+    // procedure, which are added after its specific bindings.
+    struct LaterGenericClassProcedures {
+        SymbolTable *scope;
+        std::map<std::string, std::map<std::string,
+            std::vector<std::string>>> generic_class_procedures;
+        std::map<std::string, std::map<std::string,
+            ASR::accessType>> generic_class_procedure_access;
+    };
+    std::vector<LaterGenericClassProcedures> later_generic_class_procedures;
+
+    // Adds the generic bindings of the derived types declared in the
+    // procedure being completed, or, if some of their specific bindings
+    // are added once the module's procedures are defined, sets them aside
+    // to be added after those.
+    void add_procedure_generic_class_procedures() {
+        for (auto &later : later_module_procedure_bindings) {
+            if (later.scope == current_scope) {
+                LaterGenericClassProcedures generics;
+                generics.scope = current_scope;
+                generics.generic_class_procedures.swap(
+                    generic_class_procedures);
+                generics.generic_class_procedure_access.swap(
+                    generic_class_procedure_access);
+                later_generic_class_procedures.push_back(std::move(generics));
+                return;
+            }
+        }
+        add_generic_class_procedures();
+    }
 
     void add_later_module_procedure_bindings() {
         std::vector<LaterModuleProcedureBinding> bindings;
@@ -6392,6 +6423,23 @@ public:
             } catch (SemanticAbort &) {
                 class_procedures.clear();
                 class_deferred_procedures.clear();
+                if (!compiler_options.continue_compilation) {
+                    current_scope = scope;
+                    throw;
+                }
+            }
+        }
+        std::vector<LaterGenericClassProcedures> generics;
+        generics.swap(later_generic_class_procedures);
+        for (auto &later : generics) {
+            current_scope = later.scope;
+            GenericClassProcedureScope module_generics(*this);
+            generic_class_procedures.swap(later.generic_class_procedures);
+            generic_class_procedure_access.swap(
+                later.generic_class_procedure_access);
+            try {
+                add_generic_class_procedures();
+            } catch (SemanticAbort &) {
                 if (!compiler_options.continue_compilation) {
                     current_scope = scope;
                     throw;
