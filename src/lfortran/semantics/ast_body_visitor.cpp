@@ -13740,13 +13740,21 @@ public:
                     diag.add(Diagnostic("the default clause expects one of shared, none, private or firstprivate", Level::Error, Stage::Semantic, {Label("", {loc})}));
                     throw SemanticAbort();
                 }
-            } else if ((clause_name == "safelen" || clause_name == "simdlen")
+            } else if (clause_name == "simdlen"
                     && to_lower(x.m_construct_name) == "simd") {
-                // These only limit how many iterations may run concurrently
-                // in SIMD lanes. Running the iterations one after another in
-                // order satisfies them, so they are not needed to lower the
-                // construct.
+                // simdlen only suggests how many iterations to run
+                // concurrently in SIMD lanes and does not change what the
+                // program means, so it is not needed to lower the construct.
                 continue;
+            } else if (clause_name == "safelen"
+                    && to_lower(x.m_construct_name) == "simd") {
+                // safelen limits how many iterations may run concurrently.
+                // Running them in order satisfies it, but a simd region can
+                // also be offloaded with every iteration concurrent, so the
+                // limit cannot be dropped.
+                diag.add(Diagnostic("the safelen clause is not supported yet",
+                    Level::Error, Stage::Semantic, {Label("", {loc})}));
+                throw SemanticAbort();
             } else if (clause_name == "hint" &&
                     LCompilers::startswith(to_lower(x.m_construct_name), "critical")) {
                 // A hint only suggests how to implement the mutual exclusion

@@ -6697,6 +6697,10 @@ filename = "errors/openmp_critical_01.f90"
 asr_openmp = true
 
 [[test]]
+filename = "errors/openmp_simd_02.f90"
+asr_openmp = true
+
+[[test]]
 filename = "errors/openmp_simd_03.f90"
 llvm = true
 options = "--openmp"

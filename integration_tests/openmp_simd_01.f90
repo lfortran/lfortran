@@ -26,7 +26,7 @@ program openmp_simd_01
         y(i) = 2
     end do
     dot = 0
-    !$omp simd reduction(+:dot) safelen(8) simdlen(4)
+    !$omp simd reduction(+:dot) simdlen(4)
     do i = 1, n
         dot = dot + x(i)*y(i)
     end do
