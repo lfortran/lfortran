@@ -8,6 +8,7 @@ double precision :: da(30)
 logical :: la(4), l1, l2
 character(len=3) :: ca(3), c1, c2
 complex :: za(3), z1, z2
+complex(8) :: zd(3)
 
 open(newunit=u, file='read_list_directed_repeat_02.dat', status='replace')
 write(u, '(a)') '3*7'
@@ -25,6 +26,8 @@ write(u, '(a)') '2*(3.0, 4.0)'
 write(u, '(a)') '1 2* 4'
 write(u, '(a)') '1,2*,4'
 write(u, '(a)') '1 2* ,4'
+write(u, '(a)') '2* ,(1.0,2.0)'
+write(u, '(a)') '(5.0,6.0) 1* ,(7.0,8.0)'
 write(u, '(a)') '2*8 3*9'
 write(u, '(a)') '5*6 99'
 write(u, '(a)') '11'
@@ -86,6 +89,13 @@ if (i /= 1 .or. j /= -9 .or. k /= -9 .or. ia(1) /= 4) error stop 13
 ra = -9; i = -9
 read(u, *) ra(1:3), i
 if (any(ra /= [1.0, -9.0, -9.0]) .or. i /= 4) error stop 24
+za = (-9, -9)
+read(u, *) za
+if (any(za(1:2) /= (-9.0, -9.0)) .or. za(3) /= (1.0, 2.0)) error stop 26
+zd = (-9, -9)
+read(u, *) zd
+if (zd(1) /= (5.0d0, 6.0d0) .or. zd(2) /= (-9.0d0, -9.0d0) &
+    .or. zd(3) /= (7.0d0, 8.0d0)) error stop 27
 
 ! A repeat continues over the items of the statement
 ia = -9; i = -9; j = -9

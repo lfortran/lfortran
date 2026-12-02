@@ -8,6 +8,7 @@ program stdin_read_list_directed_repeat_01
     logical :: la(4), l1, l2
     character(len=4) :: ca(3), c1, c2
     complex :: za(3), z1, z2
+    complex(8) :: zd(3)
 
     ia = -9
     read(*, *) ia
@@ -46,6 +47,14 @@ program stdin_read_list_directed_repeat_01
     read(*, *) za, z1, z2
     if (any(za /= (1.0, 2.0))) error stop 11
     if (z1 /= (3.0, 4.0) .or. z2 /= (3.0, 4.0)) error stop 12
+    ! The separator after r* belongs to it, also after blanks.
+    za = (-9, -9)
+    read(*, *) za
+    if (any(za(1:2) /= (-9.0, -9.0)) .or. za(3) /= (1.0, 2.0)) error stop 21
+    zd = (-9, -9)
+    read(*, *) zd
+    if (zd(1) /= (5.0d0, 6.0d0) .or. zd(2) /= (-9.0d0, -9.0d0) &
+        .or. zd(3) /= (7.0d0, 8.0d0)) error stop 22
 
     ! The values of a repeat that the statement does not take are dropped
     ! with the rest of the record.

@@ -14102,10 +14102,14 @@ static int parse_fortran_double(const char* buffer, double* result) {
 // Read a complete complex number expression from file, handling whitespace
 // within parentheses. Fortran list-directed format allows arbitrary whitespace
 // inside (real, imag) format, e.g., "( 0.1000E+01, 0.2000E+01)".
-// Returns: 1 = success, 0 = EOF/error, -1 = null value
-static int read_complex_expr(FILE *filep, char *buffer, size_t bufsize) {
+// Returns: 1 = success, 0 = EOF/error, -1 = null value. For a value without
+// parentheses, `*end` is the character that ended it (EOF, a blank, ',' or
+// '/'); only a comma is consumed.
+static int read_complex_expr(FILE *filep, char *buffer, size_t bufsize,
+        int *end) {
     int ch;
     size_t i = 0;
+    *end = EOF;
     while ((ch = input_getc(filep)) != EOF && isspace(ch));
     if (ch == EOF) return 0;
     // Leading comma = null value
@@ -14142,6 +14146,7 @@ static int read_complex_expr(FILE *filep, char *buffer, size_t bufsize) {
             }
         }
         buffer[i] = '\0';
+        *end = ch;
         // Don't ungetc the comma - it's consumed as trailing separator
         if (ch != EOF && ch != ',') {
             input_ungetc(ch, filep);
@@ -14167,7 +14172,8 @@ static int read_list_directed_complex_token(const list_directed_input *in,
             *repeated = true;
             break;
         default: {
-            int rc = read_complex_expr(in->filep, buffer, bufsize);
+            int end = EOF;
+            int rc = read_complex_expr(in->filep, buffer, bufsize, &end);
             if (rc != 1) {
                 return rc;
             }
@@ -14178,6 +14184,11 @@ static int read_list_directed_complex_token(const list_directed_input *in,
                 case LD_REPEAT_NONE:
                     return 1;
                 case LD_REPEAT_NULL:
+                    // The item keeps its value; consume the separator
+                    // after r*.
+                    if (end != ',') {
+                        skip_trailing_comma(in->filep, in->lsep);
+                    }
                     return -1;
                 default:
                     break;
