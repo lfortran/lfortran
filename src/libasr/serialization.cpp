@@ -34,6 +34,23 @@ public:
     // node is written once and then referred to by its number.
     std::unordered_map<const ASR::ttype_t*, uint64_t> ttype_id;
     uint64_t next_ttype_id = 0;
+    // Strings and symbol references are numbered in the order they are
+    // first written; a later occurrence is written as its number.
+    std::unordered_map<std::string, uint64_t> string_id;
+    std::unordered_map<const ASR::symbol_t*, uint64_t> symbol_id;
+
+    // A string is written as 2*n+1 if it is the string numbered n, and as
+    // 2*length followed by its characters otherwise.
+    void write_string(const std::string &t) {
+        auto it = string_id.find(t);
+        if (it != string_id.end()) {
+            write_int64(2*it->second + 1);
+            return;
+        }
+        string_id.emplace(t, string_id.size());
+        write_int64(2*static_cast<uint64_t>(t.size()));
+        write_string_body(t);
+    }
 
     void write_bool(bool b) {
         if (b) {
@@ -58,8 +75,17 @@ public:
         ASR::SerializationBaseVisitor<ASRSerializationVisitor>::visit_ttype(x);
     }
 
+    // A symbol reference is written as 2*n+1 if it is the reference
+    // numbered n, and otherwise as twice the id of the symbol's symbol
+    // table, its kind and its name.
     void write_symbol(const ASR::symbol_t &x) {
-        write_int64(symbol_parent_symtab(&x)->counter);
+        auto it = symbol_id.find(&x);
+        if (it != symbol_id.end()) {
+            write_int64(2*it->second + 1);
+            return;
+        }
+        symbol_id.emplace(&x, symbol_id.size());
+        write_int64(2*static_cast<uint64_t>(symbol_parent_symtab(&x)->counter));
         write_int8(x.type);
         write_string(symbol_name(&x));
     }
@@ -149,6 +175,23 @@ class ASRDeserializationVisitor :
 public:
     // The types read so far, by number; nullptr while a type is being read.
     std::vector<ASR::asr_t*> ttype_by_id;
+    // Counterparts of ASRSerializationVisitor::string_id and symbol_id.
+    std::vector<std::string> strings;
+    std::vector<ASR::symbol_t*> symbols;
+
+    std::string read_string() {
+        uint64_t v = read_int64();
+        if (v & 1) {
+            uint64_t n = v >> 1;
+            if (n >= strings.size()) {
+                throw LCompilersException("Deserialization failed: string "
+                    + std::to_string(n) + " is not defined");
+            }
+            return strings[n];
+        }
+        strings.push_back(read_string_body(v >> 1));
+        return strings.back();
+    }
 
     ASRDeserializationVisitor(Allocator &al, const std::string &s,
         bool load_symtab_id, uint32_t offset) :
@@ -231,7 +274,16 @@ public:
     }
 
     ASR::symbol_t *read_symbol() {
-        uint64_t symtab_id = read_int64();
+        uint64_t v = read_int64();
+        if (v & 1) {
+            uint64_t n = v >> 1;
+            if (n >= symbols.size()) {
+                throw LCompilersException("Deserialization failed: symbol "
+                    "reference " + std::to_string(n) + " is not defined");
+            }
+            return symbols[n];
+        }
+        uint64_t symtab_id = v >> 1;
         uint64_t symbol_type = read_int8();
         std::string symbol_name  = read_string();
         if (id_symtab_map.find(symtab_id) == id_symtab_map.end()) {
@@ -253,7 +305,9 @@ public:
             ASR::symbol_t *s = ASR::make_symbol_stub(al, ty, loc);
             symtab->add_symbol(symbol_name, s);
         }
+        // Filling a stub keeps its pointer, so the symbol can be remembered.
         ASR::symbol_t *sym = symtab->get_symbol(symbol_name);
+        symbols.push_back(sym);
         return sym;
     }
 
