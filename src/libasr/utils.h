@@ -79,6 +79,11 @@ struct PassOptions {
     // read back from a `.mod` file is defined elsewhere and this translation
     // unit only refers to it.
     bool separate_compilation = false;
+    // The code generator only declares a procedure that another translation
+    // unit defines (`PassUtils::is_defined_elsewhere`) and never emits its
+    // body, so the passes need not lower that body. Only the LLVM backend
+    // does so; the other code generators emit every body they are given.
+    bool skip_bodies_defined_elsewhere = false;
     std::vector<int64_t> skip_optimization_func_instantiation;
     bool module_name_mangling = false;
     bool intrinsic_module_name_mangling = false;

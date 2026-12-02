@@ -201,19 +201,22 @@ class ReplaceIntrinsicFunctionsVisitor : public ASR::CallReplacerOnExpressionsVi
     public:
         bool in_debugcheck = false;
         bool in_ttype = false;
+        bool skip_bodies_defined_elsewhere;
 
         ReplaceIntrinsicFunctionsVisitor(Allocator& al_, SymbolTable* global_scope_,
             std::map<ASR::symbol_t*, ASRUtils::IntrinsicArrayFunctions>& func2intrinsicid_,
-            int index_kind_) :
+            int index_kind_, bool skip_bodies_defined_elsewhere_) :
             replacer(al_, global_scope_, func2intrinsicid_, in_debugcheck, in_ttype,
-                index_kind_) {}
+                index_kind_),
+            skip_bodies_defined_elsewhere(skip_bodies_defined_elsewhere_) {}
 
         void visit_Template(const ASR::Template_t& /*x*/) {
             // Intrinsic implementations require concrete specialization types.
         }
 
         void visit_Function(const ASR::Function_t& x) {
-            if (PassUtils::is_defined_elsewhere(x)) {
+            if (skip_bodies_defined_elsewhere
+                    && PassUtils::is_defined_elsewhere(x)) {
                 visit_interface(x);
                 return;
             }
@@ -519,7 +522,8 @@ void pass_replace_intrinsic_function(Allocator &al, ASR::TranslationUnit_t &unit
     set_active_c_long_double_kind(pass_options.c_long_double_kind);
     int index_kind = pass_options.descriptor_index_64 ? 8 : 4;
     std::map<ASR::symbol_t*, ASRUtils::IntrinsicArrayFunctions> func2intrinsicid;
-    ReplaceIntrinsicFunctionsVisitor v(al, unit.m_symtab, func2intrinsicid, index_kind);
+    ReplaceIntrinsicFunctionsVisitor v(al, unit.m_symtab, func2intrinsicid, index_kind,
+        pass_options.skip_bodies_defined_elsewhere);
     PassUtils::make_new_tu_functions_private(unit, [&]() {
         v.visit_TranslationUnit(unit);
     });
