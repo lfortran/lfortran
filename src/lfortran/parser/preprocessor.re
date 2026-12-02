@@ -707,6 +707,9 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
     // Logical locations affect builtins, not physical diagnostic mappings or
     // the directory used to look up include files.
     std::string logical_filename = filename;
+    // Like cpp, a quoted #include is searched first in the directory of the
+    // file that contains the directive.
+    std::string current_dir = parent_path(filename);
     int64_t line_offset = source_fragment
         ? static_cast<int64_t>(lm.files.back().current_line) - 1 : 0;
     auto physical_line_at = [&](unsigned char *pos) {
@@ -1112,7 +1115,11 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 if (!branch_enabled) continue;
                 std::string filename = token(t1, t2);
                 std::vector<std::filesystem::path> include_dirs;
-                include_dirs.push_back(parent_path(lm.files.back().in_filename));
+                std::string main_dir = parent_path(lm.files.back().in_filename);
+                if (t1[-1] == '"' && current_dir != main_dir) {
+                    include_dirs.push_back(current_dir);
+                }
+                include_dirs.push_back(main_dir);
                 include_dirs.insert(include_dirs.end(),
                                     compiler_options.po.include_dirs.begin(),
                                     compiler_options.po.include_dirs.end());
