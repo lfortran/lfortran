@@ -6561,6 +6561,14 @@ filename = "warnings/bindc_char_len_01.f90"
 asr = true
 
 [[test]]
+filename = "warnings/include_slash_init_01.f90"
+asr = true
+
+[[test]]
+filename = "warnings/include_slash_init_02.f"
+asr = true
+
+[[test]]
 filename = "char_arr_assignment.f90"
 asr = true
 

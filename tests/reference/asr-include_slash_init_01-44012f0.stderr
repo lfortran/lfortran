@@ -1,0 +1,11 @@
+warning: non-standard Fortran 77-style initialization (extension)
+ --> tests/warnings/include_slash_init_01.inc:2:9
+  |
+2 | integer m /7/
+  |         ^^^^^ Use modern syntax instead: integer :: m = 7
+
+warning: non-standard Fortran 77-style initialization (extension)
+ --> tests/warnings/include_slash_init_01b.inc:3:9
+  |
+3 | integer n /5/
+  |         ^^^^^ Use modern syntax instead: integer :: n = 5

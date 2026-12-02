@@ -1,0 +1,5 @@
+warning: non-standard Fortran 77-style initialization (extension)
+ --> tests/warnings/include_slash_init_02.inc:1:15
+  |
+1 |       integer n /5/
+  |               ^^^^^ Use modern syntax instead: integer :: n = 5
