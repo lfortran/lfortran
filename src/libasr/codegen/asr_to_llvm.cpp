@@ -13882,6 +13882,14 @@ public:
             current_type_name = dertype2parent[current_type_name];
         }
         member_idx = name2memidx[current_type_name][member_name];
+        // The member address below does not step into the parent part (#14403).
+        if ((element_item || is_section_base) && current_type_name != struct_name) {
+            throw CodeGenError(element_item ?
+                "an associate name or a pointer for an element of an inherited array "
+                "component of an array of derived type is not supported yet" :
+                "an associate name or a pointer for an inherited component of a section "
+                "of an array of derived type is not supported yet", x.base.base.loc);
+        }
 
         // Get the base array data pointer (pointer to first struct)
         ASR::array_physical_typeType base_ptype = ASRUtils::extract_physical_type(base_struct_array_type);
