@@ -73,5 +73,11 @@ if (any(col /= [121, 221, 321])) error stop 11
 zc => grid%z(2)
 if (any(zc /= [cmplx(0, 1), cmplx(0, 2), cmplx(0, 3)])) error stop 12
 
+block
+    real, pointer :: first(:)
+    first => table%cells(1)
+    if (any(first /= [1.0, 2.0, 3.0, 4.0])) error stop 13
+end block
+
 print *, "OK"
 end program

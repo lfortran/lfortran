@@ -1,0 +1,13 @@
+{
+    "basename": "llvm-pointer_component_element_dummy_01-b04d9fb",
+    "cmd": "lfortran --no-color --show-llvm {infile} -o {outfile}",
+    "infile": "tests/errors/pointer_component_element_dummy_01.f90",
+    "infile_hash": "d67d29dbde8e2b9ede8dc609b81af748a09b1bf9b156cc64498ab7c6",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "llvm-pointer_component_element_dummy_01-b04d9fb.stderr",
+    "stderr_hash": "1d6023c9b40140f5d25d435278a33f5ef7fe1a4002174d1eeff2b7a0",
+    "returncode": 1
+}
