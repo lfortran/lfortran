@@ -5,7 +5,7 @@ program read_implied_do_kind_1
     integer :: u, n, a(6), b(2,4)
     integer(8) :: i, j, n8
     integer(2) :: k
-    integer :: m
+    integer :: m, nr
 
     n = 6
     open(newunit=u, status='scratch')
@@ -15,6 +15,7 @@ program read_implied_do_kind_1
     write(u, *) 7, 8, 9
     write(u, *) 11, 22, 33
     write(u, *) 5, 6, 7
+    write(u, *) 4, 11, 12
     rewind(u)
 
     ! integer(8) loop variable, default integer bounds, unit increment,
@@ -56,6 +57,15 @@ program read_implied_do_kind_1
     read(u, *) (a(m), m=1, n8, 2_8)
     if (any(a /= [5, 0, 6, 0, 7, 0])) error stop 12
     if (m /= 7) error stop 13
+
+    ! default integer loop variable, integer(8) end, unit increment, after
+    ! another item (#18303)
+    a = 0
+    nr = 0
+    n8 = 2
+    read(u, *) nr, (a(m), m=1, n8)
+    if (nr /= 4) error stop 14
+    if (any(a /= [11, 12, 0, 0, 0, 0])) error stop 15
     close(u)
     print *, "ok"
 end program
