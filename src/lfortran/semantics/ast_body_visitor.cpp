@@ -6439,8 +6439,12 @@ public:
                 ASR::down_cast<ASR::symbol_t>(tmp_sym));
             ASR::expr_t* tmp_var = ASRUtils::EXPR(ASR::make_Var_t(
                 al, x.base.base.loc, ASR::down_cast<ASR::symbol_t>(tmp_sym)));
-            ASR::stmt_t* assign_source = ASRUtils::STMT(
-                ASRUtils::make_Assignment_t_util(
+            // A pointer result is associated with the temporary, which then
+            // refers to the target like the function reference itself.
+            ASR::stmt_t* assign_source = ASRUtils::is_pointer(source_type)
+                ? ASRUtils::STMT(ASRUtils::make_Associate_t_util(
+                    al, x.base.base.loc, tmp_var, source))
+                : ASRUtils::STMT(ASRUtils::make_Assignment_t_util(
                     al, x.base.base.loc, tmp_var, source, nullptr,
                     compiler_options.po.realloc_lhs_arrays, false));
             current_body->push_back(al, assign_source);

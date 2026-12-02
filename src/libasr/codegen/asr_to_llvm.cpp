@@ -18637,6 +18637,28 @@ public:
         }
     }
 
+    // Whether `x` references a function whose result is a scalar pointer of
+    // numeric or logical type.
+    static bool is_scalar_pointer_function_result(ASR::expr_t* x) {
+        if (!ASR::is_a<ASR::FunctionCall_t>(*x)) {
+            return false;
+        }
+        ASR::ttype_t* type = ASRUtils::expr_type(x);
+        if (!ASRUtils::is_pointer(type) || ASRUtils::is_array(type)) {
+            return false;
+        }
+        switch (ASRUtils::type_get_past_pointer(type)->type) {
+            case ASR::ttypeType::Integer:
+            case ASR::ttypeType::UnsignedInteger:
+            case ASR::ttypeType::Real:
+            case ASR::ttypeType::Complex:
+            case ASR::ttypeType::Logical:
+                return true;
+            default:
+                return false;
+        }
+    }
+
     inline void visit_expr_wrapper(ASR::expr_t* x, bool load_ref=false, bool is_volatile = false) {
         // Check if *x is nullptr.
         if( x == nullptr ) {
@@ -18644,6 +18666,16 @@ public:
         }
 
         this->visit_expr(*x);
+
+        // A call with a scalar pointer result gives the address of the
+        // target, as a pointer variable does with one load. Where the value
+        // is wanted (ptr_loads 2, as for a pointer variable), load the target.
+        if (load_ref && ptr_loads > 1 && is_scalar_pointer_function_result(x)) {
+            llvm::Type* target_llvm_type = llvm_utils->get_type_from_ttype_t_util(x,
+                ASRUtils::type_get_past_pointer(ASRUtils::expr_type(x)), module.get());
+            tmp = llvm_utils->CreateLoad2(target_llvm_type, tmp, is_volatile);
+            return;
+        }
 
         // A fixed size array member is stored inline in the struct, so what
         // the member selects is the block of storage itself. Loading it
