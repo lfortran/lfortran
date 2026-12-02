@@ -1502,6 +1502,9 @@ void get_next_token(unsigned char *string_start, unsigned char *&cur, CPPTokenTy
             re2c:yyfill:enable = 0;
             re2c:define:YYCTYPE = "unsigned char";
 
+            long_suffix = [lL] | "ll" | "LL";
+            int_suffix = [uU] long_suffix? | long_suffix [uU]?;
+
             * {
                 std::string t = token(tok, cur);
                 Location loc;
@@ -1536,9 +1539,14 @@ void get_next_token(unsigned char *string_start, unsigned char *&cur, CPPTokenTy
             "/=" { type = CPPTokenType::TK_NE; return; }
             "!=" { type = CPPTokenType::TK_NE; return; }
             "==" { type = CPPTokenType::TK_EQ; return; }
-            int {
+            int int_suffix? {
                 str = token(tok, cur);
                 type = CPPTokenType::TK_INTEGER;
+                // Discard a C integer suffix (`1L`, `1u`, `1ULL`, ...)
+                while (str.back() == 'u' || str.back() == 'U'
+                        || str.back() == 'l' || str.back() == 'L') {
+                    str.pop_back();
+                }
                 if (str.size() > 2 && isalpha(str[1])) {
                     char ch = str[1];
                     str = str.substr(2);

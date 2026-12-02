@@ -107,6 +107,39 @@ r = r + 1
 #if LESS(2, 1)
 error stop 13
 #endif
-if (r /= 19) error stop 5
+! C integer suffixes are accepted in #if
+#define LV 1L
+#define UV 1u
+#define ULV 1UL
+#define ULLV 10ULL
+#define HV 0x10UL
+#if LV
+r = r + 1
+#endif
+#if UV
+r = r + 1
+#endif
+#if ULV == 1
+r = r + 1
+#endif
+#if LV == 1UL
+r = r + 1
+#endif
+#if ULLV == 10
+r = r + 1
+#endif
+#if HV == 16
+r = r + 1
+#endif
+#if 0L
+error stop 14
+#endif
+#if 1L == 1
+r = r + 1
+#endif
+#if 0x10UL == 16
+r = r + 1
+#endif
+if (r /= 27) error stop 5
 print *, r
 end program
