@@ -13956,8 +13956,8 @@ public:
             }
         }
 
-        // Store the new descriptor to the target pointer
-        builder->CreateStore(new_desc, target_ptr);
+        store_to_owned_descriptor(x.m_target, ASRUtils::type_get_past_pointer(target_type),
+            target_desc_type, target_ptr, new_desc);
     }
 
     /*
@@ -14372,6 +14372,34 @@ public:
         }
     }
 
+    // Copies the temporary `temp_desc` into the descriptor the pointer array owns.
+    void store_to_owned_descriptor(ASR::expr_t* ptr_expr, ASR::ttype_t* ptr_desc_ttype,
+            llvm::Type* desc_type, llvm::Value* ptr_desc, llvm::Value* temp_desc) {
+        llvm::Value* owned_desc = llvm_utils->CreateLoad2(
+            desc_type->getPointerTo(), ptr_desc);
+        llvm_utils->create_if_else(builder->CreateIsNull(owned_desc), [&]() {
+            builder->CreateStore(temp_desc, ptr_desc);
+        }, [&]() {
+            if (!ASRUtils::is_character(*ptr_desc_ttype)) {
+                builder->CreateStore(llvm_utils->CreateLoad2(desc_type, temp_desc),
+                    owned_desc);
+                return;
+            }
+            // Keep the string descriptor the pointer owns and copy the temporary's one into it.
+            llvm::Type* str_desc_type = llvm_utils->get_type_from_ttype_t_util(
+                ptr_expr, ASRUtils::extract_type(ptr_desc_ttype), module.get());
+            llvm::Value* data_field = arr_descr->get_pointer_to_data(desc_type, owned_desc);
+            llvm::Value* own_str_desc = llvm_utils->CreateLoad2(
+                str_desc_type->getPointerTo(), data_field);
+            builder->CreateStore(llvm_utils->CreateLoad2(desc_type, temp_desc), owned_desc);
+            llvm::Value* temp_str_desc = llvm_utils->CreateLoad2(
+                str_desc_type->getPointerTo(), data_field);
+            builder->CreateStore(own_str_desc, data_field);
+            llvm_utils->copy_to_own_string_descriptor(desc_type, owned_desc,
+                str_desc_type, temp_str_desc);
+        });
+    }
+
     void handle_array_section_association_to_pointer(const ASR::Associate_t& x) {
         ASR::ttype_t* target_desc_type = ASRUtils::duplicate_type_with_empty_dims(al,
             ASRUtils::type_get_past_allocatable(
@@ -14408,36 +14436,8 @@ public:
                 llvm_utils->CreateLoad2(wrapper_llvm_type->getPointerTo(), data_field));
             builder->CreateStore(wrapper_ptr, data_field);
         }
-        // A pointer array owns its descriptor: a local one on the stack of
-        // its own scope, a module one in static storage and a component one
-        // on the heap, freed with the enclosing object. The section
-        // descriptor above is a temporary of this procedure, so copy it into
-        // the descriptor the pointer owns. Storing its address instead would
-        // leave the pointer referring to a dead stack slot after return, and
-        // the finalizer of a derived type would free that stack slot.
-        llvm::Value* owned_desc = llvm_utils->CreateLoad2(
-            target_type->getPointerTo(), target_desc);
-        llvm_utils->create_if_else(builder->CreateIsNull(owned_desc), [&]() {
-            builder->CreateStore(target, target_desc);
-        }, [&]() {
-            if (!ASRUtils::is_character(*target_desc_type)) {
-                builder->CreateStore(llvm_utils->CreateLoad2(target_type, target),
-                    owned_desc);
-                return;
-            }
-            // Keep the string descriptor the pointer owns and copy the section's one into it.
-            llvm::Type* str_desc_type = llvm_utils->get_type_from_ttype_t_util(
-                x.m_target, target_elem_type, module.get());
-            llvm::Value* data_field = arr_descr->get_pointer_to_data(target_type, owned_desc);
-            llvm::Value* own_str_desc = llvm_utils->CreateLoad2(
-                str_desc_type->getPointerTo(), data_field);
-            builder->CreateStore(llvm_utils->CreateLoad2(target_type, target), owned_desc);
-            llvm::Value* section_str_desc = llvm_utils->CreateLoad2(
-                str_desc_type->getPointerTo(), data_field);
-            builder->CreateStore(own_str_desc, data_field);
-            llvm_utils->copy_to_own_string_descriptor(target_type, owned_desc,
-                str_desc_type, section_str_desc);
-        });
+        store_to_owned_descriptor(x.m_target, target_desc_type, target_type,
+            target_desc, target);
     }
 
     // An allocatable or pointer assumed-rank variable is visited as the
