@@ -102,8 +102,7 @@ public:
 
     void visit_StringConstant(const ASR::StringConstant_t &x) {
         write_int8(x.base.type);
-        write_int64(x.base.base.loc.first);
-        write_int64(x.base.base.loc.last);
+        write_location(x.base.base.loc);
 
         int64_t len = 0;
         bool len_found = false;

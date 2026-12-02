@@ -12,6 +12,11 @@ namespace LCompilers {
 
 const std::string lfortran_modfile_type_string = "LCompilers Modfile";
 
+// The version of the encoding of module files. Increase it with every change
+// of what is written or how, so that a module file written by another build
+// of the compiler is rejected even when the compiler version is the same.
+const uint32_t lfortran_modfile_format_version = 1;
+
 // The INCLUDE files of `file`, recursively. An INCLUDE file is not
 // preprocessed, so only the locations of the prescanner are saved.
 template <typename Writer>
@@ -59,6 +64,7 @@ inline void save_asr(const ASR::TranslationUnit_t &m, std::string& asr_string, L
 #endif
     // Header
     b.write_string(lfortran_modfile_type_string);
+    b.write_int32(lfortran_modfile_format_version);
     b.write_string(LFORTRAN_VERSION);
 
     // AST section: Original module source code:
@@ -198,6 +204,13 @@ inline bool load_serialised_asr(const std::string &s, std::string& asr_binary,
     std::string file_type = b.read_string();
     if (file_type != lfortran_modfile_type_string) {
         error_message = "LCompilers Modfile format not recognized";
+        return false;
+    }
+    uint32_t format_version = b.read_int32();
+    if (format_version != lfortran_modfile_format_version) {
+        error_message = "Incompatible format: LFortran Modfile has format version "
+            + std::to_string(format_version) + ", but this LFortran reads format version "
+            + std::to_string(lfortran_modfile_format_version);
         return false;
     }
     std::string version = b.read_string();
