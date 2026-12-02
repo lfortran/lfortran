@@ -2,6 +2,7 @@
 #include <map>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include <libasr/config.h>
@@ -178,6 +179,9 @@ public:
     // Counterparts of ASRSerializationVisitor::string_id and symbol_id.
     std::vector<std::string> strings;
     std::vector<ASR::symbol_t*> symbols;
+    // The stubs read_symbol() created that are not filled yet. Only a stub
+    // is filled, so a symbol in `symbols` is never replaced.
+    std::unordered_set<ASR::symbol_t*> unfilled_stubs;
 
     std::string read_string() {
         uint64_t v = read_int64();
@@ -304,6 +308,7 @@ public:
             Location loc{0, 0};
             ASR::symbol_t *s = ASR::make_symbol_stub(al, ty, loc);
             symtab->add_symbol(symbol_name, s);
+            unfilled_stubs.insert(s);
         }
         // Filling a stub keeps its pointer, so the symbol can be remembered.
         ASR::symbol_t *sym = symtab->get_symbol(symbol_name);
@@ -319,6 +324,10 @@ public:
             // We have to copy the contents of `sym` into `sym2` without
             // changing the `sym2` pointer already in the table
             ASR::symbol_t *sym2 = symtab.get_symbol(name);
+            if (unfilled_stubs.erase(sym2) == 0) {
+                throw LCompilersException("Deserialization failed: symbol '"
+                    + name + "' is defined twice");
+            }
             ASR::fill_symbol_stub(sym2, sym);
         }
     }
