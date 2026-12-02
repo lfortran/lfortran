@@ -2535,7 +2535,8 @@ public:
             loop.m_left = arg.m_left ? arg.m_left : b.ArrayLBound(section->m_v, i + 1);
             loop.m_right = arg.m_right ? arg.m_right : b.ArrayUBound(section->m_v, i + 1);
             loop.m_step = step == 1 ? nullptr : arg.m_step;
-            ASR::ttype_t* int_type = ASRUtils::expr_type(loop.m_left);
+            ASR::ttype_t* int_type = ASRUtils::type_get_past_allocatable_pointer(
+                ASRUtils::expr_type(loop.m_left));
             int kind = ASRUtils::extract_kind_from_ttype_t(int_type);
             if (ASRUtils::extract_kind_from_ttype_t(
                     ASRUtils::expr_type(loop.m_right)) != kind) {
