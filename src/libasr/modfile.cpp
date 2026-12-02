@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <string>
 
 #include <libasr/config.h>
@@ -72,9 +73,15 @@ inline void save_asr(const ASR::TranslationUnit_t &m, std::string& asr_string, L
     // Export ASR:
     // Currently empty.
 
-    // Full LocationManager:
-    b.write_int32(checked_integer_cast<uint32_t>(lm.files.size()));
-    for(auto file: lm.files) {
+    // The LocationManager of the module's own source file. lm.files[0] is
+    // that file; the others are the files of the modules this compilation
+    // loaded, which their own module files describe. load_modfile() uses
+    // only the first file, and writing all of them made each module file
+    // repeat the line tables of every module it depends on.
+    size_t n_files = std::min<size_t>(lm.files.size(), 1);
+    b.write_int32(checked_integer_cast<uint32_t>(n_files));
+    for (size_t i_file = 0; i_file < n_files; i_file++) {
+        const LCompilers::LocationManager::FileLocations &file = lm.files[i_file];
         // std::vector<FileLocations> files;
         b.write_string(file.in_filename);
         b.write_int32(file.current_line);
@@ -134,10 +141,11 @@ inline void save_asr(const ASR::TranslationUnit_t &m, std::string& asr_string, L
         save_includes(b, file);
     }
 
-    // std::vector<uint32_t> file_ends
-    b.write_int32(checked_integer_cast<uint32_t>(lm.file_ends.size()));
-    for(auto i: lm.file_ends) {
-        b.write_int32(i);
+    // std::vector<uint32_t> file_ends, of the files written above
+    size_t n_file_ends = std::min<size_t>(lm.file_ends.size(), n_files);
+    b.write_int32(checked_integer_cast<uint32_t>(n_file_ends));
+    for (size_t i = 0; i < n_file_ends; i++) {
+        b.write_int32(lm.file_ends[i]);
     }
 
     // Full ASR:
