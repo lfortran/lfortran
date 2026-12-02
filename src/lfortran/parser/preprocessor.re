@@ -2104,10 +2104,11 @@ CPPValue parse_bexpr(const std::vector<CPPExprToken> &tokens, size_t &pos, const
 }
 
 /*
-Returns the value of the integer constant `t` (C11 6.4.4.1): decimal, or
-hexadecimal (`0x`), binary (`0b`) or octal (`0o`) with optional `_` digit
-separators, followed by an optional suffix (`u`, `l`, `ll`, ...). It is
-unsigned if it has a `u` suffix or does not fit in intmax_t (as in cpp).
+Returns the value of the integer constant `t` (C11 6.4.4.1): decimal, octal
+(a leading `0`), or hexadecimal (`0x`), binary (`0b`) or octal (`0o`) with
+optional `_` digit separators, followed by an optional suffix (`u`, `l`,
+`ll`, ...). It is unsigned if it has a `u` suffix or does not fit in
+intmax_t (as in cpp).
 */
 CPPValue integer_constant_value(const CPPExprToken &t) {
     const std::string &s = t.spelling;
@@ -2117,11 +2118,17 @@ CPPValue integer_constant_value(const CPPExprToken &t) {
     if (prefix == 'x' || prefix == 'o' || prefix == 'b') {
         base = prefix == 'x' ? 16 : prefix == 'o' ? 8 : 2;
         i = 2;
+    } else if (s[0] == '0') {
+        base = 8;
     }
     uintmax_t value = 0;
     for (; i < s.size() && (isxdigit(s[i]) || s[i] == '_'); i++) {
         if (s[i] == '_') continue;
         unsigned digit = isdigit(s[i]) ? s[i] - '0' : tolower(s[i]) - 'a' + 10;
+        if (digit >= base) {
+            throw PreprocessorError(std::string("invalid digit '") + s[i]
+                + "' in octal constant", t.loc);
+        }
         if (value > (std::numeric_limits<uintmax_t>::max() - digit) / base) {
             throw PreprocessorError(
                 "integer constant is too large for its type", t.loc);
