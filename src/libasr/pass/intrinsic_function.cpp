@@ -213,11 +213,40 @@ class ReplaceIntrinsicFunctionsVisitor : public ASR::CallReplacerOnExpressionsVi
         }
 
         void visit_Function(const ASR::Function_t& x) {
+            if (PassUtils::is_defined_elsewhere(x)) {
+                visit_interface(x);
+                return;
+            }
             bool saved = replacer.in_device;
             replacer.in_device = ASRUtils::is_device_only_function(x);
             ASR::CallReplacerOnExpressionsVisitor<
                 ReplaceIntrinsicFunctionsVisitor>::visit_Function(x);
             replacer.in_device = saved;
+        }
+
+        // Of a procedure defined elsewhere, only what a caller here can read
+        // is lowered: the declarations of its dummy arguments and result, and
+        // its signature. Its body and locals are compiled, with the
+        // intrinsics they call, in the translation unit that defines it.
+        void visit_interface(const ASR::Function_t& x) {
+            SymbolTable* current_scope_copy = current_scope;
+            current_scope = x.m_symtab;
+            for (size_t i = 0; i < x.n_args; i++) {
+                visit_dummy(x.m_args[i]);
+            }
+            if (x.m_return_var) {
+                visit_dummy(x.m_return_var);
+            }
+            visit_ttype(*x.m_function_signature);
+            current_scope = current_scope_copy;
+        }
+
+        void visit_dummy(ASR::expr_t* dummy) {
+            if (dummy == nullptr || !ASR::is_a<ASR::Var_t>(*dummy)) return;
+            ASR::symbol_t* sym = ASR::down_cast<ASR::Var_t>(dummy)->m_v;
+            if (ASRUtils::symbol_parent_symtab(sym) == current_scope) {
+                visit_symbol(*sym);
+            }
         }
 
         // Don't replace inside DebugCheckArrayBounds, the arguments for elemental functions might be arrays
