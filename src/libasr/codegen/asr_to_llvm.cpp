@@ -13808,6 +13808,27 @@ public:
         ASR::ttype_t* component_elem_type = ASRUtils::type_get_past_array(
             ASRUtils::type_get_past_pointer(target_type));
 
+        bool is_section_base = ASR::is_a<ASR::ArraySection_t>(*sim->m_v) &&
+            ASRUtils::extract_physical_type(base_struct_array_type) ==
+                ASR::array_physical_typeType::DescriptorArray &&
+            !ASRUtils::is_array_indexed_with_array_indices(
+                ASR::down_cast<ASR::ArraySection_t>(sim->m_v));
+        std::string new_form = element_item ?
+            "an element of an array component of an array of derived type" :
+            "a component of a section of an array of derived type";
+        if (is_section_base && ASRUtils::is_character(*component_elem_type)) {
+            throw CodeGenError("an associate name or a pointer for a character "
+                "component of a section of an array of derived type is not supported yet",
+                x.base.base.loc);
+        }
+        if ((element_item || is_section_base) &&
+                !is_local_to_current_procedure(x.m_target)) {
+            // The descriptor built below is on the stack of this procedure (#17246).
+            throw CodeGenError("a pointer for " + new_form + " is not supported "
+                "yet unless the pointer is a local variable of the procedure that sets it",
+                x.base.base.loc);
+        }
+
         // Visit target (the pointer variable)
         int64_t ptr_loads_copy = ptr_loads;
         ptr_loads = 0;
@@ -13818,11 +13839,7 @@ public:
         llvm::Type* base_array_llvm_type = llvm_utils->get_type_from_ttype_t_util(
             sim->m_v, base_struct_array_type, module.get());
         llvm::Value* base_array_desc = nullptr;
-        if (ASR::is_a<ASR::ArraySection_t>(*sim->m_v) &&
-                ASRUtils::extract_physical_type(base_struct_array_type) ==
-                    ASR::array_physical_typeType::DescriptorArray &&
-                !ASRUtils::is_array_indexed_with_array_indices(
-                    ASR::down_cast<ASR::ArraySection_t>(sim->m_v))) {
+        if (is_section_base) {
             // A section of the base, as in a(2:4)%x, gets a descriptor of its own.
             base_array_desc = arr_descr->create_descriptor_alloca(
                 base_array_llvm_type, "component_array_base_section");
@@ -13923,11 +13940,10 @@ public:
     
         LCOMPILERS_ASSERT(component_size > 0);
 
-        if (element_item && struct_size % component_size != 0) {
-            throw CodeGenError("a pointer to an element of an array component "
-                "of an array of derived type is not supported yet when the size "
-                "of the derived type is not a multiple of the size of the element",
-                x.base.base.loc);
+        if ((element_item || is_section_base) && struct_size % component_size != 0) {
+            throw CodeGenError("an associate name or a pointer for " + new_form +
+                " is not supported yet when the size of the derived type is not a "
+                "multiple of the size of the component", x.base.base.loc);
         }
         uint64_t stride_multiplier = struct_size / component_size;
 
@@ -14005,6 +14021,37 @@ public:
 
         // Store the new descriptor to the target pointer
         builder->CreateStore(new_desc, target_ptr);
+    }
+
+    // The scope of the procedure or main program that `scope` belongs to.
+    SymbolTable* get_procedure_scope(SymbolTable* scope) {
+        while (scope && scope->asr_owner && ASR::is_a<ASR::symbol_t>(*scope->asr_owner) &&
+                (ASR::is_a<ASR::Block_t>(*ASR::down_cast<ASR::symbol_t>(scope->asr_owner)) ||
+                 ASR::is_a<ASR::AssociateBlock_t>(*ASR::down_cast<ASR::symbol_t>(scope->asr_owner)))) {
+            scope = scope->parent;
+        }
+        return scope;
+    }
+
+    // Whether `x` is a variable of the main program, or a local variable without
+    // SAVE of the procedure being lowered, so it cannot be used after that procedure returns.
+    bool is_local_to_current_procedure(ASR::expr_t* x) {
+        if (!ASR::is_a<ASR::Var_t>(*x) ||
+                !ASR::is_a<ASR::Variable_t>(*ASR::down_cast<ASR::Var_t>(x)->m_v)) {
+            return false;
+        }
+        ASR::Variable_t* v = ASR::down_cast<ASR::Variable_t>(ASR::down_cast<ASR::Var_t>(x)->m_v);
+        SymbolTable* owner = get_procedure_scope(v->m_parent_symtab);
+        if (owner == nullptr || owner != get_procedure_scope(current_scope) ||
+                owner->asr_owner == nullptr || !ASR::is_a<ASR::symbol_t>(*owner->asr_owner)) {
+            return false;
+        }
+        if (ASR::is_a<ASR::Program_t>(*ASR::down_cast<ASR::symbol_t>(owner->asr_owner))) {
+            return true;
+        }
+        return ASR::is_a<ASR::Function_t>(*ASR::down_cast<ASR::symbol_t>(owner->asr_owner)) &&
+            v->m_intent == ASRUtils::intent_local &&
+            v->m_storage == ASR::storage_typeType::Default;
     }
 
     // The address of the element that `item` selects in the fixed-size array
