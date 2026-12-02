@@ -120,6 +120,8 @@ public:
     bool check_string_format_array_args = false;
     // See ASRVerifyOptions::intrinsic_function.
     bool check_intrinsic_function = false;
+    // See ASRVerifyOptions::skip_bodies_defined_elsewhere.
+    bool skip_bodies_defined_elsewhere = false;
     // See ASRVerifyOptions::nested_vars.
     bool check_nested_vars = false;
     // The StringFormats whose arguments are the items of a READ statement.
@@ -1302,6 +1304,11 @@ public:
     }
 
     void visit_Function(const Function_t &x) {
+        bool check_intrinsic_function_copy = check_intrinsic_function;
+        if (skip_bodies_defined_elsewhere
+                && ASRUtils::is_defined_elsewhere(x)) {
+            check_intrinsic_function = false;
+        }
         std::vector<std::string> function_dependencies_copy = function_dependencies;
         function_dependencies.clear();
         function_dependencies.reserve(x.n_dependencies);
@@ -1480,6 +1487,7 @@ public:
         visit_ttype(*x.m_function_signature);
         current_symtab = parent_symtab;
         function_dependencies = function_dependencies_copy;
+        check_intrinsic_function = check_intrinsic_function_copy;
     }
 
     template <typename T>
@@ -6341,6 +6349,7 @@ bool asr_verify(const ASR::TranslationUnit_t &unit,
     v.check_string_length_arguments = options.string_length_arguments;
     v.check_string_format_array_args = options.string_format_array_args;
     v.check_intrinsic_function = options.intrinsic_function;
+    v.skip_bodies_defined_elsewhere = options.skip_bodies_defined_elsewhere;
     v.check_nested_vars = options.nested_vars ||
         declares_frame_type(unit.m_symtab);
     try {

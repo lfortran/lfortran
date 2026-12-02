@@ -7156,6 +7156,14 @@ filename = "module_struct_global_separate_compilation_01.f90"
 llvm = true
 options = "--separate-compilation"
 
+# A module compiled on its own defines only its own procedures: the intrinsics
+# the procedures of a used module call are in that module's object (#19638).
+[[test]]
+filename = "../integration_tests/modules_96_m2.f90"
+llvm = true
+options = "-c --separate-compilation"
+extrafiles = "../integration_tests/modules_96_m1.f90"
+
 [[test]]
 filename = "../integration_tests/operator_overloading_12.f90"
 asr = true

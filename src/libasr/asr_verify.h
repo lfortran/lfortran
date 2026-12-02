@@ -25,6 +25,11 @@ namespace LCompilers {
         // IntrinsicElementalFunction remains. The pass lowers each one to the
         // length of its character argument in bits.
         bool intrinsic_function = false;
+        // With `intrinsic_function`: the pass left the bodies of the
+        // procedures that another translation unit defines
+        // (ASRUtils::is_defined_elsewhere) as they were, because only their
+        // declarations are compiled here, so the check does not apply there.
+        bool skip_bodies_defined_elsewhere = false;
         // Set once the nested_vars pass has run: a procedure no longer
         // refers to a variable of an enclosing procedure or main program
         // (other than a named constant, a variable in a common block or a

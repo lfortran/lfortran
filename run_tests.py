@@ -680,7 +680,7 @@ def single_test(test: Dict, verbose: bool, no_llvm: bool, skip_run_with_dbg: boo
     if llvm:
         if no_llvm:
             log.info(f"{filename} * llvm   SKIPPED as requested")
-        else:
+        elif compile_extrafiles("llvm"):
             run_test(
                 filename,
                 "llvm",
