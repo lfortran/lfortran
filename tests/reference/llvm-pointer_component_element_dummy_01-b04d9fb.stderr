@@ -1,4 +1,4 @@
-code generation error: a pointer for an element of an array component of an array of derived type is not supported yet unless the pointer is a local variable of the procedure that sets it
+code generation error: a pointer to an element of an array component of an array of derived type is not supported yet when the pointer is not a local variable of this procedure, or has the save attribute
   --> tests/errors/pointer_component_element_dummy_01.f90:11:3
    |
 11 |   mid => t%cells(2)

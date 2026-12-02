@@ -1,4 +1,4 @@
-code generation error: a pointer for a component of a section of an array of derived type is not supported yet unless the pointer is a local variable of the procedure that sets it
+code generation error: a pointer to a component of a section of an array of derived type is not supported yet when the pointer is not a local variable of this procedure, or has the save attribute
   --> tests/errors/pointer_component_section_module_01.f90:14:1
    |
 14 | p => x(2:3)%a

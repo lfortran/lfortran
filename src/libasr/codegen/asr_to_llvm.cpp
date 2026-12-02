@@ -13824,9 +13824,9 @@ public:
         if ((element_item || is_section_base) &&
                 !is_local_to_current_procedure(x.m_target)) {
             // The descriptor built below is on the stack of this procedure (#17246).
-            throw CodeGenError("a pointer for " + new_form + " is not supported "
-                "yet unless the pointer is a local variable of the procedure that sets it",
-                x.base.base.loc);
+            throw CodeGenError("a pointer to " + new_form + " is not supported yet "
+                "when the pointer is not a local variable of this procedure, or has the "
+                "save attribute", x.base.base.loc);
         }
 
         // Visit target (the pointer variable)

@@ -8,6 +8,6 @@
     "stdout": null,
     "stdout_hash": null,
     "stderr": "llvm-pointer_component_section_module_01-22645aa.stderr",
-    "stderr_hash": "29ebc20775974fce4645e18e606674ea75a60786c072ac8d70c4ec24",
+    "stderr_hash": "b4abde51d750369ce61461ec9cc16cf3900cbf3d416a5456aaa08b5b",
     "returncode": 1
 }
