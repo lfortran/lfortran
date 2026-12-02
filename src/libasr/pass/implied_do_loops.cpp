@@ -188,11 +188,11 @@ class ReplaceArrayConstant: public ASR::BaseExprReplacer<ReplaceArrayConstant> {
     pass_options(pass_options_) {}
 
     // Given an array expression (e.g. elemental function call, binop on
-    // arrays), return the size of the array without referencing the
-    // implied-do loop variable.  We first check the expression's type for
-    // explicit dimension lengths; if they are absent (DescriptorArray with
-    // deferred dims) we drill into operands/arguments to find an
-    // ArraySection or Var whose size can be computed from bounds alone.
+    // arrays), return the size of the array; it may use the implied-do loop
+    // variable, and the caller then sums it with a loop. We first check the
+    // expression's type for explicit dimension lengths; if they are absent
+    // (DescriptorArray with deferred dims) we drill into the operands of an
+    // elemental operation to find an ArraySection or Var of the same size.
     // With `clamp`, every dimension length is taken as max(0, length).
     ASR::expr_t* get_array_expr_size(ASR::expr_t* expr, bool clamp = false) {
         ASR::ttype_t* type = ASRUtils::type_get_past_allocatable(
@@ -232,7 +232,8 @@ class ReplaceArrayConstant: public ASR::BaseExprReplacer<ReplaceArrayConstant> {
             return nullptr;
         };
 
-        if( ASR::is_a<ASR::FunctionCall_t>(*expr) ) {
+        if( ASR::is_a<ASR::FunctionCall_t>(*expr) &&
+                ASRUtils::is_elemental(ASR::down_cast<ASR::FunctionCall_t>(expr)->m_name) ) {
             ASR::FunctionCall_t* fc = ASR::down_cast<ASR::FunctionCall_t>(expr);
             for( size_t j = 0; j < fc->n_args; j++ ) {
                 if( fc->m_args[j].m_value &&
