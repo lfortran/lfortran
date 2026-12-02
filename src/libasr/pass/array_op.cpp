@@ -3210,7 +3210,11 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
         bool source_is_string = ASRUtils::is_string_only(source_type);
         ASR::ttype_t* elem_type = ASRUtils::extract_type(target_type);
         bool target_is_string = ASR::is_a<ASR::String_t>(*elem_type);
-        if( !source_is_string && !target_is_string ) {
+        // A scalar source that fills several elements of the result is sliced the same way
+        int64_t target_elem_bytes = get_element_byte_size(elem_type);
+        bool source_fills_several_elements = !ASRUtils::is_array(source_type) &&
+            target_elem_bytes > 0 && get_element_byte_size(source_type) > target_elem_bytes;
+        if( !source_is_string && !target_is_string && !source_fills_several_elements ) {
             return false;
         }
         // Only default character kind can be sliced byte by byte.
