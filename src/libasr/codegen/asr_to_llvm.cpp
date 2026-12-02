@@ -13882,6 +13882,19 @@ public:
 
         uint64_t stride_multiplier = struct_size / component_size;
 
+        // These cases give wrong values for rank 1 (#17245, #17247), so stop at rank 2 and more.
+        if (n_dims > 1 && ASRUtils::is_character(*component_elem_type)) {
+            throw CodeGenError("an associate name or a pointer for a character component "
+                "of an array of derived type of rank 2 or more is not supported yet",
+                x.base.base.loc);
+        }
+        if (n_dims > 1 && struct_size % component_size != 0) {
+            throw CodeGenError("an associate name or a pointer for a component of an array "
+                "of derived type of rank 2 or more is not supported yet when the size of "
+                "the derived type is not a multiple of the size of the component",
+                x.base.base.loc);
+        }
+
         if (base_ptype == ASR::array_physical_typeType::DescriptorArray) {
             // Initialize descriptor using the base descriptor, then adjust strides
             arr_descr->reset_array_details(target_desc_type, new_desc, base_array_llvm_type,
