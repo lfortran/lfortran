@@ -538,7 +538,10 @@ ASR::expr_t* create_temporary_variable_for_array(Allocator& al,
            !PassUtils::is_args_contains_allocatable(value)) {
         ASR::ArrayConstructor_t* arr_constructor = ASR::down_cast<ASR::ArrayConstructor_t>(value);
         ASR::expr_t* constructor_size = ASRUtils::get_ArrayConstructor_size(al, arr_constructor);
-        if( constructor_size != nullptr ) {
+        int64_t known_length;
+        bool is_length_known = value_m_dims->m_length != nullptr &&
+            ASRUtils::extract_value(ASRUtils::expr_value(value_m_dims->m_length), known_length);
+        if( constructor_size != nullptr && !is_length_known ) {
             value_m_dims->m_length = constructor_size;
         }
     }
