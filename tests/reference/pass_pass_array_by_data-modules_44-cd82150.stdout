@@ -218,7 +218,7 @@
                                     )
                                     (SubroutineCall
                                         2 warnwrite_string____1
-                                        2 warnwrite_string____1
+                                        4 warnwrite
                                         [((StructInstanceMember
                                             (Var 8 settings)
                                             2 1_fpm_new_settings_name
@@ -310,6 +310,7 @@
                                     ()
                                     ()
                                     []
+                                    ()
                                 ),
                             fpm_new_settings:
                                 (Struct
@@ -366,6 +367,7 @@
                                     ()
                                     2 fpm_cmd_settings
                                     []
+                                    ()
                                 ),
                             warnwrite_string____1:
                                 (ExternalSymbol
@@ -392,6 +394,104 @@
                     (SymbolTable
                         4
                         {
+                            warnwrite:
+                                (Function
+                                    (SymbolTable
+                                        5
+                                        {
+                                            data:
+                                                (Variable
+                                                    5
+                                                    data
+                                                    []
+                                                    In
+                                                    ()
+                                                    ()
+                                                    Default
+                                                    (Array
+                                                        (String 1 () AssumedLength DescriptorString)
+                                                        [(()
+                                                        ())]
+                                                        DescriptorArray
+                                                        Global
+                                                    )
+                                                    ()
+                                                    Source
+                                                    Public
+                                                    Required
+                                                    .false.
+                                                    .false.
+                                                    .false.
+                                                    ()
+                                                    .false.
+                                                    .false.
+                                                    .false.
+                                                    NotMethod
+                                                    ()
+                                                    []
+                                                    ()
+                                                ),
+                                            fname:
+                                                (Variable
+                                                    5
+                                                    fname
+                                                    []
+                                                    In
+                                                    ()
+                                                    ()
+                                                    Default
+                                                    (String 1 () AssumedLength DescriptorString)
+                                                    ()
+                                                    Source
+                                                    Public
+                                                    Required
+                                                    .false.
+                                                    .false.
+                                                    .false.
+                                                    ()
+                                                    .false.
+                                                    .false.
+                                                    .false.
+                                                    NotMethod
+                                                    ()
+                                                    []
+                                                    ()
+                                                )
+                                        })
+                                    warnwrite
+                                    (FunctionType
+                                        [(String 1 () AssumedLength DescriptorString)
+                                        (Array
+                                            (String 1 () AssumedLength DescriptorString)
+                                            [(()
+                                            ())]
+                                            DescriptorArray
+                                            Global
+                                        )]
+                                        ()
+                                        Source
+                                        Interface
+                                        ()
+                                        .false.
+                                        .false.
+                                        .false.
+                                        .false.
+                                        .false.
+                                        []
+                                        .false.
+                                        Host
+                                    )
+                                    []
+                                    [(Var 5 fname)
+                                    (Var 5 data)]
+                                    []
+                                    ()
+                                    Public
+                                    .true.
+                                    .true.
+                                    ()
+                                    (.true.)
+                                ),
                             warnwrite_string____1:
                                 (Function
                                     (SymbolTable

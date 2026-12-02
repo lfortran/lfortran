@@ -406,6 +406,7 @@
                                     ()
                                     ()
                                     []
+                                    ()
                                 ),
                             point:
                                 (Struct
@@ -458,6 +459,7 @@
                                     ()
                                     ()
                                     []
+                                    ()
                                 )
                         })
                     allocate_on_assignment_01_m

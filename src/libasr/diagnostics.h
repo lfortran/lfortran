@@ -22,6 +22,10 @@ struct Span {
     std::string filename;
     // Lines of source code from first_line to last_line
     std::vector<std::string> source_code;
+    // The line+columns and filename were already filled out where the
+    // diagnostic was raised, and `loc` is not used: such as for the C
+    // preprocessor in a file read by `#include`, unknown to LocationManager
+    bool located = false;
 
     Span(const Location &loc) : loc{loc} {}
 };

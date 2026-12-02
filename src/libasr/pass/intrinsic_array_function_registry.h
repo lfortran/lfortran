@@ -1240,16 +1240,22 @@ static inline ASR::asr_t* create_ArrIntrinsic(
         arr_intrinsic_args.p, arr_intrinsic_args.n, overload_id, return_type, value);
 }
 
-// A `DeferredLength` string is only a valid declaration for an allocatable or a
-// pointer variable. The `array` dummy argument of a generated reduction is
-// neither, so it is declared with an assumed length instead.
-static inline ASR::ttype_t* assumed_length_if_deferred(Allocator& al, ASR::ttype_t* type) {
+// A deferred length, or a length expression that is not a constant
+static inline bool has_non_constant_length(ASR::String_t* str_type) {
+    return str_type->m_len_kind == ASR::string_length_kindType::DeferredLength
+        || (str_type->m_len_kind == ASR::string_length_kindType::ExpressionLength
+            && !ASRUtils::is_value_constant(str_type->m_len));
+}
+
+// A dummy of a generated array intrinsic can have neither a deferred length
+// nor a length expression of the caller, so it gets an assumed length
+static inline ASR::ttype_t* assumed_length_if_not_constant(Allocator& al, ASR::ttype_t* type) {
     ASR::ttype_t* element_type = ASRUtils::extract_type(type);
     if (!ASR::is_a<ASR::String_t>(*element_type)) {
         return type;
     }
     ASR::String_t* str_type = ASR::down_cast<ASR::String_t>(element_type);
-    if (str_type->m_len_kind != ASR::string_length_kindType::DeferredLength) {
+    if (!has_non_constant_length(str_type)) {
         return type;
     }
     ASRBuilder b(al, type->base.loc);
@@ -1273,7 +1279,7 @@ static inline ASR::ttype_t* result_dummy_type(Allocator& al, ASR::ttype_t* type)
     if (ASRUtils::is_allocatable_or_pointer(type)) {
         return type;
     }
-    return assumed_length_if_deferred(al, type);
+    return assumed_length_if_not_constant(al, type);
 }
 
 // Seeds a character reduction with its identity value: a string as long as the
@@ -1704,6 +1710,21 @@ static inline ASR::expr_t* instantiate_ArrIntrinsic(Allocator &al,
         }
     }
 
+    if (extract_n_dims_from_ttype(return_type) == 0) {
+        ASR::ttype_t* result_type = ASRUtils::extract_type(return_type);
+        if (ASR::is_a<ASR::String_t>(*result_type) && !ASRUtils::is_allocatable(return_type)
+            && (ASR::down_cast<ASR::String_t>(result_type)->m_len_kind ==
+                    ASR::string_length_kindType::AssumedLength
+                || has_non_constant_length(ASR::down_cast<ASR::String_t>(result_type)))) {
+            // An allocatable, deferred-length result, allocated to `len(array)`
+            // when the reduction is seeded; all such arrays share one function
+            ASR::String_t* str_type = ASR::down_cast<ASR::String_t>(result_type);
+            return_type = b.allocatable(b.String(nullptr,
+                ASR::string_length_kindType::DeferredLength,
+                str_type->m_physical_type, str_type->m_kind));
+        }
+    }
+
     ASR::ttype_t* arg_type = ASRUtils::type_get_past_allocatable(
         ASRUtils::type_get_past_pointer(arg_types[0]));
     int kind = ASRUtils::extract_kind_from_ttype_t(arg_type);
@@ -1757,7 +1778,7 @@ static inline ASR::expr_t* instantiate_ArrIntrinsic(Allocator &al,
     Vec<ASR::expr_t*> args;
     args.reserve(al, 1);
 
-    ASR::ttype_t* array_type = assumed_length_if_deferred(al,
+    ASR::ttype_t* array_type = assumed_length_if_not_constant(al,
         ASRUtils::duplicate_type_with_empty_dims(al, arg_type));
     fill_func_arg("array", array_type)
     if( overload_id == id_array_dim || overload_id == id_array_dim_mask ) {
@@ -1811,14 +1832,6 @@ static inline ASR::expr_t* instantiate_ArrIntrinsic(Allocator &al,
         ASR::expr_t *result = declare("result", return_type_, Out);
         args.push_back(al, result);
     } else if( result_dims == 0 ) {
-        ASR::ttype_t* result_type = ASRUtils::extract_type(return_type);
-        if (ASR::is_a<ASR::String_t>(*result_type) && !ASRUtils::is_allocatable(return_type)
-            && ASR::down_cast<ASR::String_t>(result_type)->m_len_kind ==
-                ASR::string_length_kindType::DeferredLength) {
-            // A deferred length result must be allocatable; it is allocated to
-            // `len(array)` when the reduction is seeded
-            return_type = b.allocatable(result_type);
-        }
         return_var = declare("result", return_type, ReturnVar);
     }
 
@@ -2112,17 +2125,18 @@ static inline ASR::asr_t* create_MaxMinLoc(Allocator& al, const Location& loc,
         if ( !ASR::is_a<ASR::Integer_t>(*expr_type(dim_expr)) ) {
             append_error(diag, "`dim` should be a scalar integer type", loc);
             return nullptr;
-        } else if (!extract_value(expr_value(dim_expr), dim)) {
-            append_error(diag, "Runtime values for `dim` argument is not supported yet", loc);
-            return nullptr;
         }
-        if ( dim < 1 || dim > n_dims ) {
+        bool runtime_dim = !extract_value(expr_value(dim_expr), dim);
+        if ( !runtime_dim && (dim < 1 || dim > n_dims) ) {
             append_error(diag, "`dim` argument of `"+ intrinsic_name +"` is out of "
                 "array index range", loc);
             return nullptr;
         }
         if ( n_dims == 1 ) {
             return_type = TYPE(ASR::make_Integer_t(al, loc, kind)); // 1D
+        } else if ( runtime_dim ) {
+            fill_dimensions_for_ArrIntrinsic(al, n_dims - 1, array, dim_expr,
+                diag, true, result_dims);
         } else {
             for ( int i = 1; i <= n_dims; i++ ) {
                 if ( i == dim ) {
@@ -2331,21 +2345,14 @@ static inline ASR::expr_t *instantiate_MaxMinLoc(Allocator &al,
                 doloop_body.push_back(al, b.If(b.NotEq(result_check, b.i_t(0, type)), guard_stmts, {}));
             }, index_kind);
     } else {
-        int dim = 0;
-        extract_value(expr_value(m_args[1].m_value), dim);
+        int branch_dim = 0;
         b.generate_reduction_intrinsic_stmts_for_array_output(
             loc, args[0], args[1], fn_symtab, body, idx_vars,
             target_idx_vars, doloop_body,
-            [=, &al, &body, &b, &result_kind, &index_kind] () {
+            [=, &al, &body, &b] () {
                 body.push_back(al, b.Assignment(result, b.i_t(0, type)));
-                if (overload_id != 3) {
-                    ASR::expr_t *lb = b.GetLBound(args[0], dim, index_kind);
-                    if (result_kind != index_kind) {
-                        lb = b.i2i_t(lb, type);
-                    }
-                    body.push_back(al, b.Assignment(result, lb));
-                }
-            }, [=, &al, &b, &idx_vars, &target_idx_vars, &doloop_body, &result_kind, &index_kind] () {
+            }, [=, &al, &b, &idx_vars, &target_idx_vars, &doloop_body, &result_kind, &index_kind, &branch_dim] () {
+                int dim = branch_dim;
                 ASR::expr_t *result_ref, *array_ref_02;
                 ASR::ttype_t *idx_type = (index_kind == 8) ? int64 : int32;
                 bool condition = is_array(return_type);
@@ -2411,9 +2418,11 @@ static inline ASR::expr_t *instantiate_MaxMinLoc(Allocator &al,
                         }, {})
                     }));
                 } else {
-                    doloop_body.push_back(al, b.If(b.NotEq(result_check, b.i_t(0, type)), guard_stmts_dim, {}));
+                    doloop_body.push_back(al, b.If(b.NotEq(result_check, b.i_t(0, type)), guard_stmts_dim, {
+                        b.Assignment(result_ref, res_idx)
+                    }));
                 }
-            }, index_kind);
+            }, index_kind, &branch_dim);
     }
     body.push_back(al, b.Return());
     ASR::symbol_t *fn_sym = nullptr;
@@ -3021,7 +3030,14 @@ namespace Cshift {
             cshift_fn_name += "_dim" + std::to_string(shifting_dim);
         }
         declare_basic_variables(cshift_fn_name);
-        fill_func_arg("array", duplicate_type_with_empty_dims(al, arg_types[0]));
+        // The derived type of the elements of `array` and `result`
+        ASR::symbol_t* struct_decl = ASR::is_a<ASR::StructType_t>(
+                *ASRUtils::extract_type(arg_types[0]))
+            ? ASRUtils::get_struct_sym_from_struct_expr(m_args[0].m_value)
+            : nullptr;
+        args.push_back(al, b.Variable(fn_symtab, "array",
+            duplicate_type_with_empty_dims(al, arg_types[0]),
+            ASR::intentType::In, struct_decl));
         ASR::ttype_t* shift_type = arg_types[1];
         if (is_shift_array) {
             ASR::dimension_t* m_dims = nullptr;
@@ -3071,7 +3087,8 @@ namespace Cshift {
                 ASRUtils::extract_type(return_type_), empty_dims.p, empty_dims.size());
         }
         return_type_ = ArrIntrinsic::result_dummy_type(al, return_type_);
-        ASR::expr_t *result = declare("result", return_type_, Out);
+        ASR::expr_t *result = b.Variable(fn_symtab, "result", return_type_,
+            ASR::intentType::Out, struct_decl);
         args.push_back(al, result);
         ASR::expr_t *i = declare("i", b.int_type(index_kind), Local);
         ASR::expr_t *j = declare("j", b.int_type(index_kind), Local);
@@ -3793,9 +3810,17 @@ namespace Eoshift {
             eoshift_fn_name += "_dim" + std::to_string(shifting_dim);
         }
         declare_basic_variables(eoshift_fn_name);
-        fill_func_arg("array", duplicate_type_with_empty_dims(al, arg_types[0]));
+        // The derived type of the elements of `array`, `boundary` and `result`
+        ASR::symbol_t* struct_decl = ASR::is_a<ASR::StructType_t>(
+                *ASRUtils::extract_type(arg_types[0]))
+            ? ASRUtils::get_struct_sym_from_struct_expr(m_args[0].m_value)
+            : nullptr;
+        args.push_back(al, b.Variable(fn_symtab, "array",
+            duplicate_type_with_empty_dims(al, arg_types[0]),
+            ASR::intentType::In, struct_decl));
         fill_func_arg("shift", arg_types[1]);
-        fill_func_arg("boundary", arg_types[2]);
+        args.push_back(al, b.Variable(fn_symtab, "boundary", arg_types[2],
+            ASR::intentType::In, struct_decl));
         ASR::ttype_t* return_type_ = return_type;
         if( !ASRUtils::is_fixed_size_array(return_type) ) {
             int n_dims = ASRUtils::extract_n_dims_from_ttype(return_type_);
@@ -3814,7 +3839,8 @@ namespace Eoshift {
                 ASRUtils::extract_type(return_type_), empty_dims.p, empty_dims.size());
         }
         return_type_ = ArrIntrinsic::result_dummy_type(al, return_type_);
-        ASR::expr_t *result = declare("result", return_type_, Out);
+        ASR::expr_t *result = b.Variable(fn_symtab, "result", return_type_,
+            ASR::intentType::Out, struct_decl);
         args.push_back(al, result);
         ASR::expr_t *i = declare("i", b.int_type(index_kind), Local);
         ASR::expr_t *j = declare("j", b.int_type(index_kind), Local);
@@ -5319,6 +5345,7 @@ namespace FindLoc {
         ASR::expr_t* back = args[5];
         if (!array) return nullptr;
         if (!value) return nullptr;
+        if (!ASRUtils::expr_value(dim)) return nullptr;
         // complex(16) elements are compared as doubles
         if (ASRUtils::is_kind16_array_constant(ASRUtils::expr_value(array)) &&
                 is_complex(*expr_type(array))) return nullptr;
@@ -5594,17 +5621,18 @@ namespace FindLoc {
             if ( !ASR::is_a<ASR::Integer_t>(*expr_type(dim_expr)) ) {
                 append_error(diag, "`dim` should be a scalar integer type", dim_expr->base.loc);
                 return nullptr;
-            } else if (!extract_value(expr_value(dim_expr), dim)) {
-                append_error(diag, "Runtime values for `dim` argument is not supported yet", dim_expr->base.loc);
-                return nullptr;
             }
-            if ( dim < 1 || dim > n_dims ) {
+            bool runtime_dim = !extract_value(expr_value(dim_expr), dim);
+            if ( !runtime_dim && (dim < 1 || dim > n_dims) ) {
                 append_error(diag, "`dim` argument of `findloc` is out of "
                     "array index range", dim_expr->base.loc);
                 return nullptr;
             }
             if ( n_dims == 1 ) {
                 return_type = TYPE(ASR::make_Integer_t(al, loc, kind)); // 1D
+            } else if ( runtime_dim ) {
+                ArrIntrinsic::fill_dimensions_for_ArrIntrinsic(al, n_dims - 1, array,
+                    dim_expr, diag, true, result_dims);
             } else {
                 for ( int i = 1; i <= n_dims; i++ ) {
                     if ( i == dim ) {
@@ -5681,7 +5709,7 @@ namespace FindLoc {
             const Location &loc, SymbolTable *scope,
             Vec<ASR::ttype_t*>& arg_types, ASR::ttype_t *return_type,
             Vec<ASR::call_arg_t>& m_args, int64_t overload_id,
-            int /*index_kind*/) {
+            int index_kind) {
     declare_basic_variables("_lcompilers_findloc")
     /*
      *findloc(array, value, dim, mask, kind, back)
@@ -5764,7 +5792,7 @@ namespace FindLoc {
                 }, {})
             }, {})
         }));
-    } else {
+    } else if (overload_id == 0) {
         int array_rank = ASRUtils::extract_n_dims_from_ttype(array_type);
         if (array_rank == 1) {
             body.push_back(al, b.Assignment(result, b.i_t(0, type)));
@@ -5777,59 +5805,52 @@ namespace FindLoc {
                 }, {})
             }));
         } else if (array_rank == 2) {
-            Vec<ASR::expr_t*> idx_vars_ij; idx_vars_ij.reserve(al, 2);
             Vec<ASR::expr_t*> idx_vars_ji; idx_vars_ji.reserve(al, 2);
-            idx_vars_ij.push_back(al, i); idx_vars_ij.push_back(al, j);
             idx_vars_ji.push_back(al, j); idx_vars_ji.push_back(al, i);
             body.push_back(al,b.Assignment(result, b.i_t(0, type)));
-            body.push_back(al, b.If(b.Eq(dim, b.i_t(-1, expr_type(dim))), {
-                b.DoLoop(i, b.i_t(1, type), b.GetUBound(array, 2), {
-                    b.Assignment(found_value, b.bool_t(0, logical)),
-                    b.DoLoop(j, b.i_t(1, type), b.GetUBound(array, 1), {
-                        b.If(b.And(b.Eq(element(ArrayItem_02(array, idx_vars_ji)), value), b.Or(b.Not(found_value), back)), {
-                            b.Assignment(b.ArrayItem_01(result, {b.i_t(1, type)}), j),
-                            b.Assignment(b.ArrayItem_01(result, {b.i_t(2, type)}), i),
-                            b.Assignment(found_value, b.bool_t(1, logical)),
-                        }, {}),
-                    }),
-                    b.If(b.And(found_value, b.Not(back)), {
-                        b.Exit()
-                    }, {})
-                })
-            },
-            {
-                b.If(b.Eq(dim, b.i_t(1, expr_type(dim))), {
-                    b.DoLoop(i, b.i_t(1, type), b.GetUBound(array, 2), {
-                        b.Assignment(found_value, b.bool_t(0, logical)),
-                        b.DoLoop(j, b.i_t(1, type), b.GetUBound(array, 1), {
-                            b.If(b.And(b.Eq(element(ArrayItem_02(array, idx_vars_ji)), value), b.Or(b.Not(found_value), back)), {
-                                b.Assignment(b.ArrayItem_01(result, {i}), j),
-                                b.Assignment(found_value, b.bool_t(1, logical)),
-                            }, {}),
-                            b.If(b.And(found_value, b.Not(back)), {
-                                b.Exit()
-                            }, {})
-                        }),
-                    })
-                }, {
-                    b.DoLoop(i, b.i_t(1, type), b.GetUBound(array, 1), {
-                        b.Assignment(found_value, b.bool_t(0, logical)),
-                        b.DoLoop(j, b.i_t(1, type), b.GetUBound(array, 2), {
-                            b.If(b.And(b.Eq(element(ArrayItem_02(array, idx_vars_ij)), value), b.Or(b.Not(found_value), back)), {
-                                b.Assignment(b.ArrayItem_01(result, {i}), j),
-                                b.Assignment(found_value, b.bool_t(1, logical)),
-                            }, {}),
-                            b.If(b.And(found_value, b.Not(back)), {
-                                b.Exit()
-                            }, {})
-                        }),
-
-                    })
-                })
+            body.push_back(al, b.DoLoop(i, b.i_t(1, type), b.GetUBound(array, 2), {
+                b.Assignment(found_value, b.bool_t(0, logical)),
+                b.DoLoop(j, b.i_t(1, type), b.GetUBound(array, 1), {
+                    b.If(b.And(b.Eq(element(ArrayItem_02(array, idx_vars_ji)), value), b.Or(b.Not(found_value), back)), {
+                        b.Assignment(b.ArrayItem_01(result, {b.i_t(1, type)}), j),
+                        b.Assignment(b.ArrayItem_01(result, {b.i_t(2, type)}), i),
+                        b.Assignment(found_value, b.bool_t(1, logical)),
+                    }, {}),
+                }),
+                b.If(b.And(found_value, b.Not(back)), {
+                    b.Exit()
+                }, {})
             }));
         }
+    } else {
+        // `dim` is given: result(..) is the first (or with `back` the last)
+        // position along `dim` where `array` equals `value` and `mask` is true
+        int array_rank = ASRUtils::extract_n_dims_from_ttype(array_type);
+        Vec<ASR::expr_t*> idx_vars, target_idx_vars;
+        Vec<ASR::stmt_t*> doloop_body;
+        int branch_dim = 0;
+        b.generate_reduction_intrinsic_stmts_for_array_output(
+            loc, array, dim, fn_symtab, body, idx_vars, target_idx_vars, doloop_body,
+            [&] () {
+                body.push_back(al, b.Assignment(result, b.i_t(0, type)));
+            }, [&] () {
+                ASR::expr_t *result_ref = array_rank == 1 ? result
+                    : ArrayItem_02(result, target_idx_vars);
+                ASR::expr_t *position = idx_vars[branch_dim - 1];
+                if (extract_kind_from_ttype_t(expr_type(position)) != extract_kind_from_ttype_t(type)) {
+                    position = b.i2i_t(position, type);
+                }
+                ASR::expr_t *found = b.Eq(element(ArrayItem_02(array, idx_vars)), value);
+                if (overload_id == 3) {
+                    found = b.And(found, ASRUtils::is_array(expr_type(mask))
+                        ? ArrayItem_02(mask, idx_vars) : mask);
+                }
+                doloop_body.push_back(al, b.If(b.And(found,
+                    b.Or(back, b.Eq(result_ref, b.i_t(0, type)))), {
+                    b.Assignment(result_ref, position)
+                }, {}));
+            }, index_kind, &branch_dim);
     }
-
     body.push_back(al, b.Return());
     ASR::symbol_t *fn_sym = nullptr;
     if( ASRUtils::expr_intent(result) == ASR::intentType::ReturnVar ) {
@@ -8534,7 +8555,14 @@ namespace Transpose {
             end do
          */
         declare_basic_variables("_lcompilers_transpose");
-        fill_func_arg("matrix_a_t", duplicate_type_with_empty_dims(al, arg_types[0]));
+        // The derived type of the elements of `matrix_a_t` and `result`
+        ASR::symbol_t* struct_decl = ASR::is_a<ASR::StructType_t>(
+                *ASRUtils::extract_type(arg_types[0]))
+            ? ASRUtils::get_struct_sym_from_struct_expr(m_args[0].m_value)
+            : nullptr;
+        args.push_back(al, b.Variable(fn_symtab, "matrix_a_t",
+            duplicate_type_with_empty_dims(al, arg_types[0]),
+            ASR::intentType::In, struct_decl));
         ASR::ttype_t* return_type_ = return_type;
         if( !ASRUtils::is_fixed_size_array(return_type) ) {
             bool is_allocatable = ASRUtils::is_allocatable(return_type);
@@ -8554,7 +8582,8 @@ namespace Transpose {
             }
         }
         return_type_ = ArrIntrinsic::result_dummy_type(al, return_type_);
-        ASR::expr_t *result = declare("result", return_type_, Out);
+        ASR::expr_t *result = b.Variable(fn_symtab, "result", return_type_,
+            ASR::intentType::Out, struct_decl);
         args.push_back(al, result);
         ASR::expr_t *i = declare("i", int32, Local);
         ASR::expr_t *j = declare("j", int32, Local);

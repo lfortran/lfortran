@@ -546,14 +546,37 @@ public:
             "The asr_owner invariant failed");
         id_symtab_map[x.m_symtab->counter] = x.m_symtab;
         for (auto &a : x.m_symtab->get_scope()) {
-            // The backends only declare the procedures of a BLOCK: the
-            // procedures of its interface blocks and its external procedures.
             if (ASR::is_a<ASR::Function_t>(*a.second)) {
-                require_with_loc(ASRUtils::get_FunctionType(*ASR::down_cast<ASR::Function_t>(
-                        a.second))->m_deftype != ASR::deftypeType::Implementation,
-                    "The procedure '" + a.first + "' in the scope of a Block "
-                    "must not have an implementation",
-                    a.second->base.loc);
+                bool implementation = ASRUtils::get_FunctionType(
+                    *ASR::down_cast<ASR::Function_t>(a.second))->m_deftype ==
+                        ASR::deftypeType::Implementation;
+                if (implementation) {
+                    // A pass can implement a local type's binding in its
+                    // BLOCK scope, which also makes the local type visible.
+                    bool bound_to_local_type = false;
+                    for (auto &local : x.m_symtab->get_scope()) {
+                        if (!ASR::is_a<ASR::Struct_t>(*local.second)) continue;
+                        ASR::Struct_t *type =
+                            ASR::down_cast<ASR::Struct_t>(local.second);
+                        for (auto &member : type->m_symtab->get_scope()) {
+                            if (!ASR::is_a<ASR::StructMethodDeclaration_t>(
+                                    *member.second)) continue;
+                            auto *binding =
+                                ASR::down_cast<ASR::StructMethodDeclaration_t>(
+                                    member.second);
+                            if (binding->m_proc == a.second) {
+                                bound_to_local_type = true;
+                                break;
+                            }
+                        }
+                        if (bound_to_local_type) break;
+                    }
+                    require_with_loc(bound_to_local_type,
+                        "The procedure '" + a.first +
+                        "' in the scope of a Block may have an implementation "
+                        "only when bound to a type declared in that Block",
+                        a.second->base.loc);
+                }
             }
             this->visit_symbol(*a.second);
         }
@@ -1636,6 +1659,25 @@ public:
             require_id(symtab_in_scope(current_symtab, x.m_parent),
                 "asr.verify.struct.parent_in_scope",
                 "Struct::m_parent of '" + std::string(x.m_name) +
+                "' cannot point outside of its symbol table");
+        }
+        // A kind specialization names the type it was made from, which is
+        // not a specialization itself.
+        if (x.m_kind_template != nullptr) {
+            ASR::symbol_t *kind_template = check_external
+                ? ASRUtils::symbol_get_past_external(x.m_kind_template)
+                : x.m_kind_template;
+            require_id(kind_template != nullptr &&
+                    ((ASR::is_a<ASR::Struct_t>(*kind_template) &&
+                      ASR::down_cast<ASR::Struct_t>(
+                        kind_template)->m_kind_template == nullptr) ||
+                     ASR::is_a<ASR::ExternalSymbol_t>(*kind_template)),
+                "asr.verify.struct.kind_template_is_struct",
+                "Struct::m_kind_template of '" + std::string(x.m_name) +
+                "' must be a derived type that is not a kind specialization");
+            require_id(symtab_in_scope(current_symtab, x.m_kind_template),
+                "asr.verify.struct.kind_template_in_scope",
+                "Struct::m_kind_template of '" + std::string(x.m_name) +
                 "' cannot point outside of its symbol table");
         }
         verify_deferred_bindings(x);
@@ -5829,7 +5871,9 @@ public:
 
     void visit_String(const String_t &x){
 /*Check the character kind*/
-        require(ASRUtils::is_supported_character_kind(x.m_kind),
+        // A kind of 1000 or more is the placeholder of a kind type parameter
+        // in the template of a parameterized derived type.
+        require(ASRUtils::is_supported_character_kind(x.m_kind) || x.m_kind >= 1000,
             "String kind must be 1 or 4, found " + std::to_string(x.m_kind));
 /*General Check on the length*/ 
         // The length may reference an ExternalSymbol, which cannot be
@@ -5935,7 +5979,13 @@ public:
         require(x.m_start, "StringSection start member must be provided")
         require(x.m_end, "StringSection end member must be provided")
         require(x.m_step, "StringSection step member must be provided")
-        require(ASR::is_a<ASR::String_t>(*x.m_type), "StringSection return type must be a string")
+        // A substring of an array of strings, such as a component of an
+        // array of derived-type objects, is an array of the same rank.
+        require(ASR::is_a<ASR::String_t>(*ASRUtils::type_get_past_array(x.m_type)),
+            "StringSection return type must be a string")
+        require(ASRUtils::extract_n_dims_from_ttype(x.m_type) ==
+                ASRUtils::extract_n_dims_from_ttype(ASRUtils::expr_type(x.m_arg)),
+            "StringSection must have the rank of its string")
         require(ASRUtils::get_string_type(x.m_type)->m_len, "StringSection's string-return node must have length expression (NOT nullptr)")
         BaseWalkVisitor<VerifyVisitor>::visit_StringSection(x);
     }

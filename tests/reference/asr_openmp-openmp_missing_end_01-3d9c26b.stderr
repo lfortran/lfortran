@@ -1,0 +1,11 @@
+semantic error: the end directive of this OpenMP construct is missing
+ --> tests/errors/openmp_missing_end_01.f90:4:1
+  |
+4 | !$omp parallel
+  | ^^^^^^^^^^^^^^ 
+
+semantic error: the end directive of this OpenMP construct is missing
+  --> tests/errors/openmp_missing_end_01.f90:19:1
+   |
+19 | !$omp parallel sections
+   | ^^^^^^^^^^^^^^^^^^^^^^^ 

@@ -298,7 +298,7 @@ namespace LCompilers::CommandLineInterface {
         app.add_option("-D", compiler_options.c_preprocessor_defines, "Define <macro>=<value> (or 1 if <value> omitted)")->allow_extra_args(false);
         app.add_flag("--version", opts.arg_version, "Display compiler version information");
         app.add_option("-W", opts.linker_flags, "Linker flags")->allow_extra_args(false);
-        app.add_option("-f", opts.f_flags, "All `-f*` flags (only -fPIC, -fPIE & -fdefault-integer-8 supported for now)")->allow_extra_args(false);
+        app.add_option("-f", opts.f_flags, "All `-f*` flags (only -fPIC, -fPIE, -fdefault-integer-8, -fdefault-real-8 & -fdefault-double-8 supported for now)")->allow_extra_args(false);
         app.add_option("-O", opts.O_flags, "Optimization level (ignored for now)")->allow_extra_args(false);
         app.add_option("--fpe-trap", fpe_traps_str, "Enable floating point exception trapping. Comma-separated list of: invalid, zero, overflow, underflow, inexact, denormal");
 
@@ -367,6 +367,7 @@ namespace LCompilers::CommandLineInterface {
         app.add_flag("--show-asm", opts.show_asm, "Show assembly for the given file and exit")->group(group_output_debugging_options);
         app.add_flag("--show-wat", opts.show_wat, "Show WAT (WebAssembly Text Format) and exit")->group(group_output_debugging_options);
         app.add_flag("--show-julia", opts.show_julia, "Show Julia translation source for the given file and exit")->group(group_output_debugging_options);
+        app.add_flag("--show-lean", opts.show_lean, "Show Lean 4 translation source for the given file and exit (prototype)")->group(group_output_debugging_options);
         app.add_flag("--show-gpu-kernel-source", opts.show_gpu_kernel_source, "Show the GPU kernel source for the backend selected by --gpu and exit")->group(group_output_debugging_options);
         app.add_flag("--show-fortran", opts.show_fortran, "Show Fortran translation source for the given file and exit")->group(group_output_debugging_options);
         app.add_flag("--show-stacktrace", compiler_options.show_stacktrace, "Show internal stacktrace on compiler errors")->group(group_output_debugging_options);
@@ -390,7 +391,7 @@ namespace LCompilers::CommandLineInterface {
             ->capture_default_str()->group(group_pass_transformation_options);
 
         // Backend and code generation-related flags
-        app.add_option("--backend", opts.arg_backend, "Select a backend (llvm, c, cpp, x86, wasm, fortran, mlir)")->capture_default_str()->group(group_backend_codegen_options);
+        app.add_option("--backend", opts.arg_backend, "Select a backend (llvm, c, cpp, x86, wasm, fortran, mlir, lean)")->capture_default_str()->group(group_backend_codegen_options);
         app.add_flag("--openmp", compiler_options.openmp, "Enable openmp")->group(group_backend_codegen_options);
         app.add_flag("--openmp-lib-dir", compiler_options.openmp_lib_dir, "Pass path to openmp library")->capture_default_str()->group(group_backend_codegen_options);
         app.add_flag("--rtlib", compiler_options.rtlib, "Include the full runtime library in the LLVM output")->group(group_backend_codegen_options);
@@ -447,6 +448,7 @@ namespace LCompilers::CommandLineInterface {
         app.add_flag("--interactive-parse", compiler_options.interactive, "Use interactive parse")->group(group_miscellaneous_options);
         app.add_flag("--verbose", compiler_options.po.verbose, "Print debugging statements")->group(group_miscellaneous_options);
         app.add_flag("--fast", compiler_options.po.fast, "Best performance (disable strict standard compliance)")->group(group_miscellaneous_options);
+        app.add_flag("--fast-safe", compiler_options.po.fast_safe, "Optimizations of --fast, with runtime checks on")->group(group_miscellaneous_options);
         app.add_flag("--no-fast-math", compiler_options.po.no_fast_math, "Disable fast-math optimizations (preserve NaN/Inf semantics)")->group(group_miscellaneous_options);
         app.add_flag("--realloc-lhs-arrays", compiler_options.po.realloc_lhs_arrays, "Reallocate left hand side automatically for arrays")->group(group_miscellaneous_options);
         app.add_flag("--disable-realloc-lhs-arrays", disable_realloc_lhs, "Disables reallocating left hand side automatically for arrays")->group(group_miscellaneous_options);
@@ -454,8 +456,8 @@ namespace LCompilers::CommandLineInterface {
         app.add_flag("--stack-arrays", compiler_options.po.stack_arrays, "Allocate memory for arrays on stack")->group(group_miscellaneous_options);
         app.add_flag("--descriptor-index-64", compiler_options.descriptor_index_64, "Use 64-bit indices in array descriptors (implied by -fdefault-integer-8)")->group(group_miscellaneous_options);
         app.add_flag("--detect-leaks", compiler_options.detect_leaks, "Print a memory leak report")->group(group_miscellaneous_options);
-        app.add_flag("--array-bounds-checking", compiler_options.po.bounds_checking, "Enables runtime array bounds checking")->group(group_miscellaneous_options);
-        app.add_flag("--no-array-bounds-checking", disable_bounds_checking, "Disables runtime array bounds checking")->group(group_miscellaneous_options);
+        CLI::Option *array_bounds_checking = app.add_flag("--array-bounds-checking", compiler_options.po.bounds_checking, "Enables runtime array bounds checking")->group(group_miscellaneous_options);
+        CLI::Option *no_array_bounds_checking = app.add_flag("--no-array-bounds-checking", disable_bounds_checking, "Disables runtime array bounds checking")->group(group_miscellaneous_options);
         app.add_flag("--strict-array-bounds-checking", compiler_options.po.strict_bounds_checking, "Enables strict runtime array bounds checking: Array passed into subroutine must exactly match the expected size")->group(group_miscellaneous_options);
 
         // LSP specific options
@@ -566,7 +568,27 @@ namespace LCompilers::CommandLineInterface {
             );
         }
 
-        if (disable_bounds_checking || compiler_options.po.fast) {
+        if (compiler_options.po.fast && compiler_options.po.fast_safe) {
+            throw lc::LCompilersException(
+                "error: --fast and --fast-safe cannot be used together");
+        }
+        // --fast-safe is the optimization pipeline of --fast. The checks and
+        // the facts that a runtime error cannot happen stay as in Debug.
+        if (compiler_options.po.fast_safe) {
+            compiler_options.po.fast = true;
+        }
+        bool explicit_bounds_on = array_bounds_checking->count() > 0;
+        bool explicit_bounds_off = no_array_bounds_checking->count() > 0;
+        if (explicit_bounds_on && explicit_bounds_off) {
+            throw lc::LCompilersException(
+                "error: --array-bounds-checking and --no-array-bounds-checking"
+                " cannot be used together");
+        }
+        // An explicit bounds flag wins over the mode. Otherwise --fast turns
+        // every check off and --fast-safe leaves them on.
+        if (explicit_bounds_off ||
+                (!explicit_bounds_on && compiler_options.po.fast
+                    && !compiler_options.po.fast_safe)) {
             compiler_options.po.bounds_checking = false;
             compiler_options.po.strict_bounds_checking = false;
         }
@@ -669,6 +691,13 @@ namespace LCompilers::CommandLineInterface {
                 compiler_options.po.default_integer_kind = 8;
                 compiler_options.descriptor_index_64 = true;
                 compiler_options.po.descriptor_index_64 = true;
+            } else if (f_flag == "default-real-8") {
+                compiler_options.po.default_real_kind = 8;
+            } else if (f_flag == "default-double-8") {
+                // Accepted so a build can pass the flag. Double precision
+                // stays kind 8. -fdefault-real-8 does not promote it to
+                // kind 16.
+                compiler_options.po.default_double_kind = 8;
             } else {
                 throw lc::LCompilersException(
                     "The flag `-f" + f_flag + "` is not supported"

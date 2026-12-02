@@ -56,4 +56,60 @@ contains
         unit =  INT(get_valid_newunit(),8)
     end subroutine newunit_int_8
 
+    ! The unit through which the child READ statements of a defined input
+    ! procedure read the records of the internal file of their parent READ
+    ! (F2023 12.6.4.8.3): a temporary file that holds a copy of them, until
+    ! `dtio_internal_read_end`. The internal file is `record`.
+    subroutine dtio_internal_read_begin_scalar(unit, record)
+        integer(4), intent(out) :: unit
+        character(len=*), intent(in) :: record
+        call dtio_internal_read_connect(unit)
+        write(unit, '(a)') record
+        call dtio_internal_read_rewind(unit)
+    end subroutine dtio_internal_read_begin_scalar
+
+    ! As `dtio_internal_read_begin_scalar`, for the internal file `records`,
+    ! an array whose elements are its records.
+    subroutine dtio_internal_read_begin_array(unit, records)
+        integer(4), intent(out) :: unit
+        character(len=*), intent(in) :: records(:)
+        integer :: i
+        call dtio_internal_read_connect(unit)
+        do i = 1, size(records)
+            write(unit, '(a)') records(i)
+        end do
+        call dtio_internal_read_rewind(unit)
+    end subroutine dtio_internal_read_begin_array
+
+    subroutine dtio_internal_read_connect(unit)
+        use iso_c_binding, only: c_int32_t
+        integer(4), intent(out) :: unit
+        interface
+            subroutine c_dtio_internal_read_connect(unit) &
+                    bind(c, name="_lfortran_dtio_internal_read_connect")
+                import :: c_int32_t
+                integer(c_int32_t), intent(out) :: unit
+            end subroutine
+        end interface
+        call c_dtio_internal_read_connect(unit)
+    end subroutine dtio_internal_read_connect
+
+    subroutine dtio_internal_read_rewind(unit)
+        use iso_c_binding, only: c_int32_t
+        integer(4), intent(in) :: unit
+        interface
+            subroutine c_dtio_internal_read_rewind(unit) &
+                    bind(c, name="_lfortran_dtio_internal_read_rewind")
+                import :: c_int32_t
+                integer(c_int32_t), intent(in) :: unit
+            end subroutine
+        end interface
+        call c_dtio_internal_read_rewind(unit)
+    end subroutine dtio_internal_read_rewind
+
+    subroutine dtio_internal_read_end(unit)
+        integer(4), intent(in) :: unit
+        close(unit)
+    end subroutine dtio_internal_read_end
+
 end module

@@ -1,0 +1,5 @@
+warning: #warning include warning
+ --> tests/warnings/cpp_include_warn1.h:2:1
+  |
+2 | #warning include warning
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^ 

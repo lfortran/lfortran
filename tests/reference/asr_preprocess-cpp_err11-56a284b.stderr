@@ -1,0 +1,5 @@
+C preprocessor error: Unexpected token '(' in the expansion of macro 'INNER'
+ --> tests/errors/cpp_err11.f90:7:10
+  |
+7 | #if 0 || OUTER
+  |          ^^^^^ 

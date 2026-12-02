@@ -330,6 +330,50 @@ static inline Vec<kind_item_t> a2kind_list(Allocator &al,
 #define KIND_ARG2C(id, l) make_kind_item_t(p.m_a, l, name2char(id), nullptr, \
         kind_item_typeType::Colon)
 
+// The value of a type parameter in a type parameter list whose values were
+// parsed as the arguments of a function reference: `4`, `n=4` or `:`.
+static inline kind_item_t fnarg_to_kind_item(const FnArg &a,
+        LCompilers::diag::Diagnostics &diag) {
+    kind_item_t r;
+    r.m_id = nullptr;
+    r.m_value = nullptr;
+    r.m_type = kind_item_typeType::Value;
+    if (a.keyword) {
+        r.loc = a.kw.loc;
+        r.m_id = a.kw.m_arg;
+        r.m_value = a.kw.m_value;
+        return r;
+    }
+    const fnarg_t &x = a.arg;
+    r.loc = x.loc;
+    if (!x.m_start && x.m_end && !x.m_step && x.m_label == 0) {
+        r.m_value = x.m_end;
+        return r;
+    }
+    r.m_type = kind_item_typeType::Colon;
+    // `:` is parsed with a step of 1 located at the `:` itself, which tells
+    // it apart from `::1`.
+    if (!(!x.m_start && !x.m_end && x.m_step && x.m_label == 0
+            && x.m_step->base.loc.first == x.loc.first
+            && x.m_step->base.loc.last == x.loc.last)) {
+        diag.add(LCompilers::diag::Diagnostic(
+            "a type parameter value must be an expression, `*` or `:`",
+            LCompilers::diag::Level::Error, LCompilers::diag::Stage::Parser,
+            {LCompilers::diag::Label("", {x.loc})}));
+    }
+    return r;
+}
+
+static inline Vec<kind_item_t> fnargs_to_kind_items(Allocator &al,
+        const Vec<FnArg> &args, LCompilers::diag::Diagnostics &diag) {
+    Vec<kind_item_t> v;
+    v.reserve(al, args.size());
+    for (auto &a : args) {
+        v.push_back(al, fnarg_to_kind_item(a, diag));
+    }
+    return v;
+}
+
 #define SIMPLE_ATTR(x, l) make_SimpleAttribute_t( \
             p.m_a, l, simple_attributeType::Attr##x)
 #define SIMPLE_ATTR_INVALID(l) make_SimpleAttribute_t( \
@@ -1225,6 +1269,12 @@ ast_t* parenthesis(Allocator &al, Location &loc, expr_t *op) {
         down_cast<decl_attribute_t>(vartype), nullptr, EXPRS(a), a.size())
 #define ARRAY_IN3(classtype, a, l) make_ArrayInitializer_t(p.m_a, l, \
         nullptr, name2char(classtype), EXPRS(a), a.size())
+// `[t(4) :: a, b]`: the type name is `classtype` and the derived-type-spec
+// with its type parameter values is `vartype`. The invalid `[type(t(4)) :: a]`
+// (ARRAY_IN2) has the same `vartype`, but no `classtype`.
+#define ARRAY_IN4(classtype, vartype, a, l) make_ArrayInitializer_t(p.m_a, l, \
+        down_cast<decl_attribute_t>(vartype), name2char(classtype), \
+        EXPRS(a), a.size())
 
 ast_t* implied_do_loop(Allocator &al, Location &loc,
         Vec<ast_t*> &ex_list,
@@ -1430,6 +1480,42 @@ ast_t* ALLOCATE_STMT0(Allocator &al,
         /*keyword_t* a_keywords*/ v2.p, /*size_t n_keywords*/ v2.size(), nullptr);
 }
 #define ALLOCATE_STMT(args, l) ALLOCATE_STMT0(p.m_a, args, l)
+// `allocate(t(*) :: a, b)`: as in `allocate(t(4) :: a, b)`, the type-spec
+// is the `start` of the first allocation, whose object is its `step`. Without
+// a first allocation object, as in `allocate(t(*) :: stat=i)`, the type-spec
+// is the `start` of an allocation with no object, which the semantics
+// reports.
+ast_t* ALLOCATE_STMT_TYPE_SPEC0(Allocator &al, ast_t *type_spec,
+        const Vec<FnArg> &args, Location &l) {
+    ast_t* allocate = ALLOCATE_STMT0(al, args, l);
+    Allocate_t* a = down_cast2<Allocate_t>(allocate);
+    expr_t* spec = down_cast<expr_t>(make_TypeSpec_t(al, type_spec->loc,
+        down_cast<decl_attribute_t>(type_spec)));
+    if (a->n_args > 0 && !a->m_args[0].m_start && a->m_args[0].m_end
+            && !a->m_args[0].m_step && a->m_args[0].m_label == 0) {
+        a->m_args[0].m_start = spec;
+        a->m_args[0].m_step = a->m_args[0].m_end;
+        a->m_args[0].m_end = nullptr;
+    } else {
+        Vec<fnarg_t> v;
+        v.reserve(al, a->n_args + 1);
+        fnarg_t arg;
+        arg.loc = type_spec->loc;
+        arg.m_start = spec;
+        arg.m_end = nullptr;
+        arg.m_step = nullptr;
+        arg.m_label = 0;
+        v.push_back(al, arg);
+        for (size_t i = 0; i < a->n_args; i++) {
+            v.push_back(al, a->m_args[i]);
+        }
+        a->m_args = v.p;
+        a->n_args = v.size();
+    }
+    return allocate;
+}
+#define ALLOCATE_STMT_TYPE_SPEC(type_spec, args, l) \
+        ALLOCATE_STMT_TYPE_SPEC0(p.m_a, type_spec, args, l)
 #define DEALLOCATE_STMT(args, l) DEALLOCATE_STMT1(p.m_a, args, l)
 
 char* def_op_to_str(Allocator &al, const LCompilers::Str &s) {
@@ -3144,8 +3230,24 @@ ast_t* REQUIREMENT2(Allocator &al, const Location &l, char* a_name,
         VEC_CAST(attr, decl_attribute), attr.size(), name2char(id), \
         REDUCE_ARGS(p.m_a, namelist), namelist.size(), \
         trivia_cast(trivia))
-#define FINAL_NAME(name, trivia, l) make_FinalName_t(p.m_a, l, name2char(name), \
-        trivia_cast(trivia))
+// One FINAL statement may name several subroutines (F2018 R753). Each name
+// is the same FinalName node a one-name statement already produces, so
+// semantics registers every subroutine. Trailing trivia stays on the last
+// name; with one name that is the whole statement, as before.
+static inline Vec<ast_t*> final_subroutine_names(Allocator &al,
+        const Vec<ast_t*> &names, ast_t *trivia, const Location &l) {
+    Vec<ast_t*> out;
+    out.reserve(al, names.size());
+    for (size_t i = 0; i < names.size(); i++) {
+        ast_t *item_trivia = (i + 1 == names.size()) ? trivia : nullptr;
+        out.push_back(al, make_FinalName_t(al, l, name2char(names.p[i]),
+            trivia_cast(item_trivia)));
+    }
+    return out;
+}
+// Grammar rules pass the allocator through a macro, same as FINAL_NAME.
+#define FINAL_SUBROUTINE_NAMES(names, trivia, l) \
+    final_subroutine_names(p.m_a, names, trivia, l)
 #define PRIVATE(syms, trivia, l) make_Private_t(p.m_a, l, trivia_cast(trivia))
 
 #define CRITICAL(trivia, stmts, l) make_Critical_t(p.m_a, l, 0, nullptr, \

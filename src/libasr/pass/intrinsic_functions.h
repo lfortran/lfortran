@@ -217,7 +217,8 @@ enum class IntrinsicElementalFunctions : int64_t {
     And,
     Or,
     Xor,
-    Rand
+    Rand,
+    Dble
     // ...
 };
 
@@ -2001,6 +2002,12 @@ namespace Dprod {
 
 namespace SameTypeAs {
 
+    // The overload of SAME_TYPE_AS the compiler uses itself, as for the
+    // reallocation of a polymorphic variable in an assignment: whether the
+    // dynamic types are the same including their kind type parameters,
+    // which the intrinsic does not consider (16.9.183).
+    static constexpr int64_t exact_dynamic_type = 1;
+
     static ASR::expr_t *eval_SameTypeAs(Allocator &al, const Location &loc,
             ASR::ttype_t* return_type, Vec<ASR::expr_t*> &args, diag::Diagnostics& /*diag*/) {
         ASR::ttype_t *arg_type0 = ASRUtils::expr_type(args[0]);
@@ -2022,7 +2029,10 @@ namespace SameTypeAs {
             ASR::symbol_t *sym1 = ASRUtils::symbol_get_past_external(
                 ASRUtils::get_struct_sym_from_struct_expr(args[1]));
             if (sym0 && sym1 && ASR::is_a<ASR::Struct_t>(*sym0) && ASR::is_a<ASR::Struct_t>(*sym1)) {
-                return b.bool_t(sym0 == sym1, return_type);
+                // Kind type parameters are not considered (16.9.183).
+                return b.bool_t(ASRUtils::same_type_ignoring_kinds(
+                    ASR::down_cast<ASR::Struct_t>(sym0),
+                    ASR::down_cast<ASR::Struct_t>(sym1)), return_type);
             }
         }
 
@@ -2056,13 +2066,10 @@ namespace ExtendsTypeOf {
                 ASRUtils::get_struct_sym_from_struct_expr(args[1]));
             if (sym0 && sym1 &&
                 ASR::is_a<ASR::Struct_t>(*sym0) && ASR::is_a<ASR::Struct_t>(*sym1)) {
-                if (sym0 == sym1) {
-                    return b.bool_t(true, return_type);
-                }
-                bool extends = ASRUtils::is_parent(
-                    ASR::down_cast<ASR::Struct_t>(sym1),
-                    ASR::down_cast<ASR::Struct_t>(sym0));
-                return b.bool_t(extends, return_type);
+                // Kind type parameters are not considered (16.9.80).
+                return b.bool_t(ASRUtils::extends_type_ignoring_kinds(
+                    ASR::down_cast<ASR::Struct_t>(sym0),
+                    ASR::down_cast<ASR::Struct_t>(sym1)), return_type);
             }
         }
 
@@ -2348,14 +2355,13 @@ namespace CompilerVersion {
     }
 
     static inline ASR::asr_t* create_CompilerVersion(Allocator& al, const Location& loc, Vec<ASR::expr_t*>& args, diag::Diagnostics& diag) {
-        ASRUtils::ASRBuilder b(al, loc);
-        ASR::ttype_t *return_type = b.String(nullptr, ASR::DeferredLength);
-        ASR::expr_t *m_value = nullptr;
-        return_type = ASRUtils::extract_type(return_type);
-        m_value = eval_CompilerVersion(al, loc, return_type, args, diag);
-            if (diag.has_error()) {
-                return nullptr;
-            }
+        // The version is known at compile time, so the result has its
+        // length, as the value does, and can initialize a named constant.
+        // The evaluation cannot fail; an error diag already holds is from
+        // other code.
+        ASR::expr_t *m_value = eval_CompilerVersion(al, loc, nullptr, args, diag);
+        ASR::ttype_t *return_type = ASRUtils::duplicate_type(al,
+            ASRUtils::expr_type(m_value));
         return ASR::make_IntrinsicElementalFunction_t(al, loc, static_cast<int64_t>(IntrinsicElementalFunctions::CompilerVersion),
                 nullptr, 0, 0, return_type, m_value);
     }
@@ -4745,7 +4751,9 @@ namespace Sngl {
         declare_basic_variables("_lcompilers_sngl_" + type_to_str_python_expr(arg_types[0], new_args[0].m_value));
         fill_func_arg("a", arg_types[0]);
         auto result = declare(fn_name, return_type, ReturnVar);
-        body.push_back(al, b.Assignment(result, b.r2r_t(args[0], real32)));
+        // The result kind is the default real kind, not always real32.
+        body.push_back(al, b.Assignment(result,
+            b.r2r_t(args[0], ASRUtils::extract_type(return_type))));
 
         ASR::symbol_t *f_sym = make_ASR_Function_t(fn_name, fn_symtab, dep, args,
             body, result, ASR::abiType::Source, ASR::deftypeType::Implementation, nullptr);
@@ -4755,13 +4763,144 @@ namespace Sngl {
 
 }  // namespace Sngl
 
+namespace Dble {
+
+    // DBLE(A) is an elemental value of the default double kind. A same-kind
+    // argument is not returned and is not a same-kind cast: that cast does
+    // not copy, so the call would alias a modifiable actual.
+    static inline void verify_args(const ASR::IntrinsicElementalFunction_t& x,
+            diag::Diagnostics& diagnostics) {
+        if (x.n_args == 1) {
+            ASRUtils::require_impl(x.m_overload_id == 0,
+                "Overload Id for Dble expected to be 0, found "
+                    + std::to_string(x.m_overload_id),
+                x.base.base.loc, diagnostics);
+            ASRUtils::require_impl(is_real(*ASRUtils::expr_type(x.m_args[0])),
+                "Unexpected args, Dble expects (real) as arguments",
+                x.base.base.loc, diagnostics);
+        } else {
+            ASRUtils::require_impl(false,
+                "Unexpected number of args, Dble takes 1 arguments, found "
+                    + std::to_string(x.n_args),
+                x.base.base.loc, diagnostics);
+        }
+    }
+
+    static ASR::expr_t *eval_Dble(Allocator &al, const Location &loc,
+            ASR::ttype_t *return_type, Vec<ASR::expr_t*> &args,
+            diag::Diagnostics& /*diag*/) {
+        if (args.n != 1 || args[0] == nullptr) {
+            return nullptr;
+        }
+        ASR::expr_t *arg = expr_value(args[0]);
+        if (arg == nullptr) {
+            return nullptr;
+        }
+        ASR::ttype_t *elem = type_get_past_array(return_type);
+        if (ASR::is_a<ASR::RealConstant_t>(*arg)) {
+            if (is_array(return_type)) {
+                return nullptr;
+            }
+            return make_RealConstant_util(al, loc, real_constant_get_double(
+                ASR::down_cast<ASR::RealConstant_t>(arg)), elem);
+        }
+        if (!ASR::is_a<ASR::ArrayConstant_t>(*arg) || !is_array(return_type)) {
+            return nullptr;
+        }
+        ASR::ArrayConstant_t *array = ASR::down_cast<ASR::ArrayConstant_t>(arg);
+        int64_t n = get_fixed_size_of_array(array->m_type);
+        if (n < 0) {
+            return nullptr;
+        }
+        Vec<ASR::expr_t*> elements;
+        elements.reserve(al, static_cast<size_t>(n));
+        for (int64_t i = 0; i < n; i++) {
+            ASR::expr_t *element = fetch_ArrayConstant_value(al, array, i);
+            if (element == nullptr || !ASR::is_a<ASR::RealConstant_t>(*element)) {
+                return nullptr;
+            }
+            elements.push_back(al, make_RealConstant_util(al, loc,
+                real_constant_get_double(
+                    ASR::down_cast<ASR::RealConstant_t>(element)), elem));
+        }
+        ASR::ttype_t *src_type = type_get_past_allocatable(
+            type_get_past_pointer(array->m_type));
+        if (!ASR::is_a<ASR::Array_t>(*src_type)) {
+            return nullptr;
+        }
+        ASR::Array_t *src = ASR::down_cast<ASR::Array_t>(src_type);
+        ASR::ttype_t *const_type = TYPE(ASR::make_Array_t(al, loc, elem,
+            src->m_dims, src->n_dims,
+            ASR::array_physical_typeType::FixedSizeArray,
+            ASR::memory_spaceType::Global));
+        void *data = nullptr;
+        if (n > 0) {
+            data = set_ArrayConstant_data(elements.p, elements.n, elem);
+        }
+        return EXPR(make_ArrayConstant_t_util(al, loc, data, const_type,
+            array->m_storage_format));
+    }
+
+    static inline ASR::expr_t* instantiate_Dble(Allocator &al, const Location &loc,
+            SymbolTable *scope, Vec<ASR::ttype_t*>& arg_types, ASR::ttype_t *return_type,
+            Vec<ASR::call_arg_t>& new_args, int64_t /*overload_id*/, int /*index_kind*/) {
+        declare_basic_variables("_lcompilers_dble_" + type_to_str_python_expr(arg_types[0], new_args[0].m_value));
+        fill_func_arg("a", arg_types[0]);
+        auto result = declare(fn_name, return_type, ReturnVar);
+        // Assignment into the result copies. A same-kind RealToReal does not.
+        body.push_back(al, b.Assignment(result,
+            b.r2r_t(args[0], ASRUtils::extract_type(return_type))));
+
+        ASR::symbol_t *f_sym = make_ASR_Function_t(fn_name, fn_symtab, dep, args,
+            body, result, ASR::abiType::Source, ASR::deftypeType::Implementation, nullptr);
+        scope->add_symbol(fn_name, f_sym);
+        return b.Call(f_sym, new_args, return_type, nullptr);
+    }
+
+    // Not used for Fortran `dble`: the frontend builds the node so the
+    // result kind is default_double_kind. This keeps the id registered.
+    static inline ASR::asr_t* create_Dble(Allocator& al, const Location& loc,
+            Vec<ASR::expr_t*>& args, diag::Diagnostics& diag) {
+        if (args.size() != 1 || args[0] == nullptr
+                || !is_real(*expr_type(args[0]))) {
+            append_error(diag, "Unexpected args, Dble expects (real) as arguments", loc);
+            return nullptr;
+        }
+        ASR::ttype_t *return_type = real64;
+        ASR::ttype_t *arg_type = expr_type(args[0]);
+        if (is_array(arg_type)) {
+            ASR::dimension_t* m_dims = nullptr;
+            size_t n_dims = extract_dimensions_from_ttype(arg_type, m_dims);
+            return_type = make_Array_t_util(al, arg_type->base.loc, return_type,
+                m_dims, n_dims, ASR::abiType::Source, false,
+                ASR::array_physical_typeType::DescriptorArray);
+        }
+        Vec<ASR::expr_t*> m_args;
+        m_args.reserve(al, 1);
+        m_args.push_back(al, args[0]);
+        ASR::expr_t *m_value = nullptr;
+        if (all_args_evaluated(m_args)) {
+            Vec<ASR::expr_t*> args_values;
+            args_values.reserve(al, 1);
+            args_values.push_back(al, expr_value(m_args[0]));
+            m_value = eval_Dble(al, loc, return_type, args_values, diag);
+        }
+        return ASR::make_IntrinsicElementalFunction_t(al, loc,
+            static_cast<int64_t>(IntrinsicElementalFunctions::Dble),
+            m_args.p, m_args.n, 0, return_type, m_value);
+    }
+
+}  // namespace Dble
+
 namespace Ifix {
 
     static ASR::expr_t *eval_Ifix(Allocator &al, const Location &loc,
             ASR::ttype_t* /*arg_type*/, Vec<ASR::expr_t*> &args, diag::Diagnostics& /*diag*/) {
         int val = static_cast<int>(ASRUtils::real_constant_get_double(
             ASR::down_cast<ASR::RealConstant_t>(expr_value(args[0]))));
-        LCOMPILERS_ASSERT(ASRUtils::extract_kind_from_ttype_t(expr_type(args[0])) == 4);
+        // Only the real kinds that can be the default real kind.
+        LCOMPILERS_ASSERT(ASRUtils::extract_kind_from_ttype_t(expr_type(args[0])) == 4
+            || ASRUtils::extract_kind_from_ttype_t(expr_type(args[0])) == 8);
         return make_ConstantWithType(make_IntegerConstant_t, val, int32, loc);
     }
 
@@ -4769,9 +4908,8 @@ namespace Ifix {
             SymbolTable *scope, Vec<ASR::ttype_t*>& arg_types, ASR::ttype_t *return_type,
             Vec<ASR::call_arg_t>& new_args, int64_t /*overload_id*/, int /*index_kind*/) {
         declare_basic_variables("_lcompilers_ifix_" + type_to_str_python_expr(arg_types[0], new_args[0].m_value));
-        if (ASRUtils::extract_kind_from_ttype_t(arg_types[0])) {
-            LCOMPILERS_ASSERT(ASRUtils::extract_kind_from_ttype_t(arg_types[0]) == 4);
-        }
+        LCOMPILERS_ASSERT(ASRUtils::extract_kind_from_ttype_t(arg_types[0]) == 4
+            || ASRUtils::extract_kind_from_ttype_t(arg_types[0]) == 8);
         fill_func_arg("a", arg_types[0]);
         auto result = declare(fn_name, return_type, ReturnVar);
         body.push_back(al, b.Assignment(result, b.r2i_t(args[0], int32)));
@@ -6513,13 +6651,13 @@ namespace Cmplx {
         };
         if (is_integer(*arg_types[0])) {
             if (is_integer(*arg_types[1])) {
-                body.push_back(al, b.Assignment(result, EXPR(ASR::make_ComplexConstructor_t(al, loc, b.i2r_t(args[0], real32),  b.i2r_t(args[1], real32), return_type, nullptr))));
+                body.push_back(al, b.Assignment(result, EXPR(ASR::make_ComplexConstructor_t(al, loc, b.i2r_t(args[0], part_type),  b.i2r_t(args[1], part_type), return_type, nullptr))));
             } else if (is_real(*arg_types[1])) {
-                body.push_back(al, b.Assignment(result, EXPR(ASR::make_ComplexConstructor_t(al, loc, b.i2r_t(args[0], real32),  to_part(args[1], arg_types[1]), return_type, nullptr))));
+                body.push_back(al, b.Assignment(result, EXPR(ASR::make_ComplexConstructor_t(al, loc, b.i2r_t(args[0], part_type),  to_part(args[1], arg_types[1]), return_type, nullptr))));
             }
         } else if (is_real(*arg_types[0])) {
             if (is_integer(*arg_types[1])) {
-                body.push_back(al, b.Assignment(result, EXPR(ASR::make_ComplexConstructor_t(al, loc, to_part(args[0], arg_types[0]), b.i2r_t(args[1], real32), return_type, nullptr))));
+                body.push_back(al, b.Assignment(result, EXPR(ASR::make_ComplexConstructor_t(al, loc, to_part(args[0], arg_types[0]), b.i2r_t(args[1], part_type), return_type, nullptr))));
             } else if (is_real(*arg_types[0])) {
                 body.push_back(al, b.Assignment(result, EXPR(ASR::make_ComplexConstructor_t(al, loc, to_part(args[0], arg_types[0]),  to_part(args[1], arg_types[1]), return_type, nullptr))));
             }

@@ -2710,8 +2710,9 @@ ASR::asr_t* getStructInstanceMember_t(Allocator& al, const Location& loc,
         if (base_is_parameter && ASRUtils::is_array(base_expr_type) &&
                 !ASRUtils::is_array(member_type)) {
             n_dims = ASRUtils::extract_dimensions_from_ttype(base_expr_type, m_dims);
-            Vec<ASR::dimension_t> m_dims_vec;
-            m_dims_vec.from_pointer_n(m_dims, n_dims);
+            // A component of an array is not a whole array, so its lower bounds are 1.
+            Vec<ASR::dimension_t> m_dims_vec = make_dimensions_with_lower_bounds_one(
+                al, loc, m_dims, n_dims);
             member_type = ASRUtils::duplicate_type(al, member_type, &m_dims_vec);
         }
 
@@ -3686,6 +3687,35 @@ ASR::symbol_t* resolve_struct_assign_symbol(ASR::expr_t* expression) {
         ASRUtils::symbol_get_past_external(struct_sym)));
 }
 
+// Whether intrinsic assignment applies to a variable of type `target_type`
+// and an expression of type `value_type` that are both of intrinsic type:
+// both numeric or of the same type (Table 10.8), and the expression is a
+// scalar or has the rank of the variable.
+static bool is_intrinsic_assignment(ASR::ttype_t* target_type,
+        ASR::ttype_t* value_type) {
+    ASR::ttype_t* target_elem = ASRUtils::extract_type(target_type);
+    ASR::ttype_t* value_elem = ASRUtils::extract_type(value_type);
+    auto is_numeric = [](ASR::ttype_t* t) {
+        return ASR::is_a<ASR::Integer_t>(*t) ||
+            ASR::is_a<ASR::UnsignedInteger_t>(*t) ||
+            ASR::is_a<ASR::Real_t>(*t) || ASR::is_a<ASR::Complex_t>(*t);
+    };
+    auto is_intrinsic = [&](ASR::ttype_t* t) {
+        return is_numeric(t) || ASR::is_a<ASR::Logical_t>(*t) ||
+            ASR::is_a<ASR::String_t>(*t);
+    };
+    if (!is_intrinsic(target_elem) || !is_intrinsic(value_elem)) {
+        return false;
+    }
+    if (!(is_numeric(target_elem) && is_numeric(value_elem)) &&
+            target_elem->type != value_elem->type) {
+        return false;
+    }
+    int value_rank = ASRUtils::extract_n_dims_from_ttype(value_type);
+    return value_rank == 0 ||
+        value_rank == ASRUtils::extract_n_dims_from_ttype(target_type);
+}
+
 bool use_overloaded_assignment(ASR::expr_t* target, ASR::expr_t* value,
                                SymbolTable* curr_scope, ASR::asr_t*& asr,
                                Allocator &al, const Location& loc,
@@ -3695,6 +3725,14 @@ bool use_overloaded_assignment(ASR::expr_t* target, ASR::expr_t* value,
     ASR::ttype_t *target_type = ASRUtils::type_get_past_allocatable(ASRUtils::expr_type(target));
     ASR::ttype_t *value_type = ASRUtils::type_get_past_allocatable(ASRUtils::expr_type(value));
     bool found = false;
+    // A defined assignment cannot redefine an intrinsic assignment
+    // (15.4.3.4.3), but a specific with a class(*) dummy accepts intrinsic
+    // operands too. As GFortran and Flang do, keep the intrinsic assignment
+    // when it applies, otherwise every such assignment, including those in
+    // the specific itself, would call the specific.
+    if (is_intrinsic_assignment(target_type, value_type)) {
+        return false;
+    }
     ASR::symbol_t* sym = curr_scope->resolve_symbol("~assign");
     ASR::expr_t* expr_dt = nullptr;
     if (!sym) {
@@ -11024,7 +11062,7 @@ bool is_aggregate_type(ASR::ttype_t* asr_type) {
               ASR::is_a<ASR::TypeParameter_t>(*asr_type));
 }
 
-Vec<ASR::dimension_t> make_complex_dimensions_bounds(Allocator& al,
+Vec<ASR::dimension_t> make_dimensions_with_lower_bounds_one(Allocator& al,
         const Location &loc, ASR::dimension_t* m_dims, int n_dims) {
     Vec<ASR::dimension_t> dim_vec;
     dim_vec.reserve(al, n_dims);
@@ -11439,7 +11477,8 @@ bool is_same_type_pointer(ASR::ttype_t* source, ASR::ttype_t* dest) {
     return res;
 }
 
-int extract_kind_str(char* m_n, char *&kind_str) {
+int extract_kind_str(char* m_n, char *&kind_str, int default_kind,
+        int double_kind) {
     char *p = m_n;
     while (*p != '\0') {
         if (*p == '_') {
@@ -11455,7 +11494,7 @@ int extract_kind_str(char* m_n, char *&kind_str) {
         }
         if (*p == 'd' || *p == 'D') {
             // Double precision
-            return 8;
+            return double_kind;
         }
         if (*p == 'q' || *p == 'Q') {
             // Quad precision (real(16))
@@ -11463,7 +11502,7 @@ int extract_kind_str(char* m_n, char *&kind_str) {
         }
         p++;
     }
-    return 4;
+    return default_kind;
 }
 
 void collect_allocatable_array_members(ASR::Struct_t* st,
@@ -12455,7 +12494,7 @@ ASR::symbol_t* import_struct_type(Allocator& al, ASR::symbol_t* struct_sym,
             upt_symtab, s2c(al, struct_name), nullptr, nullptr, 0,
             nullptr, 0, nullptr, 0, ASR::abiType::Source,
             ASR::accessType::Public, false, true, false, nullptr, 0,
-            nullptr, nullptr, nullptr, 0);
+            nullptr, nullptr, nullptr, 0, nullptr);
         ASR::symbol_t* new_sym = ASR::down_cast<ASR::symbol_t>(dtype);
         ASR::ttype_t* sig = ASRUtils::make_StructType_t_util(
             al, struct_sym->base.loc, new_sym, true);
@@ -15839,10 +15878,24 @@ void ReplaceWithFunctionParamVisitor::replace_Var(ASR::Var_t* x) {
     }
 }
 
+// Copies a procedure argument's type so dimension and length expressions can
+// mention FunctionParam, but keeps a derived type as the one node stored for
+// its definition. A deep copy of StructType is the expanded component tree.
+class ShareStructTypeDuplicator
+    : public ASR::BaseExprStmtDuplicator<ShareStructTypeDuplicator> {
+public:
+    ShareStructTypeDuplicator(Allocator &al_)
+        : ASR::BaseExprStmtDuplicator<ShareStructTypeDuplicator>(al_) {}
+
+    ASR::asr_t* duplicate_StructType(ASR::StructType_t* x) {
+        return (ASR::asr_t*) x;
+    }
+};
+
 ASR::ttype_t* ReplaceWithFunctionParamVisitor::replace_args_with_FunctionParam(ASR::ttype_t* t, SymbolTable* current_scope) {
     this->current_scope = current_scope;
 
-    ASRUtils::ExprStmtDuplicator duplicator(al);
+    ShareStructTypeDuplicator duplicator(al);
     duplicator.allow_procedure_calls = true;
 
     // We need to substitute all direct argument variable references with
@@ -16375,7 +16428,8 @@ ASR::symbol_t* SymbolDuplicator::duplicate_Struct(ASR::Struct_t* struct_type_t,
         struct_type_t->m_is_sequence,
         struct_type_t->m_initializers, struct_type_t->n_initializers, struct_type_t->m_alignment,
         struct_type_t->m_parent,
-        struct_type_t->m_kind_params, struct_type_t->n_kind_params));
+        struct_type_t->m_kind_params, struct_type_t->n_kind_params,
+        struct_type_t->m_kind_template));
 }
 
 ASR::symbol_t* SymbolDuplicator::duplicate_Enum(ASR::Enum_t* enum_t,

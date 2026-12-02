@@ -1,0 +1,13 @@
+{
+    "basename": "asr-struct_kind_template_is_function-f2f1582",
+    "cmd": "lfortran --show-asr --no-color {infile} -o {outfile}",
+    "infile": "tests/asr/verify/struct_kind_template_is_function.asr",
+    "infile_hash": "0c1b539dd90b7d1407c2ecedf64eb69fd23adc559cbbc6416b959437",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "asr-struct_kind_template_is_function-f2f1582.stderr",
+    "stderr_hash": "77aad9c8b1110b8b4995a7b433928f6a65b7c44d540e4b16f5167462",
+    "returncode": 2
+}

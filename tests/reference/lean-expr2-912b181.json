@@ -1,0 +1,13 @@
+{
+    "basename": "lean-expr2-912b181",
+    "cmd": "lfortran --no-color --show-lean {infile}",
+    "infile": "tests/../examples/expr2.f90",
+    "infile_hash": "23ac0e712b245dde964baceeaa637cdb9249b5124fe55d728e469de1",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": "lean-expr2-912b181.stdout",
+    "stdout_hash": "e76b13b0dde342372b57580b04a311ed2b4aece972bca92e0f19848a",
+    "stderr": null,
+    "stderr_hash": null,
+    "returncode": 0
+}

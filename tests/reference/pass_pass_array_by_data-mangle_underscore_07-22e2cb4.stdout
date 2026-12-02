@@ -7,6 +7,170 @@
                     (SymbolTable
                         2
                         {
+                            show:
+                                (Function
+                                    (SymbolTable
+                                        3
+                                        {
+                                            1_mangle_underscore_07_show_v_k:
+                                                (ExternalSymbol
+                                                    3
+                                                    1_mangle_underscore_07_show_v_k
+                                                    4 k
+                                                    v
+                                                    []
+                                                    k
+                                                    Private
+                                                ),
+                                            d:
+                                                (Variable
+                                                    3
+                                                    d
+                                                    []
+                                                    Local
+                                                    ()
+                                                    ()
+                                                    Default
+                                                    (StructType
+                                                        [(Integer 4)]
+                                                        []
+                                                        .true.
+                                                        .false.
+                                                    )
+                                                    3 v
+                                                    Source
+                                                    Public
+                                                    Required
+                                                    .false.
+                                                    .false.
+                                                    .false.
+                                                    ()
+                                                    .false.
+                                                    .false.
+                                                    .false.
+                                                    NotMethod
+                                                    ()
+                                                    []
+                                                    ()
+                                                ),
+                                            v:
+                                                (Struct
+                                                    (SymbolTable
+                                                        4
+                                                        {
+                                                            k:
+                                                                (Variable
+                                                                    4
+                                                                    k
+                                                                    []
+                                                                    Local
+                                                                    (IntegerConstant 5 (Integer 4) Decimal)
+                                                                    (IntegerConstant 5 (Integer 4) Decimal)
+                                                                    Default
+                                                                    (Integer 4)
+                                                                    ()
+                                                                    Source
+                                                                    Public
+                                                                    Required
+                                                                    .false.
+                                                                    .false.
+                                                                    .false.
+                                                                    ()
+                                                                    .false.
+                                                                    .false.
+                                                                    .false.
+                                                                    NotMethod
+                                                                    ()
+                                                                    []
+                                                                    ()
+                                                                )
+                                                        })
+                                                    v
+                                                    (StructType
+                                                        [(Integer 4)]
+                                                        []
+                                                        .true.
+                                                        .false.
+                                                    )
+                                                    []
+                                                    [k]
+                                                    []
+                                                    Source
+                                                    Public
+                                                    .false.
+                                                    .false.
+                                                    .false.
+                                                    []
+                                                    ()
+                                                    ()
+                                                    []
+                                                    ()
+                                                ),
+                                            x:
+                                                (Variable
+                                                    3
+                                                    x
+                                                    []
+                                                    In
+                                                    ()
+                                                    ()
+                                                    Default
+                                                    (Array
+                                                        (Real 4)
+                                                        [(()
+                                                        ())]
+                                                        DescriptorArray
+                                                        Global
+                                                    )
+                                                    ()
+                                                    Source
+                                                    Public
+                                                    Required
+                                                    .false.
+                                                    .false.
+                                                    .false.
+                                                    ()
+                                                    .false.
+                                                    .false.
+                                                    .false.
+                                                    NotMethod
+                                                    ()
+                                                    []
+                                                    ()
+                                                )
+                                        })
+                                    show
+                                    (FunctionType
+                                        [(Array
+                                            (Real 4)
+                                            [(()
+                                            ())]
+                                            DescriptorArray
+                                            Global
+                                        )]
+                                        ()
+                                        Source
+                                        Interface
+                                        ()
+                                        .false.
+                                        .false.
+                                        .false.
+                                        .false.
+                                        .false.
+                                        []
+                                        .false.
+                                        Host
+                                    )
+                                    []
+                                    [(Var 3 x)]
+                                    []
+                                    ()
+                                    Public
+                                    .true.
+                                    .true.
+                                    ()
+                                    (.true.)
+                                ),
                             show_real____0:
                                 (Function
                                     (SymbolTable
@@ -130,6 +294,7 @@
                                                     ()
                                                     ()
                                                     []
+                                                    ()
                                                 ),
                                             x:
                                                 (Variable
@@ -264,7 +429,7 @@
                     []
                     [(SubroutineCall
                         2 show_real____0
-                        2 show_real____0
+                        2 show
                         [((ArrayPhysicalCast
                             (ArrayConstant
                                 8

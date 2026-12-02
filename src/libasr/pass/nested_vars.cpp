@@ -1494,7 +1494,7 @@ public:
             members_scope, s2c(al, type_name), nullptr, dependencies.p,
             dependencies.size(), member_names.p, member_names.size(), nullptr, 0,
             ASR::abiType::Source, ASR::accessType::Public, false, false, false,
-            nullptr, 0, nullptr, nullptr, nullptr, 0));
+            nullptr, 0, nullptr, nullptr, nullptr, 0, nullptr));
         ASR::down_cast<ASR::Struct_t>(frame.type)->m_struct_signature =
             ASRUtils::make_StructType_t_util(al, loc, frame.type, true);
         host->add_symbol(type_name, frame.type);
@@ -2188,7 +2188,7 @@ public:
             loc, members_scope, s2c(al, type_name), nullptr, dependencies.p,
             dependencies.size(), member_names.p, member_names.size(), nullptr, 0,
             ASR::abiType::Source, ASR::accessType::Public, false, false, false,
-            nullptr, 0, nullptr, nullptr, nullptr, 0));
+            nullptr, 0, nullptr, nullptr, nullptr, 0, nullptr));
         ASR::down_cast<ASR::Struct_t>(type)->m_struct_signature =
             ASRUtils::make_StructType_t_util(al, loc, type, true);
         host->add_symbol(type_name, type);
@@ -2679,9 +2679,9 @@ public:
 
     // In the declarations of the variables and interface bodies of host
     // `f` that wrap_body does not move, and in the interface of `f`,
-    // replaces LBOUND, UBOUND and SIZE of a moved array by the bounds the
-    // array is declared with, so that they do not keep the host from being
-    // wrapped (#16610). It runs before the frame of the host is made,
+    // replaces LBOUND, UBOUND, SIZE and SHAPE of a moved array by the bounds
+    // the array is declared with, so that they do not keep the host from
+    // being wrapped (#16610). It runs before the frame of the host is made,
     // since a local can become a named constant (keep_defined_on_entry).
     // This is an interim workaround, to be replaced by an explicit point in
     // ASR where the locals of a procedure go out of scope (#16575), after

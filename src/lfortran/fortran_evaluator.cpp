@@ -43,6 +43,7 @@
 #include <libasr/codegen/asr_to_c.h>
 #include <libasr/codegen/asr_to_wasm.h>
 #include <libasr/codegen/asr_to_julia.h>
+#include <libasr/codegen/asr_to_lean.h>
 #include <libasr/codegen/asr_to_cuda.h>
 #include <libasr/codegen/asr_to_metal.h>
 #include <libasr/codegen/asr_to_fortran.h>
@@ -1523,6 +1524,15 @@ static void relink_copied_symbols(Allocator &al, SymbolTable *scope,
                     st->m_parent = copy;
                 }
             }
+            // A kind specialization names its template in the same way.
+            if (st->m_kind_template != nullptr) {
+                ASR::symbol_t *copy = scope->resolve_symbol(
+                    ASRUtils::symbol_name(st->m_kind_template));
+                if (copy != nullptr && ASR::is_a<ASR::Struct_t>(
+                        *ASRUtils::symbol_get_past_external(copy))) {
+                    st->m_kind_template = copy;
+                }
+            }
             relink_copied_symbols(al, st->m_symtab, tu);
         } else if (ASR::is_a<ASR::Module_t>(*s)
                 || ASR::is_a<ASR::Program_t>(*s)
@@ -2020,6 +2030,39 @@ Result<std::string> FortranEvaluator::get_julia(const std::string &code,
     symbol_table = old_symbol_table;
     if (asr.ok) {
         return asr_to_julia(al, *asr.result, diagnostics);
+    } else {
+        LCOMPILERS_ASSERT(diagnostics.has_error())
+        return asr.error;
+    }
+}
+
+Result<std::string> FortranEvaluator::get_lean(const std::string &code,
+    LocationManager &lm, diag::Diagnostics &diagnostics,
+    const std::string &filename)
+{
+    // Src -> AST -> ASR -> Lean
+    SymbolTable *old_symbol_table = symbol_table;
+    symbol_table = nullptr;
+    Result<ASR::TranslationUnit_t*> asr = get_asr2(code, lm, diagnostics);
+    symbol_table = old_symbol_table;
+    if (asr.ok) {
+        return asr_to_lean(*asr.result, diagnostics, filename);
+    } else {
+        LCOMPILERS_ASSERT(diagnostics.has_error())
+        return asr.error;
+    }
+}
+
+Result<std::string> FortranEvaluator::get_lean_exec(const std::string &code,
+    LocationManager &lm, diag::Diagnostics &diagnostics,
+    const std::string &filename)
+{
+    SymbolTable *old_symbol_table = symbol_table;
+    symbol_table = nullptr;
+    Result<ASR::TranslationUnit_t*> asr = get_asr2(code, lm, diagnostics);
+    symbol_table = old_symbol_table;
+    if (asr.ok) {
+        return asr_to_lean_exec(*asr.result, diagnostics, filename);
     } else {
         LCOMPILERS_ASSERT(diagnostics.has_error())
         return asr.error;

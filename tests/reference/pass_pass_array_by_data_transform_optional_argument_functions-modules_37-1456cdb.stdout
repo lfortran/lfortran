@@ -64,6 +64,427 @@
                                     s
                                     Private
                                 ),
+                            build_package:
+                                (Function
+                                    (SymbolTable
+                                        9
+                                        {
+                                            associate_block:
+                                                (AssociateBlock
+                                                    (SymbolTable
+                                                        12
+                                                        {
+                                                            target:
+                                                                (Variable
+                                                                    12
+                                                                    target
+                                                                    []
+                                                                    Local
+                                                                    ()
+                                                                    ()
+                                                                    Default
+                                                                    (Pointer
+                                                                        (StructType
+                                                                            [(Allocatable
+                                                                                (String 1 () DeferredLength DescriptorString)
+                                                                            )]
+                                                                            []
+                                                                            .true.
+                                                                            .false.
+                                                                        )
+                                                                    )
+                                                                    2 build_target_t
+                                                                    Source
+                                                                    Private
+                                                                    Required
+                                                                    .false.
+                                                                    .false.
+                                                                    .false.
+                                                                    ()
+                                                                    .false.
+                                                                    .false.
+                                                                    .false.
+                                                                    NotMethod
+                                                                    ()
+                                                                    []
+                                                                    ()
+                                                                )
+                                                        })
+                                                    associate_block
+                                                    [(Associate
+                                                        (Var 12 target)
+                                                        (StructInstanceMember
+                                                            (ArrayItem
+                                                                (Var 9 targets)
+                                                                [(()
+                                                                (Var 9 i)
+                                                                ())]
+                                                                (StructType
+                                                                    [(Pointer
+                                                                        (StructType
+                                                                            []
+                                                                            []
+                                                                            .true.
+                                                                            .false.
+                                                                        )
+                                                                    )]
+                                                                    []
+                                                                    .true.
+                                                                    .false.
+                                                                )
+                                                                ColMajor
+                                                                ()
+                                                                .false.
+                                                            )
+                                                            2 1_build_target_ptr_ptr
+                                                            (Pointer
+                                                                (StructType
+                                                                    [(Allocatable
+                                                                        (String 1 () DeferredLength DescriptorString)
+                                                                    )]
+                                                                    []
+                                                                    .true.
+                                                                    .false.
+                                                                )
+                                                            )
+                                                            ()
+                                                        )
+                                                        NoPointerBounds
+                                                    )
+                                                    (Assignment
+                                                        (StructInstanceMember
+                                                            (Var 9 temp)
+                                                            2 1_string_t_s
+                                                            (Allocatable
+                                                                (String 1 () DeferredLength DescriptorString)
+                                                            )
+                                                            ()
+                                                        )
+                                                        (StructInstanceMember
+                                                            (Var 12 target)
+                                                            2 1_build_target_t_output_dir
+                                                            (Allocatable
+                                                                (String 1 () DeferredLength DescriptorString)
+                                                            )
+                                                            ()
+                                                        )
+                                                        ()
+                                                        .false.
+                                                        .false.
+                                                        .false.
+                                                        .false.
+                                                    )
+                                                    (Assignment
+                                                        (Var 9 build_dirs)
+                                                        (ArrayConstructor
+                                                            [(Var 9 build_dirs)
+                                                            (Var 9 temp)]
+                                                            (Array
+                                                                (StructType
+                                                                    [(Allocatable
+                                                                        (String 1 () DeferredLength DescriptorString)
+                                                                    )]
+                                                                    []
+                                                                    .true.
+                                                                    .false.
+                                                                )
+                                                                [((IntegerConstant 1 (Integer 4) Decimal)
+                                                                ())]
+                                                                DescriptorArray
+                                                                Global
+                                                            )
+                                                            ()
+                                                            ColMajor
+                                                            ()
+                                                        )
+                                                        ()
+                                                        .false.
+                                                        .false.
+                                                        .false.
+                                                        .false.
+                                                    )]
+                                                ),
+                                            build_dirs:
+                                                (Variable
+                                                    9
+                                                    build_dirs
+                                                    []
+                                                    Local
+                                                    ()
+                                                    ()
+                                                    Default
+                                                    (Allocatable
+                                                        (Array
+                                                            (StructType
+                                                                [(Allocatable
+                                                                    (String 1 () DeferredLength DescriptorString)
+                                                                )]
+                                                                []
+                                                                .true.
+                                                                .false.
+                                                            )
+                                                            [(()
+                                                            ())]
+                                                            DescriptorArray
+                                                            Global
+                                                        )
+                                                    )
+                                                    2 string_t
+                                                    Source
+                                                    Public
+                                                    Required
+                                                    .false.
+                                                    .false.
+                                                    .false.
+                                                    ()
+                                                    .false.
+                                                    .false.
+                                                    .false.
+                                                    NotMethod
+                                                    ()
+                                                    []
+                                                    ()
+                                                ),
+                                            i:
+                                                (Variable
+                                                    9
+                                                    i
+                                                    []
+                                                    Local
+                                                    ()
+                                                    ()
+                                                    Default
+                                                    (Integer 4)
+                                                    ()
+                                                    Source
+                                                    Public
+                                                    Required
+                                                    .false.
+                                                    .false.
+                                                    .false.
+                                                    ()
+                                                    .false.
+                                                    .false.
+                                                    .false.
+                                                    NotMethod
+                                                    ()
+                                                    []
+                                                    ()
+                                                ),
+                                            j:
+                                                (Variable
+                                                    9
+                                                    j
+                                                    []
+                                                    Local
+                                                    ()
+                                                    ()
+                                                    Default
+                                                    (Integer 4)
+                                                    ()
+                                                    Source
+                                                    Public
+                                                    Required
+                                                    .false.
+                                                    .false.
+                                                    .false.
+                                                    ()
+                                                    .false.
+                                                    .false.
+                                                    .false.
+                                                    NotMethod
+                                                    ()
+                                                    []
+                                                    ()
+                                                ),
+                                            model:
+                                                (Variable
+                                                    9
+                                                    model
+                                                    []
+                                                    In
+                                                    ()
+                                                    ()
+                                                    Default
+                                                    (StructType
+                                                        []
+                                                        []
+                                                        .true.
+                                                        .false.
+                                                    )
+                                                    2 fpm_model_t
+                                                    Source
+                                                    Public
+                                                    Required
+                                                    .false.
+                                                    .false.
+                                                    .false.
+                                                    ()
+                                                    .false.
+                                                    .false.
+                                                    .false.
+                                                    NotMethod
+                                                    ()
+                                                    []
+                                                    ()
+                                                ),
+                                            targets:
+                                                (Variable
+                                                    9
+                                                    targets
+                                                    []
+                                                    InOut
+                                                    ()
+                                                    ()
+                                                    Default
+                                                    (Array
+                                                        (StructType
+                                                            [(Pointer
+                                                                (StructType
+                                                                    []
+                                                                    []
+                                                                    .true.
+                                                                    .false.
+                                                                )
+                                                            )]
+                                                            []
+                                                            .true.
+                                                            .false.
+                                                        )
+                                                        [(()
+                                                        ())]
+                                                        DescriptorArray
+                                                        Global
+                                                    )
+                                                    2 build_target_ptr
+                                                    Source
+                                                    Public
+                                                    Required
+                                                    .false.
+                                                    .false.
+                                                    .false.
+                                                    ()
+                                                    .false.
+                                                    .false.
+                                                    .false.
+                                                    NotMethod
+                                                    ()
+                                                    []
+                                                    ()
+                                                ),
+                                            temp:
+                                                (Variable
+                                                    9
+                                                    temp
+                                                    []
+                                                    Local
+                                                    ()
+                                                    ()
+                                                    Default
+                                                    (StructType
+                                                        [(Allocatable
+                                                            (String 1 () DeferredLength DescriptorString)
+                                                        )]
+                                                        []
+                                                        .true.
+                                                        .false.
+                                                    )
+                                                    2 string_t
+                                                    Source
+                                                    Public
+                                                    Required
+                                                    .false.
+                                                    .false.
+                                                    .false.
+                                                    ()
+                                                    .false.
+                                                    .false.
+                                                    .false.
+                                                    NotMethod
+                                                    ()
+                                                    []
+                                                    ()
+                                                ),
+                                            verbose:
+                                                (Variable
+                                                    9
+                                                    verbose
+                                                    []
+                                                    In
+                                                    ()
+                                                    ()
+                                                    Default
+                                                    (Logical 4)
+                                                    ()
+                                                    Source
+                                                    Public
+                                                    Required
+                                                    .false.
+                                                    .false.
+                                                    .false.
+                                                    ()
+                                                    .false.
+                                                    .false.
+                                                    .false.
+                                                    NotMethod
+                                                    ()
+                                                    []
+                                                    ()
+                                                )
+                                        })
+                                    build_package
+                                    (FunctionType
+                                        [(Array
+                                            (StructType
+                                                [(Pointer
+                                                    (StructType
+                                                        []
+                                                        []
+                                                        .true.
+                                                        .false.
+                                                    )
+                                                )]
+                                                []
+                                                .true.
+                                                .false.
+                                            )
+                                            [(()
+                                            ())]
+                                            DescriptorArray
+                                            Global
+                                        )
+                                        (StructType
+                                            []
+                                            []
+                                            .true.
+                                            .false.
+                                        )
+                                        (Logical 4)]
+                                        ()
+                                        Source
+                                        Interface
+                                        ()
+                                        .false.
+                                        .false.
+                                        .false.
+                                        .false.
+                                        .false.
+                                        []
+                                        .false.
+                                        Host
+                                    )
+                                    []
+                                    [(Var 9 targets)
+                                    (Var 9 model)
+                                    (Var 9 verbose)]
+                                    []
+                                    ()
+                                    Public
+                                    .true.
+                                    .true.
+                                    ()
+                                    (.true.)
+                                ),
                             build_package_build_target_ptr____0:
                                 (Function
                                     (SymbolTable
@@ -634,6 +1055,7 @@
                                     ()
                                     ()
                                     []
+                                    ()
                                 ),
                             build_target_t:
                                 (Struct
@@ -690,6 +1112,7 @@
                                     ()
                                     ()
                                     []
+                                    ()
                                 ),
                             cmd_build:
                                 (Function
@@ -830,7 +1253,7 @@
                                     [(Var 10 settings)]
                                     [(SubroutineCall
                                         2 build_package_build_target_ptr____0
-                                        2 build_package_build_target_ptr____0
+                                        2 build_package
                                         [((ArrayPhysicalCast
                                             (Var 10 targets)
                                             DescriptorArray
@@ -904,6 +1327,7 @@
                                     ()
                                     2 fpm_cmd_settings
                                     []
+                                    ()
                                 ),
                             fpm_cmd_settings:
                                 (Struct
@@ -962,6 +1386,7 @@
                                     ()
                                     ()
                                     []
+                                    ()
                                 ),
                             fpm_model_t:
                                 (Struct
@@ -989,6 +1414,7 @@
                                     ()
                                     ()
                                     []
+                                    ()
                                 ),
                             string_t:
                                 (Struct
@@ -1045,6 +1471,7 @@
                                     ()
                                     ()
                                     []
+                                    ()
                                 )
                         })
                     modules_37_fpm_backend

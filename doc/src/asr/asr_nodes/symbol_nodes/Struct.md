@@ -12,7 +12,7 @@ Struct(symbol_table symtab, identifier name, ttype struct_signature,
     identifier* member_functions, abi abi, access access,
     bool is_packed, bool is_abstract, bool is_sequence,
     call_arg* initializers, expr? alignment, symbol? parent,
-    identifier* kind_params)
+    identifier* kind_params, symbol? kind_template)
 ```
 
 ### Arguments
@@ -34,6 +34,7 @@ Struct(symbol_table symtab, identifier name, ttype struct_signature,
 | `alignment` | an explicit alignment in bytes, or `nil`. |
 | `parent` | the type this one extends, or `nil`. |
 | `kind_params` | the names of the kind type parameters of the type. |
+| `kind_template` | for a specialization of a type with kind type parameters, the type it was made from (whose own `kind_template` is `nil`); `nil` otherwise. |
 
 ### Return values
 
@@ -49,6 +50,14 @@ holds the component types.
 `members` is authoritative for layout. The symbol table is a mapping and says
 nothing about order, so a backend that walks components must walk `members` and
 look each name up, never iterate the symbol table.
+
+Kind type parameters are not represented in the types of entities: the
+frontend makes a separate Struct for each combination of kind type parameter
+values a type is used with, its specialization, whose `kind_params` are empty
+and whose Variables of the kind type parameters have the values. Its
+`kind_template` is the type it was made from, in the same symbol table, so
+that SAME_TYPE_AS and EXTENDS_TYPE_OF, which do not consider kind type
+parameters, can treat all the specializations of a type as one type.
 
 A component is read with
 [StructInstanceMember](../expression_nodes/StructInstanceMember.md) and a whole

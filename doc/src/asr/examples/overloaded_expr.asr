@@ -64,6 +64,7 @@
               :alignment nil
               :parent nil
               :kind_params []
+              :kind_template nil
             )
             "vec_add" (Function
               :symtab (SymbolTable

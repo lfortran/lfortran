@@ -5303,3 +5303,106 @@ subroutine cc1_procedure_interface_declared_later()
     procedure(cc1_pidl_b), pointer :: cc1_pidl_a  ! {Error} 'cc1_pidl_a' is used as a procedure interface before this procedure declaration statement declares it
     procedure(cc1_pidl_c), pointer :: cc1_pidl_c  ! {Error} 'cc1_pidl_c' is used as a procedure interface before this procedure declaration statement declares it
 end subroutine
+
+! A PARAMETER statement initializer is a constant expression, as the
+! initializer of a type declaration with the parameter attribute is.
+subroutine cc1_conditional_expr_in_parameter_stmt()
+    integer :: cc1_cepp_k
+    parameter (cc1_cepp_k = ( .true. ? 1 : 0 ))  ! {Error} a conditional expression is not allowed in a constant expression
+end subroutine
+
+! compiler_version() after an earlier error is still reported cleanly.
+subroutine cc1_compiler_version_after_error()
+    use, intrinsic :: iso_fortran_env, only: compiler_version
+    integer :: cc1_cvae_i
+    cc1_cvae_i = cc1_cvae_undeclared  ! {Error} Variable 'cc1_cvae_undeclared' is not declared
+    print *, compiler_version()
+end subroutine
+
+! The `target` argument of `associated` must be a pointer or target
+! variable or function, not an arbitrary expression.
+subroutine associated_target_not_variable_in_continue_compilation_1()
+    implicit none
+    integer, pointer :: a(:)
+    a => null()
+    if (associated(a, 11)) print *, "bad"  ! {Error} 'target' argument of 'associated' intrinsic must be a pointer or target variable or function
+end subroutine
+
+! C938 and C940: the derived-type-spec of an ALLOCATE statement specifies the
+! declared type of a nonpolymorphic allocate-object, or an extension of the
+! declared type of a polymorphic one, with the same kind type parameter values.
+subroutine cc1_allocate_derived_type_spec()
+    type :: cc1_adts_pt(k)
+        integer, kind :: k = 4
+        real(k) :: x
+    end type
+    type, extends(cc1_adts_pt) :: cc1_adts_ext(m)
+        integer, kind :: m = 4
+    end type
+    type :: cc1_adts_plain
+        integer :: v
+    end type
+    type :: cc1_adts_other
+        integer :: v
+    end type
+    type(cc1_adts_pt(4)), allocatable :: cc1_adts_s
+    class(cc1_adts_pt(4)), allocatable :: cc1_adts_p
+    type(cc1_adts_plain), allocatable :: cc1_adts_q
+    integer, allocatable :: cc1_adts_i
+    allocate(cc1_adts_pt(8) :: cc1_adts_s)  ! {Error} the kind type parameter values of the type-spec must be the same as those of the allocate-object
+    allocate(cc1_adts_ext(8, 4) :: cc1_adts_p)  ! {Error} the kind type parameter values of the type-spec must be the same as those of the allocate-object
+    allocate(cc1_adts_plain :: cc1_adts_p)  ! {Error} the type-spec must specify an extension of the declared type of the polymorphic allocate-object
+    allocate(cc1_adts_ext(4, 4) :: cc1_adts_s)  ! {Error} the type-spec must specify the declared type of the nonpolymorphic allocate-object
+    allocate(cc1_adts_other :: cc1_adts_q)  ! {Error} the type-spec must specify the declared type of the nonpolymorphic allocate-object
+    allocate(cc1_adts_pt :: cc1_adts_i)  ! {Error} the type-spec must specify the declared type of the nonpolymorphic allocate-object
+    allocate(cc1_adts_plain(4) :: cc1_adts_q)  ! {Error} derived type `cc1_adts_plain` has no type parameters
+    allocate(cc1_adts_pt(*) :: cc1_adts_s)  ! {Error} the value of the kind type parameter `k` of `cc1_adts_pt` must be a constant expression, not `*`
+    allocate(cc1_adts_pt(k=:) :: cc1_adts_s)  ! {Error} the value of the kind type parameter `k` of `cc1_adts_pt` must be a constant expression, not `:`
+end subroutine
+
+! A kind type parameter of the derived-type-spec of a type guard is a
+! constant expression, not `*` or `:`.
+subroutine cc1_type_guard_kind_star(cc1_tgks_x)
+    type :: cc1_tgks_pt(k)
+        integer, kind :: k = 4
+        real(k) :: x
+    end type
+    class(*), intent(in) :: cc1_tgks_x
+    select type (cc1_tgks_x)
+    type is (cc1_tgks_pt(k=*))  ! {Error} the value of the kind type parameter `k` of `cc1_tgks_pt` must be a constant expression, not `*`
+    end select
+    select type (cc1_tgks_x)
+    class is (cc1_tgks_pt(*))  ! {Error} the value of the kind type parameter `k` of `cc1_tgks_pt` must be a constant expression, not `*`
+    end select
+end subroutine
+
+! C7122: each ac-value of an array constructor with a derived-type-spec is of
+! the type it specifies, with the same kind type parameter values.
+subroutine cc1_array_constructor_derived_type_spec()
+    type :: cc1_acdts_pt(k)
+        integer, kind :: k = 4
+        real(k) :: x
+    end type
+    type :: cc1_acdts_plain
+        integer :: v
+    end type
+    type :: cc1_acdts_other
+        integer :: v
+    end type
+    type(cc1_acdts_pt(8)) :: cc1_acdts_a, cc1_acdts_arr(2)
+    type(cc1_acdts_pt(4)) :: cc1_acdts_c
+    type(cc1_acdts_plain) :: cc1_acdts_p, cc1_acdts_parr(2)
+    type(cc1_acdts_other) :: cc1_acdts_o
+    cc1_acdts_arr = [cc1_acdts_pt(8) :: cc1_acdts_a, cc1_acdts_c]  ! {Error} the kind type parameter values of an array constructor value must be the same as those of the type-spec
+    cc1_acdts_arr = [cc1_acdts_pt :: cc1_acdts_a]  ! {Error} the kind type parameter values of an array constructor value must be the same as those of the type-spec
+    cc1_acdts_parr = [cc1_acdts_plain :: cc1_acdts_p, cc1_acdts_o]  ! {Error} an array constructor value must be of the derived type that the type-spec specifies
+end subroutine
+
+! ACCESS='APPEND' is a non-standard extension: sequential access positioned
+! at the end of the file. The standard spelling is access='sequential',
+! position='append'.
+subroutine cc1_access_append_extension()
+    implicit none
+    integer :: cc1_aa_u
+    open(newunit=cc1_aa_u, file='cc1_access_append.txt', access='append')
+end subroutine cc1_access_append_extension

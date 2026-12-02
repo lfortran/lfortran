@@ -864,6 +864,7 @@ R"(#include <stdio.h>
         intrinsic_module = false;
     }
 
+    void define_types_in_scope(SymbolTable* /*scope*/) {}
     void visit_Program(const ASR::Program_t &x) {
         // Generate code for nested subroutines and functions first:
         SymbolTable* current_scope_copy = current_scope;
@@ -1256,6 +1257,12 @@ R"(#include <stdio.h>
         if (ASRUtils::is_bare_implicit_interface(x)) {
             return;
         }
+        if (ASRUtils::is_abstract_interface(x)) {
+            // Callers append src. An empty buffer emits nothing and does not
+            // repeat the previous procedure.
+            src = "";
+            return;
+        }
         std::string sub = "";
         self().declare_frame_types(*x.m_symtab);
         for (auto &item : x.m_symtab->get_scope()) {
@@ -1339,6 +1346,7 @@ R"(#include <stdio.h>
         if( generate_body ) {
             sub += "\n";
 
+            self().define_types_in_scope(x.m_symtab);
             indentation_level += 1;
             std::string indent(indentation_level*indentation_spaces, ' ');
             std::string decl;
@@ -3768,7 +3776,7 @@ PyMODINIT_FUNC PyInit_lpython_module_)" + fn_name + R"((void) {
                 } else if (right.empty()) {
                     out += var + " >= " + left;
                 } else {
-                    out += left + " <= " + var + " <= " + right;
+                    out += "(" + var + " >= " + left + " && " + var + " <= " + right + ")";
                 }
                 out += ") {\n";
                 bracket_open--;

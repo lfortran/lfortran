@@ -798,11 +798,13 @@ public:
         }
 
         for (char ch='o'; ch<='z'; ch++) {
-            implicit_dictionary[std::string(1, ch)] = ASRUtils::TYPE(ASR::make_Real_t(al, a_loc, 4));
+            implicit_dictionary[std::string(1, ch)] = ASRUtils::TYPE(ASR::make_Real_t(
+                al, a_loc, compiler_options.po.default_real_kind));
         }
 
         for (char ch='a'; ch<='h'; ch++) {
-            implicit_dictionary[std::string(1, ch)] = ASRUtils::TYPE(ASR::make_Real_t(al, a_loc, 4));
+            implicit_dictionary[std::string(1, ch)] = ASRUtils::TYPE(ASR::make_Real_t(
+                al, a_loc, compiler_options.po.default_real_kind));
         }
     }
 
@@ -880,8 +882,13 @@ public:
                     ASR::ttype_t *type = nullptr;
                     //convert the ast_type to asr_type
                     int i_kind = compiler_options.po.default_integer_kind;
-                    int a_kind = (ast_type == AST::decl_typeType::TypeLogical)
-                        ? compiler_options.po.default_integer_kind : 4;
+                    int a_kind = 4;
+                    if (ast_type == AST::decl_typeType::TypeLogical) {
+                        a_kind = compiler_options.po.default_integer_kind;
+                    } else if (ast_type == AST::decl_typeType::TypeReal
+                            || ast_type == AST::decl_typeType::TypeComplex) {
+                        a_kind = compiler_options.po.default_real_kind;
+                    }
                     int a_len = -10;
                     if (attr_type->m_kind != nullptr) {
                        if (attr_type->n_kind == 1) {
@@ -911,7 +918,8 @@ public:
                             break;
                         }
                         case (AST::decl_typeType::TypeDoublePrecision) : {
-                            type = ASRUtils::TYPE(ASR::make_Real_t(al, x.base.base.loc, 8));
+                            type = ASRUtils::TYPE(ASR::make_Real_t(al, x.base.base.loc,
+                                compiler_options.po.default_double_kind));
                             break;
                         }
                         case (AST::decl_typeType::TypeComplex) : {
@@ -974,7 +982,7 @@ public:
         ScopingUnitScope scoping_unit_scope(*this,
             x.class_type == AST::modType::Submodule
                 ? ScopingUnitKind::Submodule : ScopingUnitKind::Module);
-        PendingAttributeScope pending_attribute_scope(*this);
+        PendingAttributeScope pending_attribute_scope(*this, x.m_items, x.n_items);
         ImplicitNoneScope implicit_none_scope(*this, x.m_items, x.n_items);
         assgn_proc_names_locations.clear();
         class_procedures.clear();
@@ -1423,7 +1431,7 @@ public:
             return;
         }
         ScopingUnitScope scoping_unit_scope(*this, ScopingUnitKind::Program);
-        PendingAttributeScope pending_attribute_scope(*this);
+        PendingAttributeScope pending_attribute_scope(*this, x.m_items, x.n_items);
         ImplicitNoneScope implicit_none_scope(*this, x.m_items, x.n_items);
         SymbolTable *parent_scope = current_scope;
         current_scope = al.make_new<SymbolTable>(parent_scope);
@@ -2016,7 +2024,7 @@ public:
             throw SemanticAbort();
         }
 
-        PendingAttributeScope pending_attribute_scope(*this);
+        PendingAttributeScope pending_attribute_scope(*this, x.m_items, x.n_items);
         SymbolTable* parent_scope = current_scope;
         current_scope = al.make_new<SymbolTable>(parent_scope);
         record_procedure_references(current_scope, x.m_items, x.n_items);
@@ -2335,7 +2343,7 @@ public:
 
         SymbolTable *grandparent_scope = current_scope;
         ScopingUnitScope scoping_unit_scope(*this, ScopingUnitKind::Other);
-        PendingAttributeScope pending_attribute_scope(*this);
+        PendingAttributeScope pending_attribute_scope(*this, x.m_items, x.n_items);
         ImplicitNoneScope implicit_none_scope(*this, x.m_items, x.n_items);
         SymbolTable *parent_scope = current_scope;
         current_scope = al.make_new<SymbolTable>(parent_scope);
@@ -3013,7 +3021,7 @@ public:
 
         SymbolTable *grandparent_scope = current_scope;
         ScopingUnitScope scoping_unit_scope(*this, ScopingUnitKind::Other);
-        PendingAttributeScope pending_attribute_scope(*this);
+        PendingAttributeScope pending_attribute_scope(*this, x.m_items, x.n_items);
         ImplicitNoneScope implicit_none_scope(*this, x.m_items, x.n_items);
         SymbolTable *parent_scope = current_scope;
         current_scope = al.make_new<SymbolTable>(parent_scope);
@@ -3306,8 +3314,13 @@ public:
             }
             ASR::ttype_t *type = nullptr;
             int i_kind = compiler_options.po.default_integer_kind;
-            int a_kind = (return_type->m_type == AST::decl_typeType::TypeLogical)
-                ? compiler_options.po.default_integer_kind : 4;
+            int a_kind = 4;
+            if (return_type->m_type == AST::decl_typeType::TypeLogical) {
+                a_kind = compiler_options.po.default_integer_kind;
+            } else if (return_type->m_type == AST::decl_typeType::TypeReal
+                    || return_type->m_type == AST::decl_typeType::TypeComplex) {
+                a_kind = compiler_options.po.default_real_kind;
+            }
             int a_len = 1;
             ASR::expr_t* len_expr = nullptr;
 
@@ -3389,7 +3402,8 @@ public:
                     break;
                 }
                 case (AST::decl_typeType::TypeDoublePrecision) : {
-                    type = ASRUtils::TYPE(ASR::make_Real_t(al, x.base.base.loc, 8));
+                    type = ASRUtils::TYPE(ASR::make_Real_t(al, x.base.base.loc,
+                        compiler_options.po.default_double_kind));
                     break;
                 }
                 case (AST::decl_typeType::TypeComplex) : {
@@ -3397,7 +3411,8 @@ public:
                     break;
                 }
                 case (AST::decl_typeType::TypeDoubleComplex) : {
-                    type = ASRUtils::TYPE(ASR::make_Complex_t(al, x.base.base.loc, 8));
+                    type = ASRUtils::TYPE(ASR::make_Complex_t(al, x.base.base.loc,
+                        compiler_options.po.default_double_kind));
                     break;
                 }
                 case (AST::decl_typeType::TypeLogical) : {
@@ -4520,7 +4535,7 @@ public:
     // storage that every view of a block shares.
     void visit_BlockData(const AST::BlockData_t& x) {
         ScopingUnitScope scoping_unit_scope(*this, ScopingUnitKind::Other);
-        PendingAttributeScope pending_attribute_scope(*this);
+        PendingAttributeScope pending_attribute_scope(*this, x.m_items, x.n_items);
         ImplicitNoneScope implicit_none_scope(*this, x.m_items, x.n_items);
         SymbolTable *parent_scope = current_scope;
         std::string name;
@@ -5609,28 +5624,6 @@ public:
             }
         }
         sync_pdt_specialization_symbols(clss, current_scope);
-    }
-
-    bool is_pdt_instantiation_of(ASR::symbol_t* candidate_sym, ASR::symbol_t* template_sym) {
-        candidate_sym = ASRUtils::symbol_get_past_external(candidate_sym);
-        template_sym = ASRUtils::symbol_get_past_external(template_sym);
-        if (candidate_sym == nullptr || template_sym == nullptr ||
-            !ASR::is_a<ASR::Struct_t>(*candidate_sym) ||
-            !ASR::is_a<ASR::Struct_t>(*template_sym)) {
-            return false;
-        }
-
-        ASR::Struct_t* candidate_struct = ASR::down_cast<ASR::Struct_t>(candidate_sym);
-        ASR::Struct_t* template_struct = ASR::down_cast<ASR::Struct_t>(template_sym);
-        if (template_struct->n_kind_params == 0) {
-            return false;
-        }
-
-        std::string template_name = template_struct->m_name;
-        std::string candidate_name = candidate_struct->m_name;
-        return startswith(candidate_name, template_name + "_") &&
-            ASRUtils::symbol_parent_symtab(candidate_sym) ==
-                ASRUtils::symbol_parent_symtab(template_sym);
     }
 
     bool arg_type_equal_to_class(ASR::expr_t* var_expr, ASR::symbol_t* clss_sym) {

@@ -42,6 +42,7 @@ inline std::string get_intrinsic_subroutine_name(int64_t x) {
         INTRINSIC_SUBROUTINE_NAME_CASE(CoBroadcast)
         INTRINSIC_SUBROUTINE_NAME_CASE(Exit)
         INTRINSIC_SUBROUTINE_NAME_CASE(Pause)
+        INTRINSIC_SUBROUTINE_NAME_CASE(Chdir)
         default : {
             throw LCompilersException("pickle: intrinsic_id not implemented");
         }
@@ -104,6 +105,8 @@ namespace IntrinsicImpureSubroutineRegistry {
             {&Exit::instantiate_Exit, &Exit::verify_args}},
         {static_cast<int64_t>(IntrinsicImpureSubroutines::Pause),
             {&Pause::instantiate_Pause, &Pause::verify_args}},
+        {static_cast<int64_t>(IntrinsicImpureSubroutines::Chdir),
+            {&Chdir::instantiate_Chdir, &Chdir::verify_args}},
         };
         return intrinsic_subroutine_by_id_db;
     }
@@ -121,6 +124,7 @@ namespace IntrinsicImpureSubroutineRegistry {
                 // Legacy F77 alias for get_command_argument.
                 {"getarg", &GetCommandArgument::create_GetCommandArgument},
                 {"getcwd", &GetCwd::create_GetCwdSubroutine},
+                {"chdir", &Chdir::create_Chdir},
                 {"system_clock", &SystemClock::create_SystemClock},
                 {"get_environment_variable", &GetEnvironmentVariable::create_GetEnvironmentVariable},
                 {"execute_command_line", &ExecuteCommandLine::create_ExecuteCommandLine},
@@ -184,6 +188,9 @@ namespace IntrinsicImpureSubroutineRegistry {
             case IntrinsicImpureSubroutines::Exit:
             case IntrinsicImpureSubroutines::Pause:
                 return true;
+            case IntrinsicImpureSubroutines::Chdir:
+                // name, [status]
+                return i == 0;
             case IntrinsicImpureSubroutines::RandomSeed:
                 // size, put, get
                 return i == 1;

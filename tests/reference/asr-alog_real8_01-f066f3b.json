@@ -1,0 +1,13 @@
+{
+    "basename": "asr-alog_real8_01-f066f3b",
+    "cmd": "lfortran --show-asr --no-color {infile} -o {outfile}",
+    "infile": "tests/errors/alog_real8_01.f90",
+    "infile_hash": "4f5b91086f47ea17a39a14ce77a474e5582e9d6100972e0c3e281760",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "asr-alog_real8_01-f066f3b.stderr",
+    "stderr_hash": "cae54e062f5d7b2b0b3fbf62b7044a3191aa80d4335f93b1c9f5a73c",
+    "returncode": 2
+}

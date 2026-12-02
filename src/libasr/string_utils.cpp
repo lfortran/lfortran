@@ -58,23 +58,28 @@ std::vector<std::string> string_split(const std::string &s,
 
 // Splits the string `str` at blanks outside parentheses. Blanks before an
 // opening parenthesis do not split, so `name (args)` is the word `name(args)`.
+// A letter directly after a closing parenthesis outside parentheses starts a
+// new word, so `a(x)b(y)` gives the words `a(x)` and `b(y)`.
 std::vector<std::string> string_split_avoid_parentheses(const std::string &str, bool strs_to_lower) {
     std::vector<std::string> result;
     std::string word;
-    bool in_brackets = false;
+    size_t depth = 0;
     for (char ch : str) {
-        if (ch == ' ' && !in_brackets) {
+        bool letter = (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z');
+        if ((ch == ' ' || (letter && !word.empty() && word.back() == ')'))
+                && depth == 0) {
             if (!word.empty()) {
                 result.push_back(strs_to_lower ? LCompilers::to_lower(word) : word);
                 word.clear();
             }
-        } else {
-            if (ch == '(' && !in_brackets && word.empty() && !result.empty()) {
+        }
+        if (ch != ' ' || depth > 0) {
+            if (ch == '(' && depth == 0 && word.empty() && !result.empty()) {
                 word = result.back();
                 result.pop_back();
             }
-            if (ch == '(') in_brackets = true;
-            if (ch == ')') in_brackets = false;
+            if (ch == '(') depth++;
+            if (ch == ')' && depth > 0) depth--;
             word += ch;
         }
     }

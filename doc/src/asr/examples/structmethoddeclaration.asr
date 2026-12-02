@@ -77,6 +77,7 @@
               :alignment nil
               :parent nil
               :kind_params []
+              :kind_template nil
             )
             "circle_area" (Function
               :symtab (SymbolTable

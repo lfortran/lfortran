@@ -1,0 +1,5 @@
+syntax error: Include file 'include_location_11_nonexistent.inc' not found. If an include path is available, please use the `-I` option to specify it.
+ --> tests/errors/include_location_11.inc:2:9
+  |
+2 | include 'include_location_11_nonexistent.inc'
+  |         ^ 

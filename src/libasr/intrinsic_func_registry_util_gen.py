@@ -308,7 +308,10 @@ intrinsic_funcs_args = {
     "SameTypeAs": [
         {
             "args": [("any", "any")],
-            "return": "logical"
+            "return": "logical",
+            # 1: the comparison of exact dynamic types the compiler makes
+            # itself (ASRUtils::SameTypeAs::exact_dynamic_type).
+            "extra_overload_ids": [1]
         }
     ],
     "ExtendsTypeOf": [
@@ -553,9 +556,10 @@ intrinsic_funcs_args = {
     ],
     "Ifix": [
         {
+            # Any real kind. The frontend requires the default real kind,
+            # which is not a fixed kind 4.
             "args": [("real",)],
             "return": "int32",
-            "kind_validation": [{"first":{0: 4}}]
         }
     ],
     "Idint": [
@@ -1052,7 +1056,10 @@ def add_verify_arg_type_src(func_name):
         no_of_args_msg += f"{no_of_args}"
         else_if = "else if" if i > 0 else "if"
         src += 2 * indent + f"{else_if} (x.n_args == {no_of_args}) " + " {\n"
-        src += 3 * indent + f'ASRUtils::require_impl(x.m_overload_id == {i}, "Overload Id for {func_name} expected to be {i}, found " + std::to_string(x.m_overload_id), x.base.base.loc, diagnostics);\n'
+        overload_ids = [i] + arg_info.get("extra_overload_ids", [])
+        overload_cond = " || ".join(f"x.m_overload_id == {j}" for j in overload_ids)
+        overload_msg = " or ".join(str(j) for j in overload_ids)
+        src += 3 * indent + f'ASRUtils::require_impl({overload_cond}, "Overload Id for {func_name} expected to be {overload_msg}, found " + std::to_string(x.m_overload_id), x.base.base.loc, diagnostics);\n'
         compute_arg_types(3 * indent, no_of_args, "x.m_args")
         allow_polymorphic_arg = arg_info.get("allow_polymorphic_arg", None)
         condition, cond_in_msg = compute_arg_condition(no_of_args, args_lists, allow_polymorphic_arg, "x.m_args")
