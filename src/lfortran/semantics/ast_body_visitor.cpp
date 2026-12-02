@@ -13195,9 +13195,11 @@ public:
         for (auto it = omp_region_body.rbegin(); it != omp_region_body.rend(); ++it) {
             if (!ASR::is_a<ASR::OMPRegion_t>(**it)) continue;
             ASR::OMPRegion_t *region = ASR::down_cast<ASR::OMPRegion_t>(*it);
-            // A stand-alone directive has no end directive
+            // A stand-alone directive and a section have no end directive;
+            // report the construct that needs it
             if (region->m_region != ASR::omp_region_typeType::Barrier
                     && region->m_region != ASR::omp_region_typeType::Taskwait
+                    && region->m_region != ASR::omp_region_typeType::Section
                     && closed_omp_regions.find(region) == closed_omp_regions.end()) {
                 diag.add(Diagnostic("the end directive of this OpenMP construct is missing",
                     Level::Error, Stage::Semantic, {Label("", {region->base.base.loc})}));
