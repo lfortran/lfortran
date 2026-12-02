@@ -5415,3 +5415,18 @@ subroutine cc1_read_item_is_implied_do_var()
     read(cc1_riv_s, *) (cc1_riv_a(cc1_riv_i), cc1_riv_i, cc1_riv_i = 1, 2)  ! {Error} input item cannot be the variable of an implied-do loop that contains it
     read(cc1_riv_s, *) ((cc1_riv_a(cc1_riv_j), cc1_riv_i, cc1_riv_j = 1, 2), cc1_riv_i = 1, 2)  ! {Error} input item cannot be the variable of an implied-do loop that contains it
 end subroutine
+
+! A binding cannot name an internal procedure (#14918).
+subroutine cc1_binding_internal_procedure()
+    type :: cc1_bip_t
+        integer :: i = 0
+    contains
+        procedure :: cc1_bip_set  ! {Error} 'cc1_bip_set' must be a module procedure or an external procedure with an explicit interface
+    end type
+contains
+    subroutine cc1_bip_set(self, i)
+        class(cc1_bip_t), intent(inout) :: self
+        integer, intent(in) :: i
+        self%i = i
+    end subroutine
+end subroutine

@@ -355,6 +355,9 @@ public:
         // Whether these are the module procedures of a module or submodule,
         // and then its specification part.
         bool is_module;
+        // Whether these are the procedures of a template, which are not
+        // internal procedures.
+        bool is_template = false;
         AST::decl_stmt_t **module_items;
         size_t n_module_items;
 
@@ -484,7 +487,8 @@ public:
         for (ContainedProcedureScope *procedures = contained_procedure_scope;
                 procedures; procedures = procedures->enclosing) {
             if (procedures->scope == scope) {
-                return !procedures->is_module && procedures->find(name);
+                return !procedures->is_module && !procedures->is_template
+                    && procedures->find(name);
             }
         }
         return false;
@@ -6465,7 +6469,11 @@ public:
                     later_module_procedure_bindings.push_back(later);
                     continue;
                 }
-                if (proc_sym == nullptr) {
+                // A binding names a module procedure or an external procedure
+                // with an explicit interface, never an internal procedure.
+                if (proc_sym == nullptr || (!is_deferred
+                        && is_internal_procedure_target(proc_sym,
+                            pname.second["procedure"].name))) {
                     if (is_deferred) {
                         diag.add(diag::Diagnostic(
                             "Interface must be specified for DEFERRED binding",
@@ -7265,6 +7273,7 @@ public:
         TemplateLocalStateScope template_state(*this);
         is_template = true;
         ContainedProcedureScope contained_procedures(*this, x.m_contains, x.n_contains);
+        contained_procedures.is_template = true;
         // The type-bound procedures and generic bindings of the derived types
         // declared in the template are added in the template's scope; those
         // of the host's types are added once the host is complete.
