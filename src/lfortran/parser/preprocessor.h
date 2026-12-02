@@ -1,6 +1,8 @@
 #ifndef LFORTRAN_SRC_PARSER_PREPROCESSOR_H
 #define LFORTRAN_SRC_PARSER_PREPROCESSOR_H
 
+#include <set>
+
 #include <libasr/exception.h>
 #include <lfortran/utils.h>
 #include <lfortran/parser/parser.h>
@@ -27,7 +29,9 @@ enum class CPPTokenMode {
     LineControl
 };
 
-// Offsets and lengths of generated C string tokens in expanded macro text.
+// Offsets and lengths of the tokens in expanded macro text that rescanning
+// copies unchanged: generated C string tokens and the names of macros that
+// must not be replaced again (C11 6.10.3.4p2).
 using CPPStringTokens = std::map<size_t, size_t>;
 
 class CPreprocessor
@@ -60,13 +64,17 @@ private:
     // In a macro-expansion context, explicit `newlines` describe a source
     // fragment starting at `current_line`, rather than a replacement body.
     // `string_tokens`, when supplied, maps input spans and is replaced with
-    // output spans, keeping generated C strings opaque to Fortran rescanning.
+    // output spans, keeping generated C strings and macro names that are not
+    // replaced again opaque to Fortran rescanning.
+    // `hideset`, when supplied, holds the macros whose replacement `input` is
+    // being rescanned for: their names are not replaced (C11 6.10.3.4p2).
     Result<std::string> run_spliced(const std::string &input,
         LocationManager &lm, cpp_symtab &macro_definitions,
         diag::Diagnostics &diagnostics, bool macro_expansion,
         const std::vector<uint32_t> *newlines,
         const std::string &filename, CPPTokenMode token_mode,
-        CPPStringTokens *string_tokens=nullptr) const;
+        CPPStringTokens *string_tokens=nullptr,
+        const std::set<std::string> *hideset=nullptr) const;
 };
 
 std::string function_like_macro_expansion(

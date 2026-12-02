@@ -748,7 +748,8 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
         diag::Diagnostics &diagnostics, bool macro_expansion,
         const std::vector<uint32_t> *newlines,
         const std::string &filename, CPPTokenMode token_mode,
-        CPPStringTokens *string_tokens) const {
+        CPPStringTokens *string_tokens,
+        const std::set<std::string> *hideset) const {
     LCOMPILERS_ASSERT(input[input.size()] == '\0');
     bool fixed_form_comments = compiler_options.fixed_form && !macro_expansion;
     unsigned char *string_start=(unsigned char*)(&input[0]);
@@ -1255,6 +1256,14 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
             name {
                 if (!branch_enabled) continue;
                 std::string t = token(tok, cur);
+                if (hideset && hideset->count(t) > 0) {
+                    // The name of a macro found while its own replacement
+                    // is rescanned is not replaced, not even when the text
+                    // is rescanned again (C11 6.10.3.4p2): keep it opaque
+                    if (string_tokens) string_tokens->emplace(output.size(), t.size());
+                    output.append(t);
+                    continue;
+                }
                 if (macro_definitions.find(t) != macro_definitions.end()) {
                     // Per C standard §6.10.3: a function-like macro name
                     // not followed by ( is not treated as a macro invocation
@@ -1308,7 +1317,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                             lm_tmp.files.back().current_line = macro_line;
                             Result<std::string> res = run_spliced(expanded_args[i], lm_tmp,
                                 macro_definitions, diagnostics, true, nullptr, logical_filename,
-                                token_mode, &argument_tokens[i]);
+                                token_mode, &argument_tokens[i], hideset);
                             if (res.ok) {
                                 expanded_args[i] = res.result;
                             } else {
@@ -1332,7 +1341,11 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                         }
                     }
 
-                    // Recursively expand the expansion
+                    // Recursively expand the expansion, in which `t` is not
+                    // replaced again
+                    std::set<std::string> expansion_hideset;
+                    if (hideset) expansion_hideset = *hideset;
+                    expansion_hideset.insert(t);
                     std::string expansion2;
                     int i = 0;
                     while (expansion2 != expansion) {
@@ -1342,7 +1355,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                         lm_tmp.files.back().current_line = macro_line;
                         Result<std::string> res = run_spliced(expansion2, lm_tmp,
                             macro_definitions, diagnostics, true, nullptr, logical_filename,
-                            token_mode, &expansion_tokens);
+                            token_mode, &expansion_tokens, &expansion_hideset);
                         if (res.ok) {
                             expansion = res.result;
                         } else {
