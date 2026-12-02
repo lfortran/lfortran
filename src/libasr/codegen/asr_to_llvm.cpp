@@ -13854,6 +13854,20 @@ public:
             base_data_ptr = base_array_desc;
         }
 
+        llvm::Value* class_elem_size = nullptr;
+        if (ASRUtils::is_class_type(struct_elem_type)) {
+            // The data of a class array is one wrapper {vptr, struct*}; its elements have the dynamic type's size.
+            ASR::Struct_t* class_sym = ASR::down_cast<ASR::Struct_t>(
+                ASRUtils::symbol_get_past_external(struct_sym));
+            llvm::Type* class_llvm_type = llvm_utils->getClassType(class_sym);
+            struct_llvm_type = llvm_utils->getStructType(class_sym, module.get());
+            llvm::Value* vptr = llvm_utils->CreateLoad2(llvm_utils->vptr_type,
+                llvm_utils->create_gep2(class_llvm_type, base_data_ptr, 0));
+            class_elem_size = llvm_utils->get_class_type_size_from_vptr(vptr);
+            base_data_ptr = llvm_utils->CreateLoad2(struct_llvm_type->getPointerTo(),
+                llvm_utils->create_gep2(class_llvm_type, base_data_ptr, 1));
+        }
+
         // Get pointer to the first struct's member
         llvm::Value* first_member_ptr = llvm_utils->create_gep2(
             struct_llvm_type, base_data_ptr, member_idx);
@@ -13882,7 +13896,13 @@ public:
     
         LCOMPILERS_ASSERT(component_size > 0);
 
-        uint64_t stride_multiplier = struct_size / component_size;
+        llvm::Value* stride_multiplier = llvm::ConstantInt::get(
+            arr_descr->get_index_type(), struct_size / component_size);
+        if (class_elem_size) {
+            stride_multiplier = builder->CreateSExtOrTrunc(builder->CreateUDiv(class_elem_size,
+                llvm::ConstantInt::get(class_elem_size->getType(), component_size)),
+                arr_descr->get_index_type());
+        }
 
         if (base_ptype == ASR::array_physical_typeType::DescriptorArray) {
             // Initialize descriptor using the base descriptor, then adjust strides
@@ -13895,9 +13915,7 @@ public:
                 llvm::Value* target_dim_des = arr_descr->get_pointer_to_dimension_descriptor(
                     dim_des_array, dim_idx);
                 llvm::Value* base_stride = arr_descr->get_stride(target_dim_des, true);
-                llvm::Value* new_stride = builder->CreateMul(
-                    base_stride,
-                    llvm::ConstantInt::get(arr_descr->get_index_type(), stride_multiplier));
+                llvm::Value* new_stride = builder->CreateMul(base_stride, stride_multiplier);
                 builder->CreateStore(new_stride, arr_descr->get_stride(target_dim_des, false));
                 builder->CreateStore(llvm::ConstantInt::get(arr_descr->get_index_type(), 1),
                     arr_descr->get_lower_bound(target_dim_des, false));
@@ -13941,8 +13959,7 @@ public:
                 builder->CreateStore(dim_size, arr_descr->get_dimension_size(target_dim_des, false));
 
                 // Stride for first dimension is stride_multiplier, for subsequent it's cumulative
-                llvm::Value* stride = llvm::ConstantInt::get(
-                    arr_descr->get_index_type(), stride_multiplier);
+                llvm::Value* stride = stride_multiplier;
                 if (i > 0) {
                     // Get previous dimension's stride and size
                     llvm::Value* prev_dim_idx = llvm::ConstantInt::get(context, llvm::APInt(32, i - 1));
