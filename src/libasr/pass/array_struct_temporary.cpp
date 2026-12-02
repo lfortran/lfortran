@@ -1796,8 +1796,7 @@ void transform_stmts_impl(Allocator& al, ASR::stmt_t**& m_body, size_t& n_body,
     std::function<void(const ASR::stmt_t&)> visit_stmt,
     Vec<ASR::stmt_t*>** body_after_curr_stmt = nullptr,
     SymbolTable* stack_scope = nullptr,
-    const ExprsWithTargetType* exprs_with_target = nullptr,
-    bool* omit_current_statement = nullptr) {
+    const ExprsWithTargetType* exprs_with_target = nullptr) {
     if( inside_where ) {
         for (size_t i = 0; i < n_body; i++) {
             visit_stmt(*m_body[i]);
@@ -1827,20 +1826,14 @@ void transform_stmts_impl(Allocator& al, ASR::stmt_t**& m_body, size_t& n_body,
             }
             visit_stmt(*m_body[i]);
             size_t statement_pos = current_body->size();
-            bool omit = omit_current_statement != nullptr && *omit_current_statement;
-            if( omit_current_statement != nullptr ) {
-                *omit_current_statement = false;
-            }
-            if( !omit ) {
-                current_body->push_back(al, m_body[i]);
-            }
+            current_body->push_back(al, m_body[i]);
             if( body_after_curr_stmt != nullptr ) {
                 for (size_t j = 0; j < body_after_curr_stmt_vec.size(); j++) {
                     current_body->push_back(al, body_after_curr_stmt_vec[j]);
                 }
                 *body_after_curr_stmt = body_after_curr_stmt_copy;
             }
-            if (scope_results && !omit) {
+            if (scope_results) {
                 scope_stack_result_temporaries(al, stack_scope, *current_body,
                     statement_start, statement_pos, old_symbols, *exprs_with_target);
             }
@@ -3549,36 +3542,6 @@ static bool same_pure_array_call(ASR::FunctionCall_t* first,
     return true;
 }
 
-// A nonelemental array-valued call produces one whole array. It may be the
-// whole right-hand side or a subexpression such as `f(a) + 0`. An elemental
-// call is not included: it stays in the WHERE and runs per true element.
-static bool expr_has_nonelemental_array_call(ASR::expr_t* expr) {
-    if( expr == nullptr ) {
-        return false;
-    }
-    class FindCall: public ASR::BaseWalkVisitor<FindCall> {
-    public:
-        bool found = false;
-        FindCall() {
-            visit_compile_time_value = false;
-        }
-        void visit_FunctionCall(const ASR::FunctionCall_t& x) {
-            if( found ) {
-                return ;
-            }
-            if( !ASRUtils::is_elemental(x.m_name) &&
-                    ASRUtils::is_array(x.m_type) ) {
-                found = true;
-                return ;
-            }
-            ASR::BaseWalkVisitor<FindCall>::visit_FunctionCall(x);
-        }
-        void visit_ttype(const ASR::ttype_t& /*x*/) {}
-    } find;
-    find.visit_expr(*expr);
-    return find.found;
-}
-
 class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
 {
 
@@ -4727,12 +4690,6 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
                  is_vectorise_able(expr))) &&
             (expr->type != allowed_expr)
         ) {
-            // A nonelemental array call in WHERE must run when its statement
-            // is reached, after earlier assignments. A temporary here is
-            // inserted before the whole construct.
-            if( inside_where && expr_has_nonelemental_array_call(expr) ) {
-                return expr;
-            }
             visit_expr(*expr);
             ASR::expr_t* array_var_temporary = call_create_and_allocate_temporary_variable(expr, al, current_body, name_hint, current_scope, exprs_with_target);
             return array_var_temporary;
@@ -5931,29 +5888,7 @@ class ReplaceExprWithTemporary: public ASR::BaseExprReplacer<ReplaceExprWithTemp
     }
 
     void replace_FunctionCall(ASR::FunctionCall_t* x) {
-        // A nonelemental array-valued function in WHERE is evaluated without
-        // masked control (F2023 10.2.3.2). The whole result is saved here,
-        // not one element passed back as the function result. visit_Where
-        // places this insertion after earlier assignments of the construct,
-        // including when the call is not the whole right-hand side.
-        // An elemental function stays in the construct and is evaluated per
-        // true element.
-        bool where_array_result = inside_where &&
-            !ASRUtils::is_elemental(x->m_name) &&
-            ASRUtils::is_array(x->m_type);
-        bool evaluate_once_copy = evaluate_function_references_once;
-        if( where_array_result ) {
-            evaluate_function_references_once = true;
-        }
         prepare_function_actuals(x);
-        evaluate_function_references_once = evaluate_once_copy;
-        if( where_array_result ) {
-            force_replace_current_expr_for_array(current_expr,
-                std::string("_function_call_") + ASRUtils::symbol_name(x->m_name),
-                al, current_body, current_scope, exprs_with_target,
-                is_assignment_target_array_section_item);
-            return ;
-        }
         if( ASRUtils::is_elemental(x->m_name) && !ASR::is_a<ASR::StructType_t>(*x->m_type)) {
             // ASR::Function_t* f = ASR::down_cast<ASR::Function_t>(x->m_name);
             // std::cout << f << "\n";
@@ -6534,9 +6469,6 @@ class ReplaceExprWithTemporaryVisitor:
     ReplaceExprWithTemporary replacer;
     Vec<ASR::stmt_t*>* parent_body_for_where;
     bool inside_where;
-    // visit_Where replaced the statement it is visiting with statements it
-    // already appended to current_body.
-    bool omit_current_statement;
     bool stack_arrays;
     const DummiesSharingActualType& dummies_sharing_actual;
 
@@ -6555,7 +6487,7 @@ class ReplaceExprWithTemporaryVisitor:
         replacer(al, exprs_with_target, realloc_lhs_, call_preparation,
             dummies_sharing_actual_),
         parent_body_for_where(nullptr), inside_where(false),
-        omit_current_statement(false), stack_arrays(stack_arrays_),
+        stack_arrays(stack_arrays_),
         dummies_sharing_actual(dummies_sharing_actual_) {
         replacer.sections_read_in_place = &sections_read_in_place;
         replacer.call_replacer_on_value = false;
@@ -6588,101 +6520,7 @@ class ReplaceExprWithTemporaryVisitor:
     void transform_stmts(ASR::stmt_t **&m_body, size_t &n_body) {
         transform_stmts_impl(al, m_body, n_body, current_body, inside_where,
             [this](const ASR::stmt_t& stmt) { visit_stmt(stmt); }, nullptr,
-            stack_arrays ? current_scope : nullptr, &exprs_with_target,
-            &omit_current_statement);
-    }
-
-    static bool is_where_array_call_assignment(ASR::stmt_t* stmt) {
-        if( !ASR::is_a<ASR::Assignment_t>(*stmt) ) {
-            return false;
-        }
-        ASR::Assignment_t* assignment = ASR::down_cast<ASR::Assignment_t>(stmt);
-        return assignment->m_overloaded == nullptr &&
-            expr_has_nonelemental_array_call(assignment->m_value);
-    }
-
-    static bool stmts_have_where_array_call(ASR::stmt_t** stmts, size_t n) {
-        for( size_t i = 0; i < n; i++ ) {
-            if( is_where_array_call_assignment(stmts[i]) ) {
-                return true;
-            }
-            if( ASR::is_a<ASR::Where_t>(*stmts[i]) ) {
-                ASR::Where_t* nested = ASR::down_cast<ASR::Where_t>(stmts[i]);
-                // A call in the nested mask runs when that construct is
-                // reached, after assignments already executed out here.
-                if( expr_has_nonelemental_array_call(nested->m_test) ||
-                        stmts_have_where_array_call(nested->m_body, nested->n_body) ||
-                        stmts_have_where_array_call(nested->m_orelse, nested->n_orelse) ) {
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
-
-    // Calls in the statements. The construct's own mask is evaluated before
-    // those statements, so it does not by itself require this split.
-    static bool where_has_array_call(const ASR::Where_t& x) {
-        return stmts_have_where_array_call(x.m_body, x.n_body) ||
-            stmts_have_where_array_call(x.m_orelse, x.n_orelse);
-    }
-
-    // A nested construct is emitted on its own when its mask or its
-    // statements contain a call, so the mask call sees enclosing
-    // assignments that have already run and not those that have not.
-    static bool where_orders_array_call(const ASR::Where_t& x) {
-        return expr_has_nonelemental_array_call(x.m_test) ||
-            where_has_array_call(x);
-    }
-
-    ASR::expr_t* logical_not_array(ASR::expr_t* mask) {
-        return ASRUtils::EXPR(ASR::make_LogicalNot_t(
-            al, mask->base.loc, mask, ASRUtils::expr_type(mask), nullptr));
-    }
-
-    ASR::expr_t* logical_and_arrays(ASR::expr_t* left, ASR::expr_t* right) {
-        return ASRUtils::EXPR(ASR::make_LogicalBinOp_t(
-            al, left->base.loc, left, ASR::logicalbinopType::And, right,
-            ASRUtils::expr_type(left), nullptr));
-    }
-
-    // `mask` is the control mask for every statement in this list. A
-    // nonelemental array call is evaluated after the preceding statements,
-    // outside the mask. The assignment that uses the result stays masked.
-    void emit_where_chunk(ASR::expr_t* mask, Vec<ASR::stmt_t*>& chunk) {
-        if( chunk.size() == 0 ) {
-            return ;
-        }
-        ASRUtils::ExprStmtDuplicator duplicator(al);
-        ASR::expr_t* test = duplicator.duplicate_expr(mask);
-        current_body->push_back(al, ASRUtils::STMT(ASR::make_Where_t(
-            al, test->base.loc, test, chunk.p, chunk.size(), nullptr, 0)));
-        chunk.reserve(al, 1);
-    }
-
-    void emit_ordered_where(const ASR::Where_t& x, ASR::expr_t* inherited_mask);
-
-    void emit_masked_where_stmts(ASR::stmt_t** stmts, size_t n, ASR::expr_t* mask) {
-        Vec<ASR::stmt_t*> chunk;
-        chunk.reserve(al, n + 1);
-        for( size_t i = 0; i < n; i++ ) {
-            ASR::stmt_t* stmt = stmts[i];
-            if( is_where_array_call_assignment(stmt) ) {
-                // Flush first. Visiting the statement saves the call into
-                // current_body, which must follow the assignments it reads.
-                emit_where_chunk(mask, chunk);
-                visit_stmt(*stmt);
-                chunk.push_back(al, stmt);
-            } else if( ASR::is_a<ASR::Where_t>(*stmt) &&
-                    where_orders_array_call(*ASR::down_cast<ASR::Where_t>(stmt)) ) {
-                emit_where_chunk(mask, chunk);
-                emit_ordered_where(*ASR::down_cast<ASR::Where_t>(stmt), mask);
-            } else {
-                visit_stmt(*stmt);
-                chunk.push_back(al, stmt);
-            }
-        }
-        emit_where_chunk(mask, chunk);
+            stack_arrays ? current_scope : nullptr, &exprs_with_target);
     }
 
     void visit_WhileLoop(const ASR::WhileLoop_t &x) {
@@ -6741,17 +6579,6 @@ class ReplaceExprWithTemporaryVisitor:
             parent_body_for_where = current_body;
         }
         replacer.inside_where = true;
-        // Split around each nonelemental array call so the call runs after
-        // earlier assignments, even when it is not the whole right-hand
-        // side. The mask is saved once and reused.
-        if( !inside_where_copy && where_has_array_call(x) ) {
-            emit_ordered_where(x, nullptr);
-            omit_current_statement = true;
-            inside_where = false;
-            parent_body_for_where = nullptr;
-            replacer.inside_where = false;
-            return ;
-        }
         // Only the first mask expression of the construct is evaluated
         // before it, where the temporaries of the construct are.
         bool evaluate_once_copy = replacer.evaluate_function_references_once;
@@ -7203,36 +7030,231 @@ class ReplaceExprWithTemporaryVisitor:
 
 };
 
-// F2023 10.2.3.2: the mask is evaluated first and saved, then each
-// assignment runs in order. A nonelemental array function runs when its
-// statement is reached, after earlier assignments and not under the mask,
-// whether or not the call is the whole right-hand side. A call in a nested
-// mask runs when that nested construct is reached. The saved mask is not
-// evaluated again. An elsewhere statement is reached after the where-block.
-void ReplaceExprWithTemporaryVisitor::emit_ordered_where(
-        const ASR::Where_t& x, ASR::expr_t* inherited_mask) {
-    bool evaluate_once_copy = replacer.evaluate_function_references_once;
-    replacer.evaluate_function_references_once = true;
-    ASR::expr_t** current_expr_copy = current_expr;
-    current_expr = const_cast<ASR::expr_t**>(&(x.m_test));
-    call_replacer();
-    current_expr = current_expr_copy;
-    replacer.evaluate_function_references_once = false;
-
-    ASR::expr_t* saved_mask = create_and_allocate_temporary_variable_for_array(
-        x.m_test, "_where_mask_", al, current_body, current_scope,
-        exprs_with_target);
-    LCOMPILERS_ASSERT(ASRUtils::is_array(ASRUtils::expr_type(saved_mask)));
-    ASR::expr_t* body_mask = inherited_mask == nullptr ? saved_mask :
-        logical_and_arrays(inherited_mask, saved_mask);
-    ASR::expr_t* elsewhere_mask = logical_not_array(saved_mask);
-    if( inherited_mask != nullptr ) {
-        elsewhere_mask = logical_and_arrays(inherited_mask, elsewhere_mask);
+// A nonelemental array-valued function reference produces one whole array.
+// An elemental reference is not included: it stays in the WHERE construct
+// and is evaluated per true element.
+static bool is_nonelemental_array_call(ASR::expr_t* expr) {
+    if( !ASR::is_a<ASR::FunctionCall_t>(*expr) ) {
+        return false;
     }
-    emit_masked_where_stmts(x.m_body, x.n_body, body_mask);
-    emit_masked_where_stmts(x.m_orelse, x.n_orelse, elsewhere_mask);
-    replacer.evaluate_function_references_once = evaluate_once_copy;
+    ASR::FunctionCall_t* call = ASR::down_cast<ASR::FunctionCall_t>(expr);
+    return !ASRUtils::is_elemental(call->m_name) &&
+        ASRUtils::is_array(call->m_type);
 }
+
+static bool expr_has_nonelemental_array_call(ASR::expr_t* expr) {
+    if( expr == nullptr ) {
+        return false;
+    }
+    class FindCall: public ASR::BaseWalkVisitor<FindCall> {
+    public:
+        bool found = false;
+        FindCall() {
+            visit_compile_time_value = false;
+        }
+        void visit_FunctionCall(const ASR::FunctionCall_t& x) {
+            if( found ) {
+                return ;
+            }
+            if( is_nonelemental_array_call(
+                    const_cast<ASR::expr_t*>(&x.base)) ) {
+                found = true;
+                return ;
+            }
+            ASR::BaseWalkVisitor<FindCall>::visit_FunctionCall(x);
+        }
+        void visit_ttype(const ASR::ttype_t& /*x*/) {}
+    } find;
+    find.visit_expr(*expr);
+    return find.found;
+}
+
+// F2023 10.2.3.2: the mask of a WHERE construct is evaluated once, then its
+// statements are executed in order. A nonelemental function reference in an
+// assignment or in the mask of a nested construct (or masked ELSEWHERE) is
+// evaluated without masked control when its statement is reached, after the
+// statements before it. Elemental operations stay under the control mask.
+//
+// Before the other visitors of this pass run, such a construct is rewritten
+// into statements outside of it: the mask is saved, every nonelemental array
+// call is assigned to a temporary at its place in that order, and the
+// assignments between them stay in constructs masked by the saved masks.
+// The other visitors then see no such call inside a WHERE construct, whose
+// statements they move before the whole construct.
+class WhereArrayCallOrderer:
+    public PassUtils::PassVisitor<WhereArrayCallOrderer> {
+public:
+
+    WhereArrayCallOrderer(Allocator& al_, ExprsWithTargetType& exprs_with_target_):
+        PassVisitor(al_, nullptr), exprs_with_target(exprs_with_target_) {
+        pass_result.reserve(al, 1);
+    }
+
+    void visit_Where(const ASR::Where_t& x) {
+        if( !stmts_have_array_call(x.m_body, x.n_body) &&
+                !stmts_have_array_call(x.m_orelse, x.n_orelse) ) {
+            // The mask of the outermost construct is evaluated first
+            // anyway, so a call there needs no reordering.
+            return ;
+        }
+        ASR::expr_t* mask = save_mask(x.m_test, nullptr);
+        emit_masked_stmts(x.m_body, x.n_body, mask);
+        emit_masked_stmts(x.m_orelse, x.n_orelse, logical_not(mask));
+    }
+
+private:
+
+    ExprsWithTargetType& exprs_with_target;
+
+    static bool is_array_call_assignment(ASR::stmt_t* stmt) {
+        if( !ASR::is_a<ASR::Assignment_t>(*stmt) ) {
+            return false;
+        }
+        ASR::Assignment_t* assignment = ASR::down_cast<ASR::Assignment_t>(stmt);
+        return assignment->m_overloaded == nullptr &&
+            expr_has_nonelemental_array_call(assignment->m_value);
+    }
+
+    static bool where_has_array_call(ASR::Where_t* x) {
+        return expr_has_nonelemental_array_call(x->m_test) ||
+            stmts_have_array_call(x->m_body, x->n_body) ||
+            stmts_have_array_call(x->m_orelse, x->n_orelse);
+    }
+
+    static bool stmts_have_array_call(ASR::stmt_t** stmts, size_t n) {
+        for( size_t i = 0; i < n; i++ ) {
+            if( is_array_call_assignment(stmts[i]) ||
+                    (ASR::is_a<ASR::Where_t>(*stmts[i]) && where_has_array_call(
+                        ASR::down_cast<ASR::Where_t>(stmts[i]))) ) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // Assigns `value` to a new temporary when this statement is reached.
+    // An allocatable or pointer result is taken as it is. Otherwise, unless
+    // its shape is constant, the temporary is allocatable and is allocated
+    // here: the shape of a result can depend on variables, read through
+    // procedures for an internal function, which a declaration cannot use
+    // before they are defined.
+    ASR::expr_t* save(ASR::expr_t* value, const std::string& name_hint) {
+        const Location& loc = value->base.loc;
+        ASR::ttype_t* type = ASRUtils::expr_type(value);
+        if( ASRUtils::is_allocatable_or_pointer(type) ) {
+            Vec<ASR::stmt_t*>* body = &pass_result;
+            return create_and_allocate_temporary_variable_for_array(value,
+                name_hint, al, body, current_scope, exprs_with_target);
+        }
+        if( !ASRUtils::is_fixed_size_array(type) ) {
+            type = ASRUtils::TYPE(ASRUtils::make_Allocatable_t_util(al, loc,
+                ASRUtils::create_array_type_with_empty_dims(al,
+                    ASRUtils::extract_n_dims_from_ttype(type), type)));
+        }
+        type = normalize_string_temporary_type(al, loc, type, true);
+        ASR::expr_t* temporary = create_temporary_variable_for_array(al, loc,
+            current_scope, name_hint, type, value);
+        insert_allocate_stmt_for_array(al, temporary, value, &pass_result);
+        pass_result.push_back(al, ASRUtils::STMT(make_Assignment_t_util(
+            al, loc, temporary, value, nullptr, exprs_with_target)));
+        return temporary;
+    }
+
+    // Assigns each outermost nonelemental array call of `*expr` to a new
+    // temporary and reads the temporary instead.
+    void hoist_array_calls(ASR::expr_t** expr) {
+        class CallHoister: public ASR::BaseExprReplacer<CallHoister> {
+        public:
+            WhereArrayCallOrderer& v;
+            CallHoister(WhereArrayCallOrderer& v_): v(v_) {
+                call_replacer_on_value = false;
+            }
+            void replace_FunctionCall(ASR::FunctionCall_t* x) {
+                if( !is_nonelemental_array_call(&x->base) ) {
+                    ASR::BaseExprReplacer<CallHoister>::replace_FunctionCall(x);
+                    return ;
+                }
+                *current_expr = v.save(&x->base, "_where_function_result_");
+            }
+            void replace_ArrayPhysicalCast(ASR::ArrayPhysicalCast_t* x) {
+                ASR::expr_t* arg = x->m_arg;
+                ASR::BaseExprReplacer<CallHoister>::replace_ArrayPhysicalCast(x);
+                if( x->m_arg != arg ) {
+                    *current_expr = rebuild_array_physical_cast(v.al, x, x->m_arg);
+                }
+            }
+            void replace_ttype(ASR::ttype_t* /*x*/) {}
+        } hoister(*this);
+        hoister.current_expr = expr;
+        hoister.replace_expr(*expr);
+    }
+
+    ASR::expr_t* duplicate(ASR::expr_t* expr) {
+        ASRUtils::ExprStmtDuplicator duplicator(al);
+        return duplicator.duplicate_expr(expr);
+    }
+
+    ASR::expr_t* logical_not(ASR::expr_t* mask) {
+        return ASRUtils::EXPR(ASR::make_LogicalNot_t(al, mask->base.loc,
+            duplicate(mask), ASRUtils::expr_type(mask), nullptr));
+    }
+
+    ASR::expr_t* logical_and(ASR::expr_t* left, ASR::expr_t* right) {
+        return ASRUtils::EXPR(ASR::make_LogicalBinOp_t(al, left->base.loc,
+            duplicate(left), ASR::logicalbinopType::And, right,
+            ASRUtils::expr_type(left), nullptr));
+    }
+
+    // Saves the mask `test`. Its elemental operations are evaluated only
+    // where `control` is true. The saved mask is false where `control`
+    // is false, so it is the control mask of the nested construct.
+    ASR::expr_t* save_mask(ASR::expr_t* test, ASR::expr_t* control) {
+        hoist_array_calls(&test);
+        if( control == nullptr ) {
+            return save(test, "_where_mask_");
+        }
+        ASR::expr_t* mask = save(duplicate(control), "_where_mask_");
+        Vec<ASR::stmt_t*> body; body.reserve(al, 1);
+        body.push_back(al, ASRUtils::STMT(ASRUtils::make_Assignment_t_util(
+            al, test->base.loc, duplicate(mask), test, nullptr, false, false)));
+        emit_masked(control, body);
+        return mask;
+    }
+
+    void emit_masked(ASR::expr_t* mask, Vec<ASR::stmt_t*>& body) {
+        if( body.size() == 0 ) {
+            return ;
+        }
+        pass_result.push_back(al, ASRUtils::STMT(ASR::make_Where_t(al,
+            mask->base.loc, duplicate(mask), body.p, body.size(), nullptr, 0)));
+        body.reserve(al, 1);
+    }
+
+    // `mask` is the control mask of every statement in `stmts`.
+    void emit_masked_stmts(ASR::stmt_t** stmts, size_t n, ASR::expr_t* mask) {
+        Vec<ASR::stmt_t*> body; body.reserve(al, n);
+        for( size_t i = 0; i < n; i++ ) {
+            if( is_array_call_assignment(stmts[i]) ) {
+                emit_masked(mask, body);
+                hoist_array_calls(&ASR::down_cast<ASR::Assignment_t>(
+                    stmts[i])->m_value);
+                body.push_back(al, stmts[i]);
+            } else if( ASR::is_a<ASR::Where_t>(*stmts[i]) &&
+                    where_has_array_call(ASR::down_cast<ASR::Where_t>(stmts[i])) ) {
+                ASR::Where_t* nested = ASR::down_cast<ASR::Where_t>(stmts[i]);
+                emit_masked(mask, body);
+                ASR::expr_t* nested_mask = save_mask(nested->m_test, mask);
+                emit_masked_stmts(nested->m_body, nested->n_body, nested_mask);
+                emit_masked_stmts(nested->m_orelse, nested->n_orelse,
+                    logical_and(mask, logical_not(nested_mask)));
+            } else {
+                body.push_back(al, stmts[i]);
+            }
+        }
+        emit_masked(mask, body);
+    }
+
+};
 
 bool check_if_ASR_owner_is_module(ASR::asr_t* &asr_owner) {
     return ASR::is_a<ASR::symbol_t>(*asr_owner) && ASR::is_a<ASR::Module_t>(*ASR::down_cast<ASR::symbol_t>(asr_owner));
@@ -7914,6 +7936,8 @@ void pass_array_struct_temporary(Allocator &al, ASR::TranslationUnit_t &unit,
     ASRUtils::RemoveArrayProcessingNodeVisitor remove_array_processing_node_visitor(al);
     remove_array_processing_node_visitor.visit_TranslationUnit(unit);
     ExprsWithTargetType exprs_with_target;
+    WhereArrayCallOrderer where_array_call_orderer(al, exprs_with_target);
+    where_array_call_orderer.visit_TranslationUnit(unit);
     InitialiseExprWithTarget init_expr_with_target(exprs_with_target);
     init_expr_with_target.visit_TranslationUnit(unit);
     TransformVariableInitialiser a(al, exprs_with_target);
