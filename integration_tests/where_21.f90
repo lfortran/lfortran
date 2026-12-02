@@ -1,5 +1,5 @@
 ! A nonelemental array-valued function is the whole right-hand side of a
-! masked WHERE assignment (issue 13685). It is evaluated for every element;
+! masked WHERE assignment (issue 13685). The whole result is evaluated once;
 ! only the assignment is masked.
 module where_21_mod
     implicit none

@@ -46,13 +46,32 @@ contains
         real :: y(size(x,1), size(x,2))
         y = 2*x
     end function
+    ! A nested mask of shape only known at run time, here rank 2
+    subroutine nested_big(x, y)
+        real, intent(in) :: x(:,:)
+        real, intent(inout) :: y(:,:)
+        where (x > 0)
+            where (big(x))
+                y = 1
+            elsewhere
+                y = 2
+            end where
+        end where
+    end subroutine
+
+    pure function big(x) result(y)
+        real, intent(in) :: x(:,:)
+        logical :: y(size(x,1), size(x,2))
+        y = x > 1
+    end function
 end module where_23_mod
 
 program where_23
     use where_23_mod
     implicit none
     real :: a(3), b(3), c(3), d(2,2), e(2,2)
-    integer :: ia(3), ib(3), ic(3), i
+    integer :: i
+    real, allocatable :: f(:,:), g(:,:)
     character(len=3) :: s(3)
     logical :: m(3)
 
@@ -118,7 +137,7 @@ program where_23
             d = d + 1
             e = t2(d)
         end where
-        if (any(e /= 2*(i + 1))) error stop 9
+        if (any(e /= 2*(i + 1))) error stop 8
     end do
     ! the actual of a nonelemental call is itself one
     m = [.true., .true., .true.]
@@ -128,7 +147,7 @@ program where_23
         a = 1
         b = twice(twice(a))
     end where
-    if (any(b /= [4.0, 4.0, 4.0])) error stop 10
+    if (any(b /= [4.0, 4.0, 4.0])) error stop 9
 
     ! the same in a nested mask, which sees a = 0 and not a = 1
     a = 1
@@ -139,6 +158,22 @@ program where_23
             c = 7
         end where
     end where
-    if (any(a /= 0) .or. any(c /= -1)) error stop 11
+    if (any(a /= 0) .or. any(c /= -1)) error stop 10
+    d = reshape([1., -1., 2., -2.], [2,2])
+    e = 0
+    call nested_big(d, e)
+    if (any(e /= reshape([2., 0., 1., 0.], [2,2]))) error stop 11
+
+    allocate(f(2,3), g(2,3))
+    f = reshape([1., -1., 2., -2., 3., -3.], [2,3])
+    g = 0
+    where (f > 0)
+        where (big(f))
+            g = 1
+        elsewhere
+            g = 2
+        end where
+    end where
+    if (any(g /= reshape([2., 0., 1., 0., 1., 0.], [2,3]))) error stop 12
     print *, "ok"
 end program where_23
