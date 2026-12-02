@@ -7386,6 +7386,17 @@ filename = "errors/include_location_06.f90"
 extrafiles = "errors/include_location_06_module.f90"
 asr_json = true
 
+# Errors raised while prescanning an INCLUDE file are reported in that file:
+# an unterminated literal in a nested INCLUDE file (fixed form) and an
+# unterminated file name of an INCLUDE line in an INCLUDE file (free form)
+[[test]]
+filename = "errors/include_location_07.f"
+ast = true
+
+[[test]]
+filename = "errors/include_location_08.f90"
+ast = true
+
 [[test]]
 filename = "coarray_teams_01.f90"
 fortran = true
