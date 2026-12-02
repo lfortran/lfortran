@@ -3718,6 +3718,8 @@ if (LFORTRAN_BACKEND STREQUAL "llvm" AND NOT LFORTRAN_SMOKE
 endif()
 RUN(NAME derived_types_265 LABELS gfortran llvm) # generic binding of a type declared in a program, internal procedure or module procedure (#14845)
 RUN(NAME derived_types_266 LABELS gfortran llvm) # generic binding of a type in a module procedure naming a later module procedure (#14845)
+RUN(NAME derived_types_267 LABELS gfortran llvm) # generic binding of a type in a procedure extending a type of an enclosing scope (#14845)
+RUN(NAME derived_types_268 LABELS llvm) # generic bindings of types in procedures that GFortran rejects (#14845)
 RUN(NAME derived_types_same_name_01 LABELS gfortran llvm EXTRAFILES derived_types_same_name_01_base.f90 derived_types_same_name_01_small.f90 derived_types_same_name_01_big.f90 EXTRA_ARGS --separate-compilation --realloc-lhs-arrays) # two modules with a private derived type of the same name, vtable and type info must not be shared
 RUN(NAME parent_component_01 LABELS gfortran llvm) # parent component reference, v%a_t, with the types in a program or procedure (#13073)
 RUN(NAME derived_types_vector_subscript_01 LABELS gfortran llvm) # vector subscript then component, c(idx)%n and z(idx)%re (#16913)

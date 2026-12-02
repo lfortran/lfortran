@@ -53,8 +53,8 @@ public:
             class_deferred_procedures.swap(v.class_deferred_procedures);
         }
     };
-    // The same for the generic bindings, which are added in the scope of the
-    // program, procedure or template that declares their derived type.
+    // The same for the generic bindings. Those of the derived types of a
+    // procedure are set aside until its program unit is complete.
     struct GenericClassProcedureScope {
         SymbolTableVisitor &v;
         std::map<std::string, std::map<std::string,
@@ -1245,6 +1245,7 @@ public:
         add_class_procedures();
         add_later_module_procedure_bindings();
         add_generic_class_procedures();
+        add_procedure_generic_class_procedures();
         resolve_proc_pointer_placeholders();
         resolve_pending_proc_ptr_inits();
         evaluate_postponed_calls_to_genericProcedure();
@@ -1424,6 +1425,7 @@ public:
         try {
             add_class_procedures();
             add_generic_class_procedures();
+            add_procedure_generic_class_procedures();
         } catch (SemanticAbort &e) {
             if ( !compiler_options.continue_compilation ) throw e;
         }
@@ -2899,7 +2901,12 @@ public:
         entry_function_args.clear();
         try {
             add_class_procedures();
-            add_procedure_generic_class_procedures();
+            set_aside_procedure_generic_class_procedures();
+            // An external procedure, or a templated one, which can be
+            // instantiated before its host is complete, is a program unit.
+            if (grandparent_scope->parent == nullptr || x.n_temp_args > 0) {
+                add_procedure_generic_class_procedures();
+            }
         } catch (SemanticAbort &e) {
             if ( !compiler_options.continue_compilation ) throw e;
         }
@@ -3857,7 +3864,12 @@ public:
         }
         try {
             add_class_procedures();
-            add_procedure_generic_class_procedures();
+            set_aside_procedure_generic_class_procedures();
+            // An external procedure, or a templated one, which can be
+            // instantiated before its host is complete, is a program unit.
+            if (grandparent_scope->parent == nullptr || x.n_temp_args > 0) {
+                add_procedure_generic_class_procedures();
+            }
         } catch (SemanticAbort &e) {
             if ( !compiler_options.continue_compilation ) throw e;
         }
@@ -6372,10 +6384,14 @@ public:
         std::map<std::string, Location> attributes;
     };
     std::vector<LaterModuleProcedureBinding> later_module_procedure_bindings;
-    // The generic bindings of the derived types declared in such a
-    // procedure, which are added after its specific bindings.
+    // The generic bindings of the derived types declared in a procedure.
+    // They are added once the program unit that contains the procedure is
+    // complete, after all specific bindings, including those added once the
+    // module's procedures are defined.
     struct LaterGenericClassProcedures {
         SymbolTable *scope;
+        // The number of scopes that enclose `scope`.
+        size_t depth;
         std::map<std::string, std::map<std::string,
             std::vector<std::string>>> generic_class_procedures;
         std::map<std::string, std::map<std::string,
@@ -6383,24 +6399,63 @@ public:
     };
     std::vector<LaterGenericClassProcedures> later_generic_class_procedures;
 
-    // Adds the generic bindings of the derived types declared in the
-    // procedure being completed, or, if some of their specific bindings
-    // are added once the module's procedures are defined, sets them aside
-    // to be added after those.
+    // Sets aside the generic bindings of the derived types declared in the
+    // procedure being completed.
+    void set_aside_procedure_generic_class_procedures() {
+        LaterGenericClassProcedures generics;
+        generics.scope = current_scope;
+        generics.depth = 0;
+        for (SymbolTable *s = current_scope->parent; s; s = s->parent) {
+            generics.depth++;
+        }
+        generics.generic_class_procedures.swap(generic_class_procedures);
+        generics.generic_class_procedure_access.swap(
+            generic_class_procedure_access);
+        later_generic_class_procedures.push_back(std::move(generics));
+    }
+
+    // Adds the generic bindings set aside by the procedures nested in the
+    // program unit being completed, the scope of the outer procedures before
+    // the scope of the inner ones. A derived type can only extend a type of
+    // its own scope, of an enclosing scope or of another module, so its
+    // parent then has all its bindings when its generic bindings are added
+    // and the parent's generic bindings are merged.
     void add_procedure_generic_class_procedures() {
-        for (auto &later : later_module_procedure_bindings) {
-            if (later.scope == current_scope) {
-                LaterGenericClassProcedures generics;
-                generics.scope = current_scope;
-                generics.generic_class_procedures.swap(
-                    generic_class_procedures);
-                generics.generic_class_procedure_access.swap(
-                    generic_class_procedure_access);
-                later_generic_class_procedures.push_back(std::move(generics));
-                return;
+        SymbolTable *unit_scope = current_scope;
+        std::vector<LaterGenericClassProcedures> generics, others;
+        for (auto &later : later_generic_class_procedures) {
+            SymbolTable *s = later.scope;
+            while (s != nullptr && s != unit_scope) s = s->parent;
+            if (s == unit_scope) {
+                generics.push_back(std::move(later));
+            } else {
+                others.push_back(std::move(later));
             }
         }
-        add_generic_class_procedures();
+        later_generic_class_procedures.swap(others);
+        std::stable_sort(generics.begin(), generics.end(),
+            [](const LaterGenericClassProcedures &a,
+                    const LaterGenericClassProcedures &b) {
+                return a.depth < b.depth;
+            });
+        GenericClassProcedureScope unit_generics(*this);
+        for (auto &later : generics) {
+            current_scope = later.scope;
+            generic_class_procedures.swap(later.generic_class_procedures);
+            generic_class_procedure_access.swap(
+                later.generic_class_procedure_access);
+            try {
+                add_generic_class_procedures();
+            } catch (SemanticAbort &) {
+                generic_class_procedures.clear();
+                generic_class_procedure_access.clear();
+                if (!compiler_options.continue_compilation) {
+                    current_scope = unit_scope;
+                    throw;
+                }
+            }
+        }
+        current_scope = unit_scope;
     }
 
     void add_later_module_procedure_bindings() {
@@ -6423,23 +6478,6 @@ public:
             } catch (SemanticAbort &) {
                 class_procedures.clear();
                 class_deferred_procedures.clear();
-                if (!compiler_options.continue_compilation) {
-                    current_scope = scope;
-                    throw;
-                }
-            }
-        }
-        std::vector<LaterGenericClassProcedures> generics;
-        generics.swap(later_generic_class_procedures);
-        for (auto &later : generics) {
-            current_scope = later.scope;
-            GenericClassProcedureScope module_generics(*this);
-            generic_class_procedures.swap(later.generic_class_procedures);
-            generic_class_procedure_access.swap(
-                later.generic_class_procedure_access);
-            try {
-                add_generic_class_procedures();
-            } catch (SemanticAbort &) {
                 if (!compiler_options.continue_compilation) {
                     current_scope = scope;
                     throw;
@@ -7408,6 +7446,7 @@ public:
         add_overloaded_procedures();
         add_class_procedures();
         add_generic_class_procedures();
+        add_procedure_generic_class_procedures();
         try {
             add_assignment_procedures();
         } catch (SemanticAbort &) {
