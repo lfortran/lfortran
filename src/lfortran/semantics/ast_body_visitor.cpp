@@ -2526,22 +2526,25 @@ public:
         // dimension of the section, the first one innermost.
         std::vector<ASR::array_index_t> loops;
         std::vector<ASR::expr_t*> loop_vars;
+        std::vector<int64_t> steps(section->n_args, 1);
+        for (size_t i = 0; i < section->n_args; i++) {
+            ASR::expr_t* step = section->m_args[i].m_step;
+            if (step != nullptr && (!ASRUtils::extract_value(
+                    ASRUtils::expr_value(step), steps[i]) || steps[i] <= 0)) {
+                return nullptr;
+            }
+        }
         for (size_t i = 0; i < section->n_args; i++) {
             ASR::array_index_t arg = section->m_args[i];
             if (arg.m_left == nullptr && arg.m_step == nullptr && arg.m_right != nullptr) {
                 args.push_back(al, arg);
                 continue;
             }
-            int64_t step = 1;
-            if (arg.m_step != nullptr && (!ASRUtils::extract_value(
-                    ASRUtils::expr_value(arg.m_step), step) || step <= 0)) {
-                return nullptr;
-            }
             ASR::array_index_t loop;
             loop.loc = arg.loc;
             loop.m_left = arg.m_left ? arg.m_left : b.ArrayLBound(section->m_v, i + 1);
             loop.m_right = arg.m_right ? arg.m_right : b.ArrayUBound(section->m_v, i + 1);
-            loop.m_step = step == 1 ? nullptr : arg.m_step;
+            loop.m_step = steps[i] == 1 ? nullptr : arg.m_step;
             ASR::ttype_t* int_type = ASRUtils::type_get_past_allocatable_pointer(
                 ASRUtils::expr_type(loop.m_left));
             int kind = ASRUtils::extract_kind_from_ttype_t(int_type);
