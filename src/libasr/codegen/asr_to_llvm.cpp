@@ -238,36 +238,44 @@ public:
 // `variable`, such as b(i) in c(b(i)) for the variable i.
 class ElementIndexedByVariable : public ASR::BaseWalkVisitor<ElementIndexedByVariable> {
 public:
-    ASR::symbol_t *variable;
+    const ASR::symbol_t *variable;
     bool found = false;
 
-    explicit ElementIndexedByVariable(ASR::symbol_t *variable_)
+    explicit ElementIndexedByVariable(const ASR::symbol_t *variable_)
         : variable(variable_) {}
 
+    void visit_Var(const ASR::Var_t &x) {
+        found |= subscripts > 0
+            && ASRUtils::symbol_get_past_external(x.m_v) == variable;
+    }
+
     void visit_ArrayItem(const ASR::ArrayItem_t &x) {
-        ReferencedVariables subscripts;
+        visit_expr(*x.m_v);
+        subscripts++;
         for (size_t i = 0; i < x.n_args; i++) {
             if (x.m_args[i].m_right) {
-                subscripts.visit_expr(*x.m_args[i].m_right);
+                visit_expr(*x.m_args[i].m_right);
             }
         }
-        for (ASR::symbol_t *s: subscripts.variables) {
-            found |= s == variable;
-        }
-        ASR::BaseWalkVisitor<ElementIndexedByVariable>::visit_ArrayItem(x);
+        subscripts--;
     }
+
+private:
+    // The number of array elements whose subscripts are being visited.
+    size_t subscripts = 0;
 };
 
 // Whether the body of a DO loop over `variable` contains no other loop and
 // assigns to an array element through a subscript that holds an element
-// indexed by the DO variable, as in c(b(i)) = a(i).
+// indexed by the DO variable, as in c(b(i)) = a(i) or c(b(i))%x = a(i). The
+// bodies of BLOCK and ASSOCIATE constructs are part of the loop body.
 class StoresThroughIndexArray : public ASR::BaseWalkVisitor<StoresThroughIndexArray> {
 public:
-    ASR::symbol_t *variable;
+    const ASR::symbol_t *variable;
     bool indirect_store = false;
     bool nested_loop = false;
 
-    explicit StoresThroughIndexArray(ASR::symbol_t *variable_)
+    explicit StoresThroughIndexArray(const ASR::symbol_t *variable_)
         : variable(variable_) {}
 
     void visit_DoLoop(const ASR::DoLoop_t &) { nested_loop = true; }
@@ -278,15 +286,38 @@ public:
 
     void visit_WhileLoop(const ASR::WhileLoop_t &) { nested_loop = true; }
 
-    void visit_Assignment(const ASR::Assignment_t &x) {
-        if (!ASR::is_a<ASR::ArrayItem_t>(*x.m_target)) {
-            return;
+    void visit_BlockCall(const ASR::BlockCall_t &x) {
+        ASR::Block_t *block = ASR::down_cast<ASR::Block_t>(x.m_m);
+        for (size_t i = 0; i < block->n_body; i++) {
+            visit_stmt(*block->m_body[i]);
         }
-        ASR::ArrayItem_t *target = ASR::down_cast<ASR::ArrayItem_t>(x.m_target);
+    }
+
+    void visit_AssociateBlockCall(const ASR::AssociateBlockCall_t &x) {
+        ASR::AssociateBlock_t *block
+            = ASR::down_cast<ASR::AssociateBlock_t>(x.m_m);
+        for (size_t i = 0; i < block->n_body; i++) {
+            visit_stmt(*block->m_body[i]);
+        }
+    }
+
+    void visit_Assignment(const ASR::Assignment_t &x) {
+        // The subscripts of every array element along the designator.
         ElementIndexedByVariable index_array(variable);
-        for (size_t i = 0; i < target->n_args; i++) {
-            if (target->m_args[i].m_right) {
-                index_array.visit_expr(*target->m_args[i].m_right);
+        ASR::expr_t *part = x.m_target;
+        while (true) {
+            if (ASR::is_a<ASR::ArrayItem_t>(*part)) {
+                ASR::ArrayItem_t *item = ASR::down_cast<ASR::ArrayItem_t>(part);
+                for (size_t i = 0; i < item->n_args; i++) {
+                    if (item->m_args[i].m_right) {
+                        index_array.visit_expr(*item->m_args[i].m_right);
+                    }
+                }
+                part = item->m_v;
+            } else if (ASR::is_a<ASR::StructInstanceMember_t>(*part)) {
+                part = ASR::down_cast<ASR::StructInstanceMember_t>(part)->m_v;
+            } else {
+                break;
             }
         }
         indirect_store |= index_array.found;
@@ -19477,14 +19508,49 @@ public:
 
     // Whether a loop over the DO variable of `head` with this body keeps
     // LLVM's runtime unrolling under --fast. A store through an index array,
-    // as in c(b(i)) = a(i), is not vectorized without scatter instructions,
-    // and such a loop usually runs over a long list of indices, so unrolling
-    // it lets the loads and stores of consecutive iterations overlap.
+    // as in c(b(i)) = a(i), is not vectorized unless the target has scatter
+    // instructions and the element type suits them (complex elements do
+    // not), and such a loop usually runs over a long list of indices, so
+    // unrolling it lets the loads and stores of consecutive iterations
+    // overlap. A loop whose bounds reference the DO variable of an enclosing
+    // loop, such as the loop over one row of a sparse matrix,
+    // do k = rowptr(i), rowptr(i+1) - 1, usually runs a few iterations each
+    // time, so it stays rolled.
     bool keeps_runtime_unrolling(const ASR::do_loop_head_t &head,
             ASR::stmt_t **body, size_t n_body) {
-        if (!ASR::is_a<ASR::Var_t>(*head.m_v)) {
+        if (!compiler_options.po.fast) {
             return false;
         }
+        std::set<const ASR::symbol_t*> enclosing_variables;
+        auto add_variable = [&](ASR::expr_t *v) {
+            if (v && ASR::is_a<ASR::Var_t>(*v)) {
+                enclosing_variables.insert(ASRUtils::symbol_get_past_external(
+                    ASR::down_cast<ASR::Var_t>(v)->m_v));
+            }
+        };
+        for (const ASR::stmt_t *construct: enclosing_constructs) {
+            if (ASR::is_a<ASR::DoLoop_t>(*construct)) {
+                add_variable(ASR::down_cast<ASR::DoLoop_t>(construct)->m_head.m_v);
+            } else if (ASR::is_a<ASR::DoConcurrentLoop_t>(*construct)) {
+                const ASR::DoConcurrentLoop_t *loop
+                    = ASR::down_cast<ASR::DoConcurrentLoop_t>(construct);
+                for (size_t i = 0; i < loop->n_head; i++) {
+                    add_variable(loop->m_head[i].m_v);
+                }
+            }
+        }
+        ReferencedVariables bounds;
+        for (ASR::expr_t *e: {head.m_start, head.m_end, head.m_increment}) {
+            if (e) {
+                bounds.visit_expr(*e);
+            }
+        }
+        for (ASR::symbol_t *v: bounds.variables) {
+            if (enclosing_variables.count(v)) {
+                return false;
+            }
+        }
+        LCOMPILERS_ASSERT(ASR::is_a<ASR::Var_t>(*head.m_v));
         StoresThroughIndexArray stores(ASRUtils::symbol_get_past_external(
             ASR::down_cast<ASR::Var_t>(head.m_v)->m_v));
         for (size_t i = 0; i < n_body; i++) {

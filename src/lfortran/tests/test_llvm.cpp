@@ -1915,6 +1915,31 @@ end module
     }
 }
 
+// The number of loop latches of `fn` marked
+// llvm.loop.unroll.runtime.disable; `latches` is set to the number of
+// latches with loop metadata.
+static size_t runtime_unroll_disabled_latches(llvm::Function &fn,
+        size_t &latches) {
+    size_t rolled = 0;
+    latches = 0;
+    for (llvm::BasicBlock &block: fn) {
+        llvm::MDNode *loop = block.getTerminator()->getMetadata(
+            llvm::LLVMContext::MD_loop);
+        if (!loop) continue;
+        latches++;
+        for (const llvm::MDOperand &op: loop->operands()) {
+            auto *node = llvm::dyn_cast_or_null<llvm::MDNode>(op.get());
+            if (!node || node->getNumOperands() == 0) continue;
+            auto *name = llvm::dyn_cast<llvm::MDString>(node->getOperand(0));
+            if (name && name->getString() ==
+                    "llvm.loop.unroll.runtime.disable") {
+                rolled++;
+            }
+        }
+    }
+    return rolled;
+}
+
 TEST_CASE("LLVM loops storing through an index array runtime unroll under --fast") {
     std::string source = R"(module scatter_unroll_m
 implicit none
@@ -1993,22 +2018,151 @@ end module
                 {"column", "_column_real____0_integer____1_real____2"},
                 {"nested", "_nested_real_______0_integer____1_real_______2"}},
             [&](const std::string &procedure, llvm::Function &fn) {
-                size_t latches = 0, rolled = 0;
-                for (llvm::BasicBlock &block: fn) {
-                    llvm::MDNode *loop = block.getTerminator()->getMetadata(
-                        llvm::LLVMContext::MD_loop);
-                    if (!loop) continue;
-                    latches++;
-                    for (const llvm::MDOperand &op: loop->operands()) {
-                        auto *node = llvm::dyn_cast_or_null<llvm::MDNode>(op.get());
-                        if (!node || node->getNumOperands() == 0) continue;
-                        auto *name = llvm::dyn_cast<llvm::MDString>(node->getOperand(0));
-                        if (name && name->getString() ==
-                                "llvm.loop.unroll.runtime.disable") {
-                            rolled++;
-                        }
-                    }
-                }
+                size_t latches = 0;
+                size_t rolled = runtime_unroll_disabled_latches(fn, latches);
+                CAPTURE(procedure);
+                CAPTURE(fast);
+                CHECK(rolled == latches);
+                CHECK(rolled == (fast ? rolled_loops[procedure] : 0u));
+            });
+    }
+}
+
+TEST_CASE("LLVM index array stores in loop nests and constructs under --fast") {
+    std::string source = R"(module scatter_unroll_more_m
+implicit none
+type :: point
+    real :: x, y
+end type
+contains
+subroutine sparse_rows(rowptr, col, v, x, y)
+    integer, intent(in) :: rowptr(:), col(:)
+    real, intent(in) :: v(:), x(:)
+    real, intent(inout) :: y(:)
+    integer :: i, k
+    do i = 1, size(x)
+        do k = rowptr(i), rowptr(i + 1) - 1
+            y(col(k)) = y(col(k)) + v(k)*x(i)
+        end do
+    end do
+end subroutine
+subroutine scatter_while(a, b, c, m)
+    real, intent(in) :: a(:)
+    integer, intent(in) :: b(:)
+    real, intent(inout) :: c(:)
+    integer, intent(inout) :: m
+    integer :: i
+    do i = 1, size(a)
+        c(b(i)) = a(i)
+        do while (m > 0)
+            m = m - 1
+        end do
+    end do
+end subroutine
+subroutine scatter_nested_concurrent(a, b, c, d)
+    real, intent(in) :: a(:)
+    integer, intent(in) :: b(:)
+    real, intent(inout) :: c(:), d(:)
+    integer :: i, j
+    do i = 1, size(a)
+        c(b(i)) = a(i)
+        do concurrent (j = 1:size(d))
+            d(j) = d(j) + a(i)
+        end do
+    end do
+end subroutine
+subroutine scatter_if(a, b, c)
+    real, intent(in) :: a(:)
+    integer, intent(in) :: b(:)
+    real, intent(inout) :: c(:)
+    integer :: i
+    do i = 1, size(a)
+        if (b(i) > 0) then
+            c(b(i)) = a(i)
+        end if
+    end do
+end subroutine
+subroutine scatter_block(a, b, c)
+    real, intent(in) :: a(:)
+    integer, intent(in) :: b(:)
+    real, intent(inout) :: c(:)
+    integer :: i
+    do i = 1, size(a)
+        block
+            real :: t
+            t = 2*a(i)
+            c(b(i)) = t
+        end block
+    end do
+end subroutine
+subroutine scatter_associate(a, b, c)
+    real, intent(in) :: a(:)
+    integer, intent(in) :: b(:)
+    real, intent(inout) :: c(:)
+    integer :: i
+    do i = 1, size(a)
+        associate (t => 2*a(i))
+            c(b(i)) = t
+        end associate
+    end do
+end subroutine
+subroutine loop_in_block(a, b, c, d)
+    real, intent(in) :: a(:)
+    integer, intent(in) :: b(:)
+    real, intent(inout) :: c(:), d(:)
+    integer :: i
+    do i = 1, size(a)
+        c(b(i)) = a(i)
+        block
+            integer :: j
+            do j = 1, size(d)
+                d(j) = d(j) + a(i)
+            end do
+        end block
+    end do
+end subroutine
+subroutine scatter_component(a, b, c)
+    real, intent(in) :: a(:)
+    integer, intent(in) :: b(:)
+    type(point), intent(inout) :: c(:)
+    integer :: i
+    do i = 1, size(a)
+        c(b(i))%x = a(i)
+    end do
+end subroutine
+end module
+)";
+    // The number of loops of each procedure that stay rolled under --fast.
+    // A loop over one row of a sparse matrix, whose bounds reference the DO
+    // variable of the enclosing loop, stays rolled, as does a loop
+    // containing a DO WHILE, a DO CONCURRENT or, inside a BLOCK, a DO loop.
+    // A store through an index array under an IF, in a BLOCK or ASSOCIATE,
+    // or to a component of the element keeps runtime unrolling.
+    std::map<std::string, size_t> rolled_loops = {
+        {"sparse_rows", 2}, {"scatter_while", 2},
+        {"scatter_nested_concurrent", 2}, {"scatter_if", 0},
+        {"scatter_block", 0}, {"scatter_associate", 0},
+        {"loop_in_block", 2}, {"scatter_component", 0}};
+    for (bool fast: {false, true}) {
+        inspect_definitions(source, fast, {
+                {"sparse_rows", "_sparse_rows_integer____0_integer____1"
+                    "_real____2_real____3_real____4"},
+                {"scatter_while",
+                    "_scatter_while_real____0_integer____1_real____2"},
+                {"scatter_nested_concurrent", "_scatter_nested_concurrent"
+                    "_real____0_integer____1_real____2_real____3"},
+                {"scatter_if", "_scatter_if_real____0_integer____1_real____2"},
+                {"scatter_block",
+                    "_scatter_block_real____0_integer____1_real____2"},
+                {"scatter_associate",
+                    "_scatter_associate_real____0_integer____1_real____2"},
+                {"loop_in_block", "_loop_in_block_real____0_integer____1"
+                    "_real____2_real____3"},
+                {"scatter_component",
+                    "_scatter_component_real____0_integer____1_point____2"}},
+            [&](const std::string &procedure, llvm::Function &fn) {
+                size_t latches = 0;
+                size_t rolled = runtime_unroll_disabled_latches(fn, latches);
                 CAPTURE(procedure);
                 CAPTURE(fast);
                 CHECK(rolled == latches);
