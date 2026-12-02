@@ -2183,6 +2183,12 @@ semantic error: 'cc1_bip_set' must be a module procedure or an external procedur
 5424 |         procedure :: cc1_bip_set  ! {Error} 'cc1_bip_set' must be a module procedure or an external procedure with an explicit interface
      |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
 
+semantic error: 'cc1_bsip_set' must be a module procedure or an external procedure with an explicit interface
+    --> tests/errors/continue_compilation_1.f90:5445:13
+     |
+5445 |             procedure, nopass :: cc1_bsip_set  ! {Error} 'cc1_bsip_set' must be a module procedure or an external procedure with an explicit interface
+     |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
 semantic error: Restriction type mismatch with provided function argument
     --> tests/errors/continue_compilation_1.f90:1832:33
      |

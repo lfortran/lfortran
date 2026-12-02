@@ -5430,3 +5430,19 @@ contains
         self%i = i
     end subroutine
 end subroutine
+
+! A binding of a type declared in an internal procedure cannot name a sibling
+! internal procedure (#14918).
+subroutine cc1_binding_sibling_internal_procedure()
+contains
+    subroutine cc1_bsip_set(self, i)
+        class(*), intent(inout) :: self
+        integer, intent(in) :: i
+    end subroutine
+    subroutine cc1_bsip_h()
+        type :: cc1_bsip_t
+        contains
+            procedure, nopass :: cc1_bsip_set  ! {Error} 'cc1_bsip_set' must be a module procedure or an external procedure with an explicit interface
+        end type
+    end subroutine
+end subroutine
