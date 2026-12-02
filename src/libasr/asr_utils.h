@@ -3100,7 +3100,9 @@ ASR::ttype_t* import_procedure_type(Allocator &al,
 ASR::symbol_t* import_type_declaration(Allocator &al,
         ASR::symbol_t* type_declaration, SymbolTable* scope);
 
-void set_cptr_type_declaration(ASR::ttype_t* type,
+// `type` with an unspecified CPtr made a c_ptr or c_funptr, as named by
+// `type_declaration`.
+ASR::ttype_t* set_cptr_type_declaration(Allocator& al, ASR::ttype_t* type,
         ASR::symbol_t* type_declaration);
 
 ASR::asr_t* make_Variable_t_util(Allocator &al, const Location &a_loc,
@@ -3198,6 +3200,17 @@ ASR::ttype_t* duplicate_type(Allocator& al, const ASR::ttype_t* t,
     ASR::array_physical_typeType physical_type=ASR::array_physical_typeType::DescriptorArray,
     bool override_physical_type=false);
 
+// A copy of the array `dims`, not of the expressions in it, for a node that
+// takes the dimensions of a type: the array of a type may be shared, and a
+// pass may replace the bounds of the node.
+static inline ASR::dimension_t* dimensions_copy(Allocator& al,
+        const ASR::dimension_t* dims, size_t n_dims) {
+    if (dims == nullptr) return nullptr;
+    ASR::dimension_t* copy = al.allocate<ASR::dimension_t>(n_dims);
+    std::copy(dims, dims + n_dims, copy);
+    return copy;
+}
+
 // The type `t` in which the outermost node of type `T`, looking through
 // Pointer, Allocatable and Array, is replaced by a copy that `change`
 // modifies. Types are shared, so this is how a field of one is set.
@@ -3218,8 +3231,11 @@ ASR::ttype_t* with_changed(Allocator &al, ASR::ttype_t *t, F change) {
                 ASR::down_cast<ASR::Allocatable_t>(t)->m_type, change)));
         case ASR::ttypeType::Array: {
             ASR::Array_t *a = ASR::down_cast<ASR::Array_t>(t);
+            // The new type may not be interned, and then it must not share
+            // the dimensions array of the interned `t`.
             return ASRUtils::TYPE(ASR::make_Array_t(al, loc,
-                with_changed<T>(al, a->m_type, change), a->m_dims, a->n_dims,
+                with_changed<T>(al, a->m_type, change),
+                dimensions_copy(al, a->m_dims, a->n_dims), a->n_dims,
                 a->m_physical_type, a->m_memory_space));
         }
         default:
@@ -3233,17 +3249,6 @@ ASR::ttype_t* duplicate_type_mutable(Allocator& al, const ASR::ttype_t* t,
     Vec<ASR::dimension_t>* dims=nullptr,
     ASR::array_physical_typeType physical_type=ASR::array_physical_typeType::DescriptorArray,
     bool override_physical_type=false);
-
-// A copy of the array `dims`, not of the expressions in it, for a node that
-// takes the dimensions of a type: the array of a type may be shared, and a
-// pass may replace the bounds of the node.
-static inline ASR::dimension_t* dimensions_copy(Allocator& al,
-        const ASR::dimension_t* dims, size_t n_dims) {
-    if (dims == nullptr) return nullptr;
-    ASR::dimension_t* copy = al.allocate<ASR::dimension_t>(n_dims);
-    std::copy(dims, dims + n_dims, copy);
-    return copy;
-}
 
 // Gives `v` a copy of its type that no other type shares, for code that
 // then changes the type in place, and returns it.

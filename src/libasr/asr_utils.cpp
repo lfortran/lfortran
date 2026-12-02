@@ -7765,7 +7765,8 @@ ASR::ttype_t* type_with_kind(Allocator &al, ASR::ttype_t* type, int kind) {
         case ASR::ttypeType::Array: {
             ASR::Array_t* a = ASR::down_cast<ASR::Array_t>(type);
             return ASRUtils::TYPE(ASR::make_Array_t(al, loc,
-                type_with_kind(al, a->m_type, kind), a->m_dims, a->n_dims,
+                type_with_kind(al, a->m_type, kind),
+                dimensions_copy(al, a->m_dims, a->n_dims), a->n_dims,
                 a->m_physical_type, a->m_memory_space));
         }
         case ASR::ttypeType::Integer : {
@@ -10895,24 +10896,25 @@ ASR::symbol_t* import_type_declaration(Allocator &al,
         "1_");
 }
 
-void set_cptr_type_declaration(ASR::ttype_t* type,
+ASR::ttype_t* set_cptr_type_declaration(Allocator& al, ASR::ttype_t* type,
         ASR::symbol_t* type_declaration) {
     if (type == nullptr || type_declaration == nullptr) {
-        return;
+        return type;
     }
     ASR::ttype_t* scalar = ASRUtils::extract_type(type);
-    if (ASR::is_a<ASR::CPtr_t>(*scalar)) {
-        ASR::CPtr_t* cptr = ASR::down_cast<ASR::CPtr_t>(scalar);
-        if (cptr->m_kind == ASR::cptr_kindType::CPtrUnspecified) {
-            std::string name = ASRUtils::symbol_name(
-                ASRUtils::symbol_get_past_external(type_declaration));
-            if (name == "c_funptr") {
-                cptr->m_kind = ASR::cptr_kindType::CFunPointer;
-            } else if (name == "c_ptr") {
-                cptr->m_kind = ASR::cptr_kindType::CPointer;
-            }
+    if (ASR::is_a<ASR::CPtr_t>(*scalar) && ASR::down_cast<ASR::CPtr_t>(
+            scalar)->m_kind == ASR::cptr_kindType::CPtrUnspecified) {
+        std::string name = ASRUtils::symbol_name(
+            ASRUtils::symbol_get_past_external(type_declaration));
+        if (name == "c_funptr" || name == "c_ptr") {
+            ASR::cptr_kindType kind = name == "c_funptr"
+                ? ASR::cptr_kindType::CFunPointer
+                : ASR::cptr_kindType::CPointer;
+            return with_changed<ASR::CPtr_t>(al, type,
+                [&](ASR::CPtr_t &c) { c.m_kind = kind; });
         }
     }
+    return type;
 }
 
 ASR::asr_t* make_Variable_t_util(Allocator &al, const Location &a_loc,
@@ -10927,7 +10929,7 @@ ASR::asr_t* make_Variable_t_util(Allocator &al, const Location &a_loc,
     a_type_declaration = import_type_declaration(
         al, a_type_declaration, a_parent_symtab);
     a_type = import_procedure_type(al, a_type, a_parent_symtab);
-    set_cptr_type_declaration(a_type, a_type_declaration);
+    a_type = set_cptr_type_declaration(al, a_type, a_type_declaration);
     return ASR::make_Variable_t(al, a_loc, a_parent_symtab, a_name, a_dependencies,
         n_dependencies, a_intent, a_symbolic_value,  a_value,  a_storage, a_type,
         a_type_declaration,  a_abi, a_access, a_presence, a_value_attr,
@@ -11034,20 +11036,30 @@ bool ttype_set_dimensions(ASR::ttype_t** x,
             ASR::dimension_t *m_dims, int64_t n_dims,
             Allocator& al, ASR::abiType abi,
             bool is_argument, bool is_dimension_star) {
+    // *x may be shared (interned), so the type is rebuilt, not changed.
     switch ((*x)->type) {
         case ASR::ttypeType::Array: {
             ASR::Array_t* array_t = ASR::down_cast<ASR::Array_t>(*x);
-            array_t->n_dims = n_dims;
-            array_t->m_dims = m_dims;
+            *x = ASRUtils::TYPE(ASR::make_Array_t(al, (*x)->base.loc,
+                array_t->m_type, m_dims, n_dims, array_t->m_physical_type,
+                array_t->m_memory_space));
             return true;
         }
         case ASR::ttypeType::Pointer: {
-            return ttype_set_dimensions(
-                &(ASR::down_cast<ASR::Pointer_t>(*x)->m_type), m_dims, n_dims, al);
+            ASR::ttype_t *t = ASR::down_cast<ASR::Pointer_t>(*x)->m_type;
+            if (!ttype_set_dimensions(&t, m_dims, n_dims, al)) {
+                return false;
+            }
+            *x = ASRUtils::TYPE(ASR::make_Pointer_t(al, (*x)->base.loc, t));
+            return true;
         }
         case ASR::ttypeType::Allocatable: {
-            return ttype_set_dimensions(
-                &(ASR::down_cast<ASR::Allocatable_t>(*x)->m_type), m_dims, n_dims, al);
+            ASR::ttype_t *t = ASR::down_cast<ASR::Allocatable_t>(*x)->m_type;
+            if (!ttype_set_dimensions(&t, m_dims, n_dims, al)) {
+                return false;
+            }
+            *x = ASRUtils::TYPE(ASR::make_Allocatable_t(al, (*x)->base.loc, t));
+            return true;
         }
         case ASR::ttypeType::Integer:
         case ASR::ttypeType::UnsignedInteger:

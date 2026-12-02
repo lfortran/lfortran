@@ -169,6 +169,12 @@ TEST_CASE("Changing a type builds a new one") {
     ASR::down_cast<ASR::Array_t>(m)->m_dims[0].m_length = integer_constant(al, 6);
     CHECK(ASR::intern_ttype_node(al, m) == array(al, i4, 1, 6));
     CHECK(array(al, i4, 1, 5) == a);
+
+    // A mutable deep copy, with its own constants, interns back to `a`.
+    ASR::ttype_t *d = ASRUtils::duplicate_type_mutable(al, p);
+    CHECK(d != p);
+    CHECK(d->intern_id == 0);
+    CHECK(ASR::intern_ttype_tree(al, d) == p);
 }
 
 TEST_CASE("Loaded types are interned in the loading allocator") {

@@ -13142,12 +13142,13 @@ public:
                             int64_t len = int_const->m_n;
                             if (ASR::is_a<ASR::Array_t>(*type)) {
                                 // case: character :: a(2)*4
-                                ASR::Array_t *array = ASR::down_cast<ASR::Array_t>(type);
-                                    array->m_type = ASRUtils::TYPE(ASR::make_String_t(al, int_const->base.base.loc, 1, 
-                                        ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, int_const->base.base.loc, len,
-                                            ASRUtils::TYPE(ASR::make_Integer_t(al, int_const->base.base.loc, 4)))),
-                                        ASR::string_length_kindType::ExpressionLength,
-                                        ASR::string_physical_typeType::DescriptorString));
+                                ASR::ttype_t *element = ASRUtils::TYPE(ASR::make_String_t(al, int_const->base.base.loc, 1,
+                                    ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, int_const->base.base.loc, len,
+                                        ASRUtils::TYPE(ASR::make_Integer_t(al, int_const->base.base.loc, 4)))),
+                                    ASR::string_length_kindType::ExpressionLength,
+                                    ASR::string_physical_typeType::DescriptorString));
+                                type = ASRUtils::with_changed<ASR::Array_t>(al, type,
+                                    [&](ASR::Array_t &array) { array.m_type = element; });
                             } else {
                                 type = ASRUtils::TYPE(ASR::make_String_t(al, int_const->base.base.loc, 1, 
                                     ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, int_const->base.base.loc, len,

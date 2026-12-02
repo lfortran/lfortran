@@ -3991,20 +3991,46 @@ class TypeInternVisitor(ASDLVisitor):
         self.emit("return (ttype_t*)n;", 3)
 
     def emit_intern_tree(self):
+        self.emit("inline ttype_t* ttype_intern_tree_impl(Allocator &al, ttype_t *t,")
+        self.emit("ttype_t* (*intern_node)(Allocator&, ttype_t*));", 2)
+        self.emit("")
+        self.emit("// The type of an integer constant in a type is interned, so that the")
+        self.emit("// type holding it can be. The new type is equal to the old one.")
+        self.emit("inline void intern_tree_expr(Allocator &al, expr_t *e,")
+        self.emit("ttype_t* (*intern_node)(Allocator&, ttype_t*)) {", 2)
+        self.emit("if (e == nullptr || e->type != exprType::IntegerConstant) return;", 1)
+        self.emit("IntegerConstant_t *c = (IntegerConstant_t*)e;", 1)
+        self.emit("ttype_t *u = ttype_intern_tree_impl(al, c->m_type, intern_node);", 1)
+        self.emit("if (u != c->m_type) c->m_type = u;", 1)
+        self.emit("}")
+        self.emit("")
         self.emit("// Interns the child types of the mutable node `t`, then `t`.")
         self.emit("inline ttype_t* ttype_intern_tree_impl(Allocator &al, ttype_t *t,")
         self.emit("ttype_t* (*intern_node)(Allocator&, ttype_t*)) {", 2)
         self.emit("if (t == nullptr || t->intern_id != 0) return t;", 1)
         self.emit("switch (t->type) {", 1)
         for cons in self.cons:
-            fields = [f for f in cons.fields if f.type == "ttype"]
+            fields = [f for f in cons.fields
+                if f.type in ("ttype", "expr", "dimension")]
             self.emit("case ttypeType::%s: {" % cons.name, 2)
             if fields:
                 self.emit("%s_t *x = (%s_t*)t;" % (cons.name, cons.name), 3)
             for f in fields:
                 m = "x->m_%s" % f.name
-                if f.seq:
-                    self.emit("for (size_t i = 0; i < x->n_%s; i++) {" % f.name, 3)
+                if f.type == "expr":
+                    assert not f.seq
+                    self.emit("intern_tree_expr(al, %s, intern_node);" % m, 3)
+                elif f.type == "dimension":
+                    assert f.seq
+                    self.emit("for (size_t i = 0; %s != nullptr && i < x->n_%s; i++) {"
+                        % (m, f.name), 3)
+                    self.emit("intern_tree_expr(al, %s[i].m_start, intern_node);" % m, 4)
+                    self.emit("intern_tree_expr(al, %s[i].m_length, intern_node);" % m, 4)
+                    self.emit("}", 3)
+                elif f.seq:
+                    # A placeholder may give a count without the array.
+                    self.emit("for (size_t i = 0; %s != nullptr && i < x->n_%s; i++) {"
+                        % (m, f.name), 3)
                     self.emit("ttype_t *c = ttype_intern_tree_impl(al, %s[i], intern_node);" % m, 4)
                     # The array may be shared with the node this one was
                     # copied from, so it is written only when it changes.

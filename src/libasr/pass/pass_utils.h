@@ -331,7 +331,7 @@ namespace LCompilers {
         void get_dim_rank(ASR::ttype_t* x_type, ASR::dimension_t*& m_dims, int& n_dims);
 
         ASR::ttype_t* set_dim_rank(ASR::ttype_t* x_type, ASR::dimension_t*& m_dims, int& n_dims,
-                                    bool create_new=false, Allocator* al=nullptr);
+                                    Allocator& al);
 
         int get_rank(ASR::expr_t* x);
 
@@ -351,7 +351,6 @@ namespace LCompilers {
             ASR::ttype_t* casted_type=nullptr);
 
         bool is_args_contains_allocatable(ASR::expr_t* x);
-        void fix_dimension(ASR::Cast_t* x, ASR::expr_t* arg_expr);
 
         ASR::ttype_t* get_matching_type(ASR::expr_t* sibling, Allocator& al);
 

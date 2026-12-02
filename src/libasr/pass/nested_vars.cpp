@@ -408,9 +408,12 @@ static ASR::ttype_t *view_type(Allocator &al, ASR::symbol_t *sym) {
             ASR::String_t *str = ASRUtils::get_string_type(array->m_type);
             if (str->m_len_kind == ASR::AssumedLength || (str->m_len != nullptr &&
                     !ASRUtils::is_value_constant(str->m_len))) {
-                array->m_type = ASRUtils::TYPE(ASR::make_String_t(al,
-                    str->base.base.loc, str->m_kind, nullptr,
-                    ASR::DeferredLength, ASR::DescriptorString));
+                view = ASRUtils::TYPE(ASR::make_Array_t(al,
+                    view->base.loc, ASRUtils::TYPE(ASR::make_String_t(al,
+                        str->base.base.loc, str->m_kind, nullptr,
+                        ASR::DeferredLength, ASR::DescriptorString)),
+                    array->m_dims, array->n_dims, array->m_physical_type,
+                    array->m_memory_space));
             }
         }
         return ASRUtils::TYPE(ASR::make_Pointer_t(al, loc, view));
