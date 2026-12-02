@@ -528,7 +528,7 @@ struct ConditionalDirective {
 
 namespace {
 
-intmax_t evaluate_expression(unsigned char *string_start, unsigned char *cur, const cpp_symtab &macro_definitions);
+bool evaluate_expression(unsigned char *string_start, unsigned char *cur, const cpp_symtab &macro_definitions);
 
 }
 
@@ -1071,7 +1071,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 loc.last = loc.first;
                 if_directive.loc = loc;
                 if (if_directive.active) {
-                    bool test_true = evaluate_expression(string_start, t1, macro_definitions) != 0;
+                    bool test_true = evaluate_expression(string_start, t1, macro_definitions);
                     if (test_true) {
                         if_directive.branch_enabled = true;
                         if_directive.enabled_branch_executed = true;
@@ -1122,7 +1122,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 ConditionalDirective ifdef = ConditionalDirective_stack[ConditionalDirective_stack.size()-1];
                 if (ifdef.active) {
                     if (!ifdef.branch_enabled && !ifdef.enabled_branch_executed) {
-                        bool test_true = evaluate_expression(string_start, t1, macro_definitions) != 0;
+                        bool test_true = evaluate_expression(string_start, t1, macro_definitions);
                         if (test_true) {
                             ifdef.branch_enabled = true;
                             ifdef.enabled_branch_executed = true;
@@ -1897,8 +1897,26 @@ std::string accept_name(const std::vector<CPPExprToken> &tokens, size_t &pos) {
     return t.spelling;
 }
 
-intmax_t parse_bexpr(const std::vector<CPPExprToken> &tokens, size_t &pos, const cpp_symtab &macro_definitions, bool evaluate);
-intmax_t parse_factor(const std::vector<CPPExprToken> &tokens, size_t &pos, const cpp_symtab &macro_definitions, bool evaluate);
+/*
+The value of an #if expression or operand: an intmax_t, or a uintmax_t if
+`is_unsigned` (C11 6.10.1p4). `bits` holds the two's complement bits of
+either, so the arithmetic is done in uintmax_t, where an overflow wraps
+around as in cpp instead of being undefined behavior.
+*/
+struct CPPValue {
+    uintmax_t bits;
+    bool is_unsigned;
+
+    intmax_t as_signed() const { return static_cast<intmax_t>(bits); }
+    bool is_negative() const { return !is_unsigned && as_signed() < 0; }
+};
+
+CPPValue signed_value(intmax_t value) {
+    return {static_cast<uintmax_t>(value), false};
+}
+
+CPPValue parse_bexpr(const std::vector<CPPExprToken> &tokens, size_t &pos, const cpp_symtab &macro_definitions, bool evaluate);
+CPPValue parse_factor(const std::vector<CPPExprToken> &tokens, size_t &pos, const cpp_symtab &macro_definitions, bool evaluate);
 
 /*
 The binary operators of an #if expression, from the loosest to the tightest
@@ -1929,7 +1947,7 @@ int binary_op_precedence(CPPTokenType type) {
     }
 }
 
-constexpr intmax_t intmax_bits = std::numeric_limits<uintmax_t>::digits;
+constexpr uintmax_t intmax_bits = std::numeric_limits<uintmax_t>::digits;
 
 /*
 Shifts `value` left (`left`) or right by `count` bits as cpp does: a negative
@@ -1937,50 +1955,76 @@ count shifts the other way, a shift by the width of intmax_t or more gives 0
 (or -1 for a negative value shifted right), and a right shift of a negative
 value fills it with ones. A left shift wraps around.
 */
-intmax_t shift(intmax_t value, intmax_t count, bool left) {
-    if (count < 0) {
+uintmax_t shift(const CPPValue &value, const CPPValue &count, bool left) {
+    uintmax_t n = count.bits;
+    if (count.is_negative()) {
         left = !left;
-        count = count < -intmax_bits ? intmax_bits : -count;
+        n = 0 - n;
     }
-    uintmax_t bits = value;
-    if (count >= intmax_bits) {
-        return !left && value < 0 ? -1 : 0;
+    if (n >= intmax_bits) {
+        return !left && value.is_negative() ? ~uintmax_t(0) : 0;
     }
-    if (left) return static_cast<intmax_t>(bits << count);
-    return static_cast<intmax_t>(value < 0 ? ~(~bits >> count) : bits >> count);
+    if (left) return value.bits << n;
+    return value.is_negative() ? ~(~value.bits >> n) : value.bits >> n;
 }
 
 /*
-Applies a binary operator in intmax_t (C11 6.10.1p4). Addition, subtraction
-and multiplication are done in uintmax_t, so that an overflow wraps around
-as in cpp instead of being undefined behavior.
+Whether the result of a binary operator is unsigned: by the usual arithmetic
+conversions (C11 6.3.1.8) if either operand is, except that a shift has the
+type of its left operand and the logical, equality and relational operators
+give a signed int.
 */
-intmax_t apply_binary_op(CPPTokenType type, intmax_t lhs, intmax_t rhs) {
-    uintmax_t a = lhs, b = rhs;
+bool binary_op_is_unsigned(CPPTokenType type, const CPPValue &lhs, const CPPValue &rhs) {
     switch (type) {
-        case (TK_OR)      : return lhs || rhs;
-        case (TK_AND)     : return lhs && rhs;
-        case (TK_BITOR)   : return lhs | rhs;
-        case (TK_BITXOR)  : return lhs ^ rhs;
-        case (TK_BITAND)  : return lhs & rhs;
-        case (TK_EQ)      : return lhs == rhs;
-        case (TK_NE)      : return lhs != rhs;
-        case (TK_LT)      : return lhs < rhs;
-        case (TK_GT)      : return lhs > rhs;
-        case (TK_LTE)     : return lhs <= rhs;
-        case (TK_GTE)     : return lhs >= rhs;
-        case (TK_LSHIFT)  : return shift(lhs, rhs, true);
-        case (TK_RSHIFT)  : return shift(lhs, rhs, false);
-        case (TK_PLUS)    : return static_cast<intmax_t>(a + b);
-        case (TK_MINUS)   : return static_cast<intmax_t>(a - b);
-        case (TK_MUL)     : return static_cast<intmax_t>(a * b);
-        case (TK_DIV)     : return lhs / rhs;
-        case (TK_PERCENT) : return lhs % rhs;
+        case (TK_OR)      :
+        case (TK_AND)     :
+        case (TK_EQ)      :
+        case (TK_NE)      :
+        case (TK_LT)      :
+        case (TK_GT)      :
+        case (TK_LTE)     :
+        case (TK_GTE)     : return false;
+        case (TK_LSHIFT)  :
+        case (TK_RSHIFT)  : return lhs.is_unsigned;
+        default           : return lhs.is_unsigned || rhs.is_unsigned;
+    }
+}
+
+/*
+Applies a binary operator in intmax_t, or in uintmax_t if an operand is
+unsigned (C11 6.10.1p4).
+*/
+CPPValue apply_binary_op(CPPTokenType type, const CPPValue &lhs, const CPPValue &rhs) {
+    bool is_unsigned = binary_op_is_unsigned(type, lhs, rhs);
+    bool compare_unsigned = lhs.is_unsigned || rhs.is_unsigned;
+    uintmax_t a = lhs.bits, b = rhs.bits;
+    intmax_t sa = lhs.as_signed(), sb = rhs.as_signed();
+    uintmax_t bits;
+    switch (type) {
+        case (TK_OR)      : bits = a || b; break;
+        case (TK_AND)     : bits = a && b; break;
+        case (TK_BITOR)   : bits = a | b; break;
+        case (TK_BITXOR)  : bits = a ^ b; break;
+        case (TK_BITAND)  : bits = a & b; break;
+        case (TK_EQ)      : bits = a == b; break;
+        case (TK_NE)      : bits = a != b; break;
+        case (TK_LT)      : bits = compare_unsigned ? a < b : sa < sb; break;
+        case (TK_GT)      : bits = compare_unsigned ? a > b : sa > sb; break;
+        case (TK_LTE)     : bits = compare_unsigned ? a <= b : sa <= sb; break;
+        case (TK_GTE)     : bits = compare_unsigned ? a >= b : sa >= sb; break;
+        case (TK_LSHIFT)  : bits = shift(lhs, rhs, true); break;
+        case (TK_RSHIFT)  : bits = shift(lhs, rhs, false); break;
+        case (TK_PLUS)    : bits = a + b; break;
+        case (TK_MINUS)   : bits = a - b; break;
+        case (TK_MUL)     : bits = a * b; break;
+        case (TK_DIV)     : bits = is_unsigned ? a / b : sa / sb; break;
+        case (TK_PERCENT) : bits = is_unsigned ? a % b : sa % sb; break;
         default           : {
             LCOMPILERS_ASSERT(false);
-            return 0;
+            bits = 0;
         }
     }
+    return {bits, is_unsigned};
 }
 
 /*
@@ -1993,12 +2037,13 @@ all bind at least as tightly as `min_precedence`, leaving `cur` at the first
 token that is not part of it.
 
 An operand that is not evaluated (`evaluate` is false) is only parsed: its
-operators are not applied and its value is not used. The right operand of `&&` and
+operators are not applied and its value is not used, but its signedness is
+still determined. The right operand of `&&` and
 `||` is not evaluated when the left one decides the result (C11 6.5.13,
 6.5.14).
 */
-intmax_t parse_binary(const std::vector<CPPExprToken> &tokens, size_t &pos, const cpp_symtab &macro_definitions, int min_precedence, bool evaluate) {
-    intmax_t lhs = parse_factor(tokens, pos, macro_definitions, evaluate);
+CPPValue parse_binary(const std::vector<CPPExprToken> &tokens, size_t &pos, const cpp_symtab &macro_definitions, int min_precedence, bool evaluate) {
+    CPPValue lhs = parse_factor(tokens, pos, macro_definitions, evaluate);
     for (;;) {
         size_t old_pos = pos;
         CPPTokenType type = next_token(tokens, pos).type;
@@ -2009,12 +2054,13 @@ intmax_t parse_binary(const std::vector<CPPExprToken> &tokens, size_t &pos, cons
         }
         bool evaluate_rhs = evaluate;
         if (type == CPPTokenType::TK_AND) {
-            evaluate_rhs = evaluate && lhs != 0;
+            evaluate_rhs = evaluate && lhs.bits != 0;
         } else if (type == CPPTokenType::TK_OR) {
-            evaluate_rhs = evaluate && lhs == 0;
+            evaluate_rhs = evaluate && lhs.bits == 0;
         }
-        intmax_t rhs = parse_binary(tokens, pos, macro_definitions, precedence + 1, evaluate_rhs);
-        lhs = evaluate ? apply_binary_op(type, lhs, rhs) : 0;
+        CPPValue rhs = parse_binary(tokens, pos, macro_definitions, precedence + 1, evaluate_rhs);
+        lhs = evaluate ? apply_binary_op(type, lhs, rhs)
+            : CPPValue{0, binary_op_is_unsigned(type, lhs, rhs)};
     }
 }
 
@@ -2022,19 +2068,21 @@ intmax_t parse_binary(const std::vector<CPPExprToken> &tokens, size_t &pos, cons
 conditional
     = binary(1) ("?" b-expr ":" conditional)?
 
-Right-associative; only the selected operand is evaluated (C11 6.5.15).
+Right-associative; only the selected operand is evaluated (C11 6.5.15). The
+result is unsigned if either the second or the third operand is.
 */
-intmax_t parse_conditional(const std::vector<CPPExprToken> &tokens, size_t &pos, const cpp_symtab &macro_definitions, bool evaluate) {
-    intmax_t condition = parse_binary(tokens, pos, macro_definitions, 1, evaluate);
+CPPValue parse_conditional(const std::vector<CPPExprToken> &tokens, size_t &pos, const cpp_symtab &macro_definitions, bool evaluate) {
+    CPPValue condition = parse_binary(tokens, pos, macro_definitions, 1, evaluate);
     size_t old_pos = pos;
     if (next_token(tokens, pos).type != CPPTokenType::TK_QUESTION) {
         pos = old_pos; // Revert the last token, as we will not consume it
         return condition;
     }
-    intmax_t if_true = parse_bexpr(tokens, pos, macro_definitions, evaluate && condition != 0);
+    CPPValue if_true = parse_bexpr(tokens, pos, macro_definitions, evaluate && condition.bits != 0);
     accept(tokens, pos, CPPTokenType::TK_COLON);
-    intmax_t if_false = parse_conditional(tokens, pos, macro_definitions, evaluate && condition == 0);
-    return condition != 0 ? if_true : if_false;
+    CPPValue if_false = parse_conditional(tokens, pos, macro_definitions, evaluate && condition.bits == 0);
+    return {condition.bits != 0 ? if_true.bits : if_false.bits,
+        if_true.is_unsigned || if_false.is_unsigned};
 }
 
 /*
@@ -2043,8 +2091,8 @@ b-expr
 
 The value of the comma operator is its right operand (C11 6.5.17).
 */
-intmax_t parse_bexpr(const std::vector<CPPExprToken> &tokens, size_t &pos, const cpp_symtab &macro_definitions, bool evaluate) {
-    intmax_t value = parse_conditional(tokens, pos, macro_definitions, evaluate);
+CPPValue parse_bexpr(const std::vector<CPPExprToken> &tokens, size_t &pos, const cpp_symtab &macro_definitions, bool evaluate) {
+    CPPValue value = parse_conditional(tokens, pos, macro_definitions, evaluate);
     for (;;) {
         size_t old_pos = pos;
         if (next_token(tokens, pos).type != CPPTokenType::TK_COMMA) {
@@ -2058,9 +2106,10 @@ intmax_t parse_bexpr(const std::vector<CPPExprToken> &tokens, size_t &pos, const
 /*
 Returns the value of the integer constant `t` (C11 6.4.4.1): decimal, or
 hexadecimal (`0x`), binary (`0b`) or octal (`0o`) with optional `_` digit
-separators, followed by an optional suffix (`u`, `l`, `ll`, ...).
+separators, followed by an optional suffix (`u`, `l`, `ll`, ...). It is
+unsigned if it has a `u` suffix or does not fit in intmax_t (as in cpp).
 */
-uintmax_t integer_constant_value(const CPPExprToken &t) {
+CPPValue integer_constant_value(const CPPExprToken &t) {
     const std::string &s = t.spelling;
     size_t i = 0;
     unsigned base = 10;
@@ -2079,7 +2128,9 @@ uintmax_t integer_constant_value(const CPPExprToken &t) {
         }
         value = value * base + digit;
     }
-    return value;
+    bool is_unsigned = value > static_cast<uintmax_t>(std::numeric_limits<intmax_t>::max())
+        || s.find_first_of("uU", i) != std::string::npos;
+    return {value, is_unsigned};
 }
 
 /*
@@ -2094,7 +2145,7 @@ factor
 Macros have already been replaced, so a name is an identifier that is not a
 macro and evaluates to 0.
 */
-intmax_t parse_factor(const std::vector<CPPExprToken> &tokens, size_t &pos, const cpp_symtab &macro_definitions, bool evaluate) {
+CPPValue parse_factor(const std::vector<CPPExprToken> &tokens, size_t &pos, const cpp_symtab &macro_definitions, bool evaluate) {
     const CPPExprToken &t = next_token(tokens, pos);
     if (t.type == CPPTokenType::TK_NAME && t.spelling == "defined") {
         std::string macro_name;
@@ -2112,25 +2163,24 @@ intmax_t parse_factor(const std::vector<CPPExprToken> &tokens, size_t &pos, cons
                 + token_type_to_string(operand.type)
                 + ", expected '(' or 'name'", loc);
         }
-        return macro_definitions.find(macro_name) != macro_definitions.end();
+        return signed_value(macro_definitions.find(macro_name) != macro_definitions.end());
     } else if (t.type == CPPTokenType::TK_NAME) {
-        return 0;
+        return signed_value(0);
     } else if (t.type == CPPTokenType::TK_INTEGER) {
-        return static_cast<intmax_t>(integer_constant_value(t));
+        return integer_constant_value(t);
     } else if (t.type == CPPTokenType::TK_MINUS) {
-        intmax_t result = parse_factor(tokens, pos, macro_definitions, evaluate);
-        return static_cast<intmax_t>(0 - static_cast<uintmax_t>(result));
+        CPPValue result = parse_factor(tokens, pos, macro_definitions, evaluate);
+        return {0 - result.bits, result.is_unsigned};
     } else if (t.type == CPPTokenType::TK_PLUS) {
-        intmax_t result = parse_factor(tokens, pos, macro_definitions, evaluate);
-        return +result;
+        return parse_factor(tokens, pos, macro_definitions, evaluate);
     } else if (t.type == CPPTokenType::TK_NEG) {
-        intmax_t result = parse_factor(tokens, pos, macro_definitions, evaluate);
-        return !result;
+        CPPValue result = parse_factor(tokens, pos, macro_definitions, evaluate);
+        return signed_value(result.bits == 0);
     } else if (t.type == CPPTokenType::TK_BITNOT) {
-        intmax_t result = parse_factor(tokens, pos, macro_definitions, evaluate);
-        return ~result;
+        CPPValue result = parse_factor(tokens, pos, macro_definitions, evaluate);
+        return {~result.bits, result.is_unsigned};
     } else if (t.type == CPPTokenType::TK_LPAREN) {
-        intmax_t result = parse_bexpr(tokens, pos, macro_definitions, evaluate);
+        CPPValue result = parse_bexpr(tokens, pos, macro_definitions, evaluate);
         accept(tokens, pos, CPPTokenType::TK_RPAREN);
         return result;
 
@@ -2153,13 +2203,14 @@ intmax_t parse_factor(const std::vector<CPPExprToken> &tokens, size_t &pos, cons
 
 /*
 Evaluates the controlling expression of #if or #elif that starts at `cur`
-and extends to the end of the line, which must contain nothing else.
+and extends to the end of the line, which must contain nothing else. Returns
+whether it is true (nonzero).
 */
-intmax_t evaluate_expression(unsigned char *string_start, unsigned char *cur, const cpp_symtab &macro_definitions) {
+bool evaluate_expression(unsigned char *string_start, unsigned char *cur, const cpp_symtab &macro_definitions) {
     std::vector<CPPExprToken> tokens = expand_expression(
         lex_expression(string_start, cur), macro_definitions);
     size_t pos = 0;
-    intmax_t value = parse_bexpr(tokens, pos, macro_definitions, true);
+    CPPValue value = parse_bexpr(tokens, pos, macro_definitions, true);
     const CPPExprToken &t = next_token(tokens, pos);
     if (t.type == CPPTokenType::TK_RPAREN) {
         throw PreprocessorError("missing '(' in expression", t.loc);
@@ -2169,7 +2220,7 @@ intmax_t evaluate_expression(unsigned char *string_start, unsigned char *cur, co
         throw PreprocessorError("missing binary operator before token '"
             + t.spelling + "'", t.loc);
     }
-    return value;
+    return value.bits != 0;
 }
 
 }
