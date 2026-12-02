@@ -519,7 +519,7 @@ struct ConditionalDirective {
 
 namespace {
 
-int parse_bexpr(unsigned char *string_start, unsigned char *&cur, const cpp_symtab &macro_definitions);
+int parse_bexpr(unsigned char *string_start, unsigned char *&cur, const cpp_symtab &macro_definitions, bool evaluate=true);
 
 }
 
@@ -1539,7 +1539,8 @@ enum CPPTokenType {
     TK_EOF, TK_NAME, TK_INTEGER, TK_STRING, TK_AND, TK_OR, TK_NEG,
     TK_LPAREN, TK_RPAREN, TK_LT, TK_GT, TK_LTE, TK_GTE, TK_NE, TK_EQ,
     TK_PLUS, TK_MINUS, TK_MUL, TK_DIV, TK_PERCENT, TK_LSHIFT, TK_RSHIFT,
-    TK_BITAND, TK_BITOR, TK_BITXOR
+    TK_BITAND, TK_BITOR, TK_BITXOR, TK_BITNOT, TK_QUESTION, TK_COLON,
+    TK_COMMA
 };
 
 std::string token_type_to_string(CPPTokenType type) {
@@ -1569,6 +1570,10 @@ std::string token_type_to_string(CPPTokenType type) {
         case (TK_BITAND)  : return "&";
         case (TK_BITOR)   : return "|";
         case (TK_BITXOR)  : return "^";
+        case (TK_BITNOT)  : return "~";
+        case (TK_QUESTION): return "?";
+        case (TK_COLON)   : return ":";
+        case (TK_COMMA)   : return ",";
     }
     return "";
 }
@@ -1609,6 +1614,10 @@ void get_next_token(unsigned char *string_start, unsigned char *&cur, CPPTokenTy
             "&" { type = CPPTokenType::TK_BITAND; return; }
             "|" { type = CPPTokenType::TK_BITOR; return; }
             "^" { type = CPPTokenType::TK_BITXOR; return; }
+            "~" { type = CPPTokenType::TK_BITNOT; return; }
+            "?" { type = CPPTokenType::TK_QUESTION; return; }
+            ":" { type = CPPTokenType::TK_COLON; return; }
+            "," { type = CPPTokenType::TK_COMMA; return; }
             "&&" { type = CPPTokenType::TK_AND; return; }
             "||" { type = CPPTokenType::TK_OR; return; }
             "!" { type = CPPTokenType::TK_NEG; return; }
@@ -1683,7 +1692,7 @@ std::string accept_name(unsigned char *string_start, unsigned char *&cur) {
     return str;
 }
 
-int parse_factor(unsigned char *string_start, unsigned char *&cur, const cpp_symtab &macro_definitions);
+int parse_factor(unsigned char *string_start, unsigned char *&cur, const cpp_symtab &macro_definitions, bool evaluate);
 
 /*
 The binary operators of an #if expression, from the loosest to the tightest
@@ -1749,9 +1758,14 @@ binary(p)
 Precedence climbing: parses the longest expression whose binary operators
 all bind at least as tightly as `min_precedence`, leaving `cur` at the first
 token that is not part of it.
+
+An operand that is not evaluated (`evaluate` is false) is only parsed: its
+operators are not applied and its value is not used. The right operand of `&&` and
+`||` is not evaluated when the left one decides the result (C11 6.5.13,
+6.5.14).
 */
-int parse_binary(unsigned char *string_start, unsigned char *&cur, const cpp_symtab &macro_definitions, int min_precedence) {
-    int lhs = parse_factor(string_start, cur, macro_definitions);
+int parse_binary(unsigned char *string_start, unsigned char *&cur, const cpp_symtab &macro_definitions, int min_precedence, bool evaluate) {
+    int lhs = parse_factor(string_start, cur, macro_definitions, evaluate);
     for (;;) {
         CPPTokenType type;
         std::string str;
@@ -1762,17 +1776,58 @@ int parse_binary(unsigned char *string_start, unsigned char *&cur, const cpp_sym
             cur = old_cur; // Revert the last token, as we will not consume it
             return lhs;
         }
-        int rhs = parse_binary(string_start, cur, macro_definitions, precedence + 1);
-        lhs = apply_binary_op(type, lhs, rhs);
+        bool evaluate_rhs = evaluate;
+        if (type == CPPTokenType::TK_AND) {
+            evaluate_rhs = evaluate && lhs != 0;
+        } else if (type == CPPTokenType::TK_OR) {
+            evaluate_rhs = evaluate && lhs == 0;
+        }
+        int rhs = parse_binary(string_start, cur, macro_definitions, precedence + 1, evaluate_rhs);
+        lhs = evaluate ? apply_binary_op(type, lhs, rhs) : 0;
     }
 }
 
 /*
-b-expr
-    = binary(1)
+conditional
+    = binary(1) ("?" b-expr ":" conditional)?
+
+Right-associative; only the selected operand is evaluated (C11 6.5.15).
 */
-int parse_bexpr(unsigned char *string_start, unsigned char *&cur, const cpp_symtab &macro_definitions) {
-    return parse_binary(string_start, cur, macro_definitions, 1);
+int parse_conditional(unsigned char *string_start, unsigned char *&cur, const cpp_symtab &macro_definitions, bool evaluate) {
+    int condition = parse_binary(string_start, cur, macro_definitions, 1, evaluate);
+    CPPTokenType type;
+    std::string str;
+    unsigned char *old_cur = cur;
+    get_next_token(string_start, cur, type, str);
+    if (type != CPPTokenType::TK_QUESTION) {
+        cur = old_cur; // Revert the last token, as we will not consume it
+        return condition;
+    }
+    int if_true = parse_bexpr(string_start, cur, macro_definitions, evaluate && condition != 0);
+    accept(string_start, cur, CPPTokenType::TK_COLON);
+    int if_false = parse_conditional(string_start, cur, macro_definitions, evaluate && condition == 0);
+    return condition != 0 ? if_true : if_false;
+}
+
+/*
+b-expr
+    = conditional ("," conditional)*
+
+The value of the comma operator is its right operand (C11 6.5.17).
+*/
+int parse_bexpr(unsigned char *string_start, unsigned char *&cur, const cpp_symtab &macro_definitions, bool evaluate) {
+    int value = parse_conditional(string_start, cur, macro_definitions, evaluate);
+    for (;;) {
+        CPPTokenType type;
+        std::string str;
+        unsigned char *old_cur = cur;
+        get_next_token(string_start, cur, type, str);
+        if (type != CPPTokenType::TK_COMMA) {
+            cur = old_cur; // Revert the last token, as we will not consume it
+            return value;
+        }
+        value = parse_conditional(string_start, cur, macro_definitions, evaluate);
+    }
 }
 
 /*
@@ -1781,10 +1836,10 @@ factor
     | "defined(" TK_NAME ")"
     | "defined" TK_NAME
     | TK_NAME
-    | (-,+,!) factor
+    | (-,+,!,~) factor
     | "(" b-expr ")"
 */
-int parse_factor(unsigned char *string_start, unsigned char *&cur, const cpp_symtab &macro_definitions) {
+int parse_factor(unsigned char *string_start, unsigned char *&cur, const cpp_symtab &macro_definitions, bool evaluate) {
     CPPTokenType type;
     std::string str;
     unsigned char *old_cur = cur;
@@ -1848,7 +1903,7 @@ int parse_factor(unsigned char *string_start, unsigned char *&cur, const cpp_sym
             unsigned char *cur2 = body;
             int i;
             try {
-                i = parse_bexpr(body, cur2, macro_definitions);
+                i = parse_bexpr(body, cur2, macro_definitions, evaluate);
                 get_next_token(body, cur2, type, str);
                 if (type != CPPTokenType::TK_EOF) {
                     throw PreprocessorError("Unexpected token '"
@@ -1868,16 +1923,19 @@ int parse_factor(unsigned char *string_start, unsigned char *&cur, const cpp_sym
         int i = std::stoi(str);
         return i;
     } else if (type == CPPTokenType::TK_MINUS) {
-        int result = parse_factor(string_start, cur, macro_definitions);
+        int result = parse_factor(string_start, cur, macro_definitions, evaluate);
         return -result;
     } else if (type == CPPTokenType::TK_PLUS) {
-        int result = parse_factor(string_start, cur, macro_definitions);
+        int result = parse_factor(string_start, cur, macro_definitions, evaluate);
         return +result;
     } else if (type == CPPTokenType::TK_NEG) {
-        int result = parse_factor(string_start, cur, macro_definitions);
+        int result = parse_factor(string_start, cur, macro_definitions, evaluate);
         return !result;
+    } else if (type == CPPTokenType::TK_BITNOT) {
+        int result = parse_factor(string_start, cur, macro_definitions, evaluate);
+        return ~result;
     } else if (type == CPPTokenType::TK_LPAREN) {
-        int result = parse_bexpr(string_start, cur, macro_definitions);
+        int result = parse_bexpr(string_start, cur, macro_definitions, evaluate);
         accept(string_start, cur, CPPTokenType::TK_RPAREN);
         return result;
 
