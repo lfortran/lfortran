@@ -241,17 +241,6 @@ namespace LCompilers {
         return finder.found ? nullptr : size;
     }
 
-    // The code of a procedure that another translation unit defines, such as
-    // one of a module loaded from its module file under separate
-    // compilation, is generated there, together with the helpers its body
-    // calls. A code generator that only declares it here sets
-    // `PassOptions::skip_bodies_defined_elsewhere`.
-    static inline bool is_defined_elsewhere(const ASR::Function_t& x) {
-        ASR::FunctionType_t* type = ASRUtils::get_FunctionType(x);
-        return type->m_abi == ASR::abiType::ExternalUndefined
-            && type->m_deftype == ASR::deftypeType::Implementation;
-    }
-
     static inline SymbolTable* instantiation_scope_for_expr(
             SymbolTable* global_scope, SymbolTable* caller_scope,
             ASR::expr_t* expr) {

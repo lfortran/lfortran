@@ -80,7 +80,7 @@ struct PassOptions {
     // unit only refers to it.
     bool separate_compilation = false;
     // The code generator only declares a procedure that another translation
-    // unit defines (`PassUtils::is_defined_elsewhere`) and never emits its
+    // unit defines (`ASRUtils::is_defined_elsewhere`) and never emits its
     // body, so the passes need not lower that body. Only the LLVM backend
     // does so; the other code generators emit every body they are given.
     bool skip_bodies_defined_elsewhere = false;

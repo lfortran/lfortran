@@ -216,7 +216,7 @@ class ReplaceIntrinsicFunctionsVisitor : public ASR::CallReplacerOnExpressionsVi
 
         void visit_Function(const ASR::Function_t& x) {
             if (skip_bodies_defined_elsewhere
-                    && PassUtils::is_defined_elsewhere(x)) {
+                    && ASRUtils::is_defined_elsewhere(x)) {
                 visit_interface(x);
                 return;
             }
@@ -534,6 +534,8 @@ void pass_replace_intrinsic_function(Allocator &al, ASR::TranslationUnit_t &unit
     w.visit_TranslationUnit(unit);
     ASRVerifyOptions verify_options;
     verify_options.intrinsic_function = true;
+    verify_options.skip_bodies_defined_elsewhere =
+        pass_options.skip_bodies_defined_elsewhere;
     PassUtils::verify_pass_invariant(unit, pass_options, verify_options,
         "intrinsic_function");
 }

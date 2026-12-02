@@ -76,7 +76,7 @@ class ReplaceIntrinsicSubroutines : public ASR::CallReplacerOnExpressionsVisitor
             // The body of a procedure defined elsewhere is compiled, with the
             // intrinsic subroutines it calls, where it is defined.
             if (skip_bodies_defined_elsewhere
-                    && PassUtils::is_defined_elsewhere(x)) return;
+                    && ASRUtils::is_defined_elsewhere(x)) return;
             ASR::CallReplacerOnExpressionsVisitor<ReplaceIntrinsicSubroutines>
                 ::visit_Function(x);
         }

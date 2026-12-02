@@ -369,6 +369,17 @@ static inline ASR::FunctionType_t* get_FunctionType(const ASR::Function_t& x) {
     return ASR::down_cast<ASR::FunctionType_t>(x.m_function_signature);
 }
 
+// The code of a procedure that another translation unit defines, such as
+// one of a module loaded from its module file under separate compilation, is
+// generated there, together with the helpers its body calls. A code
+// generator that only declares it here sets
+// `PassOptions::skip_bodies_defined_elsewhere`.
+static inline bool is_defined_elsewhere(const ASR::Function_t& x) {
+    ASR::FunctionType_t* type = get_FunctionType(x);
+    return type->m_abi == ASR::abiType::ExternalUndefined
+        && type->m_deftype == ASR::deftypeType::Implementation;
+}
+
 // The execution space a function runs in. Host runs on the CPU only, Device
 // on the GPU only, HostDevice is compiled for both, and Kernel is the entry
 // point of a GPU kernel: it runs on the device and the host launches it.
