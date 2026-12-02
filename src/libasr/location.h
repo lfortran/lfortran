@@ -42,6 +42,17 @@ static inline uint32_t bisection(const std::vector<uint32_t> &vec, uint32_t i) {
     return i1+1;
 }
 
+// A signed difference of source positions as an unsigned integer that is
+// small when the difference is small (0, -1, 1, -2, ... -> 0, 1, 2, 3, ...),
+// for the varint encoding of module files.
+static inline uint64_t zigzag_encode(int64_t n) {
+    return (static_cast<uint64_t>(n) << 1) ^ static_cast<uint64_t>(n >> 63);
+}
+
+static inline int64_t zigzag_decode(uint64_t n) {
+    return static_cast<int64_t>(n >> 1) ^ -static_cast<int64_t>(n & 1);
+}
+
 struct LocationManager {
     // The index into these vectors is the interval ID, starting from 0
     //

@@ -3151,7 +3151,16 @@ class SerializationVisitorVisitor(ASDLVisitor):
         self.emit("{")
         self.emit("private:")
         self.emit(  "StructType& self() { return static_cast<StructType&>(*this); }", 1)
+        self.emit(  "uint32_t previous_loc_first = 0;", 1)
         self.emit("public:")
+        # Nodes are written in source order, mostly, so the start of a
+        # location is written relative to the previous one and its end
+        # relative to its start: small numbers that take one or two bytes.
+        self.emit(  "void write_location(const Location &loc) {", 1)
+        self.emit(    "self().write_int64(zigzag_encode((int64_t)loc.first - (int64_t)previous_loc_first));", 2)
+        self.emit(    "self().write_int64(zigzag_encode((int64_t)loc.last - (int64_t)loc.first));", 2)
+        self.emit(    "previous_loc_first = loc.first;", 2)
+        self.emit(  "}", 1)
         self.mod = mod
         super(SerializationVisitorVisitor, self).visitModule(mod)
         self.emit("};")
@@ -3178,11 +3187,9 @@ class SerializationVisitorVisitor(ASDLVisitor):
         self.emit("void visit_%s(const %s_t &x) {" % (name, name), 1)
         if cons:
             self.emit(    'self().write_int8(x.base.type);', 2)
-            self.emit(    'self().write_int64(x.base.base.loc.first);', 2)
-            self.emit(    'self().write_int64(x.base.base.loc.last);', 2)
+            self.emit(    'self().write_location(x.base.base.loc);', 2)
         else:
-            self.emit(    'self().write_int64(x.loc.first);', 2)
-            self.emit(    'self().write_int64(x.loc.last);', 2)
+            self.emit(    'self().write_location(x.loc);', 2)
         self.used = False
         for n, field in enumerate(serialization_fields(name, fields)):
             self.visitField(field, cons, name)
@@ -3358,6 +3365,7 @@ class DeserializationVisitorVisitor(ASDLVisitor):
         self.emit(  "Allocator &al;", 1)
         self.emit(  "bool load_symtab_id;", 1)
         self.emit(  "uint32_t offset = 0;", 1)
+        self.emit(  "uint32_t previous_loc_first = 0;", 1)
         self.emit(  "std::map<uint64_t,SymbolTable*> id_symtab_map;", 1)
         self.emit(  r"DeserializationBaseVisitor(Allocator &al, bool load_symtab_id, uint32_t offset) : al{al}, load_symtab_id{load_symtab_id}, offset{offset} {}", 1)
         # Location positions are uint32_t but serialized as 64-bit integers.
@@ -3369,6 +3377,20 @@ class DeserializationVisitorVisitor(ASDLVisitor):
         self.emit(      'throw LCompilersException("Location position out of range in deserialization");', 3)
         self.emit(    "}", 2)
         self.emit(    "return static_cast<uint32_t>(position) + position_offset;", 2)
+        self.emit(  "}", 1)
+        # Counterpart of SerializationBaseVisitor::write_location().
+        self.emit(  "Location read_location() {", 1)
+        self.emit(    "int64_t first = (int64_t)previous_loc_first + zigzag_decode(self().read_int64());", 2)
+        self.emit(    "int64_t last = first + zigzag_decode(self().read_int64());", 2)
+        self.emit(    "if (first < 0 || first > std::numeric_limits<uint32_t>::max()", 2)
+        self.emit(    "        || last < 0 || last > std::numeric_limits<uint32_t>::max()) {", 2)
+        self.emit(      'throw LCompilersException("Location position out of range in deserialization");', 3)
+        self.emit(    "}", 2)
+        self.emit(    "previous_loc_first = static_cast<uint32_t>(first);", 2)
+        self.emit(    "Location loc;", 2)
+        self.emit(    "loc.first = static_cast<uint32_t>(first) + offset;", 2)
+        self.emit(    "loc.last = static_cast<uint32_t>(last) + offset;", 2)
+        self.emit(    "return loc;", 2)
         self.emit(  "}", 1)
         self.emit(  "decltype(SymbolTable::counter) symtab_counter_from_serialized(uint64_t counter) {", 1)
         self.emit(    "if (counter > std::numeric_limits<decltype(SymbolTable::counter)>::max()) {", 2)
@@ -3427,8 +3449,7 @@ class DeserializationVisitorVisitor(ASDLVisitor):
     def visitProduct(self, prod, name):
         self.emit("%s_t deserialize_%s() {" % (name, name), 1)
         self.emit(  '%s_t x;' % (name), 2)
-        self.emit(  'x.loc.first = read_location_position(offset);', 2)
-        self.emit(  'x.loc.last = read_location_position(offset);', 2)
+        self.emit(  'x.loc = read_location();', 2)
         for field in serialization_fields(name, prod.fields):
             if field.seq:
                 assert not field.opt
@@ -3680,9 +3701,7 @@ class DeserializationVisitorVisitor(ASDLVisitor):
                                 lines.append("}")
                     field_args[f.name] = ["m_%s" % (f.name)]
 
-        self.emit(    'Location loc;', 2)
-        self.emit(    'loc.first = read_location_position(offset);', 2)
-        self.emit(    'loc.last = read_location_position(offset);', 2)
+        self.emit(    'Location loc = read_location();', 2)
         for line in lines:
             self.emit(line, 2)
         args = ["al", "loc"]

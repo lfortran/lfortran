@@ -159,6 +159,16 @@ TEST_CASE("Varint encoding") {
     w2.write_int64(4294967296LU);
     LCompilers::BinaryReader r2(w2.get_str());
     CHECK_THROWS(r2.read_int32());
+
+    for (int64_t n : {int64_t(0), int64_t(-1), int64_t(1), int64_t(-64),
+            int64_t(63), std::numeric_limits<int64_t>::min(),
+            std::numeric_limits<int64_t>::max()}) {
+        CHECK(LCompilers::zigzag_decode(LCompilers::zigzag_encode(n)) == n);
+    }
+    CHECK(LCompilers::zigzag_encode(0) == 0);
+    CHECK(LCompilers::zigzag_encode(-1) == 1);
+    CHECK(LCompilers::zigzag_encode(1) == 2);
+    CHECK(LCompilers::zigzag_encode(-64) == 127);
 }
 
 TEST_CASE("AST Tests") {
