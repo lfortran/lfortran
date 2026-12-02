@@ -3697,6 +3697,7 @@ RUN(NAME derived_types_260 LABELS gfortran llvm EXTRAFILES derived_types_260_mod
 RUN(NAME derived_types_261 LABELS gfortran llvm) # allocate a character(len=3), pointer :: tags(:) component (#16909)
 RUN(NAME derived_types_262 LABELS gfortran llvm) # copy and SELECT CASE on a character component of a SEQUENCE type (#17335)
 RUN(NAME c_module_fixed_array_scope_01 LABELS gfortran llvm c)
+RUN(NAME c_scalar_allocatable_dummy_01 LABELS gfortran llvm c)
 RUN(NAME derived_types_263 LABELS gfortran llvm) # substring of a character component of an array of derived-type objects, also as an ASSOCIATE selector
 # Pointer components of depth 10 must not expand into a huge .mod (#19495).
 # The size check is LFortran's module format; GFortran's .mod is unrelated.
