@@ -13868,9 +13868,18 @@ public:
                 llvm_utils->create_gep2(class_llvm_type, base_data_ptr, 1));
         }
 
+        // An inherited member is in the parent struct, which is field 0 of each extension.
+        llvm::Type* member_owner_type = struct_llvm_type;
+        llvm::Value* member_owner_ptr = base_data_ptr;
+        for (std::string type_name = struct_name; type_name != current_type_name;
+                type_name = dertype2parent[type_name]) {
+            member_owner_ptr = llvm_utils->create_gep2(member_owner_type, member_owner_ptr, 0);
+            member_owner_type = name2dertype[dertype2parent[type_name]];
+        }
+
         // Get pointer to the first struct's member
         llvm::Value* first_member_ptr = llvm_utils->create_gep2(
-            struct_llvm_type, base_data_ptr, member_idx);
+            member_owner_type, member_owner_ptr, member_idx);
 
         // Store data pointer (pointing to first element's member)
         builder->CreateStore(first_member_ptr,
