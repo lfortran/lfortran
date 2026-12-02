@@ -405,6 +405,22 @@ def facts(number, with_conflicts=True):
     return result
 
 
+FAILED_CONCLUSIONS = ("failure", "timed_out", "action_required")
+FAILED_RUN = FAILED_CONCLUSIONS + ("cancelled",)
+
+
+def jobs_failed(jobs_path, run_failed):
+    """Whether a job that actually ran failed.
+
+    Cancelled jobs do not count. A failed run without any jobs (for example a
+    workflow that could not start) still counts as failed.
+    """
+    jobs = gh_items(jobs_path, "jobs")
+    if not jobs:
+        return run_failed
+    return any(j["conclusion"] in FAILED_CONCLUSIONS for j in jobs)
+
+
 def main_state():
     runs, page = [], 1
     while True:
@@ -424,28 +440,27 @@ def main_state():
     for run in runs:
         if run["id"] <= green_id:
             continue
-        failed = run["conclusion"] in ("failure", "timed_out", "action_required")
-        if run["status"] != "completed" or run["conclusion"] == "cancelled":
-            jobs = gh_items(f"repos/{REPO}/actions/runs/{run['id']}/jobs"
-                            "?filter=latest&per_page=100", "jobs")
-            failed |= any(j["conclusion"] in ("failure", "timed_out", "action_required")
-                          for j in jobs)
+        # Only a job that ran and failed makes main red. A cancelled job (a
+        # lost or preempted runner) is an infrastructure problem, even though
+        # GitHub then concludes the whole run "failure".
+        failed = False
+        if run["status"] != "completed" or run["conclusion"] in FAILED_RUN:
+            failed = jobs_failed(f"repos/{REPO}/actions/runs/{run['id']}/jobs"
+                                 "?filter=latest&per_page=100",
+                                 run["status"] == "completed"
+                                 and run["conclusion"] in FAILED_CONCLUSIONS)
         # Recover known red state even when starting a new session mid-rerun.
         failure_path = failure_dir / f"{run['id']}.json"
         if run["run_attempt"] > 1 and not failure_path.exists() and not failed:
             for attempt in range(1, run["run_attempt"]):
                 previous = gh_json("api", f"repos/{REPO}/actions/runs/{run['id']}"
                                    f"/attempts/{attempt}")
-                if previous["conclusion"] in ("failure", "timed_out", "action_required"):
+                if (previous["conclusion"] in FAILED_RUN and jobs_failed(
+                        f"repos/{REPO}/actions/runs/{run['id']}"
+                        f"/attempts/{attempt}/jobs?per_page=100",
+                        previous["conclusion"] in FAILED_CONCLUSIONS)):
                     failed = True
                     break
-                if previous["conclusion"] == "cancelled":
-                    jobs = gh_items(f"repos/{REPO}/actions/runs/{run['id']}"
-                                    f"/attempts/{attempt}/jobs?per_page=100", "jobs")
-                    if any(j["conclusion"] in ("failure", "timed_out", "action_required")
-                           for j in jobs):
-                        failed = True
-                        break
         if failed:
             write_json(failure_path, {"sha": run["head_sha"], "url": run["html_url"]})
     failures = [read_json(path, {}) for path in failure_dir.glob("*.json")
