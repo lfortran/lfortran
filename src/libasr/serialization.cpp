@@ -207,77 +207,6 @@ public:
         return read_float64();
     }
 
-    // The generated deserialize_*() allocates a fresh node. Children that see
-    // this id while the body is still being read must observe that same
-    // pointer, so the shell is published first and then overwritten.
-    template <typename T>
-    ASR::asr_t* alloc_ttype_shell() {
-        T *n = al.make_new<T>();
-        n->base.type = T::class_type;
-        n->base.base.type = ASR::asrType::ttype;
-        return (ASR::asr_t*) n;
-    }
-
-    template <typename T>
-    ASR::asr_t* adopt_ttype(ASR::asr_t *shell, ASR::asr_t *filled) {
-        *ASR::down_cast2<T>(shell) = *ASR::down_cast2<T>(filled);
-        return shell;
-    }
-
-    ASR::asr_t* alloc_ttype_shell_for(ASR::ttypeType ty) {
-        switch (ty) {
-            case ASR::ttypeType::Integer: return alloc_ttype_shell<ASR::Integer_t>();
-            case ASR::ttypeType::UnsignedInteger: return alloc_ttype_shell<ASR::UnsignedInteger_t>();
-            case ASR::ttypeType::Real: return alloc_ttype_shell<ASR::Real_t>();
-            case ASR::ttypeType::Complex: return alloc_ttype_shell<ASR::Complex_t>();
-            case ASR::ttypeType::String: return alloc_ttype_shell<ASR::String_t>();
-            case ASR::ttypeType::Logical: return alloc_ttype_shell<ASR::Logical_t>();
-            case ASR::ttypeType::Set: return alloc_ttype_shell<ASR::Set_t>();
-            case ASR::ttypeType::List: return alloc_ttype_shell<ASR::List_t>();
-            case ASR::ttypeType::Tuple: return alloc_ttype_shell<ASR::Tuple_t>();
-            case ASR::ttypeType::StructType: return alloc_ttype_shell<ASR::StructType_t>();
-            case ASR::ttypeType::EnumType: return alloc_ttype_shell<ASR::EnumType_t>();
-            case ASR::ttypeType::UnionType: return alloc_ttype_shell<ASR::UnionType_t>();
-            case ASR::ttypeType::Dict: return alloc_ttype_shell<ASR::Dict_t>();
-            case ASR::ttypeType::Pointer: return alloc_ttype_shell<ASR::Pointer_t>();
-            case ASR::ttypeType::Allocatable: return alloc_ttype_shell<ASR::Allocatable_t>();
-            case ASR::ttypeType::CPtr: return alloc_ttype_shell<ASR::CPtr_t>();
-            case ASR::ttypeType::SymbolicExpression: return alloc_ttype_shell<ASR::SymbolicExpression_t>();
-            case ASR::ttypeType::TypeParameter: return alloc_ttype_shell<ASR::TypeParameter_t>();
-            case ASR::ttypeType::Array: return alloc_ttype_shell<ASR::Array_t>();
-            case ASR::ttypeType::FunctionType: return alloc_ttype_shell<ASR::FunctionType_t>();
-            case ASR::ttypeType::Reference: return alloc_ttype_shell<ASR::Reference_t>();
-        }
-        throw LCompilersException("Unknown type in deserialize_ttype()");
-    }
-
-    ASR::asr_t* read_ttype_body(ASR::ttypeType ty, ASR::asr_t *shell) {
-        switch (ty) {
-            case ASR::ttypeType::Integer: return adopt_ttype<ASR::Integer_t>(shell, deserialize_Integer());
-            case ASR::ttypeType::UnsignedInteger: return adopt_ttype<ASR::UnsignedInteger_t>(shell, deserialize_UnsignedInteger());
-            case ASR::ttypeType::Real: return adopt_ttype<ASR::Real_t>(shell, deserialize_Real());
-            case ASR::ttypeType::Complex: return adopt_ttype<ASR::Complex_t>(shell, deserialize_Complex());
-            case ASR::ttypeType::String: return adopt_ttype<ASR::String_t>(shell, deserialize_String());
-            case ASR::ttypeType::Logical: return adopt_ttype<ASR::Logical_t>(shell, deserialize_Logical());
-            case ASR::ttypeType::Set: return adopt_ttype<ASR::Set_t>(shell, deserialize_Set());
-            case ASR::ttypeType::List: return adopt_ttype<ASR::List_t>(shell, deserialize_List());
-            case ASR::ttypeType::Tuple: return adopt_ttype<ASR::Tuple_t>(shell, deserialize_Tuple());
-            case ASR::ttypeType::StructType: return adopt_ttype<ASR::StructType_t>(shell, deserialize_StructType());
-            case ASR::ttypeType::EnumType: return adopt_ttype<ASR::EnumType_t>(shell, deserialize_EnumType());
-            case ASR::ttypeType::UnionType: return adopt_ttype<ASR::UnionType_t>(shell, deserialize_UnionType());
-            case ASR::ttypeType::Dict: return adopt_ttype<ASR::Dict_t>(shell, deserialize_Dict());
-            case ASR::ttypeType::Pointer: return adopt_ttype<ASR::Pointer_t>(shell, deserialize_Pointer());
-            case ASR::ttypeType::Allocatable: return adopt_ttype<ASR::Allocatable_t>(shell, deserialize_Allocatable());
-            case ASR::ttypeType::CPtr: return adopt_ttype<ASR::CPtr_t>(shell, deserialize_CPtr());
-            case ASR::ttypeType::SymbolicExpression: return adopt_ttype<ASR::SymbolicExpression_t>(shell, deserialize_SymbolicExpression());
-            case ASR::ttypeType::TypeParameter: return adopt_ttype<ASR::TypeParameter_t>(shell, deserialize_TypeParameter());
-            case ASR::ttypeType::Array: return adopt_ttype<ASR::Array_t>(shell, deserialize_Array());
-            case ASR::ttypeType::FunctionType: return adopt_ttype<ASR::FunctionType_t>(shell, deserialize_FunctionType());
-            case ASR::ttypeType::Reference: return adopt_ttype<ASR::Reference_t>(shell, deserialize_Reference());
-        }
-        throw LCompilersException("Unknown type in deserialize_ttype()");
-    }
-
     // Counterpart of ASRSerializationVisitor::visit_ttype().
     ASR::asr_t* deserialize_ttype() {
         bool is_ref = read_bool();
@@ -296,11 +225,12 @@ public:
                 "Deserialization failed: type id "
                 + std::to_string(id) + " is defined twice");
         }
-        uint8_t t = read_int8();
-        ASR::ttypeType ty = static_cast<ASR::ttypeType>(t);
-        ASR::asr_t *shell = alloc_ttype_shell_for(ty);
-        ttype_by_id.emplace(id, shell);
-        return read_ttype_body(ty, shell);
+        // A type is built from its children (the generated constructors
+        // intern it), so a type can only refer to types written before it.
+        ASR::asr_t *t = ASR::DeserializationBaseVisitor<
+            ASRDeserializationVisitor>::deserialize_ttype();
+        ttype_by_id.emplace(id, t);
+        return t;
     }
 
     ASR::symbol_t *read_symbol() {

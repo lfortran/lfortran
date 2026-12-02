@@ -91,6 +91,7 @@ src/libasr/asr_expr_call_replacer_visitor.h
 src/libasr/asr_expr_stmt_duplicator_visitor.h
 src/libasr/asr_expr_type_visitor.h
 src/libasr/asr_expr_value_visitor.h
+src/libasr/asr_type_intern_visitor.h
 src/libasr/asr_json_visitor.h
 src/libasr/asr_lookup_name_visitor.h
 src/libasr/asr_pass_walk_visitor.h

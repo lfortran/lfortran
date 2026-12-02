@@ -659,8 +659,14 @@ class EditProcedureReplacer: public ASR::BaseExprReplacer<EditProcedureReplacer>
                 // Don't replace dims when the target has more dimensions than
                 // the source (e.g., assumed-rank target with 15 empty dims).
                 if (arr->n_dims <= src_arr->n_dims) {
-                    arr->m_dims = ASRUtils::duplicate_dimensions(v.al, src_arr->m_dims, src_arr->n_dims);
-                    arr->n_dims = src_arr->n_dims;
+                    ASR::dimension_t* dims = ASRUtils::duplicate_dimensions(
+                        v.al, src_arr->m_dims, src_arr->n_dims);
+                    size_t n_dims = src_arr->n_dims;
+                    x->m_type = ASRUtils::with_changed<ASR::Array_t>(v.al,
+                        x->m_type, [&](ASR::Array_t &a) {
+                            a.m_dims = dims;
+                            a.n_dims = n_dims;
+                        });
                 }
             }
         }

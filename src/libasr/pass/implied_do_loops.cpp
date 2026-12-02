@@ -838,8 +838,11 @@ class ReplaceArrayConstant: public ASR::BaseExprReplacer<ReplaceArrayConstant> {
                         ASRUtils::duplicate_type_with_empty_dims(al, x->m_type))));
                 // Always defer string length for runtime-sized strings
                 if (element_type && ASRUtils::is_character(*element_type)) {
-                    ASR::down_cast<ASR::String_t>(ASRUtils::extract_type(result_type_))->m_len = nullptr;
-                    ASR::down_cast<ASR::String_t>(ASRUtils::extract_type(result_type_))->m_len_kind = ASR::string_length_kindType::DeferredLength;
+                    result_type_ = ASRUtils::with_changed<ASR::String_t>(al,
+                        result_type_, [](ASR::String_t &s) {
+                            s.m_len = nullptr;
+                            s.m_len_kind = ASR::string_length_kindType::DeferredLength;
+                        });
                 }
             } else {
                 result_type_ = ASRUtils::duplicate_type(al,

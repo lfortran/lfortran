@@ -1133,8 +1133,9 @@ void GpuOffloadVisitor::visit_OMPRegion(const ASR::OMPRegion_t &region) {
             LCOMPILERS_ASSERT(k_sym);
             ASR::Variable_t *k_var =
                 ASR::down_cast<ASR::Variable_t>(k_sym);
+            // The bounds are set below.
             ASR::Array_t *k_arr = ASR::down_cast<ASR::Array_t>(
-                ASRUtils::type_get_past_allocatable(k_var->m_type));
+                ASRUtils::type_get_past_allocatable(ASRUtils::own_type(al, k_var)));
 
             ASR::expr_t *host_member_expr = di.host_arg;
 
@@ -1225,11 +1226,12 @@ void GpuOffloadVisitor::visit_OMPRegion(const ASR::OMPRegion_t &region) {
         ASR::symbol_t *k_sym = kernel_scope->get_symbol(sym_name);
         LCOMPILERS_ASSERT(k_sym);
         ASR::Variable_t *k_var = ASR::down_cast<ASR::Variable_t>(k_sym);
-        ASR::ttype_t *k_type = k_var->m_type;
         if (!ASR::is_a<ASR::Array_t>(
-                *ASRUtils::type_get_past_allocatable_pointer(k_type))) {
+                *ASRUtils::type_get_past_allocatable_pointer(k_var->m_type))) {
             continue;
         }
+        // The bounds are set below.
+        ASR::ttype_t *k_type = ASRUtils::own_type(al, k_var);
         ASR::Array_t *k_arr = ASR::down_cast<ASR::Array_t>(
             ASRUtils::type_get_past_allocatable_pointer(k_type));
 

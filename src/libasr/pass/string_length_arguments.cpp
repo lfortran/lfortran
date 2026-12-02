@@ -92,12 +92,13 @@ ASR::String_t* string_of(ASR::ttype_t *t) {
 }
 
 // A copy of the type `t` of a dummy, with the same array physical type.
+// The copy is not interned: its length is set by the caller.
 ASR::ttype_t* duplicate_dummy_type(Allocator &al, ASR::ttype_t *t) {
     if (ASR::is_a<ASR::Array_t>(*t)) {
-        return ASRUtils::duplicate_type(al, t, nullptr,
+        return ASRUtils::duplicate_type_mutable(al, t, nullptr,
             down_cast<ASR::Array_t>(t)->m_physical_type, true);
     }
-    return ASRUtils::duplicate_type(al, t);
+    return ASRUtils::duplicate_type_mutable(al, t);
 }
 
 // Gives each character dummy of `fn` that is passed with a hidden length its

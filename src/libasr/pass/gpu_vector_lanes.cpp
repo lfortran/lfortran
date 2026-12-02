@@ -7484,10 +7484,10 @@ bool give_lanes(Allocator &al, ASR::Function_t &kernel,
         early.run(kernel);
         for (ASR::symbol_t *s : k.block_arrays) {
             ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(s);
-            ASR::ttype_t *t = ASRUtils::duplicate_type(al, v->m_type);
-            ASR::down_cast<ASR::Array_t>(t)->m_memory_space =
-                ASR::memory_spaceType::Shared;
-            v->m_type = t;
+            v->m_type = ASRUtils::with_changed<ASR::Array_t>(al, v->m_type,
+                [](ASR::Array_t &a) {
+                    a.m_memory_space = ASR::memory_spaceType::Shared;
+                });
         }
         block = true;
         return true;

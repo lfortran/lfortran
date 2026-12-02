@@ -1297,7 +1297,8 @@ bool GpuOffloadVisitor::privatize_iteration_arrays(
     std::map<ASR::symbol_t*, ASR::expr_t*> local_of;
     for (ASR::symbol_t *sym : privatized) {
         ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(sym);
-        ASR::ttype_t *type = ASRUtils::duplicate_type(al, v->m_type);
+        // The bounds of the copy that are not constant are set below.
+        ASR::ttype_t *type = ASRUtils::duplicate_type_mutable(al, v->m_type);
         ASRUtils::ASRBuilder b(al, v->base.base.loc);
         ASR::expr_t *source = ASRUtils::EXPR(
             ASR::make_Var_t(al, v->base.base.loc, sym));
@@ -1330,7 +1331,7 @@ bool GpuOffloadVisitor::privatize_iteration_arrays(
         }
         ASR::symbol_t *local = gpu_new_variable(al, v->base.base.loc,
             block_scope, block_scope->get_unique_name(v->m_name),
-            type);
+            ASR::intern_ttype_tree(al, type));
         local_of[sym] = ASRUtils::EXPR(ASR::make_Var_t(al,
             v->base.base.loc, local));
     }

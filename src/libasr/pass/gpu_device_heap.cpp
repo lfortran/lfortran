@@ -3731,7 +3731,7 @@ private:
             ASR::alloc_arg_t arg;
             arg.loc = loc;
             arg.m_a = b.Var(&v->base);
-            arg.m_dims = dims;
+            arg.m_dims = ASRUtils::dimensions_copy(al, dims, n_dims);
             arg.n_dims = n_dims;
             arg.m_len_expr = nullptr;
             arg.m_type = nullptr;

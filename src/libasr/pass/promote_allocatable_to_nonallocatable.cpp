@@ -1023,7 +1023,7 @@ class DeviceImplicitAllocInserter:
             ASR::alloc_arg_t alloc_arg;
             alloc_arg.loc = loc;
             alloc_arg.m_a = target;
-            alloc_arg.m_dims = dims;
+            alloc_arg.m_dims = ASRUtils::dimensions_copy(al, dims, n_dims);
             alloc_arg.n_dims = n_dims;
             alloc_arg.m_codims = nullptr;
             alloc_arg.n_codims = 0;
@@ -1197,7 +1197,8 @@ class FixPromotedResultCalls:
             if( ftype->m_return_var_type == nullptr ) {
                 return;
             }
-            ASR::ttype_t* return_type = ASRUtils::duplicate_type(
+            // The bounds of the copy are set below.
+            ASR::ttype_t* return_type = ASRUtils::duplicate_type_mutable(
                 al, ftype->m_return_var_type);
             ASR::dimension_t* dims = nullptr;
             size_t n_dims = ASRUtils::extract_dimensions_from_ttype(
@@ -1228,7 +1229,7 @@ class FixPromotedResultCalls:
                 }
             }
             ASR::FunctionCall_t& xx = const_cast<ASR::FunctionCall_t&>(x);
-            xx.m_type = return_type;
+            xx.m_type = ASR::intern_ttype_tree(al, return_type);
         }
 };
 

@@ -61,6 +61,7 @@ set(SRC
     test_stacktrace2.cpp
     test_asm.cpp
     test_serialization.cpp
+    test_type_interning.cpp
     test_pickle.cpp
     test_error_rendering.cpp
     test_asr_text.cpp

@@ -4019,7 +4019,12 @@ public:
                     continue;
                 }
                 // Mark as SIMD array
-                a->m_physical_type = ASR::array_physical_typeType::SIMDArray;
+                LCOMPILERS_ASSERT(ASR::is_a<ASR::Variable_t>(*s));
+                ASR::Variable_t* simd_var = ASR::down_cast<ASR::Variable_t>(s);
+                simd_var->m_type = ASRUtils::with_changed<ASR::Array_t>(al,
+                    simd_var->m_type, [](ASR::Array_t &simd) {
+                        simd.m_physical_type = ASR::array_physical_typeType::SIMDArray;
+                    });
 
             } else {
                 diag.add(diag::Diagnostic(

@@ -85,14 +85,14 @@
                                                                 "kind": 4
                                                             },
                                                             "loc": {
-                                                                "first": 23,
-                                                                "last": 50,
+                                                                "first": 10,
+                                                                "last": 21,
                                                                 "first_filename": "tests/json_loc_if_where_asr.f90",
-                                                                "first_line": 3,
+                                                                "first_line": 2,
                                                                 "first_column": 1,
                                                                 "last_filename": "tests/json_loc_if_where_asr.f90",
-                                                                "last_line": 3,
-                                                                "last_column": 28
+                                                                "last_line": 2,
+                                                                "last_column": 12
                                                             }
                                                         },
                                                         "dims": [
@@ -292,14 +292,14 @@
                                                             "kind": 4
                                                         },
                                                         "loc": {
-                                                            "first": 79,
-                                                            "last": 105,
+                                                            "first": 10,
+                                                            "last": 21,
                                                             "first_filename": "tests/json_loc_if_where_asr.f90",
-                                                            "first_line": 7,
+                                                            "first_line": 2,
                                                             "first_column": 1,
                                                             "last_filename": "tests/json_loc_if_where_asr.f90",
-                                                            "last_line": 9,
-                                                            "last_column": 9
+                                                            "last_line": 2,
+                                                            "last_column": 12
                                                         }
                                                     }
                                                 },
@@ -326,14 +326,14 @@
                                                                     "kind": 4
                                                                 },
                                                                 "loc": {
-                                                                    "first": 23,
-                                                                    "last": 50,
+                                                                    "first": 10,
+                                                                    "last": 21,
                                                                     "first_filename": "tests/json_loc_if_where_asr.f90",
-                                                                    "first_line": 3,
+                                                                    "first_line": 2,
                                                                     "first_column": 1,
                                                                     "last_filename": "tests/json_loc_if_where_asr.f90",
-                                                                    "last_line": 3,
-                                                                    "last_column": 28
+                                                                    "last_line": 2,
+                                                                    "last_column": 12
                                                                 }
                                                             },
                                                             "dims": [

@@ -611,7 +611,7 @@ namespace LCompilers {
                     Vec<ASR::alloc_arg_t> alloc_args; alloc_args.reserve(al, 1);
                     ASR::alloc_arg_t alloc_arg; alloc_arg.loc = x->base.base.loc;
                     alloc_arg.m_a = result_var_; alloc_arg.m_len_expr = nullptr;
-                    alloc_arg.m_type = nullptr; alloc_arg.m_dims = res_arr->m_dims;
+                    alloc_arg.m_type = nullptr; alloc_arg.m_dims = ASRUtils::dimensions_copy(al, res_arr->m_dims, res_arr->n_dims);
                     alloc_arg.n_dims = res_arr->n_dims; alloc_arg.m_sym_subclass = nullptr;
                     alloc_arg.m_codims = nullptr; alloc_arg.n_codims = 0;
                     alloc_args.push_back(al, alloc_arg);

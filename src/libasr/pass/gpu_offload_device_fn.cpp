@@ -356,8 +356,9 @@ void GpuOffloadVisitor::pass_plain_dummy_lower_bounds(
         }
         for (ASR::symbol_t *dummy : it->second) {
             ASR::Variable_t *var = ASR::down_cast<ASR::Variable_t>(dummy);
+            // The lower bounds are set below.
             ASR::Array_t *arr = ASR::down_cast<ASR::Array_t>(
-                ASRUtils::type_get_past_pointer(var->m_type));
+                ASRUtils::type_get_past_pointer(ASRUtils::own_type(al, var)));
             const Location &loc = dummy->base.loc;
             for (size_t d = 0; d < arr->n_dims; d++) {
                 ASR::symbol_t *lb = gpu_new_variable(al, loc, fn->m_symtab,
