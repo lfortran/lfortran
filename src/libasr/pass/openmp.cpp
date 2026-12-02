@@ -2859,6 +2859,10 @@ class ParallelRegionVisitor :
                 visit_OMPAtomic(x);
                 break;
 
+                case ASR::omp_region_typeType::Simd:
+                visit_OMPSimd(x);
+                break;
+
                 default:
                     // for now give error for constructs which we do not support
                     break;
@@ -3780,6 +3784,69 @@ class ParallelRegionVisitor :
 
             // Create if statement for single region
             nested_lowered_body.push_back(b.If(condition, single_body_s, {}));
+        }
+
+        // The iterations of a SIMD loop may run concurrently in SIMD lanes of
+        // one thread. Running them one after another, in order, is one way to
+        // do that: a reduction then accumulates directly into its variable,
+        // and the loop variable ends as a sequential loop leaves it. A
+        // private scalar still gets storage of its own, as the thread running
+        // the loop may share the original with the other threads of an
+        // enclosing parallel region. A private variable of another type keeps
+        // using the original, as a private array on a worksharing construct
+        // still does (#13032).
+        void visit_OMPSimd(const ASR::OMPRegion_t &x) {
+            nested_lowered_body = {};
+            Location loc = x.base.base.loc;
+            ASRUtils::ASRBuilder b(al, loc);
+            Vec<ASR::stmt_t*> simd_body;
+            simd_body.reserve(al, x.n_body);
+            visit_OMPBody(&x, simd_body);
+            if (failed()) return;
+
+            std::map<ASR::symbol_t*, ASR::expr_t*> private_copies;
+            for (size_t i = 0; i < x.n_clauses; i++) {
+                if (x.m_clauses[i]->type != ASR::omp_clauseType::OMPPrivate) continue;
+                ASR::OMPPrivate_t* c = ASR::down_cast<ASR::OMPPrivate_t>(x.m_clauses[i]);
+                for (size_t j = 0; j < c->n_vars; j++) {
+                    if (!ASR::is_a<ASR::Var_t>(*c->m_vars[j])) continue;
+                    std::string name = ASRUtils::symbol_name(
+                        ASR::down_cast<ASR::Var_t>(c->m_vars[j])->m_v);
+                    ASR::symbol_t* sym = current_scope->resolve_symbol(name);
+                    if (sym == nullptr || !ASR::is_a<ASR::Variable_t>(*sym)) continue;
+                    ASR::ttype_t* type = ASRUtils::symbol_type(sym);
+                    // In an outlined function, a scalar shared by the
+                    // enclosing region is a pointer to the original
+                    auto collector = involved_symbols_collector_map.find(current_scope);
+                    if (collector != involved_symbols_collector_map.end()
+                            && collector->second != nullptr
+                            && ASR::is_a<ASR::Pointer_t>(*type)) {
+                        auto accessibility = collector->second->variable_accessibility.find(name);
+                        if (accessibility != collector->second->variable_accessibility.end()
+                                && accessibility->second == ASR::omp_clauseType::OMPShared) {
+                            type = ASR::down_cast<ASR::Pointer_t>(type)->m_type;
+                        }
+                    }
+                    if (!(ASR::is_a<ASR::Integer_t>(*type) || ASR::is_a<ASR::Real_t>(*type)
+                            || ASR::is_a<ASR::Complex_t>(*type)
+                            || ASR::is_a<ASR::Logical_t>(*type))) {
+                        continue;
+                    }
+                    private_copies[sym] = b.Variable(current_scope,
+                        current_scope->get_unique_name(name + "_simd_private"),
+                        type, ASR::intentType::Local);
+                }
+            }
+            if (!private_copies.empty()) {
+                AssociateVarResolverVisitor private_copy_replacer(al, private_copies);
+                for (size_t i = 0; i < simd_body.size(); i++) {
+                    private_copy_replacer.visit_stmt(*simd_body[i]);
+                }
+            }
+            for (size_t i = 0; i < simd_body.size(); i++) {
+                nested_lowered_body.push_back(simd_body[i]);
+            }
+            remove_original_statement = true;
         }
 
         void visit_OMPCritical(const ASR::OMPRegion_t &x) {
