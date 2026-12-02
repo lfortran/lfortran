@@ -9,10 +9,25 @@ program read_implied_do_2
     integer, allocatable :: la
     real :: c(3,2)
     character(len=12) :: s = '1 2 3 4 5 6'
+    character(len=12) :: sf = ' 1 2 3 4 5 6'
 
     ! constant outer bound, list-directed, internal unit
     b = 0
     read(s, *) (b(:,j), j=1,3)
+    if (any(b /= reshape([1, 2, 3, 4, 5, 6], [2, 3]))) error stop
+
+    ! constant outer bound, formatted, internal unit
+    b = 0
+    read(sf, '(6i2)') (b(:,j), j=1,3)
+    if (any(b /= reshape([1, 2, 3, 4, 5, 6], [2, 3]))) error stop
+
+    ! constant outer bound, formatted, external unit
+    open(newunit=u, status='scratch', form='formatted')
+    write(u, '(6i2)') 1, 2, 3, 4, 5, 6
+    rewind(u)
+    b = 0
+    read(u, '(6i2)') (b(:,j), j=1,3)
+    close(u)
     if (any(b /= reshape([1, 2, 3, 4, 5, 6], [2, 3]))) error stop
 
     ! constant outer bound, list-directed, external unit

@@ -2545,6 +2545,20 @@ public:
             loop.m_left = arg.m_left ? arg.m_left : b.ArrayLBound(section->m_v, i + 1);
             loop.m_right = arg.m_right ? arg.m_right : b.ArrayUBound(section->m_v, i + 1);
             loop.m_step = steps[i] == 1 ? nullptr : arg.m_step;
+            // A bound known at compile time, such as that of a fixed-size
+            // array, is used as a constant, so that the loop has constant
+            // bounds, as if it had been written with them.
+            if (ASR::expr_t* left = ASRUtils::expr_value(loop.m_left)) {
+                loop.m_left = left;
+            }
+            if (ASR::expr_t* right = ASRUtils::expr_value(loop.m_right)) {
+                loop.m_right = right;
+            }
+            if (loop.m_step) {
+                if (ASR::expr_t* step = ASRUtils::expr_value(loop.m_step)) {
+                    loop.m_step = step;
+                }
+            }
             ASR::ttype_t* int_type = ASRUtils::type_get_past_allocatable_pointer(
                 ASRUtils::expr_type(loop.m_left));
             int kind = ASRUtils::extract_kind_from_ttype_t(int_type);
