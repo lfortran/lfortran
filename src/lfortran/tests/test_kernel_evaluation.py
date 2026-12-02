@@ -389,13 +389,17 @@ def check_command_interruption(client, directory, builtin):
                 builtin, started_text="owned-command-started\n")
             owned = json.loads(pids.read_text())
             deadline = time.monotonic() + 10
-            while any(process_running(pid) for pid in owned) and time.monotonic() < deadline:
+            # Decide from a single sample: a process seen stopped stays stopped,
+            # so a later read cannot report a reaped child as running again.
+            surviving = [pid for pid in owned if process_running(pid)]
+            while surviving and time.monotonic() < deadline:
                 time.sleep(0.01)
-            if any(process_running(pid) for pid in owned):
+                surviving = [pid for pid in surviving if process_running(pid)]
+            if surviving:
                 states = subprocess.run(["ps", "-o", "pid,ppid,pgid,stat,etime,args", "-p",
-                                         ",".join(map(str, owned))],
+                                         ",".join(map(str, surviving))],
                                         capture_output=True, text=True).stdout
-                raise AssertionError(("surviving children", owned, states, messages))
+                raise AssertionError(("surviving children", surviving, states, messages))
             assert unrelated.poll() is None, "command cancellation stopped an unrelated process"
             assert not any(m["msg_type"] == "stream" and "command-done" in m["content"]["text"]
                            for m in messages), messages
