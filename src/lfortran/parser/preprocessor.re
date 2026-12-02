@@ -431,7 +431,9 @@ std::vector<std::string> parse_arguments(unsigned char *string_start,
     LCOMPILERS_ASSERT(*cur == '(');
     unsigned char *old_cur = cur;
     cur++;
-    while (*cur != ')') {
+    // Every comma separates two arguments, each of which may be empty, so
+    // `M()` has one (empty) argument and `M(a,)` has two.
+    for (;;) {
         CPPStringTokens tokens;
         if (skip_spaces) {
             args.push_back(parse_argument(string_start, old_cur, cur));
@@ -440,9 +442,31 @@ std::vector<std::string> parse_arguments(unsigned char *string_start,
                 input_tokens, &tokens));
         }
         if (argument_tokens) argument_tokens->push_back(std::move(tokens));
-        if (*cur == ',') cur++;
+        if (*cur != ',') break;
+        cur++;
     }
     return args;
+}
+
+// Match the arguments of a function-like macro call to the macro parameters.
+// The single empty argument of `M()` means no arguments if `M` has no
+// parameters.
+void check_macro_arguments(const std::string &macro_name,
+        const std::vector<std::string> &params, std::vector<std::string> &args,
+        std::vector<CPPStringTokens> *argument_tokens, const Location &loc) {
+    if (params.empty() && args.size() == 1
+            && args[0].find_first_not_of(" \t\r\n") == std::string::npos) {
+        args.clear();
+        if (argument_tokens) argument_tokens->clear();
+    }
+    if (args.size() != params.size()) {
+        auto arguments = [](size_t n) {
+            return std::to_string(n) + (n == 1 ? " argument" : " arguments");
+        };
+        throw PreprocessorError("macro '" + macro_name + "' requires "
+            + arguments(params.size()) + ", but " + std::to_string(args.size())
+            + " given", loc);
+    }
 }
 
 void interval_end(LocationManager &lm, size_t output_len,
@@ -1264,6 +1288,11 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                             loc.last = loc.first;
                             throw PreprocessorError("expected ')'", loc);
                         }
+                        Location name_loc;
+                        name_loc.first = source_offset(tok - string_start);
+                        name_loc.last = source_offset(tok - string_start + t.size() - 1);
+                        check_macro_arguments(t, macro_definitions[t].args, args,
+                            &argument_tokens, name_loc);
                         macro_line = logical_line_at(cur);
                         cur++;
                         std::vector<std::string> expanded_args = args;
@@ -1813,6 +1842,8 @@ int parse_factor(unsigned char *string_start, unsigned char *&cur, const cpp_sym
                     throw PreprocessorError("expected ')'", loc);
                 }
                 cur++;
+                check_macro_arguments(macro_name, macro_definitions.at(str).args,
+                    args, nullptr, name_loc);
                 std::vector<std::string> margs = macro_definitions.at(str).args;
                 std::string mexpansion = macro_definitions.at(str).expansion;
                 v = function_like_macro_expansion(
