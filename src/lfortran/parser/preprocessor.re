@@ -587,6 +587,38 @@ void unsplice_location(Location &loc, const SpliceMap &splices) {
     loc.last = last < first ? loc.first : splices.map(last);
 }
 
+// Locate the diagnostics from index `first` on, raised while preprocessing
+// the text `text` of the file `filename` read by `#include`, in that file.
+// The location manager only knows the file that includes it, so the
+// positions in `text` cannot be left for it to resolve.
+void locate_in_include(diag::Diagnostics &diagnostics, size_t first,
+        const std::string &text, const std::string &filename) {
+    std::vector<uint32_t> newlines;
+    for (uint32_t pos = 0; pos < text.size(); pos++) {
+        if (text[pos] == '\n') newlines.push_back(pos);
+    }
+    for (size_t i = first; i < diagnostics.diagnostics.size(); i++) {
+        for (auto &label : diagnostics.diagnostics[i].labels) {
+            for (auto &span : label.spans) {
+                // Already located in a file included by this one
+                if (span.located) continue;
+                LocationManager::file_pos_to_linecol(newlines, span.loc.first,
+                    span.first_line, span.first_column);
+                LocationManager::file_pos_to_linecol(newlines, span.loc.last,
+                    span.last_line, span.last_column);
+                if (span.last_line < span.first_line
+                        || (span.last_line == span.first_line
+                            && span.last_column < span.first_column)) {
+                    span.last_line = span.first_line;
+                    span.last_column = span.first_column;
+                }
+                span.filename = filename;
+                span.located = true;
+            }
+        }
+    }
+}
+
 }
 
 Result<std::string> CPreprocessor::run(const std::string &input, LocationManager &lm,
@@ -1149,8 +1181,10 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 if (include.size() == 0 || include[include.size()-1] != '\n') {
                     include.append("\n");
                 }
+                size_t n_diagnostics = diagnostics.diagnostics.size();
                 Result<std::string> res = run(include, lm_tmp, macro_definitions,
                     diagnostics, false, &filename);
+                locate_in_include(diagnostics, n_diagnostics, include, filename);
                 if (res.ok) {
                     include = res.result;
                 } else {
