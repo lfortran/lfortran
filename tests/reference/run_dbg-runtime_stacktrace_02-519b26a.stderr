@@ -1,0 +1,5 @@
+  File "tests/errors/runtime_stacktrace_02.f", line 6
+    call check(6)
+  File "tests/errors/runtime_stacktrace_02.f", line 13
+    if (j == 7) error stop "stop on line 13"
+ERROR STOP stop on line 13

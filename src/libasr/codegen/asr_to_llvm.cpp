@@ -1550,20 +1550,28 @@ public:
         }
     }
 
+    // The line and column in the original source of the position `loc_first`
+    // of the code the parser was given, mapped back through the prescanner,
+    // the preprocessor and INCLUDE lines as diagnostics are. `filename` is
+    // the file that holds it (an INCLUDE file for included code).
+    void debug_get_line_column(const uint32_t &loc_first,
+            uint32_t &line, uint32_t &column, std::string &filename) {
+        if (location_manager.files.empty()) {
+            // No source to map to, e.g. when compiling from ASR
+            line = 0;
+            column = 0;
+            filename = infile;
+            return;
+        }
+        location_manager.output_pos_to_linecol(loc_first, false, line, column,
+            filename);
+        if (filename.empty()) filename = infile;
+    }
+
     void debug_get_line_column(const uint32_t &loc_first,
             uint32_t &line, uint32_t &column) {
-        LocationManager lm;
-        LocationManager::FileLocations fl;
-        fl.in_filename = infile;
-        lm.files.push_back(fl);
-        std::string input;
-        if (!read_file(infile, input)) {
-            throw CodeGenError("File '" + infile + "' cannot be opened.");
-        }
-        lm.init_simple(input);
-        lm.file_ends.push_back(checked_integer_cast<uint32_t>(input.size()));
-        lm.pos_to_linecol(lm.output_to_input_pos(loc_first, false),
-            line, column, fl.in_filename);
+        std::string filename;
+        debug_get_line_column(loc_first, line, column, filename);
     }
 
     template <typename T>
