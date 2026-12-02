@@ -348,6 +348,7 @@ LFORTRAN_API void _lfortran_seek_record(int32_t unit_num, int32_t rec, int32_t *
 // If pad is NULL/len==0, the unit's PAD mode is used.
 LFORTRAN_API void _lfortran_formatted_read(int32_t unit_num, int32_t* iostat, int32_t* chunk, fchar* advance, int64_t advance_length, fchar* fmt, int64_t fmt_len, int32_t no_of_args, char* pad, int64_t pad_len, ...);
 LFORTRAN_API void _lfortran_read_target_list_push(void** list, int32_t type_code, void* ptr, int64_t len, int32_t kind);
+LFORTRAN_API void _lfortran_read_target_list_push_array(void** list, int32_t type_code, void* data, int32_t n_elems, int32_t rank, int32_t* extents, int32_t* strides, int64_t elem_len, int32_t char_kind);
 LFORTRAN_API void _lfortran_read_target_list_free(void* list);
 LFORTRAN_API char* _lpython_read_alloc(lfortran_allocator_t* al, int64_t fd, int64_t n);
 LFORTRAN_API void _lfortran_read_int8(int8_t *p, int32_t unit_num, int32_t *iostat);
@@ -400,6 +401,7 @@ LFORTRAN_API void _lfortran_string_read_c32_array(char *str, int64_t len, char *
 LFORTRAN_API void _lfortran_string_read_c64(char *str, int64_t len, char *format, struct _lfortran_complex_64 *c, int32_t *iostat, int64_t *offset);
 LFORTRAN_API void _lfortran_string_read_c64_array(char *str, int64_t len, char *format, struct _lfortran_complex_64 *arr, int64_t array_size, int64_t stride, int32_t *iostat, int64_t *offset);
 LFORTRAN_API void _lfortran_empty_read(int32_t unit_num, int32_t* iostat, int32_t no_values);
+LFORTRAN_API void _lfortran_formatted_finish_record(int32_t unit_num, int32_t* iostat, fchar* advance, int64_t advance_length, int32_t no_values);
 LFORTRAN_API bool _lfortran_is_streql_NCS(char* s1, int64_t s1_len, char* s2, int64_t s2_len);
 LFORTRAN_API void _lfortran_set_read_iomsg(int32_t iostat, char* iomsg, int64_t iomsg_len);
 LFORTRAN_API void _lfortran_io_take_iomsg(char* iomsg, int64_t iomsg_len);
