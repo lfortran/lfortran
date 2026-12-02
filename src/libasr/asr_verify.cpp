@@ -2,6 +2,7 @@
 #include <libasr/exception.h>
 #include <libasr/asr_utils.h>
 #include <libasr/asr_verify.h>
+#include <libasr/asr_type_intern_visitor.h>
 #include <libasr/utils.h>
 #include <libasr/pass/intrinsic_function_registry.h>
 #include <libasr/pass/intrinsic_array_function_registry.h>
@@ -4973,6 +4974,18 @@ public:
         verify_frame_actuals(x);
         if (check_string_length_arguments) verify_hidden_string_length_actuals(x);
         visit_ttype(*x.m_type);
+    }
+
+    // An interned type is shared by every expression and symbol of that
+    // type, so changing it in place would change all of them.
+    void visit_ttype(const ttype_t &x) {
+        if (x.intern_id != 0 && static_cast<uint32_t>(
+                ASR::ttype_intern_hash(&x)) != x.intern_hash) {
+            require_with_loc(false,
+                "an interned type was changed after it was interned",
+                x.base.loc);
+        }
+        BaseWalkVisitor<VerifyVisitor>::visit_ttype(x);
     }
 
     void visit_StructType(const StructType_t& x) {

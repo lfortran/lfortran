@@ -58,14 +58,14 @@
                                                                 "kind": 4
                                                             },
                                                             "loc": {
-                                                                "first": 89,
-                                                                "last": 89,
-                                                                "first_filename": "tests/errors/include_location_06.f90",
+                                                                "first": 178,
+                                                                "last": 201,
+                                                                "first_filename": "tests/errors/include_location_06.inc",
                                                                 "first_line": 4,
-                                                                "first_column": 8,
-                                                                "last_filename": "tests/errors/include_location_06.f90",
+                                                                "first_column": 1,
+                                                                "last_filename": "tests/errors/include_location_06.inc",
                                                                 "last_line": 4,
-                                                                "last_column": 8
+                                                                "last_column": 24
                                                             }
                                                         },
                                                         "intboz_type": "Decimal"

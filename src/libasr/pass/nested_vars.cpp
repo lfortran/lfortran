@@ -408,9 +408,12 @@ static ASR::ttype_t *view_type(Allocator &al, ASR::symbol_t *sym) {
             ASR::String_t *str = ASRUtils::get_string_type(array->m_type);
             if (str->m_len_kind == ASR::AssumedLength || (str->m_len != nullptr &&
                     !ASRUtils::is_value_constant(str->m_len))) {
-                array->m_type = ASRUtils::TYPE(ASR::make_String_t(al,
-                    str->base.base.loc, str->m_kind, nullptr,
-                    ASR::DeferredLength, ASR::DescriptorString));
+                view = ASRUtils::TYPE(ASR::make_Array_t(al,
+                    view->base.loc, ASRUtils::TYPE(ASR::make_String_t(al,
+                        str->base.base.loc, str->m_kind, nullptr,
+                        ASR::DeferredLength, ASR::DescriptorString)),
+                    array->m_dims, array->n_dims, array->m_physical_type,
+                    array->m_memory_space));
             }
         }
         return ASRUtils::TYPE(ASR::make_Pointer_t(al, loc, view));
@@ -1649,8 +1652,10 @@ public:
         if (is_assumed_size_view(sym)) {
             // The alias has the representation of the view (the data alone),
             // also for the PointerArray of a bind(c) host
-            ASR::down_cast<ASR::Array_t>(type)->m_physical_type =
-                ASR::array_physical_typeType::UnboundedPointerArray;
+            type = ASRUtils::with_changed<ASR::Array_t>(al, type,
+                [](ASR::Array_t &a) {
+                    a.m_physical_type = ASR::array_physical_typeType::UnboundedPointerArray;
+                });
         }
         bool target = false, is_volatile = false, is_asynchronous = false;
         if (ASR::is_a<ASR::Variable_t>(*sym)) {
@@ -2403,11 +2408,13 @@ public:
                 ft->m_arg_types[i]);
             if (ASR::is_a<ASR::Array_t>(*t) && ASR::down_cast<ASR::Array_t>(
                     t)->m_physical_type != ASR::array_physical_typeType::FixedSizeArray) {
-                ASR::Array_t *a = ASR::down_cast<ASR::Array_t>(t);
-                for (size_t j = 0; j < a->n_dims; j++) {
-                    a->m_dims[j].m_start = nullptr;
-                    a->m_dims[j].m_length = nullptr;
-                }
+                ft->m_arg_types[i] = ASRUtils::with_changed<ASR::Array_t>(al,
+                    ft->m_arg_types[i], [](ASR::Array_t &a) {
+                        for (size_t j = 0; j < a.n_dims; j++) {
+                            a.m_dims[j].m_start = nullptr;
+                            a.m_dims[j].m_length = nullptr;
+                        }
+                    });
             }
         }
         return ASRUtils::TYPE(ASR::make_Pointer_t(al, loc, signature));

@@ -3445,15 +3445,16 @@ public:
     }
 
     ASR::asr_t* duplicate_String(ASR::String_t* x) {
-        ASR::String_t* s = ASR::down_cast<ASR::String_t>(
-            ASRUtils::TYPE(BaseExprStmtDuplicator::duplicate_String(x)));
+        ASR::String_t* s = ASR::down_cast<ASR::String_t>(ASR::ttype_mutable_copy(al,
+            ASRUtils::TYPE(BaseExprStmtDuplicator::duplicate_String(x))));
         s->m_len = fold_dimension(s->m_len);
-        return &s->base.base;
+        return (ASR::asr_t*)ASR::intern_ttype_node(al, &s->base);
     }
 
     ASR::asr_t* duplicate_Array(ASR::Array_t* x) {
-        ASR::Array_t* array = ASR::down_cast<ASR::Array_t>(
-            ASRUtils::TYPE(BaseExprStmtDuplicator::duplicate_Array(x)));
+        // The bounds of the copy are folded below.
+        ASR::Array_t* array = ASR::down_cast<ASR::Array_t>(ASR::ttype_mutable_copy(al,
+            ASRUtils::TYPE(BaseExprStmtDuplicator::duplicate_Array(x))));
         for (size_t i = 0; i < array->n_dims; i++) {
             array->m_dims[i].m_start = fold_dimension(array->m_dims[i].m_start);
             array->m_dims[i].m_length = fold_dimension(array->m_dims[i].m_length);

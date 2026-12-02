@@ -1458,6 +1458,7 @@ RUN(NAME pointer_21 LABELS gfortran llvm)
 RUN(NAME pointer_22 LABELS gfortran llvm) # allocate a host-associated pointer array in a contained subroutine (#4506)
 RUN(NAME pointer_23 LABELS gfortran llvm) # NULL() pointer assignment to rank-6 module array pointers (#4674)
 RUN(NAME pointer_24 LABELS gfortran llvm)
+RUN(NAME pointer_25 LABELS gfortran llvm) # DIMENSION statement on one of several scalar pointers/allocatables
 RUN(NAME pointer_section_01 LABELS gfortran llvm)
 RUN(NAME pointer_section_02 LABELS gfortran llvm)
 RUN(NAME pointer_section_03 LABELS gfortran llvm)
@@ -5336,6 +5337,7 @@ RUN(NAME nested_vars_32 LABELS gfortran llvm)
 RUN(NAME nested_vars_33 LABELS gfortran llvm) # local array of an internal procedure sized by a host program variable (#2430)
 RUN(NAME nested_vars_34 LABELS gfortran llvm) # explicit-shape host array passed from an internal procedure
 RUN(NAME nested_vars_35 LABELS gfortran llvm) # host frame member of a dummy procedure with an assumed-length character dummy
+RUN(NAME nested_vars_36 LABELS gfortran llvm) # host assumed-length, assumed-shape character array used by an internal procedure
 
 # No `wasm` label: the wasm backend does not support host association yet
 RUN(NAME pass_array_by_data_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc llvmStackArray c)

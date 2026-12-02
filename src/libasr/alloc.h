@@ -22,6 +22,13 @@ class Allocator
     size_t size;
     std::vector<void*> blocks;
 public:
+    // Data whose lifetime is the lifetime of this allocator's memory: the
+    // table of interned ASR types (asr_type_table.cpp) points into it.
+    struct Attachment {
+        virtual ~Attachment() = default;
+    };
+    Attachment *type_table = nullptr;
+
     Allocator(size_t s) {
         s += ALIGNMENT;
         start = malloc(s);
@@ -37,6 +44,7 @@ public:
     Allocator(const Allocator&&) = delete;
     Allocator& operator=(const Allocator&&) = delete;
     ~Allocator() {
+        delete type_table;
         for (size_t i = 0; i < blocks.size(); i++) {
             if (blocks[i] != nullptr) free(blocks[i]);
         }

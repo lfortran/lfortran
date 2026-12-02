@@ -410,7 +410,8 @@ ASR::ttype_t* normalize_string_temporary_type(
         return var_type;
     }
     
-    ASR::ttype_t* type_duplicated = ASRUtils::duplicate_type(al, var_type);
+    // The length of the copy is set below.
+    ASR::ttype_t* type_duplicated = ASRUtils::duplicate_type_mutable(al, var_type);
     ASR::String_t* str_type = ASR::down_cast<ASR::String_t>(ASRUtils::extract_type(type_duplicated));
     // A value's runtime length belongs to this evaluation, not to the
     // declaration of the temporary (e.g. when its length changes in a loop).
@@ -429,7 +430,7 @@ ASR::ttype_t* normalize_string_temporary_type(
         type_duplicated = ASRUtils::TYPE(
             ASRUtils::make_Allocatable_t_util(al, loc, type_duplicated));
     }
-    return type_duplicated;
+    return ASR::intern_ttype_tree(al, type_duplicated);
 }
 
 ASR::ttype_t* get_pointer_type_for_target(Allocator& al, ASR::expr_t* target,
@@ -539,7 +540,10 @@ ASR::expr_t* create_temporary_variable_for_array(Allocator& al,
         ASR::ArrayConstructor_t* arr_constructor = ASR::down_cast<ASR::ArrayConstructor_t>(value);
         ASR::expr_t* constructor_size = ASRUtils::get_ArrayConstructor_size(al, arr_constructor);
         if( constructor_size != nullptr ) {
-            value_m_dims->m_length = constructor_size;
+            value_type = ASRUtils::with_changed<ASR::Array_t>(al, value_type,
+                [&](ASR::Array_t &a) { a.m_dims[0].m_length = constructor_size; });
+            arr_constructor->m_type = value_type;
+            value_n_dims = ASRUtils::extract_dimensions_from_ttype(value_type, value_m_dims);
         }
     }
     bool is_fixed_sized_array = ASRUtils::is_fixed_size_array(value_type);
@@ -578,7 +582,7 @@ ASR::expr_t* create_temporary_variable_for_array(Allocator& al,
     if (ASR::is_a<ASR::FunctionCall_t>(*value)) {
         ASR::FunctionCall_t* func_call = ASR::down_cast<ASR::FunctionCall_t>(value);
         ASRUtils::ReplaceFunctionParamWithArg replacer(al, func_call->m_args, func_call->n_args);
-        replacer.replace_type(var_type);
+        var_type = replacer.replace_type(var_type);
     }
 
     std::string var_name = PassUtils::temporary_name(scope, name_hint);
@@ -5877,7 +5881,8 @@ class ReplaceExprWithTemporary: public ASR::BaseExprReplacer<ReplaceExprWithTemp
                 // Rebuild all call-local result metadata from the canonical
                 // formulas, after actuals have been saved. The instantiated old
                 // type may contain independent copies of those source expressions.
-                ASR::ttype_t* return_type = ASRUtils::duplicate_type(al, x->m_type,
+                // The copy is changed in place below, then interned.
+                ASR::ttype_t* return_type = ASRUtils::duplicate_type_mutable(al, x->m_type,
                     nullptr, ASRUtils::is_array(x->m_type) ?
                         ASRUtils::extract_physical_type(x->m_type) :
                         ASR::array_physical_typeType::DescriptorArray, true);
@@ -5945,7 +5950,7 @@ class ReplaceExprWithTemporary: public ASR::BaseExprReplacer<ReplaceExprWithTemp
                     }
                 } save_metadata(*this);
                 save_metadata.replace_ttype(return_type);
-                x->m_type = return_type;
+                x->m_type = ASR::intern_ttype_tree(al, return_type);
             }
         }
     }

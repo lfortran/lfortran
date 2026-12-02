@@ -603,9 +603,11 @@ class PromoteAllocatableToNonAllocatable:
                         if(ASRUtils::is_character(*array_type) && 
                             ASR::down_cast<ASR::String_t>(array_type)->m_len_kind ==
                             ASR::string_length_kindType::DeferredLength){
-                            ASR::String_t* str = ASR::down_cast<ASR::String_t>(array_type);
-                            str->m_len = alloc_arg.m_len_expr;
-                            str->m_len_kind = ASR::string_length_kindType::ExpressionLength;
+                            array_type = ASRUtils::with_changed<ASR::String_t>(al, array_type,
+                                [&](ASR::String_t &str) {
+                                    str.m_len = alloc_arg.m_len_expr;
+                                    str.m_len_kind = ASR::string_length_kindType::ExpressionLength;
+                                });
                         }
                     alloc_variable->m_type = ASRUtils::make_Array_t_util(al, x.base.base.loc,
                     array_type, alloc_arg.m_dims, alloc_arg.n_dims);
@@ -1023,7 +1025,7 @@ class DeviceImplicitAllocInserter:
             ASR::alloc_arg_t alloc_arg;
             alloc_arg.loc = loc;
             alloc_arg.m_a = target;
-            alloc_arg.m_dims = dims;
+            alloc_arg.m_dims = ASRUtils::dimensions_copy(al, dims, n_dims);
             alloc_arg.n_dims = n_dims;
             alloc_arg.m_codims = nullptr;
             alloc_arg.n_codims = 0;
@@ -1197,7 +1199,8 @@ class FixPromotedResultCalls:
             if( ftype->m_return_var_type == nullptr ) {
                 return;
             }
-            ASR::ttype_t* return_type = ASRUtils::duplicate_type(
+            // The bounds of the copy are set below.
+            ASR::ttype_t* return_type = ASRUtils::duplicate_type_mutable(
                 al, ftype->m_return_var_type);
             ASR::dimension_t* dims = nullptr;
             size_t n_dims = ASRUtils::extract_dimensions_from_ttype(
@@ -1228,7 +1231,7 @@ class FixPromotedResultCalls:
                 }
             }
             ASR::FunctionCall_t& xx = const_cast<ASR::FunctionCall_t&>(x);
-            xx.m_type = return_type;
+            xx.m_type = ASR::intern_ttype_tree(al, return_type);
         }
 };
 

@@ -93,26 +93,21 @@ namespace LCompilers {
         }
 
         ASR::ttype_t* set_dim_rank(ASR::ttype_t* x_type, ASR::dimension_t*& m_dims, int& n_dims,
-                                    bool create_new, Allocator* al) {
+                                    Allocator& al) {
             ASR::ttype_t* new_type = nullptr;
             ASR::ttype_t* t2 = ASRUtils::type_get_past_pointer(x_type);
             switch( t2->type ) {
                 case ASR::ttypeType::Array: {
                     ASR::Array_t* array_t = ASR::down_cast<ASR::Array_t>(t2);
-                    if( create_new ) {
-                        new_type = ASRUtils::make_Array_t_util(*al,
-                            x_type->base.loc, array_t->m_type, m_dims, n_dims);
-                    } else {
-                        array_t->n_dims = n_dims;
-                        array_t->m_dims = m_dims;
-                    }
+                    new_type = ASRUtils::make_Array_t_util(al,
+                        x_type->base.loc, array_t->m_type, m_dims, n_dims);
                 }
                 default:
                     break;
             }
 
             if (ASR::is_a<ASR::Pointer_t>(*x_type)) {
-                new_type = ASRUtils::TYPE(ASR::make_Pointer_t(*al, x_type->base.loc,
+                new_type = ASRUtils::TYPE(ASR::make_Pointer_t(al, x_type->base.loc,
                     ASRUtils::type_get_past_allocatable(new_type)));
             }
 
@@ -459,7 +454,7 @@ namespace LCompilers {
                                         PassUtils::get_bound(sibling, i + 1, "ubound", al));
                 new_m_dims.push_back(al, new_m_dim);
             }
-            return PassUtils::set_dim_rank(sibling_type, new_m_dims.p, ndims, true, &al);
+            return PassUtils::set_dim_rank(sibling_type, new_m_dims.p, ndims, al);
         }
 
         bool is_args_contains_allocatable(ASR::expr_t* x) {
@@ -524,15 +519,6 @@ namespace LCompilers {
             ASR::ttype_t* var_type = nullptr;
             var_type = get_matching_type(sibling, al);
             return create_var(counter, suffix, loc, var_type, al, current_scope);
-        }
-
-        void fix_dimension(ASR::Cast_t* x, ASR::expr_t* arg_expr) {
-            ASR::ttype_t* x_type = const_cast<ASR::ttype_t*>(x->m_type);
-            ASR::ttype_t* arg_type = ASRUtils::expr_type(arg_expr);
-            ASR::dimension_t* m_dims;
-            int ndims;
-            PassUtils::get_dim_rank(arg_type, m_dims, ndims);
-            PassUtils::set_dim_rank(x_type, m_dims, ndims);
         }
 
         void create_vars(Vec<ASR::expr_t*>& vars, int n_vars, const Location& loc,

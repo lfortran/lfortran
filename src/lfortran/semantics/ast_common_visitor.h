@@ -4769,7 +4769,10 @@ public:
                 al, member_type->base.loc, array->m_type, dims.p, dims.size(),
                 array->m_physical_type, array->m_memory_space));
         }
-        signature->m_data_member_types = member_types.p;
+        pdt->m_struct_signature = ASRUtils::TYPE(ASR::make_StructType_t(al,
+            signature->base.base.loc, member_types.p, member_types.size(),
+            signature->m_member_function_types, signature->n_member_function_types,
+            signature->m_is_cstruct, signature->m_is_unlimited_polymorphic));
     }
 
     bool has_pdt_kind_extent(ASR::ttype_t* type) {
@@ -8904,7 +8907,7 @@ public:
     }
 
     void validate_and_adjust_character_parameter_length(
-        ASR::expr_t* init_expr, ASR::expr_t*& value, ASR::ttype_t* type,
+        ASR::expr_t* init_expr, ASR::expr_t*& value, ASR::ttype_t*& type,
         const Location& loc, Allocator& al, diag::Diagnostics& diag) {
 
         bool is_array_reshape = false;
@@ -8952,14 +8955,14 @@ public:
                                     array_reshape_t->m_value, lhs_len, rhs_len, al);
                     }
                     {
-                        ASR::String_t* reshape_str_t = ASRUtils::get_string_type(array_reshape_t->m_type);
-                        LCOMPILERS_ASSERT(ASRUtils::is_value_constant(reshape_str_t->m_len))
-                        {
-                            ASR::String_t* arr_const_str_t = ASRUtils::get_string_type(array_reshape_t->m_array);
-                            LCOMPILERS_ASSERT(ASRUtils::is_value_constant(arr_const_str_t->m_len))
-                            ASR::down_cast<ASR::IntegerConstant_t>(reshape_str_t->m_len)->m_n =
-                                ASR::down_cast<ASR::IntegerConstant_t>(arr_const_str_t->m_len)->m_n;
-                        }
+                        LCOMPILERS_ASSERT(ASRUtils::is_value_constant(
+                            ASRUtils::get_string_type(array_reshape_t->m_type)->m_len))
+                        ASR::String_t* arr_const_str_t = ASRUtils::get_string_type(array_reshape_t->m_array);
+                        LCOMPILERS_ASSERT(ASRUtils::is_value_constant(arr_const_str_t->m_len))
+                        array_reshape_t->m_type = ASRUtils::with_changed<ASR::String_t>(
+                            al, array_reshape_t->m_type, [&](ASR::String_t &s) {
+                                s.m_len = arr_const_str_t->m_len;
+                            });
                     }
                 } else if (value && ASR::is_a<ASR::ArrayConstant_t>(*value)) {
                     value = ASRUtils::adjust_array_character_length(value, lhs_len,
@@ -8998,8 +9001,11 @@ public:
         }
         // Change length kind from AssumedLength to ExpressionLength + Set Length
         if(lhs_type->m_len_kind == ASR::AssumedLength){
-            lhs_type->m_len = rhs_type->m_len;
-            lhs_type->m_len_kind = ASR::ExpressionLength;
+            type = ASRUtils::with_changed<ASR::String_t>(al, type,
+                [&](ASR::String_t &s) {
+                    s.m_len = rhs_type->m_len;
+                    s.m_len_kind = ASR::ExpressionLength;
+                });
         }
     }
 
@@ -12098,9 +12104,6 @@ public:
                 // OR character(1) x*(d+1) !> set char length to d+1 expression
                 if (is_char_type && s.m_length) {
                     this->visit_expr(*s.m_length);
-                    ASR::String_t *lhs_type = ASR::down_cast<ASR::String_t>(
-                        ASRUtils::type_get_past_array(
-                            ASRUtils::type_get_past_allocatable_pointer(type)));
                     char_length = ASRUtils::EXPR(tmp);
                     check_character_length_expr(char_length,
                         character_length_requires_constant());
@@ -12109,10 +12112,13 @@ public:
                         // a negative length specifier declares a zero length string
                         int64_t lhs_len = std::max<int64_t>(
                             ASR::down_cast<ASR::IntegerConstant_t>(c_length)->m_n, 0);
-                        lhs_type->m_len = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, x.base.base.loc, lhs_len,
+                        ASR::expr_t* len = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, x.base.base.loc, lhs_len,
                             ASRUtils::TYPE(ASR::make_Integer_t(al, x.base.base.loc, 8))));
+                        type = ASRUtils::with_changed<ASR::String_t>(al, type,
+                            [&](ASR::String_t &str) { str.m_len = len; });
                     } else {
-                        lhs_type->m_len = char_length;
+                        type = ASRUtils::with_changed<ASR::String_t>(al, type,
+                            [&](ASR::String_t &str) { str.m_len = char_length; });
                     }
                 } else if (s.m_length) {
                     diag.add(Diagnostic(
@@ -13133,12 +13139,13 @@ public:
                             int64_t len = int_const->m_n;
                             if (ASR::is_a<ASR::Array_t>(*type)) {
                                 // case: character :: a(2)*4
-                                ASR::Array_t *array = ASR::down_cast<ASR::Array_t>(type);
-                                    array->m_type = ASRUtils::TYPE(ASR::make_String_t(al, int_const->base.base.loc, 1, 
-                                        ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, int_const->base.base.loc, len,
-                                            ASRUtils::TYPE(ASR::make_Integer_t(al, int_const->base.base.loc, 4)))),
-                                        ASR::string_length_kindType::ExpressionLength,
-                                        ASR::string_physical_typeType::DescriptorString));
+                                ASR::ttype_t *element = ASRUtils::TYPE(ASR::make_String_t(al, int_const->base.base.loc, 1,
+                                    ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, int_const->base.base.loc, len,
+                                        ASRUtils::TYPE(ASR::make_Integer_t(al, int_const->base.base.loc, 4)))),
+                                    ASR::string_length_kindType::ExpressionLength,
+                                    ASR::string_physical_typeType::DescriptorString));
+                                type = ASRUtils::with_changed<ASR::Array_t>(al, type,
+                                    [&](ASR::Array_t &array) { array.m_type = element; });
                             } else {
                                 type = ASRUtils::TYPE(ASR::make_String_t(al, int_const->base.base.loc, 1, 
                                     ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, int_const->base.base.loc, len,
@@ -14274,11 +14281,11 @@ public:
         return ASRUtils::extract_kind_from_ttype_t(type) >= PDT_SENTINEL;
     }
 
-    // Replace sentinel kind values in a type with actual values.
-    static void replace_sentinel_kinds(ASR::ttype_t* type,
+    // The type `type` with a sentinel kind value replaced by its actual value.
+    static ASR::ttype_t* replace_sentinel_kinds(Allocator& al, ASR::ttype_t* type,
         const std::map<int64_t, int64_t>& sentinel_to_actual)
     {
-        if (!type) return;
+        if (!type) return type;
 
         ASR::ttype_t* base_type = type;
         if (ASR::is_a<ASR::Pointer_t>(*base_type)) {
@@ -14289,38 +14296,20 @@ public:
         base_type = ASRUtils::type_get_past_array(base_type);
 
         switch (base_type->type) {
-            case ASR::ttypeType::Integer: {
-                ASR::Integer_t* t = ASR::down_cast<ASR::Integer_t>(base_type);
-                auto it = sentinel_to_actual.find(t->m_kind);
-                if (it != sentinel_to_actual.end()) t->m_kind = it->second;
-                break;
-            }
-            case ASR::ttypeType::Real: {
-                ASR::Real_t* t = ASR::down_cast<ASR::Real_t>(base_type);
-                auto it = sentinel_to_actual.find(t->m_kind);
-                if (it != sentinel_to_actual.end()) t->m_kind = it->second;
-                break;
-            }
-            case ASR::ttypeType::Complex: {
-                ASR::Complex_t* t = ASR::down_cast<ASR::Complex_t>(base_type);
-                auto it = sentinel_to_actual.find(t->m_kind);
-                if (it != sentinel_to_actual.end()) t->m_kind = it->second;
-                break;
-            }
-            case ASR::ttypeType::Logical: {
-                ASR::Logical_t* t = ASR::down_cast<ASR::Logical_t>(base_type);
-                auto it = sentinel_to_actual.find(t->m_kind);
-                if (it != sentinel_to_actual.end()) t->m_kind = it->second;
-                break;
-            }
+            case ASR::ttypeType::Integer:
+            case ASR::ttypeType::Real:
+            case ASR::ttypeType::Complex:
+            case ASR::ttypeType::Logical:
             case ASR::ttypeType::String: {
-                ASR::String_t* t = ASR::down_cast<ASR::String_t>(base_type);
-                auto it = sentinel_to_actual.find(t->m_kind);
-                if (it != sentinel_to_actual.end()) t->m_kind = it->second;
-                break;
+                auto it = sentinel_to_actual.find(
+                    ASRUtils::extract_kind_from_ttype_t(base_type));
+                if (it != sentinel_to_actual.end()) {
+                    return ASRUtils::type_with_kind(al, type, it->second);
+                }
+                return type;
             }
             default:
-                break;
+                return type;
         }
     }
 
@@ -14378,9 +14367,21 @@ public:
             : visitor(visitor), template_scope(template_scope),
               instance_scope(instance_scope), sentinel_to_actual(sentinel_to_actual) {}
 
-        void replace_ttype(ASR::ttype_t* type) {
-            replace_sentinel_kinds(type, sentinel_to_actual);
-            Base::replace_ttype(type);
+        void replace_expr_type(ASR::expr_t* e) {
+            ASR::ttype_t** type = e ? ASR::expr_type_field(e) : nullptr;
+            if (type) {
+                *type = replace_sentinel_kinds(visitor.al, *type, sentinel_to_actual);
+            }
+        }
+
+        // The type of an expression is replaced before the expression is
+        // visited, which reads it, and the type of its replacement after.
+        void replace_expr(ASR::expr_t* x) {
+            replace_expr_type(x);
+            Base::replace_expr(x);
+            if (this->current_expr && *this->current_expr != x) {
+                replace_expr_type(*this->current_expr);
+            }
         }
 
         void replace_Var(ASR::Var_t* x) {
@@ -14624,7 +14625,7 @@ public:
             // Skip kind parameters themselves
             if (kind_values.find(item.first) != kind_values.end()) continue;
             ASR::Variable_t* var = ASR::down_cast<ASR::Variable_t>(item.second);
-            replace_sentinel_kinds(var->m_type, sentinel_to_actual);
+            var->m_type = replace_sentinel_kinds(al, var->m_type, sentinel_to_actual);
         }
 
         // Recursively instantiate inner PDT members that were deferred during
@@ -15098,6 +15099,15 @@ public:
         bool is_allocatable, Vec<ASR::dimension_t>& dims,
         AST::var_sym_t* var_sym,
         ASR::symbol_t *&type_declaration, ASR::abiType abi, bool is_argument=false, bool is_dimension_star=false, bool is_assumed_rank=false) {
+        // A postponed bound is written into `dims` later, so the array type
+        // must keep `dims` rather than an interned copy of it.
+        std::optional<ASR::TypeInterningPause> pause;
+        for (size_t i = 0; i < dims.size(); i++) {
+            if (has_postponed_bound(dims[i])) {
+                pause.emplace(al);
+                break;
+            }
+        }
 
         if (AST::is_a<AST::AttrTypeList_t>(*decl_attribute)) {
             // ONLY supposed to be used for LFortran specific types
@@ -15301,12 +15311,19 @@ public:
             }
         } else if (sym_type->m_type == AST::decl_typeType::TypeCharacter) {
             a_kind = 1;
-            // Create String type.
-            type = ASRUtils::TYPE(ASR::make_String_t(
-                al, loc, a_kind, nullptr, // Invalid state. Should be captured by ASR_Verify (If not modified later). 
+            // Create String type. Its fields are set below, so it is not
+            // interned until it is complete.
+            type = ASR::ttype_mutable_copy(al, ASRUtils::TYPE(ASR::make_String_t(
+                al, loc, a_kind, nullptr, // Invalid state. Should be captured by ASR_Verify (If not modified later).
                 ASR::string_length_kindType::ExpressionLength,
-                    ASR::string_physical_typeType::DescriptorString));
+                    ASR::string_physical_typeType::DescriptorString)));
+            // An interned type has the location where it was first built;
+            // diagnostics below report this declaration.
+            type->base.loc = loc;
             ASR::String_t* str = ASR::down_cast<ASR::String_t>(type);
+            // A length given by a generic call that is not resolved yet is
+            // written into this node later, so then it stays mutable.
+            size_t n_postponed_calls = postponed_genericProcedure_calls_vec.size();
             bool char_is_array = dims.size() > 0 || is_dimension_star || is_assumed_rank;
 
             LCOMPILERS_ASSERT(sym_type->n_kind < 3)
@@ -15395,6 +15412,9 @@ public:
             if (str->m_len && ASRUtils::extract_value(str->m_len, char_len) && char_len < 0) {
                 str->m_len = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, 0,
                     ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4))));
+            }
+            if (postponed_genericProcedure_calls_vec.size() == n_postponed_calls) {
+                type = ASR::intern_ttype_node(al, type);
             }
 
             if (is_assumed_rank) {
@@ -18677,14 +18697,14 @@ public:
         }
     }
 
-    void check_if_type_spec_has_asterisk(const ASR::ttype_t* type) {
+    void check_if_type_spec_has_asterisk(const ASR::ttype_t* type, const Location& loc) {
         if (type && 
             ASR::is_a<ASR::String_t>(*type) &&
             ASR::down_cast<ASR::String_t>(type)->m_len_kind == ASR::string_length_kindType::AssumedLength) {
             // e.g. [character(len=*) :: "a", "apple"], this isn't allowed
                 diag.add(Diagnostic("Type-spec cannot contain an asterisk for a type "
                     "parameter", Level::Error, Stage::Semantic,
-                    {Label("",{type->base.loc})}));
+                    {Label("",{loc})}));
                 throw SemanticAbort();
         }
     }
@@ -18904,7 +18924,7 @@ public:
         // otherwise each element in the array-constructor is cast using "ImplicitCastRules"
         // (e.g. "[real :: 1, 2, 3, 4]")
         bool is_type_spec_ommitted { type == nullptr };
-        check_if_type_spec_has_asterisk(type);
+        check_if_type_spec_has_asterisk(type, x.base.base.loc);
 
         bool is_fixed_size_implied_do_loop = true;
         bool use_descriptorArray = false; // Set to true if any argument has no fixed size (array arguments).
@@ -20708,9 +20728,10 @@ public:
                     ASR::ttype_t* tmp_type = ret_type;
                     if (ASR::is_a<ASR::String_t>(*ret_type)) {
                         ASR::String_t* ret_str = ASR::down_cast<ASR::String_t>(ret_type);
-                        tmp_type = ASRUtils::duplicate_type(al, ret_type);
-                        ASR::down_cast<ASR::String_t>(tmp_type)->m_physical_type =
-                            ASR::string_physical_typeType::DescriptorString;
+                        tmp_type = ASRUtils::with_changed<ASR::String_t>(al, ret_type,
+                            [](ASR::String_t &s) {
+                                s.m_physical_type = ASR::string_physical_typeType::DescriptorString;
+                            });
                         if (ret_str->m_len != nullptr &&
                                 !ASRUtils::is_value_constant(ret_str->m_len)) {
                             ASR::ttype_t* deferred_str_type = ASRUtils::TYPE(
@@ -23828,8 +23849,7 @@ public:
             value = ASRUtils::EXPR(ASRUtils::make_ComplexConstant_util(al, loc, re, im, ret_type));
         }
 
-        ASR::ttype_t* expected_arg_type = ASRUtils::TYPE(ASR::make_Real_t(al, loc, 4));
-        ASRUtils::set_kind_to_ttype_t(expected_arg_type, max_ret_kind);
+        ASR::ttype_t* expected_arg_type = ASRUtils::TYPE(ASR::make_Real_t(al, loc, max_ret_kind));
 
         ASR::expr_t* re = CastingUtil::perform_casting(args[0], expected_arg_type, al, loc);
         ASR::expr_t* im = CastingUtil::perform_casting(args[1], expected_arg_type, al, loc);
@@ -31706,6 +31726,11 @@ public:
             }
             tmp_copy = (ASR::asr_t*)(tmp2->m_v);
         }
+        // The bounds, element type and physical type of `array_type` are set
+        // below, so it is a copy that is not interned until it is complete.
+        if (array_type) {
+            array_type = ASRUtils::duplicate_type_mutable(al, array_type);
+        }
         // `s%arr` is a whole array and keeps its bounds; `pts%x` and `s%arr%x` start at 1.
         if (array_type && !array_is_whole) {
             set_lower_bounds_to_one(array_type);
@@ -31720,6 +31745,7 @@ public:
                             arr->m_physical_type == ASR::array_physical_typeType::FixedSizeArray) {
                         arr->m_physical_type = ASR::array_physical_typeType::PointerArray;
                     }
+                    array_type = ASR::intern_ttype_tree(al, array_type);
                     tmp2->m_type = array_type;
                 }
                 if(ASR::is_a<ASR::Allocatable_t>(*array_type)){
@@ -31730,7 +31756,8 @@ public:
                         alloc_arr->m_physical_type = ASR::array_physical_typeType::PointerArray;
                     }
                     if (ASRUtils::is_allocatable(ASRUtils::EXPR(tmp))) {
-                        tmp2->m_type = array_type;
+                        array_type = ASR::intern_ttype_tree(al, array_type);
+                    tmp2->m_type = array_type;
                     } else {
                         tmp2->m_type = ASRUtils::type_get_past_allocatable(array_type);
                     }
@@ -31742,6 +31769,7 @@ public:
                             ptr_arr->m_physical_type == ASR::array_physical_typeType::FixedSizeArray) {
                         ptr_arr->m_physical_type = ASR::array_physical_typeType::PointerArray;
                     }
+                    array_type = ASR::intern_ttype_tree(al, array_type);
                     tmp2->m_type = ASRUtils::type_get_past_pointer(array_type);
                 }
 
@@ -31761,10 +31789,12 @@ public:
                             arr->m_physical_type == ASR::array_physical_typeType::FixedSizeArray) {
                         arr->m_physical_type = ASR::array_physical_typeType::PointerArray;
                     }
+                    array_type = ASR::intern_ttype_tree(al, array_type);
                     tmp2->m_type = array_type;
                 }
                 if(ASR::is_a<ASR::Allocatable_t>(*array_type)){
                     ASR::down_cast<ASR::Array_t>((ASR::down_cast<ASR::Allocatable_t>(array_type))->m_type)->m_type = ASRUtils::type_get_past_array(ASRUtils::type_get_past_allocatable(tmp2->m_type));
+                    array_type = ASR::intern_ttype_tree(al, array_type);
                     tmp2->m_type = array_type;
                 }
             }

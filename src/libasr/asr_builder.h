@@ -1144,7 +1144,7 @@ class ASRBuilder {
         ASR::alloc_arg_t alloc_arg;
         alloc_arg.loc = loc;
         alloc_arg.m_a = m_a;
-        alloc_arg.m_dims = m_dims;
+        alloc_arg.m_dims = dimensions_copy(al, m_dims, n_dims);
         alloc_arg.n_dims = n_dims;
         alloc_arg.m_type = nullptr;
         alloc_arg.m_sym_subclass = nullptr;

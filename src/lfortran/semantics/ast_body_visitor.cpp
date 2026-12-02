@@ -6480,7 +6480,7 @@ public:
                                     new_arg.m_len_expr = len_expr;
                                     new_arg.m_type = mold_elem_type;
                                     new_arg.m_sym_subclass = get_mold_subclass(alloc_args_vec[i].m_a, mold);
-                                    new_arg.m_dims = mold_array_type->m_dims;
+                                    new_arg.m_dims = ASRUtils::dimensions_copy(al, mold_array_type->m_dims, mold_array_type->n_dims);
                                     new_arg.n_dims = mold_array_type->n_dims;
                                     new_arg.m_codims = nullptr;
                                     new_arg.n_codims = 0;
@@ -6601,7 +6601,7 @@ public:
                             new_arg.m_len_expr = len_expr;
                             new_arg.m_type = nullptr;
                             new_arg.m_sym_subclass = nullptr;
-                            new_arg.m_dims = source_array_type->m_dims;
+                            new_arg.m_dims = ASRUtils::dimensions_copy(al, source_array_type->m_dims, source_array_type->n_dims);
                             new_arg.n_dims = source_array_type->n_dims;
                             new_arg.m_codims = nullptr;
                             new_arg.n_codims = 0;
@@ -7693,8 +7693,11 @@ public:
                                 // The Cast is not a variable, so it keeps the
                                 // assumed length: assignment through it blank-pads
                                 // to the selector's length instead of reallocating
-                                cast_type = ASRUtils::duplicate_type(al, selector_type);
-                                str_type->m_len_kind = ASR::string_length_kindType::DeferredLength;
+                                cast_type = selector_type;
+                                selector_type = ASRUtils::with_changed<ASR::String_t>(al,
+                                    selector_type, [](ASR::String_t &s) {
+                                        s.m_len_kind = ASR::string_length_kindType::DeferredLength;
+                                    });
                             }
                         }
                     }
@@ -9150,8 +9153,9 @@ public:
             }
             // ensure the precision is consistent
             auto v = ASR::down_cast<ASR::Variable_t>(sym);
-            auto t = ASR::down_cast<ASR::Integer_t>(v->m_type);
-            t->m_kind = 4;
+            LCOMPILERS_ASSERT(ASR::is_a<ASR::Integer_t>(*v->m_type));
+            v->m_type = ASRUtils::TYPE(ASR::make_Integer_t(al,
+                v->m_type->base.loc, 4));
         }
 
         // ASSIGN XXX TO k -- XXX can only be integer for now.
@@ -9993,10 +9997,12 @@ public:
                         LCOMPILERS_ASSERT(ASRUtils::is_array(ac->m_type));
                         if( ASR::is_a<ASR::Array_t>(*ASRUtils::type_get_past_pointer(
                                 ASRUtils::type_get_past_allocatable(ac->m_type))) ) {
-                            ASR::Array_t* array_t = ASR::down_cast<ASR::Array_t>(
-                                ASRUtils::type_get_past_pointer(
-                                    ASRUtils::type_get_past_allocatable(ac->m_type)));
-                            array_t->m_type = ASRUtils::expr_type(ASRUtils::fetch_ArrayConstant_value(al, ac, 0));
+                            ASR::ttype_t* element_type = ASRUtils::expr_type(
+                                ASRUtils::fetch_ArrayConstant_value(al, ac, 0));
+                            ac->m_type = ASRUtils::with_changed<ASR::Array_t>(al,
+                                ac->m_type, [&](ASR::Array_t &a) {
+                                    a.m_type = element_type;
+                                });
                         }
                     }
                 } else {
@@ -10209,9 +10215,11 @@ public:
             x, args, kwarg_names, 2, 3, std::string("c_f_ptr"));
         ASR::expr_t *cptr = args[0], *fptr = args[1], *shape = args[2];
         if( shape && ASR::is_a<ASR::ArrayConstant_t>(*shape) ) {
-            ASR::ttype_t* array_constant_type = ASRUtils::expr_type(shape);
-            ASR::Array_t* array_t = ASR::down_cast<ASR::Array_t>(array_constant_type);
-            array_t->m_physical_type = ASR::array_physical_typeType::PointerArray;
+            ASR::ArrayConstant_t* shape_constant = ASR::down_cast<ASR::ArrayConstant_t>(shape);
+            shape_constant->m_type = ASRUtils::with_changed<ASR::Array_t>(al,
+                shape_constant->m_type, [](ASR::Array_t &a) {
+                    a.m_physical_type = ASR::array_physical_typeType::PointerArray;
+                });
         }
         ASR::ttype_t* fptr_type = ASRUtils::expr_type(fptr);
         bool is_fptr_array = ASRUtils::is_array(fptr_type);

@@ -2173,7 +2173,7 @@ static inline ASR::asr_t* create_MaxMinLoc(Allocator& al, const Location& loc,
     }
     if (args[3]) {
         // kind was already extracted at the start of this function
-        ASRUtils::set_kind_to_ttype_t(return_type, kind);
+        return_type = ASRUtils::type_with_kind(al, return_type, kind);
         m_args.push_back(al, args[3]);
     } else {
         m_args.push_back(al, b.i_t(kind, kind_type));
@@ -5670,7 +5670,7 @@ namespace FindLoc {
                 append_error(diag, "Runtime value for `kind` argument is not supported yet", args[4]->base.loc);
                 return nullptr;
             }
-            ASRUtils::set_kind_to_ttype_t(return_type, kind);
+            return_type = ASRUtils::type_with_kind(al, return_type, kind);
             m_args.push_back(al, args[4]);
         } else {
             m_args.push_back(al, b.i32(4));
@@ -5724,23 +5724,22 @@ namespace FindLoc {
     // Convert ExpressionLength strings to AssumedLength to avoid
     // referencing variables from the caller's scope in the new function.
     // Use extract_type to look through Pointer/Allocatable/Array wrappers.
+    auto assumed_length = [&](ASR::ttype_t* t) {
+        ASR::ttype_t* elem_type = ASRUtils::extract_type(t);
+        if (!ASR::is_a<ASR::String_t>(*elem_type) ||
+                ASR::down_cast<ASR::String_t>(elem_type)->m_len_kind !=
+                ASR::string_length_kindType::ExpressionLength) {
+            return t;
+        }
+        return ASRUtils::with_changed<ASR::String_t>(al, t, [](ASR::String_t &str) {
+            str.m_len = nullptr;
+            str.m_len_kind = ASR::string_length_kindType::AssumedLength;
+        });
+    };
+    array_type = assumed_length(array_type);
+    ASR::ttype_t* value_type = assumed_length(arg_types[1]);
     ASR::ttype_t* array_elem_type = ASRUtils::extract_type(array_type);
-    if (ASR::is_a<ASR::String_t>(*array_elem_type)) {
-        ASR::String_t* str = ASR::down_cast<ASR::String_t>(array_elem_type);
-        if (str->m_len_kind == ASR::string_length_kindType::ExpressionLength) {
-            str->m_len = nullptr;
-            str->m_len_kind = ASR::string_length_kindType::AssumedLength;
-        }
-    }
-    ASR::ttype_t* value_type = ASRUtils::duplicate_type(al, arg_types[1]);
     ASR::ttype_t* value_elem_type = ASRUtils::extract_type(value_type);
-    if (ASR::is_a<ASR::String_t>(*value_elem_type)) {
-        ASR::String_t* str = ASR::down_cast<ASR::String_t>(value_elem_type);
-        if (str->m_len_kind == ASR::string_length_kindType::ExpressionLength) {
-            str->m_len = nullptr;
-            str->m_len_kind = ASR::string_length_kindType::AssumedLength;
-        }
-    }
     ASR::ttype_t* mask_type = ASRUtils::duplicate_type_with_empty_dims(al, arg_types[3]);
     fill_func_arg("array", array_type);
     fill_func_arg("value", value_type);

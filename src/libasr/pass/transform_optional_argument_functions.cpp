@@ -608,9 +608,13 @@ bool fill_new_args(Vec<ASR::call_arg_t>& new_args, Allocator& al,
                     // cannot inherit an assumed length from the dummy.
                     if( str->m_len_kind == ASR::AssumedLength ||
                         (str->m_len && !ASR::is_a<ASR::IntegerConstant_t>(*str->m_len))){
-                        str->m_len = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, arg_type->base.loc, 0,
+                        ASR::expr_t* zero = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, arg_type->base.loc, 0,
                             ASRUtils::TYPE(ASR::make_Integer_t(al, arg_type->base.loc, 4))));
-                        str->m_len_kind = ASR::ExpressionLength;
+                        arg_type = ASRUtils::with_changed<ASR::String_t>(al, arg_type,
+                            [&](ASR::String_t &s) {
+                                s.m_len = zero;
+                                s.m_len_kind = ASR::ExpressionLength;
+                            });
                     }
                 }
                 ASR::symbol_t* arg_decl = func_arg_j->m_type_declaration;
@@ -804,8 +808,11 @@ bool fill_new_args(Vec<ASR::call_arg_t>& new_args, Allocator& al,
                 if (ASRUtils::is_string_only(dummy_variable_type) || ASRUtils::is_array_of_strings(dummy_variable_type)) {
                     ASR::ttype_t *int_type = ASRUtils::TYPE(ASR::make_Integer_t(al, dummy_variable_type->base.loc, 4));
                     ASR::expr_t* one = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, dummy_variable_type->base.loc, 1, int_type));
-                    ASR::down_cast<ASR::String_t>(ASRUtils::extract_type(dummy_variable_type))->m_len_kind = ASR::ExpressionLength;
-                    ASR::down_cast<ASR::String_t>(ASRUtils::extract_type(dummy_variable_type))->m_len = one;
+                    dummy_variable_type = ASRUtils::with_changed<ASR::String_t>(al,
+                        dummy_variable_type, [&](ASR::String_t &s) {
+                            s.m_len_kind = ASR::ExpressionLength;
+                            s.m_len = one;
+                        });
                 }
                 // Pass in a FixedSizeArray of same rank when non-allocatable DescriptorArray is expected
                 if (ASRUtils::is_array(dummy_variable_type) &&
@@ -844,8 +851,9 @@ bool fill_new_args(Vec<ASR::call_arg_t>& new_args, Allocator& al,
                                 ASR::make_Integer_t(al, elem_type->base.loc, 4));
                             ASR::expr_t* one = ASRUtils::EXPR(
                                 ASR::make_IntegerConstant_t(al, elem_type->base.loc, 1, int_type));
-                            str->m_len_kind = ASR::ExpressionLength;
-                            str->m_len = one;
+                            elem_type = ASRUtils::TYPE(ASR::make_String_t(al,
+                                elem_type->base.loc, str->m_kind, one,
+                                ASR::ExpressionLength, str->m_physical_type));
                         }
                     }
                     if (ASRUtils::is_array(arg_no_alloc)) {

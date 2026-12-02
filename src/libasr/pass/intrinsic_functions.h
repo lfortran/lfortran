@@ -5781,7 +5781,7 @@ namespace Trailz {
         int64_t a = ASR::down_cast<ASR::IntegerConstant_t>(args[0])->m_n;
         int64_t kind = ASRUtils::extract_kind_from_ttype_t(t1);
         int64_t trailing_zeros = ASRUtils::compute_trailing_zeros(a, kind);
-        set_kind_to_ttype_t(t1, 4);
+        t1 = type_with_kind(al, t1, 4);
         return make_ConstantWithType(make_IntegerConstant_t, trailing_zeros, t1, loc);
     }
 
@@ -6533,7 +6533,7 @@ namespace Cmplx {
                 append_error(diag, "`kind` argument of the `Cmplx` function must be a scalar Integer constant", args[2]->base.loc);
                 return nullptr;
             }
-            set_kind_to_ttype_t(return_type, kind);
+            return_type = type_with_kind(al, return_type, kind);
             // Cast KIND argument to int32 if it has a larger integer kind (e.g., from ILP64)
             ASR::expr_t* kind_arg = args[2];
             if (extract_kind_from_ttype_t(expr_type(args[2])) != 4) {
@@ -6734,7 +6734,7 @@ namespace Leadz {
         int64_t a = ASR::down_cast<ASR::IntegerConstant_t>(args[0])->m_n;
         int64_t kind = ASRUtils::extract_kind_from_ttype_t(t1);
         int64_t leading_zeros = ASRUtils::compute_leading_zeros(a, kind);
-        set_kind_to_ttype_t(t1, 4);
+        t1 = type_with_kind(al, t1, 4);
         return make_ConstantWithType(make_IntegerConstant_t, leading_zeros, t1, loc);
     }
 
