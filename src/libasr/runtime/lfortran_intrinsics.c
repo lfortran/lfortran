@@ -1866,33 +1866,6 @@ static int fmt_directed_decimal_exponent(fmt_real x, int digits, bool extended,
     return exponent;
 }
 
-static long long pow10_ll(int n) {
-    long long result = 1;
-    for (int i = 0; i < n; i++) {
-        result *= 10;
-    }
-    return result;
-}
-
-static long long round_scaled_digits(const char *digits, int drop_digits,
-                                     char rounding_mode, bool is_negative) {
-    long long value = atoll(digits);
-    long long divisor = pow10_ll(drop_digits);
-    long long quotient = value / divisor;
-    long long remainder = value % divisor;
-
-    if (rounding_mode == 'u') {
-        return quotient + (!is_negative && remainder != 0);
-    }
-    if (rounding_mode == 'd') {
-        return quotient + (is_negative && remainder != 0);
-    }
-    if (rounding_mode == 'z') {
-        return quotient;
-    }
-    return quotient + (remainder * 2 >= divisor);
-}
-
 /* Fortran E/ES/EN/D/F/G editing of a binary128 value.
  * `fmt_real` is double wherever long double is not x87 (aarch64 included),
  * so these descriptors must not convert through double or long double.
@@ -2939,76 +2912,43 @@ void handle_decimal(char* format, fmt_real val, bool extended, int scale, char**
         for (int k = 0; k < (scale < 0 ? -scale : scale); k++) {
             strcat(formatted_value, "0");
         }
-        int zeros = 0;
-        while(val_str[zeros] == '0') zeros++;
+        // val_str holds every significant digit of the exact value, so the
+        // rounding mode sees all of them, not only the first 15.
         if (digits + scale < strlen(val_str) && val != 0) {
-            if (digits + scale - zeros <= 15) {
-                val_str[15] = '\0';
-                int expected_len = digits + scale + zeros;
-                int drop_digits = (int)strlen(val_str) - digits - scale;
-                long long t = round_scaled_digits(val_str, drop_digits, rounding_mode, is_negative);
-                sprintf(val_str, "%lld", t);
-                if (expected_len > 0 && (int)strlen(val_str) > expected_len) {
+            int round_pos = digits + scale;
+            if (should_round_up_digits(val_str, round_pos, rounding_mode, is_negative)) {
+                int carry = 1;
+                for (int k = round_pos - 1; k >= 0 && carry; k--) {
+                    int d = (val_str[k] - '0') + carry;
+                    val_str[k] = (d % 10) + '0';
+                    carry = d / 10;
+                }
+                if (carry) {
                     rounding_carry = true;
+                    memmove(val_str + 1, val_str, strlen(val_str)+1);
+                    val_str[0] = '1';
                 }
-                int index = zeros;
-                while(index--) strcat(formatted_value, "0");
-            } else {
-                int round_pos = digits + scale;
-                if (should_round_up_digits(val_str, round_pos, rounding_mode, is_negative)) {
-                    int carry = 1;
-                    for (int k = round_pos - 1; k >= 0 && carry; k--) {
-                        int d = (val_str[k] - '0') + carry;
-                        val_str[k] = (d % 10) + '0';
-                        carry = d / 10;
-                    }
-                    if (carry) {
-                        rounding_carry = true;
-                        memmove(val_str + 1, val_str, strlen(val_str)+1);
-                        val_str[0] = '1';
-                    }
-                }
-                val_str[digits + scale] = '\0';
             }
+            val_str[digits + scale] = '\0';
         }
         strncat(formatted_value, val_str, digits);
     } else {
         if (digits + scale < strlen(val_str)) {
-            if (digits + scale <= 15) {
-                val_str[15] = '\0';
-                int expected_len = digits + scale;
-                int drop_digits = (int)strlen(val_str) - expected_len;
-                long long t = round_scaled_digits(val_str, drop_digits, rounding_mode, is_negative);
-                sprintf(val_str, "%lld", t);
-                int pad_zeros = expected_len - (int)strlen(val_str);
-                if (pad_zeros < 0) {
+            int round_pos = digits + scale;
+            if (should_round_up_digits(val_str, round_pos, rounding_mode, is_negative)) {
+                int carry = 1;
+                for (int k = round_pos - 1; k >= 0 && carry; k--) {
+                    int d = (val_str[k] - '0') + carry;
+                    val_str[k] = (d % 10) + '0';
+                    carry = d / 10;
+                }
+                if (carry) {
                     rounding_carry = true;
-                    val_str[expected_len] = '\0';
-                }
-                while(pad_zeros-- > 0) {
                     memmove(val_str + 1, val_str, strlen(val_str)+1);
-                    val_str[0] = '0';
-                }
-            } else {
-                int round_pos = digits + scale;
-                if (should_round_up_digits(val_str, round_pos, rounding_mode, is_negative)) {
-                    int carry = 1;
-                    for (int k = round_pos - 1; k >= 0 && carry; k--) {
-                        int d = (val_str[k] - '0') + carry;
-                        val_str[k] = (d % 10) + '0';
-                        carry = d / 10;
-                    }
-                    if (carry) {
-                        rounding_carry = true;
-                        memmove(val_str + 1, val_str, strlen(val_str)+1);
-                        val_str[0] = '1';
-                    }
-                }
-                val_str[round_pos + (rounding_carry ? 1 : 0)] = '\0';
-                if (rounding_carry) {
-                    val_str[round_pos] = '\0';
+                    val_str[0] = '1';
                 }
             }
+            val_str[round_pos] = '\0';
         }
         
         char* temp = substring(val_str, 0, scale);
