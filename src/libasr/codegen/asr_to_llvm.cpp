@@ -23650,7 +23650,12 @@ public:
         builder->CreateBr(loop_cond);
         builder->SetInsertPoint(loop_cond);
         llvm::Value* curr_val = builder->CreateLoad(start_val->getType(), loop_var_ptr);
-        llvm::Value* cond = builder->CreateICmpSLE(curr_val, end_val);
+        // A negative increment counts down: continue while curr >= end
+        llvm::Value* inc_positive = builder->CreateICmpSGT(inc_val,
+            llvm::ConstantInt::get(inc_val->getType(), 0));
+        llvm::Value* cond = builder->CreateSelect(inc_positive,
+            builder->CreateICmpSLE(curr_val, end_val),
+            builder->CreateICmpSGE(curr_val, end_val));
         builder->CreateCondBr(cond, loop_body, loop_end);
         builder->SetInsertPoint(loop_body);
 
@@ -24132,7 +24137,13 @@ public:
                 if (ASR::is_a<ASR::ImpliedDoLoop_t>(*x.m_values[i])) {
                     ASR::ImpliedDoLoop_t* idl = ASR::down_cast<ASR::ImpliedDoLoop_t>(x.m_values[i]);
                     // Handle simple case: single ArrayItem with loop var as index
-                    if (idl->n_values == 1 && ASR::is_a<ASR::ArrayItem_t>(*idl->m_values[0])) {
+                    // and a unit increment, so the elements read are contiguous
+                    int64_t idl_inc = 1;
+                    bool unit_increment = !idl->m_increment ||
+                        (ASRUtils::extract_value(ASRUtils::expr_value(idl->m_increment), idl_inc)
+                            && idl_inc == 1);
+                    if (unit_increment && idl->n_values == 1 &&
+                            ASR::is_a<ASR::ArrayItem_t>(*idl->m_values[0])) {
                         ASR::ArrayItem_t* arr_item = ASR::down_cast<ASR::ArrayItem_t>(idl->m_values[0]);
                         if (arr_item->n_args == 1 && arr_item->m_args[0].m_right &&
                             ASR::is_a<ASR::Var_t>(*arr_item->m_args[0].m_right)) {
@@ -24169,22 +24180,12 @@ public:
                                     llvm::Value* section_ptr = builder->CreateGEP(llvm_arr_type, arr_ptr,
                                         {llvm::ConstantInt::get(llvm::Type::getInt32Ty(context), 0), offset});
 
-                                    // Compute size: (end - start) / inc + 1
+                                    // Compute size: end - start + 1
                                     this->visit_expr_wrapper(idl->m_end, true);
                                     llvm::Value* end_idx = tmp;
-                                    llvm::Value* size;
-                                    if (idl->m_increment) {
-                                        this->visit_expr_wrapper(idl->m_increment, true);
-                                        llvm::Value* inc = tmp;
-                                        llvm::Value* diff = builder->CreateSub(end_idx, start_idx);
-                                        llvm::Value* quot = builder->CreateSDiv(diff, inc);
-                                        size = builder->CreateAdd(quot,
-                                            llvm::ConstantInt::get(quot->getType(), 1));
-                                    } else {
-                                        llvm::Value* diff = builder->CreateSub(end_idx, start_idx);
-                                        size = builder->CreateAdd(diff,
-                                            llvm::ConstantInt::get(diff->getType(), 1));
-                                    }
+                                    llvm::Value* diff = builder->CreateSub(end_idx, start_idx);
+                                    llvm::Value* size = builder->CreateAdd(diff,
+                                        llvm::ConstantInt::get(diff->getType(), 1));
                                     size = builder->CreateIntCast(size, llvm::Type::getInt32Ty(context), true);
 
                                     if (is_string) {
@@ -24238,22 +24239,12 @@ public:
                                     llvm::ConstantInt::get(start_idx->getType(), 1));
                                 llvm::Value* section_ptr = llvm_utils->create_ptr_gep2(llvm_elem_type, data_ptr, offset);
 
-                                // Compute size: (end - start) / inc + 1
+                                // Compute size: end - start + 1
                                 this->visit_expr_wrapper(idl->m_end, true);
                                 llvm::Value* end_idx = tmp;
-                                llvm::Value* size;
-                                if (idl->m_increment) {
-                                    this->visit_expr_wrapper(idl->m_increment, true);
-                                    llvm::Value* inc = tmp;
-                                    llvm::Value* diff = builder->CreateSub(end_idx, start_idx);
-                                    llvm::Value* quot = builder->CreateSDiv(diff, inc);
-                                    size = builder->CreateAdd(quot,
-                                        llvm::ConstantInt::get(quot->getType(), 1));
-                                } else {
-                                    llvm::Value* diff = builder->CreateSub(end_idx, start_idx);
-                                    size = builder->CreateAdd(diff,
-                                        llvm::ConstantInt::get(diff->getType(), 1));
-                                }
+                                llvm::Value* diff = builder->CreateSub(end_idx, start_idx);
+                                llvm::Value* size = builder->CreateAdd(diff,
+                                    llvm::ConstantInt::get(diff->getType(), 1));
                                 // Convert size to i32
                                 size = builder->CreateIntCast(size, llvm::Type::getInt32Ty(context), true);
 
