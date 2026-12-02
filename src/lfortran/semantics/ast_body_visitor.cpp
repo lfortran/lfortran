@@ -667,10 +667,16 @@ public:
     void transform_stmts(Vec<ASR::stmt_t*> &body, size_t n_body, AST::decl_stmt_t **m_body) {
         tmp = nullptr;
         CurrentBodyScope body_scope(*this, &body, current_scope);
+        // The construct opened in this list whose end directive is optional
+        // and that is still open
+        ASR::OMPRegion_t *omp_region_without_end = nullptr;
         for (size_t i=0; i<n_body; i++) {
             // A program unit hands us its whole `items` list, the declarations
             // in it were already handled by the symbol table visitor
             if (!AST::is_executable_stmt(*m_body[i])) continue;
+            bool is_omp_pragma = m_body[i]->type == AST::decl_stmtType::Pragma &&
+                AST::down_cast<AST::Pragma_t>(m_body[i])->m_type == AST::OMPPragma;
+            int open_omp_regions = pragma_nesting_level_2;
             // If there is a label, create a GoToTarget node first
             int64_t label = stmt_label(m_body[i]);
             if (label != 0) {
@@ -690,7 +696,7 @@ public:
                     tmp_vec.clear();
                 }
             }
-            if((all_blocks_nesting ==0 || pragma_in_block) && !do_in_pragma && !omp_region_body.empty() && !(m_body[i]->type == AST::decl_stmtType::Pragma && AST::down_cast<AST::Pragma_t>(m_body[i])->m_type == AST::OMPPragma)) {
+            if((all_blocks_nesting ==0 || pragma_in_block) && !do_in_pragma && !omp_region_body.empty() && !is_omp_pragma) {
                 if (tmp && ASR::is_a<ASR::stmt_t>(*tmp)) {
                     ASR::stmt_t* tmp_stmt = ASRUtils::STMT(tmp);
                     omp_region_body.push_back(tmp_stmt);
@@ -710,6 +716,23 @@ public:
             }
             // To avoid last statement to be entered twice once we exit this node
             tmp = nullptr;
+            if (is_omp_pragma) {
+                if (AST::down_cast<AST::Pragma_t>(m_body[i])->m_end) {
+                    omp_region_without_end = nullptr;
+                } else if (pragma_nesting_level_2 > open_omp_regions
+                        && !omp_region_body.empty()
+                        && ASR::is_a<ASR::OMPRegion_t>(*omp_region_body.back())) {
+                    ASR::OMPRegion_t *region = ASR::down_cast<ASR::OMPRegion_t>(
+                        omp_region_body.back());
+                    if (omp_end_directive_is_optional(region->m_region)) {
+                        omp_region_without_end = region;
+                    }
+                }
+            } else if (omp_region_without_end != nullptr
+                    && end_omp_region_without_end_directive(
+                        omp_region_without_end, body, m_body, n_body, i)) {
+                omp_region_without_end = nullptr;
+            }
         }
     }
 
@@ -7851,6 +7874,7 @@ public:
         scope_data_prog.clear();
 
         transform_stmts(body, x.n_items, x.m_items);
+        check_omp_regions_ended();
         handle_format();
         v->m_body = body.p;
         v->n_body = body.size();
@@ -8547,6 +8571,7 @@ public:
         current_function_deterministic = true;
         current_function_side_effect_free = true;
         transform_stmts(body, x.n_items, x.m_items);
+        check_omp_regions_ended();
         handle_format();
         SetChar func_deps;
         func_deps.from_pointer_n_copy(al, v->m_dependencies, v->n_dependencies);
@@ -8658,6 +8683,7 @@ public:
         }
         scope_data_func.clear();
         transform_stmts(body, x.n_items, x.m_items);
+        check_omp_regions_ended();
         handle_format();
         SetChar func_deps;
         func_deps.from_pointer_n_copy(al, v->m_dependencies, v->n_dependencies);
@@ -8763,6 +8789,7 @@ public:
         current_function_deterministic = true;
         current_function_side_effect_free = true;
         transform_stmts(body, x.n_items, x.m_items);
+        check_omp_regions_ended();
         handle_format();
         SetChar func_deps;
         func_deps.from_pointer_n_copy(al, v->m_dependencies, v->n_dependencies);
@@ -13075,6 +13102,115 @@ public:
         }
     }
 
+    // Hands the region just collected over to the region or block that
+    // encloses it, or to the statement list through `tmp` if it is outermost.
+    // `open_regions` is the number of open regions before it ended.
+    void finish_omp_region(int open_regions) {
+        for (int i = pragma_nesting_level_2; i < open_regions &&
+                !open_omp_region_block_levels.empty(); i++) {
+            open_omp_region_block_levels.pop_back();
+        }
+        // A region that ends inside a region opened in the same block
+        // is a statement of that region, not of the block
+        bool in_open_region_of_block = all_blocks_nesting > 0 &&
+            !open_omp_region_block_levels.empty() &&
+            open_omp_region_block_levels.back() == all_blocks_nesting;
+        pragma_in_block = in_open_region_of_block;
+        if(!in_open_region_of_block && ((pragma_nesting_level_2 == 0 && omp_region_body.size()==1) || all_blocks_nesting>0)) {
+            tmp=(ASR::asr_t*)(ASR::down_cast<ASR::OMPRegion_t>(omp_region_body.back()));
+            omp_region_body.pop_back();
+        }
+    }
+
+    // The end directive of these constructs is optional: the construct
+    // ends with the statement that follows its directive, the DO loop
+    // (with the loops it collapses nested in it) or the atomic statement
+    static bool omp_end_directive_is_optional(ASR::omp_region_typeType region) {
+        switch (region) {
+            case ASR::omp_region_typeType::Do:
+            case ASR::omp_region_typeType::ParallelDo:
+            case ASR::omp_region_typeType::Taskloop:
+            case ASR::omp_region_typeType::Distribute:
+            case ASR::omp_region_typeType::TeamsDistribute:
+            case ASR::omp_region_typeType::DistributeParallelDo:
+            case ASR::omp_region_typeType::Atomic:
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    static std::string omp_construct_name(ASR::omp_region_typeType region) {
+        switch (region) {
+            case ASR::omp_region_typeType::Do: return "do";
+            case ASR::omp_region_typeType::ParallelDo: return "parallel do";
+            case ASR::omp_region_typeType::Taskloop: return "taskloop";
+            case ASR::omp_region_typeType::Distribute: return "distribute";
+            case ASR::omp_region_typeType::TeamsDistribute: return "teams distribute";
+            case ASR::omp_region_typeType::DistributeParallelDo: return "distribute parallel do";
+            case ASR::omp_region_typeType::Atomic: return "atomic";
+            default: return "";
+        }
+    }
+
+    static bool is_omp_end_directive(const AST::decl_stmt_t *stmt,
+            ASR::omp_region_typeType region) {
+        if (stmt->type != AST::decl_stmtType::Pragma) return false;
+        const AST::Pragma_t *pragma = AST::down_cast<AST::Pragma_t>(stmt);
+        return pragma->m_type == AST::OMPPragma && pragma->m_end &&
+            to_lower(pragma->m_construct_name) == omp_construct_name(region);
+    }
+
+    // `m_body[i]` is a statement of `region`, a construct whose end directive
+    // is optional and that was opened in this statement list. Ends the
+    // construct, which is put in `body` if it is outermost, unless its end
+    // directive or, for the two statements of an atomic capture, a second
+    // statement and the end directive follow. Returns whether it ended.
+    bool end_omp_region_without_end_directive(ASR::OMPRegion_t *region,
+            Vec<ASR::stmt_t*> &body, AST::decl_stmt_t **m_body, size_t n_body,
+            size_t i) {
+        if (i + 1 < n_body && is_omp_end_directive(m_body[i + 1], region->m_region)) {
+            return false;
+        }
+        if (region->m_region == ASR::omp_region_typeType::Atomic
+                && i + 2 < n_body && m_body[i + 1]->type != AST::decl_stmtType::Pragma
+                && is_omp_end_directive(m_body[i + 2], region->m_region)) {
+            return false;
+        }
+        int open_regions = pragma_nesting_level_2;
+        pragma_nesting_level_2--;
+        collect_omp_body(region->m_region);
+        finish_omp_region(open_regions);
+        if (tmp) {
+            body.push_back(al, ASRUtils::STMT(tmp));
+            tmp = nullptr;
+        }
+        return true;
+    }
+
+    // A construct without its required end directive must not swallow the
+    // statements of the program units that follow
+    void check_omp_regions_ended() {
+        if (omp_region_body.empty()) return;
+        for (auto it = omp_region_body.rbegin(); it != omp_region_body.rend(); ++it) {
+            if (!ASR::is_a<ASR::OMPRegion_t>(**it)) continue;
+            ASR::OMPRegion_t *region = ASR::down_cast<ASR::OMPRegion_t>(*it);
+            // A stand-alone directive has no end directive
+            if (region->m_region != ASR::omp_region_typeType::Barrier
+                    && region->m_region != ASR::omp_region_typeType::Taskwait
+                    && closed_omp_regions.find(region) == closed_omp_regions.end()) {
+                diag.add(Diagnostic("the end directive of this OpenMP construct is missing",
+                    Level::Error, Stage::Semantic, {Label("", {region->base.base.loc})}));
+                break;
+            }
+        }
+        omp_region_body.clear();
+        closed_omp_regions.clear();
+        open_omp_region_block_levels.clear();
+        pragma_nesting_level_2 = 0;
+        pragma_in_block = false;
+    }
+
     Vec<ASR::omp_clause_t*> get_clauses(const AST::Pragma_t &x) {
         Location loc = x.base.base.loc;
         Vec<ASR::omp_clause_t*> clauses;
@@ -13318,20 +13454,7 @@ public:
                 } else if (LCompilers::startswith(x.m_construct_name, "target")) {
                     collect_omp_body(ASR::omp_region_typeType::Target);
                 }
-                for (int i = pragma_nesting_level_2; i < open_regions &&
-                        !open_omp_region_block_levels.empty(); i++) {
-                    open_omp_region_block_levels.pop_back();
-                }
-                // A region that ends inside a region opened in the same block
-                // is a statement of that region, not of the block
-                bool in_open_region_of_block = all_blocks_nesting > 0 &&
-                    !open_omp_region_block_levels.empty() &&
-                    open_omp_region_block_levels.back() == all_blocks_nesting;
-                pragma_in_block = in_open_region_of_block;
-                if(!in_open_region_of_block && ((pragma_nesting_level_2 == 0 && omp_region_body.size()==1) || all_blocks_nesting>0)) {
-                    tmp=(ASR::asr_t*)(ASR::down_cast<ASR::OMPRegion_t>(omp_region_body.back()));
-                    omp_region_body.pop_back();
-                }
+                finish_omp_region(open_regions);
                 return;
             }
 
