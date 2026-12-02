@@ -2199,6 +2199,61 @@ subroutine sparse_rows_concurrent(rowptr, col, v, x, y)
         end do
     end do
 end subroutine
+subroutine sparse_rows_nested_concurrent(rowptr, col, v, x, y)
+    integer, intent(in) :: rowptr(:), col(:)
+    real, intent(in) :: v(:), x(:)
+    real, intent(inout) :: y(:)
+    integer :: i, j, k
+    do concurrent (i = 1:1)
+        do concurrent (j = 1:size(x))
+            do k = rowptr(j), rowptr(j + 1) - 1
+                y(col(k)) = v(k)*x(j)
+            end do
+        end do
+    end do
+end subroutine
+subroutine scatter_nested_concurrent_heads(a, b, c)
+    real, intent(in) :: a(:,:)
+    integer, intent(in) :: b(:)
+    real, intent(inout) :: c(:,:)
+    integer :: i, j
+    do concurrent (i = 1:size(a, 2))
+        do concurrent (j = 1:size(a, 1))
+            c(b(j), i) = a(j, i)
+        end do
+    end do
+end subroutine
+subroutine sparse_rows_while(rowptr, col, v, x, y, n)
+    integer, intent(in) :: rowptr(:), col(:), n
+    real, intent(in) :: v(:), x(:)
+    real, intent(inout) :: y(:)
+    integer :: i, k, lo, hi
+    i = 0
+    do while (i < n)
+        i = i + 1
+        lo = rowptr(i)
+        hi = rowptr(i + 1) - 1
+        do k = lo, hi
+            y(col(k)) = y(col(k)) + v(k)*x(i)
+        end do
+    end do
+end subroutine
+subroutine sparse_rows_block(rowptr, col, v, x, y)
+    integer, intent(in) :: rowptr(:), col(:)
+    real, intent(in) :: v(:), x(:)
+    real, intent(inout) :: y(:)
+    integer :: i, k
+    do i = 1, size(x)
+        block
+            integer :: lo, hi
+            lo = rowptr(i)
+            hi = rowptr(i + 1) - 1
+            do k = lo, hi
+                y(col(k)) = y(col(k)) + v(k)*x(i)
+            end do
+        end block
+    end do
+end subroutine
 subroutine scatter_select(a, b, c, s)
     real, intent(in) :: a(:)
     integer, intent(in) :: b(:)
@@ -2218,11 +2273,16 @@ end module
 )";
     // The number of loops of each procedure that stay rolled under --fast.
     // A sparse row loop stays rolled when its bounds are copied to scalars
-    // in the enclosing loop first, and inside a DO CONCURRENT (which reaches
-    // the backend as DO loops). A store through an index array under SELECT
-    // TYPE keeps runtime unrolling.
+    // in the enclosing DO loop, DO WHILE loop or a BLOCK in it first, inside
+    // a DO CONCURRENT (which reaches the backend as DO loops), and inside a
+    // DO CONCURRENT nested in another (which reaches it as is). A store
+    // through an index array in the inner DO CONCURRENT, or under SELECT
+    // TYPE, keeps runtime unrolling.
     std::map<std::string, size_t> rolled_loops = {
         {"sparse_rows_bounds", 2}, {"sparse_rows_concurrent", 2},
+        {"sparse_rows_nested_concurrent", 3},
+        {"scatter_nested_concurrent_heads", 1},
+        {"sparse_rows_while", 2}, {"sparse_rows_block", 2},
         {"scatter_select", 0}};
     for (bool fast: {false, true}) {
         inspect_definitions(source, fast, {
@@ -2230,6 +2290,16 @@ end module
                     "_integer____1_real____2_real____3_real____4"},
                 {"sparse_rows_concurrent", "_sparse_rows_concurrent"
                     "_integer____0_integer____1_real____2_real____3_real____4"},
+                {"sparse_rows_nested_concurrent",
+                    "_sparse_rows_nested_concurrent_integer____0"
+                    "_integer____1_real____2_real____3_real____4"},
+                {"scatter_nested_concurrent_heads",
+                    "_scatter_nested_concurrent_heads_real_______0"
+                    "_integer____1_real_______2"},
+                {"sparse_rows_while", "_sparse_rows_while_integer____0"
+                    "_integer____1_real____2_real____3_real____4"},
+                {"sparse_rows_block", "_sparse_rows_block_integer____0"
+                    "_integer____1_real____2_real____3_real____4"},
                 {"scatter_select",
                     "_scatter_select_real____0_integer____1_real____2"}},
             [&](const std::string &procedure, llvm::Function &fn) {

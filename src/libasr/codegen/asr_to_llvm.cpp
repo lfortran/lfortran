@@ -19518,9 +19518,10 @@ public:
     // do k = rowptr(i), rowptr(i+1) - 1, usually runs a few iterations each
     // time, so it stays rolled. Its bounds are taken to change when they
     // reference the DO variable of an enclosing loop or a variable that the
-    // body of an enclosing loop assigns to, as in lo = rowptr(i). A DO
-    // CONCURRENT reaches the backend as DO loops (parallel_canonicalize), so
-    // it is covered by these.
+    // body of an enclosing loop assigns to, as in lo = rowptr(i). The
+    // outermost DO CONCURRENT reaches the backend as DO loops
+    // (parallel_canonicalize); one nested in it reaches it as is, and there
+    // only its innermost head is considered.
     bool keeps_runtime_unrolling(const ASR::do_loop_head_t &head,
             ASR::stmt_t **body, size_t n_body) {
         if (!compiler_options.po.fast) {
@@ -19547,6 +19548,15 @@ public:
                 const ASR::DoLoop_t *loop
                     = ASR::down_cast<ASR::DoLoop_t>(construct);
                 add_variable(loop->m_head.m_v);
+                for (size_t i = 0; i < loop->n_body; i++) {
+                    varying.visit_stmt(*loop->m_body[i]);
+                }
+            } else if (ASR::is_a<ASR::DoConcurrentLoop_t>(*construct)) {
+                const ASR::DoConcurrentLoop_t *loop
+                    = ASR::down_cast<ASR::DoConcurrentLoop_t>(construct);
+                for (size_t i = 0; i < loop->n_head; i++) {
+                    add_variable(loop->m_head[i].m_v);
+                }
                 for (size_t i = 0; i < loop->n_body; i++) {
                     varying.visit_stmt(*loop->m_body[i]);
                 }
@@ -19791,7 +19801,8 @@ public:
                 this->visit_stmt(*x.m_body[j]);
             }
             enclosing_constructs.pop_back();
-        }, nullptr, 0, false);
+        }, nullptr, 0, i + 1 == x.n_head
+            && keeps_runtime_unrolling(x.m_head[i], x.m_body, x.n_body));
     }
 
     void visit_WhileLoop(const ASR::WhileLoop_t &x) {
