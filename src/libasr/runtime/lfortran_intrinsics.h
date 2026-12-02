@@ -612,6 +612,21 @@ __lfortran_dynamic_cast(const void* static_ptr,
                         const struct __si_class_type_info* dst_type,
                         bool match_exact_type);
 
+// A type-info object as the LLVM backend emits it: `__family` is shared by
+// all the specializations of a derived type with kind type parameters, and
+// is NULL for any other type, which is its own family.
+typedef struct __lfortran_type_info {
+    __si_class_type_info base;
+    const void* __family;
+} __lfortran_type_info;
+
+// SAME_TYPE_AS and EXTENDS_TYPE_OF of objects whose vtable pointers (or NULL
+// for an unallocated unlimited polymorphic object) are given.
+LFORTRAN_API int32_t _lfortran_same_type_as(const void* vptr_a,
+                                            const void* vptr_b);
+LFORTRAN_API int32_t _lfortran_extends_type_of(const void* vptr_a,
+                                               const void* vptr_mold);
+
 
 #ifdef __cplusplus
 }

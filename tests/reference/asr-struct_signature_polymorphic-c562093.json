@@ -2,7 +2,7 @@
     "basename": "asr-struct_signature_polymorphic-c562093",
     "cmd": "lfortran --show-asr --no-color {infile} -o {outfile}",
     "infile": "tests/asr/verify/struct_signature_polymorphic.asr",
-    "infile_hash": "3e9b08619e009730538e5a3a54a9946534161c1aaffb4a713b0a8001",
+    "infile_hash": "7b723d53e9bf0c034b597a673e212a0167e047a0df1f97403d181fc4",
     "outfile": null,
     "outfile_hash": null,
     "stdout": null,

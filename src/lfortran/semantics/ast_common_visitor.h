@@ -13962,7 +13962,7 @@ public:
                 is_bindc ? ASR::abiType::BindC : ASR::abiType::Source, struct_access, false, is_abstract,
                 is_sequence,
                 nullptr, 0, nullptr, parent_sym,
-                kind_params.p, kind_params.size());
+                kind_params.p, kind_params.size(), nullptr);
             ASR::symbol_t* derived_type_sym = ASR::down_cast<ASR::symbol_t>(tmp);
             parent_scope_pdt->add_symbol(dt_name, derived_type_sym);
 
@@ -14078,7 +14078,7 @@ public:
             is_bindc ? ASR::abiType::BindC : ASR::abiType::Source, struct_access, false, is_abstract,
             is_sequence,
             nullptr, 0, nullptr, parent_sym,
-            nullptr, 0);
+            nullptr, 0, nullptr);
 
         ASR::symbol_t* derived_type_sym = ASR::down_cast<ASR::symbol_t>(tmp);
         ASR::ttype_t* struct_signature = ASRUtils::make_StructType_t_util(al, x.base.base.loc, derived_type_sym, true);
@@ -14312,6 +14312,12 @@ public:
             }
             case ASR::ttypeType::Logical: {
                 ASR::Logical_t* t = ASR::down_cast<ASR::Logical_t>(base_type);
+                auto it = sentinel_to_actual.find(t->m_kind);
+                if (it != sentinel_to_actual.end()) t->m_kind = it->second;
+                break;
+            }
+            case ASR::ttypeType::String: {
+                ASR::String_t* t = ASR::down_cast<ASR::String_t>(base_type);
                 auto it = sentinel_to_actual.find(t->m_kind);
                 if (it != sentinel_to_actual.end()) t->m_kind = it->second;
                 break;
@@ -14559,6 +14565,23 @@ public:
             if (pdt_existing && ASR::is_a<ASR::Struct_t>(*pdt_existing)) {
                 ASR::symbol_t* type_decl_sym = ASRUtils::import_struct_type(
                     al, pdt_existing, current_scope);
+                if (type_decl_sym == pdt_existing && pdt_scope->asr_owner &&
+                        ASR::is_a<ASR::symbol_t>(*pdt_scope->asr_owner) &&
+                        ASR::is_a<ASR::Module_t>(*ASR::down_cast<ASR::symbol_t>(
+                            pdt_scope->asr_owner)) &&
+                        current_scope->resolve_symbol(monomorphized_name) == nullptr) {
+                    // Outside of a module, such as in a main program, the
+                    // specialization made in the module of the template is
+                    // used through an ExternalSymbol, as when it is made.
+                    type_decl_sym = ASR::down_cast<ASR::symbol_t>(
+                        ASR::make_ExternalSymbol_t(al, loc, current_scope,
+                            s2c(al, monomorphized_name), pdt_existing,
+                            ASRUtils::symbol_name(ASR::down_cast<ASR::symbol_t>(
+                                pdt_scope->asr_owner)),
+                            nullptr, 0, s2c(al, monomorphized_name),
+                            ASR::accessType::Public));
+                    current_scope->add_symbol(monomorphized_name, type_decl_sym);
+                }
                 type_declaration = type_decl_sym;
                 ASR::ttype_t *type = ASRUtils::make_StructType_t_util(
                     al, loc, type_decl_sym, true);
@@ -14732,8 +14755,14 @@ public:
             }
         }
 
+        // The final subroutines of the template: the one that applies to an
+        // object of the specialization is chosen by its kind parameter
+        // values and rank (7.5.6.2), see select_final_procedure.
         Vec<char*> pdt_final_proc_names;
-        pdt_final_proc_names.reserve(al, 0);
+        pdt_final_proc_names.reserve(al, pdt_struct->n_member_functions);
+        for (size_t i = 0; i < pdt_struct->n_member_functions; i++) {
+            pdt_final_proc_names.push_back(al, pdt_struct->m_member_functions[i]);
+        }
         // The specialization is registered in the scope that declares the
         // PDT, so its parent has to be reachable from there; the recursive
         // instantiation above returns whatever the instantiation site saw.
@@ -14746,7 +14775,7 @@ public:
             pdt_final_proc_names.p, pdt_final_proc_names.size(),
             ASR::abiType::Source, dflt_access, false, pdt_struct->m_is_abstract,
             pdt_struct->m_is_sequence,
-            nullptr, 0, nullptr, new_parent, nullptr, 0);
+            nullptr, 0, nullptr, new_parent, nullptr, 0, pdt_sym_orig);
 
         ASR::symbol_t* struct_sym = ASR::down_cast<ASR::symbol_t>(tmp);
         ASR::ttype_t* struct_signature = ASRUtils::make_StructType_t_util(
@@ -14879,6 +14908,21 @@ public:
 
             // Check for keyword argument matching this parameter
             auto kw_it = keyword_arg_map.find(param_name);
+            size_t value_idx = kw_it != keyword_arg_map.end() ? kw_it->second : i;
+            if ((kw_it != keyword_arg_map.end() || i < n_positional)
+                    && sym_type->m_kind[value_idx].m_type
+                        != AST::kind_item_typeType::Value) {
+                // `*` and `:` are only values of length type parameters
+                std::string value = sym_type->m_kind[value_idx].m_type
+                    == AST::kind_item_typeType::Star ? "*" : ":";
+                diag.add(Diagnostic(
+                    "the value of the kind type parameter `" + param_name
+                    + "` of `" + pdt_name + "` must be a constant expression, "
+                    "not `" + value + "`",
+                    Level::Error, Stage::Semantic, {
+                        Label("", {sym_type->m_kind[value_idx].loc})}));
+                throw SemanticAbort();
+            }
             if (kw_it != keyword_arg_map.end()) {
                 size_t kw_idx = kw_it->second;
                 if (sym_type->m_kind[kw_idx].m_value) {
@@ -14921,6 +14965,123 @@ public:
         return instantiate_pdt_by_values(loc, pdt_name, all_kind_vals,
             is_pointer, is_allocatable, dims, type_declaration, abi,
             is_argument);
+    }
+
+    // Whether `candidate_sym` is an instance of the parameterized derived type
+    // `template_sym`, which instantiate_pdt_by_values names
+    // `<template>_<kind values>` in the scope of the template.
+    bool is_pdt_instantiation_of(ASR::symbol_t* candidate_sym, ASR::symbol_t* template_sym) {
+        candidate_sym = ASRUtils::symbol_get_past_external(candidate_sym);
+        template_sym = ASRUtils::symbol_get_past_external(template_sym);
+        if (candidate_sym == nullptr || template_sym == nullptr ||
+            !ASR::is_a<ASR::Struct_t>(*candidate_sym) ||
+            !ASR::is_a<ASR::Struct_t>(*template_sym)) {
+            return false;
+        }
+
+        ASR::Struct_t* candidate_struct = ASR::down_cast<ASR::Struct_t>(candidate_sym);
+        ASR::Struct_t* template_struct = ASR::down_cast<ASR::Struct_t>(template_sym);
+        if (template_struct->n_kind_params == 0) {
+            return false;
+        }
+
+        std::string template_name = template_struct->m_name;
+        std::string candidate_name = candidate_struct->m_name;
+        return startswith(candidate_name, template_name + "_") &&
+            ASRUtils::symbol_parent_symtab(candidate_sym) ==
+                ASRUtils::symbol_parent_symtab(template_sym);
+    }
+
+    // Whether the derived type `sym` or one of its ancestors has kind type
+    // parameters.
+    static bool is_parameterized_derived_type(ASR::symbol_t* sym) {
+        sym = ASRUtils::symbol_get_past_external(sym);
+        while (sym != nullptr && ASR::is_a<ASR::Struct_t>(*sym)) {
+            ASR::Struct_t* st = ASR::down_cast<ASR::Struct_t>(sym);
+            if (st->n_kind_params > 0) {
+                return true;
+            }
+            sym = ASRUtils::symbol_get_past_external(st->m_parent);
+        }
+        return false;
+    }
+
+    // The derived type that the derived-type-spec `t(4, k=8)` of an ALLOCATE
+    // statement, an array constructor or a type guard specifies: the instance
+    // of the parameterized derived type `t` for those kind type parameter
+    // values, or for their defaults, or `t` itself. Returns its symbol in the
+    // current scope.
+    ASR::symbol_t* resolve_derived_type_spec(AST::AttrType_t* spec) {
+        const Location& loc = spec->base.base.loc;
+        std::string type_name = to_lower(spec->m_name);
+        ASR::symbol_t* sym = current_scope->resolve_symbol(type_name);
+        ASR::symbol_t* struct_sym = sym ? ASRUtils::symbol_get_past_external(sym) : nullptr;
+        if (struct_sym == nullptr || !ASR::is_a<ASR::Struct_t>(*struct_sym)) {
+            diag.add(Diagnostic(
+                "Derived type `" + std::string(spec->m_name) + "` is not defined",
+                Level::Error, Stage::Semantic, {Label("", {loc})}));
+            throw SemanticAbort();
+        }
+        bool has_kind_params = is_parameterized_derived_type(struct_sym);
+        if (spec->n_kind > 0 && !has_kind_params) {
+            diag.add(Diagnostic(
+                "derived type `" + std::string(spec->m_name)
+                + "` has no type parameters",
+                Level::Error, Stage::Semantic, {Label("", {loc})}));
+            throw SemanticAbort();
+        }
+        if (!has_kind_params) {
+            return sym;
+        }
+        Vec<ASR::dimension_t> dims;
+        dims.reserve(al, 0);
+        ASR::symbol_t* type_declaration = nullptr;
+        instantiate_pdt(loc, type_name, spec, false, false, dims,
+            type_declaration, ASR::abiType::Source, false);
+        return type_declaration;
+    }
+
+    // How the derived type `spec_sym` that a type-spec specifies fails to be
+    // the declared type of `expr`, or, when `allow_extension`, an extension of
+    // it: only by its kind type parameter values, or by its type. The type
+    // name of the type-spec resolves to `spec_template`, the parameterized
+    // derived type that `spec_sym` is an instance of, or `spec_sym` itself.
+    enum class TypeSpecMismatch { None, KindParameters, Type };
+    TypeSpecMismatch derived_type_spec_mismatch(ASR::symbol_t* spec_sym,
+            ASR::symbol_t* spec_template, ASR::expr_t* expr, bool allow_extension) {
+        ASR::ttype_t* type = ASRUtils::extract_type(ASRUtils::expr_type(expr));
+        if (!ASR::is_a<ASR::StructType_t>(*type)) {
+            return TypeSpecMismatch::Type;
+        }
+        if (ASRUtils::is_unlimited_polymorphic_type(expr)) {
+            // A `class(*)` allocate-object can have any dynamic type, but
+            // `class(*)` is not the declared type of a type-spec
+            return allow_extension ? TypeSpecMismatch::None : TypeSpecMismatch::Type;
+        }
+        ASR::symbol_t* declared = ASRUtils::symbol_get_past_external(
+            ASRUtils::get_struct_sym_from_struct_expr(expr));
+        // The parent of an instance is the instance of the parent of its
+        // template, or the same type when that parent has no kind type
+        // parameters, so the two chains of ancestors are walked together.
+        ASR::symbol_t* s = ASRUtils::symbol_get_past_external(spec_sym);
+        ASR::symbol_t* t = ASRUtils::symbol_get_past_external(spec_template);
+        while (s != nullptr && t != nullptr && ASR::is_a<ASR::Struct_t>(*s)
+                && ASR::is_a<ASR::Struct_t>(*t)) {
+            if (s == declared) {
+                return TypeSpecMismatch::None;
+            }
+            if (t == declared || is_pdt_instantiation_of(declared, t)) {
+                return TypeSpecMismatch::KindParameters;
+            }
+            if (!allow_extension) {
+                break;
+            }
+            s = ASRUtils::symbol_get_past_external(
+                ASR::down_cast<ASR::Struct_t>(s)->m_parent);
+            t = ASRUtils::symbol_get_past_external(
+                ASR::down_cast<ASR::Struct_t>(t)->m_parent);
+        }
+        return TypeSpecMismatch::Type;
     }
 
     ASR::ttype_t* determine_type(const Location &loc, std::string& sym,
@@ -15297,7 +15458,7 @@ public:
                         ASR::asr_t* dtype = ASR::make_Struct_t(al, loc, current_scope,
                                                         s2c(al, to_lower(derived_type_name)), nullptr, nullptr, 0, nullptr, 0,
                                                         nullptr, 0, ASR::abiType::Source, dflt_access, false, true, false,
-                                                        nullptr, 0, nullptr, nullptr, nullptr, 0);
+                                                        nullptr, 0, nullptr, nullptr, nullptr, 0, nullptr);
                         ASR::symbol_t* struct_symbol = ASR::down_cast<ASR::symbol_t>(dtype);
                         ASR::ttype_t* struct_type = ASRUtils::make_StructType_t_util(al, loc, struct_symbol, true);
                         ASR::Struct_t* struct_ = ASR::down_cast<ASR::Struct_t>(struct_symbol);
@@ -15672,7 +15833,7 @@ public:
                         ASR::asr_t* dtype = ASR::make_Struct_t(al, loc, struct_symtab,
                                                         s2c(al, to_lower(derived_type_name)), nullptr, nullptr, 0, nullptr, 0,
                                                         nullptr, 0, ASR::abiType::Source, dflt_access, false, true, false,
-                                                        nullptr, 0, nullptr, nullptr, nullptr, 0);
+                                                        nullptr, 0, nullptr, nullptr, nullptr, 0, nullptr);
                         ASR::symbol_t* struct_symbol = ASR::down_cast<ASR::symbol_t>(dtype);
                         ASR::ttype_t* struct_type = ASRUtils::make_StructType_t_util(al, loc, struct_symbol, true);
                         ASR::Struct_t* struct_ = ASR::down_cast<ASR::Struct_t>(struct_symbol);
@@ -18630,6 +18791,45 @@ public:
             string_type->m_physical_type));
     }
 
+    // C7122: each ac-value of an array constructor whose type-spec is the
+    // derived-type-spec `t(4)` is of the type `spec_sym` it specifies, with
+    // the same kind type parameter values. The type name `t` resolves to
+    // `spec_template`.
+    void check_ac_value_derived_type(ASR::expr_t* value, ASR::symbol_t* spec_sym,
+            ASR::symbol_t* spec_template, const Location& constructor_loc) {
+        if (ASR::is_a<ASR::ImpliedDoLoop_t>(*value)) {
+            ASR::ImpliedDoLoop_t* idl = ASR::down_cast<ASR::ImpliedDoLoop_t>(value);
+            for (size_t i = 0; i < idl->n_values; i++) {
+                check_ac_value_derived_type(idl->m_values[i], spec_sym,
+                    spec_template, constructor_loc);
+            }
+            return;
+        }
+        switch (derived_type_spec_mismatch(spec_sym, spec_template, value, false)) {
+            case TypeSpecMismatch::None: {
+                return;
+            }
+            case TypeSpecMismatch::KindParameters: {
+                diag.add(Diagnostic(
+                    "the kind type parameter values of an array constructor "
+                    "value must be the same as those of the type-spec",
+                    Level::Error, Stage::Semantic, {
+                        Label("", {value->base.loc}),
+                        Label("array constructor", {constructor_loc}, false)}));
+                throw SemanticAbort();
+            }
+            case TypeSpecMismatch::Type: {
+                diag.add(Diagnostic(
+                    "an array constructor value must be of the derived type "
+                    "that the type-spec specifies",
+                    Level::Error, Stage::Semantic, {
+                        Label("", {value->base.loc}),
+                        Label("array constructor", {constructor_loc}, false)}));
+                throw SemanticAbort();
+            }
+        }
+    }
+
     void visit_ArrayInitializer(const AST::ArrayInitializer_t &x) {
         Vec<ASR::expr_t*> body;
         body.reserve(al, x.n_args);
@@ -18637,7 +18837,16 @@ public:
         ASR::symbol_t *type_declaration = nullptr;
         Vec<ASR::dimension_t> dims;
         dims.reserve(al, 1);
-        if (x.m_vartype != nullptr) {
+        // The type name of a derived-type-spec `t(4)` resolves to this symbol
+        ASR::symbol_t* type_spec_template = nullptr;
+        if (x.m_vartype != nullptr && x.m_classtype != nullptr) {
+            // `[t(4) :: a, b]`
+            type_declaration = resolve_derived_type_spec(
+                AST::down_cast<AST::AttrType_t>(x.m_vartype));
+            type_spec_template = current_scope->resolve_symbol(to_lower(x.m_classtype));
+            type = ASRUtils::make_StructType_t_util(al, x.base.base.loc,
+                type_declaration, true);
+        } else if (x.m_vartype != nullptr) {
             std::string sym = "";
             type = determine_type(x.base.base.loc, sym, x.m_vartype, false, false,
                 dims, nullptr, type_declaration, ASR::abiType::Source);
@@ -18661,6 +18870,13 @@ public:
                     }));
                 throw SemanticAbort();
             } else if (ASR::is_a<ASR::Struct_t>(*ASRUtils::symbol_get_past_external(type_declaration))) {
+                // `[t :: a, b]` is `[t() :: a, b]`, with the default kind type
+                // parameter values of a parameterized derived type
+                type_spec_template = type_declaration;
+                type_declaration = resolve_derived_type_spec(
+                    AST::down_cast2<AST::AttrType_t>(AST::make_AttrType_t(al,
+                        x.base.base.loc, AST::decl_typeType::TypeType, nullptr,
+                        0, nullptr, x.m_classtype, AST::symbolType::None)));
                 type = ASRUtils::make_StructType_t_util(al, x.base.base.loc, type_declaration, true);
             }
         } else {
@@ -18717,6 +18933,10 @@ public:
                 ArrayConstructorScope array_constructor_scope(*this);
                 this->visit_expr(*x.m_args[i]);
                 expr = cast_assumed_rank_selector(ASRUtils::EXPR(tmp));
+            }
+            if (type_spec_template != nullptr) {
+                check_ac_value_derived_type(expr, type_declaration,
+                    type_spec_template, x.base.base.loc);
             }
 
             if( ASR::is_a<ASR::ImpliedDoLoop_t>(*expr) ) {
@@ -20670,6 +20890,25 @@ public:
             AST::fnarg_t* member_struct_m_args=nullptr, size_t member_struct_n_args=0) {
 
         ASR::symbol_t *v = scope->resolve_symbol(dt_name);
+        // In `obj%parent%member`, `scope` is the symbol table of the type of
+        // `obj`, and the parent component names one of its ancestors: for a
+        // parameterized derived type, the specialization of the named type
+        // that is the ancestor, such as `parent_t_4` for `parent_t`.
+        if (v && ASR::is_a<ASR::Struct_t>(*ASRUtils::symbol_get_past_external(v)) &&
+                scope->asr_owner && ASR::is_a<ASR::symbol_t>(*scope->asr_owner) &&
+                ASR::is_a<ASR::Struct_t>(*ASR::down_cast<ASR::symbol_t>(scope->asr_owner))) {
+            ASR::Struct_t* named = ASR::down_cast<ASR::Struct_t>(
+                ASRUtils::symbol_get_past_external(v));
+            ASR::Struct_t* owner = ASR::down_cast<ASR::Struct_t>(
+                ASR::down_cast<ASR::symbol_t>(scope->asr_owner));
+            for (ASR::Struct_t* p = ASRUtils::get_struct_parent(owner); p;
+                    p = ASRUtils::get_struct_parent(p)) {
+                if (p != named && ASRUtils::get_kind_template(p) == named) {
+                    v = (ASR::symbol_t*) p;
+                    break;
+                }
+            }
+        }
         if (!v) {
             diag.add(Diagnostic("Variable '" + dt_name + "' not declared",
                 Level::Error, Stage::Semantic, {Label("", {loc})}));
@@ -20689,7 +20928,9 @@ public:
                 if( par_der_type->m_parent != nullptr ) {
                     ASR::symbol_t* parent_sym = ASRUtils::symbol_get_past_external(par_der_type->m_parent);
                     par_der_type = ASR::down_cast<ASR::Struct_t>(parent_sym);
-                    if (par_der_type->m_name == var_name) {
+                    // The parent component of a specialization is named after
+                    // the type it is a specialization of.
+                    if (ASRUtils::get_kind_template(par_der_type)->m_name == var_name) {
                         member = parent_sym;
                     }
                 } else {
@@ -20763,7 +21004,9 @@ public:
                 if( par_der_type->m_parent != nullptr ) {
                     ASR::symbol_t* parent_sym = ASRUtils::symbol_get_past_external(par_der_type->m_parent);
                     par_der_type = ASR::down_cast<ASR::Struct_t>(parent_sym);
-                    if (par_der_type->m_name == var_name) {
+                    // The parent component of a specialization is named after
+                    // the type it is a specialization of.
+                    if (ASRUtils::get_kind_template(par_der_type)->m_name == var_name) {
                         member = parent_sym;
                     } else {
                         // PDT monomorphized names like "parent_t_4" should
@@ -27030,6 +27273,15 @@ public:
             v = current_scope->resolve_symbol("~" + var_name);
             if (!v) {
                 v = current_scope->resolve_symbol(var_name);
+            } else if (x.n_subargs > 0) {
+                // `t(4)(x=1.0)` is a structure constructor of the
+                // parameterized derived type `t`, also when a generic
+                // interface `t` exists: a function reference cannot be
+                // subscripted.
+                ASR::symbol_t* struct_sym = current_scope->resolve_symbol(var_name);
+                if (struct_sym && is_parameterized_derived_type(struct_sym)) {
+                    v = struct_sym;
+                }
             }
             // `s(2:3)` is a substring of the local variable, not a call to an
             // external function `s` of another program unit. That function is
@@ -29752,6 +30004,15 @@ public:
         return true;
     }
 
+    // The parser makes a TypeSpec only for the type-spec of an ALLOCATE
+    // statement, which visit_Allocate lowers.
+    void visit_TypeSpec(const AST::TypeSpec_t &x) {
+        diag.add(Diagnostic(
+            "a type-spec is not an expression",
+            Level::Error, Stage::Semantic, {Label("", {x.base.base.loc})}));
+        throw SemanticAbort();
+    }
+
     // `.nil.` is a token of its own (6.2.1) and is not an expression: R1527
     // allows it only as a consequent of a conditional argument, where it
     // means that the dummy argument is not present. Every other position
@@ -31599,7 +31860,11 @@ public:
                     RestrictedExprContext::KindParameter);
                 ASR::expr_t* kind_expr = ASRUtils::EXPR(tmp);
                 str->m_kind = ASRUtils::extract_kind<SemanticAbort>(kind_expr, kind_item->loc, diag);
-                if (!ASRUtils::is_supported_character_kind(str->m_kind)) {
+                // A kind parameter of a parameterized derived type has a
+                // placeholder value in its definition; each specialization
+                // replaces it by the actual kind.
+                if (!ASRUtils::is_supported_character_kind(str->m_kind)
+                        && !(is_derived_type && str->m_kind >= PDT_SENTINEL)) {
                     diag.add(diag::Diagnostic(
                         "kind " + std::to_string(str->m_kind) +
                         " is not supported for character, only 1 and 4 are",

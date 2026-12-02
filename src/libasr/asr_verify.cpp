@@ -1661,6 +1661,25 @@ public:
                 "Struct::m_parent of '" + std::string(x.m_name) +
                 "' cannot point outside of its symbol table");
         }
+        // A kind specialization names the type it was made from, which is
+        // not a specialization itself.
+        if (x.m_kind_template != nullptr) {
+            ASR::symbol_t *kind_template = check_external
+                ? ASRUtils::symbol_get_past_external(x.m_kind_template)
+                : x.m_kind_template;
+            require_id(kind_template != nullptr &&
+                    ((ASR::is_a<ASR::Struct_t>(*kind_template) &&
+                      ASR::down_cast<ASR::Struct_t>(
+                        kind_template)->m_kind_template == nullptr) ||
+                     ASR::is_a<ASR::ExternalSymbol_t>(*kind_template)),
+                "asr.verify.struct.kind_template_is_struct",
+                "Struct::m_kind_template of '" + std::string(x.m_name) +
+                "' must be a derived type that is not a kind specialization");
+            require_id(symtab_in_scope(current_symtab, x.m_kind_template),
+                "asr.verify.struct.kind_template_in_scope",
+                "Struct::m_kind_template of '" + std::string(x.m_name) +
+                "' cannot point outside of its symbol table");
+        }
         verify_deferred_bindings(x);
         verify_final_procedures(x);
         visit_UserDefinedType(x);
@@ -5852,7 +5871,9 @@ public:
 
     void visit_String(const String_t &x){
 /*Check the character kind*/
-        require(ASRUtils::is_supported_character_kind(x.m_kind),
+        // A kind of 1000 or more is the placeholder of a kind type parameter
+        // in the template of a parameterized derived type.
+        require(ASRUtils::is_supported_character_kind(x.m_kind) || x.m_kind >= 1000,
             "String kind must be 1 or 4, found " + std::to_string(x.m_kind));
 /*General Check on the length*/ 
         // The length may reference an ExternalSymbol, which cannot be

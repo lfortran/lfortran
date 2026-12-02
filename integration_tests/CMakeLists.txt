@@ -2531,6 +2531,7 @@ RUN(NAME extends_type_of_01 LABELS gfortran llvm)
 RUN(NAME extends_type_of_02 LABELS gfortran llvm) # polymorphic array arguments
 RUN(NAME same_type_as_01 LABELS gfortran llvm) # polymorphic array arguments
 RUN(NAME same_type_as_02 LABELS gfortran llvm) # assumed-rank polymorphic arguments
+RUN(NAME same_type_as_kind_01 LABELS llvm) # kind type parameters are not considered
 
 RUN(NAME la_constants LABELS gfortran llvm llvm_wasm llvm_wasm_emcc) # LAPACK constants
 
@@ -3388,6 +3389,21 @@ RUN(NAME pdt_20 LABELS gfortran llvm)
 # depend on a kind parameter, so this test is not labelled `gfortran`
 RUN(NAME pdt_21 LABELS llvm)
 RUN(NAME pdt_22 LABELS gfortran llvm)
+RUN(NAME pdt_23 LABELS gfortran llvm)
+# GFortran 15.3 rejects TYPE IS and CLASS IS with the type parameter values of
+# a type that has only kind type parameters
+RUN(NAME pdt_24 LABELS llvm)
+RUN(NAME pdt_25 LABELS gfortran llvm EXTRA_ARGS --realloc-lhs-arrays)
+# GFortran 15.3 rejects the structure constructor `pt(8)(x=1.0_8)`
+RUN(NAME pdt_26 LABELS llvm)
+RUN(NAME pdt_27 LABELS gfortran llvm) # components through the parent component of a specialization
+RUN(NAME pdt_28 LABELS gfortran llvm) # character components whose kind is a kind type parameter
+# GFortran 15.3 rejects a final subroutine for a specialization other than
+# the first one, `t(8)` with `t(4)`
+RUN(NAME pdt_29 LABELS llvm) # final subroutines of the specializations of a type
+# GFortran 15.3 rejects TYPE IS with the type parameter values of a type that
+# has only kind type parameters
+RUN(NAME pdt_30 LABELS llvm) # specialization made in the module of the type, used in a program
 
 RUN(NAME derived_types_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME derived_types_02 LABELS gfortran llvm)

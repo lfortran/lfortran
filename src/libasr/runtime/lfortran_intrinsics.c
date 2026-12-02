@@ -22053,6 +22053,54 @@ __lfortran_dynamic_cast(const void* static_ptr,
     return (void*) dst_ptr;
 }
 
+// The family of a type-info object: kind type parameters are not part of it.
+static inline const void*
+type_family(const __lfortran_type_info* type)
+{
+    return type->__family != NULL ? type->__family : (const void*) type;
+}
+
+// The type-info object a vtable pointer points past (see above).
+static inline const __lfortran_type_info*
+vtable_type_info(const void* vptr)
+{
+    return (const __lfortran_type_info*) ((void* const*) vptr)[-1];
+}
+
+/*
+ * SAME_TYPE_AS (F2023 16.9.183) does not consider kind type parameters: the
+ * dynamic types are the same if they are specializations of the same type.
+ */
+LFORTRAN_API int32_t
+_lfortran_same_type_as(const void* vptr_a, const void* vptr_b)
+{
+    if (vptr_a == vptr_b) return 1;
+    if (vptr_a == NULL || vptr_b == NULL) return 0;
+    return type_family(vtable_type_info(vptr_a))
+        == type_family(vtable_type_info(vptr_b));
+}
+
+/*
+ * EXTENDS_TYPE_OF (F2023 16.9.80), which does not consider kind type
+ * parameters either: whether the dynamic type of A or one of its ancestors is
+ * a specialization of the same type as the dynamic type of MOLD. An
+ * unallocated unlimited polymorphic MOLD is extended by any type, an
+ * unallocated unlimited polymorphic A extends no other type.
+ */
+LFORTRAN_API int32_t
+_lfortran_extends_type_of(const void* vptr_a, const void* vptr_mold)
+{
+    if (vptr_mold == NULL || vptr_a == vptr_mold) return 1;
+    if (vptr_a == NULL) return 0;
+    const void* mold_family = type_family(vtable_type_info(vptr_mold));
+    const __lfortran_type_info* type = vtable_type_info(vptr_a);
+    while (type != NULL) {
+        if (type_family(type) == mold_family) return 1;
+        type = (const __lfortran_type_info*) type->base.__base_type;
+    }
+    return 0;
+}
+
 LFORTRAN_API void _lfortran_reset_after_interrupt(void)
 {
 #ifdef LFORTRAN_INTERNAL_ALLOC_CHECK
