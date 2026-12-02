@@ -2171,6 +2171,78 @@ end module
     }
 }
 
+TEST_CASE("LLVM index array stores with varying loop bounds under --fast") {
+    std::string source = R"(module scatter_unroll_extra_m
+implicit none
+contains
+subroutine sparse_rows_bounds(rowptr, col, v, x, y)
+    integer, intent(in) :: rowptr(:), col(:)
+    real, intent(in) :: v(:), x(:)
+    real, intent(inout) :: y(:)
+    integer :: i, k, lo, hi
+    do i = 1, size(x)
+        lo = rowptr(i)
+        hi = rowptr(i + 1) - 1
+        do k = lo, hi
+            y(col(k)) = y(col(k)) + v(k)*x(i)
+        end do
+    end do
+end subroutine
+subroutine sparse_rows_concurrent(rowptr, col, v, x, y)
+    integer, intent(in) :: rowptr(:), col(:)
+    real, intent(in) :: v(:), x(:)
+    real, intent(inout) :: y(:)
+    integer :: i, k
+    do concurrent (i = 1:size(x))
+        do k = rowptr(i), rowptr(i + 1) - 1
+            y(col(k)) = v(k)*x(i)
+        end do
+    end do
+end subroutine
+subroutine scatter_select(a, b, c, s)
+    real, intent(in) :: a(:)
+    integer, intent(in) :: b(:)
+    real, intent(inout) :: c(:)
+    class(*), intent(in) :: s
+    integer :: i
+    do i = 1, size(a)
+        select type (s)
+        type is (integer)
+            c(b(i)) = a(i) + s
+        class default
+            c(b(i)) = a(i)
+        end select
+    end do
+end subroutine
+end module
+)";
+    // The number of loops of each procedure that stay rolled under --fast.
+    // A sparse row loop stays rolled when its bounds are copied to scalars
+    // in the enclosing loop first, and inside a DO CONCURRENT (which reaches
+    // the backend as DO loops). A store through an index array under SELECT
+    // TYPE keeps runtime unrolling.
+    std::map<std::string, size_t> rolled_loops = {
+        {"sparse_rows_bounds", 2}, {"sparse_rows_concurrent", 2},
+        {"scatter_select", 0}};
+    for (bool fast: {false, true}) {
+        inspect_definitions(source, fast, {
+                {"sparse_rows_bounds", "_sparse_rows_bounds_integer____0"
+                    "_integer____1_real____2_real____3_real____4"},
+                {"sparse_rows_concurrent", "_sparse_rows_concurrent"
+                    "_integer____0_integer____1_real____2_real____3_real____4"},
+                {"scatter_select",
+                    "_scatter_select_real____0_integer____1_real____2"}},
+            [&](const std::string &procedure, llvm::Function &fn) {
+                size_t latches = 0;
+                size_t rolled = runtime_unroll_disabled_latches(fn, latches);
+                CAPTURE(procedure);
+                CAPTURE(fast);
+                CHECK(rolled == latches);
+                CHECK(rolled == (fast ? rolled_loops[procedure] : 0u));
+            });
+    }
+}
+
 TEST_CASE("LLVM straight-line code is SLP vectorized under --fast") {
     // Four independent additions of adjacent elements: only the SLP
     // vectorizer can combine them, as there is no loop to vectorize.
