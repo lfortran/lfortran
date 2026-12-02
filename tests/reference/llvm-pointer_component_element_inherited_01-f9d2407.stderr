@@ -1,0 +1,5 @@
+code generation error: an associate name or a pointer for an element of an inherited array component of an array of derived type is not supported yet
+  --> tests/errors/pointer_component_element_inherited_01.f90:16:1
+   |
+16 | mid => c%cells(2)
+   | ^^^^^^^^^^^^^^^^^ 
