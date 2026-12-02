@@ -75,6 +75,38 @@ r = r + 1
 #if X & !M
 error stop 9
 #endif
-if (r /= 15) error stop 5
+! A macro used in #if is evaluated as a whole expression
+#define BOTH defined(X) && defined(NOPE)
+#define EITHER defined(NOPE) || defined(X)
+#define NONE !defined(NOPE) && defined(NOPE2)
+#define ONLY_X !defined(NOPE) && defined(X)
+#define ONE_EQ_TWO 1 == 2
+#define ZERO_OR_ONE 0 || 1
+#define LESS(a, b) a < b
+#if BOTH
+error stop 10
+#endif
+#if EITHER
+r = r + 1
+#endif
+#if NONE
+error stop 11
+#endif
+#if ONLY_X
+r = r + 1
+#endif
+#if ONE_EQ_TWO
+error stop 12
+#endif
+#if ZERO_OR_ONE
+r = r + 1
+#endif
+#if LESS(1, 2)
+r = r + 1
+#endif
+#if LESS(2, 1)
+error stop 13
+#endif
+if (r /= 19) error stop 5
 print *, r
 end program

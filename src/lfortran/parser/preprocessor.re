@@ -1731,6 +1731,10 @@ int parse_factor(unsigned char *string_start, unsigned char *&cur, const cpp_sym
         return macro_definitions.find(macro_name) != macro_definitions.end();
     } else if (type == CPPTokenType::TK_NAME) {
         if (macro_definitions.find(str) != macro_definitions.end()) {
+            const std::string macro_name = str;
+            Location name_loc;
+            name_loc.first = source_offset(cur - macro_name.size() - string_start);
+            name_loc.last = source_offset(cur - 1 - string_start);
             std::string v;
             if (macro_definitions.at(str).function_like) {
                 unsigned char *saved_cur = cur;
@@ -1758,8 +1762,24 @@ int parse_factor(unsigned char *string_start, unsigned char *&cur, const cpp_sym
             } else {
                 v = macro_definitions.at(str).expansion;
             }
-            unsigned char *cur2 = (unsigned char*)(&v[0]);
-            int i = parse_expr(string_start, cur2, macro_definitions);
+            // The body is evaluated as a whole expression. It is a separate
+            // buffer, so locations inside it are relative to `body`; errors
+            // in it are reported at the macro name.
+            unsigned char *body = (unsigned char*)(&v[0]);
+            unsigned char *cur2 = body;
+            int i;
+            try {
+                i = parse_bexpr(body, cur2, macro_definitions);
+                get_next_token(body, cur2, type, str);
+                if (type != CPPTokenType::TK_EOF) {
+                    throw PreprocessorError("Unexpected token '"
+                        + token_type_to_string(type)
+                        + "' in the expansion of macro '" + macro_name
+                        + "'", name_loc);
+                }
+            } catch (const PreprocessorError &e) {
+                throw PreprocessorError(e.d.message, name_loc);
+            }
             return i;
         } else {
             // If the variable/macro is not defined, we evaluate it as 0

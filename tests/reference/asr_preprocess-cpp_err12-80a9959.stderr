@@ -1,0 +1,5 @@
+C preprocessor error: factor(): The expression is not complete, expecting integer, name, +, - or (
+ --> tests/errors/cpp_err12.f90:5:5
+  |
+5 | #if BAD
+  |     ^^^ 
