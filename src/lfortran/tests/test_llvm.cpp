@@ -1915,6 +1915,108 @@ end module
     }
 }
 
+TEST_CASE("LLVM loops storing through an index array runtime unroll under --fast") {
+    std::string source = R"(module scatter_unroll_m
+implicit none
+contains
+subroutine scatter(a, b, c)
+    complex(8), intent(in) :: a(:)
+    integer, intent(in) :: b(:)
+    complex(8), intent(inout) :: c(:)
+    integer :: i
+    do i = 1, size(a)
+        c(b(i)) = a(i)
+    end do
+end subroutine
+subroutine scatter_concurrent(a, b, c)
+    real, intent(in) :: a(:)
+    integer, intent(in) :: b(:)
+    real, intent(inout) :: c(:)
+    integer :: i
+    do concurrent (i = 1:size(a))
+        c(b(i)) = a(i)
+    end do
+end subroutine
+subroutine scatter_section(a, b, c)
+    real, intent(in) :: a(:)
+    integer, intent(in) :: b(:)
+    real, intent(inout) :: c(:)
+    c(b) = a
+end subroutine
+subroutine gather(a, b, c)
+    real, intent(in) :: a(:)
+    integer, intent(in) :: b(:)
+    real, intent(inout) :: c(:)
+    integer :: i
+    do i = 1, size(c)
+        c(i) = a(b(i))
+    end do
+end subroutine
+subroutine column(a, offset, c, k)
+    real, intent(in) :: a(:)
+    integer, intent(in) :: offset(:), k
+    real, intent(inout) :: c(:)
+    integer :: i
+    do i = 1, size(a)
+        c(offset(k) + i) = a(i)
+    end do
+end subroutine
+subroutine nested(a, b, c)
+    real, intent(in) :: a(:,:)
+    integer, intent(in) :: b(:)
+    real, intent(inout) :: c(:,:)
+    integer :: i, j
+    do j = 1, size(a, 2)
+        do i = 1, size(a, 1)
+            c(b(i), j) = a(i, j)
+        end do
+    end do
+end subroutine
+end module
+)";
+    // The number of loops of each procedure that stay rolled under --fast.
+    // A loop whose store goes through an element of an index array taken at
+    // its DO variable keeps runtime unrolling; a gather, a subscript from an
+    // index array taken outside the loop, and a loop containing another loop
+    // stay rolled.
+    std::map<std::string, size_t> rolled_loops = {
+        {"scatter", 0}, {"scatter_concurrent", 0}, {"scatter_section", 0},
+        {"gather", 1}, {"column", 1}, {"nested", 1}};
+    for (bool fast: {false, true}) {
+        inspect_definitions(source, fast, {
+                {"scatter", "_scatter_complex____0_integer____1_complex____2"},
+                {"scatter_concurrent",
+                    "_scatter_concurrent_real____0_integer____1_real____2"},
+                {"scatter_section",
+                    "_scatter_section_real____0_integer____1_real____2"},
+                {"gather", "_gather_real____0_integer____1_real____2"},
+                {"column", "_column_real____0_integer____1_real____2"},
+                {"nested", "_nested_real_______0_integer____1_real_______2"}},
+            [&](const std::string &procedure, llvm::Function &fn) {
+                size_t latches = 0, rolled = 0;
+                for (llvm::BasicBlock &block: fn) {
+                    llvm::MDNode *loop = block.getTerminator()->getMetadata(
+                        llvm::LLVMContext::MD_loop);
+                    if (!loop) continue;
+                    latches++;
+                    for (const llvm::MDOperand &op: loop->operands()) {
+                        auto *node = llvm::dyn_cast_or_null<llvm::MDNode>(op.get());
+                        if (!node || node->getNumOperands() == 0) continue;
+                        auto *name = llvm::dyn_cast<llvm::MDString>(node->getOperand(0));
+                        if (name && name->getString() ==
+                                "llvm.loop.unroll.runtime.disable") {
+                            rolled++;
+                        }
+                    }
+                }
+                CAPTURE(procedure);
+                CAPTURE(fast);
+                CHECK(rolled == latches);
+                CHECK(rolled == (fast ? rolled_loops[procedure] : 0u));
+            });
+    }
+}
+
 TEST_CASE("LLVM straight-line code is SLP vectorized under --fast") {
     // Four independent additions of adjacent elements: only the SLP
     // vectorizer can combine them, as there is no loop to vectorize.

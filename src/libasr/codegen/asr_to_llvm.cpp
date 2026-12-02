@@ -234,6 +234,65 @@ public:
     }
 };
 
+// Whether an expression has an array element whose subscript references
+// `variable`, such as b(i) in c(b(i)) for the variable i.
+class ElementIndexedByVariable : public ASR::BaseWalkVisitor<ElementIndexedByVariable> {
+public:
+    ASR::symbol_t *variable;
+    bool found = false;
+
+    explicit ElementIndexedByVariable(ASR::symbol_t *variable_)
+        : variable(variable_) {}
+
+    void visit_ArrayItem(const ASR::ArrayItem_t &x) {
+        ReferencedVariables subscripts;
+        for (size_t i = 0; i < x.n_args; i++) {
+            if (x.m_args[i].m_right) {
+                subscripts.visit_expr(*x.m_args[i].m_right);
+            }
+        }
+        for (ASR::symbol_t *s: subscripts.variables) {
+            found |= s == variable;
+        }
+        ASR::BaseWalkVisitor<ElementIndexedByVariable>::visit_ArrayItem(x);
+    }
+};
+
+// Whether the body of a DO loop over `variable` contains no other loop and
+// assigns to an array element through a subscript that holds an element
+// indexed by the DO variable, as in c(b(i)) = a(i).
+class StoresThroughIndexArray : public ASR::BaseWalkVisitor<StoresThroughIndexArray> {
+public:
+    ASR::symbol_t *variable;
+    bool indirect_store = false;
+    bool nested_loop = false;
+
+    explicit StoresThroughIndexArray(ASR::symbol_t *variable_)
+        : variable(variable_) {}
+
+    void visit_DoLoop(const ASR::DoLoop_t &) { nested_loop = true; }
+
+    void visit_DoConcurrentLoop(const ASR::DoConcurrentLoop_t &) {
+        nested_loop = true;
+    }
+
+    void visit_WhileLoop(const ASR::WhileLoop_t &) { nested_loop = true; }
+
+    void visit_Assignment(const ASR::Assignment_t &x) {
+        if (!ASR::is_a<ASR::ArrayItem_t>(*x.m_target)) {
+            return;
+        }
+        ASR::ArrayItem_t *target = ASR::down_cast<ASR::ArrayItem_t>(x.m_target);
+        ElementIndexedByVariable index_array(variable);
+        for (size_t i = 0; i < target->n_args; i++) {
+            if (target->m_args[i].m_right) {
+                index_array.visit_expr(*target->m_args[i].m_right);
+            }
+        }
+        indirect_store |= index_array.found;
+    }
+};
+
 // As ReferencedVariables, except a shape inquiry is not a read of the
 // array. A section colon is an ArrayBound of that array, not a value
 // this READ statement transfers.
@@ -1376,6 +1435,8 @@ public:
     // unrolled body with its remainder checks then only adds overhead and
     // register pressure. Like GCC at -O3 (without -funroll-loops), keep them
     // rolled; vectorization and full unrolling of known trip counts still apply.
+    // A counted loop that stores through an index array is the exception (see
+    // keeps_runtime_unrolling).
     void disable_runtime_unrolling(llvm::BranchInst* latch) {
         if (!compiler_options.po.fast) {
             return;
@@ -19414,6 +19475,24 @@ public:
         return value;
     }
 
+    // Whether a loop over the DO variable of `head` with this body keeps
+    // LLVM's runtime unrolling under --fast. A store through an index array,
+    // as in c(b(i)) = a(i), is not vectorized without scatter instructions,
+    // and such a loop usually runs over a long list of indices, so unrolling
+    // it lets the loads and stores of consecutive iterations overlap.
+    bool keeps_runtime_unrolling(const ASR::do_loop_head_t &head,
+            ASR::stmt_t **body, size_t n_body) {
+        if (!ASR::is_a<ASR::Var_t>(*head.m_v)) {
+            return false;
+        }
+        StoresThroughIndexArray stores(ASRUtils::symbol_get_past_external(
+            ASR::down_cast<ASR::Var_t>(head.m_v)->m_v));
+        for (size_t i = 0; i < n_body; i++) {
+            stores.visit_stmt(*body[i]);
+        }
+        return stores.indirect_store && !stores.nested_loop;
+    }
+
     // Generates the counted DO loop of the normalized head `head`, with
     // `generate_body()` generating its body, as Fortran defines it (F2023
     // 11.1.7.4): the start a, end b and step c are evaluated once, in this
@@ -19445,10 +19524,12 @@ public:
     // update of i does not overflow (nsw). The distance |b - a| is not, and
     // neither is |c| for the most negative c, so they are computed unsigned,
     // in the width of i, which holds them and the iteration count minus one.
+    // Under --fast the loop is kept rolled unless `runtime_unrolling` is set.
     template <typename Body>
     void generate_counted_do_loop(const ASR::do_loop_head_t &head,
             const char *name, Body generate_body,
-            ASR::stmt_t **orelse, size_t n_orelse) {
+            ASR::stmt_t **orelse, size_t n_orelse,
+            bool runtime_unrolling) {
         [[maybe_unused]] std::string reason;
         LCOMPILERS_ASSERT(head.m_v != nullptr &&
             ASRUtils::is_normalized_do_loop_head(head, reason));
@@ -19570,8 +19651,11 @@ public:
             remaining->addIncoming(builder->CreateSub(remaining,
                 llvm::ConstantInt::get(iv_type, 1)), latch_tail);
         }
-        disable_runtime_unrolling(
-            builder->CreateCondBr(last, orelse_bb, body_bb));
+        llvm::BranchInst *back = builder->CreateCondBr(last, orelse_bb,
+            body_bb);
+        if (!runtime_unrolling) {
+            disable_runtime_unrolling(back);
+        }
 
         if (n_orelse > 0) {
             start_new_block(orelse_bb);
@@ -19604,7 +19688,8 @@ public:
             return;
         }
         generate_counted_do_loop(x.m_head, x.m_name, generate_body,
-            x.m_orelse, x.n_orelse);
+            x.m_orelse, x.n_orelse,
+            keeps_runtime_unrolling(x.m_head, x.m_body, x.n_body));
     }
 
     // A DO CONCURRENT runs its iterations in no particular order. It is
@@ -19627,7 +19712,8 @@ public:
                 this->visit_stmt(*x.m_body[j]);
             }
             enclosing_constructs.pop_back();
-        }, nullptr, 0);
+        }, nullptr, 0, i + 1 == x.n_head
+            && keeps_runtime_unrolling(x.m_head[i], x.m_body, x.n_body));
     }
 
     void visit_WhileLoop(const ASR::WhileLoop_t &x) {
