@@ -2440,8 +2440,19 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
             }
             void visit_StringItem(const ASR::StringItem_t &x) { record(&x.base); }
             void visit_StringSection(const ASR::StringSection_t &x) { record(&x.base); }
-            // A bound of an array is not its value, which a READ defines.
+            // A bound of an array is not its value, which a READ defines,
+            // but the subscripts and calls that designate the array are
+            // used.
             void visit_ArrayBound(const ASR::ArrayBound_t &x) {
+                StorageRef ref;
+                std::vector<ASR::expr_t*> indices;
+                if (ArrayConstantVisitor::decode_data_designator(x.m_v, ref, indices)) {
+                    for (ASR::expr_t *index : indices) {
+                        visit_expr(*index);
+                    }
+                } else {
+                    visit_expr(*x.m_v);
+                }
                 if (x.m_dim) visit_expr(*x.m_dim);
             }
             void visit_FunctionCall(const ASR::FunctionCall_t &x) {

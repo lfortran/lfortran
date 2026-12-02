@@ -8168,3 +8168,9 @@ options = "--gpu-overlap"
 filename = "pdt_type_spec1.f90"
 ast = true
 ast_f90 = true
+
+# A READ whose implied-do bound designates an array with a subscript the READ
+# defines is reported, not run with the old subscript (#18938).
+[[test]]
+filename = "errors/read_implied_do_bound_01.f90"
+llvm = true
