@@ -232,13 +232,6 @@ public:
              !ASRUtils::is_class_type(ASRUtils::extract_type(inner_type)) ) {
             return false;
         }
-        // A CONTIGUOUS pointer is contiguous whatever its type. It may be
-        // disassociated, standing in for an absent argument, so it must not
-        // be read to be copied.
-        if ( ASRUtils::is_pointer(inner_type) &&
-             ASRUtils::is_contiguous_array_designator(inner) ) {
-            return false;
-        }
         // Skip copy-in/copy-out when the inner expression is an ArraySection
         // whose source array is UnboundedPointerArray (assumed-size) and has
         // an undefined upper bound on the assumed-size dimension.
