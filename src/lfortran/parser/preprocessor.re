@@ -1595,14 +1595,14 @@ std::string accept_name(unsigned char *string_start, unsigned char *&cur) {
 
 int parse_term(unsigned char *string_star, unsigned char *&cur, const cpp_symtab &macro_definitions);
 int parse_factor(unsigned char *string_start, unsigned char *&cur, const cpp_symtab &macro_definitions);
-int parse_bfactor(unsigned char *string_start, unsigned char *&cur, const cpp_symtab &macro_definitions);
+int parse_relation(unsigned char *string_start, unsigned char *&cur, const cpp_symtab &macro_definitions);
 
 /*
 b-expr
-    = b-factor (("&&"|"||") b-factor)*
+    = relation (("&&"|"||") relation)*
 */
 int parse_bexpr(unsigned char *string_start, unsigned char *&cur, const cpp_symtab &macro_definitions) {
-    int tmp = parse_bfactor(string_start, cur, macro_definitions);
+    int tmp = parse_relation(string_start, cur, macro_definitions);
 
     CPPTokenType type;
     std::string str;
@@ -1610,7 +1610,7 @@ int parse_bexpr(unsigned char *string_start, unsigned char *&cur, const cpp_symt
     get_next_token(string_start, cur, type, str);
     while (type == CPPTokenType::TK_AND || type == CPPTokenType::TK_OR || type == CPPTokenType::TK_BITOR
         || type == CPPTokenType::TK_BITAND || type == CPPTokenType::TK_BITXOR) {
-        bool factor = parse_bfactor(string_start, cur, macro_definitions) > 0;
+        bool factor = parse_relation(string_start, cur, macro_definitions) > 0;
         if (type == CPPTokenType::TK_AND) {
             tmp = (int)( (tmp > 0) && factor );
         } else if (type == CPPTokenType::TK_BITOR) {
@@ -1708,8 +1708,10 @@ int parse_term(unsigned char *string_start, unsigned char *&cur, const cpp_symta
 /*
 factor
     = TK_INTEGER
+    | "defined(" TK_NAME ")"
+    | "defined" TK_NAME
     | TK_NAME
-    | (-,+) factor
+    | (-,+,!) factor
     | "(" b-expr ")"
 */
 int parse_factor(unsigned char *string_start, unsigned char *&cur, const cpp_symtab &macro_definitions) {
@@ -1717,7 +1719,24 @@ int parse_factor(unsigned char *string_start, unsigned char *&cur, const cpp_sym
     std::string str;
     unsigned char *old_cur = cur;
     get_next_token(string_start, cur, type, str);
-    if (type == CPPTokenType::TK_NAME) {
+    if (type == CPPTokenType::TK_NAME && str == "defined") {
+        std::string macro_name;
+        get_next_token(string_start, cur, type, str);
+        if (type == CPPTokenType::TK_LPAREN) {
+            macro_name = accept_name(string_start, cur);
+            accept(string_start, cur, CPPTokenType::TK_RPAREN);
+        } else if (type == CPPTokenType::TK_NAME) {
+            macro_name = str;
+        } else {
+            Location loc;
+            loc.first = source_offset(old_cur - string_start);
+            loc.last = loc.first;
+            throw PreprocessorError("Unexpected token "
+                + token_type_to_string(type)
+                + ", expected '(' or 'name'", loc);
+        }
+        return macro_definitions.find(macro_name) != macro_definitions.end();
+    } else if (type == CPPTokenType::TK_NAME) {
         if (macro_definitions.find(str) != macro_definitions.end()) {
             std::string v;
             if (macro_definitions.at(str).function_like) {
@@ -1762,6 +1781,9 @@ int parse_factor(unsigned char *string_start, unsigned char *&cur, const cpp_sym
     } else if (type == CPPTokenType::TK_PLUS) {
         int result = parse_factor(string_start, cur, macro_definitions);
         return +result;
+    } else if (type == CPPTokenType::TK_NEG) {
+        int result = parse_factor(string_start, cur, macro_definitions);
+        return !result;
     } else if (type == CPPTokenType::TK_LPAREN) {
         int result = parse_bexpr(string_start, cur, macro_definitions);
         accept(string_start, cur, CPPTokenType::TK_RPAREN);
@@ -1819,51 +1841,6 @@ int parse_relation(unsigned char *string_start, unsigned char *&cur, const cpp_s
     } else {
         cur = old_cur; // Revert the last token, as we will not consume it
         return lhs;
-    }
-}
-
-/*
-b-factor
-    = "defined(" TK_NAME ")"
-    | "defined" TK_NAME
-    | "!" b-factor
-    | relation
-*/
-int parse_bfactor(unsigned char *string_start, unsigned char *&cur, const cpp_symtab &macro_definitions) {
-    CPPTokenType type;
-    std::string str;
-    unsigned char *old_cur = cur;
-    get_next_token(string_start, cur, type, str);
-    if (type == CPPTokenType::TK_NAME && str == "defined") {
-        std::string macro_name;
-        get_next_token(string_start, cur, type, str);
-        if (type == CPPTokenType::TK_LPAREN) {
-            macro_name = accept_name(string_start, cur);
-            accept(string_start, cur, CPPTokenType::TK_RPAREN);
-        } else if (type == CPPTokenType::TK_NAME) {
-            macro_name = str;
-        } else {
-            Location loc;
-            loc.first = source_offset(old_cur - string_start);
-            loc.last = loc.first;
-            throw PreprocessorError("Unexpected token "
-                + token_type_to_string(type)
-                + ", expected '(' or 'name'", loc);
-        }
-        if (macro_definitions.find(macro_name) != macro_definitions.end()) {
-            return true;
-        } else {
-            return false;
-        }
-    } else if (type == CPPTokenType::TK_NEG) {
-        bool bresult = parse_bfactor(string_start, cur, macro_definitions) > 0;
-        bresult = !bresult; // Apply "!"
-        return (int) bresult;
-    } else {
-        // For everything else we commit to relation and handle any potential errors there:
-        cur = old_cur; // Restore the token
-        int result = parse_relation(string_start, cur, macro_definitions);
-        return result;
     }
 }
 
