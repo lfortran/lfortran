@@ -1885,6 +1885,13 @@ ASR::expr_t* create_and_declare_temporary_variable_for_scalar(
     const Location& loc = scalar_expr->base.loc;
     ASR::expr_t* scalar_var_temporary = create_temporary_variable_for_scalar(
         al, scalar_expr, current_scope, name_hint);
+    // The temporary is assigned the value of `scalar_expr`, which for a
+    // pointer function result is the value of its target.
+    ASR::Variable_t* temporary = ASRUtils::EXPR2VAR(scalar_var_temporary);
+    if (ASRUtils::is_pointer(temporary->m_type)) {
+        temporary->m_type = normalize_string_temporary_type(al, loc,
+            ASRUtils::type_get_past_pointer(temporary->m_type), true);
+    }
     current_body->push_back(al, ASRUtils::STMT(make_Assignment_t_util(
         al, loc, scalar_var_temporary, scalar_expr, nullptr, exprs_with_target)));
     return scalar_var_temporary;

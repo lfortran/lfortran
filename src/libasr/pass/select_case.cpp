@@ -150,7 +150,10 @@ Vec<ASR::stmt_t*> replace_selectcase(Allocator &al, const ASR::Select_t &select_
 
     if (!ASR::is_a<ASR::Var_t>(*a)) {
         const Location& loc = select_case.base.base.loc;
-        ASR::ttype_t* a_type = ASRUtils::expr_type(a);
+        // The temporary is assigned the value of the selector, which for a
+        // pointer function result is the value of its target.
+        ASR::ttype_t* a_type = ASRUtils::type_get_past_pointer(
+            ASRUtils::expr_type(a));
         if (ASRUtils::is_character(*a_type)) {
             a_type = ASRUtils::TYPE(ASR::make_Allocatable_t(al, loc,
                 ASRUtils::TYPE(ASR::make_String_t(al, loc,
@@ -248,7 +251,10 @@ Vec<ASR::stmt_t*> replace_selectcase_with_fall_through(
 
     if (!ASR::is_a<ASR::Var_t>(*a)) {
         const Location& loc = select_case.base.base.loc;
-        ASR::ttype_t* a_type = ASRUtils::expr_type(a);
+        // The temporary is assigned the value of the selector, which for a
+        // pointer function result is the value of its target.
+        ASR::ttype_t* a_type = ASRUtils::type_get_past_pointer(
+            ASRUtils::expr_type(a));
         if (ASRUtils::is_character(*a_type)) {
             a_type = ASRUtils::TYPE(ASR::make_Allocatable_t(al, loc,
                 ASRUtils::TYPE(ASR::make_String_t(al, loc,
