@@ -1,0 +1,13 @@
+{
+    "basename": "llvm-component_array_rank2_inherit_01-daefe46",
+    "cmd": "lfortran --no-color --show-llvm {infile} -o {outfile}",
+    "infile": "tests/errors/component_array_rank2_inherit_01.f90",
+    "infile_hash": "9c6d4b0c30b51ca3319b61c283abc09d519184af001d7dfbd265d343",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "llvm-component_array_rank2_inherit_01-daefe46.stderr",
+    "stderr_hash": "8dd237b05ef7f7ffaf838046ce2e92be48dfb05739a0cea550288806",
+    "returncode": 1
+}
