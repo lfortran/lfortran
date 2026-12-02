@@ -193,7 +193,8 @@ class ReplaceArrayConstant: public ASR::BaseExprReplacer<ReplaceArrayConstant> {
     // explicit dimension lengths; if they are absent (DescriptorArray with
     // deferred dims) we drill into operands/arguments to find an
     // ArraySection or Var whose size can be computed from bounds alone.
-    ASR::expr_t* get_array_expr_size(ASR::expr_t* expr) {
+    // With `clamp`, every dimension length is taken as max(0, length).
+    ASR::expr_t* get_array_expr_size(ASR::expr_t* expr, bool clamp = false) {
         ASR::ttype_t* type = ASRUtils::type_get_past_allocatable(
             ASRUtils::type_get_past_pointer(ASRUtils::expr_type(expr)));
 
@@ -208,11 +209,15 @@ class ReplaceArrayConstant: public ASR::BaseExprReplacer<ReplaceArrayConstant> {
         ASR::dimension_t* m_dims = nullptr;
         size_t n_dims = ASRUtils::extract_dimensions_from_ttype(type, m_dims);
         if( n_dims > 0 && m_dims[0].m_length != nullptr ) {
-            ASR::expr_t* size = to_index_kind(m_dims[0].m_length);
+            auto length = [&](size_t d) {
+                ASR::expr_t* len = to_index_kind(m_dims[d].m_length);
+                return clamp ? ASRUtils::Max::create_extent(al, len) : len;
+            };
+            ASR::expr_t* size = length(0);
             for( size_t d = 1; d < n_dims; d++ ) {
                 if( m_dims[d].m_length == nullptr ) break;
                 ASRUtils::ASRBuilder b(al, expr->base.loc);
-                size = b.Mul(size, to_index_kind(m_dims[d].m_length));
+                size = b.Mul(size, length(d));
             }
             return size;
         }
@@ -232,31 +237,31 @@ class ReplaceArrayConstant: public ASR::BaseExprReplacer<ReplaceArrayConstant> {
             for( size_t j = 0; j < fc->n_args; j++ ) {
                 if( fc->m_args[j].m_value &&
                     ASRUtils::is_array(ASRUtils::expr_type(fc->m_args[j].m_value)) ) {
-                    ASR::expr_t* r = get_array_expr_size(fc->m_args[j].m_value);
+                    ASR::expr_t* r = get_array_expr_size(fc->m_args[j].m_value, clamp);
                     if( r ) return r;
                 }
             }
         } else if( ASR::is_a<ASR::IntrinsicElementalFunction_t>(*expr) ) {
             auto* ef = ASR::down_cast<ASR::IntrinsicElementalFunction_t>(expr);
             ASR::expr_t* a = first_array_arg(ef->m_args, ef->n_args);
-            if( a ) { ASR::expr_t* r = get_array_expr_size(a); if( r ) return r; }
+            if( a ) { ASR::expr_t* r = get_array_expr_size(a, clamp); if( r ) return r; }
         } else if( ASR::is_a<ASR::RealBinOp_t>(*expr) ) {
             auto* bo = ASR::down_cast<ASR::RealBinOp_t>(expr);
             ASR::expr_t* ops[2] = {bo->m_left, bo->m_right};
             ASR::expr_t* a = first_array_arg(ops, 2);
-            if( a ) { ASR::expr_t* r = get_array_expr_size(a); if( r ) return r; }
+            if( a ) { ASR::expr_t* r = get_array_expr_size(a, clamp); if( r ) return r; }
         } else if( ASR::is_a<ASR::IntegerBinOp_t>(*expr) ) {
             auto* bo = ASR::down_cast<ASR::IntegerBinOp_t>(expr);
             ASR::expr_t* ops[2] = {bo->m_left, bo->m_right};
             ASR::expr_t* a = first_array_arg(ops, 2);
-            if( a ) { ASR::expr_t* r = get_array_expr_size(a); if( r ) return r; }
+            if( a ) { ASR::expr_t* r = get_array_expr_size(a, clamp); if( r ) return r; }
         } else if( ASR::is_a<ASR::RealUnaryMinus_t>(*expr) ) {
             auto* uo = ASR::down_cast<ASR::RealUnaryMinus_t>(expr);
-            ASR::expr_t* r = get_array_expr_size(uo->m_arg);
+            ASR::expr_t* r = get_array_expr_size(uo->m_arg, clamp);
             if( r ) return r;
         } else if( ASR::is_a<ASR::IntegerUnaryMinus_t>(*expr) ) {
             auto* uo = ASR::down_cast<ASR::IntegerUnaryMinus_t>(expr);
-            ASR::expr_t* r = get_array_expr_size(uo->m_arg);
+            ASR::expr_t* r = get_array_expr_size(uo->m_arg, clamp);
             if( r ) return r;
         }
 
@@ -308,19 +313,18 @@ class ReplaceArrayConstant: public ASR::BaseExprReplacer<ReplaceArrayConstant> {
         }
         int64_t const_elements = 0;
         ASR::expr_t* implied_doloop_size_ = nullptr;
-        // Track whether size came from a runtime expression (e.g. FunctionCall
-        // returning allocatable array) vs a nested ImpliedDoLoop/ArrayConstructor.
-        // The size of the latter may be counted with a loop.
-        bool has_runtime_array_size = false;
+        ASR::symbol_t* loop_var_sym = nullptr;
+        if (ASR::is_a<ASR::Var_t>(*implied_doloop->m_var)) {
+            loop_var_sym = ASR::down_cast<ASR::Var_t>(implied_doloop->m_var)->m_v;
+        }
         // The number of elements of one iteration, `const_elements` and
         // `implied_doloop_size_` (nullptr if there are none). False if the
-        // size of a nested loop or constructor can only be computed with
-        // statements and `iteration_stmts` is nullptr.
+        // size of a value can only be computed with statements and
+        // `iteration_stmts` is nullptr.
         auto iteration_size = [&](ASRUtils::ArraySizeStatements* iteration_stmts,
                 bool clamp_sizes) -> bool {
             const_elements = 0;
             implied_doloop_size_ = nullptr;
-            has_runtime_array_size = false;
             for( size_t i = 0; i < implied_doloop->n_values; i++ ) {
                 if( ASR::is_a<ASR::ImpliedDoLoop_t>(*implied_doloop->m_values[i]) ) {
                     ASR::expr_t* idl_size = get_ImpliedDoLoop_size(
@@ -356,33 +360,20 @@ class ReplaceArrayConstant: public ASR::BaseExprReplacer<ReplaceArrayConstant> {
                         if( ASRUtils::is_fixed_size_array(element_type) ) {
                             const_elements += ASRUtils::get_fixed_size_of_array(element_type);
                         } else {
-                            has_runtime_array_size = true;
                             ASR::expr_t* element_array_size = to_index_kind(
                                 get_array_expr_size(implied_doloop->m_values[i]));
-                            // The size expression may reference the loop variable
-                            // (e.g. size(a(i)%values())). Since this expression is
-                            // evaluated before the loop starts, replace the loop
-                            // variable with its start value so the index is valid.
-                            if (ASR::is_a<ASR::Var_t>(*implied_doloop->m_var)) {
-                                ASR::symbol_t* lv_sym = ASR::down_cast<ASR::Var_t>(
-                                    implied_doloop->m_var)->m_v;
-                                ASRUtils::ExprStmtDuplicator dup(al);
-                                element_array_size = dup.duplicate_expr(element_array_size);
-                                class ReplaceLoopVar : public ASR::BaseExprReplacer<ReplaceLoopVar> {
-                                public:
-                                    Allocator& al;
-                                    ASR::symbol_t* sym;
-                                    ASR::expr_t* replacement;
-                                    ReplaceLoopVar(Allocator& a, ASR::symbol_t* s, ASR::expr_t* r)
-                                        : al(a), sym(s), replacement(r) {}
-                                    void replace_Var(ASR::Var_t* x) {
-                                        if (x->m_v == sym) *current_expr = replacement;
-                                    }
-                                };
-                                ReplaceLoopVar replacer(al, lv_sym, implied_doloop->m_start);
-                                replacer.current_expr = &element_array_size;
-                                replacer.replace_expr(element_array_size);
+                            // A size that uses the variable is summed by a loop
+                            if( loop_var_sym != nullptr && ASRUtils::expr_references_symbol(
+                                    element_array_size, loop_var_sym) ) {
+                                if( iteration_stmts == nullptr ) {
+                                    return false;
+                                }
+                                element_array_size = to_index_kind(get_array_expr_size(
+                                    implied_doloop->m_values[i], clamp_sizes));
                             }
+                            // A copy, so that no node is shared with the loop that fills the array
+                            ASRUtils::ExprStmtDuplicator duplicator(al);
+                            element_array_size = duplicator.duplicate_expr(element_array_size);
                             if( implied_doloop_size_ == nullptr ) {
                                 implied_doloop_size_ = element_array_size;
                             } else {
@@ -399,16 +390,11 @@ class ReplaceArrayConstant: public ASR::BaseExprReplacer<ReplaceArrayConstant> {
         };
         bool sized = iteration_size(nullptr, clamp);
 
-        ASR::symbol_t* loop_var_sym = nullptr;
-        if (ASR::is_a<ASR::Var_t>(*implied_doloop->m_var)) {
-            loop_var_sym = ASR::down_cast<ASR::Var_t>(implied_doloop->m_var)->m_v;
-        }
         // A nested size that needs statements is taken to depend on the
         // variable: its statements are put in the loop that counts the
         // elements.
         bool inner_depends_on_var = (loop_var_sym != nullptr && (!sized ||
             (implied_doloop_size_ != nullptr &&
-             !has_runtime_array_size &&
              ASRUtils::expr_references_symbol(implied_doloop_size_, loop_var_sym))));
 
         if (inner_depends_on_var) {
