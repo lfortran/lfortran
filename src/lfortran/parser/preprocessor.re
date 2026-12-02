@@ -1062,7 +1062,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 loc.last = loc.first;
                 if_directive.loc = loc;
                 if (if_directive.active) {
-                    bool test_true = parse_bexpr(string_start, t1, macro_definitions) > 0;
+                    bool test_true = parse_bexpr(string_start, t1, macro_definitions) != 0;
                     cur = t1;
                     if (test_true) {
                         if_directive.branch_enabled = true;
@@ -1114,7 +1114,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 ConditionalDirective ifdef = ConditionalDirective_stack[ConditionalDirective_stack.size()-1];
                 if (ifdef.active) {
                     if (!ifdef.branch_enabled && !ifdef.enabled_branch_executed) {
-                        bool test_true = parse_bexpr(string_start, t1, macro_definitions) > 0;
+                        bool test_true = parse_bexpr(string_start, t1, macro_definitions) != 0;
                         cur = t1;
                         if (test_true) {
                             ifdef.branch_enabled = true;
@@ -1699,11 +1699,11 @@ int parse_bexpr(unsigned char *string_start, unsigned char *&cur, const cpp_symt
     unsigned char *old_cur = cur;
     get_next_token(string_start, cur, type, str);
     while (type == CPPTokenType::TK_AND || type == CPPTokenType::TK_OR) {
-        bool factor = parse_relation(string_start, cur, macro_definitions) > 0;
+        bool factor = parse_relation(string_start, cur, macro_definitions) != 0;
         if (type == CPPTokenType::TK_AND) {
-            tmp = (int)( (tmp > 0) && factor );
+            tmp = (int)( (tmp != 0) && factor );
         } else {
-            tmp = (int)( (tmp > 0) || factor );
+            tmp = (int)( (tmp != 0) || factor );
         }
         old_cur = cur;
         get_next_token(string_start, cur, type, str);
