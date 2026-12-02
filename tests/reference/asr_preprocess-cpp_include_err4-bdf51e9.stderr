@@ -1,0 +1,5 @@
+syntax error: Newline is unexpected here
+ --> tests/errors/cpp_include_err4.h:2:7
+  |
+2 | i = (4
+  |       ^ 

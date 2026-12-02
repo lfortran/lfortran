@@ -1,0 +1,5 @@
+semantic error: Variable 'undeclared_w' is not declared
+ --> tests/errors/cpp_include_err5_inner.h:4:10
+  |
+4 | i(TWO) = undeclared_w
+  |          ^^^^^^^^^^^^ 'undeclared_w' is undeclared

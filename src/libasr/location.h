@@ -134,6 +134,15 @@ struct LocationManager {
         // `out_start` begins at 0 there. An INCLUDE file can include others.
         std::vector<uint32_t> include_intervals;
         std::vector<FileLocations> includes;
+
+        // Files read by the C preprocessor's `#include` into the
+        // preprocessed code of this file. The preprocessed code of
+        // `cpp_includes[i]` starts at the position `cpp_include_starts[i]`
+        // (increasing) of the preprocessed code of this file, the code that
+        // `out_start0` describes, and maps to that file by its own
+        // `out_start0`, ..., which begin at 0 there. Can nest.
+        std::vector<uint32_t> cpp_include_starts;
+        std::vector<FileLocations> cpp_includes;
     };
     std::vector<FileLocations> files;
     // Location is continued for the imported files, i.e.,if the new file is
@@ -174,33 +183,45 @@ struct LocationManager {
 
         if (files[index].preprocessor) {
             // If preprocessor was used, do one more remapping
-            uint32_t interval0 = bisection(files[index].out_start0, in_pos)-1;
-            // Check for out-of-bounds access which can happen with invalid
-            // locations from imported symbols
-            if (interval0 >= files[index].interval_type0.size()) {
+            uint32_t in_pos0;
+            if (!preprocessed_to_input_pos(files[index], in_pos, show_last,
+                    in_pos0)) {
                 return 0;
             }
-            if (files[index].interval_type0[interval0] == 0) {
-                // 1:1 interval
-                uint32_t rel_pos0 = in_pos - files[index].out_start0[interval0];
-                uint32_t in_pos0 = files[index].in_start0[interval0] + rel_pos0;
-                return global_offset + in_pos0;
-            } else {
-                // many to many interval
-                uint32_t in_pos0;
-                if (in_pos == files[index].out_start0[interval0+1]-1 || show_last) {
-                    // The end of the interval in "out" code
-                    // Return the end of the interval in "in" code
-                    in_pos0 = files[index].in_start0[interval0]+files[index].in_size0[interval0]-1;
-                } else {
-                    // Otherwise return the beginning of the interval in "in"
-                    in_pos0 = files[index].in_start0[interval0];
-                }
-                return global_offset + in_pos0;
-            }
+            return global_offset + in_pos0;
         } else {
             return global_offset + in_pos;
         }
+    }
+
+    // Converts a position `pos` in the preprocessed code of `file` to the
+    // position `in_pos` in the original code of `file`, see
+    // `output_to_input_pos` for `show_last`. Returns false for a position
+    // that is not in the preprocessed code.
+    static bool preprocessed_to_input_pos(const FileLocations &file,
+            uint32_t pos, bool show_last, uint32_t &in_pos) {
+        uint32_t interval0 = bisection(file.out_start0, pos)-1;
+        // Check for out-of-bounds access which can happen with invalid
+        // locations from imported symbols
+        if (interval0 >= file.interval_type0.size()) {
+            return false;
+        }
+        if (file.interval_type0[interval0] == 0) {
+            // 1:1 interval
+            uint32_t rel_pos0 = pos - file.out_start0[interval0];
+            in_pos = file.in_start0[interval0] + rel_pos0;
+        } else {
+            // many to many interval
+            if (pos == file.out_start0[interval0+1]-1 || show_last) {
+                // The end of the interval in "out" code
+                // Return the end of the interval in "in" code
+                in_pos = file.in_start0[interval0]+file.in_size0[interval0]-1;
+            } else {
+                // Otherwise return the beginning of the interval in "in"
+                in_pos = file.in_start0[interval0];
+            }
+        }
+        return true;
     }
 
     // Note: This function is currently only used for positions from the main
@@ -326,6 +347,47 @@ struct LocationManager {
         }
     }
 
+    // The innermost file read by the C preprocessor's `#include` whose
+    // preprocessed code holds the position `out_pos` of the output code,
+    // with `in_pos` set to the position in the original code of that file,
+    // see `output_to_input_pos` for `show_last`. Returns nullptr when the
+    // position is not in such a file.
+    const FileLocations *cpp_include_at(uint32_t out_pos, bool show_last,
+            uint32_t &in_pos) const {
+        if (files.empty()) return nullptr;
+        if (!file_ends.empty() && out_pos > file_ends.back()) return nullptr;
+        uint32_t index = bisection(file_ends, out_pos);
+        if (index != 0 && index == file_ends.size()) index -= 1;
+        const FileLocations *file = &files[index];
+        if (!file->preprocessor || file->cpp_includes.empty()) return nullptr;
+        uint32_t n_intervals = bisection(file->out_start, out_pos);
+        if (n_intervals == 0) return nullptr;
+        uint32_t interval = n_intervals-1;
+        uint32_t pos = file->in_start[interval]
+            + (out_pos - file->out_start[interval]);
+        const FileLocations *include = nullptr;
+        while (true) {
+            auto it = std::upper_bound(file->cpp_include_starts.begin(),
+                file->cpp_include_starts.end(), pos);
+            if (it == file->cpp_include_starts.begin()) break;
+            size_t i = it - file->cpp_include_starts.begin() - 1;
+            const FileLocations &candidate = file->cpp_includes[i];
+            uint32_t rel_pos = pos - file->cpp_include_starts[i];
+            if (candidate.out_start0.empty()
+                    || rel_pos >= candidate.out_start0.back()) {
+                break;
+            }
+            include = &candidate;
+            file = include;
+            pos = rel_pos;
+        }
+        if (include == nullptr
+                || !preprocessed_to_input_pos(*include, pos, show_last, in_pos)) {
+            return nullptr;
+        }
+        return include;
+    }
+
     // Converts a position `out_pos` in the output code (such as
     // `Location::first` or `Location::last` of an AST or ASR node) to a
     // (line, col) tuple in the original code, see `output_to_input_pos` for
@@ -337,6 +399,12 @@ struct LocationManager {
         if (include != nullptr) {
             filename = include->in_filename;
             file_pos_to_linecol(include->in_newlines, in_pos, line, col);
+            return;
+        }
+        include = cpp_include_at(out_pos, show_last, in_pos);
+        if (include != nullptr) {
+            filename = include->in_filename;
+            file_pos_to_linecol(include->in_newlines0, in_pos, line, col);
             return;
         }
         pos_to_linecol(output_to_input_pos(out_pos, show_last), line, col,

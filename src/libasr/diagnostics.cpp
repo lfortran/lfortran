@@ -153,7 +153,9 @@ static const std::string *populate_span_linecol(diag::Span &s,
         lm.output_pos_to_linecol(s.loc.last, true,
             s.last_line, s.last_column, last_filename);
         uint32_t include_pos;
-        if (lm.include_at(s.loc.first, include_pos) == nullptr) {
+        if (lm.include_at(s.loc.first, include_pos) == nullptr
+                && lm.cpp_include_at(s.loc.first, false, include_pos)
+                    == nullptr) {
             source = lm.source_at(lm.output_to_input_pos(s.loc.first, false));
         }
     }
