@@ -2,6 +2,7 @@
 #include <cctype>
 #include <charconv>
 #include <iostream>
+#include <limits>
 #include <map>
 #include <set>
 
@@ -527,7 +528,7 @@ struct ConditionalDirective {
 
 namespace {
 
-int evaluate_expression(unsigned char *string_start, unsigned char *cur, const cpp_symtab &macro_definitions);
+intmax_t evaluate_expression(unsigned char *string_start, unsigned char *cur, const cpp_symtab &macro_definitions);
 
 }
 
@@ -1592,7 +1593,7 @@ Scans the next token of an #if expression starting at `cur`; `tok` is set to
 its first character. A character that does not start a token is returned as
 TK_OTHER, so that it is reported only if the expression parser reaches it.
 */
-void get_next_token(unsigned char *&cur, unsigned char *&tok, CPPTokenType &type, std::string &str) {
+void get_next_token(unsigned char *&cur, unsigned char *&tok, CPPTokenType &type) {
     for (;;) {
         tok = cur;
         unsigned char *mar;
@@ -1642,27 +1643,7 @@ void get_next_token(unsigned char *&cur, unsigned char *&tok, CPPTokenType &type
             "!=" { type = CPPTokenType::TK_NE; return; }
             "==" { type = CPPTokenType::TK_EQ; return; }
             int int_suffix? {
-                str = token(tok, cur);
                 type = CPPTokenType::TK_INTEGER;
-                // Discard a C integer suffix (`1L`, `1u`, `1ULL`, ...)
-                while (str.back() == 'u' || str.back() == 'U'
-                        || str.back() == 'l' || str.back() == 'L') {
-                    str.pop_back();
-                }
-                if (str.size() > 2 && isalpha(str[1])) {
-                    char ch = str[1];
-                    str = str.substr(2);
-                    if (ch == 'x' || ch == 'X') {
-                        int64_t hex_int = std::stoll(str, nullptr, 16);
-                        str = std::to_string(hex_int);
-                    } else if (ch == 'o' || ch == 'O') {
-                        int64_t oct_int = std::stoll(str, nullptr, 8);
-                        str = std::to_string(oct_int);
-                    } else {
-                        int64_t bin_int = std::stoll(str, nullptr, 2);
-                        str = std::to_string(bin_int);
-                    }
-                }
                 return;
             }
             name {
@@ -1681,8 +1662,6 @@ located at the macro invocation in the directive.
 */
 struct CPPExprToken {
     CPPTokenType type;
-    // The value of an integer, otherwise the spelling
-    std::string str;
     std::string spelling;
     Location loc;
     // Start of the whitespace that precedes the token in the directive
@@ -1716,9 +1695,8 @@ std::vector<CPPExprToken> lex_expression(unsigned char *string_start, unsigned c
         CPPExprToken t;
         unsigned char *ws = cur;
         unsigned char *tok;
-        get_next_token(cur, tok, t.type, t.str);
+        get_next_token(cur, tok, t.type);
         t.spelling = token(tok, cur);
-        if (t.type != CPPTokenType::TK_INTEGER) t.str = t.spelling;
         t.ws_first = source_offset(ws - string_start);
         t.loc.first = source_offset(tok - string_start);
         t.loc.last = t.type == CPPTokenType::TK_EOF ? t.loc.first
@@ -1789,7 +1767,7 @@ std::vector<CPPExprToken> substitute_macro_arguments(const CPPMacro &m,
             continue;
         }
         std::vector<CPPExprToken> part;
-        auto param = std::find(m.args.begin(), m.args.end(), t.str);
+        auto param = std::find(m.args.begin(), m.args.end(), t.spelling);
         if (t.type == CPPTokenType::TK_NAME && param != m.args.end()) {
             const std::vector<CPPExprToken> &arg
                 = args[std::distance(m.args.begin(), param)];
@@ -1838,7 +1816,7 @@ std::vector<CPPExprToken> expand_expression(std::vector<CPPExprToken> tokens,
             i++;
             continue;
         }
-        if (t.str == "defined") {
+        if (t.spelling == "defined") {
             size_t n = 1;
             if (tokens[i + 1].type == CPPTokenType::TK_NAME) {
                 n = 2;
@@ -1850,8 +1828,8 @@ std::vector<CPPExprToken> expand_expression(std::vector<CPPExprToken> tokens,
             i += n;
             continue;
         }
-        auto search = macro_definitions.find(t.str);
-        if (search == macro_definitions.end() || t.hideset.count(t.str) > 0
+        auto search = macro_definitions.find(t.spelling);
+        if (search == macro_definitions.end() || t.hideset.count(t.spelling) > 0
                 || (search->second.function_like
                     && tokens[i + 1].type != CPPTokenType::TK_LPAREN)) {
             output.push_back(t);
@@ -1864,7 +1842,7 @@ std::vector<CPPExprToken> expand_expression(std::vector<CPPExprToken> tokens,
         std::set<std::string> hideset = t.hideset;
         if (m.function_like) {
             std::vector<std::vector<CPPExprToken>> args;
-            end = collect_macro_arguments(tokens, i + 1, t.str, m, args);
+            end = collect_macro_arguments(tokens, i + 1, t.spelling, m, args);
             replacement = substitute_macro_arguments(m, args, macro_definitions);
             // The macros hiding both the name and the closing ")"
             const std::set<std::string> &rparen_hideset = tokens[end - 1].hideset;
@@ -1879,11 +1857,11 @@ std::vector<CPPExprToken> expand_expression(std::vector<CPPExprToken> tokens,
             replacement = lex_macro_body(m.expansion);
             replacement.pop_back();
         }
-        hideset.insert(t.str);
+        hideset.insert(t.spelling);
         for (auto &r : replacement) {
             r.loc = t.loc;
             r.ws_first = t.loc.first;
-            if (r.macro.empty()) r.macro = t.str;
+            if (r.macro.empty()) r.macro = t.spelling;
             r.hideset.insert(hideset.begin(), hideset.end());
         }
         tokens.erase(tokens.begin() + i, tokens.begin() + end);
@@ -1916,11 +1894,11 @@ std::string accept_name(const std::vector<CPPExprToken> &tokens, size_t &pos) {
     if (t.type != CPPTokenType::TK_NAME) {
         throw PreprocessorError("Unexpected token '" + token_type_to_string(t.type) + "', expected '" + token_type_to_string(TK_NAME) + "'", unexpected_loc(t));
     }
-    return t.str;
+    return t.spelling;
 }
 
-int parse_bexpr(const std::vector<CPPExprToken> &tokens, size_t &pos, const cpp_symtab &macro_definitions, bool evaluate);
-int parse_factor(const std::vector<CPPExprToken> &tokens, size_t &pos, const cpp_symtab &macro_definitions, bool evaluate);
+intmax_t parse_bexpr(const std::vector<CPPExprToken> &tokens, size_t &pos, const cpp_symtab &macro_definitions, bool evaluate);
+intmax_t parse_factor(const std::vector<CPPExprToken> &tokens, size_t &pos, const cpp_symtab &macro_definitions, bool evaluate);
 
 /*
 The binary operators of an #if expression, from the loosest to the tightest
@@ -1951,7 +1929,34 @@ int binary_op_precedence(CPPTokenType type) {
     }
 }
 
-int apply_binary_op(CPPTokenType type, int lhs, int rhs) {
+constexpr intmax_t intmax_bits = std::numeric_limits<uintmax_t>::digits;
+
+/*
+Shifts `value` left (`left`) or right by `count` bits as cpp does: a negative
+count shifts the other way, a shift by the width of intmax_t or more gives 0
+(or -1 for a negative value shifted right), and a right shift of a negative
+value fills it with ones. A left shift wraps around.
+*/
+intmax_t shift(intmax_t value, intmax_t count, bool left) {
+    if (count < 0) {
+        left = !left;
+        count = count < -intmax_bits ? intmax_bits : -count;
+    }
+    uintmax_t bits = value;
+    if (count >= intmax_bits) {
+        return !left && value < 0 ? -1 : 0;
+    }
+    if (left) return static_cast<intmax_t>(bits << count);
+    return static_cast<intmax_t>(value < 0 ? ~(~bits >> count) : bits >> count);
+}
+
+/*
+Applies a binary operator in intmax_t (C11 6.10.1p4). Addition, subtraction
+and multiplication are done in uintmax_t, so that an overflow wraps around
+as in cpp instead of being undefined behavior.
+*/
+intmax_t apply_binary_op(CPPTokenType type, intmax_t lhs, intmax_t rhs) {
+    uintmax_t a = lhs, b = rhs;
     switch (type) {
         case (TK_OR)      : return lhs || rhs;
         case (TK_AND)     : return lhs && rhs;
@@ -1964,11 +1969,11 @@ int apply_binary_op(CPPTokenType type, int lhs, int rhs) {
         case (TK_GT)      : return lhs > rhs;
         case (TK_LTE)     : return lhs <= rhs;
         case (TK_GTE)     : return lhs >= rhs;
-        case (TK_LSHIFT)  : return lhs << rhs;
-        case (TK_RSHIFT)  : return lhs >> rhs;
-        case (TK_PLUS)    : return lhs + rhs;
-        case (TK_MINUS)   : return lhs - rhs;
-        case (TK_MUL)     : return lhs * rhs;
+        case (TK_LSHIFT)  : return shift(lhs, rhs, true);
+        case (TK_RSHIFT)  : return shift(lhs, rhs, false);
+        case (TK_PLUS)    : return static_cast<intmax_t>(a + b);
+        case (TK_MINUS)   : return static_cast<intmax_t>(a - b);
+        case (TK_MUL)     : return static_cast<intmax_t>(a * b);
         case (TK_DIV)     : return lhs / rhs;
         case (TK_PERCENT) : return lhs % rhs;
         default           : {
@@ -1992,8 +1997,8 @@ operators are not applied and its value is not used. The right operand of `&&` a
 `||` is not evaluated when the left one decides the result (C11 6.5.13,
 6.5.14).
 */
-int parse_binary(const std::vector<CPPExprToken> &tokens, size_t &pos, const cpp_symtab &macro_definitions, int min_precedence, bool evaluate) {
-    int lhs = parse_factor(tokens, pos, macro_definitions, evaluate);
+intmax_t parse_binary(const std::vector<CPPExprToken> &tokens, size_t &pos, const cpp_symtab &macro_definitions, int min_precedence, bool evaluate) {
+    intmax_t lhs = parse_factor(tokens, pos, macro_definitions, evaluate);
     for (;;) {
         size_t old_pos = pos;
         CPPTokenType type = next_token(tokens, pos).type;
@@ -2008,7 +2013,7 @@ int parse_binary(const std::vector<CPPExprToken> &tokens, size_t &pos, const cpp
         } else if (type == CPPTokenType::TK_OR) {
             evaluate_rhs = evaluate && lhs == 0;
         }
-        int rhs = parse_binary(tokens, pos, macro_definitions, precedence + 1, evaluate_rhs);
+        intmax_t rhs = parse_binary(tokens, pos, macro_definitions, precedence + 1, evaluate_rhs);
         lhs = evaluate ? apply_binary_op(type, lhs, rhs) : 0;
     }
 }
@@ -2019,16 +2024,16 @@ conditional
 
 Right-associative; only the selected operand is evaluated (C11 6.5.15).
 */
-int parse_conditional(const std::vector<CPPExprToken> &tokens, size_t &pos, const cpp_symtab &macro_definitions, bool evaluate) {
-    int condition = parse_binary(tokens, pos, macro_definitions, 1, evaluate);
+intmax_t parse_conditional(const std::vector<CPPExprToken> &tokens, size_t &pos, const cpp_symtab &macro_definitions, bool evaluate) {
+    intmax_t condition = parse_binary(tokens, pos, macro_definitions, 1, evaluate);
     size_t old_pos = pos;
     if (next_token(tokens, pos).type != CPPTokenType::TK_QUESTION) {
         pos = old_pos; // Revert the last token, as we will not consume it
         return condition;
     }
-    int if_true = parse_bexpr(tokens, pos, macro_definitions, evaluate && condition != 0);
+    intmax_t if_true = parse_bexpr(tokens, pos, macro_definitions, evaluate && condition != 0);
     accept(tokens, pos, CPPTokenType::TK_COLON);
-    int if_false = parse_conditional(tokens, pos, macro_definitions, evaluate && condition == 0);
+    intmax_t if_false = parse_conditional(tokens, pos, macro_definitions, evaluate && condition == 0);
     return condition != 0 ? if_true : if_false;
 }
 
@@ -2038,8 +2043,8 @@ b-expr
 
 The value of the comma operator is its right operand (C11 6.5.17).
 */
-int parse_bexpr(const std::vector<CPPExprToken> &tokens, size_t &pos, const cpp_symtab &macro_definitions, bool evaluate) {
-    int value = parse_conditional(tokens, pos, macro_definitions, evaluate);
+intmax_t parse_bexpr(const std::vector<CPPExprToken> &tokens, size_t &pos, const cpp_symtab &macro_definitions, bool evaluate) {
+    intmax_t value = parse_conditional(tokens, pos, macro_definitions, evaluate);
     for (;;) {
         size_t old_pos = pos;
         if (next_token(tokens, pos).type != CPPTokenType::TK_COMMA) {
@@ -2048,6 +2053,33 @@ int parse_bexpr(const std::vector<CPPExprToken> &tokens, size_t &pos, const cpp_
         }
         value = parse_conditional(tokens, pos, macro_definitions, evaluate);
     }
+}
+
+/*
+Returns the value of the integer constant `t` (C11 6.4.4.1): decimal, or
+hexadecimal (`0x`), binary (`0b`) or octal (`0o`) with optional `_` digit
+separators, followed by an optional suffix (`u`, `l`, `ll`, ...).
+*/
+uintmax_t integer_constant_value(const CPPExprToken &t) {
+    const std::string &s = t.spelling;
+    size_t i = 0;
+    unsigned base = 10;
+    char prefix = s.size() > 2 && s[0] == '0' ? tolower(s[1]) : 0;
+    if (prefix == 'x' || prefix == 'o' || prefix == 'b') {
+        base = prefix == 'x' ? 16 : prefix == 'o' ? 8 : 2;
+        i = 2;
+    }
+    uintmax_t value = 0;
+    for (; i < s.size() && (isxdigit(s[i]) || s[i] == '_'); i++) {
+        if (s[i] == '_') continue;
+        unsigned digit = isdigit(s[i]) ? s[i] - '0' : tolower(s[i]) - 'a' + 10;
+        if (value > (std::numeric_limits<uintmax_t>::max() - digit) / base) {
+            throw PreprocessorError(
+                "integer constant is too large for its type", t.loc);
+        }
+        value = value * base + digit;
+    }
+    return value;
 }
 
 /*
@@ -2062,16 +2094,16 @@ factor
 Macros have already been replaced, so a name is an identifier that is not a
 macro and evaluates to 0.
 */
-int parse_factor(const std::vector<CPPExprToken> &tokens, size_t &pos, const cpp_symtab &macro_definitions, bool evaluate) {
+intmax_t parse_factor(const std::vector<CPPExprToken> &tokens, size_t &pos, const cpp_symtab &macro_definitions, bool evaluate) {
     const CPPExprToken &t = next_token(tokens, pos);
-    if (t.type == CPPTokenType::TK_NAME && t.str == "defined") {
+    if (t.type == CPPTokenType::TK_NAME && t.spelling == "defined") {
         std::string macro_name;
         const CPPExprToken &operand = next_token(tokens, pos);
         if (operand.type == CPPTokenType::TK_LPAREN) {
             macro_name = accept_name(tokens, pos);
             accept(tokens, pos, CPPTokenType::TK_RPAREN);
         } else if (operand.type == CPPTokenType::TK_NAME) {
-            macro_name = operand.str;
+            macro_name = operand.spelling;
         } else {
             Location loc;
             loc.first = t.macro.empty() ? t.ws_first : t.loc.first;
@@ -2084,22 +2116,21 @@ int parse_factor(const std::vector<CPPExprToken> &tokens, size_t &pos, const cpp
     } else if (t.type == CPPTokenType::TK_NAME) {
         return 0;
     } else if (t.type == CPPTokenType::TK_INTEGER) {
-        int i = std::stoi(t.str);
-        return i;
+        return static_cast<intmax_t>(integer_constant_value(t));
     } else if (t.type == CPPTokenType::TK_MINUS) {
-        int result = parse_factor(tokens, pos, macro_definitions, evaluate);
-        return -result;
+        intmax_t result = parse_factor(tokens, pos, macro_definitions, evaluate);
+        return static_cast<intmax_t>(0 - static_cast<uintmax_t>(result));
     } else if (t.type == CPPTokenType::TK_PLUS) {
-        int result = parse_factor(tokens, pos, macro_definitions, evaluate);
+        intmax_t result = parse_factor(tokens, pos, macro_definitions, evaluate);
         return +result;
     } else if (t.type == CPPTokenType::TK_NEG) {
-        int result = parse_factor(tokens, pos, macro_definitions, evaluate);
+        intmax_t result = parse_factor(tokens, pos, macro_definitions, evaluate);
         return !result;
     } else if (t.type == CPPTokenType::TK_BITNOT) {
-        int result = parse_factor(tokens, pos, macro_definitions, evaluate);
+        intmax_t result = parse_factor(tokens, pos, macro_definitions, evaluate);
         return ~result;
     } else if (t.type == CPPTokenType::TK_LPAREN) {
-        int result = parse_bexpr(tokens, pos, macro_definitions, evaluate);
+        intmax_t result = parse_bexpr(tokens, pos, macro_definitions, evaluate);
         accept(tokens, pos, CPPTokenType::TK_RPAREN);
         return result;
 
@@ -2124,11 +2155,11 @@ int parse_factor(const std::vector<CPPExprToken> &tokens, size_t &pos, const cpp
 Evaluates the controlling expression of #if or #elif that starts at `cur`
 and extends to the end of the line, which must contain nothing else.
 */
-int evaluate_expression(unsigned char *string_start, unsigned char *cur, const cpp_symtab &macro_definitions) {
+intmax_t evaluate_expression(unsigned char *string_start, unsigned char *cur, const cpp_symtab &macro_definitions) {
     std::vector<CPPExprToken> tokens = expand_expression(
         lex_expression(string_start, cur), macro_definitions);
     size_t pos = 0;
-    int value = parse_bexpr(tokens, pos, macro_definitions, true);
+    intmax_t value = parse_bexpr(tokens, pos, macro_definitions, true);
     const CPPExprToken &t = next_token(tokens, pos);
     if (t.type == CPPTokenType::TK_RPAREN) {
         throw PreprocessorError("missing '(' in expression", t.loc);
