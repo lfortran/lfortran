@@ -13778,6 +13778,10 @@ public:
         ASR::ttype_t* base_struct_array_type = ASRUtils::type_get_past_pointer(
             ASRUtils::type_get_past_allocatable(base_type));
         ASR::ttype_t* struct_elem_type = ASRUtils::type_get_past_array(base_struct_array_type);
+        if (ASRUtils::is_class_type(struct_elem_type) && ASR::is_a<ASR::ArraySection_t>(*sim->m_v)) {
+            throw CodeGenError("a pointer or associate name for a component of a section of a "
+                "polymorphic array is not supported yet", x.base.base.loc);
+        }
 
         // Get the target and value types
         ASR::ttype_t* target_type = ASRUtils::expr_type(x.m_target);
