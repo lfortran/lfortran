@@ -13735,7 +13735,8 @@ public:
 
     // Check if the expression is a component array: an array formed by
     // accessing a scalar struct member across an array of structs
-    // e.g., token%first where token is array of structs and first is scalar member
+    // e.g., token%first where token is array of structs and first is scalar member,
+    // or one element of an array member, e.g. table%cells(2)
     bool is_component_array_expr(ASR::expr_t* expr) {
         if (!expr) {
             return false;
@@ -13744,11 +13745,16 @@ public:
         if (ASR::is_a<ASR::ArrayPhysicalCast_t>(*expr)) {
             expr = ASR::down_cast<ASR::ArrayPhysicalCast_t>(expr)->m_arg;
         }
+        bool is_element = false;
+        if (ASR::ArrayItem_t* item = get_component_element_item(expr)) {
+            expr = item->m_v;
+            is_element = true;
+        }
         if (!ASR::is_a<ASR::StructInstanceMember_t>(*expr)) {
             return false;
         }
         ASR::StructInstanceMember_t* sim = ASR::down_cast<ASR::StructInstanceMember_t>(expr);
-        if (!ASRUtils::is_array(sim->m_type)) {
+        if (!is_element && !ASRUtils::is_array(sim->m_type)) {
             return false;
         }
         ASR::ttype_t* base_type = ASRUtils::type_get_past_pointer(
@@ -13756,7 +13762,21 @@ public:
         ASR::ttype_t* member_type = ASRUtils::symbol_type(sim->m_m);
         member_type = ASRUtils::type_get_past_pointer(
             ASRUtils::type_get_past_allocatable(member_type));
-        return ASRUtils::is_array(base_type) && !ASRUtils::is_array(member_type);
+        return ASRUtils::is_array(base_type) && ASRUtils::is_array(member_type) == is_element;
+    }
+
+    // The item `x` when it selects one element of an array member out of
+    // every element of an array of structs, as in table%cells(2), else nullptr.
+    ASR::ArrayItem_t* get_component_element_item(ASR::expr_t* x) {
+        if (!ASR::is_a<ASR::ArrayItem_t>(*x)) {
+            return nullptr;
+        }
+        ASR::ArrayItem_t* item = ASR::down_cast<ASR::ArrayItem_t>(x);
+        if (!ASRUtils::is_array(item->m_type) || ASRUtils::is_character(*item->m_type) ||
+                ASRUtils::struct_base_lending_shape(item) == nullptr) {
+            return nullptr;
+        }
+        return item;
     }
 
     // Handle associate statement where the value is a component array
@@ -13768,6 +13788,10 @@ public:
         // Look past ArrayPhysicalCast
         if (ASR::is_a<ASR::ArrayPhysicalCast_t>(*value_expr)) {
             value_expr = ASR::down_cast<ASR::ArrayPhysicalCast_t>(value_expr)->m_arg;
+        }
+        ASR::ArrayItem_t* element_item = get_component_element_item(value_expr);
+        if (element_item) {
+            value_expr = element_item->m_v;
         }
         ASR::StructInstanceMember_t* sim = ASR::down_cast<ASR::StructInstanceMember_t>(value_expr);
         ASR::Variable_t* member = ASR::down_cast<ASR::Variable_t>(
@@ -13857,6 +13881,10 @@ public:
         // Get pointer to the first struct's member
         llvm::Value* first_member_ptr = llvm_utils->create_gep2(
             struct_llvm_type, base_data_ptr, member_idx);
+        if (element_item) {
+            first_member_ptr = get_pointer_to_member_element(*element_item,
+                ASRUtils::symbol_type(sim->m_m), first_member_ptr);
+        }
 
         // Store data pointer (pointing to first element's member)
         builder->CreateStore(first_member_ptr,
@@ -13882,6 +13910,12 @@ public:
     
         LCOMPILERS_ASSERT(component_size > 0);
 
+        if (element_item && struct_size % component_size != 0) {
+            throw CodeGenError("a pointer to an element of an array component "
+                "of an array of derived type is not supported yet when the size "
+                "of the derived type is not a multiple of the size of the element",
+                x.base.base.loc);
+        }
         uint64_t stride_multiplier = struct_size / component_size;
 
         if (base_ptype == ASR::array_physical_typeType::DescriptorArray) {
@@ -13958,6 +13992,39 @@ public:
 
         // Store the new descriptor to the target pointer
         builder->CreateStore(new_desc, target_ptr);
+    }
+
+    // The address of the element that `item` selects in the fixed-size array
+    // member of type `member_type` stored at `member_ptr`.
+    llvm::Value* get_pointer_to_member_element(const ASR::ArrayItem_t& item,
+            ASR::ttype_t* member_type, llvm::Value* member_ptr) {
+        ASR::dimension_t* dims = nullptr;
+        int n_dims = ASRUtils::extract_dimensions_from_ttype(member_type, dims);
+        LCOMPILERS_ASSERT(n_dims == (int) item.n_args);
+        LCOMPILERS_ASSERT(ASRUtils::is_fixed_size_array(member_type));
+        llvm::Type* index_type = arr_descr->get_index_type();
+        llvm::Value* linear_idx = llvm::ConstantInt::get(index_type, 0);
+        llvm::Value* dim_stride = llvm::ConstantInt::get(index_type, 1);
+        int64_t ptr_loads_copy = ptr_loads;
+        ptr_loads = 2;
+        for (int i = 0; i < n_dims; i++) {
+            visit_expr_wrapper(item.m_args[i].m_right, true);
+            llvm::Value* idx = builder->CreateSExtOrTrunc(tmp, index_type);
+            llvm::Value* lb = llvm::ConstantInt::get(index_type, 1);
+            if (dims[i].m_start) {
+                visit_expr_wrapper(dims[i].m_start, true);
+                lb = builder->CreateSExtOrTrunc(tmp, index_type);
+            }
+            linear_idx = builder->CreateAdd(linear_idx,
+                builder->CreateMul(builder->CreateSub(idx, lb), dim_stride));
+            visit_expr_wrapper(dims[i].m_length, true);
+            dim_stride = builder->CreateMul(dim_stride,
+                builder->CreateSExtOrTrunc(tmp, index_type));
+        }
+        ptr_loads = ptr_loads_copy;
+        llvm::Type* member_llvm_type = llvm_utils->get_type_from_ttype_t_util(
+            item.m_v, ASRUtils::type_get_past_allocatable_pointer(member_type), module.get());
+        return llvm_utils->create_gep2(member_llvm_type, member_ptr, linear_idx);
     }
 
     /*
