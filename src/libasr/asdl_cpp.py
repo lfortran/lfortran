@@ -3844,13 +3844,14 @@ class TypeInternVisitor(ASDLVisitor):
             for f in cons.fields:
                 self.check_field(cons, f)
             self.emit("case ttypeType::%s: {" % cons.name, 2)
+            # Not every body reads the fields of the node.
             self.emit("const %s_t *x = (const %s_t*)t;" % (cons.name,
                 cons.name), 3)
+            self.emit("(void)x;", 3)
             if "const ttype_t *u" in params:
                 self.emit("const %s_t *y = (const %s_t*)u;" % (cons.name,
                     cons.name), 3)
-            if not cons.fields:
-                self.emit("(void)x;", 3)
+                self.emit("(void)y;", 3)
             body(cons)
             self.emit("}", 2)
         self.emit("}", 1)

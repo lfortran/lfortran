@@ -8955,8 +8955,8 @@ public:
                                     array_reshape_t->m_value, lhs_len, rhs_len, al);
                     }
                     {
-                        ASR::String_t* reshape_str_t = ASRUtils::get_string_type(array_reshape_t->m_type);
-                        LCOMPILERS_ASSERT(ASRUtils::is_value_constant(reshape_str_t->m_len))
+                        LCOMPILERS_ASSERT(ASRUtils::is_value_constant(
+                            ASRUtils::get_string_type(array_reshape_t->m_type)->m_len))
                         ASR::String_t* arr_const_str_t = ASRUtils::get_string_type(array_reshape_t->m_array);
                         LCOMPILERS_ASSERT(ASRUtils::is_value_constant(arr_const_str_t->m_len))
                         array_reshape_t->m_type = ASRUtils::with_changed<ASR::String_t>(
