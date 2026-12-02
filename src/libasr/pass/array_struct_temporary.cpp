@@ -5491,6 +5491,12 @@ class ReplaceExprWithTemporary: public ASR::BaseExprReplacer<ReplaceExprWithTemp
             std::pair<ASR::expr_t*, targetType>& target_info = exprs_with_target[*current_expr];
             ASR::expr_t* target = target_info.first; targetType target_Type = target_info.second;
             ASR::expr_t* underlying_target = ASRUtils::get_past_array_physical_cast(target);
+            // Only a whole allocatable variable is reallocated (F2018
+            // 10.2.1.3), not one with a vector subscript, a(i), even
+            // though its type is that of the variable
+            if( ASR::is_a<ASR::ArrayItem_t>(*underlying_target) ) {
+                return true;
+            }
             if( underlying_target != target &&
                 ASRUtils::is_allocatable(ASRUtils::expr_type(underlying_target)) &&
                 target_Type == targetType::OriginalTarget &&
