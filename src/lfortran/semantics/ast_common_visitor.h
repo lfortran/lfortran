@@ -18165,6 +18165,14 @@ public:
                 Vec<ASR::expr_t*> values;
                 values.reserve(al, 1);
                 values.push_back(al, string_section);
+                // Loop bounds known at compile time are used as constants, as in [(s1(i)(1:4), i=1,3)]
+                auto constant_or_expr = [](ASR::expr_t* e) {
+                    ASR::expr_t* value = ASRUtils::expr_value(e);
+                    return value && ASR::is_a<ASR::IntegerConstant_t>(*value) ? value : e;
+                };
+                do_lb = constant_or_expr(do_lb);
+                do_ub = constant_or_expr(do_ub);
+                do_step = constant_or_expr(do_step);
                 ASR::expr_t* implied_do = ASRUtils::EXPR(
                     ASR::make_ImpliedDoLoop_t(al, loc, values.p, values.size(),
                         loop_var, do_lb, do_ub, do_step, string_tt, nullptr));
