@@ -22,6 +22,14 @@ contains
         if (cs(1) /= 'w' .or. cs(2) /= 'x') error stop 8
     end subroutine
 
+    ! The dummy's element length differs from the actual's (sequence
+    ! association of the C characters)
+    subroutine check_len4(b)
+        character(len=4), intent(in) :: b(2)
+        if (len(b) /= 4) error stop 9
+        if (b(1) /= 'abcd' .or. b(2) /= 'efgh') error stop 10
+    end subroutine
+
     subroutine set_last(cs)
         character(kind=c_char), intent(inout) :: cs(4)
         cs(4) = 'Z'
@@ -63,6 +71,11 @@ contains
         call check_explicit(s)
     end subroutine
 
+    subroutine check_eight(s) bind(c, name="bindc_char_forward_01_check8")
+        character(kind=c_char), intent(in) :: s(*)
+        call check_len4(s)
+    end subroutine
+
     subroutine upcase_c(s, n) bind(c, name="bindc_char_forward_01_upcase")
         character(kind=c_char), intent(inout) :: s(*)
         integer, value :: n
@@ -79,13 +92,16 @@ end module
 
 program bindc_char_forward_01
     use, intrinsic :: iso_c_binding, only: c_char, c_null_char
-    use bindc_char_forward_01_m, only: check_pair, upcase_c, set_name, last_name
+    use bindc_char_forward_01_m, only: check_pair, check_eight, upcase_c, &
+        set_name, last_name
     implicit none
     character(kind=c_char) :: a(2) = ['w', 'x']
     character(kind=c_char) :: buf(4) = ['a', 'b', 'c', 'd']
     character(kind=c_char) :: cname(12)
+    character(kind=c_char) :: eight(8) = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h']
 
     call check_pair(a)
+    call check_eight(eight)
 
     call upcase_c(buf, 3)
     if (buf(1) /= 'A' .or. buf(2) /= 'B' .or. buf(3) /= 'C') error stop 4

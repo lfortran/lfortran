@@ -14604,7 +14604,9 @@ void Call_t_body(Allocator& al, ASR::symbol_t* a_name,
                 // characters, while a dummy with string descriptor elements
                 // takes a string descriptor over its characters. The cast
                 // converts the one into the other, so its result has the
-                // dummy's string physical type.
+                // dummy's string physical type. The descriptor holds the
+                // element length, which an assumed-length actual does not
+                // give; the LLVM backend reports such a cast as unsupported.
                 if (arg_array_t->m_physical_type ==
                         ASR::array_physical_typeType::StringArraySinglePointer &&
                     cast_physical_type !=
