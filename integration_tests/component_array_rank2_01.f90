@@ -15,6 +15,10 @@ subroutine check_dummy(g)
   p => g%lo
   if (any(shape(p) /= [2, 3])) error stop 21
   if (p(1,3) /= 13) error stop 22
+  block
+    p => g%hi
+  end block
+  if (p(1,1) /= 100) error stop 23
 end subroutine
 end module
 
@@ -52,5 +56,9 @@ if (agrid(1,-1)%hi /= 7 .or. agrid(1,-1)%lo /= 21) error stop 8
 
 call check_dummy(grid)
 if (grid(1,1)%hi /= 100) error stop 9
+block
+  p => grid%lo
+end block
+if (p(2,3) /= 23) error stop 10
 print *, "OK"
 end program
