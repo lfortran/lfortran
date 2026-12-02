@@ -1018,7 +1018,6 @@ public:
     std::unique_ptr<llvm::DIBuilder> DBuilder;
     llvm::DICompileUnit *debug_CU;
     llvm::DIScope *debug_current_scope;
-    llvm::DIFile *debug_Unit;
 
     std::map<ASR::symbol_t*, std::map<SymbolTable*, llvm::Value*>> type2vtab;
     std::map<ASR::symbol_t*, std::map<SymbolTable*, std::vector<llvm::Value*>>> class2vtab;
@@ -1568,30 +1567,47 @@ public:
         if (filename.empty()) filename = infile;
     }
 
+    // The debug information file of the source file `filename`. Files are
+    // uniqued, so the main file is the compile unit's file.
+    llvm::DIFile *debug_get_file(const std::string &filename) {
+        return DBuilder->createFile(filename, ".");
+    }
+
+    // The scope for a debug location in `file` inside the current procedure:
+    // the procedure itself if it is in that file, otherwise (code from an
+    // INCLUDE file) a lexical block file of it, which only switches the file
+    // of the location, as in the line table of other compilers.
+    llvm::DIScope *debug_get_scope(llvm::DIFile *file) {
+        if (debug_current_scope->getFile() == file) return debug_current_scope;
+        return DBuilder->createLexicalBlockFile(debug_current_scope, file);
+    }
+
+    // The line, the column and the file of the position `loc_first` for
+    // debug information
     void debug_get_line_column(const uint32_t &loc_first,
-            uint32_t &line, uint32_t &column) {
+            uint32_t &line, uint32_t &column, llvm::DIFile *&file) {
         std::string filename;
         debug_get_line_column(loc_first, line, column, filename);
+        file = debug_get_file(filename);
     }
 
     template <typename T>
     void debug_emit_loc(const T &x) {
         Location loc = x.base.base.loc;
         uint32_t line, column;
-        debug_get_line_column(loc.first, line, column);
+        llvm::DIFile *file;
+        debug_get_line_column(loc.first, line, column, file);
         builder->SetCurrentDebugLocation(
             llvm::DILocation::get(debug_current_scope->getContext(),
-                line, column, debug_current_scope));
+                line, column, debug_get_scope(file)));
     }
 
     template <typename T>
     void debug_emit_function(const T &x, llvm::DISubprogram *&SP) {
-        debug_Unit = DBuilder->createFile(
-            debug_CU->getFilename(),
-            debug_CU->getDirectory());
-        llvm::DIScope *FContext = debug_Unit;
         uint32_t line, column;
-        debug_get_line_column(x.base.base.loc.first, line, column);
+        llvm::DIFile *file;
+        debug_get_line_column(x.base.base.loc.first, line, column, file);
+        llvm::DIScope *FContext = file;
         std::string fn_debug_name = x.m_name;
         llvm::DIBasicType *return_type_info = nullptr;
         if constexpr (std::is_same_v<T, ASR::Function_t>){
@@ -1609,7 +1625,7 @@ public:
         llvm::DISubroutineType *return_type = DBuilder->createSubroutineType(
             DBuilder->getOrCreateTypeArray(return_type_info));
         SP = DBuilder->createFunction(
-            FContext, fn_debug_name, llvm::StringRef(), debug_Unit,
+            FContext, fn_debug_name, llvm::StringRef(), file,
             line, return_type, 0, // TODO: ScopeLine
             llvm::DINode::FlagPrototyped,
 #if LLVM_VERSION_MAJOR >= 8
@@ -2659,7 +2675,7 @@ public:
         if (compiler_options.emit_debug_info) {
             DBuilder = std::make_unique<llvm::DIBuilder>(*module);
             debug_CU = DBuilder->createCompileUnit(
-                llvm::dwarf::DW_LANG_C, DBuilder->createFile(infile, "."),
+                llvm::dwarf::DW_LANG_C, debug_get_file(infile),
                 "LPython Compiler", false, "", 0);
         }
 
@@ -6656,18 +6672,19 @@ public:
             if (compiler_options.emit_debug_info) {
                 builder->SetCurrentDebugLocation(nullptr);
                 uint32_t line, column;
-                debug_get_line_column(v->base.base.loc.first, line, column);
+                llvm::DIFile *file;
+                debug_get_line_column(v->base.base.loc.first, line, column, file);
                 std::string type_name;
                 uint32_t type_size, type_encoding;
                 get_type_debug_info(v->m_type, type_name, type_size,
                     type_encoding);
                 llvm::DILocalVariable* debug_var = DBuilder->createAutoVariable(
-                    debug_current_scope, v->m_name, debug_Unit, line,
+                    debug_current_scope, v->m_name, file, line,
                     DBuilder->createBasicType(type_name, type_size, type_encoding),
                     true);
                 DBuilder->insertDeclare(tmp, debug_var, DBuilder->createExpression(),
                     llvm::DILocation::get(debug_current_scope->getContext(),
-                    line, 0, debug_current_scope), builder->GetInsertBlock());
+                    line, 0, debug_get_scope(file)), builder->GetInsertBlock());
             }
         }
     }
@@ -11103,7 +11120,8 @@ public:
                 // Reset the debug location
                 builder->SetCurrentDebugLocation(nullptr);
                 uint32_t line, column;
-                debug_get_line_column(v->base.base.loc.first, line, column);
+                llvm::DIFile *file;
+                debug_get_line_column(v->base.base.loc.first, line, column, file);
                 std::string type_name;
                 uint32_t type_size, type_encoding;
                 get_type_debug_info(v->m_type, type_name, type_size,
@@ -11116,16 +11134,16 @@ public:
                     v->m_intent == ASR::intentType::InOut ||
                     v->m_intent == ASR::intentType::Unspecified) {
                     debug_var = DBuilder->createParameterVariable(
-                        debug_current_scope, v->m_name, ++debug_arg_count, debug_Unit, line,
+                        debug_current_scope, v->m_name, ++debug_arg_count, file, line,
                         di_type, true);
                 } else {
                     debug_var = DBuilder->createAutoVariable(
-                        debug_current_scope, v->m_name, debug_Unit, line,
+                        debug_current_scope, v->m_name, file, line,
                         di_type, true);
                 }
                 DBuilder->insertDeclare(ptr, debug_var, DBuilder->createExpression(),
                     llvm::DILocation::get(debug_current_scope->getContext(),
-                    line, 0, debug_current_scope), builder->GetInsertBlock());
+                    line, 0, debug_get_scope(file)), builder->GetInsertBlock());
             }
 
             if( ASR::is_a<ASR::StructType_t>(*v->m_type) && !ASRUtils::is_class_type(v->m_type) ) {

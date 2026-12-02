@@ -6227,6 +6227,11 @@ options = "--cpp"
 run_with_dbg = true
 
 [[test]]
+filename = "errors/runtime_stacktrace_04.f90"
+options = "-g"
+llvm = true
+
+[[test]]
 filename = "../integration_tests/legacy_array_sections_01.f90"
 llvm = true
 options = "--legacy-array-sections"
