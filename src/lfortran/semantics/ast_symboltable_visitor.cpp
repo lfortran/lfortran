@@ -6385,10 +6385,16 @@ public:
     // The generic bindings of the derived types declared in a procedure.
     // They are added once the program unit that contains the procedure is
     // complete, after all specific bindings, including those added once the
-    // module's procedures are defined. This also holds for a templated
-    // procedure: an instantiation in a body, the only kind that gets a body
-    // (#13731), copies its body and local types once all bodies of the
-    // translation unit exist, after this visitor.
+    // module's procedures are defined. A templated procedure is not a
+    // program unit, so this also holds for it. An instantiation in a body
+    // copies its body and local types after this visitor, so the copies are
+    // complete. Two kinds of instantiation are made during this visitor and
+    // copy the local types before the host has completed them: an
+    // `instantiate` statement in a procedure of the same host, and an
+    // instantiation in a specification expression (empty body, #13731).
+    // Their copies can lack an inherited specific or a later module
+    // procedure named by a generic. A template nested in a host is also an
+    // exception; see add_procedure_generic_class_procedures().
     struct LaterGenericClassProcedures {
         SymbolTable *scope;
         // The number of scopes that enclose `scope`.
@@ -6420,7 +6426,11 @@ public:
     // the scope of the inner ones. A derived type can only extend a type of
     // its own scope, of an enclosing scope or of another module, so its
     // parent then has all its bindings when its generic bindings are added
-    // and the parent's generic bindings are merged.
+    // and the parent's generic bindings are merged. The exception is a
+    // template nested in a module or main program: it completes before its
+    // host adds the specific bindings of the host's types and the bindings
+    // that name later module procedures, so a generic of a type in the
+    // template or in its procedures cannot name those yet.
     void add_procedure_generic_class_procedures() {
         SymbolTable *unit_scope = current_scope;
         std::vector<LaterGenericClassProcedures> generics, others;
