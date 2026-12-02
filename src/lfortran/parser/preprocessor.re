@@ -753,6 +753,15 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
         return macro_expansion && !source_fragment ? lm.files.back().current_line
             : static_cast<uint32_t>(physical_line_at(pos) + line_offset);
     };
+    // The files read by `#include`, see `FileLocations::cpp_includes`
+    std::vector<uint32_t> include_starts;
+    std::vector<LocationManager::FileLocations> includes;
+    // Leaves `lm` mapping `input` 1:1, as after an error raised in this run
+    auto fail = [&]() -> Result<std::string> {
+        lm.init_simple(input);
+        lm.files.back().preprocessor = false;
+        return Error();
+    };
     try {
     for (;;) {
         unsigned char *tok = cur;
@@ -886,7 +895,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                         lm_tmp, macro_definitions, diagnostics, true,
                         &control_newlines, logical_filename,
                         CPPTokenMode::LineControl);
-                    if (!res.ok) return res.error;
+                    if (!res.ok) return fail();
                     expanded = res.result;
                 }
                 uint32_t line;
@@ -1177,7 +1186,12 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                     throw PreprocessorError("Include file '" + filename + "' not found. If an include path is available, please use the `-I` option to specify it.", loc);
                 }
 
-                LocationManager lm_tmp = lm; // Make a copy
+                // The included file gets locations of its own. While it is
+                // preprocessed it keeps the name of the file being compiled,
+                // in whose directory the files it includes are searched too.
+                LocationManager lm_tmp;
+                lm_tmp.files.emplace_back();
+                lm_tmp.files.back().in_filename = lm.files.back().in_filename;
                 if (include.size() == 0 || include[include.size()-1] != '\n') {
                     include.append("\n");
                 }
@@ -1188,7 +1202,12 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 if (res.ok) {
                     include = res.result;
                 } else {
-                    return res.error;
+                    return fail();
+                }
+                if (!include.empty()) {
+                    lm_tmp.files.back().in_filename = filename;
+                    include_starts.push_back(source_offset(output.size()));
+                    includes.push_back(std::move(lm_tmp.files.back()));
                 }
 
                 // Prepare the start of the interval
@@ -1257,7 +1276,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                             if (res.ok) {
                                 expanded_args[i] = res.result;
                             } else {
-                                return res.error;
+                                return fail();
                             }
                         }
                         expansion = function_like_macro_expansion(
@@ -1291,7 +1310,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                         if (res.ok) {
                             expansion = res.result;
                         } else {
-                            return res.error;
+                            return fail();
                         }
                         i++;
                         if (i == 40) {
@@ -1338,9 +1357,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
     }
     } catch (const LFortran::PreprocessorError &e) {
         diagnostics.add(e.d);
-        lm.init_simple(input);
-        lm.files.back().preprocessor = false;
-        return Error();
+        return fail();
     }
     lm.files.back().out_start0.push_back(source_offset(output.size()));
     lm.files.back().in_start0.push_back(source_offset(input.size()));
@@ -1349,6 +1366,8 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
     lm.files.back().in_size0.push_back(
         lm.files.back().out_start0[N+1] - lm.files.back().out_start0[N]);
     lm.files.back().interval_type0.push_back(0);
+    lm.files.back().cpp_include_starts = std::move(include_starts);
+    lm.files.back().cpp_includes = std::move(includes);
 
     // Uncomment for debugging
     /*

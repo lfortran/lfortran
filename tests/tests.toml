@@ -600,6 +600,18 @@ filename = "errors/cpp_include_err2.f90"
 asr_preprocess = true
 
 [[test]]
+filename = "errors/cpp_include_err3.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "errors/cpp_include_err4.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "errors/cpp_include_err5.f90"
+asr_preprocess = true
+
+[[test]]
 filename = "warnings/cpp_include_warn1.f90"
 asr_preprocess = true
 
