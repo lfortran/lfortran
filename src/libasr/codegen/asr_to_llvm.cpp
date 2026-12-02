@@ -14071,28 +14071,30 @@ public:
         LCOMPILERS_ASSERT(n_dims == (int) item.n_args);
         LCOMPILERS_ASSERT(ASRUtils::is_fixed_size_array(member_type));
         llvm::Type* index_type = arr_descr->get_index_type();
-        llvm::Value* linear_idx = llvm::ConstantInt::get(index_type, 0);
-        llvm::Value* dim_stride = llvm::ConstantInt::get(index_type, 1);
+        std::vector<llvm::Value*> indices;
+        Vec<llvm::Value*> llvm_diminfo;
+        llvm_diminfo.reserve(al, 2 * n_dims);
         int64_t ptr_loads_copy = ptr_loads;
         ptr_loads = 2;
         for (int i = 0; i < n_dims; i++) {
             visit_expr_wrapper(item.m_args[i].m_right, true);
-            llvm::Value* idx = builder->CreateSExtOrTrunc(tmp, index_type);
+            indices.push_back(tmp);
             llvm::Value* lb = llvm::ConstantInt::get(index_type, 1);
             if (dims[i].m_start) {
                 visit_expr_wrapper(dims[i].m_start, true);
-                lb = builder->CreateSExtOrTrunc(tmp, index_type);
+                lb = tmp;
             }
-            linear_idx = builder->CreateAdd(linear_idx,
-                builder->CreateMul(builder->CreateSub(idx, lb), dim_stride));
+            llvm_diminfo.push_back(al, lb);
             visit_expr_wrapper(dims[i].m_length, true);
-            dim_stride = builder->CreateMul(dim_stride,
-                builder->CreateSExtOrTrunc(tmp, index_type));
+            llvm_diminfo.push_back(al, tmp);
         }
         ptr_loads = ptr_loads_copy;
         llvm::Type* member_llvm_type = llvm_utils->get_type_from_ttype_t_util(
             item.m_v, ASRUtils::type_get_past_allocatable_pointer(member_type), module.get());
-        return llvm_utils->create_gep2(member_llvm_type, member_ptr, linear_idx);
+        return arr_descr->get_single_element(member_llvm_type, member_ptr, indices, n_dims,
+            member_type, item.m_v, location_manager, nullptr, false, true, llvm_diminfo.p,
+            false, nullptr, false, compiler_options.po.bounds_checking && !item.m_in_bounds,
+            get_expr_name_for_runtime_message(item.m_v), infile);
     }
 
     /*
