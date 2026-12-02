@@ -753,6 +753,12 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
         return macro_expansion && !source_fragment ? lm.files.back().current_line
             : static_cast<uint32_t>(physical_line_at(pos) + line_offset);
     };
+    // Leaves `lm` mapping `input` 1:1, as after an error raised in this run
+    auto fail = [&]() -> Result<std::string> {
+        lm.init_simple(input);
+        lm.files.back().preprocessor = false;
+        return Error();
+    };
     try {
     for (;;) {
         unsigned char *tok = cur;
@@ -886,7 +892,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                         lm_tmp, macro_definitions, diagnostics, true,
                         &control_newlines, logical_filename,
                         CPPTokenMode::LineControl);
-                    if (!res.ok) return res.error;
+                    if (!res.ok) return fail();
                     expanded = res.result;
                 }
                 uint32_t line;
@@ -1188,7 +1194,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 if (res.ok) {
                     include = res.result;
                 } else {
-                    return res.error;
+                    return fail();
                 }
 
                 // Prepare the start of the interval
@@ -1257,7 +1263,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                             if (res.ok) {
                                 expanded_args[i] = res.result;
                             } else {
-                                return res.error;
+                                return fail();
                             }
                         }
                         expansion = function_like_macro_expansion(
@@ -1291,7 +1297,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                         if (res.ok) {
                             expansion = res.result;
                         } else {
-                            return res.error;
+                            return fail();
                         }
                         i++;
                         if (i == 40) {
@@ -1338,9 +1344,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
     }
     } catch (const LFortran::PreprocessorError &e) {
         diagnostics.add(e.d);
-        lm.init_simple(input);
-        lm.files.back().preprocessor = false;
-        return Error();
+        return fail();
     }
     lm.files.back().out_start0.push_back(source_offset(output.size()));
     lm.files.back().in_start0.push_back(source_offset(input.size()));
