@@ -3792,9 +3792,10 @@ class ParallelRegionVisitor :
         // and the loop variable ends as a sequential loop leaves it. A
         // private scalar still gets storage of its own, as the thread running
         // the loop may share the original with the other threads of an
-        // enclosing parallel region. A private variable of another type keeps
-        // using the original, as a private array on a worksharing construct
-        // still does (#13032).
+        // enclosing parallel region. A private variable of another type is
+        // not copied yet (as for a worksharing construct, #13032): it is
+        // rejected when the threads of an enclosing region share it, and it
+        // keeps using the original otherwise, where no other thread uses it.
         void visit_OMPSimd(const ASR::OMPRegion_t &x) {
             nested_lowered_body = {};
             Location loc = x.base.base.loc;
@@ -3815,21 +3816,48 @@ class ParallelRegionVisitor :
                     ASR::symbol_t* sym = current_scope->resolve_symbol(name);
                     if (sym == nullptr || !ASR::is_a<ASR::Variable_t>(*sym)) continue;
                     ASR::ttype_t* type = ASRUtils::symbol_type(sym);
-                    // In an outlined function, a scalar shared by the
-                    // enclosing region is a pointer to the original
-                    auto collector = involved_symbols_collector_map.find(current_scope);
-                    if (collector != involved_symbols_collector_map.end()
-                            && collector->second != nullptr
-                            && ASR::is_a<ASR::Pointer_t>(*type)) {
-                        auto accessibility = collector->second->variable_accessibility.find(name);
-                        if (accessibility != collector->second->variable_accessibility.end()
-                                && accessibility->second == ASR::omp_clauseType::OMPShared) {
-                            type = ASR::down_cast<ASR::Pointer_t>(type)->m_type;
+                    // Whether the variable is the original shared by the
+                    // threads of an enclosing region. The region was outlined
+                    // into a function, whose scope may enclose the current
+                    // one through BLOCKs. A variable of such a BLOCK is not
+                    // the shared original.
+                    bool shared = false;
+                    SymbolTable* region_scope = current_scope;
+                    bool block_local = false;
+                    while (region_scope->asr_owner != nullptr &&
+                            ASR::is_a<ASR::symbol_t>(*region_scope->asr_owner) &&
+                            ASR::is_a<ASR::Block_t>(*ASR::down_cast<ASR::symbol_t>(
+                                region_scope->asr_owner))) {
+                        if (ASRUtils::symbol_parent_symtab(sym) == region_scope) {
+                            block_local = true;
                         }
+                        region_scope = region_scope->parent;
+                    }
+                    auto collector = involved_symbols_collector_map.find(region_scope);
+                    if (!block_local && collector != involved_symbols_collector_map.end()
+                            && collector->second != nullptr) {
+                        auto accessibility = collector->second->variable_accessibility.find(name);
+                        shared = accessibility != collector->second->variable_accessibility.end()
+                            && accessibility->second == ASR::omp_clauseType::OMPShared;
+                    }
+                    // In an outlined function, a shared scalar is a pointer
+                    // to the original
+                    if (shared && ASR::is_a<ASR::Pointer_t>(*type)) {
+                        type = ASR::down_cast<ASR::Pointer_t>(type)->m_type;
                     }
                     if (!(ASR::is_a<ASR::Integer_t>(*type) || ASR::is_a<ASR::Real_t>(*type)
                             || ASR::is_a<ASR::Complex_t>(*type)
                             || ASR::is_a<ASR::Logical_t>(*type))) {
+                        if (shared) {
+                            program_procedure_copies.failed = true;
+                            program_procedure_copies.diagnostics.message_label(
+                                "private variable '" + name + "' of a simd construct "
+                                "inside a parallel region is not supported yet",
+                                {c->m_vars[j]->base.loc},
+                                "only an integer, real, complex or logical scalar is supported here",
+                                diag::Level::Error, diag::Stage::ASRPass);
+                            return;
+                        }
                         continue;
                     }
                     private_copies[sym] = b.Variable(current_scope,
