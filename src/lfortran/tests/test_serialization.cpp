@@ -137,14 +137,14 @@ void asr_mod(const std::string &src) {
     // the varint after the length and text of "LCompilers Modfile".
     std::string other_format = modfile;
     size_t version_pos = 1 + std::string("LCompilers Modfile").size();
-    REQUIRE(other_format[version_pos] == 1);
-    other_format[version_pos] = 2;
+    REQUIRE(other_format[version_pos] == 2);
+    other_format[version_pos] = 3;
     LCompilers::SymbolTable symtab2(nullptr);
     LCompilers::Result<LCompilers::ASR::TranslationUnit_t*, LCompilers::ErrorMessage> res2
         = LCompilers::load_modfile(al, other_format, true, symtab2, lm);
     REQUIRE(!res2.ok);
     CHECK(res2.error.message == "Incompatible format: LFortran Modfile has "
-        "format version 2, but this LFortran reads format version 1");
+        "format version 3, but this LFortran reads format version 2");
 #endif
 }
 

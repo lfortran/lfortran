@@ -1,6 +1,8 @@
 #include <cstdint>
 #include <map>
 #include <string>
+#include <unordered_map>
+#include <vector>
 
 #include <libasr/config.h>
 #include <libasr/serialization.h>
@@ -28,9 +30,9 @@ class ASRSerializationVisitor :
         public ASR::SerializationBaseVisitor<ASRSerializationVisitor>
 {
 public:
-    // A derived type's component types are one DAG. Writing each pointer in
-    // full turns that DAG into a tree of size W^D in the module file.
-    std::map<const ASR::ttype_t*, uint64_t> ttype_id;
+    // Types form a DAG, and equal (interned) types are one node, so each
+    // node is written once and then referred to by its number.
+    std::unordered_map<const ASR::ttype_t*, uint64_t> ttype_id;
     uint64_t next_ttype_id = 0;
 
     void write_bool(bool b) {
@@ -41,19 +43,18 @@ public:
         }
     }
 
-    // Each ttype is preceded by (is_ref, id). The id is recorded before the
-    // body so a cycle emits a reference instead of recursing.
+    // A type is written as 2*n+1 if it is the type numbered n, and as 0
+    // followed by the type otherwise. Types are numbered in the order they
+    // are written, so the number of a new type is implicit. A type is built
+    // from its children, so it never refers to itself.
     void visit_ttype(const ASR::ttype_t &x) {
         auto it = ttype_id.find(&x);
         if (it != ttype_id.end()) {
-            write_bool(true);
-            write_int64(it->second);
+            write_int64(2*it->second + 1);
             return;
         }
-        uint64_t id = next_ttype_id++;
-        ttype_id.emplace(&x, id);
-        write_bool(false);
-        write_int64(id);
+        ttype_id.emplace(&x, next_ttype_id++);
+        write_int64(0);
         ASR::SerializationBaseVisitor<ASRSerializationVisitor>::visit_ttype(x);
     }
 
@@ -146,7 +147,8 @@ class ASRDeserializationVisitor :
         public ASR::DeserializationBaseVisitor<ASRDeserializationVisitor>
 {
 public:
-    std::map<uint64_t, ASR::asr_t*> ttype_by_id;
+    // The types read so far, by number; nullptr while a type is being read.
+    std::vector<ASR::asr_t*> ttype_by_id;
 
     ASRDeserializationVisitor(Allocator &al, const std::string &s,
         bool load_symtab_id, uint32_t offset) :
@@ -208,27 +210,23 @@ public:
 
     // Counterpart of ASRSerializationVisitor::visit_ttype().
     ASR::asr_t* deserialize_ttype() {
-        bool is_ref = read_bool();
-        uint64_t id = read_int64();
-        if (is_ref) {
-            auto it = ttype_by_id.find(id);
-            if (it == ttype_by_id.end()) {
+        uint64_t tag = read_int64();
+        if (tag != 0) {
+            uint64_t id = tag / 2;
+            if (tag % 2 == 0 || id >= ttype_by_id.size()
+                    || ttype_by_id[id] == nullptr) {
                 throw LCompilersException(
                     "Deserialization failed: type id "
                     + std::to_string(id) + " is not defined");
             }
-            return it->second;
+            return ttype_by_id[id];
         }
-        if (ttype_by_id.find(id) != ttype_by_id.end()) {
-            throw LCompilersException(
-                "Deserialization failed: type id "
-                + std::to_string(id) + " is defined twice");
-        }
-        // A type is built from its children (the generated constructors
-        // intern it), so a type can only refer to types written before it.
+        size_t id = ttype_by_id.size();
+        ttype_by_id.push_back(nullptr);
+        // The generated constructors intern the type.
         ASR::asr_t *t = ASR::DeserializationBaseVisitor<
             ASRDeserializationVisitor>::deserialize_ttype();
-        ttype_by_id.emplace(id, t);
+        ttype_by_id[id] = t;
         return t;
     }
 
