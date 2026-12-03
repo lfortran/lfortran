@@ -6942,7 +6942,7 @@ public:
             (is_stat ? stat : errmsg) = value;
         }
         tmp = ASR::make_ExplicitDeallocate_t(al, x.base.base.loc,
-                                            arg_vec.p, arg_vec.size(), stat, errmsg);
+                                            arg_vec.p, arg_vec.size(), stat, errmsg, true);
     }
 
     void visit_Return(const AST::Return_t& x) {

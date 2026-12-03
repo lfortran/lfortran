@@ -1,0 +1,13 @@
+{
+    "basename": "asr-explicit_deallocate_no_finalization_allocatable-94b60f9",
+    "cmd": "lfortran --show-asr --no-color {infile} -o {outfile}",
+    "infile": "tests/asr/verify/explicit_deallocate_no_finalization_allocatable.asr",
+    "infile_hash": "d4b6801bf931acaa6f884de389e2485c4cd6ff624e705edfdfaf58aa",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "asr-explicit_deallocate_no_finalization_allocatable-94b60f9.stderr",
+    "stderr_hash": "3f1e845a2efb1a1bc84318fd2ba99587618969ab4c4b209b1623dbc0",
+    "returncode": 2
+}

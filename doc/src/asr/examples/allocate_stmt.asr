@@ -213,6 +213,7 @@
               :v (SymbolRef 1 "stat")
             )
             :errmsg nil
+            :finalize true
           )
           (Nullify
             :vars [

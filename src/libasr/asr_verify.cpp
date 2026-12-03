@@ -6132,6 +6132,18 @@ public:
 
     void visit_ExplicitDeallocate(const ExplicitDeallocate_t &x) {
         verify_sync_stat_list("ExplicitDeallocate", x.base.base.loc, x.m_stat, x.m_errmsg);
+        for (size_t i = 0; i < x.n_vars && !x.m_finalize; i++) {
+            ASR::symbol_t* sym = ASR::is_a<ASR::Var_t>(*x.m_vars[i])
+                ? ASRUtils::symbol_get_past_external(
+                    ASR::down_cast<ASR::Var_t>(x.m_vars[i])->m_v) : nullptr;
+            ASR::Variable_t* v = sym && ASR::is_a<ASR::Variable_t>(*sym)
+                ? ASR::down_cast<ASR::Variable_t>(sym) : nullptr;
+            require_id(v != nullptr && v->m_intent == ASR::intentType::Local &&
+                    ASRUtils::is_pointer(v->m_type),
+                "asr.verify.explicit_deallocate.no_finalization_of_local_pointer",
+                "A deallocation without finalization frees only local "
+                "pointer variables");
+        }
         BaseWalkVisitor<VerifyVisitor>::visit_ExplicitDeallocate(x);
     }
 

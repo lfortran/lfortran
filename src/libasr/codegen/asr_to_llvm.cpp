@@ -4407,7 +4407,13 @@ public:
     }
 
     void visit_ExplicitDeallocate(const ASR::ExplicitDeallocate_t& x) {
-        visit_Deallocate(x, x.m_stat);
+        if (x.m_finalize) {
+            visit_Deallocate(x, x.m_stat);
+        } else {
+            llvm_symtab_finalizer.without_final_subroutines([&]() {
+                visit_Deallocate(x, x.m_stat);
+            });
+        }
     }
 
     void visit_ListConstant(const ASR::ListConstant_t& x) {

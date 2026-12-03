@@ -903,7 +903,7 @@ class ReplaceArrayConstant: public ASR::BaseExprReplacer<ReplaceArrayConstant> {
                 to_be_deallocated.push_back(al, alloc_args.p[i].m_a);
             }
             pass_result.push_back(al, ASRUtils::STMT(ASR::make_ExplicitDeallocate_t(
-                al, loc, to_be_deallocated.p, to_be_deallocated.size(), nullptr, nullptr)));
+                al, loc, to_be_deallocated.p, to_be_deallocated.size(), nullptr, nullptr, true)));
             ASR::stmt_t* allocate_stmt = ASRUtils::STMT(ASR::make_Allocate_t(
                 al, loc, alloc_args.p, alloc_args.size(), nullptr, nullptr, nullptr));
             pass_result.push_back(al, allocate_stmt);
@@ -919,7 +919,7 @@ class ReplaceArrayConstant: public ASR::BaseExprReplacer<ReplaceArrayConstant> {
                 to_be_deallocated.push_back(al, alloc_args.p[i].m_a);
             }
             pass_result.push_back(al, ASRUtils::STMT(ASR::make_ExplicitDeallocate_t(
-                al, loc, to_be_deallocated.p, to_be_deallocated.size(), nullptr, nullptr)));
+                al, loc, to_be_deallocated.p, to_be_deallocated.size(), nullptr, nullptr, true)));
             ASR::stmt_t* allocate_stmt = ASRUtils::STMT(ASR::make_Allocate_t(
                 al, loc, alloc_args.p, alloc_args.size(), nullptr, nullptr, nullptr));
             pass_result.push_back(al, allocate_stmt);
@@ -1048,7 +1048,7 @@ class ReplaceArrayConstant: public ASR::BaseExprReplacer<ReplaceArrayConstant> {
                 to_be_deallocated.push_back(al, alloc_args.p[i].m_a);
             }
             pass_result.push_back(al, ASRUtils::STMT(ASR::make_ExplicitDeallocate_t(
-                al, loc, to_be_deallocated.p, to_be_deallocated.size(), nullptr, nullptr)));
+                al, loc, to_be_deallocated.p, to_be_deallocated.size(), nullptr, nullptr, true)));
             ASR::stmt_t* allocate_stmt = ASRUtils::STMT(ASR::make_Allocate_t(
                 al, loc, alloc_args.p, alloc_args.size(), nullptr, nullptr, nullptr));
             pass_result.push_back(al, allocate_stmt);
@@ -1064,7 +1064,7 @@ class ReplaceArrayConstant: public ASR::BaseExprReplacer<ReplaceArrayConstant> {
                 to_be_deallocated.push_back(al, alloc_args.p[i].m_a);
             }
             pass_result.push_back(al, ASRUtils::STMT(ASR::make_ExplicitDeallocate_t(
-                al, loc, to_be_deallocated.p, to_be_deallocated.size(), nullptr, nullptr)));
+                al, loc, to_be_deallocated.p, to_be_deallocated.size(), nullptr, nullptr, true)));
             ASR::stmt_t* allocate_stmt = ASRUtils::STMT(ASR::make_Allocate_t(
                 al, loc, alloc_args.p, alloc_args.size(), nullptr, nullptr, nullptr));
             pass_result.push_back(al, allocate_stmt);

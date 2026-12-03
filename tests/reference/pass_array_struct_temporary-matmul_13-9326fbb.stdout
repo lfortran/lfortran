@@ -878,6 +878,7 @@
                         [(Var 2 __libasr_created__intrinsic_array_function_Any)]
                         ()
                         ()
+                        .true.
                     )
                     (Allocate
                         [((Var 2 __libasr_created__intrinsic_array_function_Any)
@@ -944,6 +945,7 @@
                         [(Var 2 __libasr_created_real_binop_left_)]
                         ()
                         ()
+                        .true.
                     )
                     (Allocate
                         [((Var 2 __libasr_created_real_binop_left_)
@@ -988,6 +990,7 @@
                         [(Var 2 __libasr_created_real_binop_right_)]
                         ()
                         ()
+                        .true.
                     )
                     (Allocate
                         [((Var 2 __libasr_created_real_binop_right_)
@@ -1057,6 +1060,7 @@
                         [(Var 2 __libasr_created__intrinsic_array_function_Any1)]
                         ()
                         ()
+                        .true.
                     )
                     (Allocate
                         [((Var 2 __libasr_created__intrinsic_array_function_Any1)

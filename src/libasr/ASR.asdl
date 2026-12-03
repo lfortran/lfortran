@@ -91,7 +91,11 @@ stmt
     -- F2018 10.2.2.3). Every other association has NoPointerBounds.
     | Associate(expr target, expr value, pointer_bounds_form form)
     | Cycle(identifier? stmt_name)
-    | ExplicitDeallocate(expr* vars, expr? stat, expr? errmsg)
+    -- finalize is false only when an ASR pass frees its own copy of an
+    -- actual argument (array_passed_in_function_call): the copy is not an
+    -- entity of the program, so it is not finalized (F2018 7.5.6.3).
+    -- Every other deallocation has finalize true.
+    | ExplicitDeallocate(expr* vars, expr? stat, expr? errmsg, bool finalize)
     | ImplicitDeallocate(expr* vars)
     | DoConcurrentLoop(do_loop_head* head, expr* shared, expr* local, reduction_expr* reduction, stmt* body)
     | OMPRegion(omp_region_type region, omp_clause* clauses, stmt* body, exec_target exec_target)

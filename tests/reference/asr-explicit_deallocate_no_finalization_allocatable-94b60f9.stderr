@@ -1,0 +1,5 @@
+ASR verify pass error [asr.verify.explicit_deallocate.no_finalization_of_local_pointer]: A deallocation without finalization frees only local pointer variables
+  --> tests/asr/verify/explicit_deallocate_no_finalization_allocatable.asr:82:12
+   |
+82 |           (ExplicitDeallocate
+   |            ^^^^^^^^^^^^^^^^^^ failed here

@@ -1,13 +1,14 @@
 # ExplicitDeallocate
 
-The `deallocate` statement written by the user.
+The `deallocate` statement written by the user, or a deallocation that the
+compiler inserts.
 
 ## Declaration
 
 ### Syntax
 
 ```text
-ExplicitDeallocate(expr* vars, expr? stat, expr? errmsg)
+ExplicitDeallocate(expr* vars, expr? stat, expr? errmsg, bool finalize)
 ```
 
 ### Arguments
@@ -17,6 +18,7 @@ ExplicitDeallocate(expr* vars, expr? stat, expr? errmsg)
 | `vars` | the allocatables and pointers to deallocate. |
 | `stat` | a variable receiving the status: zero on success, non-zero if an object is not allocated. With `stat` the program continues after a failed deallocation. |
 | `errmsg` | a character variable receiving the error message. |
+| `finalize` | whether the objects are finalized before they are freed. |
 
 ### Return values
 
@@ -27,6 +29,13 @@ None.
 Deallocating something that is not allocated is an error at run time. That is
 the difference from [ImplicitDeallocate](ImplicitDeallocate.md), which the
 compiler inserts and which does nothing in that case.
+
+An object is finalized when it is deallocated (F2018 7.5.6.3), so `finalize`
+is true for every deallocation but one: when an ASR pass passes a copy of an
+actual argument and frees the copy after the call
+(`array_passed_in_function_call`), `finalize` is false. The copy is not an
+entity of the program, and gfortran does not finalize it either. The verifier
+accepts `finalize` false only for local pointer variables.
 
 ## Examples
 
@@ -41,6 +50,7 @@ compiler inserts and which does nothing in that case.
     :v (SymbolRef 1 "stat")
   )
   :errmsg nil
+  :finalize true
 )
 ```
 

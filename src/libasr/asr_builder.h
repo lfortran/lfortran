@@ -1164,7 +1164,7 @@ class ASRBuilder {
         return Deallocate(m_a_vec);
     }
     ASR::stmt_t* Deallocate(Vec<ASR::expr_t*> &m_a){
-        return ASRUtils::STMT(ASR::make_ExplicitDeallocate_t(al, loc, m_a.p, m_a.n, nullptr, nullptr));
+        return ASRUtils::STMT(ASR::make_ExplicitDeallocate_t(al, loc, m_a.p, m_a.n, nullptr, nullptr, true));
     }
 
     ASR::stmt_t *DoLoop(ASR::expr_t *m_v, ASR::expr_t *start, ASR::expr_t *end,
