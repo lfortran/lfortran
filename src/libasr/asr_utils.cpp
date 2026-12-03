@@ -5694,6 +5694,9 @@ ASR::expr_t* get_ArrayConstant_size(Allocator& al, ASR::ArrayConstant_t* x) {
             ASRUtils::get_fixed_size_of_array(x->m_type), int_type, x->base.base.loc);
 }
 
+static ASR::expr_t* get_ArraySection_size(Allocator& al, const Location& loc,
+    ASR::ArraySection_t* section, ASR::ttype_t* size_type, bool clamp);
+
 // The sum n * (f(first) + f(last)) / 2 of `term`, f(var), over the
 // `trip_count` values of the variable of `idl`, in the type of `trip_count`.
 // It is exact if f(var) is linear in the variable.
@@ -5767,8 +5770,26 @@ ASR::expr_t* get_ImpliedDoLoop_size(Allocator& al, ASR::ImpliedDoLoop_t* implied
                     ASR::down_cast<ASR::ArrayConstructor_t>(implied_doloop->m_values[i]),
                     iteration_stmts, clamp_sizes);
             } else {
-                const_elements += 1;
-                continue;
+                ASR::expr_t* value = implied_doloop->m_values[i];
+                ASR::ttype_t* value_type = ASRUtils::type_get_past_allocatable_pointer(
+                    ASRUtils::expr_type(value));
+                if( ASRUtils::is_array(value_type) &&
+                        ASRUtils::is_fixed_size_array(value_type) ) {
+                    const_elements += ASRUtils::get_fixed_size_of_array(value_type);
+                    continue;
+                } else if( ASR::is_a<ASR::ArraySection_t>(*value) &&
+                        !ASRUtils::is_array_indexed_with_array_indices(
+                            ASR::down_cast<ASR::ArraySection_t>(value)) ) {
+                    value_size = get_ArraySection_size(al, loc,
+                        ASR::down_cast<ASR::ArraySection_t>(value), size_type,
+                        clamp_sizes);
+                } else if( ASRUtils::is_array(value_type) &&
+                        ASR::is_a<ASR::Var_t>(*value) ) {
+                    value_size = ASRUtils::get_size(value, al);
+                } else {
+                    const_elements += 1;
+                    continue;
+                }
             }
             if( value_size == nullptr ) {
                 return false;
@@ -5887,6 +5908,30 @@ ASR::expr_t* get_triplet_extent(Allocator& al, const Location& loc,
     return extent;
 }
 
+// The product of the extents of the triplets of `section`, in `size_type`;
+// nullptr if it has none
+static ASR::expr_t* get_ArraySection_size(Allocator& al, const Location& loc,
+        ASR::ArraySection_t* section, ASR::ttype_t* size_type, bool clamp) {
+    ASRUtils::ASRBuilder builder(al, loc);
+    ASR::expr_t* section_size = nullptr;
+    for( size_t j = 0; j < section->n_args; j++ ) {
+        ASR::expr_t* start = section->m_args[j].m_left;
+        ASR::expr_t* end = section->m_args[j].m_right;
+        ASR::expr_t* d = section->m_args[j].m_step;
+        if( d == nullptr ) {
+            continue;
+        }
+        ASR::expr_t* dim_size = get_triplet_extent(al, loc, start,
+            end, d, size_type, clamp);
+        if( section_size == nullptr ) {
+            section_size = dim_size;
+        } else {
+            section_size = builder.Mul(section_size, dim_size);
+        }
+    }
+    return section_size;
+}
+
 ASR::expr_t* get_ArrayConstructor_size(Allocator& al, ASR::ArrayConstructor_t* x,
         ArraySizeStatements* stmts, bool clamp) {
     ASR::ttype_t* int_type = ASRUtils::TYPE(ASR::make_Integer_t(al, x->base.base.loc, 4));
@@ -5954,23 +5999,8 @@ ASR::expr_t* get_ArrayConstructor_size(Allocator& al, ASR::ArrayConstructor_t* x
                 array_size = implied_doloop_size;
             }
         } else if( ASR::is_a<ASR::ArraySection_t>(*element) ) {
-            ASR::ArraySection_t* array_section_t = ASR::down_cast<ASR::ArraySection_t>(element);
-            ASR::expr_t* array_section_size = nullptr;
-            for( size_t j = 0; j < array_section_t->n_args; j++ ) {
-                ASR::expr_t* start = array_section_t->m_args[j].m_left;
-                ASR::expr_t* end = array_section_t->m_args[j].m_right;
-                ASR::expr_t* d = array_section_t->m_args[j].m_step;
-                if( d == nullptr ) {
-                    continue;
-                }
-                ASR::expr_t* dim_size = get_triplet_extent(al, loc, start,
-                    end, d, int_type, clamp);
-                if( array_section_size == nullptr ) {
-                    array_section_size = dim_size;
-                } else {
-                    array_section_size = builder.Mul(array_section_size, dim_size);
-                }
-            }
+            ASR::expr_t* array_section_size = get_ArraySection_size(al, loc,
+                ASR::down_cast<ASR::ArraySection_t>(element), int_type, clamp);
             if( array_size == nullptr ) {
                 array_size = array_section_size;
             } else {
@@ -6329,6 +6359,30 @@ static bool count_constructor_elements(Allocator& al, ASR::expr_t* value,
             return true;
         }
         int64_t size = get_fixed_size_of_array(expr_type(value));
+        if( size < 0 && ASR::is_a<ASR::ArraySection_t>(*value) ) {
+            // `a(i:i+1)`: the extents of the section may use the loop variables
+            ASR::ArraySection_t* section = ASR::down_cast<ASR::ArraySection_t>(value);
+            size = 1;
+            for( size_t i = 0; i < section->n_args; i++ ) {
+                ASR::array_index_t index = section->m_args[i];
+                if( index.m_step == nullptr ) {
+                    if( index.m_right == nullptr ||
+                            is_array(expr_type(index.m_right)) ) {
+                        return false;
+                    }
+                    continue;
+                }
+                int64_t start = 0, end = 0, step = 0;
+                if( index.m_left == nullptr || index.m_right == nullptr ||
+                        !implied_do_loop_bound_value(al, index.m_left, values, start) ||
+                        !implied_do_loop_bound_value(al, index.m_right, values, end) ||
+                        !implied_do_loop_bound_value(al, index.m_step, values, step) ||
+                        step == 0 ) {
+                    return false;
+                }
+                size *= std::max(int64_t(0), (end - start + step) / step);
+            }
+        }
         if( size < 0 ) {
             return false;
         }
