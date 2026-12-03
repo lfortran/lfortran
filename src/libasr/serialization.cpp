@@ -456,6 +456,50 @@ public:
 
 };
 
+// The value of a defined assignment is the second argument of its call, but
+// the module file stores them as two copies. Make them one node again.
+class ShareDefinedAssignmentValueVisitor :
+    public BaseWalkVisitor<ShareDefinedAssignmentValueVisitor>
+{
+public:
+    void visit_Assignment(const Assignment_t &x) {
+        BaseWalkVisitor<ShareDefinedAssignmentValueVisitor>::visit_Assignment(x);
+        if (x.m_overloaded == nullptr || !is_a<SubroutineCall_t>(*x.m_overloaded)) {
+            return;
+        }
+        SubroutineCall_t* call = down_cast<SubroutineCall_t>(x.m_overloaded);
+        if (call->n_args != 2 || call->m_args[1].m_value == nullptr) {
+            return;
+        }
+        // The value may be in an ArrayBroadcast or cast, the argument in a cast or substring.
+        expr_t** value = &const_cast<Assignment_t&>(x).m_value;
+        if (is_a<ArrayBroadcast_t>(**value)) {
+            value = &down_cast<ArrayBroadcast_t>(*value)->m_array;
+        }
+        while (is_a<ArrayPhysicalCast_t>(**value)) {
+            value = &down_cast<ArrayPhysicalCast_t>(*value)->m_arg;
+        }
+        expr_t* shared = nullptr;
+        for (expr_t* arg = call->m_args[1].m_value; arg != nullptr; ) {
+            if (arg->type == (*value)->type) {
+                shared = arg;
+            }
+            if (is_a<ArrayPhysicalCast_t>(*arg)) {
+                arg = down_cast<ArrayPhysicalCast_t>(arg)->m_arg;
+            } else if (is_a<StringPhysicalCast_t>(*arg)) {
+                arg = down_cast<StringPhysicalCast_t>(arg)->m_arg;
+            } else if (is_a<StringSection_t>(*arg)) {
+                arg = down_cast<StringSection_t>(arg)->m_arg;
+            } else {
+                arg = nullptr;
+            }
+        }
+        if (shared != nullptr) {
+            *value = shared;
+        }
+    }
+};
+
 } // namespace ASR
 
 // Fix ExternalSymbol's symbol to point to symbols from `external_symtab`
@@ -486,6 +530,8 @@ ASR::asr_t* deserialize_asr(Allocator &al, const std::string &s,
     // Connect the `parent` member of symbol tables
     // Also set the `asr_owner` member correctly for all symbol tables
     ASR::fix_symbol_table_parents(*tu);
+    ASR::ShareDefinedAssignmentValueVisitor share_values;
+    share_values.visit_TranslationUnit(*tu);
 
 #if defined(WITH_LFORTRAN_ASSERT)
     diag::Diagnostics diagnostics;

@@ -1346,7 +1346,13 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
             }
 
             if (x.m_overloaded) {
+                bool value_is_call_arg = PassUtils::get_defined_assignment_value_arg(
+                    x, x.m_value) != nullptr;
                 this->visit_stmt(*x.m_overloaded);
+                if (value_is_call_arg) {
+                    PassUtils::set_defined_assignment_value(
+                        const_cast<ASR::Assignment_t&>(x));
+                }
                 remove_original_statement = false;
                 return ;
             }
