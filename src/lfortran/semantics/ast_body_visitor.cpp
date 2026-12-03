@@ -7852,7 +7852,8 @@ public:
                             // scope; the type guard's block is not one.
                             assoc_variable->m_type_declaration =
                                 ASRUtils::import_type_declaration(al,
-                                    select_variable_m_type_declaration,
+                                    selector_variable ? select_variable_m_type_declaration
+                                        : ASRUtils::get_struct_sym_from_struct_expr(m_selector),
                                     current_scope);
                         }
                     }
