@@ -1,0 +1,5 @@
+  File "tests/errors/runtime_stacktrace_04.f90", line 5
+    call check(6)
+  File "tests/errors/runtime_stacktrace_04.inc", line 4
+    if (j == 7) error stop "stop on line 4 of the include file"
+ERROR STOP stop on line 4 of the include file

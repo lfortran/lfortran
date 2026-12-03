@@ -6237,6 +6237,27 @@ filename = "errors/runtime_stacktrace_01.f90"
 run_with_dbg = true
 
 [[test]]
+filename = "errors/runtime_stacktrace_02.f"
+options = "--fixed-form"
+run_with_dbg = true
+
+[[test]]
+filename = "errors/runtime_stacktrace_03.f90"
+options = "--cpp"
+run_with_dbg = true
+
+[[test]]
+filename = "errors/runtime_stacktrace_04.f90"
+options = "-g"
+llvm = true
+run_with_dbg = true
+
+[[test]]
+filename = "errors/runtime_stacktrace_05.f90"
+extrafiles = "errors/runtime_stacktrace_05_module.f90"
+run_with_dbg = true
+
+[[test]]
 filename = "../integration_tests/legacy_array_sections_01.f90"
 llvm = true
 options = "--legacy-array-sections"

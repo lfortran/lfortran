@@ -2626,8 +2626,11 @@ int link_executable(const std::vector<std::string> &infiles,
             cmd += "llvm-dwarfdump --debug-line " + outfile + " > ";
 #endif
             std::string dwarf_scripts_path = LCompilers::LFortran::get_dwarf_scripts_dir();
+            // `--keep-paths`: the runtime stacktrace prints these file
+            // names (e.g. of INCLUDE files) as recorded in the line table,
+            // relative to the directory of the compilation
             cmd += file_name + "_ldd.txt && (" + dwarf_scripts_path + "/dwarf_convert.py "
-                + file_name + "_ldd.txt " + file_name + "_lines.txt "
+                + "--keep-paths " + file_name + "_ldd.txt " + file_name + "_lines.txt "
                 + file_name + "_lines.dat && " + dwarf_scripts_path + "/dat_convert.py "
                 + file_name + "_lines.dat)";
             int status = system(cmd.c_str());

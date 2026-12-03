@@ -1,0 +1,5 @@
+  File "tests/errors/runtime_stacktrace_05.f90", line 6
+    call check(j)
+  File "tests/errors/runtime_stacktrace_05_module.f90", line 9
+    if (i == 3) error stop "stop on line 9 of the module file"
+ERROR STOP stop on line 9 of the module file

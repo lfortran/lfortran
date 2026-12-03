@@ -11,6 +11,11 @@ Here is how to use it:
 
 This is meant to be executed at build time.
 
+With `--keep-paths`, file names are written as recorded in the line table
+(the include directory joined with the name), relative to the directory of
+the compilation, instead of being resolved against the repository root. The
+runtime stacktrace of a compiled Fortran program uses this.
+
 A better solution would be to use the `dwarf` library directly from C++ and
 generate the same output directly. Here is the source code of llvm-dwarfdump:
 
@@ -21,6 +26,7 @@ of lines.txt and lines.dat
 
 """
 
+import argparse
 from collections import namedtuple
 from glob import glob
 import os
@@ -160,7 +166,7 @@ class Parser:
         d = DebugLine(include_directories, file_names, addresses)
         return d
 
-def ast_to_asr(ast):
+def ast_to_asr(ast, keep_paths=False):
     lines = []
     global_filename_id = 0
     global_filenames = []
@@ -175,7 +181,10 @@ def ast_to_asr(ast):
             if filename.dir_idx != 0:
                 prefix = include_dirs[filename.dir_idx] + "/"
             filenames[filename.id] = global_filename_id
-            global_filenames.append(normalize_to_absolute_path(prefix+filename.filename))
+            path = prefix + filename.filename
+            if not keep_paths:
+                path = normalize_to_absolute_path(path)
+            global_filenames.append(path)
             global_filename_id += 1
         for address, line_num, column, file_id in line.addresses:
             filename = global_filenames[filenames[file_id]]
@@ -188,14 +197,21 @@ def ast_to_asr(ast):
     return ASRDebugLines(global_filenames, global_addresses)
 
 
+arg_parser = argparse.ArgumentParser()
+arg_parser.add_argument("--keep-paths", action="store_true",
+    help="write file names as recorded instead of absolute paths")
+arg_parser.add_argument("dwarfdump_file")
+arg_parser.add_argument("lines_txt")
+arg_parser.add_argument("lines_dat")
+args = arg_parser.parse_args()
 p = Parser()
-ast = p.parse_file(sys.argv[1])
-asr = ast_to_asr(ast)
-with open(sys.argv[2], "w") as f:
+ast = p.parse_file(args.dwarfdump_file)
+asr = ast_to_asr(ast, args.keep_paths)
+with open(args.lines_txt, "w") as f:
     f.write(str(len(asr.filenames)) + "\n")
     for filename in asr.filenames:
         f.write(filename + "\n")
     f.write(str(len(asr.addresses)) + "\n")
-with open(sys.argv[3], "wb") as f:
+with open(args.lines_dat, "wb") as f:
     for addr, line, fileid in asr.addresses:
         f.write(pack("3Q", addr, line, fileid))
