@@ -1777,16 +1777,23 @@ size_t collect_macro_arguments(const std::vector<CPPExprToken> &tokens,
 The replacement list of the function-like macro `m` with its parameters
 replaced by the arguments `args` (C11 6.10.3.1, 6.10.3.3): an argument is
 fully macro-replaced first, unless it is an operand of "##".
+
+An operand of "##" that has no tokens (an empty argument) is a placemarker
+(C11 6.10.3.3p2-3): the other operand is kept unchanged, and two
+placemarkers give a placemarker.
 */
 std::vector<CPPExprToken> substitute_macro_arguments(const CPPMacro &m,
         const std::vector<std::vector<CPPExprToken>> &args,
         const cpp_symtab &macro_definitions) {
     std::vector<CPPExprToken> body = lex_macro_body(m.expansion);
     std::vector<CPPExprToken> output;
+    // Whether the previous token is "##", and whether the operand before
+    // it has no tokens (a placemarker)
     bool paste = false;
+    bool left_empty = false;
     for (size_t k = 0; body[k].type != CPPTokenType::TK_EOF; k++) {
         const CPPExprToken &t = body[k];
-        if (t.type == CPPTokenType::TK_HASHHASH && !output.empty()) {
+        if (t.type == CPPTokenType::TK_HASHHASH && k > 0) {
             paste = true;
             continue;
         }
@@ -1804,7 +1811,8 @@ std::vector<CPPExprToken> substitute_macro_arguments(const CPPMacro &m,
         } else {
             part.push_back(t);
         }
-        if (paste && !part.empty()) {
+        bool right_empty = part.empty();
+        if (paste && !left_empty && !right_empty) {
             std::vector<CPPExprToken> pasted = lex_macro_body(
                 output.back().spelling + part.front().spelling);
             pasted.pop_back();
@@ -1812,6 +1820,7 @@ std::vector<CPPExprToken> substitute_macro_arguments(const CPPMacro &m,
             output.insert(output.end(), pasted.begin(), pasted.end());
             part.erase(part.begin());
         }
+        left_empty = paste ? left_empty && right_empty : right_empty;
         paste = false;
         output.insert(output.end(), part.begin(), part.end());
     }

@@ -616,6 +616,10 @@ filename = "errors/cpp_err19.f90"
 asr_preprocess = true
 
 [[test]]
+filename = "errors/cpp_err20.f90"
+asr_preprocess = true
+
+[[test]]
 filename = "warnings/cpp_warn1.f90"
 asr_preprocess = true
 
@@ -807,6 +811,10 @@ asr_preprocess = true
 
 [[test]]
 filename = "preprocessor27.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "preprocessor28.f90"
 asr_preprocess = true
 
 [[test]]
