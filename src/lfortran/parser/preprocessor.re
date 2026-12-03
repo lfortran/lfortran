@@ -276,22 +276,29 @@ std::string CPreprocessor::token(unsigned char *tok, unsigned char* cur) const
     return std::string((char *)tok, cur - tok);
 }
 
-// Parse a macro declaration argument, e.g. in:
-// f(a,b, c,  d  )
-std::string parse_argument(unsigned char *string_start, unsigned char *old_cur, unsigned char *&cur) {
-    std::string arg;
-    while (*cur == ' ' && *cur != '\0') cur++;
-    while (*cur != ')' && *cur != ',' && *cur != ' ') {
-        if (*cur == '\0') {
-            Location loc;
-            loc.first = source_offset(old_cur - string_start);
-            loc.last = loc.first;
-            throw PreprocessorError("Argument list is not closed with ')'", loc);
+// Skips the blanks and /* */ comments (`directive_space`) at `cur`
+void skip_directive_space(unsigned char *&cur) {
+    for (;;) {
+        if (*cur == ' ' || *cur == '\t' || *cur == '\v' || *cur == '\r') {
+            cur++;
+        } else if (cur[0] == '/' && cur[1] == '*') {
+            cur += 2;
+            while (*cur != '\0' && !(cur[0] == '*' && cur[1] == '/')) cur++;
+            if (*cur != '\0') cur += 2;
+        } else {
+            return;
         }
-        arg += *cur;
-        cur++;
     }
-    while (*cur == ' ' && *cur != '\0') cur++;
+}
+
+// Parse a macro declaration argument, e.g. in:
+// f(a,b, c,  d /* e */ )
+std::string parse_argument(unsigned char *string_start, unsigned char *old_cur, unsigned char *&cur) {
+    skip_directive_space(cur);
+    unsigned char *start = cur;
+    while (std::isalnum(*cur) || *cur == '_') cur++;
+    std::string arg((char *)start, cur - start);
+    skip_directive_space(cur);
     if (*cur == '\0') {
         Location loc;
         loc.first = source_offset(old_cur - string_start);
@@ -1120,7 +1127,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 interval_end_type_0(lm, output.size(), cur-string_start);
                 continue;
             }
-            "#" directive_space* "define" directive_space+ @t1 name @t2 '(' whitespace? ')' whitespace? @t3 [^\n\x00]* @t4 newline  {
+            "#" directive_space* "define" directive_space+ @t1 name @t2 '(' directive_space* ')' whitespace? @t3 [^\n\x00]* @t4 newline  {
                 t4 = directive_end(string_start, t3, cur);
                 if (!branch_enabled) continue;
                 std::string macro_name = token(t1, t2),
@@ -1133,7 +1140,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 interval_end_type_0(lm, output.size(), cur-string_start);
                 continue;
             }
-            "#" directive_space* "define" directive_space+ @t1 name @t2 '(' whitespace? name whitespace? (',' whitespace? name whitespace?)* ')' whitespace? @t3 [^\n\x00]* @t4 newline  {
+            "#" directive_space* "define" directive_space+ @t1 name @t2 '(' directive_space* name directive_space* (',' directive_space* name directive_space*)* ')' whitespace? @t3 [^\n\x00]* @t4 newline  {
                 t4 = directive_end(string_start, t3, cur);
                 if (!branch_enabled) continue;
                 std::string macro_name = token(t1, t2),
