@@ -71,7 +71,10 @@ private:
     // `open_name`, when supplied, is set to the output offset of a
     // function-like macro name that ends `input` (followed only by blanks)
     // and so may still take its arguments from the text after `input`, or
-    // to `std::string::npos` if there is none.
+    // to `std::string::npos` if there is none. The name may also be followed
+    // by an argument list that is not closed before the end of `input`: it
+    // is then output unreplaced, to be completed by the text after `input`.
+    // Without `open_name`, such an argument list is an error.
     Result<std::string> run_spliced(const std::string &input,
         LocationManager &lm, cpp_symtab &macro_definitions,
         diag::Diagnostics &diagnostics, bool macro_expansion,

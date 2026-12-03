@@ -451,6 +451,35 @@ std::vector<std::string> parse_arguments(unsigned char *string_start,
     return args;
 }
 
+// Skips the text of a macro call argument list from `cur`, inside `depth`
+// unmatched `(`, as `parse_arguments` reads it. Returns true with `cur` at
+// the `)` that closes the list, or false with `cur` at the end of the input
+// and `depth` set to the number of `(` still unmatched there.
+bool skip_argument_list(unsigned char *string_start, unsigned char *&cur,
+        size_t &depth, CPPTokenMode token_mode,
+        const CPPStringTokens *input_tokens, const Location &loc) {
+    std::string text;
+    for (;;) {
+        text.clear();
+        if (*cur == '\0') return false;
+        if (consume_expanded_string(text, string_start, cur,
+                input_tokens, nullptr)) continue;
+        if (token_mode == CPPTokenMode::LineControl
+                && consume_line_control_token(text, string_start, cur)) continue;
+        if (*cur == '"' || *cur == '\'') {
+            consume_string_literal(text, cur, string_start, input_tokens);
+            if (*cur == '\0') {
+                throw PreprocessorError("Argument list is not closed with ')'", loc);
+            }
+        } else if (*cur == '(') {
+            depth++;
+        } else if (*cur == ')') {
+            if (--depth == 0) return true;
+        }
+        cur++;
+    }
+}
+
 // Reports a call of the function-like macro `macro_name` with `n_args`
 // arguments if it has a different number `n_params` of parameters.
 void check_macro_argument_count(const std::string &macro_name,
@@ -812,6 +841,32 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
         lm.init_simple(input);
         lm.files.back().preprocessor = false;
         return Error();
+    };
+    // Outputs the input from `p` to the end unreplaced, as part of an
+    // argument list left open by the input: the names hidden here stay
+    // opaque when the arguments are replaced (C11 6.10.3.4p2)
+    auto append_unreplaced = [&](unsigned char *p) {
+        while (*p != '\0') {
+            if (consume_expanded_string(output, string_start, p,
+                    &input_string_tokens, string_tokens)) continue;
+            if (*p == '"' || *p == '\'') {
+                consume_string_literal(output, p, string_start,
+                    &input_string_tokens);
+                if (*p != '\0') p++;
+            } else if (std::isalnum(*p) || *p == '_') {
+                unsigned char *start = p;
+                while (std::isalnum(*p) || *p == '_') p++;
+                std::string t = token(start, p);
+                if (hideset && hideset->count(t) > 0 && string_tokens
+                        && !std::isdigit(*start)) {
+                    string_tokens->emplace(output.size(), t.size());
+                }
+                output.append(t);
+            } else {
+                output += *p++;
+            }
+        }
+        return p;
     };
     try {
     for (;;) {
@@ -1315,6 +1370,20 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                             output.append(t);
                             continue;
                         }
+                        // At the end of a replacement, the argument list
+                        // may still be closed by the text that follows the
+                        // invocation being replaced
+                        size_t depth = 0;
+                        Location loc;
+                        loc.first = source_offset(next - string_start);
+                        loc.last = loc.first;
+                        if (open_name && !skip_argument_list(string_start, next,
+                                depth, token_mode, &input_string_tokens, loc)) {
+                            trailing_open_name = output.size();
+                            output.append(t);
+                            cur = append_unreplaced(cur);
+                            continue;
+                        }
                     }
 
                     // Prepare the start of the interval
@@ -1325,26 +1394,41 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                     name_loc.first = source_offset(tok - string_start);
                     name_loc.last = source_offset(tok - string_start + t.size() - 1);
                     uint32_t macro_line = logical_line_at(tok);
+                    // The argument list, from `(` to `)`, of an invocation
+                    // that a replacement left open, completed with the text
+                    // before `cur`
+                    std::string open_args;
+                    CPPStringTokens open_args_tokens;
                     for (;;) {
                         // Expand the macro once
                         std::string expansion;
                         CPPStringTokens expansion_tokens;
                         if (macro_definitions[t].function_like) {
-                            cur = skip_to_arguments(cur);
                             std::vector<std::string> args;
                             std::vector<CPPStringTokens> argument_tokens;
-                            args = parse_arguments(string_start, cur, false, token_mode,
-                                &input_string_tokens, &argument_tokens);
-                            if (*cur != ')') {
-                                Location loc;
-                                loc.first = source_offset(cur - string_start);
-                                loc.last = loc.first;
-                                throw PreprocessorError("expected ')'", loc);
+                            if (open_args.empty()) {
+                                cur = skip_to_arguments(cur);
+                                args = parse_arguments(string_start, cur, false, token_mode,
+                                    &input_string_tokens, &argument_tokens);
+                                if (*cur != ')') {
+                                    Location loc;
+                                    loc.first = source_offset(cur - string_start);
+                                    loc.last = loc.first;
+                                    throw PreprocessorError("expected ')'", loc);
+                                }
+                                macro_line = logical_line_at(cur);
+                                cur++;
+                            } else {
+                                unsigned char *args_start = (unsigned char *)&open_args[0];
+                                unsigned char *args_cur = args_start;
+                                args = parse_arguments(args_start, args_cur, false, token_mode,
+                                    &open_args_tokens, &argument_tokens);
+                                LCOMPILERS_ASSERT(args_cur + 1 == args_start + open_args.size())
+                                open_args.clear();
+                                open_args_tokens.clear();
                             }
                             check_macro_arguments(t, macro_definitions[t].args, args,
                                 &argument_tokens, name_loc);
-                            macro_line = logical_line_at(cur);
-                            cur++;
                             // The arguments are replaced before substitution,
                             // keeping `args` and `argument_tokens` unexpanded
                             // for the operands of `#` and `##`
@@ -1408,25 +1492,88 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                         // the rest of the text (C11 6.10.3.4p1), so it takes
                         // the arguments that follow the invocation, as in
                         // `h(5)` with `#define h g` and `#define g(a) a+1`.
-                        append_string_tokens(string_tokens, expansion_tokens, output.size());
-                        unsigned char *next = open == std::string::npos
-                            ? cur : skip_to_arguments(cur);
-                        if (open == std::string::npos || *next != '(') {
-                            if (open != std::string::npos && *next == '\0') {
-                                trailing_open_name = output.size() + open;
-                            }
+                        // Likewise, an argument list that it leaves open is
+                        // completed by that text, as in `neg_open 5)` with
+                        // `#define neg_open neg(`.
+                        if (open == std::string::npos) {
+                            append_string_tokens(string_tokens, expansion_tokens,
+                                output.size());
                             output.append(expansion);
                             break;
+                        }
+                        size_t name_end = open;
+                        while (name_end < expansion.size()
+                                && (std::isalnum(static_cast<unsigned char>(expansion[name_end]))
+                                    || expansion[name_end] == '_')) name_end++;
+                        size_t args_pos = expansion.find('(', name_end);
+                        unsigned char *next = skip_to_arguments(cur);
+                        if (args_pos == std::string::npos && *next != '(') {
+                            if (*next == '\0') trailing_open_name = output.size() + open;
+                            append_string_tokens(string_tokens, expansion_tokens,
+                                output.size());
+                            output.append(expansion);
+                            break;
+                        }
+                        if (args_pos != std::string::npos) {
+                            unsigned char *expansion_start = (unsigned char *)&expansion[0];
+                            unsigned char *p = expansion_start + args_pos;
+                            // The `(` still unmatched at the end of the
+                            // expansion, then the text that closes them
+                            size_t depth = 0;
+                            skip_argument_list(expansion_start, p, depth,
+                                token_mode, &expansion_tokens, name_loc);
+                            LCOMPILERS_ASSERT(*p == '\0' && depth > 0)
+                            p = cur;
+                            if (!skip_argument_list(string_start, p, depth, token_mode,
+                                    &input_string_tokens, name_loc)) {
+                                if (!open_name) {
+                                    throw PreprocessorError(
+                                        "Argument list is not closed with ')'", name_loc);
+                                }
+                                // Still open at the end of this replacement
+                                trailing_open_name = output.size() + open;
+                                append_string_tokens(string_tokens, expansion_tokens,
+                                    output.size());
+                                output.append(expansion);
+                                cur = append_unreplaced(cur);
+                                break;
+                            }
+                            for (const auto &token : expansion_tokens) {
+                                if (token.first >= args_pos) {
+                                    open_args_tokens.emplace(token.first - args_pos,
+                                        token.second);
+                                }
+                            }
+                            open_args = expansion.substr(args_pos);
+                            size_t source_pos = cur - string_start;
+                            for (auto token = input_string_tokens.lower_bound(source_pos);
+                                    token != input_string_tokens.end()
+                                    && token->first < source_offset(p - string_start);
+                                    ++token) {
+                                open_args_tokens.emplace(
+                                    open_args.size() + token->first - source_pos,
+                                    token->second);
+                            }
+                            open_args.append((char *)cur, p + 1 - cur);
+                            macro_line = logical_line_at(p);
+                            cur = p + 1;
+                        } else {
+                            name_loc.first = source_offset(next - string_start);
+                            name_loc.last = name_loc.first;
+                        }
+                        for (const auto &token : expansion_tokens) {
+                            if (token.first >= open) break;
+                            if (string_tokens) {
+                                string_tokens->emplace(output.size() + token.first,
+                                    token.second);
+                            }
                         }
                         output.append(expansion, 0, open);
                         // Like the `)` that ends the invocation, the name is
                         // hidden only by the macros that hide the text here
                         // (Prosser's algorithm), so `t` may be replaced again
-                        t = expansion.substr(open,
-                            expansion.find_last_not_of(" \t\r\n\v\f") + 1 - open);
+                        t = expansion.substr(open, name_end - open);
                         LCOMPILERS_ASSERT(macro_definitions[t].function_like);
-                        name_loc.first = source_offset(next - string_start);
-                        name_loc.last = name_loc.first;
                     }
 
                     // Prepare the end of the interval
