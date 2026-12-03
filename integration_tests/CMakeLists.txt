@@ -1662,6 +1662,7 @@ RUN(NAME real16_softfloat_trunc_01 LABELS gfortran llvm NO_FAST_MATH)
 RUN(NAME real16_softfloat_mul_01 LABELS gfortran llvm)
 RUN(NAME real16_softfloat_extend_01 LABELS gfortran llvm)
 RUN(NAME real16_parameter_array_item_01 LABELS gfortran llvm)
+RUN(NAME parameter_array_section_01 LABELS gfortran llvm) # a variable initialized with a section of a parameter array
 RUN(NAME real16_parameter_matmul_01 LABELS gfortran llvm)
 RUN(NAME real16_parameter_maxloc_01 LABELS gfortran llvm)
 RUN(NAME real16_parameter_findloc_01 LABELS llvm) # not gfortran: GFortran 15.3 folds findloc of a PARAMETER array with a numeric value to 0
