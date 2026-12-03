@@ -2,7 +2,7 @@
 ! assumed-size, explicit-shape, assumed-shape, rank-2 and intent(out)
 ! function character dummies (issue #14209)
 module bindc_char_forward_01_m
-    use, intrinsic :: iso_c_binding, only: c_char, c_null_char
+    use, intrinsic :: iso_c_binding, only: c_char, c_int, c_null_char
     implicit none
     character(:), allocatable :: last_name
 contains
@@ -117,12 +117,12 @@ contains
 
     subroutine fill_c(s) bind(c, name="bindc_char_forward_01_fill")
         character(kind=c_char), intent(inout) :: s(*)
-        if (fill(s, 3) /= 3) error stop 16
+        if (fill(s, 4) /= 4) error stop 16
     end subroutine
 
     subroutine upcase_c(s, n) bind(c, name="bindc_char_forward_01_upcase")
         character(kind=c_char), intent(inout) :: s(*)
-        integer, value :: n
+        integer(c_int), value :: n
         call upcase(s, n)
         call set_last(s)
     end subroutine
@@ -151,7 +151,7 @@ program bindc_char_forward_01
     call check_fixed(four)
     call check_2d(grid)
     call fill_c(four)
-    if (four(1) /= 'A' .or. four(3) /= 'C' .or. four(4) /= 'd') error stop 17
+    if (four(1) /= 'A' .or. four(3) /= 'C' .or. four(4) /= 'D') error stop 17
 
     call upcase_c(buf, 3)
     if (buf(1) /= 'A' .or. buf(2) /= 'B' .or. buf(3) /= 'C') error stop 4
