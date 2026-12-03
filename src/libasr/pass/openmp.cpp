@@ -804,6 +804,16 @@ class InvolvedSymbolsCollector:
         std::set<std::string> contiguity_checked_arrays;
         // Arrays listed in a private or firstprivate clause, with that clause
         std::map<std::string, ASR::omp_clauseType> private_arrays;
+        // Derived-type variables that the region receives by address and refers
+        // to (shared), or copies (private or firstprivate clause), see
+        // create_thread_data_module_omp
+        std::set<std::string> struct_references;
+        std::set<std::string> struct_copies;
+        bool passes_struct_address(const std::string& name) {
+            return struct_references.count(name) || struct_copies.count(name);
+        }
+        // Variables listed in a private or firstprivate clause
+        std::set<std::string> private_clause_vars;
         // Named constants used in the region. They are not data passed to
         // the region; its procedure declares them with their values.
         std::map<std::string, ASR::symbol_t*> named_constants;
@@ -832,9 +842,22 @@ class InvolvedSymbolsCollector:
             return true;
         }
 
+        // A derived-type variable, such as the base of a loop bound `s%n`
+        static bool is_struct_variable(ASR::symbol_t* sym) {
+            ASR::symbol_t* target = ASRUtils::symbol_get_past_external(sym);
+            if (!ASR::is_a<ASR::Variable_t>(*target)) {
+                return false;
+            }
+            ASR::ttype_t* type = ASR::down_cast<ASR::Variable_t>(target)->m_type;
+            return !ASRUtils::is_array(type)
+                && ASR::is_a<ASR::StructType_t>(*ASRUtils::type_get_past_allocatable_pointer(type));
+        }
+
         // Record one variable of a loop bound. Parameters are named constants.
         // Anything else is private, including when the body already recorded it
         // as shared: a shared scalar is outlined as a pointer and is not lowered.
+        // A derived-type variable is not recorded here: as in the body, it is
+        // shared, so that the body can write to its other components.
         void record_loop_bound_var(const ASR::Var_t &x) {
             if (!ASR::is_a<ASR::Variable_t>(*ASRUtils::symbol_get_past_external(x.m_v))) {
                 return;
@@ -858,7 +881,7 @@ class InvolvedSymbolsCollector:
             if (is_block_local(x.m_v)) {
                 return;
             }
-            if (in_loop_bound) {
+            if (in_loop_bound && !is_struct_variable(x.m_v)) {
                 record_loop_bound_var(x);
                 return;
             }
@@ -1922,6 +1945,7 @@ class ParallelRegionVisitor :
                 }
                 for (size_t j = 0; j < n_vars; j++) {
                     std::string var_name = ASRUtils::symbol_name(ASR::down_cast<ASR::Var_t>(vars[j])->m_v);
+                    c.private_clause_vars.insert(var_name);
                     auto sym = c.symbols.find(var_name);
                     if (sym != c.symbols.end() && ASRUtils::is_array(sym->second.first)
                             && !is_program_pointer_array(current_scope, var_name)) {
@@ -2102,13 +2126,28 @@ class ParallelRegionVisitor :
                 if (noncontiguous && !share_descriptors && !is_private) {
                     c->contiguity_checked_arrays.insert(it.first);
                 }
+                // A region that runs before the enclosing procedure continues receives
+                // a non-array, non-allocatable, non-pointer derived-type variable (type
+                // or class, not class(*)) by address in a CPtr member. The data module
+                // imports no derived types, so a member of the variable's own type would
+                // have no type declaration; by address, a polymorphic variable also keeps
+                // its dynamic type. A variable listed in a private or firstprivate clause
+                // gets a copy of the original. Any other one, such as an intent(in)
+                // dummy argument, is shared: the region refers to the original.
+                bool is_struct = share_descriptors && !is_array
+                    && ASR::is_a<ASR::StructType_t>(*it.second.first)
+                    && !ASRUtils::is_unlimited_polymorphic_type(it.second.first);
+                if (is_struct) {
+                    (c->private_clause_vars.count(it.first) ? c->struct_copies
+                        : c->struct_references).insert(it.first);
+                }
                 // Arrays that may be non-contiguous keep their descriptor in a pointer member.
                 // Other arrays and shared/default variables use CPtr.
                 // For private variables, use original type
                 if (shares_descriptor) {
                     sym_type = descriptor_pointer_type(var->m_type);
                     c->descriptor_arrays.insert(it.first);
-                } else if (is_array || is_shared) {
+                } else if (is_array || is_shared || is_struct) {
                     sym_type = b.CPtr();
                 } else {
                     sym_type = it.second.first;
@@ -2186,6 +2225,39 @@ class ParallelRegionVisitor :
                 bool is_array = ASRUtils::is_array(sym_type);
                 bool is_shared = c->variable_accessibility[it.first] == ASR::omp_clauseType::OMPShared;
                 
+                if (c->passes_struct_address(it.first)) {
+                    // call c_f_pointer(tdata%<sym>, original_<sym>)
+                    // <sym> => original_<sym>                       ! shared
+                    // allocate(copy_<sym>, source=original_<sym>)   ! private or firstprivate
+                    // <sym> => copy_<sym>
+                    // call c_f_pointer(c_null_ptr, original_<sym>)
+                    // `<sym>` is a pointer, so that a nested region passes it on like
+                    // any other. A class pointer owns its {vptr, data} wrapper, but
+                    // `original_<sym>` holds the one of the original: it is
+                    // disassociated without freeing it.
+                    ASR::expr_t* var = b.Var(current_scope->get_symbol(it.first));
+                    ASR::symbol_t* declaration = ASRUtils::get_struct_sym_from_struct_expr(var);
+                    ASR::expr_t* original = b.Variable(current_scope,
+                        current_scope->get_unique_name("original_" + it.first),
+                        ASRUtils::TYPE(ASR::make_Pointer_t(al, loc, sym_type)), ASR::intentType::Local,
+                        declaration, ASR::abiType::BindC);
+                    body.push_back(al, b.CPtrToPointer(
+                        ASRUtils::EXPR(ASR::make_StructInstanceMember_t(al, loc, tdata_expr,
+                        sym, ASRUtils::symbol_type(sym), nullptr)), original, nullptr));
+                    ASR::expr_t* target = original;
+                    if (c->struct_copies.count(it.first)) {
+                        target = b.Variable(current_scope,
+                            current_scope->get_unique_name("copy_" + it.first),
+                            ASRUtils::TYPE(ASR::make_Allocatable_t(al, loc, sym_type)),
+                            ASR::intentType::Local, declaration, ASR::abiType::BindC);
+                        body.push_back(al, b.Allocate(target, nullptr, 0, nullptr, original));
+                    }
+                    body.push_back(al, ASRUtils::STMT(ASR::make_Associate_t(al, loc, var, target,
+                        ASR::pointer_bounds_formType::NoPointerBounds)));
+                    body.push_back(al, b.CPtrToPointer(ASRUtils::EXPR(ASR::make_PointerNullConstant_t(
+                        al, loc, b.CPtr(), nullptr)), original, nullptr));
+                    continue;
+                }
                 // Handle private non-array variables (direct value assignment)
                 if (!is_array && !is_shared) {
                     body.push_back(al, copy_value(
@@ -2203,7 +2275,8 @@ class ParallelRegionVisitor :
 
                 ASR::ttype_t* sym_type = it.second.first;
                 bool is_array = ASRUtils::is_array(sym_type);
-                bool is_shared = c->variable_accessibility[it.first] == ASR::omp_clauseType::OMPShared;
+                bool is_shared = c->variable_accessibility[it.first] == ASR::omp_clauseType::OMPShared
+                    && !c->passes_struct_address(it.first);
 
                 if (is_array && c->descriptor_arrays.count(it.first)) {
                     ASR::expr_t* descriptor = ASRUtils::EXPR(ASR::make_StructInstanceMember_t(al, loc, tdata_expr,
@@ -2452,7 +2525,19 @@ class ParallelRegionVisitor :
                     ASRUtils::symbol_get_past_external(current_scope->resolve_symbol(it.first)));
                 bool is_shared = c->variable_accessibility[it.first] == ASR::omp_clauseType::OMPShared && !(var_sym->m_storage == ASR::storage_typeType::Parameter);
 
-                if (is_array) {
+                if (c->passes_struct_address(it.first)) {
+                    // data%<sym> = c_loc(<sym>)
+                    // In an enclosing region `<sym>` is a pointer already.
+                    ASR::expr_t* var = b.Var(current_scope->resolve_symbol(it.first));
+                    if (!ASRUtils::is_pointer(ASRUtils::expr_type(var))) {
+                        var = ASRUtils::EXPR(ASR::make_GetPointer_t(al, loc, var,
+                            ASRUtils::TYPE(ASR::make_Pointer_t(al, loc, sym_type)), nullptr));
+                    }
+                    nested_lowered_body.push_back(b.Assignment(
+                        ASRUtils::EXPR(ASR::make_StructInstanceMember_t(al, loc, data_expr,
+                        sym, ASRUtils::symbol_type(sym), nullptr)),
+                        b.PointerToCPtr(var, ASRUtils::symbol_type(sym))));
+                } else if (is_array) {
                     // Handle arrays (existing logic)
                     ASR::expr_t* array_ref = b.Var(current_scope->resolve_symbol(it.first));
                     if (c->descriptor_arrays.count(it.first)) {
@@ -2509,7 +2594,9 @@ class ParallelRegionVisitor :
                     // Handle shared non-array variables using pointer approach
 
                     // Handle if the Parent OMPRegion have the variable as shared, if yes then it's already a pointer
-                    if(involved_symbols_collector_map[current_scope] && involved_symbols_collector_map[current_scope]->variable_accessibility[it.first] == ASR::omp_clauseType::OMPShared) {
+                    InvolvedSymbolsCollector* parent = involved_symbols_collector_map[current_scope];
+                    if (parent && (parent->variable_accessibility[it.first] == ASR::omp_clauseType::OMPShared
+                            || parent->passes_struct_address(it.first))) {
                         nested_lowered_body.push_back(b.Assignment(
                             ASRUtils::EXPR(ASR::make_StructInstanceMember_t(al, loc, data_expr,
                             sym, ASRUtils::symbol_type(sym), nullptr)),
@@ -2690,7 +2777,8 @@ class ParallelRegionVisitor :
             
             // Declare involved variables with correct types
             for (auto it : involved_symbols) {
-                bool is_shared = c->variable_accessibility[it.first] == ASR::omp_clauseType::OMPShared;
+                bool is_shared = c->variable_accessibility[it.first] == ASR::omp_clauseType::OMPShared
+                    || c->passes_struct_address(it.first);
                 ASR::ttype_t* var_type = it.second.first;
                 if (is_shared && !ASRUtils::is_array(var_type)) {
                     // Declare as pointer for shared non-array variables
@@ -4014,7 +4102,8 @@ class ParallelRegionVisitor :
             
             // Declare involved variables
             for (auto it : involved_symbols) {
-                bool is_shared = c->variable_accessibility[it.first] == ASR::omp_clauseType::OMPShared;
+                bool is_shared = c->variable_accessibility[it.first] == ASR::omp_clauseType::OMPShared
+                    || c->passes_struct_address(it.first);
                 ASR::ttype_t* var_type = it.second.first;
                 if (is_shared && !ASRUtils::is_array(var_type)) {
                     var_type = ASRUtils::TYPE(ASR::make_Pointer_t(al, loc, var_type));
