@@ -1,0 +1,5 @@
+C preprocessor error: no macro name given in #elifdef directive
+ --> tests/errors/cpp_err27.f90:4:9
+  |
+4 | #elifdef
+  |         ^ 

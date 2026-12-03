@@ -296,6 +296,28 @@ void skip_directive_space(unsigned char *&cur) {
     }
 }
 
+// Returns the end of the identifier that starts at `name`, or `name` if
+// none starts there
+unsigned char *identifier_end(unsigned char *name) {
+    if (!(std::isalpha(*name) || *name == '_')) return name;
+    while (std::isalnum(*name) || *name == '_') name++;
+    return name;
+}
+
+// Reports the missing or invalid macro name at `name` (after the blanks and
+// comments) of an #ifdef, #ifndef, #elifdef or #elifndef `directive`
+[[noreturn]] void macro_name_error(unsigned char *string_start,
+        unsigned char *name, const std::string &directive) {
+    Location loc;
+    loc.first = source_offset(name - string_start);
+    loc.last = loc.first;
+    if (*name == '\n' || *name == '\0') {
+        throw PreprocessorError("no macro name given in #" + directive
+            + " directive", loc);
+    }
+    throw PreprocessorError("macro names must be identifiers", loc);
+}
+
 // Parse a macro declaration argument, e.g. in:
 // f(a,b, c,  d /* e */ )
 std::string parse_argument(unsigned char *string_start, unsigned char *old_cur, unsigned char *&cur) {
@@ -1232,16 +1254,9 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 directive_end(string_start, t1, cur);
                 std::string directive_name = token(t2, t1);
                 if (branch_enabled) {
-                    unsigned char *name_start = t1;
-                    skip_directive_space(name_start);
-                    Location loc;
-                    loc.first = source_offset(name_start - string_start);
-                    loc.last = loc.first;
-                    if (*name_start == '\n' || *name_start == '\0') {
-                        throw PreprocessorError("no macro name given in #"
-                            + directive_name + " directive", loc);
-                    }
-                    throw PreprocessorError("macro names must be identifiers", loc);
+                    unsigned char *name = t1;
+                    skip_directive_space(name);
+                    macro_name_error(string_start, name, directive_name);
                 }
                 ConditionalDirective directive;
                 directive.active = false;
@@ -1312,20 +1327,38 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 interval_end_type_0(lm, output.size(), cur-string_start);
                 continue;
             }
-            "#" directive_space* "elif" @t1 directive_rest newline  {
+            // #elifdef NAME and #elifndef NAME (C23) are #elif defined(NAME)
+            // and #elif !defined(NAME)
+            "#" directive_space* @t2 ("elif" | "elifdef" | "elifndef") @t1 directive_rest newline  {
+                std::string directive_name = token(t2, t1);
                 if (ConditionalDirective_stack.size() == 0) {
                     Location loc;
                     loc.first = source_offset(cur - string_start);
                     loc.last = loc.first;
-                    throw PreprocessorError("#elif encountered outside of #ifdef or #ifndef", loc);
+                    throw PreprocessorError("#" + directive_name + " encountered outside of #ifdef or #ifndef", loc);
                 }
                 ConditionalDirective ifdef = ConditionalDirective_stack[ConditionalDirective_stack.size()-1];
                 if (ifdef.active) {
                     if (!ifdef.branch_enabled && !ifdef.enabled_branch_executed) {
-                        unsigned char *expression_end = t1;
-                        bool test_true = evaluate_expression(string_start,
-                            expression_end, macro_definitions, "#elif");
-                        if (expression_end > cur) cur = expression_end;
+                        bool test_true;
+                        if (directive_name == "elif") {
+                            unsigned char *expression_end = t1;
+                            test_true = evaluate_expression(string_start,
+                                expression_end, macro_definitions, "#elif");
+                            if (expression_end > cur) cur = expression_end;
+                        } else {
+                            unsigned char *name = t1;
+                            skip_directive_space(name);
+                            unsigned char *name_end = identifier_end(name);
+                            if (name_end == name) {
+                                directive_end(string_start, t1, cur);
+                                macro_name_error(string_start, name, directive_name);
+                            }
+                            directive_end(string_start, name_end, cur);
+                            bool defined = macro_definitions.find(token(name, name_end))
+                                != macro_definitions.end();
+                            test_true = defined == (directive_name == "elifdef");
+                        }
                         if (test_true) {
                             ifdef.branch_enabled = true;
                             ifdef.enabled_branch_executed = true;
