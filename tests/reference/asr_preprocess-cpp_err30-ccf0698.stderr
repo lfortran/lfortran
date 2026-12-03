@@ -1,0 +1,8 @@
+C preprocessor error: #else after #else
+ --> tests/errors/cpp_err30.f90:5:1
+  |
+5 | #else
+  | ^^^^^ 
+  |
+3 | #if 0
+  | ~ the conditional began here

@@ -636,9 +636,28 @@ struct ConditionalDirective {
     // ConditionalDirective's enabled branch has been executed, now we just need to process
     // and skip all `elif` and `else`.
     bool enabled_branch_executed=false;
+    // The conditional directive's #else has been seen, so it can only be
+    // followed by #endif
+    bool else_seen=false;
     DirectiveType type;
     Location loc;
 };
+
+// A directive `#<directive_name>` from `first` to `last` that follows the
+// #else of the conditional directive `directive`: #else must be the last
+// group of a conditional (C11 6.10.1), whether or not it is skipped
+[[noreturn]] void after_else_error(const ConditionalDirective &directive,
+        const std::string &directive_name, uint32_t first, uint32_t last) {
+    Location loc;
+    loc.first = first;
+    loc.last = last;
+    throw PreprocessorError(diag::Diagnostic(
+        "#" + directive_name + " after #else", diag::Level::Error,
+        diag::Stage::CPreprocessor, {
+            diag::Label("", {loc}),
+            diag::Label("the conditional began here", {directive.loc}, false)
+        }));
+}
 
 namespace {
 
@@ -1310,6 +1329,12 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                     loc.last = loc.first;
                     throw PreprocessorError("#else encountered outside of #ifdef or #ifndef", loc);
                 }
+                if (ConditionalDirective_stack.back().else_seen) {
+                    after_else_error(ConditionalDirective_stack.back(), "else",
+                        source_offset(tok - string_start),
+                        source_offset(t1 - string_start) - 1);
+                }
+                ConditionalDirective_stack.back().else_seen = true;
                 ConditionalDirective ifdef = ConditionalDirective_stack[ConditionalDirective_stack.size()-1];
                 if (ifdef.active) {
                     if (!ifdef.branch_enabled && !ifdef.enabled_branch_executed) {
@@ -1338,6 +1363,11 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                     throw PreprocessorError("#" + directive_name + " encountered outside of #ifdef or #ifndef", loc);
                 }
                 ConditionalDirective ifdef = ConditionalDirective_stack[ConditionalDirective_stack.size()-1];
+                if (ifdef.else_seen) {
+                    after_else_error(ifdef, directive_name,
+                        source_offset(tok - string_start),
+                        source_offset(t1 - string_start) - 1);
+                }
                 if (ifdef.active) {
                     if (!ifdef.branch_enabled && !ifdef.enabled_branch_executed) {
                         bool test_true;

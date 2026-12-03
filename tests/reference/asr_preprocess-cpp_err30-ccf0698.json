@@ -1,0 +1,13 @@
+{
+    "basename": "asr_preprocess-cpp_err30-ccf0698",
+    "cmd": "lfortran --cpp --show-asr --no-color {infile} -o {outfile}",
+    "infile": "tests/errors/cpp_err30.f90",
+    "infile_hash": "2db2ded89fb593ca3cdc10dff907c238da12c76890899d05bb79e345",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "asr_preprocess-cpp_err30-ccf0698.stderr",
+    "stderr_hash": "acb8e2229bf4f1b95fea8515ee73b5c72fdfd2ee9dab2f6c322569a0",
+    "returncode": 2
+}
