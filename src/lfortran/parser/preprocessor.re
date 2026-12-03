@@ -1395,6 +1395,9 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                     loc.last = source_offset(t2-1 - string_start);
                     throw PreprocessorError("Include file '" + filename + "' not found. If an include path is available, please use the `-I` option to specify it.", loc);
                 }
+                // A byte order mark that starts the included file is not
+                // part of its text, which goes into the middle of the output
+                include.erase(0, utf8_bom_size(include));
 
                 // The included file gets locations of its own. While it is
                 // preprocessed it keeps the name of the file being compiled,
