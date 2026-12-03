@@ -653,6 +653,20 @@ void locate_in_include(diag::Diagnostics &diagnostics, size_t first,
     }
 }
 
+// The location manager for the nested run that expands a macro (or the
+// operands of `#line`) at the line `current_line` of the file that `lm`
+// describes. A nested run only reads the file name and the current line of
+// it, and its locations are discarded, so `lm` is not copied: its intervals
+// and newlines grow with the input, which would make preprocessing quadratic.
+LocationManager nested_location_manager(const LocationManager &lm,
+        uint32_t current_line) {
+    LocationManager lm_tmp;
+    lm_tmp.files.emplace_back();
+    lm_tmp.files.back().in_filename = lm.files.back().in_filename;
+    lm_tmp.files.back().current_line = current_line;
+    return lm_tmp;
+}
+
 }
 
 Result<std::string> CPreprocessor::run(const std::string &input, LocationManager &lm,
@@ -924,8 +938,8 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                             it != newlines->end() && *it < end; ++it) {
                         control_newlines.push_back(*it - start);
                     }
-                    LocationManager lm_tmp = lm;
-                    lm_tmp.files.back().current_line = logical_line_at(control_start);
+                    LocationManager lm_tmp = nested_location_manager(lm,
+                        logical_line_at(control_start));
                     Result<std::string> res = run_spliced(token(control_start, control_end),
                         lm_tmp, macro_definitions, diagnostics, true,
                         &control_newlines, logical_filename,
@@ -1322,8 +1336,8 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                         cur++;
                         std::vector<std::string> expanded_args = args;
                         for (size_t i = 0; i < args.size(); i++) {
-                            LocationManager lm_tmp = lm;
-                            lm_tmp.files.back().current_line = macro_line;
+                            LocationManager lm_tmp = nested_location_manager(lm,
+                                macro_line);
                             Result<std::string> res = run_spliced(expanded_args[i], lm_tmp,
                                 macro_definitions, diagnostics, true, nullptr, logical_filename,
                                 token_mode, &argument_tokens[i], hideset);
@@ -1359,9 +1373,8 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                     int i = 0;
                     while (expansion2 != expansion) {
                         expansion2 = expansion;
-                        LocationManager lm_tmp = lm; // Make a copy
-
-                        lm_tmp.files.back().current_line = macro_line;
+                        LocationManager lm_tmp = nested_location_manager(lm,
+                            macro_line);
                         Result<std::string> res = run_spliced(expansion2, lm_tmp,
                             macro_definitions, diagnostics, true, nullptr, logical_filename,
                             token_mode, &expansion_tokens, &expansion_hideset);
