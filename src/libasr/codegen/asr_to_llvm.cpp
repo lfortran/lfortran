@@ -18274,7 +18274,10 @@ public:
             m_new == ASR::array_physical_typeType::StringArraySinglePointer &&
             (m_old == ASR::array_physical_typeType::PointerArray ||
              m_old == ASR::array_physical_typeType::UnboundedPointerArray)) {
-            if (ASRUtils::is_character(*ASRUtils::extract_type(ASRUtils::expr_type(m_arg)))) {
+            // A PointerArray of C characters (a bind(c) c_char dummy array
+            // c(n)) is already the `char*` of the flat buffer.
+            if (ASRUtils::is_character(*ASRUtils::extract_type(ASRUtils::expr_type(m_arg))) &&
+                ASRUtils::get_string_type(m_arg)->m_physical_type != ASR::CChar) {
                 // For character arrays in bind(c) context
                 ASR::ttype_t* old_ttype = ASRUtils::extract_type(ASRUtils::expr_type(m_arg));
                 llvm::Type* str_desc = llvm_utils->get_type_from_ttype_t_util(m_arg, old_ttype, module.get());
@@ -29241,11 +29244,14 @@ public:
 
             // For bind(c) character array arguments passed as Var, extract the raw data pointer
             // from the string descriptor. For other expression types, the conversion may have
-            // already occurred via ArrayPhysicalCast or other mechanisms.
+            // already occurred via ArrayPhysicalCast or other mechanisms. A Var whose elements
+            // are C characters (a bind(c) c_char dummy array) is already the raw data pointer.
             if (orig_arg && x_abi == ASR::abiType::BindC &&
                 ASRUtils::is_character(*orig_arg->m_type) &&
                 ASRUtils::is_array(orig_arg->m_type) &&
-                ASR::is_a<ASR::Var_t>(*x.m_args[i].m_value)) {
+                ASR::is_a<ASR::Var_t>(*x.m_args[i].m_value) &&
+                ASRUtils::get_string_type(ASRUtils::expr_type(
+                    x.m_args[i].m_value))->m_physical_type != ASR::CChar) {
                 ASR::array_physical_typeType phys_type = ASRUtils::extract_physical_type(orig_arg->m_type);
                 if (phys_type == ASR::array_physical_typeType::StringArraySinglePointer ||
                     (phys_type == ASR::array_physical_typeType::PointerArray &&
