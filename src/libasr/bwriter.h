@@ -155,6 +155,11 @@ public:
 
     void write_string(const std::string &t) {
         write_int64(t.size());
+        write_string_body(t);
+    }
+
+    // The characters of a string whose length was written separately.
+    void write_string_body(const std::string &t) {
         s.append(t);
     }
 
@@ -225,8 +230,12 @@ public:
     }
 
     std::string read_string() {
-        size_t n = read_int64();
-        if (pos+n > s.size()) {
+        return read_string_body(read_int64());
+    }
+
+    // Counterpart of BinaryWriter::write_string_body().
+    std::string read_string_body(uint64_t n) {
+        if (n > s.size() - pos) {
             throw LCompilersException("read_string: String is too short for deserialization.");
         }
         std::string r = std::string(&s[pos], n);
@@ -312,6 +321,10 @@ public:
 
     void write_string(const std::string &t) {
         write_int64(t.size());
+        write_string_body(t);
+    }
+
+    void write_string_body(const std::string &t) {
         s.append(t);
         s += " ";
     }
@@ -404,8 +417,11 @@ public:
     }
 
     std::string read_string() {
-        size_t n = read_int64();
-        if (pos+n > s.size()) {
+        return read_string_body(read_int64());
+    }
+
+    std::string read_string_body(uint64_t n) {
+        if (n >= s.size() - pos) {
             throw LCompilersException("read_string: String is too short for deserialization.");
         }
         std::string r = std::string(&s[pos], n);
