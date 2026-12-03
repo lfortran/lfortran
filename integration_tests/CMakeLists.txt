@@ -1812,6 +1812,7 @@ RUN(NAME format_120 LABELS gfortran llvm) # trim() in an implied-DO output list 
 RUN(NAME format_121 LABELS gfortran llvm)
 RUN(NAME format_122 LABELS gfortran llvm) # FORMAT statement starting with a parenthesized group (#17333)
 RUN(NAME format_123 LABELS gfortran llvm) # parentheses inside a quoted string in a format
+RUN(NAME format_124 LABELS gfortran llvm) # E editing rounds the exact value at every d and honors RU/RD (#19665)
 RUN(NAME format_z_real16_leak_01 LABELS gfortran llvm) # Z editing of real(16) must not leak (#17861)
 # GFortran 16 lacks the F2023 LZ/LZP/LZS descriptors (13.8.5).
 RUN(NAME format_leading_zero LABELS llvm)
