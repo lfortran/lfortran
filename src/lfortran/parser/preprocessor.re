@@ -1346,10 +1346,14 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 }
                 if (macro_definitions.find(t) != macro_definitions.end()) {
                     // Skips the blanks (and comments in line controls)
-                    // between a function-like macro name and its `(`
+                    // between a function-like macro name and its `(`. The
+                    // `(` may start a following line, as a newline is white
+                    // space there (C11 6.10.3p10), but not a directive line
+                    // that intervenes, whose `#` ends the search.
                     auto skip_to_arguments = [&](unsigned char *p) {
                         for (;;) {
-                            while (*p == ' ' || *p == '\t'
+                            while (*p == ' ' || *p == '\t' || *p == '\r'
+                                    || *p == '\n'
                                     || (token_mode == CPPTokenMode::LineControl
                                         && std::isspace(*p))) p++;
                             if (token_mode != CPPTokenMode::LineControl
