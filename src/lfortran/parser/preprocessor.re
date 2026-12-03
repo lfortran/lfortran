@@ -2028,7 +2028,8 @@ gfortran's traditional cpp, a quote starts a literal that ends at the
 matching quote or at the end of the line (so a "/*" in it does not start a
 comment), and "//" (Fortran concatenation) is not a comment. `cur` is left
 past the newline that ends the directive, or at the end of the input, and
-the end of the rest (that newline) is returned.
+the end of the rest (that newline) is returned. A comment that does not end
+is reported, also in a skipped group (as gfortran does).
 */
 unsigned char *directive_end(unsigned char *string_start, unsigned char *rest,
         unsigned char *&cur) {
@@ -2048,6 +2049,12 @@ unsigned char *directive_end(unsigned char *string_start, unsigned char *rest,
             ["] [^"\n\x00]* ["]? { continue; }
             ['] [^'\n\x00]* [']? { continue; }
             multi_line_comment { continue; }
+            unterminated_multi_line_comment {
+                Location loc;
+                loc.first = source_offset(tok - string_start);
+                loc.last = loc.first;
+                throw PreprocessorError("Unterminated comment", loc);
+            }
         */
     }
 }
