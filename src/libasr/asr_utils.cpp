@@ -11028,6 +11028,22 @@ ASR::ttype_t* make_Array_t_util(Allocator& al, const Location& loc,
         }
     }
 
+    // A descriptor-backed array (assumed-shape, assumed-rank, allocatable or
+    // pointer) of strings stores its elements' length in the descriptor, so
+    // its elements are string descriptors even when the dummy is a bind(C)
+    // C character one: the C descriptor's elem_len is the length of
+    // `character(kind=c_char, len=*) :: s(:)`, which a plain C character
+    // cannot carry.
+    if(type && ASR::is_a<ASR::String_t>(*type) &&
+            (physical_type == ASR::DescriptorArray ||
+             physical_type == ASR::AssumedRankArray)) {
+        ASR::String_t* str = ASR::down_cast<ASR::String_t>(type);
+        if(str->m_physical_type == ASR::CChar) {
+            type = ASRUtils::TYPE(ASR::make_String_t(al, str->base.base.loc,
+                str->m_kind, str->m_len, str->m_len_kind, ASR::DescriptorString));
+        }
+    }
+
     return ASRUtils::TYPE(ASR::make_Array_t(
         al, loc, type, m_dims, n_dims, physical_type, memory_space));
 }

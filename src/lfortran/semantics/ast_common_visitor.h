@@ -9518,9 +9518,10 @@ public:
         ASR::ttype_t* array = nullptr;
         if (array_type->m_physical_type ==
                 ASR::array_physical_typeType::AssumedRankArray) {
-            array = ASRUtils::TYPE(ASR::make_Array_t(al, loc, element_type,
-                nullptr, 0, ASR::array_physical_typeType::AssumedRankArray,
-                array_type->m_memory_space));
+            array = ASRUtils::make_Array_t_util(al, loc, element_type,
+                nullptr, 0, abi, is_argument,
+                ASR::array_physical_typeType::AssumedRankArray, true, false,
+                true, array_type->m_memory_space);
         } else {
             // An assumed-size array is the only array without its last
             // extent that is not a descriptor.
@@ -15419,9 +15420,9 @@ public:
             }
 
             if (is_assumed_rank) {
-                type = ASRUtils::TYPE(ASR::make_Array_t(al, loc, type,
-                    nullptr, 0,
-                    ASR::array_physical_typeType::AssumedRankArray, ASR::memory_spaceType::Global));
+                type = ASRUtils::make_Array_t_util(
+                    al, loc, type, nullptr, 0, abi, is_argument,
+                    ASR::array_physical_typeType::AssumedRankArray);
             } else {
                 type = ASRUtils::make_Array_t_util(
                     al, loc, type, dims.p, dims.size(), abi, is_argument,

@@ -5811,6 +5811,17 @@ public:
                     " \"StringArraySinglePointer\" must have string physical"
                     " type \"CChar\", not \"DescriptorString\"")
             }
+            // A descriptor-backed array holds its elements' length in the
+            // descriptor, which plain C characters cannot carry.
+            if(x.m_physical_type == ASR::DescriptorArray ||
+                    x.m_physical_type == ASR::AssumedRankArray){
+                ASR::String_t* str = ASR::down_cast<ASR::String_t>(
+                    ASRUtils::extract_type(x.m_type));
+                require(str->m_physical_type == ASR::DescriptorString,
+                    "Array of strings with physical type \"DescriptorArray\""
+                    " or \"AssumedRankArray\" must have string physical type"
+                    " \"DescriptorString\", not \"CChar\"")
+            }
         }
         if(ASRUtils::is_class_type(x.m_type)){
             require(x.m_physical_type != ASR::FixedSizeArray,
