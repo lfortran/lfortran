@@ -596,6 +596,38 @@ filename = "errors/cpp_err14.f90"
 asr_preprocess = true
 
 [[test]]
+filename = "errors/cpp_err15.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "errors/cpp_err16.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "errors/cpp_err17.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "errors/cpp_err18.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "errors/cpp_err19.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "errors/cpp_err20.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "errors/cpp_err21.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "errors/cpp_err22.f90"
+asr_preprocess = true
+
+[[test]]
 filename = "warnings/cpp_warn1.f90"
 asr_preprocess = true
 
@@ -776,6 +808,22 @@ asr_preprocess = true
 filename = "preprocessor24.F90"
 asr_preprocess = true
 cpp_infer = true
+
+[[test]]
+filename = "preprocessor25.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "preprocessor26.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "preprocessor27.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "preprocessor28.f90"
+asr_preprocess = true
 
 [[test]]
 filename = "expr1.f90"

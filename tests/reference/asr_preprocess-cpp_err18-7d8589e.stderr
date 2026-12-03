@@ -1,0 +1,5 @@
+C preprocessor error: invalid digit '9' in octal constant
+ --> tests/errors/cpp_err18.f90:4:10
+  |
+4 | #if 0 && 09
+  |          ^^ 

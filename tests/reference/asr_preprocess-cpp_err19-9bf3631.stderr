@@ -1,0 +1,5 @@
+C preprocessor error: division by zero in #if
+ --> tests/errors/cpp_err19.f90:4:9
+  |
+4 | #elif 1 % (1 - 1)
+  |         ^ 
