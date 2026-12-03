@@ -919,7 +919,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
     for (;;) {
         unsigned char *tok = cur;
         unsigned char *mar;
-        unsigned char *t1, *t2, *t3, *t4;
+        unsigned char *t1, *t2, *t3, *t4, *t5;
         std::string literal;
         if (consume_expanded_string(literal, string_start, cur,
                 &input_string_tokens, nullptr)) {
@@ -1071,9 +1071,14 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 }
                 continue;
             }
-            "#" whitespace? "define" whitespace @t1 name @t2 (whitespace? | whitespace @t3 [^\n\x00]* @t4 ) newline  {
+            "#" whitespace? "define" whitespace @t1 name @t2 (whitespace? | whitespace @t3 [^\n\x00]* | @t5 "/*" [^\n\x00]* ) newline  {
+                if (t5 != nullptr) {
+                    // A comment right after the name separates it from the
+                    // body like a blank (`#define X/**/2`); the body keeps
+                    // the comment, which macro expansion removes.
+                    t3 = t5;
+                }
                 if (t3 != nullptr) {
-                    LCOMPILERS_ASSERT(t4 != nullptr);
                     t4 = directive_end(string_start, t3, cur);
                 }
                 if (!branch_enabled) continue;
