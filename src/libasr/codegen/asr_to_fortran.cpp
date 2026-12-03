@@ -1696,7 +1696,15 @@ public:
             }
             if (emit_type_spec) {
                 has_object_type_spec = true;
-                type_spec += get_type(x.m_args[i].m_type, x.m_args[i].m_sym_subclass);
+                ASR::ttype_t *base_type = ASRUtils::extract_type(x.m_args[i].m_type);
+                if (ASR::is_a<ASR::StructType_t>(*base_type) &&
+                        x.m_args[i].m_sym_subclass != nullptr) {
+                    // An ALLOCATE type-spec uses a bare derived type name;
+                    // get_type() emits declaration syntax (`type(name)`).
+                    type_spec += ASRUtils::symbol_name(x.m_args[i].m_sym_subclass);
+                } else {
+                    type_spec += get_type(x.m_args[i].m_type, x.m_args[i].m_sym_subclass);
+                }
                 type_spec += " :: ";
             }
             if (x.m_args[i].m_len_expr) {
