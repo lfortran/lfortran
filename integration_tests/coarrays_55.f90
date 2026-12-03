@@ -8,5 +8,14 @@ program coarrays_55
     c = get_team(current_team)
     sync team (c)
     sync team (get_team())
+    sync team (foo(get_team()))
     print *, "ok"
+contains
+    function foo(t) result(r)
+        use iso_fortran_env, only: team_type
+        type(team_type), intent(in) :: t
+        type(team_type) :: r
+        sync team (t)
+        r = t
+    end function
 end program

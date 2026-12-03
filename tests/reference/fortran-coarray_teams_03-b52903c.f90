@@ -24,7 +24,7 @@ call __module_prif_prif_sync_all()
 expected_image = [1, 2, 1, 2]
 old_image = lcompilers_prif_this_image()
 team_num = (old_image - 1)/2 + 1
-call __module_prif_prif_get_team(initial)
+initial = lcompilers_prif_get_team()
 call __module_prif_prif_sync_team(initial)
 call __module_prif_prif_sync_team(lcompilers_prif_get_team())
 call __module_prif_prif_form_team(int(team_num, kind=8), team)
