@@ -627,20 +627,22 @@ bool fill_new_args(Vec<ASR::call_arg_t>& new_args, Allocator& al,
                 } else if( ASR::is_a<ASR::Array_t>(*arg_type) ) { // Create dummy array dims
                     ASR::Array_t* array_t = ASR::down_cast<ASR::Array_t>(arg_type);
                     ASR::ttype_t* element_type = array_t->m_type;
-                    ASR::symbol_t* struct_sym = arg_decl ?
-                        ASRUtils::symbol_get_past_external(arg_decl) : nullptr;
                     if( ASRUtils::is_class_type(element_type) &&
-                            !ASRUtils::is_unlimited_polymorphic_type(element_type) &&
-                            struct_sym && ASR::is_a<ASR::Struct_t>(*struct_sym) &&
-                            !ASR::down_cast<ASR::Struct_t>(struct_sym)->m_is_abstract ) {
+                            !ASRUtils::is_unlimited_polymorphic_type(element_type) ) {
+                        // ASR verification requires a struct-typed variable
+                        // to have a type declaration
+                        LCOMPILERS_ASSERT(arg_decl != nullptr);
+                        ASR::symbol_t* struct_sym = ASRUtils::symbol_get_past_external(arg_decl);
                         // A local non-allocatable polymorphic array has no
                         // dynamic type, so the placeholder is an array of
-                        // the declared type instead
-                        ASR::StructType_t* struct_type = ASR::down_cast<ASR::StructType_t>(element_type);
-                        element_type = ASRUtils::TYPE(ASR::make_StructType_t(al,
-                            element_type->base.loc, struct_type->m_data_member_types,
-                            struct_type->n_data_member_types, struct_type->m_member_function_types,
-                            struct_type->n_member_function_types, true, false));
+                        // the declared type instead. An abstract declared
+                        // type cannot have such an array, so its placeholder
+                        // keeps the dummy's type (#19681).
+                        if( ASR::is_a<ASR::Struct_t>(*struct_sym) &&
+                                !ASR::down_cast<ASR::Struct_t>(struct_sym)->m_is_abstract ) {
+                            element_type = ASRUtils::make_StructType_t_util(al,
+                                element_type->base.loc, arg_decl, true);
+                        }
                     }
                     Vec<ASR::dimension_t> dims;
                     dims.reserve(al, array_t->n_dims);
