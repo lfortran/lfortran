@@ -1139,7 +1139,9 @@ class ASRBuilder {
             nullptr, nullptr, nullptr));
     }
 
-    ASR::stmt_t *Allocate(ASR::expr_t *m_a, ASR::dimension_t* m_dims, size_t n_dims, ASR::expr_t* len_expr = nullptr) {
+    // `allocate(m_a(m_dims), source=source)`; source may be nullptr
+    ASR::stmt_t *Allocate(ASR::expr_t *m_a, ASR::dimension_t* m_dims, size_t n_dims,
+            ASR::expr_t* len_expr = nullptr, ASR::expr_t* source = nullptr) {
         Vec<ASR::alloc_arg_t> alloc_args; alloc_args.reserve(al, 1);
         ASR::alloc_arg_t alloc_arg;
         alloc_arg.loc = loc;
@@ -1153,7 +1155,7 @@ class ASRBuilder {
         alloc_arg.n_codims = 0;
         alloc_args.push_back(al, alloc_arg);
         return STMT(ASR::make_Allocate_t(al, loc, alloc_args.p, 1,
-            nullptr, nullptr, nullptr));
+            nullptr, nullptr, source));
     }
     ASR::ttype_t* allocatable(ASR::ttype_t* type){
         return ASRUtils::TYPE(ASR::make_Allocatable_t(al, loc, type));
