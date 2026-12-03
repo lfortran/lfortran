@@ -12102,7 +12102,12 @@ public:
                 // OR character(len=4)     !> set char length to 4
                 // OR character :: x(2)*3  !> set char length to 3
                 // OR character(1) x*(d+1) !> set char length to d+1 expression
-                if (is_char_type && s.m_length) {
+                // `character :: x*(g(n))` with `g` a generic of the host module:
+                // determine_type postponed this length, so it is resolved
+                // later and must not be visited (and rejected) here.
+                bool length_postponed = s.m_length && is_char_type
+                    && is_funcCall_to_unresolved_genereicProcedure(s.m_length);
+                if (is_char_type && s.m_length && !length_postponed) {
                     this->visit_expr(*s.m_length);
                     char_length = ASRUtils::EXPR(tmp);
                     check_character_length_expr(char_length,
@@ -12120,7 +12125,7 @@ public:
                         type = ASRUtils::with_changed<ASR::String_t>(al, type,
                             [&](ASR::String_t &str) { str.m_len = char_length; });
                     }
-                } else if (s.m_length) {
+                } else if (s.m_length && !length_postponed) {
                     diag.add(Diagnostic(
                         "length specifier is only valid for character type",
                         Level::Error, Stage::Semantic, {
