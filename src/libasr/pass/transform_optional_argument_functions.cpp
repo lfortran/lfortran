@@ -630,6 +630,24 @@ bool fill_new_args(Vec<ASR::call_arg_t>& new_args, Allocator& al,
                         ASR::down_cast<ASR::Array_t>(arg_type)->m_type);
                 } else if( ASR::is_a<ASR::Array_t>(*arg_type) ) { // Create dummy array dims
                     ASR::Array_t* array_t = ASR::down_cast<ASR::Array_t>(arg_type);
+                    ASR::ttype_t* element_type = array_t->m_type;
+                    if( ASRUtils::is_class_type(element_type) &&
+                            !ASRUtils::is_unlimited_polymorphic_type(element_type) ) {
+                        // ASR verification requires a struct-typed variable
+                        // to have a type declaration
+                        LCOMPILERS_ASSERT(arg_decl != nullptr);
+                        ASR::symbol_t* struct_sym = ASRUtils::symbol_get_past_external(arg_decl);
+                        // A local non-allocatable polymorphic array has no
+                        // dynamic type, so the placeholder is an array of
+                        // the declared type instead. An abstract declared
+                        // type cannot have such an array, so its placeholder
+                        // keeps the dummy's type (#19681).
+                        if( ASR::is_a<ASR::Struct_t>(*struct_sym) &&
+                                !ASR::down_cast<ASR::Struct_t>(struct_sym)->m_is_abstract ) {
+                            element_type = ASRUtils::make_StructType_t_util(al,
+                                element_type->base.loc, arg_decl, true);
+                        }
+                    }
                     Vec<ASR::dimension_t> dims;
                     dims.reserve(al, array_t->n_dims);
                     for( int i = 0; i < (int)array_t->n_dims; i++ ) {
@@ -642,8 +660,8 @@ bool fill_new_args(Vec<ASR::call_arg_t>& new_args, Allocator& al,
                         dims.push_back(al, dim);
                     }
                     arg_type = ASRUtils::TYPE(ASR::make_Array_t(al, arg_type->base.loc,
-                                array_t->m_type, dims.p, dims.size(),
-                                (ASRUtils::is_character(*array_t->m_type) || ASRUtils::is_class_type(array_t->m_type))
+                                element_type, dims.p, dims.size(),
+                                (ASRUtils::is_character(*element_type) || ASRUtils::is_class_type(element_type))
                                     ? ASR::PointerArray : ASR::FixedSizeArray, ASR::memory_spaceType::Global));
                 }
                 ASR::expr_t* m_arg_i = PassUtils::create_auxiliary_variable(
