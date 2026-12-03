@@ -711,6 +711,26 @@ bool fill_new_args(Vec<ASR::call_arg_t>& new_args, Allocator& al,
                                 != sym2optionalargidx[&(owning_function->base)].end() ) {
                         is_present = owning_function->m_args[k + 1];
                         is_present_of_owning_dummy = true;
+                    } else if( k_found &&
+                            ASRUtils::get_FunctionType(owning_function)->m_abi ==
+                                ASR::abiType::BindC &&
+                            ASR::is_a<ASR::Variable_t>(*ASR::down_cast<ASR::Var_t>(
+                                owning_function->m_args[k])->m_v) &&
+                            ASRUtils::EXPR2VAR(owning_function->m_args[k])->m_presence ==
+                                ASR::presenceType::Optional ) {
+                        // An optional dummy of a bind(c) procedure has no
+                        // presence argument: it is absent when its pointer
+                        // is null, which present() checks.
+                        Vec<ASR::expr_t*> present_args;
+                        present_args.reserve(al, 1);
+                        present_args.push_back(al, ASRUtils::EXPR(ASR::make_Var_t(al,
+                            x.m_args[i].loc, ASR::down_cast<ASR::Var_t>(
+                                owning_function->m_args[k])->m_v)));
+                        is_present = ASRUtils::EXPR(ASR::make_IntrinsicElementalFunction_t(
+                            al, x.m_args[i].loc,
+                            static_cast<int64_t>(ASRUtils::IntrinsicElementalFunctions::Present),
+                            present_args.p, present_args.n, 0, logical_t, nullptr));
+                        is_present_of_owning_dummy = true;
                     }
                     if( k_found ) {
                         break;
