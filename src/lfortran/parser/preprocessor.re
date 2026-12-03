@@ -561,6 +561,9 @@ namespace {
 bool evaluate_expression(unsigned char *string_start, unsigned char *&cur,
     const cpp_symtab &macro_definitions, const std::string &directive);
 
+unsigned char *directive_end(unsigned char *string_start, unsigned char *rest,
+    unsigned char *&cur);
+
 }
 
 namespace {
@@ -1022,10 +1025,13 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 continue;
             }
             "#" whitespace? "define" whitespace @t1 name @t2 (whitespace? | whitespace @t3 [^\n\x00]* @t4 ) newline  {
+                if (t3 != nullptr) {
+                    LCOMPILERS_ASSERT(t4 != nullptr);
+                    t4 = directive_end(string_start, t3, cur);
+                }
                 if (!branch_enabled) continue;
                 std::string macro_name = token(t1, t2), macro_subs;
                 if (t3 != nullptr) {
-                    LCOMPILERS_ASSERT(t4 != nullptr);
                     macro_subs = token(t3, t4);
                 }
                 CPPMacro fn;
@@ -1036,6 +1042,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 continue;
             }
             "#" whitespace? "define" whitespace @t1 name @t2 @t3 "=" [^\n\x00]* @t4 newline  {
+                t4 = directive_end(string_start, t3, cur);
                 if (!branch_enabled) continue;
                 std::string macro_name = token(t1, t2),
                         macro_subs = token(t3, t4);
@@ -1047,6 +1054,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 continue;
             }
             "#" whitespace? "define" whitespace @t1 name @t2 '(' whitespace? ')' whitespace? @t3 [^\n\x00]* @t4 newline  {
+                t4 = directive_end(string_start, t3, cur);
                 if (!branch_enabled) continue;
                 std::string macro_name = token(t1, t2),
                         macro_subs = token(t3, t4);
@@ -1059,6 +1067,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 continue;
             }
             "#" whitespace? "define" whitespace @t1 name @t2 '(' whitespace? name whitespace? (',' whitespace? name whitespace?)* ')' whitespace? @t3 [^\n\x00]* @t4 newline  {
+                t4 = directive_end(string_start, t3, cur);
                 if (!branch_enabled) continue;
                 std::string macro_name = token(t1, t2),
                         macro_subs = token(t3, t4);
@@ -1084,6 +1093,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 continue;
             }
             "#" whitespace? "ifdef" whitespace @t1 name @t2 [^\n\x00]* newline {
+                directive_end(string_start, t2, cur);
                 ConditionalDirective ifdef;
                 ifdef.active = branch_enabled;
                 ifdef.type = DirectiveType::Ifdef;
@@ -1110,6 +1120,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 continue;
             }
             "#" whitespace? "ifndef" whitespace @t1 name @t2 [^\n\x00]* newline {
+                directive_end(string_start, t2, cur);
                 ConditionalDirective ifndef;
                 ifndef.active = branch_enabled;
                 ifndef.type = DirectiveType::Ifndef;
@@ -1158,6 +1169,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                     }
                     branch_enabled = if_directive.branch_enabled;
                 } else {
+                    directive_end(string_start, t1, cur);
                     if_directive.branch_enabled = false;
                 }
                 ConditionalDirective_stack.push_back(if_directive);
@@ -1211,11 +1223,13 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                             ifdef.branch_enabled = false;
                         }
                     } else {
+                        directive_end(string_start, t1, cur);
                         ifdef.branch_enabled = false;
                     }
                     branch_enabled = ifdef.branch_enabled;
                     ConditionalDirective_stack[ConditionalDirective_stack.size()-1] = ifdef;
                 } else {
+                    directive_end(string_start, t1, cur);
                     continue;
                 }
 
@@ -1265,6 +1279,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                     { diag::Label("", {loc}) }));
             }
             "#" whitespace? "include" whitespace ["<] @t1 [^">\x00]* @t2 [">] [^\n\x00]* newline {
+                directive_end(string_start, t2 + 1, cur);
                 if (!branch_enabled) continue;
                 std::string filename = token(t1, t2);
                 std::vector<std::filesystem::path> include_dirs;
@@ -2004,6 +2019,20 @@ std::vector<CPPExprToken> lex_expression(unsigned char *string_start, unsigned c
             return tokens;
         }
     }
+}
+
+/*
+Finds the end of a directive whose rest starts at `rest` the same way as
+for an #if expression: a comment can continue on the following lines, which
+the directive then includes. `cur` is left past the newline that ends the
+directive, or at the end of the input, and the end of the rest (that newline)
+is returned.
+*/
+unsigned char *directive_end(unsigned char *string_start, unsigned char *rest,
+        unsigned char *&cur) {
+    cur = rest;
+    lex_expression(string_start, cur);
+    return cur[-1] == '\n' ? cur - 1 : cur;
 }
 
 std::vector<CPPExprToken> lex_macro_body(const std::string &body) {
