@@ -9,6 +9,7 @@
 
 #include <lfortran/parser/parser.h>
 #include <lfortran/parser/parser.tab.hh>
+#include <lfortran/parser/preprocessor.h>
 #include <libasr/bigint.h>
 
 using LCompilers::LFortran::parse;
@@ -1564,4 +1565,35 @@ TEST_CASE("Interactive I/O statement") {
         *prog->m_items[0]));
     CHECK(LCompilers::LFortran::AST::is_a<LCompilers::LFortran::AST::Close_t>(
         *prog->m_items[1]));
+}
+
+TEST_CASE("cpp: an unterminated literal in a macro argument list") {
+    // The apostrophe starts a character literal that ends at the end of the
+    // input. The bytes after the terminating '\0', still in the string's
+    // buffer, would close the argument list if they were read.
+    std::vector<std::string> sources = {
+        "#define f(a) a\nx = f(1 + & ! it's\n  2)\n",
+        "#define f(a) a\nx = f((1 + & ! it's\n  2))\n",
+    };
+    for (const std::string &source : sources) {
+        INFO(source);
+        std::string input = source + std::string(1, '\0') + "))\n";
+        input.resize(source.size());
+        LCompilers::CompilerOptions compiler_options;
+        LCompilers::LFortran::CPreprocessor cpp(compiler_options);
+        LCompilers::LocationManager lm;
+        LCompilers::LocationManager::FileLocations fl;
+        fl.in_filename = "input.F90";
+        lm.files.push_back(fl);
+        lm.file_ends.push_back(input.size());
+        LCompilers::diag::Diagnostics diagnostics;
+        Result<std::string> res = cpp.run(input, lm, cpp.macro_definitions,
+            diagnostics);
+        CHECK(!res.ok);
+        CHECK(diagnostics.diagnostics.size() == 1);
+        if (!diagnostics.diagnostics.empty()) {
+            CHECK(diagnostics.diagnostics[0].stage
+                == LCompilers::diag::Stage::CPreprocessor);
+        }
+    }
 }

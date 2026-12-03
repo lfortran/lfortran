@@ -382,6 +382,9 @@ std::string match_parentheses(unsigned char *string_start, unsigned char *&cur,
             LCOMPILERS_ASSERT(*cur == ')')
         } else if (*cur == '"' || *cur == '\'') {
             consume_string_literal(arg, cur, string_start, input_tokens);
+            // An unterminated literal ends at the end of the input,
+            // which the check at the top of the loop reports
+            if (*cur == '\0') continue;
         } else {
             arg += *cur;
         }
@@ -417,6 +420,9 @@ std::string parse_argument2(unsigned char *string_start, unsigned char *old_cur,
             LCOMPILERS_ASSERT(*cur == ')')
         } else if (*cur == '"' || *cur == '\'') {
             consume_string_literal(arg, cur, string_start, input_tokens);
+            // An unterminated literal ends at the end of the input,
+            // which the check at the top of the loop reports
+            if (*cur == '\0') continue;
         } else {
             arg += *cur;
         }
