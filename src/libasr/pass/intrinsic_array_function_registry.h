@@ -2729,6 +2729,15 @@ namespace Cshift {
         return actual_dim;
     }
 
+    // `shift` converted to the descriptor index kind, which the shift loops use
+    static inline ASR::expr_t* shift_to_index_kind(ASRBuilder &b,
+            ASR::expr_t* shift, int index_kind) {
+        if (ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(shift)) == index_kind) {
+            return shift;
+        }
+        return b.i2i_t(shift, b.int_type(index_kind));
+    }
+
     static inline ASR::stmt_t* create_do_loop_helper_cshift_array_shift(
             Allocator &al, const Location &loc,
             std::vector<ASR::expr_t*> do_loop_variables, ASR::expr_t* j,
@@ -2765,7 +2774,8 @@ namespace Cshift {
             return b.DoLoop(do_loop_variables[curr_idx],
                 b.GetLBound(array, actual_dim, index_kind),
                 b.GetUBound(array, actual_dim, index_kind), {
-                    b.Assignment(shift_val, b.ArrayItem_01(shift, shift_vars)),
+                    b.Assignment(shift_val, shift_to_index_kind(b,
+                        b.ArrayItem_01(shift, shift_vars), index_kind)),
                     b.If(b.Lt(shift_val, b.i_idx(0, index_kind)), {
                         b.Assignment(shift_val, b.Add(shift_val,
                             b.GetUBound(array, shifting_dim, index_kind)))
@@ -3113,8 +3123,8 @@ namespace Cshift {
             new_args.push_back(al, m_args[1]);
             return b.Call(fn_sym, new_args, return_type, nullptr);
         }
-        body.push_back(al, b.Assignment(shift_val, args[1]));
-        body.push_back(al, b.If(b.Lt(args[1], b.i_idx(0, index_kind)), {
+        body.push_back(al, b.Assignment(shift_val, shift_to_index_kind(b, args[1], index_kind)));
+        body.push_back(al, b.If(b.Lt(shift_val, b.i_idx(0, index_kind)), {
             b.Assignment(shift_val, b.Add(shift_val, b.GetUBound(args[0], shifting_dim, index_kind)))
         }, {
             b.Assignment(shift_val, shift_val)
@@ -3875,7 +3885,8 @@ namespace Eoshift {
                 b.ArrayItem_01(result, res_vars), boundary);
             ASR::expr_t* lb = b.GetLBound(args[0], shifting_dim, index_kind);
             std::vector<ASR::stmt_t*> inner_body;
-            inner_body.push_back(b.Assignment(shift_val, b.ArrayItem_01(args[1], do_loop_variables)));
+            inner_body.push_back(b.Assignment(shift_val, Cshift::shift_to_index_kind(b,
+                b.ArrayItem_01(args[1], do_loop_variables), index_kind)));
             inner_body.push_back(b.Assignment(abs_shift, shift_val));
             inner_body.push_back(b.Assignment(abs_shift_val, shift_val));
             inner_body.push_back(b.If(b.Lt(shift_val, b.i_idx(0, index_kind)), {
@@ -3919,11 +3930,11 @@ namespace Eoshift {
             return b.Call(fn_sym, new_args, return_type, nullptr);
         }
 
-        body.push_back(al, b.Assignment(shift_val, args[1]));
+        body.push_back(al, b.Assignment(shift_val, Cshift::shift_to_index_kind(b, args[1], index_kind)));
         body.push_back(al, b.Assignment(abs_shift, shift_val));
         body.push_back(al, b.Assignment(abs_shift_val, shift_val));
 
-        body.push_back(al, b.If(b.Lt(args[1], b.i_idx(0, index_kind)), {
+        body.push_back(al, b.If(b.Lt(shift_val, b.i_idx(0, index_kind)), {
             b.Assignment(shift_val, b.Add(shift_val, b.GetUBound(args[0], shifting_dim, index_kind))),
             b.Assignment(abs_shift, b.Mul(abs_shift, b.i_idx(-1, index_kind)))
         }, {
