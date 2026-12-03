@@ -562,7 +562,7 @@ bool evaluate_expression(unsigned char *string_start, unsigned char *&cur,
     const cpp_symtab &macro_definitions, const std::string &directive);
 
 unsigned char *directive_end(unsigned char *string_start, unsigned char *rest,
-    unsigned char *&cur);
+    unsigned char *&cur, std::string *text=nullptr);
 
 }
 
@@ -973,7 +973,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
             line_control_space = [ \t\v\f\r] | multi_line_comment;
             "#" line_control_space* @t1 ("line" line_control_space | digits) {
                 if (!branch_enabled) {
-                    while (*cur != '\0' && *cur != '\n') cur++;
+                    directive_end(string_start, cur, cur);
                     continue;
                 }
                 bool marker = std::isdigit(*t1);
@@ -1254,9 +1254,10 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 interval_end_type_0(lm, output.size(), cur-string_start);
                 continue;
             }
-            "#" whitespace? "warning" [ \t\v\r]* @t1 [^\n\x00]* @t2 newline {
+            "#" whitespace? "warning" [ \t\v\r]* @t1 [^\n\x00]* newline {
+                std::string msg;
+                directive_end(string_start, t1, cur, &msg);
                 if (!branch_enabled) continue;
-                std::string msg = token(t1, t2);
                 Location loc;
                 loc.first = source_offset(tok - string_start);
                 loc.last = source_offset((cur > string_start ? cur - 1 : cur) - string_start);
@@ -1267,9 +1268,10 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 interval_end_type_0(lm, output.size(), cur-string_start);
                 continue;
             }
-            "#" whitespace? "error" [ \t\v\r]* @t1 [^\n\x00]* @t2 newline {
+            "#" whitespace? "error" [ \t\v\r]* @t1 [^\n\x00]* newline {
+                std::string msg;
+                directive_end(string_start, t1, cur, &msg);
                 if (!branch_enabled) continue;
-                std::string msg = token(t1, t2);
                 Location loc;
                 loc.first = source_offset(tok - string_start);
                 loc.last = source_offset((cur > string_start ? cur - 1 : cur) - string_start);
@@ -2031,10 +2033,15 @@ quote does not end the literal. "//" (Fortran concatenation) is not a
 comment. `cur` is left past the newline that ends the directive, or at the
 end of the input, and the end of the rest (that newline) is returned. A
 comment that does not end is reported, also in a skipped group (as gfortran
-does).
+does). If `text` is given, the rest is appended to it, with each comment and
+the blanks around it replaced by one blank and without trailing blanks.
 */
 unsigned char *directive_end(unsigned char *string_start, unsigned char *rest,
-        unsigned char *&cur) {
+        unsigned char *&cur, std::string *text) {
+    auto finish = [&](unsigned char *rest_end) {
+        if (text) text->erase(text->find_last_not_of(" \t\v\r") + 1);
+        return rest_end;
+    };
     cur = rest;
     for (;;) {
         unsigned char *tok = cur;
@@ -2046,12 +2053,21 @@ unsigned char *directive_end(unsigned char *string_start, unsigned char *rest,
             re2c:yyfill:enable = 0;
             re2c:define:YYCTYPE = "unsigned char";
 
-            * { continue; }
-            end { cur = tok; return cur; }
-            newline { return tok; }
-            ["] ([^"\\\n\x00] | "\\" [^\n\x00])* ["]? { continue; }
-            ['] ([^'\\\n\x00] | "\\" [^\n\x00])* [']? { continue; }
-            multi_line_comment { continue; }
+            * { if (text) text->append(token(tok, cur)); continue; }
+            end { cur = tok; return finish(cur); }
+            newline { return finish(tok); }
+            ["] ([^"\\\n\x00] | "\\" [^\n\x00])* ["]? {
+                if (text) text->append(token(tok, cur));
+                continue;
+            }
+            ['] ([^'\\\n\x00] | "\\" [^\n\x00])* [']? {
+                if (text) text->append(token(tok, cur));
+                continue;
+            }
+            (whitespace? multi_line_comment)+ whitespace? {
+                if (text) *text += ' ';
+                continue;
+            }
             unterminated_multi_line_comment {
                 Location loc;
                 loc.first = source_offset(tok - string_start);
