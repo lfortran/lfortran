@@ -4,6 +4,7 @@
 module bindc_char_assumed_len_03_m
     use iso_c_binding, only: c_char, c_int
     implicit none
+    integer :: ncalls = 0
     interface
         integer(c_int) function c_two(s) bind(c, name="bcal03_c_two")
             import :: c_char, c_int
@@ -13,6 +14,11 @@ module bindc_char_assumed_len_03_m
             import :: c_char, c_int
             integer(c_int), value :: n
             character(kind=c_char, len=*) :: s(n)
+        end function
+        integer(c_int) function c_nref(n, s) bind(c, name="bcal03_c_nref")
+            import :: c_char, c_int
+            integer(c_int) :: n
+            character(kind=c_char, len=*) :: s(n - 1)
         end function
         integer(c_int) function c_size(s) bind(c, name="bcal03_c_size")
             import :: c_char, c_int
@@ -54,6 +60,22 @@ contains
         if (size(s) /= n) error stop 41
         if (s(n) /= "ghi") error stop 42
     end subroutine
+
+    subroutine f_nref(n, s) bind(c, name="bcal03_f_nref")
+        integer(c_int) :: n
+        character(kind=c_char, len=*) :: s(n - 1)
+        if (len(s) /= 3) error stop 60
+        if (size(s) /= 2 .or. n /= 3) error stop 61
+        if (s(1) /= "abc" .or. s(2) /= "def") error stop 62
+    end subroutine
+
+    ! Counts its references, so that a test can check that an actual
+    ! argument is evaluated once.
+    integer(c_int) function next(k)
+        integer, intent(in) :: k
+        ncalls = ncalls + 1
+        next = k
+    end function
 
     subroutine f_default(s) bind(c, name="bcal03_f_default")
         character(len=*) :: s(2)
@@ -108,5 +130,16 @@ program bindc_char_assumed_len_03
     call f_n(x3(2:3), 2)
     call f_default(d)
     call f_default(["hello", "there"])
+
+    ! An actual whose value an extent depends on is evaluated once
+    ncalls = 0
+    if (c_n(x3, next(3)) /= 0) error stop 12
+    if (ncalls /= 1) error stop 13
+    if (c_nref(next(3), x3(1:2)) /= 0) error stop 14
+    if (ncalls /= 2) error stop 15
+    call f_n(x3, next(3))
+    if (ncalls /= 3) error stop 16
+    call f_nref(next(3), x3(1:2))
+    if (ncalls /= 4) error stop 17
     print *, "ok"
 end program

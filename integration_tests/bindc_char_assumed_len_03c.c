@@ -42,6 +42,13 @@ int bcal03_c_n(CFI_cdesc_t *s, int n) {
     return check(s, 1, 3, ext, ext, "abcdefghi");
 }
 
+/* integer(c_int) :: n; character(kind=c_char, len=*) :: s(n - 1) */
+int bcal03_c_nref(int *n, CFI_cdesc_t *s) {
+    CFI_index_t ext[1] = {*n - 1};
+    if (*n != 3) return 9;
+    return check(s, 1, 3, ext, ext, "abcdef");
+}
+
 /* character(kind=c_char, len=*) :: s(*) */
 int bcal03_c_size(CFI_cdesc_t *s) {
     CFI_index_t ext[1] = {-1}, actual[1] = {3};
