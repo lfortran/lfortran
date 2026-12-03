@@ -14638,6 +14638,35 @@ void Call_t_body(Allocator& al, ASR::symbol_t* a_name,
                                                                             dimensions,
                                                                             cast_physical_type,
                                                                             true);
+                // A `StringArraySinglePointer` actual is one flat buffer of C
+                // characters, while a dummy with string descriptor elements
+                // takes a string descriptor over its characters. The cast
+                // converts the one into the other, so its result has the
+                // dummy's string physical type. The descriptor holds the
+                // element length, which an assumed-length actual does not
+                // give; the LLVM backend reports such a cast as unsupported.
+                if (arg_array_t->m_physical_type ==
+                        ASR::array_physical_typeType::StringArraySinglePointer &&
+                    cast_physical_type !=
+                        ASR::array_physical_typeType::StringArraySinglePointer &&
+                    ASRUtils::is_character(*orig_arg_type) &&
+                    ASRUtils::get_string_type(orig_arg_type)->m_physical_type ==
+                        ASR::DescriptorString &&
+                    ASR::is_a<ASR::Array_t>(*cast_target_type)) {
+                    ASR::Array_t* cast_array_t = ASR::down_cast<ASR::Array_t>(
+                        cast_target_type);
+                    ASR::String_t* cast_str = ASRUtils::get_string_type(
+                        cast_target_type);
+                    ASR::ttype_t* descriptor_str = ASRUtils::TYPE(ASR::make_String_t(
+                        al, cast_str->base.base.loc, cast_str->m_kind,
+                        cast_str->m_len, cast_str->m_len_kind,
+                        ASR::DescriptorString));
+                    cast_target_type = ASRUtils::TYPE(ASR::make_Array_t(al,
+                        cast_array_t->base.base.loc, descriptor_str,
+                        cast_array_t->m_dims, cast_array_t->n_dims,
+                        cast_array_t->m_physical_type,
+                        cast_array_t->m_memory_space));
+                }
                 // For assumed-rank allocatable/pointer parameters, preserve the
                 // Allocatable/Pointer wrapper so the LLVM backend knows to use
                 // pointer-to-pointer semantics (%array.15**).

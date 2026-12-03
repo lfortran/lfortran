@@ -18209,8 +18209,32 @@ public:
             tmp = target_desc;
             }
         } else if (
+            (m_new == ASR::array_physical_typeType::PointerArray ||
+             m_new == ASR::array_physical_typeType::UnboundedPointerArray) &&
+            m_old == ASR::array_physical_typeType::StringArraySinglePointer &&
+            ASRUtils::is_character(*m_type) &&
+            ASRUtils::get_string_type(m_type)->m_physical_type ==
+                ASR::DescriptorString &&
+            ASRUtils::get_string_type(m_type)->m_len) {
+            // A StringArraySinglePointer is the `char*` of one flat buffer of
+            // C characters. An array of descriptor strings is one string
+            // descriptor over such a buffer, holding the element length.
+            llvm::Value* data = tmp;
+            int64_t ptr_loads_copy = ptr_loads;
+            ptr_loads = 2;
+            this->visit_expr_wrapper(
+                ASRUtils::get_string_type(m_type)->m_len, true);
+            ptr_loads = ptr_loads_copy;
+            llvm::Value* len = builder->CreateSExtOrTrunc(tmp,
+                llvm::Type::getInt64Ty(context));
+            tmp = llvm_utils->create_string_descriptor(data, len,
+                "c_char_array_desc");
+        } else if (
             m_new == ASR::array_physical_typeType::PointerArray &&
-            m_old == ASR::array_physical_typeType::StringArraySinglePointer) {
+            m_old == ASR::array_physical_typeType::StringArraySinglePointer &&
+            !(ASRUtils::is_character(*m_type) &&
+              ASRUtils::get_string_type(m_type)->m_physical_type ==
+                ASR::DescriptorString)) {
             // A StringArraySinglePointer is the `char*` of one flat buffer of
             // C characters, which is also how a PointerArray of C characters
             // is represented.
