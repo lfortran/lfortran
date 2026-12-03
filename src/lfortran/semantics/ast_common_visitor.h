@@ -21541,6 +21541,11 @@ public:
                             elem_type, dims.p, dims.size(), ASR::abiType::Source, false, 
                             ASR::array_physical_typeType::DescriptorArray, false, false, true
                             );
+                        if (intrinsic_name == "move_alloc" && rank > 0 &&
+                                ASRUtils::is_allocatable(variable->m_type)) {
+                            desc_type = ASRUtils::TYPE(ASR::make_Allocatable_t(al,
+                                arg_expr->base.loc, desc_type));
+                        }
                         ASR::asr_t* array_cast = ASRUtils::make_ArrayPhysicalCast_t_util(
                             al, arg_expr->base.loc, temp, ASR::array_physical_typeType::AssumedRankArray,
                             ASR::array_physical_typeType::DescriptorArray, desc_type, nullptr
@@ -30890,7 +30895,7 @@ public:
             ASR::expr_t *expr = nullptr;
             if (!is_nil) {
                 this->visit_expr(*kwargs[i].m_value);
-                expr = ASRUtils::EXPR(tmp);
+                expr = cast_assumed_rank_selector(ASRUtils::EXPR(tmp));
             }
             std::string name = to_lower(kwargs[i].m_arg);
             auto search = std::find(fn_args2.begin(), fn_args2.end(), name);

@@ -4524,8 +4524,10 @@ bool argument_types_match(const Vec<ASR::call_arg_t>& args,
                 // INTENT(IN) pointer and an allocatable dummy are not
                 // distinguishable, so that generic is rejected at its
                 // declaration rather than resolved here.
-                if ((ASRUtils::is_allocatable(arg2) && !ASRUtils::is_allocatable(arg1)) ||
-                        (ASRUtils::is_pointer(arg2) && !ASRUtils::is_pointer(arg1)
+                ASR::ttype_t *arg1_attr = ASRUtils::actual_argument_attribute_type(
+                    args[i].m_value);
+                if ((ASRUtils::is_allocatable(arg2) && !ASRUtils::is_allocatable(arg1_attr)) ||
+                        (ASRUtils::is_pointer(arg2) && !ASRUtils::is_pointer(arg1_attr)
                             && (v->m_intent != ASR::intentType::In
                                 || !ASRUtils::is_valid_pointer_assignment_target(
                                     args[i].m_value)))) {
@@ -4561,7 +4563,7 @@ bool argument_types_match(const Vec<ASR::call_arg_t>& args,
                 ASR::ttype_t* arg2_ext = ASRUtils::extract_type(arg2);
                 bool is_elemental = ASRUtils::get_FunctionType(sub)->m_elemental;
                 if (ASR::is_a<ASR::StructType_t>(*arg2_ext)) {
-                    if ((ASRUtils::is_allocatable(arg2) && !ASRUtils::is_allocatable(arg1)) ||
+                    if ((ASRUtils::is_allocatable(arg2) && !ASRUtils::is_allocatable(arg1_attr)) ||
                             (ASRUtils::is_array(arg2) && !ASRUtils::is_array(arg1) && !ASRUtils::is_assumed_rank_array(arg2)) ||
                             (!is_elemental && !ASRUtils::is_array(arg2) && ASRUtils::is_array(arg1))) {
                         return false;
@@ -14645,17 +14647,21 @@ void Call_t_body(Allocator& al, ASR::symbol_t* a_name,
                 // already include Pointer/Allocatable).
                 // Skip for BindC — CFI descriptors use single-pointer semantics.
                 ASR::ttype_t* raw_param_type = func_type->m_arg_types[i];
-                if (is_orig_assumed_rank &&
+                ASR::ttype_t* raw_actual_type = ASRUtils::actual_argument_attribute_type(arg);
+                // The `rank (N)` view of an allocatable or pointer selector keeps that attribute.
+                bool is_select_rank_view = raw_actual_type != ASRUtils::expr_type(arg) &&
+                    cast_physical_type == ASR::array_physical_typeType::DescriptorArray;
+                if ((is_orig_assumed_rank || is_select_rank_view) &&
                     func_type->m_abi != ASR::abiType::BindC &&
                     ASR::is_a<ASR::Allocatable_t>(*raw_param_type) &&
-                    ASR::is_a<ASR::Allocatable_t>(*ASRUtils::expr_type(arg)) &&
+                    ASR::is_a<ASR::Allocatable_t>(*raw_actual_type) &&
                     !ASR::is_a<ASR::Allocatable_t>(*cast_target_type)) {
                     cast_target_type = ASRUtils::TYPE(ASR::make_Allocatable_t(al,
                         arg->base.loc, cast_target_type));
-                } else if (is_orig_assumed_rank &&
+                } else if ((is_orig_assumed_rank || is_select_rank_view) &&
                            func_type->m_abi != ASR::abiType::BindC &&
                            ASR::is_a<ASR::Pointer_t>(*raw_param_type) &&
-                           ASR::is_a<ASR::Pointer_t>(*ASRUtils::expr_type(arg)) &&
+                           ASR::is_a<ASR::Pointer_t>(*raw_actual_type) &&
                            !ASR::is_a<ASR::Pointer_t>(*cast_target_type)) {
                     cast_target_type = ASRUtils::TYPE(ASR::make_Pointer_t(al,
                         arg->base.loc, cast_target_type));
