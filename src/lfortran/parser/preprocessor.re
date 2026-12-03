@@ -1830,14 +1830,16 @@ std::string function_like_macro_expansion(
                 }
                 continue;
             }
-            "#" name {
-                std::string t = token(tok + 1, cur);
+            "#" [ \t]* name {
+                unsigned char *param = tok + 1;
+                while (*param == ' ' || *param == '\t') param++;
+                std::string t = token(param, cur);
                 auto search = std::find(def_args.begin(), def_args.end(), t);
                 if (search != def_args.end()) {
                     size_t i = std::distance(def_args.begin(), search);
                     t = stringize_macro_argument(call_args[i]);
                 } else {
-                    t = "#" + t;
+                    t = token(tok, cur);
                 }
                 append_operand(t, 0, t.size(), nullptr);
                 continue;
