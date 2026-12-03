@@ -1673,6 +1673,8 @@ RUN(NAME cshift_eoshift_shift_overflow_01 LABELS gfortran llvm) # cshift/eoshift
 RUN(NAME spread_int8_fold_01 LABELS gfortran llvm) # spread of an integer(8) PARAMETER array keeps 64-bit elements (#17874)
 RUN(NAME cshift_eoshift_int8_fold_01 LABELS gfortran llvm) # cshift/eoshift of an integer(8) PARAMETER array keep 64-bit elements (#17880)
 RUN(NAME cshift_eoshift_rank2_fold_01 LABELS gfortran llvm) # cshift/eoshift folding of constant arrays of any rank (#17250)
+RUN(NAME cshift_zero_size_01 LABELS gfortran llvm) # cshift of a zero-size array, or with |shift| > size (#14672)
+RUN(NAME eoshift_zero_size_01 LABELS gfortran llvm) # eoshift of a zero-size array, or with |shift| >= size (#14672)
 RUN(NAME real16_transfer_fold_01 LABELS gfortran llvm)
 RUN(NAME real16_aint_kind_fold_01 LABELS gfortran llvm)
 RUN(NAME real16_int_fold_01 LABELS gfortran llvm)
