@@ -31874,16 +31874,26 @@ public:
             ASRUtils::symbol_get_past_external(x.m_name));
         ASR::Function_t* func = ASR::down_cast<ASR::Function_t>(
             ASRUtils::symbol_get_past_external(class_proc->m_proc));
+        // The passed object goes in the position of the passed-object dummy,
+        // which `pass(arg)` need not make the first one.
+        size_t pass_idx = class_proc->m_is_nopass ? 0 :
+            ASRUtils::get_pass_arg_index(x.m_name);
+        llvm::Value* self_arg = nullptr;
         if (!class_proc->m_is_nopass) {
-            llvm::Type* target_struct_type = llvm_utils->get_type_from_ttype_t_util(func->m_args[0], 
-                ASRUtils::extract_type(ASRUtils::expr_type(func->m_args[0])), module.get());
+            ASR::expr_t* pass_dummy = func->m_args[pass_idx];
+            llvm::Type* target_struct_type = llvm_utils->get_type_from_ttype_t_util(pass_dummy,
+                ASRUtils::extract_type(ASRUtils::expr_type(pass_dummy)), module.get());
             llvm_dt = copy_class_wrapper_for_dummy(x.m_dt,
-                ASRUtils::expr_type(func->m_args[0]), llvm_dt);
+                ASRUtils::expr_type(pass_dummy), llvm_dt);
             llvm_dt = builder->CreateBitCast(llvm_dt, target_struct_type->getPointerTo());
-            args.push_back(llvm_dt);
+            self_arg = llvm_dt;
         }
-        std::vector<llvm::Value *> args2 = convert_call_args(x, !class_proc->m_is_nopass /* skip_self */);
+        std::vector<llvm::Value *> args2 = convert_call_args(x,
+            !class_proc->m_is_nopass /* skip_self */, pass_idx);
         args.insert(args.end(), args2.begin(), args2.end());
+        if (self_arg != nullptr) {
+            args.insert(args.begin() + std::min(pass_idx, args.size()), self_arg);
+        }
 
         // Get VTable pointer
         if (ASR::is_a<ASR::ArrayItem_t>(*x.m_dt)) {
@@ -31940,27 +31950,37 @@ public:
             ASRUtils::symbol_get_past_external(x.m_name));
         ASR::Function_t* func = ASR::down_cast<ASR::Function_t>(
             ASRUtils::symbol_get_past_external(class_proc->m_proc));
+        // The passed object goes in the position of the passed-object dummy,
+        // which `pass(arg)` need not make the first one.
+        size_t pass_idx = class_proc->m_is_nopass ? 0 :
+            ASRUtils::get_pass_arg_index(x.m_name);
+        llvm::Value* self_arg = nullptr;
         if (!class_proc->m_is_nopass) {
-            llvm::Type* target_struct_type = llvm_utils->get_type_from_ttype_t_util(func->m_args[0],
-                ASRUtils::extract_type(ASRUtils::expr_type(func->m_args[0])), module.get());
+            ASR::expr_t* pass_dummy = func->m_args[pass_idx];
+            llvm::Type* target_struct_type = llvm_utils->get_type_from_ttype_t_util(pass_dummy,
+                ASRUtils::extract_type(ASRUtils::expr_type(pass_dummy)), module.get());
             llvm_dt = copy_class_wrapper_for_dummy(x.m_dt,
-                ASRUtils::expr_type(func->m_args[0]), llvm_dt);
+                ASRUtils::expr_type(pass_dummy), llvm_dt);
             llvm_dt = builder->CreateBitCast(llvm_dt, target_struct_type->getPointerTo());
 
             // If the parameter is a POINTER, we need an extra level of indirection
-            if (LLVM::is_llvm_pointer(*ASRUtils::expr_type(func->m_args[0]))) {
+            if (LLVM::is_llvm_pointer(*ASRUtils::expr_type(pass_dummy))) {
                 // Allocate space for a pointer on the stack
                 llvm::Value* ptr_storage = llvm_utils->CreateAlloca(*builder, target_struct_type->getPointerTo());
                 // Store the loaded class descriptor pointer into it
                 builder->CreateStore(llvm_dt, ptr_storage);
                 // Pass the address of the storage (which is now a pointer-to-pointer)
-                args.push_back(ptr_storage);
+                self_arg = ptr_storage;
             } else {
-                args.push_back(llvm_dt);
+                self_arg = llvm_dt;
             }
         }
-        std::vector<llvm::Value *> args2 = convert_call_args(x, !class_proc->m_is_nopass /* skip_self */);
+        std::vector<llvm::Value *> args2 = convert_call_args(x,
+            !class_proc->m_is_nopass /* skip_self */, pass_idx);
         args.insert(args.end(), args2.begin(), args2.end());
+        if (self_arg != nullptr) {
+            args.insert(args.begin() + std::min(pass_idx, args.size()), self_arg);
+        }
 
         // Get Runtime VTable Pointer
         if (ASR::is_a<ASR::ArrayItem_t>(*x.m_dt)) {
