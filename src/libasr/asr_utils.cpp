@@ -3027,7 +3027,7 @@ void process_overloaded_unary_function(ASR::symbol_t* proc, ASR::expr_t* operand
     SetChar& current_module_dependencies, ASR::asr_t*& asr,
     bool elemental_pass,
     const std::function<void (const std::string &, const Location &)> /*err*/,
-    ASR::symbol_t* specific=nullptr) {
+    ASR::symbol_t* specific=nullptr, ASR::symbol_t* binding=nullptr) {
     ASR::Function_t* func = ASR::down_cast<ASR::Function_t>(proc);
     std::string matched_func_name = "";
     if( func->n_args == 1 ) {
@@ -3052,8 +3052,17 @@ void process_overloaded_unary_function(ASR::symbol_t* proc, ASR::expr_t* operand
             operand_call_arg.loc = operand->base.loc;
             operand_call_arg.m_value = operand;
             a_args.push_back(al, operand_call_arg);
-            ASR::symbol_t* a_name = specific != nullptr
-                ? specific : import_type_bound_specific(al, curr_scope, proc, op_name);
+            // A polymorphic operand calls the binding of its dynamic type
+            ASR::expr_t* dispatch_obj = binding != nullptr
+                ? polymorphic_passed_object(binding, a_args.p, a_args.n) : nullptr;
+            ASR::symbol_t* a_name = nullptr;
+            if (dispatch_obj != nullptr) {
+                a_name = import_class_procedure(al, loc, binding, curr_scope);
+            } else if (specific != nullptr) {
+                a_name = specific;
+            } else {
+                a_name = import_type_bound_specific(al, curr_scope, proc, op_name);
+            }
             matched_func_name = ASRUtils::symbol_name(a_name);
             ASR::ttype_t *return_type = nullptr;
             ASR::expr_t* first_array_arg =
@@ -3122,11 +3131,11 @@ void process_overloaded_unary_function(ASR::symbol_t* proc, ASR::expr_t* operand
                     return_type = ASR::intern_ttype_tree(al, return_type);
                 }
             }
-            ASR::symbol_t* original_name = a_name;
+            ASR::symbol_t* original_name = dispatch_obj != nullptr ? nullptr : a_name;
             asr = ASRUtils::make_FunctionCall_t_util(al, loc, a_name, original_name,
                                             a_args.p, 1,
                                             return_type,
-                                            nullptr, nullptr
+                                            nullptr, dispatch_obj
                                             );
         }
     }
@@ -3221,7 +3230,7 @@ bool use_overloaded_unary_op(ASR::expr_t* operand, const std::string& op_name,
                         ASRUtils::symbol_get_past_external(class_procedure_t->m_proc),
                         operand, operand_type, op_name, found, al, curr_scope, loc,
                         current_function_dependencies, current_module_dependencies, asr,
-                        elemental_pass, err);
+                        elemental_pass, err, nullptr, gen_proc->m_procs[i]);
                     break;
                 }
                 default: {
@@ -7312,6 +7321,26 @@ ASR::StructMethodDeclaration_t* type_bound_specific_binding(
             symbol_get_past_external(type->m_parent)) : nullptr;
     }
     return binding;
+}
+
+ASR::expr_t* polymorphic_passed_object(ASR::symbol_t *specific,
+    const ASR::call_arg_t *args, size_t n_args)
+{
+    ASR::symbol_t *s = symbol_get_past_external(specific);
+    if (s == nullptr || !ASR::is_a<ASR::StructMethodDeclaration_t>(*s) ||
+            get_class_proc_nopass_val(s)) {
+        return nullptr;
+    }
+    size_t pass_idx = get_pass_arg_index(s);
+    if (pass_idx >= n_args || args[pass_idx].m_value == nullptr) {
+        return nullptr;
+    }
+    ASR::expr_t *passed = args[pass_idx].m_value;
+    if (!is_class_type(type_get_past_array(type_get_past_allocatable_pointer(
+            expr_type(passed))))) {
+        return nullptr;
+    }
+    return passed;
 }
 
 InterfaceMismatch binding_override_mismatch(
