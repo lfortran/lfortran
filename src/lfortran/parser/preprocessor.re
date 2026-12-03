@@ -480,6 +480,50 @@ bool skip_argument_list(unsigned char *string_start, unsigned char *&cur,
     }
 }
 
+// Replaces each newline in the free-form macro call argument `arg` by a
+// blank, as a newline in an argument list is white space (C11 6.10.3p10):
+// copied into the replacement, it would split the Fortran statement. A
+// newline that ends a line with a trailing `&` continuation or a `!`
+// comment, or that is in a character literal, belongs to the Fortran source
+// and is kept. So is a newline that ends or precedes a directive line, so
+// that the directive stays on its own line.
+void join_argument_lines(std::string &arg) {
+    char quote = 0;
+    // The argument starts after `(` or `,`, not at the start of a line
+    bool line_start = false, directive = false;
+    bool comment = false, fortran_line_end = false;
+    for (size_t i = 0; i < arg.size(); i++) {
+        char c = arg[i];
+        if (c == '\n') {
+            size_t next = i + 1;
+            while (next < arg.size() && (arg[next] == ' ' || arg[next] == '\t')) {
+                next++;
+            }
+            bool before_directive = next < arg.size() && arg[next] == '#';
+            if (quote == 0 && !fortran_line_end && !directive && !before_directive) {
+                if (i > 0 && arg[i - 1] == '\r') arg[i - 1] = ' ';
+                arg[i] = ' ';
+            }
+            line_start = true;
+            directive = false;
+            comment = false;
+            fortran_line_end = false;
+        } else if (comment || directive || c == ' ' || c == '\t' || c == '\r') {
+            continue;
+        } else if (quote != 0) {
+            // A doubled quote closes and reopens the literal
+            if (c == quote) quote = 0;
+        } else {
+            directive = line_start && c == '#';
+            // Only a `&` that is the last token of the line continues it
+            fortran_line_end = c == '&' || c == '!';
+            comment = c == '!';
+            if (c == '"' || c == '\'') quote = c;
+        }
+        if (c != '\n') line_start = false;
+    }
+}
+
 // Reports a call of the function-like macro `macro_name` with `n_args`
 // arguments if it has a different number `n_params` of parameters.
 void check_macro_argument_count(const std::string &macro_name,
@@ -1448,6 +1492,12 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                                     expanded_args[i] = res.result;
                                 } else {
                                     return fail();
+                                }
+                                // Join the lines once the directives in the
+                                // argument have been processed
+                                if (!compiler_options.fixed_form) {
+                                    join_argument_lines(expanded_args[i]);
+                                    join_argument_lines(args[i]);
                                 }
                             }
                             expansion = function_like_macro_expansion(
