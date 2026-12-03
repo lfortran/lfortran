@@ -276,6 +276,11 @@ std::string CPreprocessor::token(unsigned char *tok, unsigned char* cur) const
     return std::string((char *)tok, cur - tok);
 }
 
+// Skips the blanks (`whitespace`) at `cur`
+void skip_blanks(unsigned char *&cur) {
+    while (*cur == ' ' || *cur == '\t' || *cur == '\v' || *cur == '\r') cur++;
+}
+
 // Skips the blanks and /* */ comments (`directive_space`) at `cur`
 void skip_directive_space(unsigned char *&cur) {
     for (;;) {
@@ -1221,7 +1226,36 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 interval_end_type_0(lm, output.size(), cur-string_start);
                 continue;
             }
-            "#" directive_space* "if" whitespace? @t1 [^\n\x00]* @t2 newline {
+            // An #ifdef or #ifndef not followed by a name is an error, but
+            // in a skipped group it still opens a group (C11 6.10.1p6)
+            "#" directive_space* @t2 ("ifdef" | "ifndef") @t1 directive_rest newline {
+                directive_end(string_start, t1, cur);
+                std::string directive_name = token(t2, t1);
+                if (branch_enabled) {
+                    unsigned char *name_start = t1;
+                    skip_directive_space(name_start);
+                    Location loc;
+                    loc.first = source_offset(name_start - string_start);
+                    loc.last = loc.first;
+                    if (*name_start == '\n' || *name_start == '\0') {
+                        throw PreprocessorError("no macro name given in #"
+                            + directive_name + " directive", loc);
+                    }
+                    throw PreprocessorError("macro names must be identifiers", loc);
+                }
+                ConditionalDirective directive;
+                directive.active = false;
+                directive.branch_enabled = false;
+                directive.type = directive_name == "ifdef"
+                    ? DirectiveType::Ifdef : DirectiveType::Ifndef;
+                Location loc;
+                loc.first = source_offset(tok - string_start);
+                loc.last = loc.first;
+                directive.loc = loc;
+                ConditionalDirective_stack.push_back(directive);
+                continue;
+            }
+            "#" directive_space* "if" @t1 directive_rest newline {
                 ConditionalDirective if_directive;
                 if_directive.active = branch_enabled;
                 if_directive.type = DirectiveType::If;
@@ -1278,7 +1312,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 interval_end_type_0(lm, output.size(), cur-string_start);
                 continue;
             }
-            "#" directive_space* "elif" whitespace? @t1 [^\n\x00]* @t2 newline  {
+            "#" directive_space* "elif" @t1 directive_rest newline  {
                 if (ConditionalDirective_stack.size() == 0) {
                     Location loc;
                     loc.first = source_offset(cur - string_start);
@@ -1331,7 +1365,8 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 interval_end_type_0(lm, output.size(), cur-string_start);
                 continue;
             }
-            "#" directive_space* "warning" [ \t\v\r]* @t1 [^\n\x00]* newline {
+            "#" directive_space* "warning" @t1 directive_rest newline {
+                skip_blanks(t1);
                 std::string msg;
                 directive_end(string_start, t1, cur, &msg);
                 if (!branch_enabled) continue;
@@ -1345,7 +1380,8 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 interval_end_type_0(lm, output.size(), cur-string_start);
                 continue;
             }
-            "#" directive_space* "error" [ \t\v\r]* @t1 [^\n\x00]* newline {
+            "#" directive_space* "error" @t1 directive_rest newline {
+                skip_blanks(t1);
                 std::string msg;
                 directive_end(string_start, t1, cur, &msg);
                 if (!branch_enabled) continue;

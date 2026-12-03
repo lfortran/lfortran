@@ -1,0 +1,23 @@
+warning: Unsupported macro
+ --> tests/warnings/cpp_warn3.f90:8:1
+  |
+8 | #iffy
+  | ^^^^^^ Ignored
+
+warning: Unsupported macro
+ --> tests/warnings/cpp_warn3.f90:9:1
+  |
+9 | #warnings x
+  | ^^^^^^^^^^^^ Ignored
+
+warning: Unsupported macro
+  --> tests/warnings/cpp_warn3.f90:10:1
+   |
+10 | #errorx y
+   | ^^^^^^^^^^ Ignored
+
+warning: Unsupported macro
+  --> tests/warnings/cpp_warn3.f90:12:1
+   |
+12 | #elif1
+   | ^^^^^^^ Ignored
