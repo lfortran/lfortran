@@ -89,6 +89,7 @@ std::string function_like_macro_expansion(
             std::vector<std::string> &expanded_args,
             CPPTokenMode token_mode=CPPTokenMode::Fortran,
             const std::vector<CPPStringTokens> *argument_tokens=nullptr,
+            const std::vector<CPPStringTokens> *expanded_tokens=nullptr,
             CPPStringTokens *string_tokens=nullptr);
 
 } // namespace LCompilers::LFortran

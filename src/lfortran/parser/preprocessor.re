@@ -2,6 +2,7 @@
 #include <cctype>
 #include <charconv>
 #include <iostream>
+#include <iterator>
 #include <limits>
 #include <map>
 #include <set>
@@ -1344,13 +1345,17 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                                 &argument_tokens, name_loc);
                             macro_line = logical_line_at(cur);
                             cur++;
+                            // The arguments are replaced before substitution,
+                            // keeping `args` and `argument_tokens` unexpanded
+                            // for the operands of `#` and `##`
                             std::vector<std::string> expanded_args = args;
+                            std::vector<CPPStringTokens> expanded_tokens = argument_tokens;
                             for (size_t i = 0; i < args.size(); i++) {
                                 LocationManager lm_tmp = nested_location_manager(lm,
                                     macro_line);
                                 Result<std::string> res = run_spliced(expanded_args[i], lm_tmp,
                                     macro_definitions, diagnostics, true, nullptr, logical_filename,
-                                    token_mode, &argument_tokens[i], hideset);
+                                    token_mode, &expanded_tokens[i], hideset);
                                 if (res.ok) {
                                     expanded_args[i] = res.result;
                                 } else {
@@ -1362,13 +1367,20 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                                 macro_definitions[t].expansion,
                                 args,
                                 expanded_args, token_mode, &argument_tokens,
-                                &expansion_tokens);
+                                &expanded_tokens, &expansion_tokens);
                         } else {
                             if (t == "__LINE__") {
                                 expansion = std::to_string(macro_line);
                             } else if (t == "__FILE__") {
                                 expansion = quote_line_filename(logical_filename);
                                 expansion_tokens.emplace(0, expansion.size());
+                            } else if (macro_definitions[t].expansion.find("##")
+                                    != std::string::npos) {
+                                // `##` also pastes in an object-like macro
+                                std::vector<std::string> no_args;
+                                expansion = function_like_macro_expansion(no_args,
+                                    macro_definitions[t].expansion, no_args, no_args,
+                                    token_mode, nullptr, nullptr, &expansion_tokens);
                             } else {
                                 expansion = macro_definitions[t].expansion;
                             }
@@ -1521,22 +1533,70 @@ std::string stringize_macro_argument(const std::string &arg)
 
 }
 
+/*
+The replacement list `expansion` with its parameters `def_args` replaced by
+the arguments `call_args` (C11 6.10.3.1-3). A parameter is replaced by its
+macro-replaced argument from `expanded_args`, except that the operand of `#`
+is stringized and the operands of `##` are pasted unreplaced, without the
+blanks around the argument. An empty operand of `##` is a placemarker
+(C11 6.10.3.3p2-3): the other operand is kept unchanged. `argument_tokens`
+and `expanded_tokens` hold the opaque spans of `call_args` and
+`expanded_args`; those of the output are written to `string_tokens`, except
+that the two pasted tokens become one new token, which is not opaque.
+*/
 std::string function_like_macro_expansion(
             std::vector<std::string> &def_args,
             std::string &expansion,
             std::vector<std::string> &call_args,
             std::vector<std::string> &expanded_args, CPPTokenMode token_mode,
             const std::vector<CPPStringTokens> *argument_tokens,
+            const std::vector<CPPStringTokens> *expanded_tokens,
             CPPStringTokens *string_tokens) {
     LCOMPILERS_ASSERT(expansion[expansion.size()] == '\0');
     unsigned char *string_start=(unsigned char*)(&expansion[0]);
     unsigned char *cur = string_start;
     std::string output;
+    // Whether the next operand follows `##`, and whether the last operand
+    // output is a placemarker
+    bool paste = false;
+    bool placemarker = false;
+    // Outputs the operand `text[first:last]` with its opaque `spans`
+    auto append_operand = [&](const std::string &text, size_t first,
+            size_t last, const CPPStringTokens *spans) {
+        bool empty = first == last;
+        bool join = paste && !placemarker && !empty;
+        if (join && string_tokens && !string_tokens->empty()) {
+            auto left = std::prev(string_tokens->end());
+            if (left->first + left->second == output.size()) {
+                string_tokens->erase(left);
+            }
+        }
+        if (spans && string_tokens) {
+            for (const auto &span : *spans) {
+                if (span.first < first || span.first >= last
+                        || (join && span.first == first)) continue;
+                string_tokens->emplace(output.size() + span.first - first,
+                    span.second);
+            }
+        }
+        output.append(text, first, last - first);
+        placemarker = paste ? placemarker && empty : empty;
+        paste = false;
+    };
+    auto is_blank = [](unsigned char c) { return std::isspace(c) != 0; };
     for (;;) {
         unsigned char *tok = cur;
         unsigned char *mar;
+        std::string control_token;
         if (token_mode == CPPTokenMode::LineControl
-                && consume_line_control_token(output, string_start, cur)) continue;
+                && consume_line_control_token(control_token, string_start, cur)) {
+            if (control_token == " ") {
+                output.append(control_token);
+            } else {
+                append_operand(control_token, 0, control_token.size(), nullptr);
+            }
+            continue;
+        }
         /*!re2c
             re2c:define:YYCURSOR = cur;
             re2c:define:YYMARKER = mar;
@@ -1544,9 +1604,12 @@ std::string function_like_macro_expansion(
             re2c:define:YYCTYPE = "unsigned char";
 
             "##" {
-                while (!output.empty() && (output.back() == ' ' || output.back() == '\t')) {
-                    output.pop_back();
+                if (!placemarker) {
+                    while (!output.empty() && (output.back() == ' ' || output.back() == '\t')) {
+                        output.pop_back();
+                    }
                 }
+                paste = true;
                 while (*cur == ' ' || *cur == '\t') {
                     cur++;
                 }
@@ -1557,15 +1620,20 @@ std::string function_like_macro_expansion(
                 auto search = std::find(def_args.begin(), def_args.end(), t);
                 if (search != def_args.end()) {
                     size_t i = std::distance(def_args.begin(), search);
-                    output.append(stringize_macro_argument(call_args[i]));
+                    t = stringize_macro_argument(call_args[i]);
                 } else {
-                    output.append("#");
-                    output.append(t);
+                    t = "#" + t;
                 }
+                append_operand(t, 0, t.size(), nullptr);
+                continue;
+            }
+            [ \t] {
+                output.append(token(tok, cur));
                 continue;
             }
             * {
-                output.append(token(tok, cur));
+                std::string t = token(tok, cur);
+                append_operand(t, 0, t.size(), nullptr);
                 continue;
             }
             end {
@@ -1574,24 +1642,34 @@ std::string function_like_macro_expansion(
             name {
                 std::string t = token(tok, cur);
                 auto search = std::find(def_args.begin(), def_args.end(), t);
-                if (search != def_args.end()) {
-                    size_t i = std::distance(def_args.begin(), search);
-                    if (argument_tokens) {
-                        append_string_tokens(string_tokens, (*argument_tokens)[i],
-                            output.size());
-                    }
-                    output.append(expanded_args[i]);
+                if (search == def_args.end()) {
+                    append_operand(t, 0, t.size(), nullptr);
+                    continue;
+                }
+                size_t i = std::distance(def_args.begin(), search);
+                unsigned char *next = cur;
+                while (*next == ' ' || *next == '\t') next++;
+                if (paste || (next[0] == '#' && next[1] == '#')) {
+                    const std::string &arg = call_args[i];
+                    size_t first = 0, last = arg.size();
+                    while (first < last && is_blank(arg[first])) first++;
+                    while (last > first && is_blank(arg[last - 1])) last--;
+                    append_operand(arg, first, last,
+                        argument_tokens ? &(*argument_tokens)[i] : nullptr);
                 } else {
-                    output.append(t);
+                    append_operand(expanded_args[i], 0, expanded_args[i].size(),
+                        expanded_tokens ? &(*expanded_tokens)[i] : nullptr);
                 }
                 continue;
             }
             '"' ('""'|[^"\x00])* '"' {
-                output.append(token(tok, cur));
+                std::string t = token(tok, cur);
+                append_operand(t, 0, t.size(), nullptr);
                 continue;
             }
             "'" ("''"|[^'\x00])* "'" {
-                output.append(token(tok, cur));
+                std::string t = token(tok, cur);
+                append_operand(t, 0, t.size(), nullptr);
                 continue;
             }
         */
