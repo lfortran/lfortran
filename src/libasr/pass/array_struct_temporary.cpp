@@ -402,6 +402,8 @@ class ArrayVarCollector: public ASR::BaseWalkVisitor<ArrayVarCollector> {
 /**
  * 1) AssumedLength strings cannot be used as temporaries, hence use to DeferredLength
  * 2) Any DeferredLength string must be allocatable. 
+ * 3) A temporary is a local variable, so it holds a descriptor string, also
+ *    for a value of C characters (an element of a bind(c) c_char array).
  */
 ASR::ttype_t* normalize_string_temporary_type(
     Allocator& al, const Location& loc, ASR::ttype_t* var_type,
@@ -423,6 +425,10 @@ ASR::ttype_t* normalize_string_temporary_type(
             runtime_length) {
         str_type->m_len = nullptr;
         str_type->m_len_kind = ASR::string_length_kindType::DeferredLength;
+    }
+    if (str_type->m_physical_type == ASR::string_physical_typeType::CChar &&
+            !ASRUtils::is_pointer(type_duplicated)) {
+        str_type->m_physical_type = ASR::string_physical_typeType::DescriptorString;
     }
     if (str_type->m_len_kind == ASR::string_length_kindType::DeferredLength &&
             !ASRUtils::is_allocatable(type_duplicated) &&

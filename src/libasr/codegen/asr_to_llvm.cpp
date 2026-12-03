@@ -14718,6 +14718,28 @@ public:
                 value_desc = llvm_utils->create_gep2(val_type, value_desc, 0);
 #endif
             }
+            if (ASRUtils::is_character(*array_type) &&
+                ASRUtils::get_string_type(array_type)->m_physical_type == ASR::CChar &&
+                ASRUtils::is_descriptorString(expr_type(section_expr))) {
+                // An array of C characters (a bind(c) c_char dummy) is the
+                // `char*` of one flat buffer, while a section with descriptor
+                // string elements is a string descriptor over such a buffer,
+                // holding the element length.
+                ASR::String_t* str_type = ASRUtils::get_string_type(array_type);
+                if (!str_type->m_len) {
+                    throw CodeGenError("array section of an assumed-length "
+                        "C character array is not supported yet",
+                        section_expr->base.loc);
+                }
+                int64_t ptr_loads_copy = ptr_loads;
+                ptr_loads = 2;
+                this->visit_expr_wrapper(str_type->m_len, true);
+                ptr_loads = ptr_loads_copy;
+                llvm::Value* len = builder->CreateSExtOrTrunc(tmp,
+                    llvm::Type::getInt64Ty(context));
+                value_desc = llvm_utils->create_string_descriptor(value_desc,
+                    len, "c_char_array_section_desc");
+            }
             Vec<llvm::Value*> llvm_diminfo;
             llvm_diminfo.reserve(al, value_rank * 2);
             for( int i = 0; i < value_rank; i++ ) {
