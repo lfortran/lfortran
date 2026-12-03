@@ -5429,11 +5429,26 @@ public:
                     ASR::down_cast<ASR::Var_t>(arg_expr)->m_v);
                 uint64_t h = get_hash((ASR::asr_t*) arg_var);
                 llvm::Value* arg_ptr = llvm_symtab[h];
-                llvm::Type* ptr_type = llvm::PointerType::getUnqual(llvm::Type::getInt8Ty(context));
-                llvm::Value* loaded = llvm_utils->CreateLoad2(ptr_type, arg_ptr);
-                tmp = builder->CreateICmpNE(loaded,
+                // Only an optional dummy of a bind(c) procedure (or the
+                // host associated variable for one) is left to present():
+                // it is absent when its caller passes a null pointer. That
+                // pointer is held by the variable itself, except for an
+                // array that is held by a descriptor: an assumed-shape
+                // array is copied into a local descriptor whose data pointer
+                // is null when absent, and an allocatable or pointer array
+                // is held by the address of the incoming descriptor pointer.
+                ASR::ttype_t* arg_type = arg_var->m_type;
+                if (ASRUtils::is_array(arg_type) &&
+                        (ASRUtils::is_allocatable_or_pointer(arg_type) ||
+                         ASRUtils::extract_physical_type(arg_type) ==
+                            ASR::array_physical_typeType::DescriptorArray)) {
+                    llvm::Type* ptr_type = llvm::PointerType::getUnqual(
+                        llvm::Type::getInt8Ty(context));
+                    arg_ptr = llvm_utils->CreateLoad2(ptr_type, arg_ptr);
+                }
+                tmp = builder->CreateICmpNE(arg_ptr,
                     llvm::ConstantPointerNull::get(
-                        llvm::cast<llvm::PointerType>(ptr_type)));
+                        llvm::cast<llvm::PointerType>(arg_ptr->getType())));
                 break;
             }
             default: {
