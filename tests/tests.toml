@@ -7610,6 +7610,14 @@ llvm = true
 options = "-c --separate-compilation"
 extrafiles = "../integration_tests/modules_96_m1.f90"
 
+# The same for the bind(c) procedures of a used module, which are loaded as
+# interfaces that keep their bodies (#19707).
+[[test]]
+filename = "../integration_tests/modules_98_m2.f90"
+llvm = true
+options = "-c --separate-compilation"
+extrafiles = "../integration_tests/modules_98_m1.f90"
+
 [[test]]
 filename = "../integration_tests/operator_overloading_12.f90"
 asr = true
