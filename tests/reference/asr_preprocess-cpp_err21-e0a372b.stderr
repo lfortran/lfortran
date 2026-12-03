@@ -1,0 +1,5 @@
+C preprocessor error: #if with no expression
+ --> tests/errors/cpp_err21.f90:4:10
+  |
+4 | #if EMPTY
+  |          ^ 

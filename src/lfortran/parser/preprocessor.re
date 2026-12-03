@@ -528,7 +528,8 @@ struct ConditionalDirective {
 
 namespace {
 
-bool evaluate_expression(unsigned char *string_start, unsigned char *&cur, const cpp_symtab &macro_definitions);
+bool evaluate_expression(unsigned char *string_start, unsigned char *&cur,
+    const cpp_symtab &macro_definitions, const std::string &directive);
 
 }
 
@@ -1075,7 +1076,8 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                     // A comment in the expression can continue on the
                     // following lines, which the directive then includes
                     unsigned char *expression_end = t1;
-                    bool test_true = evaluate_expression(string_start, expression_end, macro_definitions);
+                    bool test_true = evaluate_expression(string_start,
+                        expression_end, macro_definitions, "#if");
                     if (expression_end > cur) cur = expression_end;
                     if (test_true) {
                         if_directive.branch_enabled = true;
@@ -1128,7 +1130,8 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 if (ifdef.active) {
                     if (!ifdef.branch_enabled && !ifdef.enabled_branch_executed) {
                         unsigned char *expression_end = t1;
-                        bool test_true = evaluate_expression(string_start, expression_end, macro_definitions);
+                        bool test_true = evaluate_expression(string_start,
+                            expression_end, macro_definitions, "#elif");
                         if (expression_end > cur) cur = expression_end;
                         if (test_true) {
                             ifdef.branch_enabled = true;
@@ -2187,6 +2190,35 @@ CPPValue integer_constant_value(const CPPExprToken &t) {
 }
 
 /*
+Reports the token `t`, found at `tokens[start]` where an operand was
+expected, with GCC's messages.
+*/
+[[noreturn]] void missing_operand_error(const std::vector<CPPExprToken> &tokens,
+        size_t start, const CPPExprToken &t, const Location &loc) {
+    bool is_operator = binary_op_precedence(t.type) > 0
+        || t.type == CPPTokenType::TK_QUESTION
+        || t.type == CPPTokenType::TK_COLON
+        || t.type == CPPTokenType::TK_COMMA;
+    if (t.type != CPPTokenType::TK_EOF && t.type != CPPTokenType::TK_RPAREN
+            && !is_operator) {
+        throw PreprocessorError("token '" + t.spelling
+            + "' is not valid in preprocessor expressions", loc);
+    }
+    if (start == 0 || tokens[start - 1].type == CPPTokenType::TK_LPAREN) {
+        if (t.type == CPPTokenType::TK_RPAREN) {
+            throw PreprocessorError(start == 0 ? "missing '(' in expression"
+                : "missing expression between '(' and ')'", loc);
+        } else if (t.type == CPPTokenType::TK_EOF) {
+            throw PreprocessorError("missing ')' in expression", loc);
+        }
+        throw PreprocessorError("operator '" + t.spelling
+            + "' has no left operand", loc);
+    }
+    throw PreprocessorError("operator '" + tokens[start - 1].spelling
+        + "' has no right operand", loc);
+}
+
+/*
 factor
     = TK_INTEGER
     | "defined(" TK_NAME ")"
@@ -2199,6 +2231,7 @@ Macros have already been replaced, so a name is an identifier that is not a
 macro and evaluates to 0.
 */
 CPPValue parse_factor(const std::vector<CPPExprToken> &tokens, size_t &pos, const cpp_symtab &macro_definitions, bool evaluate) {
+    size_t start = pos;
     const CPPExprToken &t = next_token(tokens, pos);
     if (t.type == CPPTokenType::TK_NAME && t.spelling == "defined") {
         std::string macro_name;
@@ -2248,9 +2281,9 @@ CPPValue parse_factor(const std::vector<CPPExprToken> &tokens, size_t &pos, cons
         if (pos > 0 && !tokens[pos - 1].macro.empty()) {
             loc = tokens[pos - 1].loc;
         }
-        throw PreprocessorError("factor(): The expression is not complete, expecting integer, name, +, - or (", loc);
+        missing_operand_error(tokens, start, t, loc);
     } else {
-        throw PreprocessorError("Unexpected token '" + token_type_to_string(t.type) + "' in factor()", unexpected_loc(t));
+        missing_operand_error(tokens, start, t, unexpected_loc(t));
     }
 }
 
@@ -2258,11 +2291,19 @@ CPPValue parse_factor(const std::vector<CPPExprToken> &tokens, size_t &pos, cons
 Evaluates the controlling expression of #if or #elif that starts at `cur`
 and extends to the end of the line, which must contain nothing else. Returns
 whether it is true (nonzero). `cur` is left past the end of the line, which
-is a following line if a comment continues there.
+is a following line if a comment continues there. `directive` ("#if" or
+"#elif") is used in the error for an empty expression.
 */
-bool evaluate_expression(unsigned char *string_start, unsigned char *&cur, const cpp_symtab &macro_definitions) {
+bool evaluate_expression(unsigned char *string_start, unsigned char *&cur,
+        const cpp_symtab &macro_definitions, const std::string &directive) {
     std::vector<CPPExprToken> tokens = expand_expression(
         lex_expression(string_start, cur), macro_definitions);
+    if (tokens[0].type == CPPTokenType::TK_EOF) {
+        Location loc;
+        loc.first = tokens[0].ws_first;
+        loc.last = loc.first;
+        throw PreprocessorError(directive + " with no expression", loc);
+    }
     size_t pos = 0;
     CPPValue value = parse_bexpr(tokens, pos, macro_definitions, true);
     const CPPExprToken &t = next_token(tokens, pos);
