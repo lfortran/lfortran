@@ -999,7 +999,6 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
             }
 
             unterminated_multi_line_comment {
-                if (!branch_enabled) continue;
                 Location loc;
                 loc.first = source_offset(tok - string_start);
                 loc.last = loc.first;
@@ -1685,12 +1684,14 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 continue;
             }
             "/*" {
-                if (!branch_enabled) continue;
+                // Skip the whole comment, also in a skipped group, so that a
+                // directive on a line inside it is not processed
                 cur++;
                 while (!(*cur == '/' && *(cur - 1) == '*')) {
                     cur++;
                 }
                 cur++;
+                if (!branch_enabled) continue;
                 interval_end_type_0(lm, output.size(), cur-string_start);
                 continue;
             }
