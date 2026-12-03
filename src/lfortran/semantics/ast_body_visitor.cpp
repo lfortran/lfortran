@@ -13815,6 +13815,17 @@ public:
                 }
             }
 
+            if (to_lower(x.m_construct_name) == "declare" && x.n_clauses > 0) {
+                std::string first_clause = to_lower(
+                    AST::down_cast<AST::String_t>(x.m_clauses[0])->m_s);
+                if (first_clause == "simd"
+                        || LCompilers::startswith(first_clause, "simd(")) {
+                    // `declare simd` only allows the procedure to also be
+                    // compiled for SIMD calls, it does not change its meaning
+                    return;
+                }
+            }
+
             if(all_blocks_nesting>0) pragma_in_block=true;
             if (to_lower(x.m_construct_name) == "parallel") {
                 pragma_nesting_level_2++;
