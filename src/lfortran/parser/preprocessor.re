@@ -921,7 +921,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
             newline = "\n";
             single_line_comment = "//" [^\n\x00]*;
             multi_line_comment = "/*" ([^*\x00] | "*"+[^*/\x00])* "*"+"/";
-            unterminated_multi_line_comment = "/*" ([^*\x00] | "*"[^/\x00])* "\x00";
+            unterminated_multi_line_comment = "/*" ([^*\x00] | "*"+[^*/\x00])* "*"* "\x00";
             comment = (single_line_comment | multi_line_comment);
             whitespace = [ \t\v\r]+;
             digit = [0-9];
@@ -1907,7 +1907,7 @@ void get_next_token(unsigned char *&cur, unsigned char *&tok, CPPTokenType &type
             newline { type = CPPTokenType::TK_EOF; return; }
             whitespace { continue; }
             "//" [^\n\x00]* { continue; }
-            "/*" ([^*\x00] | "*"[^/\x00])* "*/" { continue; }
+            multi_line_comment { continue; }
             "+" { type = CPPTokenType::TK_PLUS; return; }
             "-" { type = CPPTokenType::TK_MINUS; return; }
             "*" { type = CPPTokenType::TK_MUL; return; }
