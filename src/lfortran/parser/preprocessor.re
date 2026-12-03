@@ -971,6 +971,10 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
             unterminated_multi_line_comment = "/*" ([^*\x00] | "*"+[^*/\x00])* "*"* "\x00";
             comment = (single_line_comment | multi_line_comment);
             whitespace = [ \t\v\r]+;
+            // The rest of a physical directive line after a keyword or a
+            // name: empty or starting with a character that cannot continue
+            // the name. `directive_end()` finds where the directive ends.
+            directive_rest = ([^a-zA-Z0-9_\n\x00] [^\n\x00]*)?;
             digit = [0-9];
             digits = digit+;
             int_oct = "0"[oO]([0-7] | "_" [0-7])+;
@@ -1125,7 +1129,8 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 interval_end_type_0(lm, output.size(), cur-string_start);
                 continue;
             }
-            "#" whitespace? "undef" whitespace @t1 name @t2 whitespace? newline  {
+            "#" whitespace? "undef" whitespace @t1 name @t2 directive_rest newline  {
+                directive_end(string_start, t2, cur);
                 if (!branch_enabled) continue;
                 std::string macro_name = token(t1, t2);
                 auto search = macro_definitions.find(macro_name);
