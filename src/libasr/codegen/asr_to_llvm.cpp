@@ -15866,7 +15866,12 @@ public:
                 llvm::Value* source_ptr = tmp;
 
                 llvm::Value* src_data = nullptr;
-                if (source_ptype == ASR::array_physical_typeType::FixedSizeArray) {
+                if (ASRUtils::is_array_of_strings(source_type) &&
+                        ASRUtils::get_string_type(source_type)->m_physical_type ==
+                            ASR::string_physical_typeType::DescriptorString &&
+                        !ASRUtils::is_inline_character_struct_member(bc->m_source)) {
+                    src_data = llvm_utils->get_stringArray_data(source_type, source_ptr);
+                } else if (source_ptype == ASR::array_physical_typeType::FixedSizeArray) {
                     llvm::Type* src_llvm = llvm_utils->get_type_from_ttype_t_util(
                         bc->m_source, source_type_, module.get());
                     src_data = llvm_utils->create_gep2(src_llvm, source_ptr, 0);
