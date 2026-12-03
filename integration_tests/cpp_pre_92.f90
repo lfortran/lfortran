@@ -55,7 +55,7 @@ i = f(1 + &
   2)
 if (i /= 3) error stop 15
 if (__LINE__ /= 57) error stop 16
-! A leading `&` continues the line, so the newline before it is kept
+! A leading `&` does not keep the newline that ends its line
 i = f(1 + &
   & 2 +
   3)
