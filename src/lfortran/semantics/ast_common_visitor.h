@@ -8263,11 +8263,12 @@ public:
         return ProcedureDeclaredLater::No;
     }
 
-    // Whether `scope`, whose main program or procedure is not created yet,
-    // is the scope of a host being visited that contains the procedure
-    // `name`. Only the symbol table visitor overrides this, as above.
-    bool host_contains_procedure(SymbolTable* /*scope*/,
-            const std::string &/*name*/) {
+    // Whether `scope` is the scope of a main program, procedure, module or
+    // template being visited. If so, sets `contains_internal` to whether it
+    // contains the internal procedure `name`. Only the symbol table visitor
+    // overrides this, as above.
+    bool host_being_visited(SymbolTable* /*scope*/,
+            const std::string &/*name*/, bool &/*contains_internal*/) {
         return false;
     }
 
@@ -16773,11 +16774,16 @@ public:
             return false;
         }
         SymbolTable* host_scope = ASRUtils::symbol_parent_symtab(target);
+        // While its host is visited, which may not be created yet, a
+        // procedure is internal if the host contains it. A procedure that
+        // an instantiation in the host's specification part creates is not.
+        bool contains_internal = false;
+        if (static_cast<Derived&>(*this).host_being_visited(host_scope,
+                ASRUtils::symbol_name(target), contains_internal)) {
+            return contains_internal;
+        }
         if (host_scope->asr_owner == nullptr) {
-            // The main program or procedure is created only after its
-            // internal procedures.
-            return static_cast<Derived&>(*this).host_contains_procedure(
-                host_scope, ASRUtils::symbol_name(target));
+            return false;
         }
         ASR::symbol_t* host = ASRUtils::get_asr_owner(target);
         return host != nullptr && (ASR::is_a<ASR::Program_t>(*host)

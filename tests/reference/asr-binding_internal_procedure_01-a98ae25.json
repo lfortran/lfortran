@@ -1,0 +1,13 @@
+{
+    "basename": "asr-binding_internal_procedure_01-a98ae25",
+    "cmd": "lfortran --semantics-only --continue-compilation --no-color {infile}",
+    "infile": "tests/errors/binding_internal_procedure_01.f90",
+    "infile_hash": "9f0efd731e6c04dfc406c1201dcff89b04e78070410e24bfe2882069",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "asr-binding_internal_procedure_01-a98ae25.stderr",
+    "stderr_hash": "5f153a38d37ccc7e5cddbdae6e219c0f5d0d7f25b813b0f9490f6f6c",
+    "returncode": 1
+}

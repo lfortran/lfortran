@@ -8265,6 +8265,12 @@ ast_f90 = true
 filename = "errors/read_implied_do_bound_01.f90"
 llvm = true
 
+# A binding that names an internal procedure of the main program is reported
+# (#14918).
+[[test]]
+filename = "errors/binding_internal_procedure_01.f90"
+semantics_only_cc = true
+
 # A section of a READ implied-do list that calls an impure function in a
 # subscript is kept as a section, not read element by element (#18938).
 [[test]]

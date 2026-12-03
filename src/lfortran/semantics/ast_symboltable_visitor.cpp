@@ -53,8 +53,8 @@ public:
             class_deferred_procedures.swap(v.class_deferred_procedures);
         }
     };
-    // The same for the generic bindings of the derived types of a template,
-    // which are added in the template's scope.
+    // The same for the generic bindings. Those of the derived types of a
+    // procedure are set aside until its program unit is complete.
     struct GenericClassProcedureScope {
         SymbolTableVisitor &v;
         std::map<std::string, std::map<std::string,
@@ -355,6 +355,8 @@ public:
         // Whether these are the module procedures of a module or submodule,
         // and then its specification part.
         bool is_module;
+        // Whether these are the procedures of a template.
+        bool is_template = false;
         AST::decl_stmt_t **module_items;
         size_t n_module_items;
 
@@ -387,6 +389,13 @@ public:
                 }
             }
             return nullptr;
+        }
+
+        // Whether these are internal procedures, those that a main program
+        // or a procedure contains. The procedures of a module, a submodule
+        // or a template are not.
+        bool are_internal() const {
+            return !is_module && !is_template;
         }
 
         // Whether an interface body of the module's specification part
@@ -480,11 +489,14 @@ public:
         return ProcedureDeclaredLater::No;
     }
 
-    bool host_contains_procedure(SymbolTable *scope, const std::string &name) {
+    bool host_being_visited(SymbolTable *scope, const std::string &name,
+            bool &contains_internal) {
         for (ContainedProcedureScope *procedures = contained_procedure_scope;
                 procedures; procedures = procedures->enclosing) {
             if (procedures->scope == scope) {
-                return !procedures->is_module && procedures->find(name);
+                contains_internal = procedures->are_internal()
+                    && procedures->find(name);
+                return true;
             }
         }
         return false;
@@ -987,6 +999,7 @@ public:
         assgn_proc_names_locations.clear();
         class_procedures.clear();
         later_module_procedure_bindings.clear();
+        later_generic_class_procedures.clear();
         // Access assigned by name in an earlier module of the same file must
         // not carry over to a same-named entity of this module.
         assgnd_access.clear();
@@ -1232,6 +1245,7 @@ public:
         add_class_procedures();
         add_later_module_procedure_bindings();
         add_generic_class_procedures();
+        add_procedure_generic_class_procedures();
         resolve_proc_pointer_placeholders();
         resolve_pending_proc_ptr_inits();
         evaluate_postponed_calls_to_genericProcedure();
@@ -1410,6 +1424,8 @@ public:
         report_unresolved_proc_placeholders();
         try {
             add_class_procedures();
+            add_generic_class_procedures();
+            add_procedure_generic_class_procedures();
         } catch (SemanticAbort &e) {
             if ( !compiler_options.continue_compilation ) throw e;
         }
@@ -1439,6 +1455,7 @@ public:
         ContainedProcedureScope contained_procedures(*this, x.m_contains, x.n_contains);
         EntryArgsScope entry_args(*this, x.m_items, x.n_items);
         ClassProcedureScope class_procedure_scope(*this);
+        GenericClassProcedureScope generic_class_procedure_scope(*this);
         std::vector<std::string> saved_explicit_intrinsic_procedures = explicit_intrinsic_procedures;
         explicit_intrinsic_procedures.clear();
         // Isolate this program's externals from a previous program unit.
@@ -2348,6 +2365,7 @@ public:
         SymbolTable *parent_scope = current_scope;
         current_scope = al.make_new<SymbolTable>(parent_scope);
         ClassProcedureScope class_procedure_scope(*this);
+        GenericClassProcedureScope generic_class_procedure_scope(*this);
         // The braces of a templated subprogram hold its deferred arguments;
         // an ordinary subprogram has none, and must not inherit the list of a
         // host template (C1613).
@@ -2883,6 +2901,11 @@ public:
         entry_function_args.clear();
         try {
             add_class_procedures();
+            set_aside_procedure_generic_class_procedures();
+            // An external procedure is a program unit.
+            if (grandparent_scope->parent == nullptr) {
+                add_procedure_generic_class_procedures();
+            }
         } catch (SemanticAbort &e) {
             if ( !compiler_options.continue_compilation ) throw e;
         }
@@ -3026,6 +3049,7 @@ public:
         SymbolTable *parent_scope = current_scope;
         current_scope = al.make_new<SymbolTable>(parent_scope);
         ClassProcedureScope class_procedure_scope(*this);
+        GenericClassProcedureScope generic_class_procedure_scope(*this);
         // The braces of a templated subprogram hold its deferred arguments;
         // an ordinary subprogram has none, and must not inherit the list of a
         // host template (C1613).
@@ -3839,6 +3863,11 @@ public:
         }
         try {
             add_class_procedures();
+            set_aside_procedure_generic_class_procedures();
+            // An external procedure is a program unit.
+            if (grandparent_scope->parent == nullptr) {
+                add_procedure_generic_class_procedures();
+            }
         } catch (SemanticAbort &e) {
             if ( !compiler_options.continue_compilation ) throw e;
         }
@@ -6358,6 +6387,92 @@ public:
         std::map<std::string, Location> attributes;
     };
     std::vector<LaterModuleProcedureBinding> later_module_procedure_bindings;
+    // The generic bindings of the derived types declared in a procedure.
+    // They are added once the program unit that contains the procedure is
+    // complete, after all specific bindings, including those added once the
+    // module's procedures are defined. A templated procedure is not a
+    // program unit, so this also holds for it. An instantiation in a body
+    // copies its body and local types after this visitor, so the copies are
+    // complete. Two kinds of instantiation are made during this visitor and
+    // copy the local types before the host has completed them: an
+    // `instantiate` statement in a procedure of the same host, and an
+    // instantiation in a specification expression (empty body, #13731).
+    // Their copies can lack an inherited specific or a later module
+    // procedure named by a generic. A template nested in a host is also an
+    // exception; see add_procedure_generic_class_procedures().
+    struct LaterGenericClassProcedures {
+        SymbolTable *scope;
+        // The number of scopes that enclose `scope`.
+        size_t depth;
+        std::map<std::string, std::map<std::string,
+            std::vector<std::string>>> generic_class_procedures;
+        std::map<std::string, std::map<std::string,
+            ASR::accessType>> generic_class_procedure_access;
+    };
+    std::vector<LaterGenericClassProcedures> later_generic_class_procedures;
+
+    // Sets aside the generic bindings of the derived types declared in the
+    // procedure being completed.
+    void set_aside_procedure_generic_class_procedures() {
+        LaterGenericClassProcedures generics;
+        generics.scope = current_scope;
+        generics.depth = 0;
+        for (SymbolTable *s = current_scope->parent; s; s = s->parent) {
+            generics.depth++;
+        }
+        generics.generic_class_procedures.swap(generic_class_procedures);
+        generics.generic_class_procedure_access.swap(
+            generic_class_procedure_access);
+        later_generic_class_procedures.push_back(std::move(generics));
+    }
+
+    // Adds the generic bindings set aside by the procedures nested in the
+    // program unit being completed, the scope of the outer procedures before
+    // the scope of the inner ones. A derived type can only extend a type of
+    // its own scope, of an enclosing scope or of another module, so its
+    // parent then has all its bindings when its generic bindings are added
+    // and the parent's generic bindings are merged. The exception is a
+    // template nested in a module or main program: it completes before its
+    // host adds the specific bindings of the host's types and the bindings
+    // that name later module procedures, so a generic of a type in the
+    // template or in its procedures cannot name those yet.
+    void add_procedure_generic_class_procedures() {
+        SymbolTable *unit_scope = current_scope;
+        std::vector<LaterGenericClassProcedures> generics, others;
+        for (auto &later : later_generic_class_procedures) {
+            SymbolTable *s = later.scope;
+            while (s != nullptr && s != unit_scope) s = s->parent;
+            if (s == unit_scope) {
+                generics.push_back(std::move(later));
+            } else {
+                others.push_back(std::move(later));
+            }
+        }
+        later_generic_class_procedures.swap(others);
+        std::stable_sort(generics.begin(), generics.end(),
+            [](const LaterGenericClassProcedures &a,
+                    const LaterGenericClassProcedures &b) {
+                return a.depth < b.depth;
+            });
+        GenericClassProcedureScope unit_generics(*this);
+        for (auto &later : generics) {
+            current_scope = later.scope;
+            generic_class_procedures.swap(later.generic_class_procedures);
+            generic_class_procedure_access.swap(
+                later.generic_class_procedure_access);
+            try {
+                add_generic_class_procedures();
+            } catch (SemanticAbort &) {
+                generic_class_procedures.clear();
+                generic_class_procedure_access.clear();
+                if (!compiler_options.continue_compilation) {
+                    current_scope = unit_scope;
+                    throw;
+                }
+            }
+        }
+        current_scope = unit_scope;
+    }
 
     void add_later_module_procedure_bindings() {
         std::vector<LaterModuleProcedureBinding> bindings;
@@ -6464,7 +6579,11 @@ public:
                     later_module_procedure_bindings.push_back(later);
                     continue;
                 }
-                if (proc_sym == nullptr) {
+                // A binding names a module procedure or an external procedure
+                // with an explicit interface, never an internal procedure.
+                if (proc_sym == nullptr || (!is_deferred
+                        && is_internal_procedure_target(proc_sym,
+                            pname.second["procedure"].name))) {
                     if (is_deferred) {
                         diag.add(diag::Diagnostic(
                             "Interface must be specified for DEFERRED binding",
@@ -7264,6 +7383,7 @@ public:
         TemplateLocalStateScope template_state(*this);
         is_template = true;
         ContainedProcedureScope contained_procedures(*this, x.m_contains, x.n_contains);
+        contained_procedures.is_template = true;
         // The type-bound procedures and generic bindings of the derived types
         // declared in the template are added in the template's scope; those
         // of the host's types are added once the host is complete.
@@ -7342,6 +7462,7 @@ public:
         add_overloaded_procedures();
         add_class_procedures();
         add_generic_class_procedures();
+        add_procedure_generic_class_procedures();
         try {
             add_assignment_procedures();
         } catch (SemanticAbort &) {
