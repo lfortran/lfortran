@@ -1,0 +1,11 @@
+warning: Assuming implicit save attribute for variable declaration
+ --> tests/errors/openmp_simd_04.f90:8:12
+  |
+8 | integer :: w(2) = 0
+  |            ^^^^^^^^ help: add explicit save attribute or parameter attribute or initialize in a separate statement
+
+ASR pass error: private variable 'w' of a simd construct with the save attribute is not supported yet
+ --> tests/errors/openmp_simd_04.f90:9:1
+  |
+9 | !$omp simd private(w)
+  | ^^^^^^^^^^^^^^^^^^^^^ only an integer, real, complex or logical scalar is supported here

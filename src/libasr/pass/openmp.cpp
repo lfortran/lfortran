@@ -2947,6 +2947,10 @@ class ParallelRegionVisitor :
                 visit_OMPAtomic(x);
                 break;
 
+                case ASR::omp_region_typeType::Simd:
+                visit_OMPSimd(x);
+                break;
+
                 default:
                     // for now give error for constructs which we do not support
                     break;
@@ -3868,6 +3872,124 @@ class ParallelRegionVisitor :
 
             // Create if statement for single region
             nested_lowered_body.push_back(b.If(condition, single_body_s, {}));
+        }
+
+        // The iterations of a SIMD loop may run concurrently in SIMD lanes of
+        // one thread. Running them one after another, in order, is one way to
+        // do that: a reduction then accumulates directly into its variable,
+        // and the loop variable ends as a sequential loop leaves it. A
+        // private scalar still gets storage of its own, as the thread running
+        // the loop may share the original with the other threads of an
+        // enclosing parallel region. A private variable of another type is
+        // not copied yet (as for a worksharing construct, #13032): it is
+        // rejected when the threads of an enclosing region share it, or when
+        // it is static storage (a module variable or a saved variable of a
+        // procedure) that threads calling the procedure share. Otherwise it
+        // keeps using the original, which is local to the thread, except for
+        // a dummy argument of a procedure called from a parallel region: the
+        // actual argument may be shared, which the pass cannot see.
+        void visit_OMPSimd(const ASR::OMPRegion_t &x) {
+            nested_lowered_body = {};
+            Location loc = x.base.base.loc;
+            ASRUtils::ASRBuilder b(al, loc);
+            Vec<ASR::stmt_t*> simd_body;
+            simd_body.reserve(al, x.n_body);
+            visit_OMPBody(&x, simd_body);
+            if (failed()) return;
+
+            std::map<ASR::symbol_t*, ASR::expr_t*> private_copies;
+            for (size_t i = 0; i < x.n_clauses; i++) {
+                if (x.m_clauses[i]->type != ASR::omp_clauseType::OMPPrivate) continue;
+                ASR::OMPPrivate_t* c = ASR::down_cast<ASR::OMPPrivate_t>(x.m_clauses[i]);
+                for (size_t j = 0; j < c->n_vars; j++) {
+                    if (!ASR::is_a<ASR::Var_t>(*c->m_vars[j])) continue;
+                    std::string name = ASRUtils::symbol_name(
+                        ASR::down_cast<ASR::Var_t>(c->m_vars[j])->m_v);
+                    ASR::symbol_t* sym = current_scope->resolve_symbol(name);
+                    if (sym == nullptr || !ASR::is_a<ASR::Variable_t>(*sym)) continue;
+                    ASR::ttype_t* type = ASRUtils::symbol_type(sym);
+                    // Whether the variable is the original shared by the
+                    // threads of an enclosing region. The region was outlined
+                    // into a function, whose scope may enclose the current
+                    // one through BLOCKs. A variable of such a BLOCK is not
+                    // the shared original.
+                    bool shared = false;
+                    SymbolTable* region_scope = current_scope;
+                    bool block_local = false;
+                    while (region_scope->asr_owner != nullptr &&
+                            ASR::is_a<ASR::symbol_t>(*region_scope->asr_owner) &&
+                            ASR::is_a<ASR::Block_t>(*ASR::down_cast<ASR::symbol_t>(
+                                region_scope->asr_owner))) {
+                        if (ASRUtils::symbol_parent_symtab(sym) == region_scope) {
+                            block_local = true;
+                        }
+                        region_scope = region_scope->parent;
+                    }
+                    auto collector = involved_symbols_collector_map.find(region_scope);
+                    if (!block_local && collector != involved_symbols_collector_map.end()
+                            && collector->second != nullptr) {
+                        auto accessibility = collector->second->variable_accessibility.find(name);
+                        shared = accessibility != collector->second->variable_accessibility.end()
+                            && accessibility->second == ASR::omp_clauseType::OMPShared;
+                    }
+                    // In an outlined function, a shared scalar is a pointer
+                    // to the original
+                    if (shared && ASR::is_a<ASR::Pointer_t>(*type)) {
+                        type = ASR::down_cast<ASR::Pointer_t>(type)->m_type;
+                    }
+                    // A variable of a module, or a variable of a procedure
+                    // with the save attribute, is one storage that every
+                    // thread running the procedure uses, even when the simd
+                    // construct is not inside a parallel region of its own
+                    // procedure. A variable of the main program is not: the
+                    // main program runs on one thread, except in a parallel
+                    // region, which was outlined into a function.
+                    ASR::symbol_t* owner = ASRUtils::get_asr_owner(sym);
+                    while (owner != nullptr && ASR::is_a<ASR::Block_t>(*owner)) {
+                        owner = ASRUtils::get_asr_owner(owner);
+                    }
+                    ASR::storage_typeType storage
+                        = ASR::down_cast<ASR::Variable_t>(sym)->m_storage;
+                    bool module_variable = owner != nullptr
+                        && ASR::is_a<ASR::Module_t>(*owner);
+                    bool saved_variable = owner != nullptr
+                        && ASR::is_a<ASR::Function_t>(*owner)
+                        && storage == ASR::storage_typeType::Save;
+                    bool static_storage = storage != ASR::storage_typeType::Threadprivate
+                        && (module_variable || saved_variable);
+                    if (!(ASR::is_a<ASR::Integer_t>(*type) || ASR::is_a<ASR::Real_t>(*type)
+                            || ASR::is_a<ASR::Complex_t>(*type)
+                            || ASR::is_a<ASR::Logical_t>(*type))) {
+                        if (shared || static_storage) {
+                            std::string reason = shared ? "inside a parallel region"
+                                : module_variable ? "declared in a module"
+                                : "with the save attribute";
+                            program_procedure_copies.failed = true;
+                            program_procedure_copies.diagnostics.message_label(
+                                "private variable '" + name + "' of a simd construct "
+                                + reason + " is not supported yet",
+                                {c->m_vars[j]->base.loc},
+                                "only an integer, real, complex or logical scalar is supported here",
+                                diag::Level::Error, diag::Stage::ASRPass);
+                            return;
+                        }
+                        continue;
+                    }
+                    private_copies[sym] = b.Variable(current_scope,
+                        current_scope->get_unique_name(name + "_simd_private"),
+                        type, ASR::intentType::Local);
+                }
+            }
+            if (!private_copies.empty()) {
+                AssociateVarResolverVisitor private_copy_replacer(al, private_copies);
+                for (size_t i = 0; i < simd_body.size(); i++) {
+                    private_copy_replacer.visit_stmt(*simd_body[i]);
+                }
+            }
+            for (size_t i = 0; i < simd_body.size(); i++) {
+                nested_lowered_body.push_back(simd_body[i]);
+            }
+            remove_original_statement = true;
         }
 
         void visit_OMPCritical(const ASR::OMPRegion_t &x) {

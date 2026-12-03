@@ -13444,6 +13444,12 @@ public:
             ASR::OMPRegion_t* omp_region = ASR::down_cast<ASR::OMPRegion_t>(omp_region_body.back());
             omp_region->m_body = tmp_body.p;
             omp_region->n_body = tmp_body.size();
+            if (region_type == ASR::omp_region_typeType::Simd && omp_region->n_body > 0
+                    && !ASR::is_a<ASR::DoLoop_t>(*omp_region->m_body[0])) {
+                diag.add(Diagnostic("a simd directive must be followed by a DO loop",
+                    Level::Error, Stage::Semantic, {Label("", {omp_region->base.base.loc})}));
+                throw SemanticAbort();
+            }
             closed_omp_regions.insert(omp_region);
         }
     }
@@ -13480,6 +13486,7 @@ public:
             case ASR::omp_region_typeType::TeamsDistribute:
             case ASR::omp_region_typeType::DistributeParallelDo:
             case ASR::omp_region_typeType::Atomic:
+            case ASR::omp_region_typeType::Simd:
                 return true;
             default:
                 return false;
@@ -13495,6 +13502,7 @@ public:
             case ASR::omp_region_typeType::TeamsDistribute: return "teams distribute";
             case ASR::omp_region_typeType::DistributeParallelDo: return "distribute parallel do";
             case ASR::omp_region_typeType::Atomic: return "atomic";
+            case ASR::omp_region_typeType::Simd: return "simd";
             default: return "";
         }
     }
@@ -13738,6 +13746,21 @@ public:
                     diag.add(Diagnostic("the default clause expects one of shared, none, private or firstprivate", Level::Error, Stage::Semantic, {Label("", {loc})}));
                     throw SemanticAbort();
                 }
+            } else if (clause_name == "simdlen"
+                    && to_lower(x.m_construct_name) == "simd") {
+                // simdlen only suggests how many iterations to run
+                // concurrently in SIMD lanes and does not change what the
+                // program means, so it is not needed to lower the construct.
+                continue;
+            } else if (clause_name == "safelen"
+                    && to_lower(x.m_construct_name) == "simd") {
+                // safelen limits how many iterations may run concurrently.
+                // Running them in order satisfies it, but a simd region can
+                // also be offloaded with every iteration concurrent, so the
+                // limit cannot be dropped.
+                diag.add(Diagnostic("the safelen clause is not supported yet",
+                    Level::Error, Stage::Semantic, {Label("", {loc})}));
+                throw SemanticAbort();
             } else if (clause_name == "hint" &&
                     LCompilers::startswith(to_lower(x.m_construct_name), "critical")) {
                 // A hint only suggests how to implement the mutual exclusion
@@ -13801,6 +13824,8 @@ public:
                     collect_omp_body(ASR::omp_region_typeType::Atomic);
                 } else if (LCompilers::startswith(x.m_construct_name, "target")) {
                     collect_omp_body(ASR::omp_region_typeType::Target);
+                } else if (LCompilers::startswith(x.m_construct_name, "simd")) {
+                    collect_omp_body(ASR::omp_region_typeType::Simd);
                 }
                 finish_omp_region(open_regions);
                 return;
@@ -14022,7 +14047,15 @@ public:
                 body.reserve(al, 0);
                 omp_region_body.push_back(ASRUtils::STMT(
                     ASR::make_OMPRegion_t(al, loc, ASR::omp_region_typeType::DistributeParallelDo, clauses.p, clauses.n, body.p, body.n, ASR::exec_targetType::ExecAuto)));
-            }else {
+            } else if (to_lower(x.m_construct_name) == "simd") {
+                pragma_nesting_level_2++;
+                Vec<ASR::omp_clause_t*> clauses;
+                clauses = get_clauses(x);
+                Vec<ASR::stmt_t*> body;
+                body.reserve(al, 0);
+                omp_region_body.push_back(ASRUtils::STMT(
+                    ASR::make_OMPRegion_t(al, loc, ASR::omp_region_typeType::Simd, clauses.p, clauses.n, body.p, body.n, ASR::exec_targetType::ExecAuto)));
+            } else {
                 diag.add(Diagnostic(
                     "The construct "+ std::string(x.m_construct_name)
                     +" is not supported yet",

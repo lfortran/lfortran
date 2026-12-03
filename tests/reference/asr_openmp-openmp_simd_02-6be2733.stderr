@@ -1,0 +1,5 @@
+semantic error: the safelen clause is not supported yet
+ --> tests/errors/openmp_simd_02.f90:6:1
+  |
+6 | !$omp simd safelen(4)
+  | ^^^^^^^^^^^^^^^^^^^^^ 
