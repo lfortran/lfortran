@@ -14715,7 +14715,11 @@ public:
                     value_desc = llvm_utils->create_gep2(val_type, value_desc, 0);
                 }
 #else
-                value_desc = llvm_utils->create_gep2(val_type, value_desc, 0);
+                // A StringArraySinglePointer is already the `char*` of its
+                // first element, so there is no array type to step into.
+                if (arr_physical_type != ASR::array_physical_typeType::StringArraySinglePointer) {
+                    value_desc = llvm_utils->create_gep2(val_type, value_desc, 0);
+                }
 #endif
             }
             if (ASRUtils::is_character(*array_type) &&
