@@ -1189,8 +1189,9 @@ public:
         }
     }
 
-    // An assumed-length or deferred-length character scalar dummy of a
-    // BIND(C) procedure is passed as a C descriptor, which carries its
+    // An assumed-length or deferred-length character scalar dummy, or an
+    // assumed-length explicit-shape or assumed-size character array dummy,
+    // of a BIND(C) procedure is passed as a C descriptor, which carries its
     // length, so its characters are not plain C characters of length 1.
     void verify_bindc_string_descriptor_dummies(const Function_t &x) {
         ASR::FunctionType_t *ftype = ASRUtils::get_FunctionType(x);

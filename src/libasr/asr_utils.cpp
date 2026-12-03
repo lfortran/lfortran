@@ -10304,7 +10304,21 @@ bool is_bindc_string_dummy_with_descriptor(
         const ASR::FunctionType_t &ft, const ASR::Variable_t &v) {
     ASR::ttype_t* t = type_get_past_allocatable_pointer(v.m_type);
     if (ft.m_abi != ASR::abiType::BindC || !is_arg_dummy(v.m_intent) ||
-            v.m_value_attr || !ASR::is_a<ASR::String_t>(*t)) {
+            v.m_value_attr) {
+        return false;
+    }
+    if (ASR::is_a<ASR::Array_t>(*t)) {
+        // Explicit shape or assumed size; the other arrays have array
+        // descriptors.
+        ASR::Array_t* array = ASR::down_cast<ASR::Array_t>(t);
+        return (array->m_physical_type == ASR::array_physical_typeType::PointerArray ||
+                array->m_physical_type ==
+                    ASR::array_physical_typeType::UnboundedPointerArray) &&
+            ASR::is_a<ASR::String_t>(*array->m_type) &&
+            ASR::down_cast<ASR::String_t>(array->m_type)->m_len_kind ==
+                ASR::string_length_kindType::AssumedLength;
+    }
+    if (!ASR::is_a<ASR::String_t>(*t)) {
         return false;
     }
     return ASR::down_cast<ASR::String_t>(t)->m_len_kind == (
@@ -10991,9 +11005,13 @@ ASR::ttype_t* make_Array_t_util(Allocator& al, const Location& loc,
 
     if( !override_physical_type && type && ASRUtils::is_character(*type) &&
             is_argument && abi == ASR::abiType::BindC &&
+            ASRUtils::get_string_type(type)->m_len_kind !=
+                ASR::string_length_kindType::AssumedLength &&
             (is_dimension_star || ASRUtils::is_fixed_size_array(m_dims, n_dims)) ) {
         // A bind(C) dummy array of strings of known or assumed size is one
-        // C character buffer.
+        // C character buffer. One of assumed length is passed as a C
+        // descriptor instead, which carries the length
+        // (is_bindc_string_dummy_with_descriptor).
         physical_type = ASR::array_physical_typeType::StringArraySinglePointer;
     } else if( !override_physical_type ) {
         if( abi == ASR::abiType::BindC ) {
@@ -11046,10 +11064,14 @@ ASR::ttype_t* make_Array_t_util(Allocator& al, const Location& loc,
     // its elements are string descriptors even when the dummy is a bind(C)
     // C character one: the C descriptor's elem_len is the length of
     // `character(kind=c_char, len=*) :: s(:)`, which a plain C character
-    // cannot carry.
+    // cannot carry. So does any other array of strings of assumed length,
+    // such as `character(kind=c_char, len=*) :: s(2)`.
     if(type && ASR::is_a<ASR::String_t>(*type) &&
             (physical_type == ASR::DescriptorArray ||
-             physical_type == ASR::AssumedRankArray)) {
+             physical_type == ASR::AssumedRankArray ||
+             (physical_type != ASR::StringArraySinglePointer &&
+              ASR::down_cast<ASR::String_t>(type)->m_len_kind ==
+                ASR::string_length_kindType::AssumedLength))) {
         ASR::String_t* str = ASR::down_cast<ASR::String_t>(type);
         if(str->m_physical_type == ASR::CChar) {
             type = ASRUtils::TYPE(ASR::make_String_t(al, str->base.base.loc,
@@ -14672,8 +14694,9 @@ void Call_t_body(Allocator& al, ASR::symbol_t* a_name,
                 // takes a string descriptor over its characters. The cast
                 // converts the one into the other, so its result has the
                 // dummy's string physical type. The descriptor holds the
-                // element length, which an assumed-length actual does not
-                // give; the LLVM backend reports such a cast as unsupported.
+                // element length, which such an actual always declares: an
+                // assumed-length bind(C) array dummy is not one flat buffer
+                // but a C descriptor (is_bindc_string_dummy_with_descriptor).
                 if (arg_array_t->m_physical_type ==
                         ASR::array_physical_typeType::StringArraySinglePointer &&
                     cast_physical_type !=
@@ -14744,7 +14767,7 @@ void Call_t_body(Allocator& al, ASR::symbol_t* a_name,
             ASR::ttype_t* c_buffer_type = ASRUtils::make_Array_t_util(al, arg->base.loc,
                 ASRUtils::type_get_past_allocatable_pointer(arg_type),
                 one_dim.p, one_dim.size(), ASR::abiType::BindC, true,
-                ASR::array_physical_typeType::DescriptorArray, false, true);
+                ASR::array_physical_typeType::StringArraySinglePointer, true, true);
             a_args[i].m_value = &cast_string_to_array(al, arg, c_buffer_type)->base;
             continue;
         }

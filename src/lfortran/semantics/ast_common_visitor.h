@@ -32100,11 +32100,12 @@ public:
             }
         }
         // An assumed-length or deferred-length (allocatable or pointer)
-        // scalar dummy of a BIND(C) procedure is passed as a C descriptor
-        // that carries its length
-        // (ASRUtils::is_bindc_string_dummy_with_descriptor), so it is a
-        // DescriptorString like any other such dummy.
-        if (is_argument && abi == ASR::BindC && !is_array &&
+        // dummy of a BIND(C) procedure is passed as a C descriptor that
+        // carries its length (ASRUtils::is_bindc_string_dummy_with_descriptor
+        // for a scalar, an explicit-shape or an assumed-size array; the
+        // array descriptor for the others), so its characters are a
+        // DescriptorString like any other such dummy's.
+        if (is_argument && abi == ASR::BindC &&
                 (str->m_len_kind == ASR::AssumedLength ||
                  str->m_len_kind == ASR::DeferredLength)) {
             str->m_physical_type = ASR::DescriptorString;

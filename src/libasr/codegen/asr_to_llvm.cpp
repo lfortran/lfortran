@@ -12837,23 +12837,83 @@ public:
         builder->CreateStore(len, llvm_utils->create_gep2(string_descriptor, str, 1));
     }
 
-    // A rank-0 C descriptor of the characters of string descriptor `str`,
-    // the actual of a character dummy of type `dummy_type` passed as a C
-    // descriptor (ASRUtils::is_bindc_string_dummy_with_descriptor). If
-    // `may_be_absent`, `str` may be an absent optional dummy, whose data is
-    // null; then the result is a null pointer.
+    // The extents of the C descriptor of the `i`-th dummy of a procedure of
+    // type `ft`, an explicit-shape or assumed-size character array passed as
+    // a C descriptor (ASRUtils::is_bindc_string_dummy_with_descriptor), in a
+    // call with arguments `args`. The descriptor describes the dummy, so
+    // they are its declared extents, which can refer to other arguments
+    // (`s(n)`); the last extent of an assumed-size array is -1.
+    std::vector<llvm::Value*> bindc_string_array_extents(
+            ASR::FunctionType_t* ft, size_t i, ASR::call_arg_t* args,
+            size_t n_args) {
+        llvm::Type* i64 = llvm::Type::getInt64Ty(context);
+        ASR::dimension_t* dims = nullptr;
+        size_t n_dims = ASRUtils::extract_dimensions_from_ttype(
+            ft->m_arg_types[i], dims);
+        std::vector<llvm::Value*> extents;
+        for (size_t d = 0; d < n_dims; d++) {
+            if (dims[d].m_length == nullptr) {
+                extents.push_back(llvm::ConstantInt::get(i64, -1, true));
+                continue;
+            }
+            ASRUtils::ReplaceFunctionParamWithArg r(al, args, n_args);
+            int64_t ptr_loads_copy = ptr_loads;
+            ptr_loads = 2;
+            this->visit_expr_wrapper(
+                r.replace_FunctionParam_with_arg(dims[d].m_length), true);
+            ptr_loads = ptr_loads_copy;
+            extents.push_back(builder->CreateSExtOrTrunc(tmp, i64));
+        }
+        return extents;
+    }
+
+    // A C descriptor of the characters of string descriptor `str`, the
+    // actual of a character dummy of type `dummy_type` passed as a C
+    // descriptor (ASRUtils::is_bindc_string_dummy_with_descriptor): rank 0
+    // for a scalar, else a contiguous array with lower bounds 0 and extents
+    // `extents`. If `may_be_absent`, `str` may be an absent optional dummy,
+    // whose data is null; then the result is a null pointer.
     llvm::Value* create_cfi_string_descriptor(llvm::Value* str,
-            ASR::ttype_t* dummy_type, bool may_be_absent) {
+            ASR::ttype_t* dummy_type, bool may_be_absent,
+            const std::vector<llvm::Value*>& extents = {}) {
         llvm::StructType* cfi_type = llvm_utils->cfi_scalar_descriptor;
         llvm::Type* i8 = llvm::Type::getInt8Ty(context);
+        llvm::Type* i64 = llvm::Type::getInt64Ty(context);
         ASR::String_t* str_type = ASRUtils::get_string_type(dummy_type);
         str = builder->CreateBitCast(str, string_descriptor->getPointerTo());
-        llvm::Value* cfi = get_call_arg_alloca(cfi_type);
+        int rank = extents.size();
+        llvm::Value* cfi;
+        if (rank == 0) {
+            cfi = get_call_arg_alloca(cfi_type);
+        } else {
+            llvm::StructType* cfi_array_type = arr_descr->get_cfi_type(i8, rank);
+            llvm::Value* cfi_array = get_call_arg_alloca(cfi_array_type);
+            cfi = builder->CreateBitCast(cfi_array, cfi_type->getPointerTo());
+            llvm::Type* dim_type = arr_descr->get_dimension_descriptor_type();
+            llvm::Value* dim_array = llvm_utils->create_gep2(cfi_array_type,
+                cfi_array, LLVMArrUtils::SimpleCMODescriptor::CFI_FIELD_DIMS);
+            llvm::Value* sm = builder->CreateMul(
+                llvm_utils->CreateLoad2(i64,
+                    llvm_utils->create_gep2(string_descriptor, str, 1)),
+                llvm::ConstantInt::get(i64, str_type->m_kind));
+            for (int d = 0; d < rank; d++) {
+                llvm::Value* dim = llvm_utils->create_gep2(
+                    llvm::ArrayType::get(dim_type, rank), dim_array, d);
+                builder->CreateStore(llvm::ConstantInt::get(i64, 0),
+                    llvm_utils->create_gep2(dim_type, dim,
+                        LLVMArrUtils::SimpleCMODescriptor::DIM_LOWER_BOUND));
+                builder->CreateStore(extents[d], llvm_utils->create_gep2(
+                    dim_type, dim, LLVMArrUtils::SimpleCMODescriptor::DIM_EXTENT));
+                builder->CreateStore(sm, llvm_utils->create_gep2(
+                    dim_type, dim, LLVMArrUtils::SimpleCMODescriptor::DIM_STRIDE));
+                sm = builder->CreateMul(sm, extents[d]);
+            }
+        }
         store_string_in_cfi_descriptor(str, cfi, str_type->m_kind);
         builder->CreateStore(
             llvm::ConstantInt::get(llvm::Type::getInt32Ty(context), 20180515),
             llvm_utils->create_gep2(cfi_type, cfi, 2));
-        builder->CreateStore(llvm::ConstantInt::get(i8, 0),
+        builder->CreateStore(llvm::ConstantInt::get(i8, rank),
             llvm_utils->create_gep2(cfi_type, cfi, 3));
         builder->CreateStore(llvm::ConstantInt::get(i8,
                 get_cfi_type_code(&str_type->base), true),
@@ -29871,8 +29931,15 @@ public:
                     is_optional_dummy(x.m_args[i].m_value);
                 llvm::Value* str = builder->CreateBitCast(tmp,
                     string_descriptor->getPointerTo());
+                std::vector<llvm::Value*> extents;
+                if (ASRUtils::is_array(orig_arg->m_type)) {
+                    extents = bindc_string_array_extents(
+                        ASRUtils::get_FunctionType(
+                            ASR::down_cast<ASR::Function_t>(func_subrout)),
+                        i, x.m_args, x.n_args);
+                }
                 tmp = create_cfi_string_descriptor(str, orig_arg->m_type,
-                    may_be_absent);
+                    may_be_absent, extents);
                 if (ASRUtils::is_allocatable_or_pointer(orig_arg->m_type) &&
                         orig_arg->m_intent != ASRUtils::intent_in) {
                     pending_bindc_string_writebacks.push_back({tmp, str,

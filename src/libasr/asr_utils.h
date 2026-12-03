@@ -2216,13 +2216,19 @@ bool is_string_dummy_with_hidden_length(
         const ASR::Function_t &fn, ASR::expr_t *x);
 
 // True if dummy `v` of a BIND(C) procedure of type `ft` is an assumed-length
-// character scalar (`character(len=*)`, not VALUE) or a deferred-length
-// allocatable or pointer character scalar (`character(len=:)`). Such a dummy
-// corresponds to a C descriptor (F2018 18.3.6): a pointer to a rank-0
-// CFI_cdesc_t whose base_addr is the characters (null if unallocated or
-// disassociated), elem_len their length in bytes and attribute
+// character scalar (`character(len=*)`, not VALUE), a deferred-length
+// allocatable or pointer character scalar (`character(len=:)`) or an
+// assumed-length character array of explicit shape or assumed size
+// (`character(len=*) :: s(n)`, `s(*)`). Such a dummy corresponds to a C
+// descriptor (F2018 18.3.6): a pointer to a CFI_cdesc_t of the dummy's rank
+// whose base_addr is the characters (null if unallocated or disassociated),
+// elem_len the length in bytes of one element and attribute
 // CFI_attribute_other, CFI_attribute_allocatable or CFI_attribute_pointer.
-// Its type is DescriptorString.
+// An array's descriptor describes the dummy: it is contiguous, with lower
+// bounds 0 and, if assumed-size, -1 as its last extent. Its characters are
+// DescriptorString; the body uses an array as one string descriptor over
+// its contiguous characters, like any explicit-shape or assumed-size
+// character array dummy.
 bool is_bindc_string_dummy_with_descriptor(
         const ASR::FunctionType_t &ft, const ASR::Variable_t &v);
 

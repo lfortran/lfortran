@@ -1417,7 +1417,11 @@ namespace LCompilers {
                     // For bind(c) array dummies, handle
                     // based on the physical type specified in the ASR.
                     ASR::array_physical_typeType phys_type = ASRUtils::extract_physical_type(arg->m_type);
-                    if (phys_type == ASR::array_physical_typeType::DescriptorArray ||
+                    if (ASRUtils::is_bindc_string_dummy_with_descriptor(
+                            *ASRUtils::get_FunctionType(x), *arg)) {
+                        // The callee reads only the C descriptor's header.
+                        type = cfi_scalar_descriptor->getPointerTo();
+                    } else if (phys_type == ASR::array_physical_typeType::DescriptorArray ||
                         phys_type == ASR::array_physical_typeType::AssumedRankArray) {
                         // DescriptorArray / AssumedRankArray: pass pointer to descriptor struct
                         type = type_original->getPointerTo();
