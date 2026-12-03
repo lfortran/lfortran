@@ -1189,9 +1189,9 @@ public:
         }
     }
 
-    // An assumed-length character scalar dummy of a BIND(C) procedure is
-    // passed as a C descriptor, which carries its length, so its characters
-    // are not plain C characters of length 1.
+    // An assumed-length or deferred-length character scalar dummy of a
+    // BIND(C) procedure is passed as a C descriptor, which carries its
+    // length, so its characters are not plain C characters of length 1.
     void verify_bindc_string_descriptor_dummies(const Function_t &x) {
         ASR::FunctionType_t *ftype = ASRUtils::get_FunctionType(x);
         for (size_t i = 0; i < x.n_args; i++) {
@@ -1203,9 +1203,10 @@ public:
             if (!ASRUtils::is_bindc_string_dummy_with_descriptor(*ftype, *v)) {
                 continue;
             }
-            require_with_loc(ASR::down_cast<ASR::String_t>(v->m_type)
+            require_with_loc(ASRUtils::get_string_type(v->m_type)
                     ->m_physical_type == ASR::DescriptorString,
-                "Assumed-length character dummy `" + std::string(v->m_name) +
+                "Assumed-length or deferred-length character dummy `" +
+                std::string(v->m_name) +
                 "` of bind(c) procedure `" + std::string(x.m_name) +
                 "` must have string physical type \"DescriptorString\"",
                 x.m_args[i]->base.loc);

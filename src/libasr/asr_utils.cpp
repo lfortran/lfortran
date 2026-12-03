@@ -10302,12 +10302,15 @@ bool is_string_dummy_with_hidden_length(
 
 bool is_bindc_string_dummy_with_descriptor(
         const ASR::FunctionType_t &ft, const ASR::Variable_t &v) {
+    ASR::ttype_t* t = type_get_past_allocatable_pointer(v.m_type);
     if (ft.m_abi != ASR::abiType::BindC || !is_arg_dummy(v.m_intent) ||
-            v.m_value_attr || !ASR::is_a<ASR::String_t>(*v.m_type)) {
+            v.m_value_attr || !ASR::is_a<ASR::String_t>(*t)) {
         return false;
     }
-    return ASR::down_cast<ASR::String_t>(v.m_type)->m_len_kind ==
-        ASR::string_length_kindType::AssumedLength;
+    return ASR::down_cast<ASR::String_t>(t)->m_len_kind == (
+        is_allocatable_or_pointer(v.m_type)
+            ? ASR::string_length_kindType::DeferredLength
+            : ASR::string_length_kindType::AssumedLength);
 }
 
 bool procedure_types_identical(ASR::FunctionType_t *a,
