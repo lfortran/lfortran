@@ -12749,6 +12749,19 @@ public:
         }
     }
 
+    // Sets the lower bound of the first n_dims dimensions of desc to 1
+    void set_unit_lower_bounds(llvm::Type* desc_type, llvm::Value* desc, int n_dims) {
+        llvm::Value* dims = arr_descr->get_pointer_to_dimension_descriptor_array(
+            desc_type, desc);
+        llvm::Type* index_type = arr_descr->get_index_type();
+        for (int r = 0; r < n_dims; r++) {
+            llvm::Value* dim = arr_descr->get_pointer_to_dimension_descriptor(dims,
+                llvm::ConstantInt::get(llvm::Type::getInt32Ty(context), r));
+            builder->CreateStore(llvm::ConstantInt::get(index_type, 1),
+                arr_descr->get_lower_bound(dim, false));
+        }
+    }
+
     inline void define_function_entry(const ASR::Function_t& x) {
         uint64_t h = get_hash((ASR::asr_t*)&x);
         procedure_host = &x.base;
@@ -12866,6 +12879,7 @@ public:
                     // (not present). Skip conversion if NULL — the body
                     // must check present() before accessing the array.
                     bool is_optional = (arg->m_presence == ASR::presenceType::Optional);
+                    bool is_assumed_rank = ASRUtils::is_assumed_rank_array(arg_type);
                     if (is_optional) {
                         llvm::Value* is_null = builder->CreateICmpEQ(sym_val,
                             llvm::ConstantPointerNull::get(
@@ -12880,6 +12894,9 @@ public:
                         builder->SetInsertPoint(convert_bb);
                         llvm::Value* internal_desc = arr_descr->cfi_to_internal(
                             desc_type, elem_llvm_type, sym_val, n_dims, elem_size);
+                        if (is_assumed_rank) {
+                            set_unit_lower_bounds(desc_type, internal_desc, n_dims);
+                        }
                         // The conversion may end in a later block (assumed rank)
                         llvm::BasicBlock* convert_end_bb = builder->GetInsertBlock();
                         builder->CreateBr(merge_bb);
@@ -12892,6 +12909,9 @@ public:
                     } else {
                         llvm::Value* internal_desc = arr_descr->cfi_to_internal(
                             desc_type, elem_llvm_type, sym_val, n_dims, elem_size);
+                        if (is_assumed_rank) {
+                            set_unit_lower_bounds(desc_type, internal_desc, n_dims);
+                        }
                         llvm_symtab[h] = internal_desc;
                     }
                 }

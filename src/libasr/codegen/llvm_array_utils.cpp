@@ -2108,9 +2108,11 @@ namespace LCompilers {
                 auto copy_dim = [&]() {
                     llvm::Value* src_dim = llvm_utils->create_ptr_gep2(dim_des, src_dim_arr, r);
                     llvm::Value* dst_dim = llvm_utils->create_ptr_gep2(dim_des, dst_dim_arr, r);
-                    // lower_bound
-                    llvm::Value* lb = llvm_utils->CreateLoad2(index_type,
-                        llvm_utils->create_gep2(dim_des, src_dim, DIM_LOWER_BOUND));
+                    // lower_bound: 0 for a nonallocatable nonpointer object (F2018 18.5.3)
+                    llvm::Value* lb = cfi_attr == 0
+                        ? llvm::ConstantInt::get(index_type, 0)
+                        : llvm_utils->CreateLoad2(index_type,
+                            llvm_utils->create_gep2(dim_des, src_dim, DIM_LOWER_BOUND));
                     builder->CreateStore(lb,
                         llvm_utils->create_gep2(dim_des, dst_dim, DIM_LOWER_BOUND));
                     // extent
