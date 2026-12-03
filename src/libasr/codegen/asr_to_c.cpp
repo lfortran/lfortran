@@ -121,7 +121,7 @@ public:
                     if( dims.size() > 0 ) {
                         sub += " = " + dims + ";\n";
                     } else {
-                        sub += ";\n";
+                        sub += " = NULL;\n";
                     }
                 } else {
                     sub += indent + format_type_c(dims, type_name_copy, std::string(v_m_name) + "_data",
@@ -170,12 +170,19 @@ public:
             LCOMPILERS_ASSERT(member && ASR::is_a<ASR::Variable_t>(*member));
             ASR::Variable_t* mem_var = ASR::down_cast<ASR::Variable_t>(member);
             ASR::ttype_t* mem_type = mem_var->m_type;
-            if( ASRUtils::is_character(*mem_type) ) {
+            if (ASRUtils::is_allocatable(mem_type) &&
+                    !ASRUtils::is_array(mem_type)) {
+                sub += indent + name + "->" + member_name + " = NULL;\n";
+            } else if( ASRUtils::is_character(*mem_type) ) {
                 sub += indent + name + "->" + member_name + " = NULL;\n";
             } else if( ASRUtils::is_array(mem_type) ) {
                 ASR::dimension_t* m_dims = nullptr;
                 size_t n_dims = ASRUtils::extract_dimensions_from_ttype(mem_type, m_dims);
                 if (ASRUtils::is_pointer(mem_type)) {
+                    continue;
+                }
+                if (ASRUtils::is_allocatable(mem_type)) {
+                    sub += indent + name + "->" + member_name + " = NULL;\n";
                     continue;
                 }
                 std::string mem_var_name = current_scope->get_unique_name(
