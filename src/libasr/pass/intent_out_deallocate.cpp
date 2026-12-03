@@ -1371,6 +1371,54 @@ public:
         }
     }
 
+    // Default-initialize a local derived-type variable on entry.  Backends
+    // that set up a fresh object's storage themselves still lower these
+    // assignments; for a backend that leaves the storage untouched, they are
+    // what gives an object its component defaults.  Variables with an
+    // explicit initializer, allocatable and pointer variables, and SAVE
+    // variables are not default-initialized here.
+    void emit_local_default_init_stmts(SymbolTable* scope,
+            Vec<ASR::stmt_t*>& out_stmts) {
+        // Emitting a default can import symbols into `scope`, so collect the
+        // variables before walking them.
+        std::vector<ASR::Variable_t*> vars;
+        for (auto& item : scope->get_scope()) {
+            if (ASR::is_a<ASR::Variable_t>(*item.second)) {
+                vars.push_back(ASR::down_cast<ASR::Variable_t>(item.second));
+            }
+        }
+        for (ASR::Variable_t* var : vars) {
+            if (var->m_intent != ASRUtils::intent_local ||
+                    var->m_symbolic_value != nullptr || var->m_value != nullptr ||
+                    var->m_storage == ASR::storage_typeType::Save ||
+                    ASRUtils::is_allocatable(var->m_type) ||
+                    ASRUtils::is_pointer(var->m_type) ||
+                    ASRUtils::is_host_associated(*var)) {
+                continue;
+            }
+            ASR::ttype_t* type = ASRUtils::type_get_past_array(var->m_type);
+            if (!ASR::is_a<ASR::StructType_t>(*type)) continue;
+            ASR::symbol_t* decl = ASRUtils::symbol_get_past_external(
+                var->m_type_declaration);
+            if (decl == nullptr || !ASR::is_a<ASR::Struct_t>(*decl)) continue;
+            ASR::Struct_t* struct_type = ASR::down_cast<ASR::Struct_t>(decl);
+            Location loc = var->base.base.loc;
+            ASR::expr_t* var_expr = ASRUtils::EXPR(
+                ASR::make_Var_t(al, loc, &var->base));
+            if (ASRUtils::is_array(var->m_type)) {
+                emit_per_element_stmts(var_expr, "_local_init_idx_", scope,
+                    loc, out_stmts,
+                    [&](ASR::expr_t* elem_ref, Vec<ASR::stmt_t*>& body) {
+                        emit_struct_default_init_stmts(elem_ref, struct_type,
+                            scope, loc, body);
+                    });
+            } else {
+                emit_struct_default_init_stmts(var_expr, struct_type, scope,
+                    loc, out_stmts);
+            }
+        }
+    }
+
     // Put `stmts` at the start of the body of `xx`.
     void prepend_stmts(ASR::Function_t &xx, const Vec<ASR::stmt_t*> &stmts) {
         if (stmts.size() == 0) {
@@ -1408,10 +1456,33 @@ public:
         for (size_t i = 0; i < xx.n_args; i++) {
             emit_intent_out_arg_entry_stmts(xx, i, dealloc_stmts);
         }
+        emit_local_default_init_stmts(xx.m_symtab, dealloc_stmts);
 
         prepend_stmts(xx, dealloc_stmts);
 
         // Continue visiting nested functions
+        for (auto &a : x.m_symtab->get_scope()) {
+            visit_symbol(*a.second);
+        }
+    }
+
+    void visit_Program(const ASR::Program_t &x) {
+        ASR::Program_t &xx = const_cast<ASR::Program_t&>(x);
+        Vec<ASR::stmt_t*> init_stmts;
+        init_stmts.reserve(al, 1);
+        emit_local_default_init_stmts(xx.m_symtab, init_stmts);
+        if (init_stmts.size() > 0) {
+            Vec<ASR::stmt_t*> new_body;
+            new_body.reserve(al, init_stmts.size() + xx.n_body);
+            for (size_t i = 0; i < init_stmts.size(); i++) {
+                new_body.push_back(al, init_stmts[i]);
+            }
+            for (size_t i = 0; i < xx.n_body; i++) {
+                new_body.push_back(al, xx.m_body[i]);
+            }
+            xx.m_body = new_body.p;
+            xx.n_body = new_body.size();
+        }
         for (auto &a : x.m_symtab->get_scope()) {
             visit_symbol(*a.second);
         }

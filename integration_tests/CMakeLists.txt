@@ -3703,6 +3703,7 @@ RUN(NAME derived_types_259 LABELS gfortran llvm) # local derived type with an al
 RUN(NAME derived_types_260 LABELS gfortran llvm EXTRAFILES derived_types_260_mod.f90) # runtime index into a parameter array of derived types must not use the component default
 RUN(NAME derived_types_261 LABELS gfortran llvm) # allocate a character(len=3), pointer :: tags(:) component (#16909)
 RUN(NAME derived_types_262 LABELS gfortran llvm) # copy and SELECT CASE on a character component of a SEQUENCE type (#17335)
+RUN(NAME derived_types_265 LABELS gfortran llvm c) # default-initialize a local derived type on every procedure entry (#18700)
 RUN(NAME c_module_fixed_array_scope_01 LABELS gfortran llvm c)
 RUN(NAME c_pointer_descriptor_ownership_01 LABELS gfortran llvm c)
 RUN(NAME c_pointer_descriptor_ownership_02 LABELS c
