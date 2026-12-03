@@ -3702,6 +3702,7 @@ RUN(NAME derived_types_259 LABELS gfortran llvm) # local derived type with an al
 RUN(NAME derived_types_260 LABELS gfortran llvm EXTRAFILES derived_types_260_mod.f90) # runtime index into a parameter array of derived types must not use the component default
 RUN(NAME derived_types_261 LABELS gfortran llvm) # allocate a character(len=3), pointer :: tags(:) component (#16909)
 RUN(NAME derived_types_262 LABELS gfortran llvm) # copy and SELECT CASE on a character component of a SEQUENCE type (#17335)
+RUN(NAME c_reset_alloc_component_01 LABELS gfortran llvm c)
 RUN(NAME c_module_fixed_array_scope_01 LABELS gfortran llvm c)
 RUN(NAME c_pointer_descriptor_ownership_01 LABELS gfortran llvm c)
 RUN(NAME c_pointer_descriptor_ownership_02 LABELS c
@@ -3711,7 +3712,12 @@ RUN(NAME c_pointer_host_reference_01 LABELS gfortran llvm c)
 RUN(NAME c_pointer_allocatable_derived_01 LABELS gfortran llvm c)
 RUN(NAME c_pointer_associated_empty_01 LABELS gfortran c) # LLVM zero-sized TARGET bug: #14340
 RUN(NAME c_associated_fixed_component_01 LABELS gfortran llvm c)
+RUN(NAME c_reset_character_component_01 LABELS gfortran llvm c)
+RUN(NAME c_character_dummy_length_01 LABELS gfortran llvm c)
+RUN(NAME c_character_select_case_01 LABELS gfortran llvm c)
 RUN(NAME c_scalar_allocatable_dummy_01 LABELS gfortran llvm c)
+RUN(NAME c_character_storage_01 LABELS c
+    EXTRAFILES intent_out_inherited_alloc_cleanup_02c.c) # GNU does not use LFortran's allocator
 RUN(NAME derived_types_263 LABELS gfortran llvm) # substring of a character component of an array of derived-type objects, also as an ASSOCIATE selector
 # Pointer components of depth 10 must not expand into a huge .mod (#19495).
 # The size check is LFortran's module format; GFortran's .mod is unrelated.
@@ -7147,6 +7153,9 @@ RUN(NAME intent_out_allocatable_component_dealloc LABELS gfortran llvm)
 RUN(NAME intent_out_struct_member_no_dealloc LABELS gfortran llvm)
 RUN(NAME intent_out_module_dealloc LABELS gfortran llvm)
 RUN(NAME intent_out_nested_allocatable_01 LABELS gfortran llvm)
+RUN(NAME intent_out_inherited_alloc_cleanup_01 LABELS gfortran llvm c)
+RUN(NAME intent_out_inherited_alloc_cleanup_02 LABELS c
+    EXTRAFILES intent_out_inherited_alloc_cleanup_02c.c) # GNU does not use LFortran's allocator
 RUN(NAME intent_out_array_structs_01 LABELS gfortran llvm)
 RUN(NAME intent_out_array_of_struct_dealloc LABELS gfortran llvm)
 RUN(NAME intent_out_array_default_init_01 LABELS gfortran llvm)
@@ -8546,6 +8555,7 @@ RUN(NAME equivalence_50 LABELS gfortran llvm) # operands storage associated with
 RUN(NAME get_environment_variable_01 LABELS gfortran llvm)
 RUN(NAME get_environment_variable_02 LABELS gfortran llvm)
 RUN(NAME allocatable_scalar_assign_01 LABELS gfortran llvm)
+RUN(NAME allocatable_scalar_assign_02 LABELS gfortran llvm c)
 RUN(NAME allocatable_function_result_01 LABELS gfortran llvm)
 RUN(NAME allocatable_function_result_02 LABELS gfortran llvm)
 RUN(NAME allocatable_function_result_03 LABELS gfortran llvm)
