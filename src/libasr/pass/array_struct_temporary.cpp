@@ -5158,6 +5158,17 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
             name_hint + ASRUtils::symbol_name(x.m_name), true,
             is_elemental_array_call, into_section_target);
         T& xx = const_cast<T&>(x);
+        // Dispatch through the pointer the passed-object section is bound to.
+        for (size_t i = 0; i < x.n_args; i++) {
+            ASR::expr_t* actual = x.m_args[i].m_value;
+            ASR::expr_t* prepared = x_m_args[i].m_value;
+            if (x.m_dt != nullptr && actual != nullptr && prepared != actual &&
+                    (x.m_dt == actual || is_same_designator_as_target(actual, x.m_dt)) &&
+                    ASRUtils::is_pointer(ASRUtils::expr_type(
+                        ASRUtils::get_past_array_physical_cast(prepared)))) {
+                xx.m_dt = prepared;
+            }
+        }
         xx.m_args = x_m_args.p;
         xx.n_args = x_m_args.size();
         // A temporary can have another physical type than the actual it
