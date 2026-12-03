@@ -999,6 +999,8 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
             // name: empty or starting with a character that cannot continue
             // the name. `directive_end()` finds where the directive ends.
             directive_rest = ([^a-zA-Z0-9_\n\x00] [^\n\x00]*)?;
+            // A comment separates the parts of a directive like a blank
+            directive_space = whitespace | multi_line_comment;
             digit = [0-9];
             digits = digit+;
             int_oct = "0"[oO]([0-7] | "_" [0-7])+;
@@ -1095,7 +1097,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 }
                 continue;
             }
-            "#" whitespace? "define" whitespace @t1 name @t2 (whitespace? | whitespace @t3 [^\n\x00]* | @t5 "/*" [^\n\x00]* ) newline  {
+            "#" directive_space* "define" directive_space+ @t1 name @t2 (whitespace? | whitespace @t3 [^\n\x00]* | @t5 "/*" [^\n\x00]* ) newline  {
                 if (t5 != nullptr) {
                     // A comment right after the name separates it from the
                     // body like a blank (`#define X/**/2`); the body keeps
@@ -1117,7 +1119,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 interval_end_type_0(lm, output.size(), cur-string_start);
                 continue;
             }
-            "#" whitespace? "define" whitespace @t1 name @t2 @t3 "=" [^\n\x00]* @t4 newline  {
+            "#" directive_space* "define" directive_space+ @t1 name @t2 @t3 "=" [^\n\x00]* @t4 newline  {
                 t4 = directive_end(string_start, t3, cur);
                 if (!branch_enabled) continue;
                 std::string macro_name = token(t1, t2),
@@ -1129,7 +1131,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 interval_end_type_0(lm, output.size(), cur-string_start);
                 continue;
             }
-            "#" whitespace? "define" whitespace @t1 name @t2 '(' whitespace? ')' whitespace? @t3 [^\n\x00]* @t4 newline  {
+            "#" directive_space* "define" directive_space+ @t1 name @t2 '(' whitespace? ')' whitespace? @t3 [^\n\x00]* @t4 newline  {
                 t4 = directive_end(string_start, t3, cur);
                 if (!branch_enabled) continue;
                 std::string macro_name = token(t1, t2),
@@ -1142,7 +1144,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 interval_end_type_0(lm, output.size(), cur-string_start);
                 continue;
             }
-            "#" whitespace? "define" whitespace @t1 name @t2 '(' whitespace? name whitespace? (',' whitespace? name whitespace?)* ')' whitespace? @t3 [^\n\x00]* @t4 newline  {
+            "#" directive_space* "define" directive_space+ @t1 name @t2 '(' whitespace? name whitespace? (',' whitespace? name whitespace?)* ')' whitespace? @t3 [^\n\x00]* @t4 newline  {
                 t4 = directive_end(string_start, t3, cur);
                 if (!branch_enabled) continue;
                 std::string macro_name = token(t1, t2),
@@ -1157,7 +1159,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 interval_end_type_0(lm, output.size(), cur-string_start);
                 continue;
             }
-            "#" whitespace? "undef" whitespace @t1 name @t2 directive_rest newline  {
+            "#" directive_space* "undef" directive_space+ @t1 name @t2 directive_rest newline  {
                 directive_end(string_start, t2, cur);
                 if (!branch_enabled) continue;
                 std::string macro_name = token(t1, t2);
@@ -1169,7 +1171,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 interval_end_type_0(lm, output.size(), cur-string_start);
                 continue;
             }
-            "#" whitespace? "ifdef" whitespace @t1 name @t2 [^\n\x00]* newline {
+            "#" directive_space* "ifdef" directive_space+ @t1 name @t2 [^\n\x00]* newline {
                 directive_end(string_start, t2, cur);
                 ConditionalDirective ifdef;
                 ifdef.active = branch_enabled;
@@ -1196,7 +1198,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 interval_end_type_0(lm, output.size(), cur-string_start);
                 continue;
             }
-            "#" whitespace? "ifndef" whitespace @t1 name @t2 [^\n\x00]* newline {
+            "#" directive_space* "ifndef" directive_space+ @t1 name @t2 [^\n\x00]* newline {
                 directive_end(string_start, t2, cur);
                 ConditionalDirective ifndef;
                 ifndef.active = branch_enabled;
@@ -1223,7 +1225,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 interval_end_type_0(lm, output.size(), cur-string_start);
                 continue;
             }
-            "#" whitespace? "if" whitespace? @t1 [^\n\x00]* @t2 newline {
+            "#" directive_space* "if" whitespace? @t1 [^\n\x00]* @t2 newline {
                 ConditionalDirective if_directive;
                 if_directive.active = branch_enabled;
                 if_directive.type = DirectiveType::If;
@@ -1255,7 +1257,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 interval_end_type_0(lm, output.size(), cur-string_start);
                 continue;
             }
-            "#" whitespace? "else" @t1 directive_rest newline  {
+            "#" directive_space* "else" @t1 directive_rest newline  {
                 directive_end(string_start, t1, cur);
                 if (ConditionalDirective_stack.size() == 0) {
                     Location loc;
@@ -1280,7 +1282,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 interval_end_type_0(lm, output.size(), cur-string_start);
                 continue;
             }
-            "#" whitespace? "elif" whitespace? @t1 [^\n\x00]* @t2 newline  {
+            "#" directive_space* "elif" whitespace? @t1 [^\n\x00]* @t2 newline  {
                 if (ConditionalDirective_stack.size() == 0) {
                     Location loc;
                     loc.first = source_offset(cur - string_start);
@@ -1314,7 +1316,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 interval_end_type_0(lm, output.size(), cur-string_start);
                 continue;
             }
-            "#" whitespace? "endif" @t1 directive_rest newline  {
+            "#" directive_space* "endif" @t1 directive_rest newline  {
                 directive_end(string_start, t1, cur);
                 if (ConditionalDirective_stack.size() == 0) {
                     Location loc;
@@ -1333,7 +1335,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 interval_end_type_0(lm, output.size(), cur-string_start);
                 continue;
             }
-            "#" whitespace? "warning" [ \t\v\r]* @t1 [^\n\x00]* newline {
+            "#" directive_space* "warning" [ \t\v\r]* @t1 [^\n\x00]* newline {
                 std::string msg;
                 directive_end(string_start, t1, cur, &msg);
                 if (!branch_enabled) continue;
@@ -1347,7 +1349,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 interval_end_type_0(lm, output.size(), cur-string_start);
                 continue;
             }
-            "#" whitespace? "error" [ \t\v\r]* @t1 [^\n\x00]* newline {
+            "#" directive_space* "error" [ \t\v\r]* @t1 [^\n\x00]* newline {
                 std::string msg;
                 directive_end(string_start, t1, cur, &msg);
                 if (!branch_enabled) continue;
@@ -1359,7 +1361,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                     diag::Stage::CPreprocessor,
                     { diag::Label("", {loc}) }));
             }
-            "#" whitespace? "include" whitespace ["<] @t1 [^">\x00]* @t2 [">] [^\n\x00]* newline {
+            "#" directive_space* "include" directive_space* ["<] @t1 [^">\x00]* @t2 [">] [^\n\x00]* newline {
                 directive_end(string_start, t2 + 1, cur);
                 if (!branch_enabled) continue;
                 std::string filename = token(t1, t2);
