@@ -1226,7 +1226,8 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 interval_end_type_0(lm, output.size(), cur-string_start);
                 continue;
             }
-            "#" whitespace? "else" whitespace? comment? newline  {
+            "#" whitespace? "else" @t1 directive_rest newline  {
+                directive_end(string_start, t1, cur);
                 if (ConditionalDirective_stack.size() == 0) {
                     Location loc;
                     loc.first = source_offset(cur - string_start);
@@ -1284,7 +1285,8 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 interval_end_type_0(lm, output.size(), cur-string_start);
                 continue;
             }
-            "#" whitespace? "endif" whitespace? comment? newline  {
+            "#" whitespace? "endif" @t1 directive_rest newline  {
+                directive_end(string_start, t1, cur);
                 if (ConditionalDirective_stack.size() == 0) {
                     Location loc;
                     loc.first = source_offset(cur - string_start);
