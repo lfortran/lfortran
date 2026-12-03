@@ -1514,6 +1514,16 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                             output.append(expansion);
                             break;
                         }
+                        // An argument list still open at the end of this
+                        // replacement is completed by the text that follows
+                        // the invocation being replaced
+                        auto leave_open = [&]() {
+                            trailing_open_name = output.size() + open;
+                            append_string_tokens(string_tokens, expansion_tokens,
+                                output.size());
+                            output.append(expansion);
+                            cur = append_unreplaced(cur);
+                        };
                         if (args_pos != std::string::npos) {
                             unsigned char *expansion_start = (unsigned char *)&expansion[0];
                             unsigned char *p = expansion_start + args_pos;
@@ -1530,12 +1540,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                                     throw PreprocessorError(
                                         "Argument list is not closed with ')'", name_loc);
                                 }
-                                // Still open at the end of this replacement
-                                trailing_open_name = output.size() + open;
-                                append_string_tokens(string_tokens, expansion_tokens,
-                                    output.size());
-                                output.append(expansion);
-                                cur = append_unreplaced(cur);
+                                leave_open();
                                 break;
                             }
                             for (const auto &token : expansion_tokens) {
@@ -1560,6 +1565,15 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                         } else {
                             name_loc.first = source_offset(next - string_start);
                             name_loc.last = name_loc.first;
+                            // The argument list starts in the text here, as
+                            // in `g(~` with `#define g f` and `#define f(a)`
+                            unsigned char *p = next;
+                            size_t depth = 0;
+                            if (open_name && !skip_argument_list(string_start, p,
+                                    depth, token_mode, &input_string_tokens, name_loc)) {
+                                leave_open();
+                                break;
+                            }
                         }
                         for (const auto &token : expansion_tokens) {
                             if (token.first >= open) break;
