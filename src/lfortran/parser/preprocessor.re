@@ -2026,10 +2026,12 @@ Finds the end of a directive whose rest starts at `rest`: a C comment can
 continue on the following lines, which the directive then includes. As in
 gfortran's traditional cpp, a quote starts a literal that ends at the
 matching quote or at the end of the line (so a comment opener in it does
-not start a comment), and "//" (Fortran concatenation) is not a comment.
-`cur` is left past the newline that ends the directive, or at the end of the
-input, and the end of the rest (that newline) is returned. A comment that
-does not end is reported, also in a skipped group (as gfortran does).
+not start a comment); a backslash escapes the next character, so an escaped
+quote does not end the literal. "//" (Fortran concatenation) is not a
+comment. `cur` is left past the newline that ends the directive, or at the
+end of the input, and the end of the rest (that newline) is returned. A
+comment that does not end is reported, also in a skipped group (as gfortran
+does).
 */
 unsigned char *directive_end(unsigned char *string_start, unsigned char *rest,
         unsigned char *&cur) {
@@ -2047,8 +2049,8 @@ unsigned char *directive_end(unsigned char *string_start, unsigned char *rest,
             * { continue; }
             end { cur = tok; return cur; }
             newline { return tok; }
-            ["] [^"\n\x00]* ["]? { continue; }
-            ['] [^'\n\x00]* [']? { continue; }
+            ["] ([^"\\\n\x00] | "\\" [^\n\x00])* ["]? { continue; }
+            ['] ([^'\\\n\x00] | "\\" [^\n\x00])* [']? { continue; }
             multi_line_comment { continue; }
             unterminated_multi_line_comment {
                 Location loc;
