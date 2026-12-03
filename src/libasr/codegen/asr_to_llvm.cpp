@@ -14143,6 +14143,38 @@ public:
         return ASRUtils::is_array(base_type) && !ASRUtils::is_array(member_type);
     }
 
+    // True if `target` is an associate name or a local variable without save of the procedure being compiled (or of a block in it).
+    bool is_pointer_local_to_current_scope(ASR::expr_t* target) {
+        if (!ASR::is_a<ASR::Var_t>(*target)) {
+            return false;
+        }
+        ASR::symbol_t* sym = ASRUtils::symbol_get_past_external(
+            ASR::down_cast<ASR::Var_t>(target)->m_v);
+        if (!ASR::is_a<ASR::Variable_t>(*sym)) {
+            return false;
+        }
+        ASR::Variable_t* v = ASR::down_cast<ASR::Variable_t>(sym);
+        if (v->m_intent != ASR::intentType::Local) {
+            return false;
+        }
+        auto frame_owner = [](SymbolTable* s) -> ASR::symbol_t* {
+            for (; s != nullptr; s = s->parent) {
+                if (s->asr_owner && ASR::is_a<ASR::symbol_t>(*s->asr_owner)) {
+                    ASR::symbol_t* owner = ASR::down_cast<ASR::symbol_t>(s->asr_owner);
+                    if (ASR::is_a<ASR::Function_t>(*owner) || ASR::is_a<ASR::Program_t>(*owner)) {
+                        return owner;
+                    }
+                }
+            }
+            return nullptr;
+        };
+        ASR::symbol_t* owner = frame_owner(v->m_parent_symtab);
+        if (owner == nullptr || owner != frame_owner(current_scope)) {
+            return false;
+        }
+        return ASR::is_a<ASR::Program_t>(*owner) || v->m_storage != ASR::storage_typeType::Save;
+    }
+
     // Handle associate statement where the value is a component array
     // e.g., associate(first => token%first)
     // This creates a descriptor with proper stride to access struct members.
@@ -14162,6 +14194,10 @@ public:
         ASR::ttype_t* base_struct_array_type = ASRUtils::type_get_past_pointer(
             ASRUtils::type_get_past_allocatable(base_type));
         ASR::ttype_t* struct_elem_type = ASRUtils::type_get_past_array(base_struct_array_type);
+        if (ASRUtils::is_class_type(struct_elem_type) && ASR::is_a<ASR::ArraySection_t>(*sim->m_v)) {
+            throw CodeGenError("an associate name or a pointer for a component of a section of a "
+                "polymorphic array is not supported yet", x.base.base.loc);
+        }
 
         // Get the target and value types
         ASR::ttype_t* target_type = ASRUtils::expr_type(x.m_target);
@@ -14213,6 +14249,22 @@ public:
         }
         member_idx = name2memidx[current_type_name][member_name];
 
+        // Character components give wrong values (#17247); stop on the paths that main did not compile.
+        bool class_base = ASRUtils::is_class_type(struct_elem_type);
+        bool inherited_member = current_type_name != struct_name;
+        if ((class_base || inherited_member) && ASRUtils::is_character(*component_elem_type)) {
+            throw CodeGenError(std::string("an associate name or a pointer for ") + (class_base
+                ? "a character component of a polymorphic array"
+                : "an inherited character component of an array of derived type") +
+                " is not supported yet", x.base.base.loc);
+        }
+        // The new descriptor lives on this stack frame (#17246).
+        if (class_base && !is_pointer_local_to_current_scope(x.m_target)) {
+            throw CodeGenError("a pointer to a component of a polymorphic array is not "
+                "supported yet when the pointer is not a local variable of this procedure, or "
+                "has the save attribute", x.base.base.loc);
+        }
+
         // Get the base array data pointer (pointer to first struct)
         ASR::array_physical_typeType base_ptype = ASRUtils::extract_physical_type(base_struct_array_type);
         llvm::Value* base_data_ptr = nullptr;
@@ -14238,9 +14290,32 @@ public:
             base_data_ptr = base_array_desc;
         }
 
+        llvm::Value* class_elem_size = nullptr;
+        if (ASRUtils::is_class_type(struct_elem_type)) {
+            // The data of a class array is one wrapper {vptr, struct*}; its elements have the dynamic type's size.
+            ASR::Struct_t* class_sym = ASR::down_cast<ASR::Struct_t>(
+                ASRUtils::symbol_get_past_external(struct_sym));
+            llvm::Type* class_llvm_type = llvm_utils->getClassType(class_sym);
+            struct_llvm_type = llvm_utils->getStructType(class_sym, module.get());
+            llvm::Value* vptr = llvm_utils->CreateLoad2(llvm_utils->vptr_type,
+                llvm_utils->create_gep2(class_llvm_type, base_data_ptr, 0));
+            class_elem_size = llvm_utils->get_class_type_size_from_vptr(vptr);
+            base_data_ptr = llvm_utils->CreateLoad2(struct_llvm_type->getPointerTo(),
+                llvm_utils->create_gep2(class_llvm_type, base_data_ptr, 1));
+        }
+
+        // An inherited member is in the parent struct, which is field 0 of each extension.
+        llvm::Type* member_owner_type = struct_llvm_type;
+        llvm::Value* member_owner_ptr = base_data_ptr;
+        for (std::string type_name = struct_name; type_name != current_type_name;
+                type_name = dertype2parent[type_name]) {
+            member_owner_ptr = llvm_utils->create_gep2(member_owner_type, member_owner_ptr, 0);
+            member_owner_type = name2dertype[dertype2parent[type_name]];
+        }
+
         // Get pointer to the first struct's member
         llvm::Value* first_member_ptr = llvm_utils->create_gep2(
-            struct_llvm_type, base_data_ptr, member_idx);
+            member_owner_type, member_owner_ptr, member_idx);
 
         // Store data pointer (pointing to first element's member)
         builder->CreateStore(first_member_ptr,
@@ -14266,7 +14341,26 @@ public:
     
         LCOMPILERS_ASSERT(component_size > 0);
 
-        uint64_t stride_multiplier = struct_size / component_size;
+        llvm::Value* stride_multiplier = llvm::ConstantInt::get(
+            arr_descr->get_index_type(), struct_size / component_size);
+        if (class_elem_size) {
+            llvm::Value* llvm_component_size = llvm::ConstantInt::get(
+                class_elem_size->getType(), component_size);
+            // The stride counts whole components (#17245), so the dynamic type size must be a multiple.
+            llvm_utils->generate_runtime_error(builder->CreateICmpNE(
+                    builder->CreateURem(class_elem_size, llvm_component_size),
+                    llvm::ConstantInt::get(class_elem_size->getType(), 0)),
+                "an associate name or a pointer for a component of a polymorphic array is not "
+                "supported yet when the size of its dynamic type is not a multiple of the size "
+                "of the component", {LLVMUtils::RuntimeLabel("", {x.base.base.loc})},
+                infile, location_manager);
+            stride_multiplier = builder->CreateSExtOrTrunc(builder->CreateUDiv(class_elem_size,
+                llvm_component_size), arr_descr->get_index_type());
+        } else if (inherited_member && struct_size % component_size != 0) {
+            throw CodeGenError("an associate name or a pointer for an inherited component of an "
+                "array of derived type is not supported yet when the size of the derived type "
+                "is not a multiple of the size of the component", x.base.base.loc);
+        }
 
         if (base_ptype == ASR::array_physical_typeType::DescriptorArray) {
             // Initialize descriptor using the base descriptor, then adjust strides
@@ -14279,9 +14373,7 @@ public:
                 llvm::Value* target_dim_des = arr_descr->get_pointer_to_dimension_descriptor(
                     dim_des_array, dim_idx);
                 llvm::Value* base_stride = arr_descr->get_stride(target_dim_des, true);
-                llvm::Value* new_stride = builder->CreateMul(
-                    base_stride,
-                    llvm::ConstantInt::get(arr_descr->get_index_type(), stride_multiplier));
+                llvm::Value* new_stride = builder->CreateMul(base_stride, stride_multiplier);
                 builder->CreateStore(new_stride, arr_descr->get_stride(target_dim_des, false));
                 builder->CreateStore(llvm::ConstantInt::get(arr_descr->get_index_type(), 1),
                     arr_descr->get_lower_bound(target_dim_des, false));
@@ -14325,8 +14417,7 @@ public:
                 builder->CreateStore(dim_size, arr_descr->get_dimension_size(target_dim_des, false));
 
                 // Stride for first dimension is stride_multiplier, for subsequent it's cumulative
-                llvm::Value* stride = llvm::ConstantInt::get(
-                    arr_descr->get_index_type(), stride_multiplier);
+                llvm::Value* stride = stride_multiplier;
                 if (i > 0) {
                     // Get previous dimension's stride and size
                     llvm::Value* prev_dim_idx = llvm::ConstantInt::get(context, llvm::APInt(32, i - 1));

@@ -4785,6 +4785,14 @@ RUN(NAME class_pointer_assoc_leak_01 LABELS gfortran llvm)
 RUN(NAME class_pointer_associated_01 LABELS gfortran llvm)
 RUN(NAME class_pointer_target_01 LABELS gfortran llvm)
 RUN(NAME class_array_deepcopy_01 LABELS gfortran llvm)
+RUN(NAME class_array_component_01 LABELS gfortran llvm) # pointer and ASSOCIATE to a component of a CLASS array
+# GFortran 15.3 gives wrong values for a pointer to a component of a CLASS
+# array whose dynamic type is an extension, so this test is not labelled `gfortran`
+RUN(NAME class_array_component_02 LABELS llvm)
+# A dynamic type size that is not a multiple of the component size stops at
+# run time with "not supported yet" (#17245); gfortran gives wrong values here
+RUN(NAME class_array_component_03 FAIL LABELS llvm)
+RUN(NAME inherited_component_array_01 LABELS gfortran llvm) # pointer and ASSOCIATE to an inherited component of an array
 RUN(NAME intent_out_finalize_01 LABELS gfortran llvm)
 RUN(NAME intent_out_finalize_02 LABELS gfortran llvm)
 RUN(NAME intent_out_finalize_03 LABELS llvm) # does not work with GFortran version at CI
