@@ -528,7 +528,7 @@ struct ConditionalDirective {
 
 namespace {
 
-bool evaluate_expression(unsigned char *string_start, unsigned char *cur, const cpp_symtab &macro_definitions);
+bool evaluate_expression(unsigned char *string_start, unsigned char *&cur, const cpp_symtab &macro_definitions);
 
 }
 
@@ -1072,7 +1072,11 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 loc.last = loc.first;
                 if_directive.loc = loc;
                 if (if_directive.active) {
-                    bool test_true = evaluate_expression(string_start, t1, macro_definitions);
+                    // A comment in the expression can continue on the
+                    // following lines, which the directive then includes
+                    unsigned char *expression_end = t1;
+                    bool test_true = evaluate_expression(string_start, expression_end, macro_definitions);
+                    if (expression_end > cur) cur = expression_end;
                     if (test_true) {
                         if_directive.branch_enabled = true;
                         if_directive.enabled_branch_executed = true;
@@ -1123,7 +1127,9 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 ConditionalDirective ifdef = ConditionalDirective_stack[ConditionalDirective_stack.size()-1];
                 if (ifdef.active) {
                     if (!ifdef.branch_enabled && !ifdef.enabled_branch_executed) {
-                        bool test_true = evaluate_expression(string_start, t1, macro_definitions);
+                        unsigned char *expression_end = t1;
+                        bool test_true = evaluate_expression(string_start, expression_end, macro_definitions);
+                        if (expression_end > cur) cur = expression_end;
                         if (test_true) {
                             ifdef.branch_enabled = true;
                             ifdef.enabled_branch_executed = true;
@@ -1700,9 +1706,10 @@ Location unexpected_loc(const CPPExprToken &t) {
 
 /*
 Splits the rest of the line starting at `cur` into tokens, terminated by a
-TK_EOF token.
+TK_EOF token. A comment can continue on the following lines. `cur` is left
+past the newline that ends the tokens, or at the end of the input.
 */
-std::vector<CPPExprToken> lex_expression(unsigned char *string_start, unsigned char *cur) {
+std::vector<CPPExprToken> lex_expression(unsigned char *string_start, unsigned char *&cur) {
     std::vector<CPPExprToken> tokens;
     for (;;) {
         CPPExprToken t;
@@ -1715,14 +1722,18 @@ std::vector<CPPExprToken> lex_expression(unsigned char *string_start, unsigned c
         t.loc.last = t.type == CPPTokenType::TK_EOF ? t.loc.first
             : source_offset(cur - 1 - string_start);
         tokens.push_back(t);
-        if (t.type == CPPTokenType::TK_EOF) return tokens;
+        if (t.type == CPPTokenType::TK_EOF) {
+            if (*tok == '\0') cur = tok;
+            return tokens;
+        }
     }
 }
 
 std::vector<CPPExprToken> lex_macro_body(const std::string &body) {
     std::string text = body;
     unsigned char *start = (unsigned char*)(&text[0]);
-    return lex_expression(start, start);
+    unsigned char *cur = start;
+    return lex_expression(start, cur);
 }
 
 std::vector<CPPExprToken> expand_expression(std::vector<CPPExprToken> tokens,
@@ -2237,9 +2248,10 @@ CPPValue parse_factor(const std::vector<CPPExprToken> &tokens, size_t &pos, cons
 /*
 Evaluates the controlling expression of #if or #elif that starts at `cur`
 and extends to the end of the line, which must contain nothing else. Returns
-whether it is true (nonzero).
+whether it is true (nonzero). `cur` is left past the end of the line, which
+is a following line if a comment continues there.
 */
-bool evaluate_expression(unsigned char *string_start, unsigned char *cur, const cpp_symtab &macro_definitions) {
+bool evaluate_expression(unsigned char *string_start, unsigned char *&cur, const cpp_symtab &macro_definitions) {
     std::vector<CPPExprToken> tokens = expand_expression(
         lex_expression(string_start, cur), macro_definitions);
     size_t pos = 0;
