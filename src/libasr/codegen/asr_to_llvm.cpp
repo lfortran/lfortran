@@ -18232,7 +18232,8 @@ public:
             }
         } else if (
             (m_new == ASR::array_physical_typeType::PointerArray ||
-             m_new == ASR::array_physical_typeType::UnboundedPointerArray) &&
+             m_new == ASR::array_physical_typeType::UnboundedPointerArray ||
+             m_new == ASR::array_physical_typeType::DescriptorArray) &&
             m_old == ASR::array_physical_typeType::StringArraySinglePointer &&
             ASRUtils::is_character(*m_type) &&
             ASRUtils::get_string_type(m_type)->m_physical_type ==
@@ -18240,7 +18241,8 @@ public:
             ASRUtils::get_string_type(m_type)->m_len) {
             // A StringArraySinglePointer is the `char*` of one flat buffer of
             // C characters. An array of descriptor strings is one string
-            // descriptor over such a buffer, holding the element length.
+            // descriptor over such a buffer, holding the element length; an
+            // array descriptor points to that string descriptor as its data.
             llvm::Value* data = tmp;
             int64_t ptr_loads_copy = ptr_loads;
             ptr_loads = 2;
@@ -18251,6 +18253,9 @@ public:
                 llvm::Type::getInt64Ty(context));
             tmp = llvm_utils->create_string_descriptor(data, len,
                 "c_char_array_desc");
+            if (m_new == ASR::array_physical_typeType::DescriptorArray) {
+                PointerToData_to_Descriptor(m_arg, m_type, m_type_for_dimensions);
+            }
         } else if (
             m_new == ASR::array_physical_typeType::PointerArray &&
             m_old == ASR::array_physical_typeType::StringArraySinglePointer &&
