@@ -15,7 +15,7 @@ const std::string lfortran_modfile_type_string = "LCompilers Modfile";
 // The version of the encoding of module files. Increase it with every change
 // of what is written or how, so that a module file written by another build
 // of the compiler is rejected even when the compiler version is the same.
-const uint32_t lfortran_modfile_format_version = 1;
+const uint32_t lfortran_modfile_format_version = 2;
 
 // The INCLUDE files of `file`, recursively. An INCLUDE file is not
 // preprocessed, so only the locations of the prescanner are saved.
