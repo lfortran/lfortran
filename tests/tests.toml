@@ -632,6 +632,10 @@ filename = "warnings/cpp_warn1.f90"
 asr_preprocess = true
 
 [[test]]
+filename = "warnings/cpp_warn2.f90"
+asr_preprocess = true
+
+[[test]]
 filename = "errors/cpp_include_err1.f90"
 asr_preprocess = true
 
@@ -7150,6 +7154,10 @@ asr = true
 
 [[test]]
 filename = "errors/unterminated_comment_01.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "errors/unterminated_comment_02.f90"
 asr_preprocess = true
 
 [[test]]

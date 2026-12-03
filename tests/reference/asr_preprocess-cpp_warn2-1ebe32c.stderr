@@ -1,0 +1,9 @@
+warning: #warning first second
+ --> tests/warnings/cpp_warn2.f90:6:1 - 7:16
+  |
+6 |    #warning first /* multi
+  |    ^^^^^^^^^^^^^^^^^^^^^^^...
+...
+  |
+7 |     line */ second
+  | ...^^^^^^^^^^^^^^^^ 
