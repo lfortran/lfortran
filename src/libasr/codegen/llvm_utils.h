@@ -400,6 +400,10 @@ class ASRToLLVMVisitor;
             llvm::StructType *complex_type_4_ptr, *complex_type_8_ptr;
             llvm::PointerType *character_type;
             llvm::Type* string_descriptor; /* { i8* --DATA-- , i64 --LENGTH-- } */
+            // A rank-0 C descriptor (CFI_cdesc_t without dimensions):
+            // { i8* base_addr, i64 elem_len, i32 version, i8 rank, i8 type,
+            //   i8 attribute, i8 extra }
+            llvm::StructType* cfi_scalar_descriptor;
             llvm::Type* vptr_type;
             llvm::Type* dim_descr_type_; // dimension_descriptor type (used with descriptorArrays)
             llvm::FunctionType* struct_copy_functype;

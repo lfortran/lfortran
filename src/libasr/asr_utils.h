@@ -2215,6 +2215,14 @@ bool is_string_dummy_with_hidden_length(
 bool is_string_dummy_with_hidden_length(
         const ASR::Function_t &fn, ASR::expr_t *x);
 
+// True if dummy `v` of a BIND(C) procedure of type `ft` is an assumed-length
+// character scalar (`character(len=*)`, not VALUE). Such a dummy corresponds
+// to a C descriptor (F2018 18.3.6): a pointer to a rank-0 CFI_cdesc_t whose
+// base_addr is the characters and elem_len their length in bytes. Its type
+// is DescriptorString.
+bool is_bindc_string_dummy_with_descriptor(
+        const ASR::FunctionType_t &ft, const ASR::Variable_t &v);
+
 // True if a procedure of type `a` can be used where type `b` is expected
 // without a FunctionPointerCast: both are opaque or both are explicit, with
 // the same arguments, result and abi. Unlike `types_equal`, an opaque type is

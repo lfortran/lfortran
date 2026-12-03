@@ -20,8 +20,14 @@
                     :storage :Default
                     :type (String
                       :kind 1
-                      :len nil
-                      :len_kind :AssumedLength
+                      :len (IntegerConstant
+                        :n 1
+                        :type (Integer
+                          :kind 4
+                        )
+                        :intboz_type :Decimal
+                      )
+                      :len_kind :ExpressionLength
                       :physical_type :CChar
                     )
                     :type_declaration nil
@@ -47,8 +53,14 @@
                 :arg_types [
                   (String
                     :kind 1
-                    :len nil
-                    :len_kind :AssumedLength
+                    :len (IntegerConstant
+                      :n 1
+                      :type (Integer
+                        :kind 4
+                      )
+                      :intboz_type :Decimal
+                    )
+                    :len_kind :ExpressionLength
                     :physical_type :CChar
                   )
                 ]

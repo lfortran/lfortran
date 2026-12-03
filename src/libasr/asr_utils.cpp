@@ -10300,6 +10300,16 @@ bool is_string_dummy_with_hidden_length(
         *ASR::down_cast<ASR::Variable_t>(sym));
 }
 
+bool is_bindc_string_dummy_with_descriptor(
+        const ASR::FunctionType_t &ft, const ASR::Variable_t &v) {
+    if (ft.m_abi != ASR::abiType::BindC || !is_arg_dummy(v.m_intent) ||
+            v.m_value_attr || !ASR::is_a<ASR::String_t>(*v.m_type)) {
+        return false;
+    }
+    return ASR::down_cast<ASR::String_t>(v.m_type)->m_len_kind ==
+        ASR::string_length_kindType::AssumedLength;
+}
+
 bool procedure_types_identical(ASR::FunctionType_t *a,
         ASR::FunctionType_t *b) {
     if (is_bare_implicit_interface(*a) != is_bare_implicit_interface(*b)

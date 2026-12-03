@@ -12762,6 +12762,99 @@ public:
         }
     }
 
+    // Whether `e` names an optional dummy, which may be absent.
+    static bool is_optional_dummy(ASR::expr_t* e) {
+        if (!ASR::is_a<ASR::Var_t>(*e)) return false;
+        ASR::symbol_t* s = ASRUtils::symbol_get_past_external(
+            ASR::down_cast<ASR::Var_t>(e)->m_v);
+        if (!ASR::is_a<ASR::Variable_t>(*s)) return false;
+        ASR::Variable_t* v = ASR::down_cast<ASR::Variable_t>(s);
+        return ASRUtils::is_arg_dummy(v->m_intent) &&
+            v->m_presence == ASR::presenceType::Optional;
+    }
+
+    // A rank-0 C descriptor of the characters of string descriptor `str`, of
+    // type `str_type`. If `may_be_absent`, `str` may be an absent optional
+    // dummy, whose data is null; then the result is a null pointer.
+    llvm::Value* create_cfi_string_descriptor(llvm::Value* str,
+            ASR::String_t* str_type, bool may_be_absent) {
+        llvm::StructType* cfi_type = llvm_utils->cfi_scalar_descriptor;
+        llvm::Type* i8 = llvm::Type::getInt8Ty(context);
+        str = builder->CreateBitCast(str, string_descriptor->getPointerTo());
+        llvm::Value* cfi = get_call_arg_alloca(cfi_type);
+        llvm::Value* data = llvm_utils->CreateLoad2(llvm_utils->character_type,
+            llvm_utils->create_gep2(string_descriptor, str, 0));
+        llvm::Value* len = llvm_utils->CreateLoad2(llvm::Type::getInt64Ty(context),
+            llvm_utils->create_gep2(string_descriptor, str, 1));
+        builder->CreateStore(data, llvm_utils->create_gep2(cfi_type, cfi, 0));
+        builder->CreateStore(builder->CreateMul(len, llvm::ConstantInt::get(
+                llvm::Type::getInt64Ty(context), str_type->m_kind)),
+            llvm_utils->create_gep2(cfi_type, cfi, 1));
+        builder->CreateStore(
+            llvm::ConstantInt::get(llvm::Type::getInt32Ty(context), 20180515),
+            llvm_utils->create_gep2(cfi_type, cfi, 2));
+        builder->CreateStore(llvm::ConstantInt::get(i8, 0),
+            llvm_utils->create_gep2(cfi_type, cfi, 3));
+        builder->CreateStore(llvm::ConstantInt::get(i8,
+                get_cfi_type_code(&str_type->base), true),
+            llvm_utils->create_gep2(cfi_type, cfi, 4));
+        builder->CreateStore(llvm::ConstantInt::get(i8, 0), // CFI_attribute_other
+            llvm_utils->create_gep2(cfi_type, cfi, 5));
+        builder->CreateStore(llvm::ConstantInt::get(i8, 0),
+            llvm_utils->create_gep2(cfi_type, cfi, 6));
+        if (may_be_absent) {
+            return builder->CreateSelect(builder->CreateIsNull(data),
+                llvm::ConstantPointerNull::get(cfi_type->getPointerTo()), cfi);
+        }
+        return cfi;
+    }
+
+    // A character dummy passed as a C descriptor
+    // (ASRUtils::is_bindc_string_dummy_with_descriptor) gets a local string
+    // descriptor of the characters the C descriptor describes, so that the
+    // body uses it like any other string. An absent optional dummy is a null
+    // C descriptor pointer; its string descriptor has null data, as for any
+    // other absent character dummy.
+    void setup_bindc_string_descriptor_dummies(const ASR::Function_t& x) {
+        ASR::FunctionType_t* ft = ASRUtils::get_FunctionType(x);
+        llvm::StructType* cfi_type = llvm_utils->cfi_scalar_descriptor;
+        for (size_t i = 0; i < x.n_args; i++) {
+            ASR::symbol_t* s = symbol_get_past_external(
+                ASR::down_cast<ASR::Var_t>(x.m_args[i])->m_v);
+            if (!ASR::is_a<ASR::Variable_t>(*s)) continue;
+            ASR::Variable_t* arg = ASR::down_cast<ASR::Variable_t>(s);
+            if (!ASRUtils::is_bindc_string_dummy_with_descriptor(*ft, *arg)) {
+                continue;
+            }
+            uint64_t h = get_hash((ASR::asr_t*)arg);
+            LCOMPILERS_ASSERT(llvm_symtab.find(h) != llvm_symtab.end());
+            llvm::Value* cfi = llvm_symtab[h];
+            llvm::Value* desc = llvm_utils->create_string_descriptor(
+                std::string(arg->m_name) + "_desc");
+            llvm_symtab[h] = desc;
+            auto unpack = [&]() {
+                llvm::Value* data = llvm_utils->CreateLoad2(llvm_utils->character_type,
+                    llvm_utils->create_gep2(cfi_type, cfi, 0));
+                llvm::Value* len = llvm_utils->CreateLoad2(
+                    llvm::Type::getInt64Ty(context), llvm_utils->create_gep2(cfi_type, cfi, 1));
+                int64_t kind = ASRUtils::get_string_type(arg->m_type)->m_kind;
+                if (kind != 1) {
+                    len = builder->CreateSDiv(len, llvm::ConstantInt::get(
+                        llvm::Type::getInt64Ty(context), kind));
+                }
+                builder->CreateStore(data, llvm_utils->create_gep2(string_descriptor, desc, 0));
+                builder->CreateStore(len, llvm_utils->create_gep2(string_descriptor, desc, 1));
+            };
+            if (arg->m_presence == ASR::presenceType::Optional) {
+                llvm_utils->create_if_else(builder->CreateIsNull(cfi), [&]() {
+                    builder->CreateStore(llvm::Constant::getNullValue(string_descriptor), desc);
+                }, unpack);
+            } else {
+                unpack();
+            }
+        }
+    }
+
     inline void define_function_entry(const ASR::Function_t& x) {
         uint64_t h = get_hash((ASR::asr_t*)&x);
         procedure_host = &x.base;
@@ -12911,6 +13004,7 @@ public:
             }
         }
 
+        setup_bindc_string_descriptor_dummies(x);
         setup_entry_values(x);
         copy_value_array_args(x);
 
@@ -29803,6 +29897,21 @@ public:
                     llvm_utils->create_gep2(cfi_type, descriptor,
                         LLVMArrUtils::SimpleCMODescriptor::CFI_FIELD_VERSION));
                 tmp = descriptor;
+            }
+
+            // A character dummy passed as a C descriptor
+            // (ASRUtils::is_bindc_string_dummy_with_descriptor) receives a
+            // rank-0 C descriptor of the characters of its actual, which is
+            // lowered to its string descriptor.
+            if (orig_arg && ASR::is_a<ASR::Function_t>(*func_subrout) &&
+                    ASRUtils::is_bindc_string_dummy_with_descriptor(
+                        *ASRUtils::get_FunctionType(
+                            ASR::down_cast<ASR::Function_t>(func_subrout)),
+                        *orig_arg)) {
+                tmp = create_cfi_string_descriptor(tmp,
+                    ASRUtils::get_string_type(orig_arg->m_type),
+                    orig_arg->m_presence == ASR::presenceType::Optional &&
+                    is_optional_dummy(x.m_args[i].m_value));
             }
 
             // For bind(C) calls, ensure the argument type matches the
