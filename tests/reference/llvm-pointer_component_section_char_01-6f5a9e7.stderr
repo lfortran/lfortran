@@ -1,0 +1,5 @@
+code generation error: an associate name or a pointer for a character component of a section of an array of derived type is not supported yet
+ --> tests/errors/pointer_component_section_char_01.f90:9:21
+  |
+9 | associate (codes => stock(2:3)%code)
+  |                     ^^^^^^^^^^^^^^^ 
