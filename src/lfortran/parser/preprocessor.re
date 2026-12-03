@@ -37,6 +37,12 @@ bool consume_expanded_string(std::string &text, unsigned char *string_start,
     return true;
 }
 
+// The size of the UTF-8 byte order mark (EF BB BF) that starts `text`, or 0
+// when `text` does not start with one
+size_t utf8_bom_size(const std::string &text) {
+    return text.compare(0, 3, "\xEF\xBB\xBF") == 0 ? 3 : 0;
+}
+
 std::tm get_local_tm(std::time_t when) {
     std::tm tm;
 #if defined(_WIN32)
@@ -915,6 +921,17 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
         }
         return p;
     };
+    // A UTF-8 byte order mark (EF BB BF) at the start of a file is skipped
+    // by the tokenizers, so the first line starts after it
+    unsigned char *first_line_start = string_start;
+    if (!macro_expansion) first_line_start += utf8_bom_size(input);
+    // A preprocessing directive starts a line: only blanks may come before
+    // its `#`
+    auto at_line_start = [&](unsigned char *p) {
+        while (p > first_line_start && (p[-1] == ' ' || p[-1] == '\t'
+                || p[-1] == '\v' || p[-1] == '\f')) p--;
+        return p == first_line_start || p[-1] == '\n';
+    };
     try {
     for (;;) {
         unsigned char *tok = cur;
@@ -954,6 +971,13 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
             if (*cur == '\n') cur++;
             if (!branch_enabled) continue;
             output.append(token(tok, cur));
+            continue;
+        }
+        if (*cur == '#' && !at_line_start(cur)) {
+            // A `#` after other text on its line is ordinary text
+            cur++;
+            if (!branch_enabled) continue;
+            output += '#';
             continue;
         }
         /*!stags:re2c format = 'unsigned char *@@;\n'; */
