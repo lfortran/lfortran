@@ -1097,13 +1097,14 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 }
                 continue;
             }
-            "#" directive_space* "define" directive_space+ @t1 name @t2 (whitespace? | whitespace @t3 [^\n\x00]* | @t5 "/*" [^\n\x00]* ) newline  {
-                if (t5 != nullptr) {
-                    // A comment right after the name separates it from the
-                    // body like a blank (`#define X/**/2`); the body keeps
-                    // the comment, which macro expansion removes.
-                    t3 = t5;
-                }
+            // As in cpp, the body of an object-like macro starts after the
+            // blanks that follow the name, or right after the name at a
+            // character that cannot continue it and is not "(": `#define
+            // X+1` defines X as `+1`, `#define X=1` as `=1`. A comment
+            // there (`#define X/**/2`) stays in the body, and macro
+            // expansion removes it.
+            "#" directive_space* "define" directive_space+ @t1 name @t2 (whitespace? | whitespace @t3 [^\n\x00]* | @t5 [^a-zA-Z0-9_( \t\v\r\n\x00] [^\n\x00]* ) newline  {
+                if (t5 != nullptr) t3 = t5;
                 if (t3 != nullptr) {
                     t4 = directive_end(string_start, t3, cur);
                 }
@@ -1112,18 +1113,6 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 if (t3 != nullptr) {
                     macro_subs = token(t3, t4);
                 }
-                CPPMacro fn;
-                fn.expansion = macro_subs;
-                macro_definitions[macro_name] = fn;
-
-                interval_end_type_0(lm, output.size(), cur-string_start);
-                continue;
-            }
-            "#" directive_space* "define" directive_space+ @t1 name @t2 @t3 "=" [^\n\x00]* @t4 newline  {
-                t4 = directive_end(string_start, t3, cur);
-                if (!branch_enabled) continue;
-                std::string macro_name = token(t1, t2),
-                        macro_subs = token(t3, t4);
                 CPPMacro fn;
                 fn.expansion = macro_subs;
                 macro_definitions[macro_name] = fn;
