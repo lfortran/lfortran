@@ -1,0 +1,5 @@
+code generation error: a pointer to a component of an array of derived type of rank 2 or more is not supported yet when the pointer is not a local variable of this procedure, or has the save attribute
+  --> tests/errors/component_array_rank2_ptr_01.f90:11:3
+   |
+11 |   p => grid%lo
+   |   ^^^^^^^^^^^^ 
