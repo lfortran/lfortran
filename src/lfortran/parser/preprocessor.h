@@ -68,13 +68,21 @@ private:
     // replaced again opaque to Fortran rescanning.
     // `hideset`, when supplied, holds the macros whose replacement `input` is
     // being rescanned for: their names are not replaced (C11 6.10.3.4p2).
+    // `open_name`, when supplied, is set to the output offset of a
+    // function-like macro name that ends `input` (followed only by blanks)
+    // and so may still take its arguments from the text after `input`, or
+    // to `std::string::npos` if there is none. The name may also be followed
+    // by an argument list that is not closed before the end of `input`: it
+    // is then output unreplaced, to be completed by the text after `input`.
+    // Without `open_name`, such an argument list is an error.
     Result<std::string> run_spliced(const std::string &input,
         LocationManager &lm, cpp_symtab &macro_definitions,
         diag::Diagnostics &diagnostics, bool macro_expansion,
         const std::vector<uint32_t> *newlines,
         const std::string &filename, CPPTokenMode token_mode,
         CPPStringTokens *string_tokens=nullptr,
-        const std::set<std::string> *hideset=nullptr) const;
+        const std::set<std::string> *hideset=nullptr,
+        size_t *open_name=nullptr) const;
 };
 
 std::string function_like_macro_expansion(
@@ -84,6 +92,7 @@ std::string function_like_macro_expansion(
             std::vector<std::string> &expanded_args,
             CPPTokenMode token_mode=CPPTokenMode::Fortran,
             const std::vector<CPPStringTokens> *argument_tokens=nullptr,
+            const std::vector<CPPStringTokens> *expanded_tokens=nullptr,
             CPPStringTokens *string_tokens=nullptr);
 
 } // namespace LCompilers::LFortran

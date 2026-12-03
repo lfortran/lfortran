@@ -2,6 +2,7 @@
 #include <cctype>
 #include <charconv>
 #include <iostream>
+#include <iterator>
 #include <limits>
 #include <map>
 #include <set>
@@ -450,6 +451,35 @@ std::vector<std::string> parse_arguments(unsigned char *string_start,
     return args;
 }
 
+// Skips the text of a macro call argument list from `cur`, inside `depth`
+// unmatched `(`, as `parse_arguments` reads it. Returns true with `cur` at
+// the `)` that closes the list, or false with `cur` at the end of the input
+// and `depth` set to the number of `(` still unmatched there.
+bool skip_argument_list(unsigned char *string_start, unsigned char *&cur,
+        size_t &depth, CPPTokenMode token_mode,
+        const CPPStringTokens *input_tokens, const Location &loc) {
+    std::string text;
+    for (;;) {
+        text.clear();
+        if (*cur == '\0') return false;
+        if (consume_expanded_string(text, string_start, cur,
+                input_tokens, nullptr)) continue;
+        if (token_mode == CPPTokenMode::LineControl
+                && consume_line_control_token(text, string_start, cur)) continue;
+        if (*cur == '"' || *cur == '\'') {
+            consume_string_literal(text, cur, string_start, input_tokens);
+            if (*cur == '\0') {
+                throw PreprocessorError("Argument list is not closed with ')'", loc);
+            }
+        } else if (*cur == '(') {
+            depth++;
+        } else if (*cur == ')') {
+            if (--depth == 0) return true;
+        }
+        cur++;
+    }
+}
+
 // Reports a call of the function-like macro `macro_name` with `n_args`
 // arguments if it has a different number `n_params` of parameters.
 void check_macro_argument_count(const std::string &macro_name,
@@ -653,6 +683,20 @@ void locate_in_include(diag::Diagnostics &diagnostics, size_t first,
     }
 }
 
+// The location manager for the nested run that expands a macro (or the
+// operands of `#line`) at the line `current_line` of the file that `lm`
+// describes. A nested run only reads the file name and the current line of
+// it, and its locations are discarded, so `lm` is not copied: its intervals
+// and newlines grow with the input, which would make preprocessing quadratic.
+LocationManager nested_location_manager(const LocationManager &lm,
+        uint32_t current_line) {
+    LocationManager lm_tmp;
+    lm_tmp.files.emplace_back();
+    lm_tmp.files.back().in_filename = lm.files.back().in_filename;
+    lm_tmp.files.back().current_line = current_line;
+    return lm_tmp;
+}
+
 }
 
 Result<std::string> CPreprocessor::run(const std::string &input, LocationManager &lm,
@@ -750,8 +794,9 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
         const std::vector<uint32_t> *newlines,
         const std::string &filename, CPPTokenMode token_mode,
         CPPStringTokens *string_tokens,
-        const std::set<std::string> *hideset) const {
+        const std::set<std::string> *hideset, size_t *open_name) const {
     LCOMPILERS_ASSERT(input[input.size()] == '\0');
+    size_t trailing_open_name = std::string::npos;
     bool fixed_form_comments = compiler_options.fixed_form && !macro_expansion;
     unsigned char *string_start=(unsigned char*)(&input[0]);
     unsigned char *cur = string_start;
@@ -796,6 +841,32 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
         lm.init_simple(input);
         lm.files.back().preprocessor = false;
         return Error();
+    };
+    // Outputs the input from `p` to the end unreplaced, as part of an
+    // argument list left open by the input: the names hidden here stay
+    // opaque when the arguments are replaced (C11 6.10.3.4p2)
+    auto append_unreplaced = [&](unsigned char *p) {
+        while (*p != '\0') {
+            if (consume_expanded_string(output, string_start, p,
+                    &input_string_tokens, string_tokens)) continue;
+            if (*p == '"' || *p == '\'') {
+                consume_string_literal(output, p, string_start,
+                    &input_string_tokens);
+                if (*p != '\0') p++;
+            } else if (std::isalnum(*p) || *p == '_') {
+                unsigned char *start = p;
+                while (std::isalnum(*p) || *p == '_') p++;
+                std::string t = token(start, p);
+                if (hideset && hideset->count(t) > 0 && string_tokens
+                        && !std::isdigit(*start)) {
+                    string_tokens->emplace(output.size(), t.size());
+                }
+                output.append(t);
+            } else {
+                output += *p++;
+            }
+        }
+        return p;
     };
     try {
     for (;;) {
@@ -924,8 +995,8 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                             it != newlines->end() && *it < end; ++it) {
                         control_newlines.push_back(*it - start);
                     }
-                    LocationManager lm_tmp = lm;
-                    lm_tmp.files.back().current_line = logical_line_at(control_start);
+                    LocationManager lm_tmp = nested_location_manager(lm,
+                        logical_line_at(control_start));
                     Result<std::string> res = run_spliced(token(control_start, control_end),
                         lm_tmp, macro_definitions, diagnostics, true,
                         &control_newlines, logical_filename,
@@ -1274,22 +1345,43 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                     continue;
                 }
                 if (macro_definitions.find(t) != macro_definitions.end()) {
+                    // Skips the blanks (and comments in line controls)
+                    // between a function-like macro name and its `(`
+                    auto skip_to_arguments = [&](unsigned char *p) {
+                        for (;;) {
+                            while (*p == ' ' || *p == '\t'
+                                    || (token_mode == CPPTokenMode::LineControl
+                                        && std::isspace(*p))) p++;
+                            if (token_mode != CPPTokenMode::LineControl
+                                    || *p != '/' || p[1] != '*') break;
+                            std::string comment;
+                            consume_line_control_token(comment, string_start, p);
+                        }
+                        return p;
+                    };
                     // Per C standard §6.10.3: a function-like macro name
                     // not followed by ( is not treated as a macro invocation
                     if (macro_definitions[t].function_like) {
-                        unsigned char *saved_cur = cur;
-                        for (;;) {
-                            while (*cur == ' ' || *cur == '\t'
-                                    || (token_mode == CPPTokenMode::LineControl
-                                        && std::isspace(*cur))) cur++;
-                            if (token_mode != CPPTokenMode::LineControl
-                                    || *cur != '/' || cur[1] != '*') break;
-                            std::string comment;
-                            consume_line_control_token(comment, string_start, cur);
-                        }
-                        if (*cur != '(') {
-                            cur = saved_cur;
+                        unsigned char *next = skip_to_arguments(cur);
+                        if (*next != '(') {
+                            // At the end of a replacement, the `(` may
+                            // still follow the invocation being replaced
+                            if (*next == '\0') trailing_open_name = output.size();
                             output.append(t);
+                            continue;
+                        }
+                        // At the end of a replacement, the argument list
+                        // may still be closed by the text that follows the
+                        // invocation being replaced
+                        size_t depth = 0;
+                        Location loc;
+                        loc.first = source_offset(next - string_start);
+                        loc.last = loc.first;
+                        if (open_name && !skip_argument_list(string_start, next,
+                                depth, token_mode, &input_string_tokens, loc)) {
+                            trailing_open_name = output.size();
+                            output.append(t);
+                            cur = append_unreplaced(cur);
                             continue;
                         }
                     }
@@ -1297,95 +1389,210 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                     // Prepare the start of the interval
                     interval_end_type_0(lm, output.size(), tok-string_start);
 
-                    // Expand the macro once
-                    std::string expansion;
-                    CPPStringTokens expansion_tokens;
+                    size_t name_size = t.size();
+                    Location name_loc;
+                    name_loc.first = source_offset(tok - string_start);
+                    name_loc.last = source_offset(tok - string_start + t.size() - 1);
                     uint32_t macro_line = logical_line_at(tok);
-                    if (macro_definitions[t].function_like) {
-                        while (*cur == ' ' || *cur == '\t') cur++;
-                        std::vector<std::string> args;
-                        std::vector<CPPStringTokens> argument_tokens;
-                        args = parse_arguments(string_start, cur, false, token_mode,
-                            &input_string_tokens, &argument_tokens);
-                        if (*cur != ')') {
-                            Location loc;
-                            loc.first = source_offset(cur - string_start);
-                            loc.last = loc.first;
-                            throw PreprocessorError("expected ')'", loc);
-                        }
-                        Location name_loc;
-                        name_loc.first = source_offset(tok - string_start);
-                        name_loc.last = source_offset(tok - string_start + t.size() - 1);
-                        check_macro_arguments(t, macro_definitions[t].args, args,
-                            &argument_tokens, name_loc);
-                        macro_line = logical_line_at(cur);
-                        cur++;
-                        std::vector<std::string> expanded_args = args;
-                        for (size_t i = 0; i < args.size(); i++) {
-                            LocationManager lm_tmp = lm;
-                            lm_tmp.files.back().current_line = macro_line;
-                            Result<std::string> res = run_spliced(expanded_args[i], lm_tmp,
-                                macro_definitions, diagnostics, true, nullptr, logical_filename,
-                                token_mode, &argument_tokens[i], hideset);
-                            if (res.ok) {
-                                expanded_args[i] = res.result;
+                    // The argument list, from `(` to `)`, of an invocation
+                    // that a replacement left open, completed with the text
+                    // before `cur`
+                    std::string open_args;
+                    CPPStringTokens open_args_tokens;
+                    for (;;) {
+                        // Expand the macro once
+                        std::string expansion;
+                        CPPStringTokens expansion_tokens;
+                        if (macro_definitions[t].function_like) {
+                            std::vector<std::string> args;
+                            std::vector<CPPStringTokens> argument_tokens;
+                            if (open_args.empty()) {
+                                cur = skip_to_arguments(cur);
+                                args = parse_arguments(string_start, cur, false, token_mode,
+                                    &input_string_tokens, &argument_tokens);
+                                if (*cur != ')') {
+                                    Location loc;
+                                    loc.first = source_offset(cur - string_start);
+                                    loc.last = loc.first;
+                                    throw PreprocessorError("expected ')'", loc);
+                                }
+                                macro_line = logical_line_at(cur);
+                                cur++;
                             } else {
-                                return fail();
+                                unsigned char *args_start = (unsigned char *)&open_args[0];
+                                unsigned char *args_cur = args_start;
+                                args = parse_arguments(args_start, args_cur, false, token_mode,
+                                    &open_args_tokens, &argument_tokens);
+                                LCOMPILERS_ASSERT(args_cur + 1 == args_start + open_args.size())
+                                open_args.clear();
+                                open_args_tokens.clear();
+                            }
+                            check_macro_arguments(t, macro_definitions[t].args, args,
+                                &argument_tokens, name_loc);
+                            // The arguments are replaced before substitution,
+                            // keeping `args` and `argument_tokens` unexpanded
+                            // for the operands of `#` and `##`
+                            std::vector<std::string> expanded_args = args;
+                            std::vector<CPPStringTokens> expanded_tokens = argument_tokens;
+                            for (size_t i = 0; i < args.size(); i++) {
+                                LocationManager lm_tmp = nested_location_manager(lm,
+                                    macro_line);
+                                Result<std::string> res = run_spliced(expanded_args[i], lm_tmp,
+                                    macro_definitions, diagnostics, true, nullptr, logical_filename,
+                                    token_mode, &expanded_tokens[i], hideset);
+                                if (res.ok) {
+                                    expanded_args[i] = res.result;
+                                } else {
+                                    return fail();
+                                }
+                            }
+                            expansion = function_like_macro_expansion(
+                                macro_definitions[t].args,
+                                macro_definitions[t].expansion,
+                                args,
+                                expanded_args, token_mode, &argument_tokens,
+                                &expanded_tokens, &expansion_tokens);
+                        } else {
+                            if (t == "__LINE__") {
+                                expansion = std::to_string(macro_line);
+                            } else if (t == "__FILE__") {
+                                expansion = quote_line_filename(logical_filename);
+                                expansion_tokens.emplace(0, expansion.size());
+                            } else if (macro_definitions[t].expansion.find("##")
+                                    != std::string::npos) {
+                                // `##` also pastes in an object-like macro
+                                std::vector<std::string> no_args;
+                                expansion = function_like_macro_expansion(no_args,
+                                    macro_definitions[t].expansion, no_args, no_args,
+                                    token_mode, nullptr, nullptr, &expansion_tokens);
+                            } else {
+                                expansion = macro_definitions[t].expansion;
                             }
                         }
-                        expansion = function_like_macro_expansion(
-                            macro_definitions[t].args,
-                            macro_definitions[t].expansion,
-                            args,
-                            expanded_args, token_mode, &argument_tokens,
-                            &expansion_tokens);
-                    } else {
-                        if (t == "__LINE__") {
-                            expansion = std::to_string(macro_line);
-                        } else if (t == "__FILE__") {
-                            expansion = quote_line_filename(logical_filename);
-                            expansion_tokens.emplace(0, expansion.size());
-                        } else {
-                            expansion = macro_definitions[t].expansion;
-                        }
-                    }
 
-                    // Recursively expand the expansion, in which `t` is not
-                    // replaced again
-                    std::set<std::string> expansion_hideset;
-                    if (hideset) expansion_hideset = *hideset;
-                    expansion_hideset.insert(t);
-                    std::string expansion2;
-                    int i = 0;
-                    while (expansion2 != expansion) {
-                        expansion2 = expansion;
-                        LocationManager lm_tmp = lm; // Make a copy
-
-                        lm_tmp.files.back().current_line = macro_line;
-                        Result<std::string> res = run_spliced(expansion2, lm_tmp,
+                        // Rescan the expansion, in which `t` is not replaced
+                        // again
+                        std::set<std::string> expansion_hideset;
+                        if (hideset) expansion_hideset = *hideset;
+                        expansion_hideset.insert(t);
+                        size_t open = std::string::npos;
+                        LocationManager lm_tmp = nested_location_manager(lm,
+                            macro_line);
+                        Result<std::string> res = run_spliced(expansion, lm_tmp,
                             macro_definitions, diagnostics, true, nullptr, logical_filename,
-                            token_mode, &expansion_tokens, &expansion_hideset);
+                            token_mode, &expansion_tokens, &expansion_hideset, &open);
                         if (res.ok) {
                             expansion = res.result;
                         } else {
                             return fail();
                         }
-                        i++;
-                        if (i == 40) {
-                            Location loc;
-                            loc.first = source_offset(cur - string_start);
-                            loc.last = loc.first;
-                            throw PreprocessorError("maximum recursion limit reached", loc);
-                        }
-                    }
 
-                    // Output the final recursively expanded macro
-                    append_string_tokens(string_tokens, expansion_tokens, output.size());
-                    output.append(expansion);
+                        // Output the rescanned expansion. A function-like
+                        // macro name that ends it is rescanned together with
+                        // the rest of the text (C11 6.10.3.4p1), so it takes
+                        // the arguments that follow the invocation, as in
+                        // `h(5)` with `#define h g` and `#define g(a) a+1`.
+                        // Likewise, an argument list that it leaves open is
+                        // completed by that text, as in `neg_open 5)` with
+                        // `#define neg_open neg(`.
+                        if (open == std::string::npos) {
+                            append_string_tokens(string_tokens, expansion_tokens,
+                                output.size());
+                            output.append(expansion);
+                            break;
+                        }
+                        size_t name_end = open;
+                        while (name_end < expansion.size()
+                                && (std::isalnum(static_cast<unsigned char>(expansion[name_end]))
+                                    || expansion[name_end] == '_')) name_end++;
+                        size_t args_pos = expansion.find('(', name_end);
+                        unsigned char *next = skip_to_arguments(cur);
+                        if (args_pos == std::string::npos && *next != '(') {
+                            if (*next == '\0') trailing_open_name = output.size() + open;
+                            append_string_tokens(string_tokens, expansion_tokens,
+                                output.size());
+                            output.append(expansion);
+                            break;
+                        }
+                        // An argument list still open at the end of this
+                        // replacement is completed by the text that follows
+                        // the invocation being replaced
+                        auto leave_open = [&]() {
+                            trailing_open_name = output.size() + open;
+                            append_string_tokens(string_tokens, expansion_tokens,
+                                output.size());
+                            output.append(expansion);
+                            cur = append_unreplaced(cur);
+                        };
+                        if (args_pos != std::string::npos) {
+                            unsigned char *expansion_start = (unsigned char *)&expansion[0];
+                            unsigned char *p = expansion_start + args_pos;
+                            // The `(` still unmatched at the end of the
+                            // expansion, then the text that closes them
+                            size_t depth = 0;
+                            skip_argument_list(expansion_start, p, depth,
+                                token_mode, &expansion_tokens, name_loc);
+                            LCOMPILERS_ASSERT(*p == '\0' && depth > 0)
+                            p = cur;
+                            if (!skip_argument_list(string_start, p, depth, token_mode,
+                                    &input_string_tokens, name_loc)) {
+                                if (!open_name) {
+                                    throw PreprocessorError(
+                                        "Argument list is not closed with ')'", name_loc);
+                                }
+                                leave_open();
+                                break;
+                            }
+                            for (const auto &token : expansion_tokens) {
+                                if (token.first >= args_pos) {
+                                    open_args_tokens.emplace(token.first - args_pos,
+                                        token.second);
+                                }
+                            }
+                            open_args = expansion.substr(args_pos);
+                            size_t source_pos = cur - string_start;
+                            for (auto token = input_string_tokens.lower_bound(source_pos);
+                                    token != input_string_tokens.end()
+                                    && token->first < source_offset(p - string_start);
+                                    ++token) {
+                                open_args_tokens.emplace(
+                                    open_args.size() + token->first - source_pos,
+                                    token->second);
+                            }
+                            open_args.append((char *)cur, p + 1 - cur);
+                            macro_line = logical_line_at(p);
+                            cur = p + 1;
+                        } else {
+                            name_loc.first = source_offset(next - string_start);
+                            name_loc.last = name_loc.first;
+                            // The argument list starts in the text here, as
+                            // in `g(~` with `#define g f` and `#define f(a)`
+                            unsigned char *p = next;
+                            size_t depth = 0;
+                            if (open_name && !skip_argument_list(string_start, p,
+                                    depth, token_mode, &input_string_tokens, name_loc)) {
+                                leave_open();
+                                break;
+                            }
+                        }
+                        for (const auto &token : expansion_tokens) {
+                            if (token.first >= open) break;
+                            if (string_tokens) {
+                                string_tokens->emplace(output.size() + token.first,
+                                    token.second);
+                            }
+                        }
+                        output.append(expansion, 0, open);
+                        // Like the `)` that ends the invocation, the name is
+                        // hidden only by the macros that hide the text here
+                        // (Prosser's algorithm), so `t` may be replaced again
+                        t = expansion.substr(open, name_end - open);
+                        LCOMPILERS_ASSERT(macro_definitions[t].function_like);
+                    }
 
                     // Prepare the end of the interval
                     interval_end(lm, output.size(), cur-string_start,
-                        t.size(), 1);
+                        name_size, 1);
                 } else {
                     output.append(t);
                 }
@@ -1426,6 +1633,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
     lm.files.back().interval_type0.push_back(0);
     lm.files.back().cpp_include_starts = std::move(include_starts);
     lm.files.back().cpp_includes = std::move(includes);
+    if (open_name) *open_name = trailing_open_name;
 
     // Uncomment for debugging
     /*
@@ -1486,22 +1694,70 @@ std::string stringize_macro_argument(const std::string &arg)
 
 }
 
+/*
+The replacement list `expansion` with its parameters `def_args` replaced by
+the arguments `call_args` (C11 6.10.3.1-3). A parameter is replaced by its
+macro-replaced argument from `expanded_args`, except that the operand of `#`
+is stringized and the operands of `##` are pasted unreplaced, without the
+blanks around the argument. An empty operand of `##` is a placemarker
+(C11 6.10.3.3p2-3): the other operand is kept unchanged. `argument_tokens`
+and `expanded_tokens` hold the opaque spans of `call_args` and
+`expanded_args`; those of the output are written to `string_tokens`, except
+that the two pasted tokens become one new token, which is not opaque.
+*/
 std::string function_like_macro_expansion(
             std::vector<std::string> &def_args,
             std::string &expansion,
             std::vector<std::string> &call_args,
             std::vector<std::string> &expanded_args, CPPTokenMode token_mode,
             const std::vector<CPPStringTokens> *argument_tokens,
+            const std::vector<CPPStringTokens> *expanded_tokens,
             CPPStringTokens *string_tokens) {
     LCOMPILERS_ASSERT(expansion[expansion.size()] == '\0');
     unsigned char *string_start=(unsigned char*)(&expansion[0]);
     unsigned char *cur = string_start;
     std::string output;
+    // Whether the next operand follows `##`, and whether the last operand
+    // output is a placemarker
+    bool paste = false;
+    bool placemarker = false;
+    // Outputs the operand `text[first:last]` with its opaque `spans`
+    auto append_operand = [&](const std::string &text, size_t first,
+            size_t last, const CPPStringTokens *spans) {
+        bool empty = first == last;
+        bool join = paste && !placemarker && !empty;
+        if (join && string_tokens && !string_tokens->empty()) {
+            auto left = std::prev(string_tokens->end());
+            if (left->first + left->second == output.size()) {
+                string_tokens->erase(left);
+            }
+        }
+        if (spans && string_tokens) {
+            for (const auto &span : *spans) {
+                if (span.first < first || span.first >= last
+                        || (join && span.first == first)) continue;
+                string_tokens->emplace(output.size() + span.first - first,
+                    span.second);
+            }
+        }
+        output.append(text, first, last - first);
+        placemarker = paste ? placemarker && empty : empty;
+        paste = false;
+    };
+    auto is_blank = [](unsigned char c) { return std::isspace(c) != 0; };
     for (;;) {
         unsigned char *tok = cur;
         unsigned char *mar;
+        std::string control_token;
         if (token_mode == CPPTokenMode::LineControl
-                && consume_line_control_token(output, string_start, cur)) continue;
+                && consume_line_control_token(control_token, string_start, cur)) {
+            if (control_token == " ") {
+                output.append(control_token);
+            } else {
+                append_operand(control_token, 0, control_token.size(), nullptr);
+            }
+            continue;
+        }
         /*!re2c
             re2c:define:YYCURSOR = cur;
             re2c:define:YYMARKER = mar;
@@ -1509,9 +1765,12 @@ std::string function_like_macro_expansion(
             re2c:define:YYCTYPE = "unsigned char";
 
             "##" {
-                while (!output.empty() && (output.back() == ' ' || output.back() == '\t')) {
-                    output.pop_back();
+                if (!placemarker) {
+                    while (!output.empty() && (output.back() == ' ' || output.back() == '\t')) {
+                        output.pop_back();
+                    }
                 }
+                paste = true;
                 while (*cur == ' ' || *cur == '\t') {
                     cur++;
                 }
@@ -1522,15 +1781,20 @@ std::string function_like_macro_expansion(
                 auto search = std::find(def_args.begin(), def_args.end(), t);
                 if (search != def_args.end()) {
                     size_t i = std::distance(def_args.begin(), search);
-                    output.append(stringize_macro_argument(call_args[i]));
+                    t = stringize_macro_argument(call_args[i]);
                 } else {
-                    output.append("#");
-                    output.append(t);
+                    t = "#" + t;
                 }
+                append_operand(t, 0, t.size(), nullptr);
+                continue;
+            }
+            [ \t] {
+                output.append(token(tok, cur));
                 continue;
             }
             * {
-                output.append(token(tok, cur));
+                std::string t = token(tok, cur);
+                append_operand(t, 0, t.size(), nullptr);
                 continue;
             }
             end {
@@ -1539,24 +1803,34 @@ std::string function_like_macro_expansion(
             name {
                 std::string t = token(tok, cur);
                 auto search = std::find(def_args.begin(), def_args.end(), t);
-                if (search != def_args.end()) {
-                    size_t i = std::distance(def_args.begin(), search);
-                    if (argument_tokens) {
-                        append_string_tokens(string_tokens, (*argument_tokens)[i],
-                            output.size());
-                    }
-                    output.append(expanded_args[i]);
+                if (search == def_args.end()) {
+                    append_operand(t, 0, t.size(), nullptr);
+                    continue;
+                }
+                size_t i = std::distance(def_args.begin(), search);
+                unsigned char *next = cur;
+                while (*next == ' ' || *next == '\t') next++;
+                if (paste || (next[0] == '#' && next[1] == '#')) {
+                    const std::string &arg = call_args[i];
+                    size_t first = 0, last = arg.size();
+                    while (first < last && is_blank(arg[first])) first++;
+                    while (last > first && is_blank(arg[last - 1])) last--;
+                    append_operand(arg, first, last,
+                        argument_tokens ? &(*argument_tokens)[i] : nullptr);
                 } else {
-                    output.append(t);
+                    append_operand(expanded_args[i], 0, expanded_args[i].size(),
+                        expanded_tokens ? &(*expanded_tokens)[i] : nullptr);
                 }
                 continue;
             }
             '"' ('""'|[^"\x00])* '"' {
-                output.append(token(tok, cur));
+                std::string t = token(tok, cur);
+                append_operand(t, 0, t.size(), nullptr);
                 continue;
             }
             "'" ("''"|[^'\x00])* "'" {
-                output.append(token(tok, cur));
+                std::string t = token(tok, cur);
+                append_operand(t, 0, t.size(), nullptr);
                 continue;
             }
         */
