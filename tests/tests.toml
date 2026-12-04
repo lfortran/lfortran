@@ -1701,6 +1701,11 @@ tokens = true
 filename = "show_tokens_02.f90"
 tokens = true
 
+# A warning after a Fortran include points at the original line.
+[[test]]
+filename = "show_tokens_03.f90"
+tokens = true
+
 # --show-tokens and --show-prescan preprocess with --cpp, like --show-ast.
 [[test]]
 filename = "show_tokens_cpp_01.F90"
