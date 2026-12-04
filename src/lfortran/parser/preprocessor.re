@@ -1370,14 +1370,20 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
             // that an invalid one is reported instead of being left to the
             // Fortran tokenizer
             "#" directive_space* "define" directive_space+ @t1 name @t2 '(' {
-                if (!branch_enabled) {
-                    directive_end(string_start, cur, cur);
+                unsigned char *params = cur;
+                if (*directive_end(string_start, params, cur) != '\n') {
+                    // It must end with a newline outside of comments, as
+                    // with the earlier rules, so that rescanned macro
+                    // expansion text without one is not taken as a #define
+                    cur = tok + 1;
+                    if (branch_enabled) output += '#';
                     continue;
                 }
+                if (!branch_enabled) continue;
                 std::string macro_name = token(t1, t2);
                 CPPMacro fn;
                 fn.function_like = true;
-                unsigned char *body = cur;
+                unsigned char *body = params;
                 std::string error = parse_macro_parameters(body, fn.args);
                 if (!error.empty() && body[0] == '.' && body[1] == '.'
                         && body[2] == '.') {
