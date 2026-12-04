@@ -2763,7 +2763,7 @@ RUN(NAME bindc_char_forward_01 LABELS gfortran llvm) # a bind(c) c_char s(*) dum
 RUN(NAME bindc_char_dummy_section_01 LABELS gfortran llvm) # array sections of bind(c) c_char dummy arrays
 RUN(NAME bindc_char_dummy_forward_01 LABELS gfortran llvm) # whole bind(c) c_char dummy arrays forwarded to bind(c) dummies
 RUN(NAME bindc_char_dummy_assumed_shape_01 LABELS gfortran llvm) # whole explicit-shape bind(c) c_char dummy arrays passed to assumed-shape dummies
-RUN(NAME bindc_char_assumed_len_01 LABELS gfortran llvm) # len and elements of bind(c) c_char len=* assumed-shape and assumed-rank dummies come from the descriptor
+RUN(NAME bindc_char_assumed_len_01 LABELS gfortran llvm EXTRA_ARGS --cpp GFORTRAN_ARGS -cpp) # len and elements of bind(c) c_char len=* assumed-shape and assumed-rank dummies come from the descriptor
 RUN(NAME bindc_char_assumed_len_02 LABELS gfortran llvm EXTRAFILES bindc_char_assumed_len_02c.c) # a bind(c) len=* scalar character dummy is a rank-0 C descriptor
 RUN(NAME bindc_char_deferred_len_01 LABELS gfortran llvm EXTRAFILES bindc_char_deferred_len_01c.c EXTRA_ARGS --cpp GFORTRAN_ARGS -cpp) # a bind(c) len=: allocatable or pointer scalar character dummy is a rank-0 C descriptor
 RUN(NAME bindc_char_assumed_len_03 LABELS gfortran llvm EXTRAFILES bindc_char_assumed_len_03c.c) # a bind(c) len=* explicit-shape or assumed-size character array dummy is a C descriptor

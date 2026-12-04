@@ -1,5 +1,5 @@
 module bindc_char_assumed_len_01_m
-    use iso_c_binding, only: c_char
+    use iso_c_binding, only: c_char, c_int
     implicit none
 contains
 
@@ -39,17 +39,136 @@ contains
         if (s(2) /= 'b') error stop 33
     end subroutine
 
+    ! 100*size + len when present, -1 when absent
+    integer(c_int) function opt_shape(s) bind(c)
+        character(kind=c_char, len=*), intent(in), optional :: s(:)
+        opt_shape = -1
+        if (present(s)) opt_shape = 100*size(s) + len(s)
+    end function
+
+    integer(c_int) function opt_rank(s) bind(c)
+        character(kind=c_char, len=*), intent(in), optional :: s(..)
+        opt_rank = -1
+        if (present(s)) opt_rank = 100*size(s) + len(s)
+    end function
+
+    integer(c_int) function opt_shape_dk(s) bind(c)
+        character(len=*), intent(in), optional :: s(:)
+        opt_shape_dk = -1
+        if (present(s)) opt_shape_dk = 100*size(s) + len(s)
+    end function
+
+    integer(c_int) function opt_rank_dk(s) bind(c)
+        character(len=*), intent(in), optional :: s(..)
+        opt_rank_dk = -1
+        if (present(s)) opt_rank_dk = 100*size(s) + len(s)
+    end function
+
+    ! Not bind(c): forwards its own optional dummies
+    subroutine plain_fwd(r, a, b)
+        integer, intent(out) :: r(4)
+        character(kind=c_char, len=*), intent(in), optional :: a(:)
+        character(len=*), intent(in), optional :: b(:)
+        r(1) = opt_shape(a)
+        r(2) = opt_rank(a)
+        r(3) = opt_shape_dk(b)
+        r(4) = opt_rank_dk(b)
+    end subroutine
+
+    ! bind(c): forwards its own optional dummies
+    subroutine bindc_fwd(r, a, b) bind(c)
+        integer(c_int), intent(out) :: r(4)
+        character(kind=c_char, len=*), intent(in), optional :: a(:)
+        character(len=*), intent(in), optional :: b(..)
+        r(1) = opt_shape(a)
+        r(2) = opt_rank(a)
+        r(3) = opt_rank(b)
+        r(4) = opt_rank_dk(b)
+    end subroutine
+
+    ! All four results of an actual
+    subroutine opt_all(r, s)
+        integer, intent(out) :: r(4)
+        character(kind=c_char, len=*), intent(in) :: s(:)
+        r(1) = opt_shape(s)
+        r(2) = opt_rank(s)
+        r(3) = opt_shape_dk(s)
+        r(4) = opt_rank_dk(s)
+    end subroutine
+
+    subroutine check(r, expected, code)
+        integer, intent(in) :: r(4), expected, code
+        if (any(r /= expected)) then
+            print *, code, r
+            error stop code
+        end if
+    end subroutine
+
 end module
 
 program bindc_char_assumed_len_01
     use bindc_char_assumed_len_01_m
     implicit none
     character(len=3) :: a(2)
+    character(len=3), target :: arr(4)
+    character(len=0), target :: z(2)
+    character(kind=c_char, len=:), pointer :: pa(:)
+    character(len=3), pointer :: pd(:)
+    character(kind=c_char, len=:), allocatable :: aa(:)
+    integer :: r(4)
     a = ['abc', 'def']
     call shape_dummy(a)
     if (a(1) /= 'xyz') error stop 21
     if (a(2) /= 'def') error stop 22
     call rank_dummy(['ghij', 'klmn', 'opqr'])
     call len1_dummy(['a', 'b'])
+
+    ! Optional dummies: absent, directly or forwarded from a procedure
+    ! that is bind(c) or not, or present, even with zero size or length
+    arr = ['abc', 'def', 'ghi', 'jkl']
+    r = [opt_shape(), opt_rank(), opt_shape_dk(), opt_rank_dk()]
+    call check(r, -1, 40)
+    call plain_fwd(r)
+    call check(r, -1, 41)
+    call plain_fwd(r, arr, arr)
+    call check(r, 403, 42)
+    call plain_fwd(r, arr(2:1), arr(2:1))
+    call check(r, 3, 43)
+    call bindc_fwd(r)
+    call check(r, -1, 44)
+    call bindc_fwd(r, arr, arr)
+    call check(r, 403, 45)
+    call bindc_fwd(r, arr(2:1), arr(2:1))
+    call check(r, 3, 46)
+    call opt_all(r, arr)
+    call check(r, 403, 47)
+    pa => arr(2:3)
+    pd => arr(2:4)
+    r = [opt_shape(pa), opt_rank(pa), opt_shape_dk(pd), opt_rank_dk(pd)]
+    if (any(r /= [203, 203, 303, 303])) error stop 48
+    pa => arr(3:2)
+    pd => arr(3:2)
+    r = [opt_shape(pa), opt_rank(pa), opt_shape_dk(pd), opt_rank_dk(pd)]
+    call check(r, 3, 49)
+    allocate(character(len=3) :: aa(0))
+    r = [opt_shape(aa), opt_rank(aa), opt_shape_dk(aa), opt_rank_dk(aa)]
+    call check(r, 3, 50)
+#ifndef __GFORTRAN__
+    ! GFortran 15 crashes on these: zero-length elements are present, and
+    ! a disassociated pointer actual is absent
+    call opt_all(r, z)
+    call check(r, 200, 51)
+    pa => z
+    r = [opt_shape(pa), opt_rank(pa), opt_shape_dk(pa), opt_rank_dk(pa)]
+    call check(r, 200, 52)
+    deallocate(aa)
+    allocate(character(len=0) :: aa(2))
+    r = [opt_shape(aa), opt_rank(aa), opt_shape_dk(aa), opt_rank_dk(aa)]
+    call check(r, 200, 53)
+    nullify(pa)
+    nullify(pd)
+    r = [opt_shape(pa), opt_rank(pa), opt_shape_dk(pd), opt_rank_dk(pd)]
+    call check(r, -1, 54)
+#endif
     print *, "ok"
 end program
