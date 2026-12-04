@@ -714,6 +714,10 @@ filename = "errors/cpp_err45.f90"
 asr_preprocess = true
 
 [[test]]
+filename = "errors/cpp_err40.f90"
+asr_preprocess = true
+
+[[test]]
 filename = "warnings/cpp_warn1.f90"
 asr_preprocess = true
 

@@ -1321,10 +1321,13 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                     }
                     LocationManager lm_tmp = nested_location_manager(lm,
                         logical_line_at(control_start));
+                    size_t n_diagnostics = diagnostics.diagnostics.size();
                     Result<std::string> res = run_spliced(token(control_start, control_end),
                         lm_tmp, macro_definitions, diagnostics, true,
                         &control_newlines, logical_filename,
                         CPPTokenMode::LineControl);
+                    // The nested run locates its diagnostics in the operands
+                    shift_diagnostics(diagnostics, n_diagnostics, start);
                     if (!res.ok) return fail();
                     expanded = res.result;
                 }
