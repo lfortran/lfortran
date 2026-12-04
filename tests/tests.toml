@@ -729,6 +729,18 @@ asr = true
 asr_preprocess = true
 
 [[test]]
+filename = "errors/line_directive_03.f90"
+run = true
+
+[[test]]
+filename = "errors/line_directive_04.f90"
+run = true
+
+[[test]]
+filename = "errors/line_directive_05.f90"
+run_with_dbg = true
+
+[[test]]
 filename = "warnings/cpp_warn1.f90"
 asr_preprocess = true
 

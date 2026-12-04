@@ -1669,8 +1669,9 @@ public:
 
     // The line and column in the original source of the position `loc_first`
     // of the code the parser was given, mapped back through the prescanner,
-    // the preprocessor and INCLUDE lines as diagnostics are. `filename` is
-    // the file that holds it (an INCLUDE file for included code).
+    // the preprocessor, INCLUDE lines and line directives as diagnostics
+    // are. `filename` is the file that holds it (an INCLUDE file for
+    // included code, the file named by a line directive after one).
     void debug_get_line_column(const uint32_t &loc_first,
             uint32_t &line, uint32_t &column, std::string &filename) {
         if (location_manager.files.empty()) {
@@ -1680,8 +1681,8 @@ public:
             filename = infile;
             return;
         }
-        location_manager.output_pos_to_linecol(loc_first, false, line, column,
-            filename);
+        location_manager.output_pos_to_logical_linecol(loc_first, false, line,
+            column, filename);
         if (filename.empty()) filename = infile;
     }
 

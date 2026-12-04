@@ -494,6 +494,20 @@ struct LocationManager {
             col, filename);
     }
 
+    // Like `output_pos_to_linecol`, with the logical line and file set by
+    // the line directives (see `FileLocations::line_directives`)
+    void output_pos_to_logical_linecol(uint32_t out_pos, bool show_last,
+            uint32_t &line, uint32_t &col, std::string &filename) const {
+        const FileLocations *file = output_pos_to_linecol(out_pos, show_last,
+            line, col, filename);
+        const FileLocations::LineDirective *directive
+            = file->line_directive_at(line);
+        if (directive != nullptr) {
+            line = directive->logical(line);
+            filename = directive->filename;
+        }
+    }
+
     void get_newlines(const std::string &s, std::vector<uint32_t> &newlines) {
         for (uint32_t pos=0; pos < s.size(); pos++) {
             if (s[pos] == '\n') newlines.push_back(pos);

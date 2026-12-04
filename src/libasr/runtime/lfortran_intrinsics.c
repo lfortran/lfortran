@@ -6581,8 +6581,9 @@ static void print_label_span(const Span *span, bool is_primary,
     uint32_t start_col = span->start_c;
     uint32_t end_col = (span->start_l == span->last_l) ? span->last_c : start_col;
 
-    const char *filename = span->filename ? span->filename : "unknown";
-    char *line_text = runtime_read_line(filename, line);
+    const char *filename = span->source_filename
+        ? span->source_filename : "unknown";
+    char *line_text = runtime_read_line(filename, span->source_l);
     if (!line_text) {
         return;
     }

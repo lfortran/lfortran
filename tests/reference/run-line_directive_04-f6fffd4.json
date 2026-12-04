@@ -1,0 +1,13 @@
+{
+    "basename": "run-line_directive_04-f6fffd4",
+    "cmd": "lfortran --no-color {infile}",
+    "infile": "tests/errors/line_directive_04.f90",
+    "infile_hash": "7728468fdbdaafbf510134f8123b935493c0399d9843e21c3e46c6f8",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "run-line_directive_04-f6fffd4.stderr",
+    "stderr_hash": "daa6043ca904355ce2ed11447926bd9df6be4cc0a93820ae27b0e839",
+    "returncode": 1
+}
