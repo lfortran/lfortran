@@ -1,0 +1,5 @@
+C preprocessor error: Unterminated comment
+ --> tests/errors/cpp_err50.f90:3:7
+  |
+3 | #if 1 /* x
+  |       ^ 
