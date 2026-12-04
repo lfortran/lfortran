@@ -820,10 +820,12 @@ static uint64_t dtio_in_flight_alloc_serial(void);
 const char *scratch_prefix = "_lfortran_generated_file";
 
 static void _lfortran_close_all_units(void);
+static void lfortran_arena_cleanup_current_thread(void);
 
 LFORTRAN_API void _lfortran_internal_alloc_finalize(void)
 {
     _lfortran_close_all_units();
+    lfortran_arena_cleanup_current_thread();
 #ifdef LFORTRAN_INTERNAL_ALLOC_CHECK
     // A defined output procedure can end the program (STOP, ERROR STOP,
     // EXIT) while its parent output statement is still executing. The
@@ -8819,6 +8821,184 @@ LFORTRAN_API int8_t* _lfortran_calloc_alloc(lfortran_allocator_t* al, int64_t co
 
 LFORTRAN_API void _lfortran_free_alloc(lfortran_allocator_t* al, char* ptr) {
     ALLOCATOR_DEALLOC(al, (void*)ptr);
+}
+
+/* Per-thread chunked bump-pointer arena for automatic and large local arrays */
+
+#if defined(COMPILE_TO_WASM) || defined(__EMSCRIPTEN__)
+#  define LFORTRAN_ARENA_TLS
+#elif defined(_MSC_VER)
+#  define LFORTRAN_ARENA_TLS __declspec(thread)
+#else
+#  define LFORTRAN_ARENA_TLS _Thread_local
+#endif
+
+#if defined(_MSC_VER)
+#  define LFORTRAN_ARENA_NOINLINE __declspec(noinline)
+#elif defined(__GNUC__) || defined(__clang__)
+#  define LFORTRAN_ARENA_NOINLINE __attribute__((noinline))
+#else
+#  define LFORTRAN_ARENA_NOINLINE
+#endif
+
+#if defined(__GNUC__) || defined(__clang__)
+#  define LFORTRAN_ARENA_LIKELY(x)   __builtin_expect(!!(x), 1)
+#  define LFORTRAN_ARENA_UNLIKELY(x) __builtin_expect(!!(x), 0)
+#else
+#  define LFORTRAN_ARENA_LIKELY(x)   (x)
+#  define LFORTRAN_ARENA_UNLIKELY(x) (x)
+#endif
+
+#if (defined(__APPLE__) || (defined(__GLIBC__) && (__GLIBC__ > 2 || (__GLIBC__ == 2 && __GLIBC_MINOR__ >= 34)))) \
+    && !defined(COMPILE_TO_WASM) && !defined(__EMSCRIPTEN__)
+#  include <pthread.h>
+#  define LFORTRAN_ARENA_HAS_PTHREAD_CLEANUP 1
+#endif
+
+#define LFORTRAN_ARENA_DEFAULT_CHUNK_SIZE ((size_t)(8u * 1024u * 1024u))
+#define LFORTRAN_ARENA_MIN_CHUNK_SIZE     ((size_t)(64u * 1024u))
+
+static LFORTRAN_ARENA_TLS lfortran_arena_chunk_t *tls_arena_cur = NULL;
+static size_t lfortran_arena_default_chunk_size = 0;
+
+#ifdef LFORTRAN_ARENA_HAS_PTHREAD_CLEANUP
+static pthread_key_t lfortran_arena_key;
+static pthread_once_t lfortran_arena_key_once = PTHREAD_ONCE_INIT;
+static int lfortran_arena_key_initialized = 0;
+
+static void lfortran_arena_thread_destructor(void *val) {
+    lfortran_arena_chunk_t *c = (lfortran_arena_chunk_t *)val;
+    while (c != NULL) {
+        lfortran_arena_chunk_t *prev = c->prev;
+        internal_free(c);
+        c = prev;
+    }
+    tls_arena_cur = NULL;
+}
+
+static void lfortran_arena_create_key(void) {
+    if (pthread_key_create(&lfortran_arena_key, lfortran_arena_thread_destructor) == 0) {
+        lfortran_arena_key_initialized = 1;
+    }
+}
+#endif
+
+static void lfortran_arena_cleanup_current_thread(void) {
+    lfortran_arena_chunk_t *c = tls_arena_cur;
+    while (c != NULL) {
+        lfortran_arena_chunk_t *prev = c->prev;
+        internal_free(c);
+        c = prev;
+    }
+    tls_arena_cur = NULL;
+#ifdef LFORTRAN_ARENA_HAS_PTHREAD_CLEANUP
+    if (lfortran_arena_key_initialized) {
+        pthread_setspecific(lfortran_arena_key, NULL);
+    }
+#endif
+}
+
+static size_t lfortran_arena_get_chunk_size(void) {
+    size_t cap = lfortran_arena_default_chunk_size;
+    if (LFORTRAN_ARENA_LIKELY(cap != 0)) {
+        return cap;
+    }
+    cap = LFORTRAN_ARENA_DEFAULT_CHUNK_SIZE;
+    const char *env = getenv("LFORTRAN_ARENA_CHUNK_SIZE");
+    if (env != NULL && env[0] != '\0') {
+        char *endptr = NULL;
+        unsigned long long parsed = strtoull(env, &endptr, 10);
+        if (endptr != env && *endptr == '\0' && parsed > 0) {
+            cap = (size_t)parsed;
+            if (cap < LFORTRAN_ARENA_MIN_CHUNK_SIZE) {
+                cap = LFORTRAN_ARENA_MIN_CHUNK_SIZE;
+            }
+        }
+    }
+    lfortran_arena_default_chunk_size = cap;
+    return cap;
+}
+
+static LFORTRAN_ARENA_NOINLINE void *lfortran_arena_alloc_slow(size_t n) {
+    size_t def_cap = lfortran_arena_get_chunk_size();
+    size_t cap = (n > def_cap) ? n : def_cap;
+    size_t total = sizeof(lfortran_arena_chunk_t) + cap + 64u;
+    lfortran_arena_chunk_t *chunk = (lfortran_arena_chunk_t *)internal_malloc(total);
+    if (LFORTRAN_ARENA_UNLIKELY(chunk == NULL)) {
+        fprintf(stderr, "lfortran: arena out of memory (requested %zu bytes)\n", n);
+        exit(1);
+    }
+    uintptr_t raw = (uintptr_t)(chunk + 1);
+    uintptr_t aligned = (raw + 63u) & ~(uintptr_t)63u;
+    char *base = (char *)aligned;
+    chunk->prev = tls_arena_cur;
+    chunk->base = base;
+    chunk->top = base + n;
+    chunk->end = base + cap;
+    chunk->capacity = cap;
+    tls_arena_cur = chunk;
+#ifdef LFORTRAN_ARENA_HAS_PTHREAD_CLEANUP
+    pthread_once(&lfortran_arena_key_once, lfortran_arena_create_key);
+    if (lfortran_arena_key_initialized) {
+        pthread_setspecific(lfortran_arena_key, chunk);
+    }
+#endif
+    return (void *)base;
+}
+
+static LFORTRAN_ARENA_NOINLINE void lfortran_arena_restore_slow(const lfortran_arena_mark_t *mark) {
+    lfortran_arena_chunk_t *c = tls_arena_cur;
+    size_t def_cap = lfortran_arena_get_chunk_size();
+    while (c != NULL && c != mark->chunk) {
+        if (mark->chunk == NULL && c->prev == NULL && c->capacity <= def_cap) {
+            c->top = c->base;
+            tls_arena_cur = c;
+#ifdef LFORTRAN_ARENA_HAS_PTHREAD_CLEANUP
+            if (lfortran_arena_key_initialized) {
+                pthread_setspecific(lfortran_arena_key, c);
+            }
+#endif
+            return;
+        }
+        lfortran_arena_chunk_t *prev = c->prev;
+        internal_free(c);
+        c = prev;
+    }
+    tls_arena_cur = mark->chunk;
+    if (mark->chunk != NULL) {
+        mark->chunk->top = mark->top;
+    }
+#ifdef LFORTRAN_ARENA_HAS_PTHREAD_CLEANUP
+    if (lfortran_arena_key_initialized) {
+        pthread_setspecific(lfortran_arena_key, tls_arena_cur);
+    }
+#endif
+}
+
+LFORTRAN_API void _lfortran_arena_save(lfortran_arena_mark_t *mark) {
+    lfortran_arena_chunk_t *cur = tls_arena_cur;
+    mark->chunk = cur;
+    mark->top = cur ? cur->top : NULL;
+}
+
+LFORTRAN_API void* _lfortran_arena_alloc(int64_t size) {
+    size_t n = (size <= 0) ? 64u : (((size_t)size + 63u) & ~(size_t)63u);
+    lfortran_arena_chunk_t *cur = tls_arena_cur;
+    if (LFORTRAN_ARENA_LIKELY(cur != NULL && (size_t)(cur->end - cur->top) >= n)) {
+        char *ptr = cur->top;
+        cur->top = ptr + n;
+        return (void *)ptr;
+    }
+    return lfortran_arena_alloc_slow(n);
+}
+
+LFORTRAN_API void _lfortran_arena_restore(const lfortran_arena_mark_t *mark) {
+    lfortran_arena_chunk_t *cur = tls_arena_cur;
+    if (LFORTRAN_ARENA_LIKELY(cur == mark->chunk && cur != NULL)) {
+        cur->top = mark->top;
+        return;
+    }
+    lfortran_arena_restore_slow(mark);
 }
 
 

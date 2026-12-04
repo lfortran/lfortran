@@ -3167,6 +3167,7 @@ std::string noalias_allocators(const std::string &source, bool fast,
     inspect_definitions(source, fast, {procedure},
         [&](const std::string &, llvm::Function &fn) {
             for (const char *name: {"_lfortran_malloc_alloc",
+                    "_lfortran_arena_alloc",
                     "_lfortran_realloc_alloc",
                     "_lfortran_get_default_allocator"}) {
                 llvm::Function *f = fn.getParent()->getFunction(name);
@@ -3386,10 +3387,10 @@ end module
                 CHECK(shape_stores == 1);
             });
     }
-    // The storage of an automatic array comes from _lfortran_malloc_alloc,
+    // The storage of an automatic array comes from _lfortran_arena_alloc,
     // which returns fresh memory; realloc may return its argument.
     CHECK(noalias_allocators(source, true, procedures[0]) ==
-        "_lfortran_malloc_alloc ");
+        "_lfortran_arena_alloc ");
     CHECK(noalias_allocators(source, false, procedures[0]).empty());
 }
 
