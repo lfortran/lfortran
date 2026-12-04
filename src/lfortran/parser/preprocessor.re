@@ -307,7 +307,8 @@ unsigned char *identifier_end(unsigned char *name) {
 // Defines the macro of the `-D` command line `option` as cpp does: as the
 // directive `#define NAME 1` for `-DNAME`, or `#define NAME body` for
 // `-DNAME=body`, where NAME may be followed by a parameter list, as in
-// `-D'F(a,b)=a+b'`. Returns the error in `option`, or "" if there is none.
+// `-D'F(a,b)=a+b'`. Blanks and comments may precede NAME, as after `#define`.
+// Returns the error in `option`, or "" if there is none.
 std::string define_command_line_macro(cpp_symtab &macro_definitions,
         const std::string &option) {
     std::string text = option;
@@ -318,6 +319,7 @@ std::string define_command_line_macro(cpp_symtab &macro_definitions,
         text += " 1";
     }
     unsigned char *start = (unsigned char *)&text[0];
+    skip_directive_space(start);
     unsigned char *cur = identifier_end(start);
     if (cur == start) return "macro names must be identifiers";
     std::string name((char *)start, cur - start);
