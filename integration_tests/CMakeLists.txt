@@ -100,7 +100,7 @@ if (LFORTRAN_BACKEND STREQUAL "lean")
     add_custom_target(lfortran_lean_runtime ALL DEPENDS ${lean_oleans})
 endif()
 
-macro(RUN_UTIL RUN_FAIL RUN_NAME RUN_FILE_NAME RUN_LABELS RUN_EXTRAFILES RUN_EXTRA_ARGS RUN_COPY_TO_BIN RUN_GFORTRAN_ARGS RUN_SHARED_LIBRARY_FILES RUN_STATIC_LIBRARY_FILES RUN_HOST_STATIC_LIBRARY)
+macro(RUN_UTIL RUN_FAIL RUN_NAME RUN_FILE_NAME RUN_LABELS RUN_EXTRAFILES RUN_EXTRA_ARGS RUN_COPY_TO_BIN RUN_GFORTRAN_ARGS RUN_SHARED_LIBRARY_FILES RUN_STATIC_LIBRARY_FILES RUN_HOST_STATIC_LIBRARY RUN_SEPARATE_STATIC_LIBRARY)
     set(fail ${${RUN_FAIL}})
     set(name ${${RUN_NAME}})
     set(file_name ${${RUN_FILE_NAME}})
@@ -115,6 +115,10 @@ macro(RUN_UTIL RUN_FAIL RUN_NAME RUN_FILE_NAME RUN_LABELS RUN_EXTRAFILES RUN_EXT
     # STATIC_LIBRARY_FILES without their device flags, like a library built
     # for the host only, and the program with them.
     set(host_static_library ${${RUN_HOST_STATIC_LIBRARY}})
+    # SEPARATE_STATIC_LIBRARY: the llvm backend compiles STATIC_LIBRARY_FILES
+    # with --separate-compilation while the program stays in the default mode,
+    # like linking against a precompiled library.
+    set(separate_static_library ${${RUN_SEPARATE_STATIC_LIBRARY}})
 
     if (NOT name)
         message(FATAL_ERROR "Must specify the NAME argument")
@@ -122,6 +126,10 @@ macro(RUN_UTIL RUN_FAIL RUN_NAME RUN_FILE_NAME RUN_LABELS RUN_EXTRAFILES RUN_EXT
 
     if (host_static_library AND NOT static_library_files)
         message(FATAL_ERROR "${name}: HOST_STATIC_LIBRARY requires STATIC_LIBRARY_FILES")
+    endif()
+
+    if (separate_static_library AND NOT static_library_files)
+        message(FATAL_ERROR "${name}: SEPARATE_STATIC_LIBRARY requires STATIC_LIBRARY_FILES")
     endif()
 
     # One `cuda` label selects a test for every mode of the CUDA device code:
@@ -322,9 +330,15 @@ macro(RUN_UTIL RUN_FAIL RUN_NAME RUN_FILE_NAME RUN_LABELS RUN_EXTRAFILES RUN_EXT
                 target_link_libraries(${name} PRIVATE ${name}_lib)
             endif()
             if (static_library_files)
-                add_library(${name}_staticlib STATIC ${static_library_files})
-                target_compile_options(${name}_staticlib PRIVATE $<$<COMPILE_LANGUAGE:Fortran>:${extra_args}>)
-                target_link_libraries(${name} PRIVATE ${name}_staticlib)
+                if (separate_static_library)
+                    add_library(${name}_staticlib OBJECT ${static_library_files})
+                    target_compile_options(${name}_staticlib PRIVATE $<$<COMPILE_LANGUAGE:Fortran>:--separate-compilation ${extra_args}>)
+                    target_sources(${name} PRIVATE $<TARGET_OBJECTS:${name}_staticlib>)
+                else()
+                    add_library(${name}_staticlib STATIC ${static_library_files})
+                    target_compile_options(${name}_staticlib PRIVATE $<$<COMPILE_LANGUAGE:Fortran>:${extra_args}>)
+                    target_link_libraries(${name} PRIVATE ${name}_staticlib)
+                endif()
             endif()
             add_test(${name} ${CURRENT_BINARY_DIR}/${name})
         elseif (LFORTRAN_BACKEND STREQUAL "llvm_omp")
@@ -438,7 +452,7 @@ macro(RUN_UTIL RUN_FAIL RUN_NAME RUN_FILE_NAME RUN_LABELS RUN_EXTRAFILES RUN_EXT
 endmacro(RUN_UTIL)
 
 macro(RUN)
-    set(options FAIL NO_FAST NO_FAST_MATH NO_DETECT_LEAKS NO_STD_F23 NO_LLVM_GOC HOST_STATIC_LIBRARY)
+    set(options FAIL NO_FAST NO_FAST_MATH NO_DETECT_LEAKS NO_STD_F23 NO_LLVM_GOC HOST_STATIC_LIBRARY SEPARATE_STATIC_LIBRARY)
     set(oneValueArgs NAME FILE INCLUDE_PATH COPY_TO_BIN NUM_IMAGES)
     set(multiValueArgs LABELS EXTRAFILES EXTRA_ARGS GFORTRAN_ARGS SHARED_LIBRARY_FILES STATIC_LIBRARY_FILES)
     cmake_parse_arguments(RUN "${options}" "${oneValueArgs}"
@@ -488,9 +502,9 @@ macro(RUN)
         endif()
         set(RUN_NAME "${RUN_NAME}_FAST")
         list(REMOVE_ITEM RUN_LABELS gfortran) # remove gfortran from --fast test
-        RUN_UTIL(RUN_FAIL RUN_NAME RUN_FILE_NAME RUN_LABELS RUN_EXTRAFILES RUN_EXTRA_ARGS RUN_COPY_TO_BIN RUN_GFORTRAN_ARGS RUN_SHARED_LIBRARY_FILES RUN_STATIC_LIBRARY_FILES RUN_HOST_STATIC_LIBRARY)
+        RUN_UTIL(RUN_FAIL RUN_NAME RUN_FILE_NAME RUN_LABELS RUN_EXTRAFILES RUN_EXTRA_ARGS RUN_COPY_TO_BIN RUN_GFORTRAN_ARGS RUN_SHARED_LIBRARY_FILES RUN_STATIC_LIBRARY_FILES RUN_HOST_STATIC_LIBRARY RUN_SEPARATE_STATIC_LIBRARY)
     else ()
-        RUN_UTIL(RUN_FAIL RUN_NAME RUN_FILE_NAME RUN_LABELS RUN_EXTRAFILES RUN_EXTRA_ARGS RUN_COPY_TO_BIN RUN_GFORTRAN_ARGS RUN_SHARED_LIBRARY_FILES RUN_STATIC_LIBRARY_FILES RUN_HOST_STATIC_LIBRARY)
+        RUN_UTIL(RUN_FAIL RUN_NAME RUN_FILE_NAME RUN_LABELS RUN_EXTRAFILES RUN_EXTRA_ARGS RUN_COPY_TO_BIN RUN_GFORTRAN_ARGS RUN_SHARED_LIBRARY_FILES RUN_STATIC_LIBRARY_FILES RUN_HOST_STATIC_LIBRARY RUN_SEPARATE_STATIC_LIBRARY)
     endif()
 
 endmacro(RUN)
@@ -7148,6 +7162,7 @@ RUN(NAME separate_compilation_72 LABELS gfortran llvm
 RUN(NAME separate_compilation_74 LABELS gfortran llvm EXTRAFILES separate_compilation_74a.f90) # ieee_value(x, ieee_quiet_nan) and ieee_is_nan in a module compiled to its own object file (#8714)
 RUN(NAME separate_compilation_75 LABELS gfortran llvm EXTRAFILES separate_compilation_75a.f90 separate_compilation_75b.f90 EXTRA_ARGS --separate-compilation --mangle-underscore) # ieee_arithmetic procedures compiled into two object files link (#16118)
 RUN(NAME separate_compilation_76 LABELS gfortran llvm EXTRAFILES separate_compilation_76a.f90 EXTRA_ARGS --separate-compilation) # real(16) array initializer in a module procedure compiled to its own object file
+RUN(NAME separate_compilation_77 LABELS gfortran llvm STATIC_LIBRARY_FILES separate_compilation_77a.f90 SEPARATE_STATIC_LIBRARY) # module compiled with --separate-compilation linked from default-mode program (#19800)
 
 RUN(NAME no_explicit_return_type_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc
     EXTRA_ARGS --implicit-typing)
