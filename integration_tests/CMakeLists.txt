@@ -6442,6 +6442,14 @@ RUN(NAME cpp_pre_95 LABELS gfortran llvm
     EXTRA_ARGS --cpp
     GFORTRAN_ARGS -cpp)
 
+RUN(NAME cpp_pre_120 LABELS gfortran llvm
+    EXTRA_ARGS --cpp
+    GFORTRAN_ARGS -cpp)
+
+RUN(NAME cpp_pre_121 LABELS gfortran llvm
+    EXTRA_ARGS --cpp --fixed-form
+    GFORTRAN_ARGS -cpp -ffixed-form)
+    
 RUN(NAME cpp_pre_130 LABELS gfortran llvm
     EXTRA_ARGS --cpp "-DPLUS1(a)=a+1" "-DMUL(a,b)=a*b"
         "-DSUB( a , b )= a - b" "-DANSWER()=42" "-DONE(a)"
