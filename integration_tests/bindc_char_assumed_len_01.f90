@@ -64,6 +64,31 @@ contains
         if (present(s)) opt_rank_dk = 100*size(s) + len(s)
     end function
 
+    ! Integer dummies: 100*size when present, -1 when absent
+    integer(c_int) function opt_ishape(s) bind(c)
+        integer(c_int), intent(in), optional :: s(:)
+        opt_ishape = -1
+        if (present(s)) opt_ishape = 100*size(s)
+    end function
+
+    integer(c_int) function opt_irank(s) bind(c)
+        integer(c_int), intent(in), optional :: s(..)
+        opt_irank = -1
+        if (present(s)) opt_irank = 100*size(s)
+    end function
+
+    subroutine plain_ifwd(r, a)
+        integer, intent(out) :: r(4)
+        integer(c_int), intent(in), optional :: a(:)
+        r = [opt_ishape(a), opt_irank(a), opt_ishape(a), opt_irank(a)]
+    end subroutine
+
+    subroutine bindc_ifwd(r, a, b, d) bind(c)
+        integer(c_int), intent(out) :: r(4)
+        integer(c_int), intent(in), optional :: a(:), b(3), d
+        r = [opt_ishape(a), opt_irank(a), opt_irank(b), opt_irank(d)]
+    end subroutine
+
     ! Not bind(c): forwards its own optional dummies
     subroutine plain_fwd(r, a, b)
         integer, intent(out) :: r(4)
@@ -115,6 +140,8 @@ program bindc_char_assumed_len_01
     character(kind=c_char, len=:), pointer :: pa(:)
     character(len=3), pointer :: pd(:)
     character(kind=c_char, len=:), allocatable :: aa(:)
+    integer(c_int), target :: it(5)
+    integer(c_int), pointer :: ip(:)
     integer :: r(4)
     a = ['abc', 'def']
     call shape_dummy(a)
@@ -169,6 +196,22 @@ program bindc_char_assumed_len_01
     nullify(pd)
     r = [opt_shape(pa), opt_rank(pa), opt_shape_dk(pd), opt_rank_dk(pd)]
     call check(r, -1, 54)
+#endif
+
+    ! The same for integer dummies
+    it = [1, 2, 3, 4, 5]
+    call plain_ifwd(r)
+    call check(r, -1, 55)
+    call plain_ifwd(r, it)
+    call check(r, 500, 56)
+    call bindc_ifwd(r)
+    call check(r, -1, 57)
+    call bindc_ifwd(r, it, it, it(1))
+    if (any(r /= [500, 500, 300, 100])) error stop 58
+#ifndef __GFORTRAN__
+    nullify(ip)
+    r = [opt_ishape(ip), opt_irank(ip), opt_ishape(ip), opt_irank(ip)]
+    call check(r, -1, 59)
 #endif
     print *, "ok"
 end program
