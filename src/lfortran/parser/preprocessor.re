@@ -189,6 +189,8 @@ CPreprocessor::CPreprocessor(CompilerOptions &compiler_options)
     CPPMacro md;
     md.expansion = "1";
     macro_definitions["__LFORTRAN__"] = md;
+    // Alias tested by third-party compiler-detection headers
+    macro_definitions["__LFORTRAN"] = md;
     md.expansion = "\"" + std::string(LFORTRAN_VERSION) + "\"";
     macro_definitions["__VERSION__"] = md;
     md.expansion = std::to_string(LFORTRAN_MAJOR);
