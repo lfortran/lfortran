@@ -211,6 +211,14 @@ struct LocationManager {
     // that is not in the preprocessed code.
     static bool preprocessed_to_input_pos(const FileLocations &file,
             uint32_t pos, bool show_last, uint32_t &in_pos) {
+        if (!file.out_start0.empty() && pos == file.out_start0.back()
+                && file.in_start0.size() == file.out_start0.size()) {
+            // The end of the preprocessed code (such as the position of an
+            // end of file error) is the end of the original code: the last
+            // elements of `out_start0` and `in_start0` hold both ends
+            in_pos = file.in_start0.back();
+            return true;
+        }
         uint32_t interval0 = bisection(file.out_start0, pos)-1;
         // Check for out-of-bounds access which can happen with invalid
         // locations from imported symbols

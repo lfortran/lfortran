@@ -1,0 +1,5 @@
+syntax error: End of file is unexpected here
+ --> tests/errors/cpp_err45.f90:5:1
+  |
+5 | 
+  | ^ 
