@@ -48,6 +48,12 @@ contains
         f_opt_forward = f_opt(s)
     end function
 
+    ! Forwards its optional dummy, absent or not, to a bind(c) procedure.
+    integer(c_int) function plain_opt_forward(s)
+        character(kind=c_char, len=*), intent(in), optional :: s
+        plain_opt_forward = f_opt(s)
+    end function
+
     subroutine f_out(s) bind(c, name="bcal02_f_out")
         character(kind=c_char, len=*), intent(out) :: s
         s = "xyz"
@@ -79,6 +85,8 @@ program bindc_char_assumed_len_02
     character(kind=c_char, len=6) :: y = "abc"
     character(kind=c_char, len=4) :: buf
     character(kind=c_char, len=5) :: w
+    character(kind=c_char, len=:), pointer :: p
+    character(kind=c_char, len=:), allocatable :: a
 
     ! Fortran -> C
     if (c_check(x, 1) /= 0) error stop 1
@@ -105,5 +113,20 @@ program bindc_char_assumed_len_02
     call f_out(w)
     if (w /= "xyz") error stop 14
     call f_forward(x, 16)
+    ! An absent optional dummy forwarded from a procedure that is not
+    ! bind(c), and a disassociated pointer actual of a non-pointer optional
+    ! dummy, are absent (F2018 15.5.2.12).
+    if (plain_opt_forward() /= -1) error stop 15
+    if (plain_opt_forward("hi") /= 2) error stop 16
+    p => null()
+    if (f_opt(p) /= -1) error stop 17
+    allocate(character(len=3) :: p)
+    p = "abc"
+    if (f_opt(p) /= 3) error stop 18
+    deallocate(p)
+    a = "abcd"
+    if (f_opt(a) /= 4) error stop 19
+    a = ""
+    if (f_opt(a) /= 0) error stop 30
     print *, "ok"
 end program

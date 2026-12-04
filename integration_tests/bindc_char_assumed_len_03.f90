@@ -83,6 +83,18 @@ contains
         if (s(1) /= "hello" .or. s(2) /= "there") error stop 51
     end subroutine
 
+    integer(c_int) function f_opt_two(s) bind(c, name="bcal03_f_opt_two")
+        character(kind=c_char, len=*), optional :: s(2)
+        f_opt_two = -1
+        if (present(s)) f_opt_two = len(s)
+    end function
+
+    ! Forwards its optional dummy, absent or not, to a bind(c) procedure.
+    integer function plain_opt_two(s)
+        character(kind=c_char, len=*), optional :: s(2)
+        plain_opt_two = f_opt_two(s)
+    end function
+
     ! A non-bind(c) procedure, which takes the length as a hidden argument.
     integer function plain_size(s)
         character(len=*) :: s(*)
@@ -145,5 +157,11 @@ program bindc_char_assumed_len_03
     pc => c_n
     if (pc(x3, next(3)) /= 0) error stop 18
     if (ncalls /= 5) error stop 19
+
+    ! An absent optional dummy forwarded from a procedure that is not
+    ! bind(c) is absent
+    if (f_opt_two() /= -1) error stop 23
+    if (plain_opt_two() /= -1) error stop 24
+    if (plain_opt_two(x) /= 4) error stop 25
     print *, "ok"
 end program

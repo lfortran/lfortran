@@ -29966,22 +29966,39 @@ public:
                         *ASRUtils::get_FunctionType(
                             ASR::down_cast<ASR::Function_t>(func_subrout)),
                         *orig_arg)) {
-                bool may_be_absent =
-                    orig_arg->m_presence == ASR::presenceType::Optional &&
+                bool optional =
+                    orig_arg->m_presence == ASR::presenceType::Optional;
+                bool may_be_absent = optional &&
                     is_optional_dummy(x.m_args[i].m_value);
+                // A disassociated pointer or unallocated allocatable actual
+                // of an optional dummy that is neither is absent (F2018
+                // 15.5.2.12). The optional-argument pass passes an absent
+                // optional dummy of a procedure that is not bind(c) as such
+                // a pointer.
+                bool absent_if_unassociated = optional &&
+                    !ASRUtils::is_allocatable_or_pointer(orig_arg->m_type) &&
+                    ASRUtils::is_allocatable_or_pointer(ASRUtils::expr_type(
+                        ASRUtils::get_past_array_physical_cast(
+                            x.m_args[i].m_value)));
                 llvm::Value* str = builder->CreateBitCast(tmp,
                     string_descriptor->getPointerTo());
-                // An optional actual that is itself such a dummy is present
+                auto has_data = [&]() {
+                    return builder->CreateIsNotNull(
+                        llvm_utils->CreateLoad2(llvm_utils->character_type,
+                            llvm_utils->create_gep2(string_descriptor, str, 0)));
+                };
+                // Such an actual is present if its data is not null. An
+                // optional actual that is itself such a dummy is present
                 // if its C descriptor is; any other one, such as a
                 // fixed-length bind(c) dummy, if its data is not null.
                 llvm::Value* present = nullptr;
-                if (may_be_absent) {
+                if (absent_if_unassociated) {
+                    present = has_data();
+                } else if (may_be_absent) {
                     present = bindc_string_dummy_present(
                         *EXPR2VAR(x.m_args[i].m_value));
                     if (present == nullptr) {
-                        present = builder->CreateIsNotNull(
-                            llvm_utils->CreateLoad2(llvm_utils->character_type,
-                                llvm_utils->create_gep2(string_descriptor, str, 0)));
+                        present = has_data();
                     }
                 }
                 std::vector<llvm::Value*> extents;
