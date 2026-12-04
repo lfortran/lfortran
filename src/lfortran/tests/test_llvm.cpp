@@ -11624,7 +11624,7 @@ end module
             int n_log = 0, n_log10 = 0, n_sin = 0, n_cos = 0, n_trunc = 0, n_rt = 0;
             for (llvm::BasicBlock &bb : *fn) {
                 for (llvm::Instruction &inst : bb) {
-                    if (auto *call = llvm::dyn_cast<llvm::CallBase>(&inst)) {
+                    if (auto *call = llvm::dyn_cast<llvm::CallInst>(&inst)) {
                         if (llvm::Function *callee = call->getCalledFunction()) {
                             auto id = callee->getIntrinsicID();
                             if (id == llvm::Intrinsic::log) n_log++;
