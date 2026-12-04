@@ -8870,7 +8870,7 @@ static void lfortran_arena_thread_destructor(void *val) {
     lfortran_arena_chunk_t *c = (lfortran_arena_chunk_t *)val;
     while (c != NULL) {
         lfortran_arena_chunk_t *prev = c->prev;
-        internal_free(c);
+        free(c);
         c = prev;
     }
     tls_arena_cur = NULL;
@@ -8887,7 +8887,7 @@ static void lfortran_arena_cleanup_current_thread(void) {
     lfortran_arena_chunk_t *c = tls_arena_cur;
     while (c != NULL) {
         lfortran_arena_chunk_t *prev = c->prev;
-        internal_free(c);
+        free(c);
         c = prev;
     }
     tls_arena_cur = NULL;
@@ -8923,7 +8923,7 @@ static LFORTRAN_ARENA_NOINLINE void *lfortran_arena_alloc_slow(size_t n) {
     size_t def_cap = lfortran_arena_get_chunk_size();
     size_t cap = (n > def_cap) ? n : def_cap;
     size_t total = sizeof(lfortran_arena_chunk_t) + cap + 64u;
-    lfortran_arena_chunk_t *chunk = (lfortran_arena_chunk_t *)internal_malloc(total);
+    lfortran_arena_chunk_t *chunk = (lfortran_arena_chunk_t *)malloc(total);
     if (LFORTRAN_ARENA_UNLIKELY(chunk == NULL)) {
         fprintf(stderr, "lfortran: arena out of memory (requested %zu bytes)\n", n);
         exit(1);
@@ -8961,7 +8961,7 @@ static LFORTRAN_ARENA_NOINLINE void lfortran_arena_restore_slow(const lfortran_a
             return;
         }
         lfortran_arena_chunk_t *prev = c->prev;
-        internal_free(c);
+        free(c);
         c = prev;
     }
     tls_arena_cur = mark->chunk;
