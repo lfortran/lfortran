@@ -7055,6 +7055,22 @@ line = 22
 column = 18
 
 [[test]]
+filename = "lookup_name5.F90"
+lookup_name = true
+rename_symbol = true
+line = 7
+column = 10
+options = "--cpp"
+
+[[test]]
+filename = "lookup_name6.F90"
+lookup_name = true
+rename_symbol = true
+line = 5
+column = 10
+options = "--cpp"
+
+[[test]]
 filename = "errors/func_parameter_type.f90"
 asr = true
 
