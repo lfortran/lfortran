@@ -1,6 +1,7 @@
 #include <iostream>
 #include <string>
 #include <cctype>
+#include <cstring>
 
 #include <lfortran/ast_kind.h>
 #include <lfortran/parser/parser.h>
@@ -457,14 +458,19 @@ void is_within_string(
 }
 
 // Returns true if the line starting at `pos` is a preprocessor line marker
-// (`# 3 "file"` or `#line 3 "file"`), as written by cpp.
-bool is_line_marker(const std::string &s, size_t pos) {
-    if (s[pos] != '#') return false;
+// (`# 3 "file"` or `#line 3 "file"`), as written by cpp. The line is
+// terminated by `\n` or `\0`.
+bool is_line_marker(const unsigned char *pos) {
+    if (*pos != '#') return false;
     pos++;
-    while (s[pos] == ' ' || s[pos] == '\t') pos++;
-    if (s[pos] >= '0' && s[pos] <= '9') return true;
-    return s.compare(pos, 4, "line") == 0
-        && (s[pos+4] == ' ' || s[pos+4] == '\t');
+    while (*pos == ' ' || *pos == '\t') pos++;
+    if (*pos >= '0' && *pos <= '9') return true;
+    return std::strncmp((const char*)pos, "line", 4) == 0
+        && (pos[4] == ' ' || pos[4] == '\t');
+}
+
+bool is_line_marker(const std::string &s, size_t pos) {
+    return is_line_marker((const unsigned char*)&s[pos]);
 }
 
 void cont1(
@@ -535,6 +541,10 @@ LineType determine_line_type(const unsigned char *pos)
         return LineType::Comment;
     } else if (*pos == '\0') {
         return LineType::EndOfFile;
+    } else if (is_line_marker(pos)) {
+        // A preprocessor line marker is skipped like a comment line, so it
+        // does not end a continued statement or character literal
+        return LineType::Comment;
     } else if (*pos == '\t') {
         pos++;
         // Skip any additional whitespace after the leading tab so that a
