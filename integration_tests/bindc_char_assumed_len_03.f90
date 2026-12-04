@@ -98,6 +98,7 @@ program bindc_char_assumed_len_03
     character(kind=c_char, len=2) :: x2(3)
     character(kind=c_char, len=1) :: y(2, 2)
     character(len=5) :: d(2)
+    procedure(c_n), pointer :: pc
 
     ! Fortran calls C
     x = ["abcd", "efgh"]
@@ -141,5 +142,8 @@ program bindc_char_assumed_len_03
     if (ncalls /= 3) error stop 16
     call f_nref(next(3), x3(1:2))
     if (ncalls /= 4) error stop 17
+    pc => c_n
+    if (pc(x3, next(3)) /= 0) error stop 18
+    if (ncalls /= 5) error stop 19
     print *, "ok"
 end program

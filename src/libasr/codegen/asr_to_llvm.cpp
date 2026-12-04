@@ -1101,10 +1101,6 @@ public:
         bool may_be_absent;  // then `cfi` is null for an absent actual
     };
     std::vector<BindCStringWriteback> pending_bindc_string_writebacks;
-    // While the extents of such a descriptor are lowered (see
-    // bindc_string_array_extents), the already lowered arguments of the
-    // call that a FunctionParam refers to.
-    const std::vector<llvm::Value*>* lowered_call_args = nullptr;
 
     int64_t ptr_loads;
     bool lookup_enum_value_for_nonints;
@@ -12846,45 +12842,23 @@ public:
     // a C descriptor (ASRUtils::is_bindc_string_dummy_with_descriptor), in a
     // call with arguments `args`. The descriptor describes the dummy, so
     // they are its declared extents, which can refer to other arguments
-    // (`s(n)`); the last extent of an assumed-size array is -1.
-    // `lowered_args` holds the arguments already lowered for the call (null
-    // for one that is not): a numeric scalar argument an extent refers to
-    // is taken from there, so that its actual, which can have side effects
-    // (`s(f())`), is evaluated only once. Any other argument, such as the
-    // array of a `size(x)`, is referred to through its actual.
+    // (`s(n)`); the last extent of an assumed-size array is -1. The
+    // string_length_arguments pass moves a call with a side effect out of
+    // an actual these refer to, so lowering it again here is safe.
     std::vector<llvm::Value*> bindc_string_array_extents(
             ASR::FunctionType_t* ft, size_t i, ASR::call_arg_t* args,
-            size_t n_args, const std::vector<llvm::Value*>& lowered_args) {
+            size_t n_args) {
         llvm::Type* i64 = llvm::Type::getInt64Ty(context);
         ASR::dimension_t* dims = nullptr;
         size_t n_dims = ASRUtils::extract_dimensions_from_ttype(
             ft->m_arg_types[i], dims);
-        Vec<ASR::call_arg_t> type_args;
-        type_args.reserve(al, n_args);
-        for (size_t j = 0; j < n_args; j++) {
-            ASR::call_arg_t arg = args[j];
-            ASR::ttype_t* t = j < ft->n_arg_types ? ft->m_arg_types[j] : nullptr;
-            if (j < lowered_args.size() && lowered_args[j] != nullptr &&
-                    t != nullptr && !ASRUtils::is_array(t) &&
-                    !ASRUtils::is_allocatable_or_pointer(t) &&
-                    (ASRUtils::is_integer(*t) || ASRUtils::is_real(*t) ||
-                     ASRUtils::is_logical(*t))) {
-                arg.m_value = ASRUtils::EXPR(ASR::make_FunctionParam_t(al,
-                    t->base.loc, j, t, nullptr));
-            }
-            type_args.push_back(al, arg);
-        }
-        const std::vector<llvm::Value*>* lowered_call_args_copy =
-            lowered_call_args;
-        lowered_call_args = &lowered_args;
         std::vector<llvm::Value*> extents;
         for (size_t d = 0; d < n_dims; d++) {
             if (dims[d].m_length == nullptr) {
                 extents.push_back(llvm::ConstantInt::get(i64, -1, true));
                 continue;
             }
-            ASRUtils::ReplaceFunctionParamWithArg r(al, type_args.p,
-                type_args.size());
+            ASRUtils::ReplaceFunctionParamWithArg r(al, args, n_args);
             int64_t ptr_loads_copy = ptr_loads;
             ptr_loads = 2;
             this->visit_expr_wrapper(
@@ -12892,27 +12866,7 @@ public:
             ptr_loads = ptr_loads_copy;
             extents.push_back(builder->CreateSExtOrTrunc(tmp, i64));
         }
-        lowered_call_args = lowered_call_args_copy;
         return extents;
-    }
-
-    // An argument of the call whose extents bindc_string_array_extents
-    // lowers, as already lowered: a value, or a pointer to it.
-    void visit_FunctionParam(const ASR::FunctionParam_t& x) {
-        LCOMPILERS_ASSERT(lowered_call_args != nullptr &&
-            x.m_param_number < (int64_t) lowered_call_args->size() &&
-            (*lowered_call_args)[x.m_param_number] != nullptr);
-        tmp = (*lowered_call_args)[x.m_param_number];
-        llvm::Type* type = llvm_utils->get_type_from_ttype_t_util(
-            x.m_type, nullptr, module.get());
-        if (tmp->getType()->isPointerTy() && ptr_loads > 0) {
-            tmp = llvm_utils->CreateLoad2(type,
-                builder->CreateBitCast(tmp, type->getPointerTo()));
-        } else if (!tmp->getType()->isPointerTy() && ptr_loads == 0) {
-            llvm::Value* target = get_call_arg_alloca(type);
-            builder->CreateStore(tmp, target);
-            tmp = target;
-        }
     }
 
     // A C descriptor of the characters of string descriptor `str`, the
@@ -28402,20 +28356,6 @@ public:
     template <typename T>
     std::vector<llvm::Value*> convert_call_args(const T &x, bool skip_self = false, size_t skip_self_idx = 0) {
         std::vector<llvm::Value *> args;
-        // The value lowered for each argument, by its index in `x`.
-        std::vector<llvm::Value*> lowered_args(x.n_args, nullptr);
-        // A C descriptor of an explicit-shape or assumed-size character
-        // array dummy (ASRUtils::is_bindc_string_dummy_with_descriptor) to
-        // make for `args[arg_index]`, the actual of the dummy
-        // `param_index` of a procedure of type `ft`.
-        struct PendingBindCStringArray {
-            size_t arg_index;
-            size_t param_index;
-            ASR::FunctionType_t* ft;
-            llvm::Value* str;
-            bool may_be_absent;
-        };
-        std::vector<PendingBindCStringArray> pending_bindc_string_arrays;
         convert_call_args_depth++;
         // Only reset alloca pool indices at outermost call to avoid
         // nested calls (in argument expressions) clobbering allocas
@@ -30011,19 +29951,15 @@ public:
                     is_optional_dummy(x.m_args[i].m_value);
                 llvm::Value* str = builder->CreateBitCast(tmp,
                     string_descriptor->getPointerTo());
+                std::vector<llvm::Value*> extents;
                 if (ASRUtils::is_array(orig_arg->m_type)) {
-                    // Its extents can refer to arguments lowered later;
-                    // the descriptor is made after all are lowered.
-                    pending_bindc_string_arrays.push_back({args.size(), i,
+                    extents = bindc_string_array_extents(
                         ASRUtils::get_FunctionType(
                             ASR::down_cast<ASR::Function_t>(func_subrout)),
-                        str, may_be_absent});
-                    tmp = llvm::ConstantPointerNull::get(
-                        llvm_utils->cfi_scalar_descriptor->getPointerTo());
-                } else {
-                    tmp = create_cfi_string_descriptor(str, orig_arg->m_type,
-                        may_be_absent);
+                        i, x.m_args, x.n_args);
                 }
+                tmp = create_cfi_string_descriptor(str, orig_arg->m_type,
+                    may_be_absent, extents);
                 if (ASRUtils::is_allocatable_or_pointer(orig_arg->m_type) &&
                         orig_arg->m_intent != ASRUtils::intent_in) {
                     pending_bindc_string_writebacks.push_back({tmp, str,
@@ -30077,14 +30013,7 @@ public:
                     llvm_utils->create_gep2(string_descriptor, tmp, 0));
             }
 
-            lowered_args[i] = tmp;
             args.push_back(tmp);
-        }
-        for (auto& p : pending_bindc_string_arrays) {
-            args[p.arg_index] = create_cfi_string_descriptor(p.str,
-                p.ft->m_arg_types[p.param_index], p.may_be_absent,
-                bindc_string_array_extents(p.ft, p.param_index, x.m_args,
-                    x.n_args, lowered_args));
         }
         convert_call_args_depth--;
         return args;
