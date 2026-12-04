@@ -2841,6 +2841,10 @@ is a following line if a comment continues there. `directive` ("#if" or
 */
 bool evaluate_expression(unsigned char *string_start, unsigned char *&cur,
         const cpp_symtab &macro_definitions, const std::string &directive) {
+    // Report a comment that does not end, as in a skipped group, before the
+    // expression lexer splits its "/*" into operators
+    unsigned char *directive_cur;
+    directive_end(string_start, cur, directive_cur);
     std::vector<CPPExprToken> tokens = expand_expression(
         lex_expression(string_start, cur), macro_definitions);
     if (tokens[0].type == CPPTokenType::TK_EOF) {
