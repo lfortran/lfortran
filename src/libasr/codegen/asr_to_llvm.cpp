@@ -5429,10 +5429,15 @@ public:
                     ASR::down_cast<ASR::Var_t>(arg_expr)->m_v);
                 uint64_t h = get_hash((ASR::asr_t*) arg_var);
                 llvm::Value* arg_ptr = llvm_symtab[h];
-                // Only an optional dummy of a bind(c) procedure (or the
-                // host associated variable for one) is left to present():
-                // it is absent when its caller passes a null pointer. That
-                // pointer is held by the variable itself, except for an
+                // The optional dummies of other procedures get a presence
+                // argument instead, so present() is normally left only for
+                // an optional dummy of a bind(c) procedure (or the host
+                // associated variable for one). With --openmp, present() of
+                // the copy of a dummy in an outlined region also gets here
+                // (#19692) and is lowered the same way, which is not right
+                // for it. A bind(c) optional dummy is absent when its
+                // caller passes a null pointer. That pointer is held by
+                // the variable itself, except for an
                 // array that is held by a descriptor: an assumed-shape
                 // array is copied into a local descriptor whose data pointer
                 // is null when absent, and an allocatable or pointer array
