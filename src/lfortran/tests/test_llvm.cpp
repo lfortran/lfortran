@@ -11632,8 +11632,8 @@ end module
                             else if (id == llvm::Intrinsic::sin) n_sin++;
                             else if (id == llvm::Intrinsic::cos) n_cos++;
                             else if (id == llvm::Intrinsic::trunc) n_trunc++;
-                            else if (callee->getName().startswith("_lfortran_")
-                                    || callee->getName().startswith("_lcompilers_")) {
+                            else if (callee->getName().str().rfind("_lfortran_", 0) == 0
+                                    || callee->getName().str().rfind("_lcompilers_", 0) == 0) {
                                 n_rt++;
                             }
                         }
