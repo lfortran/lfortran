@@ -5453,11 +5453,31 @@ public:
                     ASR::down_cast<ASR::Var_t>(arg_expr)->m_v);
                 uint64_t h = get_hash((ASR::asr_t*) arg_var);
                 llvm::Value* arg_ptr = llvm_symtab[h];
-                llvm::Type* ptr_type = llvm::PointerType::getUnqual(llvm::Type::getInt8Ty(context));
-                llvm::Value* loaded = llvm_utils->CreateLoad2(ptr_type, arg_ptr);
-                tmp = builder->CreateICmpNE(loaded,
+                // The optional dummies of other procedures get a presence
+                // argument instead, so present() is normally left only for
+                // an optional dummy of a bind(c) procedure (or the host
+                // associated variable for one). With --openmp, present() of
+                // the copy of a dummy in an outlined region also gets here
+                // (#19692) and is lowered the same way, which is not right
+                // for it. A bind(c) optional dummy is absent when its
+                // caller passes a null pointer. That pointer is held by
+                // the variable itself, except for an
+                // array that is held by a descriptor: an assumed-shape
+                // array is copied into a local descriptor whose data pointer
+                // is null when absent, and an allocatable or pointer array
+                // is held by the address of the incoming descriptor pointer.
+                ASR::ttype_t* arg_type = arg_var->m_type;
+                if (ASRUtils::is_array(arg_type) &&
+                        (ASRUtils::is_allocatable_or_pointer(arg_type) ||
+                         ASRUtils::extract_physical_type(arg_type) ==
+                            ASR::array_physical_typeType::DescriptorArray)) {
+                    llvm::Type* ptr_type = llvm::PointerType::getUnqual(
+                        llvm::Type::getInt8Ty(context));
+                    arg_ptr = llvm_utils->CreateLoad2(ptr_type, arg_ptr);
+                }
+                tmp = builder->CreateICmpNE(arg_ptr,
                     llvm::ConstantPointerNull::get(
-                        llvm::cast<llvm::PointerType>(ptr_type)));
+                        llvm::cast<llvm::PointerType>(arg_ptr->getType())));
                 break;
             }
             default: {
@@ -30982,6 +31002,37 @@ public:
         return call_index + 1;
     }
 
+    // The position of the dummy of `callee` that follows the dummy at
+    // `call_index` and the dummies holding its extents. The presence flag
+    // that transform_optional_argument_functions adds right after an
+    // optional dummy is there: pass_array_by_data inserts the extents of an
+    // assumed-shape dummy, which it gives by its data, between the two.
+    static size_t position_after_extents(ASR::Function_t *callee,
+            size_t call_index) {
+        size_t next = call_index + 1;
+        if (call_index >= callee->n_args) {
+            return next;
+        }
+        ASR::Variable_t *dummy =
+            ASRUtils::expr_to_variable_or_null(callee->m_args[call_index]);
+        if (dummy == nullptr || !ASRUtils::is_array(dummy->m_type)) {
+            return next;
+        }
+        ASR::dimension_t *dims = nullptr;
+        size_t rank = ASRUtils::extract_dimensions_from_ttype(dummy->m_type, dims);
+        for (size_t k = 0; k < rank && next < callee->n_args; k++) {
+            ASR::expr_t *length = dims[k].m_length;
+            if (length == nullptr || !ASR::is_a<ASR::Var_t>(*length) ||
+                    !ASR::is_a<ASR::Var_t>(*callee->m_args[next]) ||
+                    ASR::down_cast<ASR::Var_t>(length)->m_v !=
+                        ASR::down_cast<ASR::Var_t>(callee->m_args[next])->m_v) {
+                break;
+            }
+            next++;
+        }
+        return next;
+    }
+
     template<typename T>
     void bounds_check_call(T& x, bool subroutinecall_was_functioncall = false) {
         ASR::Function_t* function = nullptr;
@@ -31060,8 +31111,16 @@ public:
 
                 llvm::Value* is_present_flag = nullptr;
                 llvm::BasicBlock *optional_check_mergeBB = nullptr;
-                if (i + 1 < x.n_args && x.m_args[i + 1].m_value != nullptr) {
-                    ASR::expr_t* next_arg = x.m_args[i + 1].m_value;
+                size_t presence_index = position_after_extents(function, i);
+                if (presence_index < x.n_args && x.m_args[presence_index].m_value != nullptr) {
+                    ASR::expr_t* next_arg = x.m_args[presence_index].m_value;
+                    // The presence of an optional dummy of a bind(c)
+                    // procedure, which has no presence argument of its own,
+                    // is passed as present() of that dummy
+                    bool next_arg_is_presence =
+                        ASR::is_a<ASR::IntrinsicElementalFunction_t>(*next_arg) &&
+                        ASR::down_cast<ASR::IntrinsicElementalFunction_t>(next_arg)->m_intrinsic_id ==
+                            static_cast<int64_t>(ASRUtils::IntrinsicElementalFunctions::Present);
                     if (ASR::is_a<ASR::Var_t>(*next_arg) &&
                         ASR::is_a<ASR::Variable_t>(*ASRUtils::symbol_get_past_external(
                             ASR::down_cast<ASR::Var_t>(next_arg)->m_v))) {
@@ -31069,19 +31128,19 @@ public:
                         std::string var_name = std::string(next_var->m_name);
                         ASR::ttype_t* var_type = ASRUtils::type_get_past_pointer(next_var->m_type);
                         std::string prefix = "__libasr_is_present_";
-                        if (var_name.size() > prefix.size() && 
+                        next_arg_is_presence = var_name.size() > prefix.size() &&
                             var_name.substr(0, prefix.size()) == prefix &&
-                            ASR::is_a<ASR::Logical_t>(*var_type)) {
-                          
-                            this->visit_expr_wrapper(next_arg, true);
-                            is_present_flag = tmp; 
-                            
-                            llvm::Function *fn = builder->GetInsertBlock()->getParent();
-                            llvm::BasicBlock *present_checkBB = llvm::BasicBlock::Create(context, "optional_present", fn);
-                            optional_check_mergeBB = llvm::BasicBlock::Create(context, "optional_merge");
-                            builder->CreateCondBr(llvm_utils->to_i1(is_present_flag), present_checkBB, optional_check_mergeBB);
-                            builder->SetInsertPoint(present_checkBB);
-                        }
+                            ASR::is_a<ASR::Logical_t>(*var_type);
+                    }
+                    if (next_arg_is_presence) {
+                        this->visit_expr_wrapper(next_arg, true);
+                        is_present_flag = tmp;
+
+                        llvm::Function *fn = builder->GetInsertBlock()->getParent();
+                        llvm::BasicBlock *present_checkBB = llvm::BasicBlock::Create(context, "optional_present", fn);
+                        optional_check_mergeBB = llvm::BasicBlock::Create(context, "optional_merge");
+                        builder->CreateCondBr(llvm_utils->to_i1(is_present_flag), present_checkBB, optional_check_mergeBB);
+                        builder->SetInsertPoint(present_checkBB);
                     }
                 }
 
