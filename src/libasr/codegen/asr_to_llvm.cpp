@@ -31833,7 +31833,6 @@ public:
                 }
             }
             builder->CreateCall(fn, args);
-            fixup_descriptor_after_cchar_bind_c_call(x, s, args);
             fixup_scalar_alloc_after_bind_c_call(x, s, args);
             for (auto& fc : pending_flat_copybacks) {
                 copy_flat_back_to_struct(fc.flat_buf, fc.orig_struct_ptr,
@@ -31938,70 +31937,6 @@ public:
             }
         }
         pending_cfi_array_writebacks.clear();
-    }
-
-    void fixup_descriptor_after_cchar_bind_c_call(
-            const ASR::SubroutineCall_t &x,
-            ASR::Function_t* s,
-            const std::vector<llvm::Value*>& call_args) {
-        for (size_t i = 0; i < x.n_args; i++) {
-            if (!x.m_args[i].m_value) continue;
-            if (!ASR::is_a<ASR::StringPhysicalCast_t>(*x.m_args[i].m_value)) continue;
-            ASR::StringPhysicalCast_t* cast =
-                ASR::down_cast<ASR::StringPhysicalCast_t>(x.m_args[i].m_value);
-            if (cast->m_old != ASR::string_physical_typeType::DescriptorString ||
-                cast->m_new != ASR::string_physical_typeType::CChar) continue;
-            size_t arg_idx = i;
-            if (arg_idx >= s->n_args) continue;
-            ASR::Variable_t* orig_arg = ASR::down_cast<ASR::Variable_t>(
-                ASRUtils::symbol_get_past_external(
-                    ASR::down_cast<ASR::Var_t>(s->m_args[arg_idx])->m_v));
-            if (!ASRUtils::is_allocatable(orig_arg->m_type)) continue;
-
-            // Get the original string descriptor
-            this->visit_expr_load_wrapper(cast->m_arg, 0);
-            llvm::Value* desc = tmp;
-            llvm::Value* data_ptr = llvm_utils->create_gep2(
-                llvm_utils->string_descriptor, desc, 0);
-
-            // The callee received a CFI descriptor (created during
-            // convert_call_args) and may have updated its base_addr
-            // field (e.g., via _lfortran_strcpy_alloc for intent(out)
-            // allocatable characters). Read back the new data pointer
-            // from the CFI descriptor and store it into the original
-            // string_descriptor so the caller sees the updated value.
-            if (arg_idx < call_args.size()) {
-                llvm::Value* cfi_desc = call_args[arg_idx];
-                llvm::Type* char_llvm_type = llvm::Type::getInt8Ty(context);
-                llvm::Type* cfi_desc_type = arr_descr->get_array_type(
-                    nullptr,
-                    ASRUtils::type_get_past_allocatable(
-                        ASRUtils::type_get_past_pointer(orig_arg->m_type)),
-                    char_llvm_type, false, orig_arg->m_type_declaration);
-                // The call arg may have been bitcast (e.g. %array* -> i8**)
-                // to match the callee's declared parameter type. Cast back
-                // to %array* so the GEP uses the correct struct type.
-                if (cfi_desc->getType() != cfi_desc_type->getPointerTo()) {
-                    cfi_desc = builder->CreateBitCast(cfi_desc,
-                        cfi_desc_type->getPointerTo());
-                }
-                llvm::Value* cfi_base_addr = llvm_utils->CreateLoad2(
-                    character_type,
-                    llvm_utils->create_gep2(cfi_desc_type, cfi_desc, 0));
-                builder->CreateStore(cfi_base_addr, data_ptr);
-            }
-
-            llvm::Value* data = builder->CreateLoad(character_type, data_ptr);
-            llvm::Value* len_ptr = llvm_utils->create_gep2(
-                llvm_utils->string_descriptor, desc, 1);
-            llvm::Value* str_len = builder->CreateCall(
-                module->getOrInsertFunction("strlen",
-                    llvm::FunctionType::get(
-                        llvm::Type::getInt64Ty(context),
-                        {character_type}, false)),
-                {data});
-            builder->CreateStore(str_len, len_ptr);
-        }
     }
 
     // After a bind(C) call, read back the base_addr from any CFI descriptor
