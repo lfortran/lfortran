@@ -2252,12 +2252,27 @@ class Generator:
                         return w + ["..."]
         return None
 
+    def own_test(self, alt, n):
+        """Is the predicate `alt[n]` `&rule` right before a call of that
+        rule? It is the test of the rule, which every input of the rule
+        passes (its choices are checked where it is defined)."""
+        p = alt[n]
+        if p.name not in self.rules:
+            return False
+        for it in alt[n+1:]:
+            if isinstance(it, Mark):
+                continue
+            return isinstance(it, Call) and it.name == p.name \
+                and not it.suffix
+        return False
+
     def complete(self, seqs, alt, others, cont, where, line, what):
         """Does every input that `alt` (followed by `cont`) can take pass
         its test, or the test of another alternative of the choice
         (`others`: their alternatives and token sequences)? Only the
         predicates can make it fail."""
-        if not any(isinstance(it, Pred) and not it.neg for it in alt
+        if not any(isinstance(it, Pred) and not it.neg
+                and not self.own_test(alt, n) for n, it in enumerate(alt)
                 if self.has_preds(alt)):
             return
         # A negative pattern says which tokens the alternative leaves to the
