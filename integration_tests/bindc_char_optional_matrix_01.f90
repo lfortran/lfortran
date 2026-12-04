@@ -448,6 +448,64 @@ contains
         fbi_d = ki_e(a)
     end function
 
+    ! Callees that change their actual: a strided one goes through a
+    ! contiguous copy-in temporary, which must be copied back
+    integer(c_int) function km_e(s) bind(c)
+        character(kind=c_char, len=*), intent(inout), optional :: s(3)
+        km_e = -1
+        if (.not. present(s)) return
+        km_e = merge(len(s), -2, s(1)(1:1) == "x" .and. &
+            s(2)(1:1) == "y" .and. s(3)(1:1) == "z")
+        s(2)(1:1) = "Y"
+        s(3) = "zzzz"
+    end function
+
+    integer(c_int) function km_z(s) bind(c)
+        character(kind=c_char, len=*), intent(inout), optional :: s(*)
+        km_z = -1
+        if (.not. present(s)) return
+        km_z = merge(len(s), -2, s(1)(1:1) == "x" .and. &
+            s(2)(1:1) == "y" .and. s(3)(1:1) == "z")
+        s(2)(1:1) = "Y"
+        s(3) = "zzzz"
+    end function
+
+    integer(c_int) function fb_dm(k, a) bind(c)
+        integer(c_int), value :: k
+        character(kind=c_char, len=*), intent(inout), optional :: a(:)
+        select case (k)
+        case (2); fb_dm = km_e(a)
+        case (4); fb_dm = km_z(a)
+        case default; fb_dm = -9
+        end select
+    end function
+
+    integer(c_int) function kim_e(s) bind(c)
+        integer(c_int), intent(inout), optional :: s(3)
+        kim_e = -1
+        if (.not. present(s)) return
+        kim_e = sum(s)
+        s = s + 1
+    end function
+
+    integer(c_int) function kio_z(s) bind(c)
+        integer(c_int), intent(out), optional :: s(*)
+        kio_z = -1
+        if (.not. present(s)) return
+        kio_z = 3
+        s(1:3) = [4, 5, 6]
+    end function
+
+    integer(c_int) function fbi_m(k, a) bind(c)
+        integer(c_int), value :: k
+        integer(c_int), intent(inout), optional :: a(:)
+        select case (k)
+        case (2); fbi_m = kim_e(a)
+        case (4); fbi_m = kio_z(a)
+        case default; fbi_m = -9
+        end select
+    end function
+
     subroutine chk(got, expected, what, k)
         integer(c_int), intent(in) :: got
         integer, intent(in) :: expected, k
@@ -474,7 +532,8 @@ program bindc_char_optional_matrix_01
     character(len=4) :: dt4(3) = ["xbcd", "yfgh", "zjkl"]
     character(kind=c_char, len=:), pointer :: psp, pap(:)
     character(kind=c_char, len=:), allocatable :: psa, paa(:)
-    integer(c_int) :: i3(3) = [7, 8, 9]
+    integer(c_int) :: i3(3) = [7, 8, 9], i6(6)
+    character(kind=c_char, len=4) :: t6(6)
     integer :: j, k
 
     ! Omitted, and present, actuals
@@ -632,6 +691,41 @@ program bindc_char_optional_matrix_01
     ! The same for an integer array
     call chk(fbi_d(), -1, "fbi_d", 2)
     call chk(fbi_d(i3), 2, "fbi_d", 2)
+
+    ! Forwarded to intent(inout) and intent(out) dummies, absent, and
+    ! present with a strided or a contiguous actual that they change
+    do j = 1, 2
+        k = merge(2, 4, j == 1)
+        call chk(fb_dm(k), -1, "fb_dm", k)
+        t6 = ["xbcd", "qqqq", "yfgh", "qqqq", "zjkl", "qqqq"]
+        call chk(fb_dm(k, t6(1:5:2)), 4, "fb_dm", k)
+        call chk(merge(1, 0, t6(1) == "xbcd" .and. t6(2) == "qqqq" .and. &
+            t6(3) == "Yfgh" .and. t6(4) == "qqqq" .and. &
+            t6(5) == "zzzz" .and. t6(6) == "qqqq"), 1, "fb_dm t6", k)
+        t6(4:6) = ["xbcd", "yfgh", "zjkl"]
+        call chk(fb_dm(k, t6(4:6)), 4, "fb_dm", k)
+        call chk(merge(1, 0, t6(4) == "xbcd" .and. t6(5) == "Yfgh" .and. &
+            t6(6) == "zzzz"), 1, "fb_dm t6(4:6)", k)
+        call chk(fbi_m(k), -1, "fbi_m", k)
+        i6 = [1, 0, 2, 0, 3, 0]
+        call chk(fbi_m(k, i6(1:5:2)), merge(6, 3, k == 2), "fbi_m", k)
+        if (k == 2) then
+            call chk(merge(1, 0, all(i6 == [2, 0, 3, 0, 4, 0])), 1, &
+                "fbi_m i6", k)
+        else
+            call chk(merge(1, 0, all(i6 == [4, 0, 5, 0, 6, 0])), 1, &
+                "fbi_m i6", k)
+        end if
+        i6(4:6) = [1, 2, 3]
+        call chk(fbi_m(k, i6(4:6)), merge(6, 3, k == 2), "fbi_m", k)
+        if (k == 2) then
+            call chk(merge(1, 0, all(i6(4:6) == [2, 3, 4])), 1, &
+                "fbi_m i6(4:6)", k)
+        else
+            call chk(merge(1, 0, all(i6(4:6) == [4, 5, 6])), 1, &
+                "fbi_m i6(4:6)", k)
+        end if
+    end do
 
     if (nfail /= 0) error stop 1
     print *, "ok"
