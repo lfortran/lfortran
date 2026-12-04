@@ -2779,6 +2779,118 @@ end module
         }, false, true);
 }
 
+TEST_CASE("LLVM TBAA descriptor pointer slots hoist out of loops under --fast") {
+    std::string source = R"(module tbaa_ptr_slots_m
+implicit none
+type :: box_t
+    real(8), pointer :: arr(:) => null()
+    real(8) :: scale
+end type
+type(box_t), pointer :: gbox => null()
+contains
+subroutine add_ptr_dummy(p, x, n)
+    integer, intent(in) :: n
+    real(8), pointer, intent(inout) :: p(:)
+    real(8), intent(in) :: x(n)
+    integer :: i
+    do i = 1, n
+        p(i) = p(i) + x(i)
+    end do
+end subroutine
+
+subroutine add_alloc_dummy(a, x, n)
+    integer, intent(in) :: n
+    real(8), allocatable, intent(inout) :: a(:)
+    real(8), intent(in) :: x(n)
+    integer :: i
+    do i = 1, n
+        a(i) = a(i) + x(i)
+    end do
+end subroutine
+
+subroutine add_struct_ptr_dummy(b, x, n)
+    integer, intent(in) :: n
+    type(box_t), pointer, intent(inout) :: b
+    real(8), intent(in) :: x(n)
+    integer :: i
+    do i = 1, n
+        b%arr(i) = b%arr(i) + b%scale * x(i)
+    end do
+end subroutine
+
+subroutine add_local_ptr(tgt, x, n)
+    integer, intent(in) :: n
+    real(8), target, intent(inout) :: tgt(n)
+    real(8), intent(in) :: x(n)
+    real(8), pointer :: lp(:)
+    integer :: i
+    lp => tgt
+    do i = 1, n
+        lp(i) = lp(i) + x(i)
+    end do
+end subroutine
+
+subroutine add_global_struct_ptr(x, n)
+    integer, intent(in) :: n
+    real(8), intent(in) :: x(n)
+    integer :: i
+    do i = 1, n
+        gbox%arr(i) = gbox%arr(i) + gbox%scale * x(i)
+    end do
+end subroutine
+end module
+)";
+    std::vector<std::pair<std::string, std::string>> procedures = {
+        {"add_ptr_dummy", "_m_add_ptr_dummy"},
+        {"add_alloc_dummy", "_m_add_alloc_dummy"},
+        {"add_struct_ptr_dummy", "_m_add_struct_ptr_dummy"},
+        {"add_local_ptr", "_m_add_local_ptr"},
+        {"add_global_struct_ptr", "_m_add_global_struct_ptr"}};
+
+    std::string accesses = tbaa_accesses(source, true, procedures);
+    for (const auto &entry: procedures) {
+        INFO(entry.first);
+        CHECK(accesses.find(entry.first + ":load pointer:descriptor;") !=
+            std::string::npos);
+    }
+    CHECK(tbaa_accesses(source, false, procedures).empty());
+
+    inspect_definitions(source, true, procedures,
+        [&](const std::string &procedure, llvm::Function &fn) {
+            llvm::DominatorTree dominators(fn);
+            llvm::LoopInfo loops(dominators);
+            size_t descriptor_loads = 0;
+            size_t loop_stores = 0;
+            for (llvm::BasicBlock &block: fn) {
+                for (llvm::Instruction &inst: block) {
+                    if (auto *store = llvm::dyn_cast<llvm::StoreInst>(&inst)) {
+                        if (loops.getLoopFor(&block) &&
+                                store->getValueOperand()->getType()->isFPOrFPVectorTy()) {
+                            loop_stores++;
+                        }
+                    }
+                    auto *load = llvm::dyn_cast<llvm::LoadInst>(&inst);
+                    if (!load) continue;
+                    llvm::MDNode *tag = load->getMetadata(
+                        llvm::LLVMContext::MD_tbaa);
+                    if (!tag) continue;
+                    auto *type = llvm::cast<llvm::MDNode>(tag->getOperand(1));
+                    auto *name = llvm::cast<llvm::MDString>(type->getOperand(0));
+                    if (name->getString() == "descriptor") {
+                        descriptor_loads++;
+                        INFO(procedure);
+                        CHECK(loops.getLoopFor(load->getParent()) == nullptr);
+                    }
+                }
+            }
+            INFO(procedure);
+            CHECK(loop_stores > 0);
+            if (procedure != "add_local_ptr") {
+                CHECK(descriptor_loads > 0);
+            }
+        }, false, true);
+}
+
 TEST_CASE("LLVM private array function result slots") {
     std::string source = R"(module private_result_m
 implicit none
@@ -3201,6 +3313,7 @@ end module
     std::string expected =
         "automatic:load float:data; "
         "automatic:store float:data; "
+        "equivalenced:load pointer:descriptor; "
         "equivalenced:store i32:data; "
         "equivalenced:store i64:descriptor; "
         "equivalenced:store i8:descriptor; "
@@ -3208,7 +3321,7 @@ end module
         "fixed:load i32:data; "
         "fixed:store i32:data; ";
     std::string expected_shape_load = expected;
-    expected_shape_load.insert(expected_shape_load.find("equivalenced:store"),
+    expected_shape_load.insert(expected_shape_load.find("equivalenced:load pointer"),
         "equivalenced:load i32:data; ");
     std::string accesses = tbaa_accesses(source, true, procedures);
     CHECK((accesses == expected || accesses == expected_shape_load));

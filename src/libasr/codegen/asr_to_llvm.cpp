@@ -8718,6 +8718,10 @@ public:
             llvm::Type* type_ = llvm_utils->get_type_from_ttype_t_util(ASRUtils::type_get_past_pointer(
                 ASRUtils::type_get_past_allocatable(x.m_type)), x.m_type_declaration,
                 module.get(), x.m_abi);
+            if (alias_info_enabled() &&
+                    is_descriptor_pointer_slot_type(x.m_type)) {
+                descriptor_pointer_slots.insert(ptr->stripPointerCasts());
+            }
             if (ASRUtils::is_array(x.m_type)) {  // memorize arrays only.
                 // For array pointers/allocatables, an init from null() is a
                 // bare element-pointer constant whose LLVM type doesn't match
@@ -8725,9 +8729,6 @@ public:
                 // companion-descriptor path below run instead.
                 if (init_value && init_value->getType() != x_ptr) {
                     init_value = nullptr;
-                }
-                if (alias_info_enabled()) {
-                    descriptor_pointer_globals.insert(ptr->stripPointerCasts());
                 }
                 allocatable_array_details.push_back(
                     { const_cast<ASR::Variable_t*>(&x),
@@ -11288,6 +11289,10 @@ public:
             if (alias_info_enabled() && is_local_array_storage(*v, ptr)) {
                 local_array_storage.insert(ptr);
             }
+            if (alias_info_enabled() && ptr != nullptr &&
+                    is_descriptor_pointer_slot_type(v->m_type)) {
+                descriptor_pointer_slots.insert(ptr->stripPointerCasts());
+            }
             if( (ASRUtils::is_array(v->m_type) &&
                 ((ASRUtils::extract_physical_type(v->m_type) == ASR::array_physical_typeType::DescriptorArray) ||
                 (ASRUtils::extract_physical_type(v->m_type) == ASR::array_physical_typeType::StringArraySinglePointer &&
@@ -11560,11 +11565,18 @@ public:
     // exceptions as for local_array_storage apply (see note_address_taken).
     std::set<llvm::Value*> dummy_array_storage;
 
-    // The globals of the module variables that are arrays with a descriptor
-    // (allocatable and pointer arrays): each holds a pointer to the
-    // descriptor of the variable, which only the code the compiler generates
-    // for the variable reads or writes, so these accesses are "descriptor".
-    std::set<llvm::Value*> descriptor_pointer_globals;
+    // The slots (module globals, local variables, and dummy arguments) of
+    // allocatable and pointer arrays and derived-type structs: each holds a
+    // pointer to the descriptor or struct storage, which only the code the
+    // compiler generates for the variable reads or writes, so these pointer
+    // accesses are "descriptor".
+    std::set<llvm::Value*> descriptor_pointer_slots;
+
+    static bool is_descriptor_pointer_slot_type(ASR::ttype_t *t) {
+        return (ASRUtils::is_allocatable(t) || ASRUtils::is_pointer(t)) &&
+            (ASRUtils::is_array(t) ||
+                ASRUtils::is_struct(*ASRUtils::extract_type(t)));
+    }
 
     // Under --fast the elements of distinct allocatable arrays named by
     // variables of one procedure get alias scopes, so that LLVM knows that
@@ -12082,8 +12094,8 @@ public:
                 return allocated_component;
             }
         }
-        if (type->isPointerTy() && descriptor_pointer_globals.find(
-                ptr->stripPointerCasts()) != descriptor_pointer_globals.end()) {
+        if (type->isPointerTy() && descriptor_pointer_slots.find(
+                ptr->stripPointerCasts()) != descriptor_pointer_slots.end()) {
             return descriptor;
         }
         if (llvm::GEPOperator *gep = llvm::dyn_cast<llvm::GEPOperator>(ptr)) {
@@ -12327,6 +12339,10 @@ public:
                             is_dummy_array_storage(*arg)) {
                         dummy_array_storage.insert(&llvm_arg);
                         dummy_array_storage.insert(llvm_sym);
+                    }
+                    if (alias_info_enabled() &&
+                            is_descriptor_pointer_slot_type(arg->m_type)) {
+                        descriptor_pointer_slots.insert(llvm_sym->stripPointerCasts());
                     }
                 }
             }
