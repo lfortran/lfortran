@@ -58,6 +58,9 @@ public:
     }
 
 private:
+    // The errors in the `-D` options, which `run` reports
+    std::vector<std::string> define_errors;
+
     // Preprocess `input` in which backslash-newline sequences have already
     // been spliced (called by `run`). `newlines` are the positions in `input`
     // that end the original lines (if nullptr, the newlines of `input`).

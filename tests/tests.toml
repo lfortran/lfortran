@@ -694,6 +694,11 @@ run = true
 options = "--cpp"
 
 [[test]]
+filename = "errors/cpp_err70.f90"
+asr_preprocess = true
+options = "-D'F(1)=x' -D'G(a,a)=a' -D'H(a=1' -D'K(a,)=a' -D'1X'"
+
+[[test]]
 filename = "errors/cpp_err50.f90"
 asr_preprocess = true
 

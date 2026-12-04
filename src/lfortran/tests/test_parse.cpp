@@ -1597,3 +1597,18 @@ TEST_CASE("cpp: an unterminated literal in a macro argument list") {
         }
     }
 }
+
+TEST_CASE("cpp: -D options are the same for every preprocessed file") {
+    // `lfortran --cpp -DX=2 a.F90 b.F90` preprocesses each file with a new
+    // CPreprocessor made from the same compiler options
+    LCompilers::CompilerOptions compiler_options;
+    compiler_options.c_preprocessor_defines = {"X=2", "Y"};
+    for (int i = 0; i < 2; i++) {
+        INFO(i);
+        LCompilers::LFortran::CPreprocessor cpp(compiler_options);
+        CHECK(cpp.macro_definitions["X"].expansion == "2");
+        CHECK(cpp.macro_definitions["Y"].expansion == "1");
+    }
+    CHECK(compiler_options.c_preprocessor_defines
+        == std::vector<std::string>{"X=2", "Y"});
+}
