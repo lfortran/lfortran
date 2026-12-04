@@ -563,6 +563,20 @@ static inline ASR::expr_t* get_past_array_physical_cast(ASR::expr_t* x) {
     return get_past_array_physical_cast(ASR::down_cast<ASR::ArrayPhysicalCast_t>(x)->m_arg);
 }
 
+// `x` past any ArrayPhysicalCast and StringPhysicalCast, which change only
+// how the value is represented.
+static inline ASR::expr_t* get_past_physical_casts(ASR::expr_t* x) {
+    if( ASR::is_a<ASR::ArrayPhysicalCast_t>(*x) ) {
+        return get_past_physical_casts(
+            ASR::down_cast<ASR::ArrayPhysicalCast_t>(x)->m_arg);
+    }
+    if( ASR::is_a<ASR::StringPhysicalCast_t>(*x) ) {
+        return get_past_physical_casts(
+            ASR::down_cast<ASR::StringPhysicalCast_t>(x)->m_arg);
+    }
+    return x;
+}
+
 static inline ASR::expr_t* get_past_array_broadcast(ASR::expr_t* x) {
     if( !ASR::is_a<ASR::ArrayBroadcast_t>(*x) ) {
         return x;

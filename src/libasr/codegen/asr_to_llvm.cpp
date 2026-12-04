@@ -12778,17 +12778,16 @@ public:
             v->m_presence == ASR::presenceType::Optional;
     }
 
-    // The optional dummy of a bind(c) procedure, other than an allocatable or
-    // pointer, that `e` names (past an ArrayPhysicalCast), or null.
-    // present() of it is lowered by optional_dummy_present().
+    // The optional dummy of a bind(c) procedure that `e` names (past
+    // physical casts), or null. present() of it is lowered by
+    // optional_dummy_present().
     static ASR::Variable_t* bindc_optional_dummy(ASR::expr_t* e) {
-        e = ASRUtils::get_past_array_physical_cast(e);
+        e = ASRUtils::get_past_physical_casts(e);
         if (!is_optional_dummy(e)) return nullptr;
         ASR::Variable_t* v = ASR::down_cast<ASR::Variable_t>(
             ASRUtils::symbol_get_past_external(ASR::down_cast<ASR::Var_t>(e)->m_v));
         ASR::asr_t* owner = v->m_parent_symtab->asr_owner;
-        if (ASRUtils::is_allocatable_or_pointer(v->m_type) ||
-                !ASR::is_a<ASR::symbol_t>(*owner) ||
+        if (!ASR::is_a<ASR::symbol_t>(*owner) ||
                 !ASR::is_a<ASR::Function_t>(*ASR::down_cast<ASR::symbol_t>(owner)) ||
                 ASRUtils::get_FunctionType(ASR::down_cast<ASR::Function_t>(
                     ASR::down_cast<ASR::symbol_t>(owner)))->m_abi !=
@@ -12800,8 +12799,8 @@ public:
 
     // Whether the actual `actual` of the dummy `dummy` is absent when it is
     // a disassociated pointer or an unallocated allocatable: the dummy is
-    // optional and neither allocatable nor pointer, and the actual (past an
-    // ArrayPhysicalCast) is allocatable or pointer (F2018 15.5.2.12). The
+    // optional and neither allocatable nor pointer, and the actual (past
+    // physical casts) is allocatable or pointer (F2018 15.5.2.12). The
     // optional-argument pass passes an absent optional dummy of a procedure
     // that is not bind(c) as such a pointer.
     static bool absent_if_unassociated(const ASR::Variable_t& dummy,
@@ -12809,7 +12808,7 @@ public:
         return dummy.m_presence == ASR::presenceType::Optional &&
             !ASRUtils::is_allocatable_or_pointer(dummy.m_type) &&
             ASRUtils::is_allocatable_or_pointer(ASRUtils::expr_type(
-                ASRUtils::get_past_array_physical_cast(actual)));
+                ASRUtils::get_past_physical_casts(actual)));
     }
 
     // The CFI attribute of a C descriptor of an entity of type `t`.
@@ -28525,6 +28524,50 @@ public:
                 continue ;
             }
 
+            // A dummy of a bind(c) procedure that is passed as a C
+            // descriptor: a character dummy
+            // (ASRUtils::is_bindc_string_dummy_with_descriptor), or an
+            // assumed-shape or assumed-rank array. If it is optional and
+            // neither allocatable nor pointer, and its actual is an optional
+            // dummy of a bind(c) procedure, it receives a null C descriptor
+            // pointer when that dummy is absent. The actual is lowered only
+            // if it is present, as lowering it reads through it (the data of
+            // an assumed-shape array, the descriptor of an allocatable or
+            // pointer array).
+            bool bindc_string_descriptor_dummy = orig_arg != nullptr &&
+                ASR::is_a<ASR::Function_t>(*func_subrout) &&
+                ASRUtils::is_bindc_string_dummy_with_descriptor(
+                    *ASRUtils::get_FunctionType(
+                        ASR::down_cast<ASR::Function_t>(func_subrout)),
+                    *orig_arg);
+            bool bindc_descriptor_dummy = bindc_string_descriptor_dummy ||
+                (orig_arg != nullptr && x_abi == ASR::abiType::BindC &&
+                 ASR::is_a<ASR::Function_t>(*func_subrout) &&
+                 ASRUtils::is_array(orig_arg->m_type) &&
+                 (ASRUtils::extract_physical_type(orig_arg->m_type) ==
+                    ASR::array_physical_typeType::DescriptorArray ||
+                  ASRUtils::extract_physical_type(orig_arg->m_type) ==
+                    ASR::array_physical_typeType::AssumedRankArray));
+            llvm::BasicBlock* absent_actual_block = nullptr;
+            llvm::BasicBlock* actual_merge_block = nullptr;
+            if (bindc_descriptor_dummy &&
+                    orig_arg->m_presence == ASR::presenceType::Optional &&
+                    !ASRUtils::is_allocatable_or_pointer(orig_arg->m_type)) {
+                if (ASR::Variable_t* actual_var = bindc_optional_dummy(
+                        x.m_args[i].m_value)) {
+                    llvm::Value* present = optional_dummy_present(*actual_var);
+                    llvm::Function* caller = builder->GetInsertBlock()->getParent();
+                    llvm::BasicBlock* present_block = llvm::BasicBlock::Create(
+                        context, "actual_present", caller);
+                    actual_merge_block = llvm::BasicBlock::Create(
+                        context, "actual_merge", caller);
+                    absent_actual_block = builder->GetInsertBlock();
+                    builder->CreateCondBr(present, present_block,
+                        actual_merge_block);
+                    builder->SetInsertPoint(present_block);
+                }
+            }
+
             if (ASR::is_a<ASR::Var_t>(*x.m_args[i].m_value)) {
                 ASR::symbol_t* var_sym = ASRUtils::symbol_get_past_external(
                     ASR::down_cast<ASR::Var_t>(x.m_args[i].m_value)->m_v);
@@ -29651,15 +29694,6 @@ public:
                             desc_type->getPointerTo(), slot);
                         absent_optional_pointer = builder->CreateIsNull(actual_desc);
                         tmp = actual_desc;
-                    } else if (orig_arg->m_presence == ASR::presenceType::Optional &&
-                            !ASRUtils::is_allocatable_or_pointer(orig_arg->m_type)) {
-                        // An absent optional dummy of a bind(c) procedure
-                        // is passed on as null
-                        if (ASR::Variable_t* actual_var = bindc_optional_dummy(
-                                x.m_args[i].m_value)) {
-                            absent_optional_pointer = builder->CreateNot(
-                                optional_dummy_present(*actual_var));
-                        }
                     }
 
                     // Ensure tmp is a pointer to the descriptor.
@@ -30027,14 +30061,12 @@ public:
             // deallocate or associate an allocatable or pointer dummy that
             // is not intent(in), so its actual is updated from the C
             // descriptor after the call.
-            if (orig_arg && ASR::is_a<ASR::Function_t>(*func_subrout) &&
-                    ASRUtils::is_bindc_string_dummy_with_descriptor(
-                        *ASRUtils::get_FunctionType(
-                            ASR::down_cast<ASR::Function_t>(func_subrout)),
-                        *orig_arg)) {
-                bool may_be_absent =
-                    orig_arg->m_presence == ASR::presenceType::Optional &&
-                    is_optional_dummy(x.m_args[i].m_value);
+            if (bindc_string_descriptor_dummy) {
+                ASR::expr_t* actual = ASRUtils::get_past_physical_casts(
+                    x.m_args[i].m_value);
+                bool may_be_absent = actual_merge_block != nullptr ||
+                    (orig_arg->m_presence == ASR::presenceType::Optional &&
+                     is_optional_dummy(actual));
                 llvm::Value* str = builder->CreateBitCast(tmp,
                     string_descriptor->getPointerTo());
                 auto has_data = [&]() {
@@ -30042,16 +30074,15 @@ public:
                         llvm_utils->CreateLoad2(llvm_utils->character_type,
                             llvm_utils->create_gep2(string_descriptor, str, 0)));
                 };
-                // Such an actual is present if its data is not null. An
-                // optional actual that is itself such a dummy is present
-                // if its C descriptor is; any other one, such as a
-                // fixed-length bind(c) dummy, if its data is not null.
+                // Such an actual is present if its data is not null. The
+                // presence of an optional dummy of a bind(c) procedure is
+                // decided above; any other optional actual that is itself
+                // such a dummy is present if its C descriptor is.
                 llvm::Value* present = nullptr;
                 if (absent_if_unassociated(*orig_arg, x.m_args[i].m_value)) {
                     present = has_data();
-                } else if (may_be_absent) {
-                    present = bindc_string_dummy_present(
-                        *EXPR2VAR(x.m_args[i].m_value));
+                } else if (may_be_absent && actual_merge_block == nullptr) {
+                    present = bindc_string_dummy_present(*EXPR2VAR(actual));
                     if (present == nullptr) {
                         present = has_data();
                     }
@@ -30071,6 +30102,19 @@ public:
                         ASRUtils::get_string_type(orig_arg->m_type)->m_kind,
                         may_be_absent});
                 }
+            }
+
+            // The C descriptor of an absent actual of the dummy is null
+            if (actual_merge_block) {
+                llvm::BasicBlock* present_end_block = builder->GetInsertBlock();
+                builder->CreateBr(actual_merge_block);
+                builder->SetInsertPoint(actual_merge_block);
+                llvm::PHINode* cfi = builder->CreatePHI(tmp->getType(), 2);
+                cfi->addIncoming(llvm::ConstantPointerNull::get(
+                    llvm::cast<llvm::PointerType>(tmp->getType())),
+                    absent_actual_block);
+                cfi->addIncoming(tmp, present_end_block);
+                tmp = cfi;
             }
 
             // For bind(C) calls, ensure the argument type matches the
