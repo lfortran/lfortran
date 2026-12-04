@@ -81,12 +81,6 @@
     : ( TK_NEWLINE | TK_COMMENT | TK_EOLCOMMENT | ";" )
       ( TK_NEWLINE | TK_COMMENT | TK_EOLCOMMENT | ";" )*
     ;
-// The declarations and statements of a program unit or a BLOCK. With
-// --continue-compilation, after a syntax error in the rest of the unit the
-// parser goes on with more declarations and statements.
-%extern decl_statements -> Vec<ast_t*> resume: more_decl_statements
-    : ( instantiate | deferred_type_decl | pragma_decl | decl_statement )*
-    ;
 // An argument of an instantiation: a type if it can be one, else an
 // expression
 // A subroutine, a function or a module procedure with its prefixes, or else a
@@ -844,6 +838,20 @@ rule rank_case? -> ast_t*
 // which the grammar does not keep apart. Only a variable declaration and a
 // statement can have a label; the first alternative parses both. An
 // assignment (`real = 1.0`) is a statement, not a declaration.
+// The declarations and statements of a program unit or a BLOCK. With
+// --continue-compilation, a syntax error in one of them, or in the rest of
+// the unit, is reported and the parser goes on after its line
+// (recover_line). A name that cannot start a statement there is an error
+// (end_decl_statements). INSTANTIATE that is not an assignment is an
+// instantiation, also if it is not valid. A pragma that is not valid is
+// reported and is a null declaration, which does not end them.
+rule decl_statements -> Vec<ast_t*> resume: recover_line
+    : list=( &[ KW_INSTANTIATE ] !is_assignment instantiate
+            | deferred_type_decl | %prefer pragma_decl | decl_statement )*
+        recover: recover_line else: end_decl_statements
+                                    => list
+    ;
+
 rule decl_statement? -> ast_t*
     : %prefer labeled_decl_or_statement
     | %prefer &is_assignment statement

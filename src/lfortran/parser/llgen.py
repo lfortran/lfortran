@@ -20,14 +20,11 @@ Declarations
         another name for it in the rules ("(" for TK_LPAREN). A %keyword is
         a token that is also a name.
 
-    %extern NAME -> TYPE [first: T...] [token: T] [resume: FUNCTION]
+    %extern NAME -> TYPE [first: T...] [token: T]
         A function written by hand that the rules can call. `first` lists
         the tokens it can start with (NAME is any name, SEP any separator);
         `token` says that it takes exactly one token of that kind. Without
-        them, it can start with anything. `resume` names a function for
-        error recovery: if what follows the call in a rule does not parse,
-        FUNCTION(value) is called, and if it returns true (it has reported
-        the error and extended the value), what follows is parsed again.
+        them, it can start with anything.
 
     %extern NAME -> TYPE ...
         : ALTERNATIVE
@@ -89,6 +86,15 @@ Rules
                                         is F(ARGS) (`@`: the token at which
                                         the rule starts), which can report a
                                         syntax error instead
+    rule NAME -> Vec<T> resume: F(ARGS) error recovery: where the value of
+                                        the rule is kept (`x=NAME`) and what
+                                        follows in the calling rule does not
+                                        parse, F(ARGS) is called. If it
+                                        returns true (it has reported the
+                                        error and skipped tokens), the rule
+                                        is called again, its value is added
+                                        to `x`, and what follows is parsed
+                                        again.
 
 A call of a `rule NAME?` (without `?`, `*`, `+` or `%`) has to take tokens:
 it is an error if the rule is null, unless the call is all that an
@@ -114,6 +120,16 @@ An alternative is a sequence of:
     ITEM % ","          a list of one or more ITEMs separated by a token
     ( A | B )           a choice; with `?` optional, with `*` repeated
     x=( A | B )?        the same; `x` is true if the group was taken
+    x=( A | B )*        `x` is the list of the values of the alternatives,
+                        each a call: one whose value is a list adds its
+                        elements. After `*`:
+        recover: F(ARGS)    error recovery: if an iteration does not parse,
+                            F(ARGS) is called; if it returns true (it has
+                            reported the error and skipped tokens), the
+                            repetition goes on
+        else: F(ARGS)       called where the repetition ends (no
+                            alternative starts, or a call of a `rule NAME?`
+                            is null); it can report a syntax error
     &[ T1 T2 | T3 ]     a predicate on the next tokens: T1 then T2, or T3;
                         `_` is any token, NAME any name, SEP any separator
     &[ T{COND} ]        the token T whose value meets the C++ condition
@@ -143,8 +159,9 @@ computes the sequences of tokens that each alternative can start with, as
 far as needed (at most MAX_LOOKAHEAD tokens) to tell it apart from the
 alternatives after it, and tests those tokens, together with the predicates
 at the beginning of the alternative, or right after its leading tokens (they
-test the tokens that follow them). An alternative that can never be taken
-is an error.
+test the tokens that follow them). An alternative that starts with a token
+pattern, `&[ ... ]`, is tested by that pattern and its other leading
+predicates only. An alternative that can never be taken is an error.
 
 Checking the grammar
 --------------------
@@ -287,6 +304,8 @@ class Group:
     def __init__(self, alts, suffix, line):
         self.alts, self.suffix, self.line = alts, suffix, line
         self.cap = None
+        # `recover:` and `else:` of a repetition
+        self.recover = self.otherwise = None
 
 
 class Pred:
@@ -310,6 +329,8 @@ class Rule:
         self.nullable, self.alts, self.line = nullable, alts, line
         # `else: FUNCTION`: called if the rule does not start
         self.hook = hook
+        # `resume: FUNCTION`: error recovery after a call of the rule
+        self.resume = None
 
 
 class Lookahead:
@@ -318,9 +339,8 @@ class Lookahead:
 
 
 class Extern:
-    def __init__(self, type, first, single, resume=None):
+    def __init__(self, type, first, single):
         self.type, self.first, self.single = type, first, single
-        self.resume = resume
         self.alts = None        # the description, for the check
         self.generated = False  # by the generator: its choices are checked
 
@@ -699,6 +719,22 @@ class BodyParser:
                 self.i += 1
             g = Group(alts, suffix, line)
             g.cap = group_cap
+            while suffix == "*":
+                self.skip()
+                m = re.compile(r"(recover|else):\s*(\w+)").match(s, self.i)
+                if not m:
+                    break
+                self.i = m.end()
+                call = m.group(2)
+                if s.startswith("(", self.i):
+                    self.i += 1
+                    call += "(" + self.balanced("(", ")") + ")"
+                else:
+                    call += "()"
+                if m.group(1) == "recover":
+                    g.recover = call
+                else:
+                    g.otherwise = call
             return g
         cap = None
         m = re.compile(r"(\w+)=(?![>=])").match(s, self.i)
@@ -751,10 +787,6 @@ def read_grammar(filename, tokens):
         if s == "" or s.startswith("//"):
             i += 1
         elif s.startswith("%extern "):
-            resume = None
-            m = re.match(r"(.*?)\s+resume:\s*(\w+)$", s)
-            if m:
-                s, resume = m.group(1), m.group(2)
             m = re.match(r"%extern\s+(\w+)\s*->\s*(.+?)"
                 r"(?:\s+(first|token):\s*(.*))?$", s)
             if not m:
@@ -768,8 +800,7 @@ def read_grammar(filename, tokens):
                     if p.i >= len(p.s):
                         break
                     first.append(p.token())
-            ext = Extern(m.group(2).strip(), first, m.group(3) == "token",
-                resume)
+            ext = Extern(m.group(2).strip(), first, m.group(3) == "token")
             externs[m.group(1)] = ext
             j = i + 1
             while j < len(lines) and lines[j].strip().startswith("//"):
@@ -868,11 +899,17 @@ def read_grammar(filename, tokens):
             p.skip()
             if p.i != len(p.s):
                 error(p.line, "unexpected `%s`" % p.s[p.i])
-            type, _, hook = m.group(4).partition(" else:")
+            h = re.match(r"(.*?)(?:\s+else:\s*(\S+))?(?:\s+resume:\s*(\S+))?$",
+                m.group(4))
+            type, hook, resume = h.group(1), h.group(2), h.group(3)
             if hook and not m.group(2):
                 error(i + 1, "`else:` needs `rule %s?`" % m.group(1))
-            rules.append(Rule(m.group(1), m.group(3) or "", type.strip(),
-                bool(m.group(2)), alts, i + 1, hook.strip() or None))
+            if resume and not type.startswith("Vec<"):
+                error(i + 1, "`resume:` needs a list")
+            rule = Rule(m.group(1), m.group(3) or "", type.strip(),
+                bool(m.group(2)), alts, i + 1, hook)
+            rule.resume = resume
+            rules.append(rule)
             i = j + 1
         else:
             error(i + 1, "unexpected line: " + s)
@@ -1157,6 +1194,15 @@ class Generator:
                 break
         return depth
 
+    def starts_with_pattern(self, items):
+        """Does the alternative start with a positive token pattern?"""
+        for it in items:
+            if isinstance(it, Mark):
+                continue
+            return isinstance(it, Pred) and bool(it.pattern) and not it.neg \
+                and not has_value(it)
+        return False
+
     def leading_preds(self, items):
         """The predicates that are part of the test of an alternative, with
         their positions: those before its first item that takes tokens, or
@@ -1180,7 +1226,9 @@ class Generator:
         res = []
         for n, alt in enumerate(alts):
             preds = self.leading_preds(alt)
-            later = alts[n+1:]
+            # An alternative that starts with a token pattern is tested by
+            # that pattern and its other leading predicates
+            later = [] if self.starts_with_pattern(alt) else alts[n+1:]
             depth = None
             for k in range(1, MAX_LOOKAHEAD + 1):
                 f = self.first_seq(alt, k)
@@ -2552,10 +2600,35 @@ class Generator:
                     t = self.list_type(t)[0]
                 self.add_capture(caps, it.cap, t, it)
             elif isinstance(it, Group):
+                if it.cap and it.suffix == "*":
+                    self.add_capture(caps, it.cap, self.group_list_type(it),
+                        it)
+                    continue
                 if it.cap:
                     self.add_capture(caps, it.cap, "bool", it)
                 for alt in it.alts:
                     self.captures(alt, caps)
+
+    def group_call(self, alt, line):
+        """The call of an alternative of `x=( A | B )*`"""
+        rest = [it for it in alt if not isinstance(it, (Mark, Pred))]
+        if len(rest) != 1 or not isinstance(rest[0], Call) or rest[0].suffix \
+                or rest[0].cap:
+            error(line, "an alternative of `x=( ... )*` is a call")
+        return rest[0]
+
+    def group_list_type(self, g):
+        """The type of `x` in `x=( A | B )*`: the list of the values"""
+        elem = None
+        for alt in g.alts:
+            t = self.call_type(self.group_call(alt, g.line).name)
+            if t.startswith("Vec<"):
+                t = t[4:-1].strip()
+            if elem is not None and t != elem:
+                error(g.line, "the alternatives of `%s=( ... )*` have the "
+                    "types %s and %s" % (g.cap, elem, t))
+            elem = t
+        return "Vec<%s>" % elem
 
     def add_capture(self, caps, name, type, it):
         if name in caps and caps[name][0] != type:
@@ -2673,16 +2746,22 @@ class Generator:
                     returned = True
                     break
                 self.gen_call(it, indent, r)
-                ext = self.externs.get(it.name)
-                if ext is not None and ext.resume and it.cap:
-                    # Error recovery: parse the rest again after `resume`
+                callee = self.rules.get(it.name)
+                if callee is not None and callee.resume and it.cap \
+                        and not it.suffix:
+                    # Error recovery: after `resume`, more of the list, and
+                    # the rest again
                     self.emit(indent, "for (;;) {")
                     self.emit(indent + 1, "try {")
                     returned = self.gen_seq(items[n+1:], indent + 2, False,
                         r, caps)
                     self.emit(indent + 1, "} catch (const LLUnsupported &) {")
-                    self.emit(indent + 2, "if (!%s(%s)) throw;"
-                        % (ext.resume, it.cap))
+                    resume = callee.resume if "(" in callee.resume \
+                        else callee.resume + "()"
+                    self.emit(indent + 2, "if (!(%s)) throw;" % resume)
+                    self.emit(indent + 2, "auto _v = %s;" % self.call_expr(it))
+                    self.emit(indent + 2, "for (size_t _k = 0; _k < _v.size(); "
+                        "_k++) %s.push_back(m_a, _v[_k]);" % it.cap)
                     self.emit(indent + 2, "continue;")
                     self.emit(indent + 1, "}")
                     self.emit(indent + 1, "break;")
@@ -2768,6 +2847,11 @@ class Generator:
         if g.cap and not g.suffix:
             error(g.line, "`%s=( ... )` without `?` or `*` is always true"
                 % g.cap)
+        if g.suffix == "*" and g.cap:
+            self.gen_list_group(g, decisions, conds, indent)
+            return
+        if g.suffix == "*" and (g.recover or g.otherwise):
+            error(g.line, "`recover:` and `else:` need `x=( ... )*`")
         if g.suffix == "*":
             if len(g.alts) == 1:
                 if conds[0] is None:
@@ -2789,6 +2873,48 @@ class Generator:
         else:
             self.gen_chain(g.alts, decisions, conds, indent,
                 "unsup(%d);" % g.line, r, caps, g.line)
+
+    def gen_list_group(self, g, decisions, conds, indent):
+        """`x=( A | B )*`, with `recover:` and `else:`"""
+        def end(k):
+            if g.otherwise:
+                self.emit(k, "%s;" % g.otherwise)
+            self.emit(k, "break;")
+        self.emit(indent, "list_new(m_a, %s);" % g.cap)
+        self.emit(indent, "for (;;) {")
+        k = indent + 1
+        if g.recover:
+            self.emit(k, "try {")
+            k += 1
+        for n, (alt, cond) in enumerate(zip(g.alts, conds)):
+            call = self.group_call(alt, g.line)
+            if cond is None:
+                if n != len(g.alts) - 1:
+                    error(g.line, "alternative %d can never be taken" % (n + 2))
+                self.emit(k, "{" if n == 0 else "} else {")
+            else:
+                self.emit(k, "%s (%s) {" % ("if" if n == 0 else "} else if",
+                    cond))
+            self.emit(k + 1, "auto _e = %s;" % self.call_expr(call))
+            t = self.call_type(call.name)
+            if t.startswith("Vec<"):
+                self.emit(k + 1, "for (size_t _k = 0; _k < _e.size(); _k++) "
+                    "%s.push_back(m_a, _e[_k]);" % g.cap)
+            else:
+                if call.name in self.rules and self.rules[call.name].nullable:
+                    self.emit(k + 1, "if (!_e) {")
+                    end(k + 2)
+                    self.emit(k + 1, "}")
+                self.emit(k + 1, "%s.push_back(m_a, _e);" % g.cap)
+        if conds[-1] is not None:
+            self.emit(k, "} else {")
+            end(k + 1)
+        self.emit(k, "}")
+        if g.recover:
+            self.emit(indent + 1, "} catch (const LLUnsupported &) {")
+            self.emit(indent + 2, "if (!(%s)) throw;" % g.recover)
+            self.emit(indent + 1, "}")
+        self.emit(indent, "}")
 
     def gen_chain(self, alts, decisions, conds, indent, otherwise, r, caps,
             line, flag=None):

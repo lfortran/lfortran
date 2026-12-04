@@ -217,6 +217,7 @@ struct LL {
         }
         i++;
         quiet_until = i + 2;
+        flush_tokenizer_errors();
     }
 
     // Can the current token follow the declarations and statements of a
@@ -291,6 +292,9 @@ struct LL {
             Location l = Lc[i];
             v = sep_add(m_a, v, first, sep_one(), l);
         }
+        // The errors of the tokenizer up to here come before what the
+        // parser reports later
+        flush_tokenizer_errors();
         return v;
     }
 
@@ -319,58 +323,19 @@ struct LL {
         return nullptr;
     }
 
-    Vec<ast_t*> decl_statements() {
-        Vec<ast_t*> v;
-        LIST_NEW(v);
-        decl_statements_loop(v);
-        return v;
-    }
-
-    void decl_statements_loop(Vec<ast_t*> &v) {
-        for (;;) {
-            flush_tokenizer_errors();
-            try {
-                if (K[i] == KW_INSTANTIATE && !is_assignment()) {
-                    v = LIST_EXTEND(m_a, v, instantiate());
-                    continue;
-                }
-                if (K[i] == KW_DEFERRED && K[i+1] == KW_TYPE
-                        && K[i+2] != TK_LPAREN) {
-                    v = LIST_EXTEND(m_a, v, deferred_type_decl());
-                    continue;
-                }
-                if (K[i] == TK_PRAGMA_DECL) {
-                    // A pragma that is not valid is reported, and is a null
-                    // declaration
-                    LIST_ADD(v, pragma_decl());
-                    continue;
-                }
-                ast_t *s = decl_statement();
-                if (s == nullptr) {
-                    if (!continue_compilation || is_decl_follow()) return;
-                    statement_error();
-                }
-                LIST_ADD(v, s);
-            } catch (const LLUnsupported &) {
-                // With --continue-compilation the declarations and
-                // statements go on after the line of a syntax error
-                if (!continue_compilation) throw;
-                syntax_error();
-                recover();
-            }
-        }
-    }
-
-    // Error recovery (`resume:` in the grammar): the rest of a program unit
-    // after its declarations and statements `v` did not parse. With
-    // --continue-compilation, reports the error and goes on with more
-    // declarations and statements after the line of the error.
-    bool more_decl_statements(Vec<ast_t*> &v) {
+    // Error recovery: with --continue-compilation, reports the syntax error
+    // and skips the rest of its line
+    bool recover_line() {
         if (!continue_compilation) return false;
         syntax_error();
         recover();
-        decl_statements_loop(v);
         return true;
+    }
+
+    // The declarations and statements of a program unit end here: with
+    // --continue-compilation, only where the unit or the block ends
+    void end_decl_statements() {
+        if (continue_compilation && !is_decl_follow()) statement_error();
     }
 
     // No statement starts at the current token. If the whole statement is
