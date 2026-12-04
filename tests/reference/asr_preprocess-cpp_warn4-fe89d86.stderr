@@ -1,0 +1,9 @@
+warning: #warning in the argument
+ --> tests/warnings/cpp_warn4.f90:6:10 - 8:1
+  |
+6 |    print *, F(1
+  |             ^^^...
+...
+  |
+8 |    )
+  | ...^ 
