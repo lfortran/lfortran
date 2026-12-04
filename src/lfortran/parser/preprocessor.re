@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <cctype>
 #include <charconv>
+#include <functional>
 #include <iostream>
 #include <iterator>
 #include <limits>
@@ -720,8 +721,14 @@ struct ConditionalDirective {
 
 namespace {
 
+// The replacement of the builtin macro `__LINE__` or `__FILE__` (the name)
+// at an offset in the text of an #if or #elif expression
+using CPPBuiltinExpansion = std::function<std::string(const std::string &,
+    uint32_t)>;
+
 bool evaluate_expression(unsigned char *string_start, unsigned char *&cur,
-    const cpp_symtab &macro_definitions, const std::string &directive);
+    const cpp_symtab &macro_definitions, const std::string &directive,
+    const CPPBuiltinExpansion &builtin_expansion);
 
 unsigned char *directive_end(unsigned char *string_start, unsigned char *rest,
     unsigned char *&cur, std::string *text=nullptr);
@@ -1023,6 +1030,11 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
     auto logical_line_at = [&](unsigned char *pos) {
         return macro_expansion && !source_fragment ? lm.files.back().current_line
             : static_cast<uint32_t>(physical_line_at(pos) + line_offset);
+    };
+    auto builtin_expansion = [&](const std::string &name, uint32_t offset) {
+        return name == "__LINE__"
+            ? std::to_string(logical_line_at(string_start + offset))
+            : quote_line_filename(logical_filename);
     };
     // The files read by `#include`, see `FileLocations::cpp_includes`
     std::vector<uint32_t> include_starts;
@@ -1424,7 +1436,8 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                     // following lines, which the directive then includes
                     unsigned char *expression_end = t1;
                     bool test_true = evaluate_expression(string_start,
-                        expression_end, macro_definitions, "#if");
+                        expression_end, macro_definitions, "#if",
+                        builtin_expansion);
                     if (expression_end > cur) cur = expression_end;
                     if (test_true) {
                         if_directive.branch_enabled = true;
@@ -1496,7 +1509,8 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                         if (directive_name == "elif") {
                             unsigned char *expression_end = t1;
                             test_true = evaluate_expression(string_start,
-                                expression_end, macro_definitions, "#elif");
+                                expression_end, macro_definitions, "#elif",
+                                builtin_expansion);
                             if (expression_end > cur) cur = expression_end;
                         } else {
                             unsigned char *name = t1;
@@ -2417,7 +2431,8 @@ std::vector<CPPExprToken> lex_macro_body(const std::string &body) {
 }
 
 std::vector<CPPExprToken> expand_expression(std::vector<CPPExprToken> tokens,
-        const cpp_symtab &macro_definitions);
+        const cpp_symtab &macro_definitions,
+        const CPPBuiltinExpansion &builtin_expansion);
 
 /*
 Collects the arguments of the invocation of the function-like macro `m`
@@ -2464,7 +2479,8 @@ placemarkers give a placemarker.
 */
 std::vector<CPPExprToken> substitute_macro_arguments(const CPPMacro &m,
         const std::vector<std::vector<CPPExprToken>> &args,
-        const cpp_symtab &macro_definitions) {
+        const cpp_symtab &macro_definitions,
+        const CPPBuiltinExpansion &builtin_expansion) {
     std::vector<CPPExprToken> body = lex_macro_body(m.expansion);
     std::vector<CPPExprToken> output;
     // Whether the previous token is "##", and whether the operand before
@@ -2485,7 +2501,8 @@ std::vector<CPPExprToken> substitute_macro_arguments(const CPPMacro &m,
             part = arg;
             if (!paste && body[k + 1].type != CPPTokenType::TK_HASHHASH) {
                 part.push_back(body.back());
-                part = expand_expression(part, macro_definitions);
+                part = expand_expression(part, macro_definitions,
+                    builtin_expansion);
                 part.pop_back();
             }
         } else {
@@ -2519,7 +2536,8 @@ replaced (C11 6.10.3.4p2). Each token carries the set of such macros (its
 ends up as an identifier instead of being replaced forever.
 */
 std::vector<CPPExprToken> expand_expression(std::vector<CPPExprToken> tokens,
-        const cpp_symtab &macro_definitions) {
+        const cpp_symtab &macro_definitions,
+        const CPPBuiltinExpansion &builtin_expansion) {
     std::vector<CPPExprToken> output;
     size_t i = 0;
     while (i < tokens.size()) {
@@ -2556,7 +2574,8 @@ std::vector<CPPExprToken> expand_expression(std::vector<CPPExprToken> tokens,
         if (m.function_like) {
             std::vector<std::vector<CPPExprToken>> args;
             end = collect_macro_arguments(tokens, i + 1, t.spelling, m, args);
-            replacement = substitute_macro_arguments(m, args, macro_definitions);
+            replacement = substitute_macro_arguments(m, args, macro_definitions,
+                builtin_expansion);
             // The macros hiding both the name and the closing ")"
             const std::set<std::string> &rparen_hideset = tokens[end - 1].hideset;
             for (auto it = hideset.begin(); it != hideset.end();) {
@@ -2566,6 +2585,10 @@ std::vector<CPPExprToken> expand_expression(std::vector<CPPExprToken> tokens,
                     ++it;
                 }
             }
+        } else if (t.spelling == "__LINE__" || t.spelling == "__FILE__") {
+            replacement = lex_macro_body(builtin_expansion(t.spelling,
+                t.loc.first));
+            replacement.pop_back();
         } else {
             replacement = lex_macro_body(m.expansion);
             replacement.pop_back();
@@ -2972,13 +2995,15 @@ is a following line if a comment continues there. `directive` ("#if" or
 "#elif") is used in the error for an empty expression.
 */
 bool evaluate_expression(unsigned char *string_start, unsigned char *&cur,
-        const cpp_symtab &macro_definitions, const std::string &directive) {
+        const cpp_symtab &macro_definitions, const std::string &directive,
+        const CPPBuiltinExpansion &builtin_expansion) {
     // Report a comment that does not end, as in a skipped group, before the
     // expression lexer splits its "/*" into operators
     unsigned char *directive_cur;
     directive_end(string_start, cur, directive_cur);
     std::vector<CPPExprToken> tokens = expand_expression(
-        lex_expression(string_start, cur), macro_definitions);
+        lex_expression(string_start, cur), macro_definitions,
+        builtin_expansion);
     if (tokens[0].type == CPPTokenType::TK_EOF) {
         Location loc;
         loc.first = tokens[0].ws_first;
