@@ -4981,36 +4981,20 @@ public:
         return item;
     }
 
-    void generate_Exp(ASR::expr_t* m_arg) {
+    void generate_unary_math_intrinsic(ASR::expr_t* m_arg,
+            llvm::Intrinsic::ID intr_id, const char *fp128_runtime = nullptr) {
         llvm::Value *item = get_math_intrinsic_arg_value(m_arg);
-        if (item->getType()->isFP128Ty()) {
-            tmp = call_fp128_runtime("lf_expq", item);
+        if (fp128_runtime && item->getType()->isFP128Ty()) {
+            tmp = call_fp128_runtime(fp128_runtime, item);
             return;
         }
 #if LLVM_VERSION_MAJOR >= 12
-        tmp = builder->CreateUnaryIntrinsic(llvm::Intrinsic::exp, item);
+        tmp = builder->CreateUnaryIntrinsic(intr_id, item);
 #elif LLVM_VERSION_MAJOR >= 8
-        tmp = builder->CreateIntrinsic(llvm::Intrinsic::exp, {item->getType()}, {item});
+        tmp = builder->CreateIntrinsic(intr_id, {item->getType()}, {item});
 #else
         // LLVM 7: CreateIntrinsic(ID, Args, FMFSource)
-        llvm::Function *fn = llvm::Intrinsic::getDeclaration(module.get(), llvm::Intrinsic::exp, {item->getType()});
-        tmp = builder->CreateCall(fn, {item});
-#endif
-    }
-
-    void generate_Exp2(ASR::expr_t* m_arg) {
-        llvm::Value *item = get_math_intrinsic_arg_value(m_arg);
-        if (item->getType()->isFP128Ty()) {
-            tmp = call_fp128_runtime("lf_exp2q", item);
-            return;
-        }
-#if LLVM_VERSION_MAJOR >= 12
-        tmp = builder->CreateUnaryIntrinsic(llvm::Intrinsic::exp2, item);
-#elif LLVM_VERSION_MAJOR >= 8
-        tmp = builder->CreateIntrinsic(llvm::Intrinsic::exp2, {item->getType()}, {item});
-#else
-        // LLVM 7: CreateIntrinsic(ID, Args, FMFSource)
-        llvm::Function *fn = llvm::Intrinsic::getDeclaration(module.get(), llvm::Intrinsic::exp2, {item->getType()});
+        llvm::Function *fn = llvm::Intrinsic::getDeclaration(module.get(), intr_id, {item->getType()});
         tmp = builder->CreateCall(fn, {item});
 #endif
     }
@@ -5289,8 +5273,8 @@ public:
             case ASRUtils::IntrinsicElementalFunctions::Exp: {
                 switch (x.m_overload_id) {
                     case 0: {
-                        ASR::expr_t* m_arg = x.m_args[0];
-                        generate_Exp(m_arg);
+                        generate_unary_math_intrinsic(x.m_args[0],
+                            llvm::Intrinsic::exp, "lf_expq");
                         break ;
                     }
                     default: {
@@ -5303,12 +5287,82 @@ public:
             case ASRUtils::IntrinsicElementalFunctions::Exp2: {
                 switch (x.m_overload_id) {
                     case 0: {
-                        ASR::expr_t* m_arg = x.m_args[0];
-                        generate_Exp2(m_arg);
+                        generate_unary_math_intrinsic(x.m_args[0],
+                            llvm::Intrinsic::exp2, "lf_exp2q");
                         break ;
                     }
                     default: {
                         throw CodeGenError("exp2() only accepts one argument",
+                                            x.base.base.loc);
+                    }
+                }
+                break ;
+            }
+            case ASRUtils::IntrinsicElementalFunctions::Log: {
+                switch (x.m_overload_id) {
+                    case 0: {
+                        generate_unary_math_intrinsic(x.m_args[0],
+                            llvm::Intrinsic::log);
+                        break ;
+                    }
+                    default: {
+                        throw CodeGenError("log() only accepts one argument",
+                                            x.base.base.loc);
+                    }
+                }
+                break ;
+            }
+            case ASRUtils::IntrinsicElementalFunctions::Log10: {
+                switch (x.m_overload_id) {
+                    case 0: {
+                        generate_unary_math_intrinsic(x.m_args[0],
+                            llvm::Intrinsic::log10);
+                        break ;
+                    }
+                    default: {
+                        throw CodeGenError("log10() only accepts one argument",
+                                            x.base.base.loc);
+                    }
+                }
+                break ;
+            }
+            case ASRUtils::IntrinsicElementalFunctions::Sin: {
+                switch (x.m_overload_id) {
+                    case 0: {
+                        generate_unary_math_intrinsic(x.m_args[0],
+                            llvm::Intrinsic::sin);
+                        break ;
+                    }
+                    default: {
+                        throw CodeGenError("sin() only accepts one argument",
+                                            x.base.base.loc);
+                    }
+                }
+                break ;
+            }
+            case ASRUtils::IntrinsicElementalFunctions::Cos: {
+                switch (x.m_overload_id) {
+                    case 0: {
+                        generate_unary_math_intrinsic(x.m_args[0],
+                            llvm::Intrinsic::cos);
+                        break ;
+                    }
+                    default: {
+                        throw CodeGenError("cos() only accepts one argument",
+                                            x.base.base.loc);
+                    }
+                }
+                break ;
+            }
+            case ASRUtils::IntrinsicElementalFunctions::Trunc: {
+                switch (x.m_overload_id) {
+                    case 0: {
+                        generate_unary_math_intrinsic(x.m_args[0],
+                            llvm::Intrinsic::trunc);
+                        break ;
+                    }
+                    default: {
+                        throw CodeGenError("trunc() only accepts one argument",
                                             x.base.base.loc);
                     }
                 }
