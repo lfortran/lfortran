@@ -725,6 +725,11 @@ filename = "warnings/cpp_warn4.f90"
 asr_preprocess = true
 
 [[test]]
+filename = "../integration_tests/cpp_pre_100.f90"
+ast = true
+asr_preprocess = true
+
+[[test]]
 filename = "errors/cpp_include_err1.f90"
 asr_preprocess = true
 
