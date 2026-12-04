@@ -60,7 +60,7 @@ public:
         : separate_compilation(separate_compilation_) {}
 
     void visit_Module(const ASR::Module_t &x) {
-        if (separate_compilation && x.m_loaded_from_mod) {
+        if (ASRUtils::is_module_defined_separately(x, separate_compilation)) {
             return;
         }
         ASR::CallReplacerOnExpressionsVisitor<CollectDtioStringFormats>::visit_Module(x);

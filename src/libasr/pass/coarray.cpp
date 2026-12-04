@@ -794,11 +794,11 @@ class PRIFInterface {
         // companions it would bind to are its own, not the ones the defining
         // object file allocated.
         bool coarrays_defined_elsewhere(ASR::asr_t *owner) {
-            if (!separate_compilation) return false;
             if (owner == (ASR::asr_t*)&unit) return false;
             ASR::symbol_t *sym = ASR::down_cast<ASR::symbol_t>(owner);
             if (!ASR::is_a<ASR::Module_t>(*sym)) return false;
-            return ASR::down_cast<ASR::Module_t>(sym)->m_loaded_from_mod;
+            return ASRUtils::is_module_defined_separately(
+                *ASR::down_cast<ASR::Module_t>(sym), separate_compilation);
         }
 
         std::string get_mangled_name(const std::string& module_name, const std::string& symbol_name) {
