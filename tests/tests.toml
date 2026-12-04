@@ -664,6 +664,49 @@ filename = "errors/cpp_err31.f90"
 asr_preprocess = true
 
 [[test]]
+filename = "errors/cpp_err32.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "errors/cpp_err33.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "errors/cpp_err34.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "errors/cpp_err35.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "errors/cpp_err36.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "errors/cpp_err55.f90"
+options = "--cpp"
+continue_compilation = true
+
+[[test]]
+filename = "errors/cpp_err56.f90"
+run = true
+options = "--cpp"
+
+[[test]]
+filename = "errors/cpp_err70.f90"
+asr_preprocess = true
+options = "-D'F(1)=x' -D'G(a,a)=a' -D'H(a=1' -D'K(a,)=a' -D'1X'"
+
+[[test]]
+filename = "errors/cpp_err50.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "errors/cpp_err45.f90"
+asr_preprocess = true
+
+[[test]]
 filename = "warnings/cpp_warn1.f90"
 asr_preprocess = true
 
@@ -673,6 +716,10 @@ asr_preprocess = true
 
 [[test]]
 filename = "warnings/cpp_warn3.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "warnings/cpp_warn4.f90"
 asr_preprocess = true
 
 [[test]]
@@ -694,6 +741,21 @@ asr_preprocess = true
 [[test]]
 filename = "errors/cpp_include_err5.f90"
 asr_preprocess = true
+
+[[test]]
+filename = "errors/cpp_preprocess_only_err1.f90"
+run = true
+options = "-E"
+
+[[test]]
+filename = "warnings/cpp_preprocess_only_warn1.f90"
+run = true
+options = "-E"
+
+[[test]]
+filename = "warnings/cpp_preprocess_only_warn2.f90"
+run = true
+options = "-E --no-warnings"
 
 [[test]]
 filename = "warnings/cpp_include_warn1.f90"
@@ -749,6 +811,10 @@ asr = true
 
 [[test]]
 filename = "warnings/preprocess_01.f90"
+asr = true
+
+[[test]]
+filename = "warnings/preprocess_02.f90"
 asr = true
 
 [[test]]
@@ -3915,7 +3981,7 @@ options = "--implicit-interface --implicit-typing"
 [[test]]
 filename = "errors/implicit_none_host_01.f90"
 semantics_only_cc = true
-options = "--implicit-typing"
+options = "--std=f23"
 
 [[test]]
 filename = "errors/namelist_implicit_type_01.f90"
@@ -7202,6 +7268,10 @@ asr_preprocess = true
 
 [[test]]
 filename = "errors/unterminated_comment_03.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "errors/unterminated_comment_04.f90"
 asr_preprocess = true
 
 [[test]]

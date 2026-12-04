@@ -1794,7 +1794,8 @@ ASR::Module_t* load_module(Allocator &al, SymbolTable *symtab,
     symtab->add_symbol(module_name, (ASR::symbol_t*)mod2);
     mod2->m_symtab->parent = symtab;
     mod2->m_loaded_from_mod = true;
-    if ( generate_object_code && !startswith(mod2->m_name, "lfortran_intrinsic") ) {
+    if ( is_module_defined_separately(*mod2, generate_object_code)
+            && !startswith(mod2->m_name, "lfortran_intrinsic") ) {
         mod2->m_symtab->mark_all_variables_external(al);
     }
     LCOMPILERS_ASSERT(symtab->resolve_symbol(module_name));
@@ -1852,7 +1853,8 @@ ASR::Module_t* load_module(Allocator &al, SymbolTable *symtab,
                 symtab->add_symbol(item, (ASR::symbol_t*)mod2);
                 mod2->m_symtab->parent = symtab;
                 mod2->m_loaded_from_mod = true;
-                if ( generate_object_code && !startswith(mod2->m_name, "lfortran_intrinsic") ) {
+                if ( is_module_defined_separately(*mod2, generate_object_code)
+                        && !startswith(mod2->m_name, "lfortran_intrinsic") ) {
                     mod2->m_symtab->mark_all_variables_external(al);
                 }
                 rerun = true;
@@ -1860,7 +1862,7 @@ ASR::Module_t* load_module(Allocator &al, SymbolTable *symtab,
         }
     }
 
-    if (load_submodules) {
+    if (load_submodules && !mod2->m_host_only_object) {
         load_dependent_submodules(al, symtab, mod2, loc,
                                   loaded_submodules, pass_options,
                                   run_verify, err, lm);

@@ -93,6 +93,16 @@ inline std::string strip_genericprocedure_suffix(const std::string &sym_name) {
     return sym_name;
 }
 
+// True when a module loaded from its `.mod` file already has its procedures
+// and globals defined in its own object file (either because this translation
+// unit is compiled with `--separate-compilation`, or because the module itself
+// was compiled separately for the host).
+inline bool is_module_defined_separately(const ASR::Module_t &m,
+        bool separate_compilation) {
+    return m.m_loaded_from_mod
+        && (separate_compilation || m.m_host_only_object);
+}
+
 ASR::symbol_t* import_class_procedure(Allocator &al, const Location& loc,
         ASR::symbol_t* original_sym, SymbolTable *current_scope);
 

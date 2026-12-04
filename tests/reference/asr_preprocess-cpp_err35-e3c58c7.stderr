@@ -1,0 +1,5 @@
+C preprocessor error: macro 'G' requires 2 arguments, but 1 given
+ --> tests/errors/cpp_err35.f90:6:10
+  |
+6 | print *, F(1)
+  |          ^^^^ 

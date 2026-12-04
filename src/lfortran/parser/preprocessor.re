@@ -184,6 +184,9 @@ public:
 };
 
 
+std::string define_command_line_macro(cpp_symtab &macro_definitions,
+    const std::string &option);
+
 CPreprocessor::CPreprocessor(CompilerOptions &compiler_options)
     : compiler_options{compiler_options} {
     CPPMacro md;
@@ -249,15 +252,12 @@ CPreprocessor::CPreprocessor(CompilerOptions &compiler_options)
     macro_definitions["__i386__"] = md;
 #endif
 #endif
-    for (auto &d : compiler_options.c_preprocessor_defines) {
-        std::size_t idx = d.find("=");
-        if (idx != std::string::npos) {
-            md.expansion = d.substr(idx+1);
-            d = d.substr(0, idx);
-        } else {
-            md.expansion = "1";
+    for (const std::string &d : compiler_options.c_preprocessor_defines) {
+        std::string error = define_command_line_macro(macro_definitions, d);
+        if (!error.empty()) {
+            define_errors.push_back("invalid -D option '" + d + "': "
+                + error);
         }
-        macro_definitions[d] = md;
     }
 
     md.expansion = "\"\"";
@@ -302,6 +302,59 @@ unsigned char *identifier_end(unsigned char *name) {
     if (!(std::isalpha(*name) || *name == '_')) return name;
     while (std::isalnum(*name) || *name == '_') name++;
     return name;
+}
+
+// Defines the macro of the `-D` command line `option` as cpp does: as the
+// directive `#define NAME 1` for `-DNAME`, or `#define NAME body` for
+// `-DNAME=body`, where NAME may be followed by a parameter list, as in
+// `-D'F(a,b)=a+b'`. Blanks and comments may precede NAME, as after `#define`.
+// Returns the error in `option`, or "" if there is none.
+std::string define_command_line_macro(cpp_symtab &macro_definitions,
+        const std::string &option) {
+    std::string text = option;
+    std::size_t idx = text.find('=');
+    if (idx != std::string::npos) {
+        text[idx] = ' ';
+    } else {
+        text += " 1";
+    }
+    unsigned char *start = (unsigned char *)&text[0];
+    skip_directive_space(start);
+    unsigned char *cur = identifier_end(start);
+    if (cur == start) return "macro names must be identifiers";
+    std::string name((char *)start, cur - start);
+    CPPMacro md;
+    if (*cur == '(') {
+        md.function_like = true;
+        cur++;
+        skip_directive_space(cur);
+        while (*cur != ')') {
+            unsigned char *arg_end = identifier_end(cur);
+            if (arg_end == cur) return "syntax error in macro parameter list";
+            std::string arg((char *)cur, arg_end - cur);
+            if (std::find(md.args.begin(), md.args.end(), arg)
+                    != md.args.end()) {
+                return "duplicate macro parameter '" + arg + "'";
+            }
+            md.args.push_back(arg);
+            cur = arg_end;
+            skip_directive_space(cur);
+            if (*cur == ',') {
+                cur++;
+                skip_directive_space(cur);
+                if (*cur == ')') {
+                    return "syntax error in macro parameter list";
+                }
+            } else if (*cur != ')') {
+                return "syntax error in macro parameter list";
+            }
+        }
+        cur++;
+    }
+    skip_blanks(cur);
+    md.expansion = std::string((char *)cur);
+    macro_definitions[name] = md;
+    return "";
 }
 
 // Reports the missing or invalid macro name at `name` (after the blanks and
@@ -795,6 +848,23 @@ void locate_in_include(diag::Diagnostics &diagnostics, size_t first,
     }
 }
 
+// Locate the diagnostics from index `first` on, raised while preprocessing
+// an argument or the expansion of the macro invocation at `invocation`, at
+// that invocation: their positions are relative to the preprocessed text,
+// not to the input that contains the invocation.
+void locate_in_invocation(diag::Diagnostics &diagnostics, size_t first,
+        const Location &invocation) {
+    for (size_t i = first; i < diagnostics.diagnostics.size(); i++) {
+        for (auto &label : diagnostics.diagnostics[i].labels) {
+            for (auto &span : label.spans) {
+                // Already located in a file included by the text
+                if (span.located) continue;
+                span.loc = invocation;
+            }
+        }
+    }
+}
+
 // The location manager for the nested run that expands a macro (or the
 // operands of `#line`) at the line `current_line` of the file that `lm`
 // describes. A nested run only reads the file name and the current line of
@@ -815,6 +885,15 @@ Result<std::string> CPreprocessor::run(const std::string &input, LocationManager
         cpp_symtab &macro_definitions, diag::Diagnostics &diagnostics,
         bool macro_expansion, const std::string *logical_filename,
         CPPTokenMode token_mode) const {
+    if (!define_errors.empty()) {
+        for (const std::string &error : define_errors) {
+            diagnostics.add(diag::Diagnostic(error, diag::Level::Error,
+                diag::Stage::CPreprocessor));
+        }
+        lm.init_simple(input);
+        lm.files.back().preprocessor = false;
+        return Error();
+    }
     const std::string &filename = logical_filename
         ? *logical_filename : lm.files.back().in_filename;
     std::string spliced;
@@ -1368,8 +1447,8 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 directive_end(string_start, t1, cur);
                 if (ConditionalDirective_stack.size() == 0) {
                     Location loc;
-                    loc.first = source_offset(cur - string_start);
-                    loc.last = loc.first;
+                    loc.first = source_offset(tok - string_start);
+                    loc.last = source_offset(t1 - string_start) - 1;
                     throw PreprocessorError("#else encountered outside of #ifdef or #ifndef", loc);
                 }
                 if (ConditionalDirective_stack.back().else_seen) {
@@ -1401,8 +1480,8 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 std::string directive_name = token(t2, t1);
                 if (ConditionalDirective_stack.size() == 0) {
                     Location loc;
-                    loc.first = source_offset(cur - string_start);
-                    loc.last = loc.first;
+                    loc.first = source_offset(tok - string_start);
+                    loc.last = source_offset(t1 - string_start) - 1;
                     throw PreprocessorError("#" + directive_name + " encountered outside of #ifdef or #ifndef", loc);
                 }
                 ConditionalDirective ifdef = ConditionalDirective_stack[ConditionalDirective_stack.size()-1];
@@ -1456,8 +1535,8 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 directive_end(string_start, t1, cur);
                 if (ConditionalDirective_stack.size() == 0) {
                     Location loc;
-                    loc.first = source_offset(cur - string_start);
-                    loc.last = loc.first;
+                    loc.first = source_offset(tok - string_start);
+                    loc.last = source_offset(t1 - string_start) - 1;
                     throw PreprocessorError("#endif encountered outside of #ifdef or #ifndef", loc);
                 }
                 ConditionalDirective ifdef = ConditionalDirective_stack[ConditionalDirective_stack.size()-1];
@@ -1637,6 +1716,16 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                     name_loc.first = source_offset(tok - string_start);
                     name_loc.last = source_offset(tok - string_start + t.size() - 1);
                     uint32_t macro_line = logical_line_at(tok);
+                    // The invocation, from its name to the text read so far
+                    // (`name_loc` moves to an argument list that follows a
+                    // replacement, so the start is kept here)
+                    uint32_t invocation_first = name_loc.first;
+                    auto invocation_loc = [&]() {
+                        Location loc;
+                        loc.first = invocation_first;
+                        loc.last = source_offset(cur - 1 - string_start);
+                        return loc;
+                    };
                     // The argument list, from `(` to `)`, of an invocation
                     // that a replacement left open, completed with the text
                     // before `cur`
@@ -1680,9 +1769,14 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                             for (size_t i = 0; i < args.size(); i++) {
                                 LocationManager lm_tmp = nested_location_manager(lm,
                                     macro_line);
+                                size_t n_diagnostics = diagnostics.diagnostics.size();
                                 Result<std::string> res = run_spliced(expanded_args[i], lm_tmp,
                                     macro_definitions, diagnostics, true, nullptr, logical_filename,
                                     token_mode, &expanded_tokens[i], hideset);
+                                // Also a `#warning` in an argument that
+                                // spans lines
+                                locate_in_invocation(diagnostics, n_diagnostics,
+                                    invocation_loc());
                                 if (res.ok) {
                                     expanded_args[i] = res.result;
                                 } else {
@@ -1727,9 +1821,12 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                         size_t open = std::string::npos;
                         LocationManager lm_tmp = nested_location_manager(lm,
                             macro_line);
+                        size_t n_diagnostics = diagnostics.diagnostics.size();
                         Result<std::string> res = run_spliced(expansion, lm_tmp,
                             macro_definitions, diagnostics, true, nullptr, logical_filename,
                             token_mode, &expansion_tokens, &expansion_hideset, &open);
+                        locate_in_invocation(diagnostics, n_diagnostics,
+                            invocation_loc());
                         if (res.ok) {
                             expansion = res.result;
                         } else {
@@ -2876,6 +2973,10 @@ is a following line if a comment continues there. `directive` ("#if" or
 */
 bool evaluate_expression(unsigned char *string_start, unsigned char *&cur,
         const cpp_symtab &macro_definitions, const std::string &directive) {
+    // Report a comment that does not end, as in a skipped group, before the
+    // expression lexer splits its "/*" into operators
+    unsigned char *directive_cur;
+    directive_end(string_start, cur, directive_cur);
     std::vector<CPPExprToken> tokens = expand_expression(
         lex_expression(string_start, cur), macro_definitions);
     if (tokens[0].type == CPPTokenType::TK_EOF) {

@@ -239,21 +239,32 @@ class SymbolRenameVisitor: public ASR::BaseWalkVisitor<SymbolRenameVisitor> {
                 mangle_c(sym , std::string(x.m_name));
             }
         }
-        if (intrinsic_symbols_mangling && (startswith(x.m_name, "_lcompilers_") || startswith(x.m_name, "__lcompilers"))) {
+        if (startswith(x.m_name, "_lcompilers_") || startswith(x.m_name, "__lcompilers")) {
             ASR::symbol_t *sym = ASR::down_cast<ASR::symbol_t>((ASR::asr_t*)&x);
             ASR::symbol_t *owner = ASRUtils::get_asr_owner(sym);
-            if (owner && ASR::is_a<ASR::Module_t>(*owner) &&
-                    (!ASR::down_cast<ASR::Module_t>(owner)->m_loaded_from_mod
-                    || f_type->m_abi == ASR::abiType::ExternalUndefined)) {
-                // A procedure of a module that is compiled in this unit, or
-                // one that a loaded module defines in another unit (such as
-                // the getter of a module variable that bounds an array), is
-                // named by its module like any module procedure, so that all
-                // units agree on its name. A procedure that a pass adds here
-                // to a loaded module is defined in every unit that adds it,
-                // so it keeps the ID of the unit.
-                sym_to_renamed[sym] = module_name + x.m_name;
-            } else {
+            if (owner && ASR::is_a<ASR::Module_t>(*owner)) {
+                ASR::Module_t *mod = ASR::down_cast<ASR::Module_t>(owner);
+                if (intrinsic_symbols_mangling &&
+                        (!mod->m_loaded_from_mod
+                        || f_type->m_abi == ASR::abiType::ExternalUndefined)) {
+                    // A procedure of a module that is compiled in this unit, or
+                    // one that a loaded module defines in another unit (such as
+                    // the getter of a module variable that bounds an array), is
+                    // named by its module like any module procedure, so that all
+                    // units agree on its name. A procedure that a pass adds here
+                    // to a loaded module is defined in every unit that adds it,
+                    // so it keeps the ID of the unit.
+                    sym_to_renamed[sym] = module_name + x.m_name;
+                } else if (mod->m_loaded_from_mod && mod->m_host_only_object &&
+                        f_type->m_abi == ASR::abiType::ExternalUndefined) {
+                    // The loaded module was compiled separately (with
+                    // intrinsic_symbols_mangling enabled), so its own
+                    // `_lcompilers_*` helpers are defined under `module_name + x.m_name`.
+                    sym_to_renamed[sym] = module_name + x.m_name;
+                } else if (intrinsic_symbols_mangling) {
+                    sym_to_renamed[sym] = update_name(x.m_name);
+                }
+            } else if (intrinsic_symbols_mangling) {
                 sym_to_renamed[sym] = update_name(x.m_name);
             }
         }
@@ -821,10 +832,21 @@ void pass_unique_symbols(Allocator &al, ASR::TranslationUnit_t &unit,
     if (pass_options.mangle_underscore) {
         lcompilers_unique_ID_separate_compilation = "";
     }
+    bool has_separately_compiled_module = false;
+    for (auto &item : unit.m_symtab->get_scope()) {
+        if (ASR::is_a<ASR::Module_t>(*item.second)) {
+            ASR::Module_t *m = ASR::down_cast<ASR::Module_t>(item.second);
+            if (m->m_loaded_from_mod && m->m_host_only_object) {
+                has_separately_compiled_module = true;
+                break;
+            }
+        }
+    }
     // GPU data renaming must not enable otherwise ineligible global mangling:
     // kernel lookup strings have already been lowered before this pass.
     bool mangle_symbols = pass_options.c_mangling ||
-        pass_options.c_module_variable_mangling || (any_present &&
+        pass_options.c_module_variable_mangling ||
+        has_separately_compiled_module || (any_present &&
         (pass_options.mangle_underscore || pass_options.fortran_mangling ||
          pass_options.mangle_underscore_external ||
          !lcompilers_unique_ID_separate_compilation.empty()));

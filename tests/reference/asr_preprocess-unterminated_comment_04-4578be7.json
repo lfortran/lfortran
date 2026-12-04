@@ -1,0 +1,13 @@
+{
+    "basename": "asr_preprocess-unterminated_comment_04-4578be7",
+    "cmd": "lfortran --cpp --show-asr --no-color {infile} -o {outfile}",
+    "infile": "tests/errors/unterminated_comment_04.f90",
+    "infile_hash": "5e1dc8b5dbf623c92896e7d24846c36fc108fa5c1f3708093b115451",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "asr_preprocess-unterminated_comment_04-4578be7.stderr",
+    "stderr_hash": "1b598e9aa2e570e8890389b9079bd4f2f1595705a50c9360f58868d7",
+    "returncode": 2
+}

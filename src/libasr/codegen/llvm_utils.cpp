@@ -497,7 +497,7 @@ namespace LCompilers {
                 SpanLineCol s;
                 std::string last_filename;
                 lm.output_pos_to_linecol(span.loc.first, false, s.start_l, s.start_c, s.filename);
-                lm.output_pos_to_linecol(span.loc.last, false, s.last_l, s.last_c, last_filename);
+                lm.output_pos_to_linecol(span.loc.last, true, s.last_l, s.last_c, last_filename);
                 if (last_filename != s.filename) {
                     s.last_l = s.start_l;
                     s.last_c = s.start_c;

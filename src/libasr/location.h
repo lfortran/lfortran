@@ -211,6 +211,14 @@ struct LocationManager {
     // that is not in the preprocessed code.
     static bool preprocessed_to_input_pos(const FileLocations &file,
             uint32_t pos, bool show_last, uint32_t &in_pos) {
+        if (!file.out_start0.empty() && pos == file.out_start0.back()
+                && file.in_start0.size() == file.out_start0.size()) {
+            // The end of the preprocessed code (such as the position of an
+            // end of file error) is the end of the original code: the last
+            // elements of `out_start0` and `in_start0` hold both ends
+            in_pos = file.in_start0.back();
+            return true;
+        }
         uint32_t interval0 = bisection(file.out_start0, pos)-1;
         // Check for out-of-bounds access which can happen with invalid
         // locations from imported symbols
@@ -222,13 +230,15 @@ struct LocationManager {
             uint32_t rel_pos0 = pos - file.out_start0[interval0];
             in_pos = file.in_start0[interval0] + rel_pos0;
         } else {
-            // many to many interval
-            if (pos == file.out_start0[interval0+1]-1 || show_last) {
-                // The end of the interval in "out" code
+            // many to many interval: every position in the "out" code maps to
+            // the whole interval in the "in" code. `show_last` tells whether
+            // `pos` ends a location, not where `pos` is in the interval: a
+            // one-character expansion starts and ends at the same position.
+            if (show_last) {
                 // Return the end of the interval in "in" code
                 in_pos = file.in_start0[interval0]+file.in_size0[interval0]-1;
             } else {
-                // Otherwise return the beginning of the interval in "in"
+                // Return the beginning of the interval in "in" code
                 in_pos = file.in_start0[interval0];
             }
         }

@@ -1,0 +1,13 @@
+{
+    "basename": "run-cpp_preprocess_only_err1-c97050c",
+    "cmd": "lfortran --no-color {infile}",
+    "infile": "tests/errors/cpp_preprocess_only_err1.f90",
+    "infile_hash": "01c8d4b97ee95d36e780d3d91174b51ddbc3ae0d8535b380bf68c4c0",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "run-cpp_preprocess_only_err1-c97050c.stderr",
+    "stderr_hash": "e45d48b3f9f068036be878e661ab668c0bc47e06f091b1b7a45c0cd0",
+    "returncode": 1
+}
