@@ -5,6 +5,7 @@
 #include <base/scratch.h>
 #include <platform/platform.h>
 #include <base/numconv.h>
+#include <base/strbuf.h>
 
 uint32_t write_all(int fd, ciovec_t* iovs, size_t iovs_len) {
     size_t i;
@@ -159,11 +160,12 @@ bool write_file(const string filename, string text) {
     return ret == 0 && close_ret == 0;
 }
 
-void fd_printf(int fd, const char *fmt, ...) {
+void fd_printf(int fd, string fmt, ...) {
     Scratch scratch = scratch_begin();
+    strbuf text = strbuf_make();
     va_list ap;
     va_start(ap, fmt);
-    string text = str_vprintf(scratch.arena, fmt, ap);
+    strbuf_vprintf(scratch.arena, &text, fmt, ap);
     va_end(ap);
     ciovec_t iov = {.buf = text.str, .buf_len = (size_t)text.size};
     write_all(fd, &iov, 1);

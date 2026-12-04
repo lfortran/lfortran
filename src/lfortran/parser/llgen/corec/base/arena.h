@@ -47,8 +47,6 @@ Arena *arena_create(size_t initial_size);
  * @return A pointer to the allocated memory, aligned to 16 bytes.
  *
  * The returned pointer is always valid. If the allocation fails it aborts.
- * The size may be 0 (an empty array): the pointer is then valid but has no
- * usable bytes, and the next allocation may return the same pointer.
  */
 void *arena_alloc(Arena *arena, size_t size);
 

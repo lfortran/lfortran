@@ -4,6 +4,7 @@
 // in them.
 
 #include <base/regex.h>
+#include <base/assert.h>
 #include <base/mem.h>
 #include <base/scratch.h>
 #include <base/vector.h>
@@ -59,12 +60,18 @@ static Node *new_node(Arena *arena, int type) {
 
 typedef struct {
     Arena *arena;
-    const char *p;
+    string pat;
+    uint64_t i;         // the position in `pat`
     int ngroups;
     bool bad;
 } Parser;
 
-static void class_escape(unsigned char *set, char c) {
+// The character `k` places ahead, or -1 past the end of the pattern
+static int peek(const Parser *ps, uint64_t k) {
+    return ps->i + k < ps->pat.size ? (unsigned char)ps->pat.str[ps->i + k] : -1;
+}
+
+static void class_escape(unsigned char *set, int c) {
     for (int x = 0; x < 256; x++) {
         bool in;
         switch (c) {
@@ -74,7 +81,7 @@ static void class_escape(unsigned char *set, char c) {
             case 'W': in = !regex_is_word(x); break;
             case 'd': in = x >= '0' && x <= '9'; break;
             case 'D': in = !(x >= '0' && x <= '9'); break;
-            default: in = x == (unsigned char)c; break;
+            default: in = x == c; break;
         }
         if (in) set[x] = 1;
     }
@@ -83,26 +90,27 @@ static void class_escape(unsigned char *set, char c) {
 static Node *parse_alts(Parser *ps, int group);
 
 static Node *parse_atom(Parser *ps) {
-    char c = *ps->p++;
+    int c = peek(ps, 0);
+    ps->i++;
     Node *n;
     if (c == '(') {
-        if (ps->p[0] == '?' && ps->p[1] == ':') {
-            ps->p += 2;
+        if (peek(ps, 0) == '?' && peek(ps, 1) == ':') {
+            ps->i += 2;
             n = parse_alts(ps, -1);
-        } else if (ps->p[0] == '?' && (ps->p[1] == '=' || ps->p[1] == '!')) {
-            bool neg = ps->p[1] == '!';
-            ps->p += 2;
+        } else if (peek(ps, 0) == '?' && (peek(ps, 1) == '=' || peek(ps, 1) == '!')) {
+            bool neg = peek(ps, 1) == '!';
+            ps->i += 2;
             n = parse_alts(ps, -1);
             n->type = N_LOOK;
             n->neg = neg;
         } else {
             n = parse_alts(ps, ++ps->ngroups);
         }
-        if (*ps->p != ')') {
+        if (peek(ps, 0) != ')') {
             ps->bad = true;
             return n;
         }
-        ps->p++;
+        ps->i++;
         return n;
     }
     n = new_node(ps->arena, N_SET);
@@ -110,30 +118,30 @@ static Node *parse_atom(Parser *ps) {
         for (int x = 0; x < 256; x++) n->set[x] = x != '\n';
     } else if (c == '[') {
         bool neg = false;
-        if (*ps->p == '^') {
+        if (peek(ps, 0) == '^') {
             neg = true;
-            ps->p++;
+            ps->i++;
         }
-        while (*ps->p != ']') {
-            if (!*ps->p) {
+        while (peek(ps, 0) != ']') {
+            if (peek(ps, 0) < 0 || (peek(ps, 0) == '\\' && peek(ps, 1) < 0)) {
                 ps->bad = true;
                 return n;
             }
-            if (*ps->p == '\\') {
-                class_escape(n->set, ps->p[1]);
-                ps->p += 2;
-            } else if (ps->p[1] == '-' && ps->p[2] && ps->p[2] != ']') {
+            if (peek(ps, 0) == '\\') {
+                class_escape(n->set, peek(ps, 1));
+                ps->i += 2;
+            } else if (peek(ps, 1) == '-' && peek(ps, 2) >= 0 && peek(ps, 2) != ']') {
                 // A range `a-z`
-                for (int x = (unsigned char)ps->p[0];
-                        x <= (unsigned char)ps->p[2]; x++) {
+                for (int x = peek(ps, 0); x <= peek(ps, 2); x++) {
                     n->set[x] = 1;
                 }
-                ps->p += 3;
+                ps->i += 3;
             } else {
-                n->set[(unsigned char)*ps->p++] = 1;
+                n->set[peek(ps, 0)] = 1;
+                ps->i++;
             }
         }
-        ps->p++;
+        ps->i++;
         if (neg) {
             for (int x = 0; x < 256; x++) n->set[x] = !n->set[x];
         }
@@ -142,35 +150,35 @@ static Node *parse_atom(Parser *ps) {
     } else if (c == '$') {
         n->type = N_EOL;
     } else if (c == '\\') {
-        c = *ps->p++;
-        if (!c) {
+        c = peek(ps, 0);
+        if (c < 0) {
             ps->bad = true;
-            ps->p--;
             return n;
         }
+        ps->i++;
         if (c == 'b') n->type = N_WORDB;
         else class_escape(n->set, c);
     } else {
-        n->set[(unsigned char)c] = 1;
+        n->set[c] = 1;
     }
     return n;
 }
 
 static Node *parse_seq(Parser *ps) {
     Node *head = NULL, *tail = NULL;
-    while (!ps->bad && *ps->p && *ps->p != '|' && *ps->p != ')') {
+    while (!ps->bad && peek(ps, 0) >= 0 && peek(ps, 0) != '|' && peek(ps, 0) != ')') {
         Node *n = parse_atom(ps);
-        char q = *ps->p;
+        int q = peek(ps, 0);
         if (q == '*' || q == '+' || q == '?') {
-            ps->p++;
+            ps->i++;
             Node *r = new_node(ps->arena, N_REP);
             r->body = n;
             r->min = q == '+' ? 1 : 0;
             r->max = q == '?' ? 1 : -1;
             r->greedy = true;
-            if (*ps->p == '?') {
+            if (peek(ps, 0) == '?') {
                 r->greedy = false;
-                ps->p++;
+                ps->i++;
             }
             n = r;
         }
@@ -186,8 +194,8 @@ static Node *parse_alts(Parser *ps, int group) {
     g->group = group;
     NodeVec alts = {0};
     NodeVec_push_back(ps->arena, &alts, parse_seq(ps));
-    while (!ps->bad && *ps->p == '|') {
-        ps->p++;
+    while (!ps->bad && peek(ps, 0) == '|') {
+        ps->i++;
         NodeVec_push_back(ps->arena, &alts, parse_seq(ps));
     }
     g->alts = alts.data;
@@ -195,11 +203,11 @@ static Node *parse_alts(Parser *ps, int group) {
     return g;
 }
 
-Regex *regex_compile(Arena *arena, const char *pattern) {
-    Parser ps = {arena, pattern, 0, false};
+Regex *regex_compile(Arena *arena, string pattern) {
+    Parser ps = {arena, pattern, 0, 0, false};
     Regex *re = arena_new(arena, Regex);
     re->root = parse_alts(&ps, 0);
-    if (ps.bad || *ps.p) return NULL;
+    if (ps.bad || ps.i < pattern.size) return NULL;
     re->ngroups = ps.ngroups;
     return re;
 }
@@ -222,8 +230,8 @@ struct Frame {
 };
 
 typedef struct {
-    const char *s;
-    int len;
+    string s;
+    int len;            // s.size
     int *caps;
     int ncaps;
 } Matcher;
@@ -270,20 +278,20 @@ static bool mt(Matcher *m, Node *n, int i, Frame *f) {
     if (!n) return pop(m, i, f);
     switch (n->type) {
         case N_SET:
-            if (i < m->len && n->set[(unsigned char)m->s[i]]) {
+            if (i < m->len && n->set[(unsigned char)m->s.str[i]]) {
                 return mt(m, n->next, i + 1, f);
             }
             return false;
         case N_BOL:
             return i == 0 && mt(m, n->next, i, f);
         case N_EOL:
-            if (i == m->len || (i == m->len - 1 && m->s[i] == '\n')) {
+            if (i == m->len || (i == m->len - 1 && m->s.str[i] == '\n')) {
                 return mt(m, n->next, i, f);
             }
             return false;
         case N_WORDB: {
-            bool a = i > 0 && regex_is_word((unsigned char)m->s[i-1]);
-            bool b = i < m->len && regex_is_word((unsigned char)m->s[i]);
+            bool a = i > 0 && regex_is_word((unsigned char)m->s.str[i-1]);
+            bool b = i < m->len && regex_is_word((unsigned char)m->s.str[i]);
             return a != b && mt(m, n->next, i, f);
         }
         case N_REP:
@@ -319,8 +327,9 @@ static bool mt(Matcher *m, Node *n, int i, Frame *f) {
     }
 }
 
-bool regex_match(const Regex *re, const char *s, int len, int pos, int *caps) {
-    Matcher m = {s, len, caps, 2 * (re->ngroups + 1)};
+bool regex_match(const Regex *re, string s, int pos, int *caps) {
+    assert(s.size <= INT32_MAX);
+    Matcher m = {s, (int)s.size, caps, 2 * (re->ngroups + 1)};
     for (int k = 0; k < m.ncaps; k++) caps[k] = -1;
     caps[0] = pos;
     // The root is group 0: its end is the end of the match
@@ -337,14 +346,14 @@ bool regex_match(const Regex *re, const char *s, int len, int pos, int *caps) {
     return false;
 }
 
-bool regex_search(const Regex *re, const char *s, int len, int pos, int *caps) {
-    for (int i = pos; i <= len; i++) {
-        if (regex_match(re, s, len, i, caps)) return true;
+bool regex_search(const Regex *re, string s, int pos, int *caps) {
+    for (int i = pos; i <= (int)s.size; i++) {
+        if (regex_match(re, s, i, caps)) return true;
     }
     return false;
 }
 
-string regex_group(const char *s, const int *caps, int g) {
+string regex_group(string s, const int *caps, int g) {
     if (caps[2*g] < 0) return (string){NULL, 0};
-    return (string){(char *)s + caps[2*g], (uint64_t)(caps[2*g+1] - caps[2*g])};
+    return (string){s.str + caps[2*g], (uint64_t)(caps[2*g+1] - caps[2*g])};
 }

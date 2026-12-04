@@ -3,6 +3,7 @@
 #include <base/assert.h>
 #include <base/numconv.h>
 #include <base/stdarg.h>
+#include <base/scratch.h>
 
 // Initial capacity granted on the first append when the buffer was created
 // with capacity zero. Large enough that short strings never grow, small
@@ -73,27 +74,28 @@ string strbuf_to_string(strbuf b) {
     return (string){b.str, b.size};
 }
 
-void strbuf_printf(Arena *arena, strbuf *b, const char *fmt, ...) {
+void strbuf_vprintf(Arena *arena, strbuf *b, string fmt, va_list ap) {
     assert(arena);
     assert(b);
-    va_list ap, ap2;
-    va_start(ap, fmt);
+    // base_vsnprintf() takes a NUL-terminated format
+    Scratch scratch = scratch_begin_avoid_conflict(arena);
+    char *f = str_to_cstr_copy(scratch.arena, fmt);
+    va_list ap2;
     va_copy(ap2, ap);
-    int n = base_vsnprintf(NULL, 0, fmt, ap2);
+    int n = base_vsnprintf(NULL, 0, f, ap2);
     va_end(ap2);
     if (n > 0) {
         // base_vsnprintf() always writes the NUL: reserve room for it
         strbuf_grow(arena, b, b->size + (uint64_t)n + 1);
-        base_vsnprintf(b->str + b->size, (size_t)n + 1, fmt, ap);
+        base_vsnprintf(b->str + b->size, (size_t)n + 1, f, ap);
         b->size += (uint64_t)n;
     }
-    va_end(ap);
+    scratch_end(scratch);
 }
 
-char *strbuf_to_cstr(Arena *arena, strbuf *b) {
-    assert(arena);
-    assert(b);
-    strbuf_grow(arena, b, b->size + 1);
-    b->str[b->size] = '\0';
-    return b->str;
+void strbuf_printf(Arena *arena, strbuf *b, string fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    strbuf_vprintf(arena, b, fmt, ap);
+    va_end(ap);
 }

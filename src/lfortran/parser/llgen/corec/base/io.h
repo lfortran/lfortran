@@ -48,8 +48,9 @@ string read_file_ok(Arena *arena, const string filename);
 // on success, otherwise `false`.
 bool write_file(const string filename, string text);
 
-// Writes text formatted like base_snprintf() to the file descriptor.
-void fd_printf(int fd, const char *fmt, ...);
+// Writes text formatted like base_snprintf(), with the format as a `string`,
+// to the file descriptor.
+void fd_printf(int fd, string fmt, ...);
 
 void println_explicit(string fmt, size_t arg_count, ...);
 

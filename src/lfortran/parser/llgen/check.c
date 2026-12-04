@@ -34,7 +34,7 @@ static int *toksets[2];
 
 static int label_intern(const uint64_t *w)
 {
-    int *key = arena_new_array(perm, int, (2 * W));
+    int *key = new_array(2 * W, sizeof(int));
     for (int k = 0; k < W; k++) {
         key[2*k] = (int)(uint32_t)w[k];
         key[2*k+1] = (int)(uint32_t)(w[k] >> 32);
@@ -57,7 +57,7 @@ static int label_op(int op, int a, int b)
     int key[3] = {op, a, b};
     intptr_t *v = imap_find(&label_ops, key, 3);
     if (v) return (int)*v;
-    uint64_t *w = arena_new_array(perm, uint64_t, W);
+    uint64_t *w = new_array(W, sizeof(uint64_t));
     const uint64_t *x = lw(a), *y = lw(b);
     for (int k = 0; k < W; k++) {
         w[k] = op == 0 ? x[k] & y[k] : op == 1 ? x[k] & ~y[k] : x[k] | y[k];
@@ -114,7 +114,7 @@ static bool L_has(int a, int s)
 
 static int label_of_syms(const int *s, int n)
 {
-    uint64_t *w = arena_new_array_zero(perm, uint64_t, W);
+    uint64_t *w = new_array_zero(W, sizeof(uint64_t));
     for (int k = 0; k < n; k++) w[s[k] / 64] |= (uint64_t)1 << (s[k] % 64);
     int r = label_intern(w);
     return r;
@@ -289,7 +289,7 @@ static int state_id(Auto *A, const int *enc, int len)
     bool created;
     intptr_t *v = imap_insert(&A->smap, enc, len, &created);
     if (!created) return (int)*v;
-    State st = {arena_new_array(perm, int, len), len, NULL, -1, -1};
+    State st = {new_array(len, sizeof(int)), len, NULL, -1, -1};
     if (len) base_memcpy(st.enc, enc, (size_t)len * sizeof(int));
     StateList_push_back(perm, &A->st, st);
     *v = (intptr_t)A->st.size - 1;
@@ -668,7 +668,7 @@ static const Trans *trans(Auto *A, int s, int *n)
         return A->st.data[s].tr;
     }
     int len = A->st.data[s].enclen;
-    int *S = arena_new_array(perm, int, (len ? len : 1));
+    int *S = new_array(len, sizeof(int));
     if (len) base_memcpy(S, A->st.data[s].enc, (size_t)len * sizeof(int));
     TList out = {0};
     switch (A->kind) {
@@ -777,7 +777,7 @@ static int chain_add(Auto *A, Trie *t)
 {
     int me = (int)A->nodes.size;
     ChainNodes_push_back(perm, &A->nodes, (ChainNode){(int)t->keys.size, t->keys.data,
-        arena_new_array(perm, int, t->keys.size), t->end});
+        new_array(t->keys.size, sizeof(int)), t->end});
     for (int k = 0; k < (int)t->keys.size; k++) {
         int kid = chain_add(A, t->subs.data[k]);
         A->nodes.data[me].kids[k] = kid;
@@ -808,7 +808,7 @@ static Auto *chain1(const Seq *seq, int m)
 static Auto *product(Auto **parts, int n)
 {
     Auto *A = new_auto(K_PRODUCT);
-    A->parts = arena_new_array(perm, Auto *, n);
+    A->parts = new_array(n, sizeof(Auto *));
     base_memcpy(A->parts, parts, (size_t)n * sizeof(Auto *));
     A->nparts = n;
     IntList t = {0};
@@ -835,7 +835,7 @@ static Auto *union_of(Auto **tests, int n)
         }
     }
     Auto *A = new_auto(K_UNION);
-    A->parts = arena_new_array(perm, Auto *, (n ? n : 1));
+    A->parts = new_array(n, sizeof(Auto *));
     if (n > 0) base_memcpy(A->parts, tests, (size_t)n * sizeof(Auto *));
     A->nparts = n;
     IntList S = {0};
@@ -872,7 +872,7 @@ static Auto *complement(Auto **tests, int n)
             return A;
         }
     }
-    A->parts = arena_new_array(perm, Auto *, (n ? n : 1));
+    A->parts = new_array(n, sizeof(Auto *));
     if (n > 0) base_memcpy(A->parts, tests, (size_t)n * sizeof(Auto *));
     A->nparts = n;
     IntList S = {0};
@@ -899,7 +899,7 @@ static Auto *negation(Pattern **patterns, int npatterns, int m)
     for (int p = 0; p < npatterns; p++) {
         for (int a = 0; a < patterns[p]->nalts; a++) {
             int len = patterns[p]->lens[a];
-            int *alt = arena_new_array(perm, int, len);
+            int *alt = new_array(len, sizeof(int));
             for (int j = 0; j < len; j++) {
                 alt[j] = tokset_m(patterns[p]->alts[a][j], m);
             }
@@ -989,7 +989,7 @@ static Auto *pattern_chain(Item *pred, int m)
     int key[2] = {pred->id, m};
     intptr_t *v = imap_find(&pattern_cache, key, 2);
     if (v) return (Auto *)*v;
-    Seq *seqs = arena_new_array(perm, Seq, pred->pattern->nalts);
+    Seq *seqs = new_array(pred->pattern->nalts, sizeof(Seq));
     int n = 0;
     for (int a = 0; a < pred->pattern->nalts; a++) {
         Seq s;
@@ -1383,8 +1383,8 @@ static bool *first1_empty[2];
 static int first1(int name, bool *empty)
 {
     if (!first1_sets[mode]) {
-        first1_sets[mode] = arena_new_array(perm, int, nsyms);
-        first1_empty[mode] = arena_new_array_zero(perm, bool, nsyms);
+        first1_sets[mode] = new_array(nsyms, sizeof(int));
+        first1_empty[mode] = new_array_zero(nsyms, sizeof(bool));
         for (int k = 0; k < nsyms; k++) first1_sets[mode][k] = -1;
     }
     if (first1_sets[mode][name] < 0) {
@@ -1770,7 +1770,7 @@ static bool collide(SeqSet seqs, Alt *alt, Named *named, int nnamed,
                     any = true;
                 }
                 out->what = named[k].what;
-                out->tokens = any ? strbuf_to_cstr(perm, &b) : xstrdup("anything");
+                out->tokens = any ? sb_cstr(&b) : xstrdup("anything");
                 hit = true;
             }
         }
@@ -1901,7 +1901,7 @@ static int cmp_state_str(const void *a, const void *b)
 
 static int *sorted_states(ISet s)
 {
-    int *a = arena_new_array(perm, int, (s.n ? s.n : 1));
+    int *a = new_array(s.n, sizeof(int));
     if (s.n) base_memcpy(a, s.a, (size_t)s.n * sizeof(int));
     base_sort(a, (size_t)s.n, sizeof(int), cmp_state_str);
     return a;
@@ -2259,7 +2259,7 @@ static char *spell(Wit *w)
             strbuf_append_cstr(perm, &b, name);
         }
     }
-    return strbuf_to_cstr(perm, &b);
+    return sb_cstr(&b);
 }
 
 typedef struct {
@@ -2391,7 +2391,7 @@ static void check_choice(Alt **alts, int nalts, const Cont *cont,
     for (int n = 0; n < nalts; n++) {
         Alt *alt = alts[n];
         Decision *d = &decisions[n];
-        Named *named = arena_new_array_zero(perm, Named, nalts + 1);
+        Named *named = new_array_zero(nalts + 1, sizeof(Named));
         int nnamed = 0;
         bool cond = condition(d->seqs, d->preds, d->npreds) != NULL;
         if (cond) {
@@ -2465,7 +2465,7 @@ static void check_items(Alt *items, Path *path, int owner, const char *where)
                 && syms[it->name].ext && syms[it->name].ext->has_first) {
             Extern *ext = syms[it->name].ext;
             SeqSet seqs;
-            seqs.a = arena_new_array_zero(perm, Seq, (ext->nfirst ? ext->nfirst : 1));
+            seqs.a = new_array_zero(ext->nfirst, sizeof(Seq));
             seqs.n = 0;
             for (int k = 0; k < ext->nfirst; k++) {
                 Seq s;
@@ -2619,7 +2619,7 @@ int check_grammar(void)
 {
     precise = true;
     W = (nsyms + 63) / 64;
-    uint64_t *zero = arena_new_array_zero(perm, uint64_t, W);
+    uint64_t *zero = new_array_zero(W, sizeof(uint64_t));
     label_intern(zero);     // 0: the empty set
     IntList all = {0};
     for (size_t k = 0; k < G.tokens.size; k++) {
@@ -2633,11 +2633,11 @@ int check_grammar(void)
     }
     L_ALL = label_of_syms(all.data, all.size);
     for (int m = 0; m < 2; m++) {
-        toksets[m] = arena_new_array(perm, int, nsyms);
+        toksets[m] = new_array(nsyms, sizeof(int));
         for (int k = 0; k < nsyms; k++) toksets[m][k] = -1;
     }
     mode = MODE_ALL;
-    sites = arena_new_array_zero(perm, Sites, nsyms);
+    sites = new_array_zero(nsyms, sizeof(Sites));
     for (int r = 0; r < (int)G.rules.size; r++) {
         Rule *rule = G.rules.data[r];
         for (int a = 0; a < rule->nalts; a++) {
@@ -2691,7 +2691,7 @@ int check_grammar(void)
 void print_conflicts(void)
 {
     for (int k = 0; k < (int)conflicts.size; k++) {
-        fd_printf(PLATFORM_STDERR_FD, "llgen: %s\n", (char *)conflicts.data[k]);
+        fd_printf(PLATFORM_STDERR_FD, str_lit("llgen: %s\n"), (char *)conflicts.data[k]);
     }
 }
 
@@ -2699,7 +2699,7 @@ void print_listed(void)
 {
     strbuf b = {0};
     for (int k = 0; k < (int)listed.size; k++) {
-        strbuf_printf(perm, &b, "%s\n", (char *)listed.data[k]);
+        strbuf_printf(perm, &b, str_lit("%s\n"), (char *)listed.data[k]);
     }
     // The counts, by the name of the kind
     struct { const char *name; int n; } counts[] = {
@@ -2712,9 +2712,9 @@ void print_listed(void)
     bool any = false;
     for (size_t k = 0; k < array_size(counts); k++) {
         if (!counts[k].n) continue;
-        strbuf_printf(perm, &b, "%s%d %s", any ? ", " : "", counts[k].n,
+        strbuf_printf(perm, &b, str_lit("%s%d %s"), any ? ", " : "", counts[k].n,
             counts[k].name);
         any = true;
     }
-    fd_printf(PLATFORM_STDOUT_FD, "%s\n", strbuf_to_cstr(perm, &b));
+    fd_printf(PLATFORM_STDOUT_FD, str_lit("%s\n"), sb_cstr(&b));
 }

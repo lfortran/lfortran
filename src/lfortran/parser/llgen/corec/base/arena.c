@@ -74,6 +74,7 @@ Arena *arena_create(size_t initial_size) {
 
 void *arena_alloc(Arena *arena, size_t size) {
     assert(arena);
+    assert(size > 0);
 
     size_t aligned_size = (size + ARENA_ALIGNMENT - 1) & ~(size_t)(ARENA_ALIGNMENT - 1);
 

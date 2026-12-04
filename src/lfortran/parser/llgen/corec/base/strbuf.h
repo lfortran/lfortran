@@ -3,6 +3,7 @@
 #include <base/types.h>
 #include <base/arena.h>
 #include <base/string.h>
+#include <base/stdarg.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -49,8 +50,9 @@ void strbuf_append_char(Arena *arena, strbuf *b, char c);
 void strbuf_append_cstr(Arena *arena, strbuf *b, const char *s);
 void strbuf_append_bytes(Arena *arena, strbuf *b, const void *p, uint64_t n);
 
-// Append text formatted like base_snprintf().
-void strbuf_printf(Arena *arena, strbuf *b, const char *fmt, ...);
+// Append text formatted like base_snprintf(), with the format as a `string`.
+void strbuf_printf(Arena *arena, strbuf *b, string fmt, ...);
+void strbuf_vprintf(Arena *arena, strbuf *b, string fmt, va_list ap);
 
 // Ensure the buffer has at least `min_cap` bytes of total capacity. No-op
 // if already sufficient.
@@ -60,11 +62,6 @@ void strbuf_reserve(Arena *arena, strbuf *b, uint64_t min_cap);
 // Subsequent mutating calls may invalidate the returned view if growth
 // moves the underlying buffer.
 string strbuf_to_string(strbuf b);
-
-// The contents as a NUL-terminated C string, without a copy: the NUL is
-// written after the contents and is not counted in `size`, so later appends
-// overwrite it.
-char *strbuf_to_cstr(Arena *arena, strbuf *b);
 
 #ifdef __cplusplus
 }

@@ -27,23 +27,23 @@ typedef struct Regex Regex;
 
 // Compiles the pattern into the arena. Returns NULL if the pattern is not
 // valid.
-Regex *regex_compile(Arena *arena, const char *pattern);
+Regex *regex_compile(Arena *arena, string pattern);
 
 // The number of capturing groups
 int regex_ngroups(const Regex *re);
 
-// Matches at `pos` of the text `s` of length `len`. `caps` must have room
+// Matches at `pos` of the text `s`. `caps` must have room
 // for 2 * (regex_ngroups(re) + 1) ints: it gets the start and the end of the
 // match (group 0) and of each group, or -1 for a group that did not take
 // part.
-bool regex_match(const Regex *re, const char *s, int len, int pos, int *caps);
+bool regex_match(const Regex *re, string s, int pos, int *caps);
 
 // The first match at `pos` or after it
-bool regex_search(const Regex *re, const char *s, int len, int pos, int *caps);
+bool regex_search(const Regex *re, string s, int pos, int *caps);
 
 // A view of the text of group `g` after a match; `str` is NULL if the group
 // did not take part.
-string regex_group(const char *s, const int *caps, int g);
+string regex_group(string s, const int *caps, int g);
 
 // The character classes of `\s` and `\w`
 bool regex_is_space(int c);

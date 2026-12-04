@@ -24,10 +24,20 @@ enum {
 // exits
 extern Arena *perm;
 
+// An array of `n` elements of `size` bytes, uninitialized or zeroed. corec
+// does not allocate 0 bytes: an empty array gets room for one element.
+void *new_array(size_t n, size_t size);
+void *new_array_zero(size_t n, size_t size);
 char *xstrdup(const char *s);
 char *xstrndup(const char *s, size_t n);
-// Formatted string
+// A view of `len` bytes at `s`
+string strv(const char *s, int len);
+// The contents of the buffer, NUL-terminated (the NUL is not counted in its
+// size)
+char *sb_cstr(strbuf *b);
+// Formatted string, like base_snprintf()
 char *sfmt(const char *fmt, ...);
+char *vsfmt(const char *fmt, va_list ap);
 // Prints the message to stderr and exits with 1
 void die(const char *fmt, ...);
 // "llgen: line LINE: MESSAGE"

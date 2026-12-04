@@ -94,22 +94,3 @@ uint32_t str_hash(string str) {
     }
     return hash;
 }
-
-string str_vprintf(Arena *arena, const char *fmt, va_list ap) {
-    va_list ap2;
-    va_copy(ap2, ap);
-    int n = base_vsnprintf(NULL, 0, fmt, ap2);
-    va_end(ap2);
-    if (n < 0) n = 0;
-    char *s = arena_new_array(arena, char, (size_t)n + 1);
-    base_vsnprintf(s, (size_t)n + 1, fmt, ap);
-    return (string){s, (uint64_t)n};
-}
-
-string str_printf(Arena *arena, const char *fmt, ...) {
-    va_list ap;
-    va_start(ap, fmt);
-    string s = str_vprintf(arena, fmt, ap);
-    va_end(ap);
-    return s;
-}

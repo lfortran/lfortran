@@ -63,10 +63,10 @@ static int cmp_names(const void *a, const void *b)
 
 static void compute_ranks(void)
 {
-    int *order = arena_new_array(perm, int, nsyms);
+    int *order = new_array(nsyms, sizeof(int));
     for (int k = 0; k < nsyms; k++) order[k] = k;
     base_sort(order, (size_t)nsyms, sizeof(int), cmp_names);
-    rank = arena_new_array(perm, int, nsyms);
+    rank = new_array(nsyms, sizeof(int));
     for (int k = 0; k < nsyms; k++) rank[order[k]] = k;
     nranked = nsyms;
 }
@@ -330,8 +330,8 @@ SeqSet first_seq(Alt *items, int k)
 static void first_table(int k)
 {
     if (first_fix[k]) return;
-    first_fix[k] = arena_new_array_zero(perm, SeqSet, nsyms);
-    in_fix[k] = arena_new_array_zero(perm, bool, nsyms);
+    first_fix[k] = new_array_zero(nsyms, sizeof(SeqSet));
+    in_fix[k] = new_array_zero(nsyms, sizeof(bool));
     IntList names = {0};
     for (int r = 0; r < (int)G.rules.size; r++) {
         IntList_push_back(perm, &names, ((Rule *)G.rules.data[r])->name);
@@ -489,7 +489,7 @@ static PredPos *leading_preds(Alt *items, int *n)
 
 Decision *decide(Alt **alts, int nalts, const char *where, int line)
 {
-    Decision *res = arena_new_array_zero(perm, Decision, nalts);
+    Decision *res = new_array_zero(nalts, sizeof(Decision));
     for (int n = 0; n < nalts; n++) {
         Alt *alt = alts[n];
         int npreds;
@@ -656,11 +656,11 @@ static void mark_required(Alt *items, bool top, bool loop, bool rule_top)
 
 void gen_init(void)
 {
-    re_value = regex_compile(perm, "\\$(\\w+)");
-    re_at = regex_compile(perm, "@(\\w+)");
-    re_hook_at = regex_compile(perm, "(\\(|,\\s*)@(?=\\s*(,|\\)))");
-    re_args_at = regex_compile(perm, "(^|,\\s*)@(?=\\s*(,|$))");
-    re_size_t_s = regex_compile(perm, "\\bsize_t s\\b");
+    re_value = regex_compile(perm, str_lit("\\$(\\w+)"));
+    re_at = regex_compile(perm, str_lit("@(\\w+)"));
+    re_hook_at = regex_compile(perm, str_lit("(\\(|,\\s*)@(?=\\s*(,|\\)))"));
+    re_args_at = regex_compile(perm, str_lit("(^|,\\s*)@(?=\\s*(,|$))"));
+    re_size_t_s = regex_compile(perm, str_lit("\\bsize_t s\\b"));
     for (int o = 0; o < (int)G.operators.size; o++) {
         OpTable *t = G.operators.data[o];
         Extern *ext = arena_new_zero(perm, Extern);
@@ -729,7 +729,7 @@ void gen_init(void)
                 strbuf_append_cstr(perm, &s, syms[b->values.data[k]].name);
             }
             error_at(0, "the token %s has more than one condition: %s",
-                b->name, strbuf_to_cstr(perm, &s));
+                b->name, sb_cstr(&s));
         }
     }
     for (int r = 0; r < (int)G.rules.size; r++) {
@@ -823,7 +823,7 @@ static char *replace_all(const char *s, const char *from, const char *to)
         p = q + n;
     }
     strbuf_append_cstr(perm, &b, p);
-    return strbuf_to_cstr(perm, &b);
+    return sb_cstr(&b);
 }
 
 static char *test(int e, int pos)
@@ -860,7 +860,7 @@ static char *trie_cond(Trie *node, int pos)
 {
     if (node->end || node->keys.size == 0) return NULL;
     // Sorted, so that the output does not depend on the order of sets
-    int *order = arena_new_array(perm, int, node->keys.size);
+    int *order = new_array(node->keys.size, sizeof(int));
     for (int k = 0; k < (int)node->keys.size; k++) order[k] = k;
     for (int a = 1; a < (int)node->keys.size; a++) {
         for (int b = a; b > 0 && sym_cmp(node->keys.data[order[b-1]],
@@ -871,8 +871,8 @@ static char *trie_cond(Trie *node, int pos)
         }
     }
     int ngroups = 0;
-    char **gconds = arena_new_array(perm, char *, node->keys.size);
-    IntList *gelems = arena_new_array_zero(perm, IntList, node->keys.size);
+    char **gconds = new_array(node->keys.size, sizeof(char *));
+    IntList *gelems = new_array_zero(node->keys.size, sizeof(IntList));
     for (int k = 0; k < (int)node->keys.size; k++) {
         int e = node->keys.data[order[k]];
         char *c = trie_cond(node->subs.data[order[k]], pos + 1);
@@ -906,7 +906,7 @@ static char *trie_cond(Trie *node, int pos)
             strbuf_append_cstr(perm, &t, test(kept.data[m], pos));
         }
         if (kept.size > 1) strbuf_append_char(perm, &t, ')');
-        char *ts = strbuf_to_cstr(perm, &t);
+        char *ts = sb_cstr(&t);
         PtrList_push_back(perm, &parts, c ? sfmt("(%s && %s)", ts, c) : ts);
     }
     if (parts.size == 1) return parts.data[0];
@@ -917,7 +917,7 @@ static char *trie_cond(Trie *node, int pos)
         strbuf_append_cstr(perm, &r, parts.data[k]);
     }
     strbuf_append_char(perm, &r, ')');
-    return strbuf_to_cstr(perm, &r);
+    return sb_cstr(&r);
 }
 
 static char *pattern_cond(Pattern *pattern)
@@ -933,15 +933,15 @@ static char *pattern_cond(Pattern *pattern)
             strbuf_append_cstr(perm, &t, test(e, n));
             any = true;
         }
-        PtrList_push_back(perm, &alts, any ? strbuf_to_cstr(perm, &t) : xstrdup("true"));
+        PtrList_push_back(perm, &alts, any ? sb_cstr(&t) : xstrdup("true"));
     }
     if (alts.size == 1) return alts.data[0];
     strbuf r = {0};
     for (int k = 0; k < (int)alts.size; k++) {
         if (k) strbuf_append_cstr(perm, &r, " || ");
-        strbuf_printf(perm, &r, "(%s)", (char *)alts.data[k]);
+        strbuf_printf(perm, &r, str_lit("(%s)"), (char *)alts.data[k]);
     }
-    return strbuf_to_cstr(perm, &r);
+    return sb_cstr(&r);
 }
 
 static void starts_add(int name)
@@ -998,7 +998,7 @@ char *condition(SeqSet seqs, PredPos *preds, int npreds)
         any = true;
     }
     if (!any) return NULL;
-    return strbuf_to_cstr(perm, &b);
+    return sb_cstr(&b);
 }
 
 // ----------------------------------------------------------------------------
@@ -1011,14 +1011,14 @@ static void emit(int indent, const char *text)
     strbuf b = {0};
     for (int k = 0; k < indent; k++) strbuf_append_cstr(perm, &b, "    ");
     strbuf_append_cstr(perm, &b, text);
-    PtrList_push_back(perm, &out, strbuf_to_cstr(perm, &b));
+    PtrList_push_back(perm, &out, sb_cstr(&b));
 }
 
 static void emitf(int indent, const char *fmt, ...)
 {
     va_list ap;
     va_start(ap, fmt);
-    char *s = str_vprintf(perm, fmt, ap).str;
+    char *s = vsfmt(fmt, ap);
     va_end(ap);
     emit(indent, s);
 }
@@ -1035,7 +1035,7 @@ static char *join(PtrList *l, const char *sep)
         if (k) strbuf_append_cstr(perm, &b, sep);
         strbuf_append_cstr(perm, &b, l->data[k]);
     }
-    return strbuf_to_cstr(perm, &b);
+    return sb_cstr(&b);
 }
 
 static char *any_of(PtrList *conds)
@@ -1108,9 +1108,9 @@ static void emit_tokens_or(int ind, const char *fmt, IntList *toks)
     strbuf b = {0};
     for (int k = 0; k < (int)toks->size; k++) {
         if (k) strbuf_append_cstr(perm, &b, " || ");
-        strbuf_printf(perm, &b, "t == %s", syms[toks->data[k]].name);
+        strbuf_printf(perm, &b, str_lit("t == %s"), syms[toks->data[k]].name);
     }
-    emitf(ind, fmt, strbuf_to_cstr(perm, &b));
+    emitf(ind, fmt, sb_cstr(&b));
 }
 
 static void gen_look_item(LookItem *item, int ind, int line, bool checked)
@@ -1307,7 +1307,7 @@ static char *re_sub(Regex *re, const char *s, SubFn fn, void *data)
     int caps[16];
     strbuf b = {0};
     int pos = 0;
-    while (pos <= len && regex_search(re, s, len, pos, caps)) {
+    while (pos <= len && regex_search(re, strv(s, len), pos, caps)) {
         strbuf_append_bytes(perm, &b, s + pos, (size_t)(caps[0] - pos));
         strbuf_append_cstr(perm, &b, fn(s, caps, data));
         if (caps[1] == caps[0]) {
@@ -1318,7 +1318,7 @@ static char *re_sub(Regex *re, const char *s, SubFn fn, void *data)
         }
     }
     if (pos < len) strbuf_append_cstr(perm, &b, s + pos);
-    return strbuf_to_cstr(perm, &b);
+    return sb_cstr(&b);
 }
 
 typedef struct {
@@ -1371,7 +1371,7 @@ static char *expand(const char *expr0, Caps *caps, int line, int indent)
     int rc[4];
     PtrList seen = {0};
     int pos = 0;
-    while (pos <= len && regex_search(re_at, expr, len, pos, rc)) {
+    while (pos <= len && regex_search(re_at, strv(expr, len), pos, rc)) {
         char *name = re_group(expr, rc, 1);
         bool dup = false;
         for (int k = 0; k < (int)seen.size; k++) {
@@ -1705,7 +1705,7 @@ static void list_end(Item *g, int k)
 // `x=( A | B )*`, with `recover:` and `else:`
 static void gen_list_group(Item *g, char **conds0, int indent)
 {
-    char **conds = arena_new_array(perm, char *, g->nalts);
+    char **conds = new_array(g->nalts, sizeof(char *));
     base_memcpy(conds, conds0, (size_t)g->nalts * sizeof(char *));
     emitf(indent, "list_new(m_a, %s);", g->cap);
     emit(indent, "for (;;) {");
@@ -1768,7 +1768,7 @@ static void gen_group(Item *g, int indent, Rule *r, Caps *caps)
 {
     char *where = sfmt("rule %s, group", syms[r->name].name);
     Decision *decisions = decide(g->alts, g->nalts, where, g->line);
-    char **conds = arena_new_array(perm, char *, g->nalts);
+    char **conds = new_array(g->nalts, sizeof(char *));
     for (int n = 0; n < g->nalts; n++) {
         conds[n] = condition(decisions[n].seqs, decisions[n].preds,
             decisions[n].npreds);
@@ -1839,7 +1839,7 @@ static void gen_switch(Rule *r, Decision *decisions, Caps *all_caps,
     const char *none)
 {
     int nalts = r->nalts;
-    Trie **tries = arena_new_array(perm, Trie *, nalts);
+    Trie **tries = new_array(nalts, sizeof(Trie *));
     IntList toks = {0};
     bool any_sep = false;
     for (int n = 0; n < nalts; n++) {
@@ -1861,12 +1861,12 @@ static void gen_switch(Rule *r, Decision *decisions, Caps *all_caps,
         }
     }
     base_sort(toks.data, (size_t)toks.size, sizeof(int), cmp_sym_q);
-    bool *used = arena_new_array_zero(perm, bool, nalts);
+    bool *used = new_array_zero(nalts, sizeof(bool));
     // The jumps for a token (-1: the default case)
     int ncases = 0;
-    PtrList *case_lines = arena_new_array_zero(perm, PtrList, toks.size + 1);
-    bool *case_final = arena_new_array_zero(perm, bool, toks.size + 1);
-    IntList *case_toks = arena_new_array_zero(perm, IntList, toks.size + 1);
+    PtrList *case_lines = new_array_zero(toks.size + 1, sizeof(PtrList));
+    bool *case_final = new_array_zero(toks.size + 1, sizeof(bool));
+    IntList *case_toks = new_array_zero(toks.size + 1, sizeof(IntList));
     for (int ti = 0; ti <= (int)toks.size; ti++) {
         int tok = ti < (int)toks.size ? toks.data[ti] : -1;
         PtrList lines = {0};
@@ -1956,9 +1956,9 @@ static void gen_switch(Rule *r, Decision *decisions, Caps *all_caps,
             strbuf b = {0};
             for (int m = k; m < k + 4 && m < (int)ts->size; m++) {
                 if (m > k) strbuf_append_char(perm, &b, ' ');
-                strbuf_printf(perm, &b, "case %s:", syms[ts->data[m]].name);
+                strbuf_printf(perm, &b, str_lit("case %s:"), syms[ts->data[m]].name);
             }
-            emit(3, strbuf_to_cstr(perm, &b));
+            emit(3, sb_cstr(&b));
         }
         for (int k = 0; k < (int)case_lines[c].size; k++) emit(4, case_lines[c].data[k]);
         if (!case_final[c]) emit(4, "break;");
@@ -2004,7 +2004,7 @@ static void gen_rule(Rule *r)
     char *params = pystrip(r->params);
     emitf(1, "%s %s(%s) {", r->type, syms[r->name].name, params);
     int rc[2];
-    if (regex_search(re_size_t_s, params, (int)base_strlen(params), 0, rc)) {
+    if (regex_search(re_size_t_s, strv(params, (int)base_strlen(params)), 0, rc)) {
         emit(2, "size_t _s = s;");
     } else {
         emit(2, "size_t _s = i;");
@@ -2020,12 +2020,12 @@ static void gen_rule(Rule *r)
     }
     char *where = sfmt("rule %s", syms[r->name].name);
     Decision *decisions = decide(r->alts, r->nalts, where, r->line);
-    char **conds = arena_new_array(perm, char *, r->nalts);
+    char **conds = new_array(r->nalts, sizeof(char *));
     for (int n = 0; n < r->nalts; n++) {
         conds[n] = condition(decisions[n].seqs, decisions[n].preds,
             decisions[n].npreds);
     }
-    Caps *all_caps = arena_new_array_zero(perm, Caps, r->nalts);
+    Caps *all_caps = new_array_zero(r->nalts, sizeof(Caps));
     for (int a = 0; a < r->nalts; a++) captures(r->alts[a], &all_caps[a]);
     if (r->nalts == 1 && !r->nullable) {
         declare(&all_caps[0], 2);
@@ -2091,11 +2091,11 @@ static void gen_operators(OpTable *t)
         for (int k = 0; k < (int)t->ops.size; k++) {
             if (t->ops.data[k].assoc == 'p' || t->ops.data[k].prec != precs.data[p]) continue;
             if (any) strbuf_append_char(perm, &b, ' ');
-            strbuf_printf(perm, &b, "case %s:", syms[t->ops.data[k].tok].name);
+            strbuf_printf(perm, &b, str_lit("case %s:"), syms[t->ops.data[k].tok].name);
             any = true;
         }
-        strbuf_printf(perm, &b, " return %d;", precs.data[p]);
-        emit(3, strbuf_to_cstr(perm, &b));
+        strbuf_printf(perm, &b, str_lit(" return %d;"), precs.data[p]);
+        emit(3, sb_cstr(&b));
     }
     emit(3, "default: return 0;");
     emit(2, "}");
@@ -2140,9 +2140,9 @@ static void gen_operators(OpTable *t)
         strbuf b = {0};
         for (int k = 0; k < (int)right.size; k++) {
             if (k) strbuf_append_cstr(perm, &b, " || ");
-            strbuf_printf(perm, &b, "prec == %d", right.data[k]);
+            strbuf_printf(perm, &b, str_lit("prec == %d"), right.data[k]);
         }
-        emitf(3, "ast_t *y = %s((%s) ? prec : prec + 1);", name, strbuf_to_cstr(perm, &b));
+        emitf(3, "ast_t *y = %s((%s) ? prec : prec + 1);", name, sb_cstr(&b));
     } else {
         emitf(3, "ast_t *y = %s(prec + 1);", name);
     }
@@ -2202,9 +2202,9 @@ static void gen_starts(Rule *r)
     strbuf b = {0};
     for (int k = 0; k < (int)conds.size; k++) {
         if (k) strbuf_append_cstr(perm, &b, "\n            || ");
-        strbuf_printf(perm, &b, "(%s)", (char *)conds.data[k]);
+        strbuf_printf(perm, &b, str_lit("(%s)"), (char *)conds.data[k]);
     }
-    emitf(2, "return %s;", strbuf_to_cstr(perm, &b));
+    emitf(2, "return %s;", sb_cstr(&b));
     emit(1, "}");
     emit(0, "");
 }
@@ -2231,9 +2231,9 @@ char *generate(const char *source)
         strbuf b = {0};
         for (int m = k; m < k + 4 && m < (int)names.size; m++) {
             if (m > k) strbuf_append_char(perm, &b, ' ');
-            strbuf_printf(perm, &b, "case %s:", syms[names.data[m]].name);
+            strbuf_printf(perm, &b, str_lit("case %s:"), syms[names.data[m]].name);
         }
-        emit(3, strbuf_to_cstr(perm, &b));
+        emit(3, sb_cstr(&b));
     }
     emit(4, "return true;");
     emit(3, "default: return false;");
@@ -2260,5 +2260,5 @@ char *generate(const char *source)
         strbuf_append_cstr(perm, &b, out.data[k]);
         strbuf_append_char(perm, &b, '\n');
     }
-    return strbuf_to_cstr(perm, &b);
+    return sb_cstr(&b);
 }

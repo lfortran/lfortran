@@ -16,24 +16,52 @@ char *xstrndup(const char *s, size_t n)
     return str_to_cstr_copy(perm, (string){(char *)s, n});
 }
 
+void *new_array(size_t n, size_t size)
+{
+    return arena_alloc(perm, (n ? n : 1) * size);
+}
+
+void *new_array_zero(size_t n, size_t size)
+{
+    return arena_alloc_zero(perm, (n ? n : 1) * size);
+}
+
 char *xstrdup(const char *s)
 {
     return xstrndup(s, base_strlen(s));
+}
+
+string strv(const char *s, int len)
+{
+    return (string){(char *)s, (uint64_t)len};
+}
+
+char *sb_cstr(strbuf *b)
+{
+    strbuf_append_char(perm, b, '\0');
+    b->size--;
+    return b->str;
+}
+
+char *vsfmt(const char *fmt, va_list ap)
+{
+    strbuf b = {0};
+    strbuf_vprintf(perm, &b, strv(fmt, (int)base_strlen(fmt)), ap);
+    return sb_cstr(&b);
 }
 
 char *sfmt(const char *fmt, ...)
 {
     va_list ap;
     va_start(ap, fmt);
-    char *s = str_vprintf(perm, fmt, ap).str;
+    char *s = vsfmt(fmt, ap);
     va_end(ap);
     return s;
 }
 
 static void vdie(const char *prefix, const char *fmt, va_list ap)
 {
-    string s = str_vprintf(perm, fmt, ap);
-    fd_printf(PLATFORM_STDERR_FD, "%s%s\n", prefix, s.str);
+    fd_printf(PLATFORM_STDERR_FD, str_lit("%s%s\n"), prefix, vsfmt(fmt, ap));
     base_exit(1);
 }
 
@@ -55,8 +83,8 @@ void error_at(int line, const char *fmt, ...)
 
 char *re_group(const char *s, const int *caps, int g)
 {
-    string t = regex_group(s, caps, g);
-    return t.str ? xstrndup(t.str, t.size) : NULL;
+    if (caps[2*g] < 0) return NULL;
+    return xstrndup(s + caps[2*g], (size_t)(caps[2*g+1] - caps[2*g]));
 }
 
 bool ilist_has(const IntList *l, int x)
@@ -118,7 +146,7 @@ intptr_t *imap_insert_in(Arena *arena, IMap *m, const int *key, int len,
     if (created) *created = !v;
     if (v) return v;
     // The map keeps its own copy of the key
-    int *copy = arena_new_array(arena, int, len);
+    int *copy = arena_new_array(arena, int, (len ? len : 1));
     if (len) base_memcpy(copy, key, (size_t)len * sizeof(int));
     k.key = copy;
     return IMap_insert(arena, m, k, 0);
@@ -148,7 +176,7 @@ static ISet iset_in_place(int *a, int n)
 
 ISet iset_of(const int *a, int n)
 {
-    int *c = arena_new_array(perm, int, n);
+    int *c = new_array(n, sizeof(int));
     if (n) base_memcpy(c, a, (size_t)n * sizeof(int));
     return iset_in_place(c, n);
 }
@@ -169,7 +197,7 @@ ISet iset_union(ISet a, ISet b)
     if (b.n == 0) return a;
     if (a.n == 0) return b;
     ISet s;
-    s.a = arena_new_array(perm, int, a.n + b.n);
+    s.a = new_array(a.n + b.n, sizeof(int));
     int i = 0, j = 0, n = 0;
     while (i < a.n || j < b.n) {
         int x;
