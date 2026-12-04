@@ -991,6 +991,31 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 || p[-1] == '\v' || p[-1] == '\f')) p--;
         return p == first_line_start || p[-1] == '\n';
     };
+    // As in cpp, which processes each line that starts with `#` as a
+    // directive, a character literal continued across lines is interrupted
+    // by a directive line. `open_quote` is the quote of the literal that
+    // continues after it (0 if none).
+    unsigned char open_quote = 0;
+    auto directive_line_at = [&](unsigned char *p) {
+        while (*p == ' ' || *p == '\t' || *p == '\v' || *p == '\f') p++;
+        return *p == '#';
+    };
+    // Scans the character literal delimited by `quote` from `p` to after its
+    // closing quote (returns true), or to the end of a line that a directive
+    // line follows (returns false)
+    auto scan_literal = [&](unsigned char *&p, unsigned char quote) {
+        while (*p != '\0') {
+            if (*p == quote) {
+                p++;
+                if (*p != quote) return true;
+            } else if (*p == '\n' && directive_line_at(p + 1)) {
+                p++;
+                return false;
+            }
+            p++;
+        }
+        return false;
+    };
     try {
     for (;;) {
         unsigned char *tok = cur;
@@ -1020,6 +1045,18 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
             if (*cur != '\0') cur++;
             if (!branch_enabled) continue;
             output.append(literal);
+            continue;
+        }
+        if (open_quote != 0 && *cur != '\0'
+                && !(at_line_start(cur) && directive_line_at(cur))) {
+            if (!branch_enabled) {
+                // A skipped line does not change the open literal
+                while (*cur != '\n' && *cur != '\0') cur++;
+                if (*cur == '\n') cur++;
+                continue;
+            }
+            if (scan_literal(cur, open_quote)) open_quote = 0;
+            output.append(token(tok, cur));
             continue;
         }
         if (fixed_form_comments && (cur == string_start || cur[-1] == '\n')
@@ -1810,13 +1847,11 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 }
                 continue;
             }
-            '"' ('""'|[^"\x00])* '"' {
+            '"' ('""'|[^"\x00])* '"' | "'" ("''"|[^'\x00])* "'" {
+                cur = tok + 1;
+                bool closed = scan_literal(cur, *tok);
                 if (!branch_enabled) continue;
-                output.append(token(tok, cur));
-                continue;
-            }
-            "'" ("''"|[^'\x00])* "'" {
-                if (!branch_enabled) continue;
+                if (!closed) open_quote = *tok;
                 output.append(token(tok, cur));
                 continue;
             }
