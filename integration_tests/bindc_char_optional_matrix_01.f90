@@ -437,6 +437,17 @@ contains
         case default; fpd_zz = -9
         end select
     end function
+    integer(c_int) function ki_e(s) bind(c)
+        integer(c_int), intent(in), optional :: s(2)
+        ki_e = -1
+        if (present(s)) ki_e = merge(2, -2, s(1) == 7 .and. s(2) == 8)
+    end function
+
+    integer(c_int) function fbi_d(a) bind(c)
+        integer(c_int), intent(in), optional :: a(:)
+        fbi_d = ki_e(a)
+    end function
+
     subroutine chk(got, expected, what, k)
         integer(c_int), intent(in) :: got
         integer, intent(in) :: expected, k
@@ -463,6 +474,7 @@ program bindc_char_optional_matrix_01
     character(len=4) :: dt4(3) = ["xbcd", "yfgh", "zjkl"]
     character(kind=c_char, len=:), pointer :: psp, pap(:)
     character(kind=c_char, len=:), allocatable :: psa, paa(:)
+    integer(c_int) :: i3(3) = [7, 8, 9]
     integer :: j, k
 
     ! Omitted, and present, actuals
@@ -565,9 +577,7 @@ program bindc_char_optional_matrix_01
         call chk(fb_e1(k, c1), 1, "fb_e1", k)
         call chk(fp_e1(k), -1, "fp_e1", k)
         call chk(fp_e1(k, c1), 1, "fp_e1", k)
-        ! An absent assumed-shape dummy of a bind(c) procedure passed to an
-        ! explicit-shape or assumed-size dummy crashes in its copy-in
-        if (k >= 5) call chk(fb_d1(k), -1, "fb_d1", k)
+        call chk(fb_d1(k), -1, "fb_d1", k)
         call chk(fb_d1(k, c1), 1, "fb_d1", k)
         call chk(fp_d1(k), -1, "fp_d1", k)
         call chk(fp_d1(k, c1), 1, "fp_d1", k)
@@ -575,6 +585,7 @@ program bindc_char_optional_matrix_01
         call chk(fb_ez(k, t4), 4, "fb_ez", k)
         call chk(fp_ez(k), -1, "fp_ez", k)
         call chk(fp_ez(k, t4), 4, "fp_ez", k)
+        call chk(fb_dz(k), -1, "fb_dz", k)
         call chk(fb_dz(k, t4), 4, "fb_dz", k)
         call chk(fp_dz(k), -1, "fp_dz", k)
         call chk(fp_dz(k, t4), 4, "fp_dz", k)
@@ -610,11 +621,17 @@ program bindc_char_optional_matrix_01
         k = kd(j)
         call chk(fbd_e1(k), -1, "fbd_e1", k)
         call chk(fbd_e1(k, dc1), 1, "fbd_e1", k)
+        call chk(fbd_d1(k), -1, "fbd_d1", k)
         call chk(fbd_d1(k, dc1), 1, "fbd_d1", k)
+        call chk(fbd_dz(k), -1, "fbd_dz", k)
         call chk(fbd_dz(k, dt4), 4, "fbd_dz", k)
         ! #17548
         call chk(fpd_zz(k, dt4), 4, "fpd_zz", k)
     end do
+
+    ! The same for an integer array
+    call chk(fbi_d(), -1, "fbi_d", 2)
+    call chk(fbi_d(i3), 2, "fbi_d", 2)
 
     if (nfail /= 0) error stop 1
     print *, "ok"

@@ -503,6 +503,16 @@ public:
         }
     }
 
+    // Whether `expr` is an optional variable: an optional dummy of a
+    // bind(c) procedure, the only dummy still optional here, which may be
+    // absent.
+    static bool is_optional_variable(ASR::expr_t* expr) {
+        return ASR::is_a<ASR::Var_t>(*expr) &&
+            ASR::is_a<ASR::Variable_t>(*ASRUtils::symbol_get_past_external(
+                ASR::down_cast<ASR::Var_t>(expr)->m_v)) &&
+            ASRUtils::EXPR2VAR(expr)->m_presence == ASR::presenceType::Optional;
+    }
+
     ASR::expr_t* create_temporary_variable_for_array(Allocator& al,
         ASR::expr_t* value, SymbolTable* scope, std::string name_hint,
         bool is_pointer_required=false) {
@@ -564,6 +574,9 @@ public:
         /*
             Handle character type with assumed length OR functioncall (to avoid duplicate calls).
             `character(*), intent(in) :: inp_char_arr(:)` --TempType--> `character(len(inp_char_arr)), intent(in) :: tmp(:)`
+            The length of an optional dummy, which may be absent, is not
+            evaluated in the declaration: a pointer temporary for it has
+            deferred length, set when it is allocated or associated.
         */
         if(ASRUtils::is_character(*value_type)){
             if(ASRUtils::get_string_type(value_type)->m_len_kind == ASR::AssumedLength || 
@@ -572,7 +585,11 @@ public:
                 )
             ){
                 ASRUtils::ASRBuilder b(al, value->base.loc);
-                value_type = b.String(b.StringLen(value), ASR::ExpressionLength);             
+                if (is_pointer_required && is_optional_variable(value)) {
+                    value_type = b.String(nullptr, ASR::DeferredLength);
+                } else {
+                    value_type = b.String(b.StringLen(value), ASR::ExpressionLength);
+                }
             }
         }
         bool is_fixed_sized_array = ASRUtils::is_fixed_size_array(value_type);
@@ -1218,8 +1235,7 @@ public:
                         do_loop_variables.push_back(b.Variable(current_scope, var_name, loop_var_type, ASR::intentType::Local));
                     }
                     int integer_kind = pass_options.descriptor_index_64 ? 8 : 4;
-                    current_body->push_back(al,
-                        b.If(not_is_contiguous, {
+                    ASR::stmt_t* copy_in = b.If(not_is_contiguous, {
                             ASRUtils::STMT(ASR::make_ExplicitDeallocate_t(al,
                                 array_var_temporary->base.loc, dealloc_args.p, dealloc_args.size(), nullptr, nullptr)),
                             ASRUtils::STMT(ASR::make_Allocate_t(al,
@@ -1229,10 +1245,10 @@ public:
                         }, {
                             ASRUtils::STMT(ASR::make_Associate_t(
                                 al, loc, array_var_temporary, array_view, ASR::pointer_bounds_formType::NoPointerBounds))
-                        })
-                    );
+                        });
+                    std::vector<ASR::stmt_t*> copy_out;
                     if ( is_arg_intent_out.size() > 0 && is_arg_intent_out[i] ) {
-                        body_after_curr_stmt->push_back(al, b.If(not_is_contiguous, {
+                        copy_out.push_back(b.If(not_is_contiguous, {
                             create_do_loop(al, loc, do_loop_variables, array_view, array_var_temporary, array_rank, integer_kind)
                         }, {}));
                     }
@@ -1242,11 +1258,30 @@ public:
                     // that belongs to the source array (was aliased via Associate).
                     // In the non-contiguous case, deallocate the heap-allocated temporary
                     // that was used for copy-in (and copy-out).
-                    body_after_curr_stmt->push_back(al, b.If(is_contiguous, {
+                    copy_out.push_back(b.If(is_contiguous, {
                         ASRUtils::STMT(ASR::make_Nullify_t(al, loc, dealloc_args.p, dealloc_args.size()))
                     }, {
                         ASRUtils::STMT(ASR::make_ExplicitDeallocate_t(al, loc, dealloc_args.p, dealloc_args.size(), nullptr, nullptr))
                     }));
+                    // An absent optional actual is passed as the
+                    // disassociated temporary, which makes the dummy absent
+                    // too (F2018 15.5.2.12), and nothing is copied.
+                    if ( is_optional_variable(arg_expr_past_cast) ) {
+                        Vec<ASR::expr_t*> present_args; present_args.reserve(al, 1);
+                        present_args.push_back(al, arg_expr_past_cast);
+                        ASR::expr_t* is_present = ASRUtils::EXPR(ASR::make_IntrinsicElementalFunction_t(
+                            al, loc, static_cast<int64_t>(ASRUtils::IntrinsicElementalFunctions::Present),
+                            present_args.p, present_args.n, 0,
+                            ASRUtils::TYPE(ASR::make_Logical_t(al, loc, 4)), nullptr));
+                        copy_in = b.If(is_present, {copy_in}, {
+                            ASRUtils::STMT(ASR::make_Nullify_t(al, loc, dealloc_args.p, dealloc_args.size()))
+                        });
+                        copy_out = {b.If(is_present, copy_out, {})};
+                    }
+                    current_body->push_back(al, copy_in);
+                    for ( ASR::stmt_t* stmt: copy_out ) {
+                        body_after_curr_stmt->push_back(al, stmt);
+                    }
                 } else {
                     x_m_args_vec.push_back(al, x_m_args[i]);
                 }
