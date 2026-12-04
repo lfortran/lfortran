@@ -586,12 +586,28 @@ LineType determine_line_type(const unsigned char *pos)
 
 // Only used in fixed-form. Converts the position `pos` in the code being
 // prescanned, which `file` describes, to a line and column in the original
-// code, see `output_to_input_pos` for `show_last`
+// code of `filename`, which is a file read by the C preprocessor's
+// `#include` if `pos` is in its code, see `output_to_input_pos` for
+// `show_last`
 void prescan_input_pos_to_linecol(const LocationManager::FileLocations &file,
-    uint32_t pos, bool show_last, uint32_t &line, uint32_t &col)
+    uint32_t pos, bool show_last, uint32_t &line, uint32_t &col,
+    std::string &filename)
 {
     uint32_t in_pos;
-    if (file.preprocessor && LocationManager::preprocessed_to_input_pos(file,
+    filename = file.in_filename;
+    if (!file.preprocessor) {
+        LocationManager::file_pos_to_linecol(file.in_newlines, pos,
+            line, col);
+        return;
+    }
+    const LocationManager::FileLocations *include =
+        LocationManager::cpp_include_at_preprocessed_pos(file, pos,
+            show_last, in_pos);
+    if (include != nullptr) {
+        filename = include->in_filename;
+        LocationManager::file_pos_to_linecol(include->in_newlines0, in_pos,
+            line, col);
+    } else if (LocationManager::preprocessed_to_input_pos(file,
             pos, show_last, in_pos)) {
         LocationManager::file_pos_to_linecol(file.in_newlines0, in_pos,
             line, col);
@@ -625,10 +641,10 @@ void report_ignored_directive(const std::string &s, size_t pos,
         for (auto &label : d.labels) {
             for (auto &span : label.spans) {
                 prescan_input_pos_to_linecol(file, pos + span.loc.first,
-                    false, span.first_line, span.first_column);
+                    false, span.first_line, span.first_column,
+                    span.filename);
                 prescan_input_pos_to_linecol(file, pos + span.loc.last,
-                    true, span.last_line, span.last_column);
-                span.filename = file.in_filename;
+                    true, span.last_line, span.last_column, span.filename);
                 span.located = true;
             }
         }
