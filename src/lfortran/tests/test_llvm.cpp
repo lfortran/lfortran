@@ -7643,6 +7643,26 @@ TEST_CASE("FortranEvaluator execute: results and cells") {
         != std::string::npos);
 }
 
+TEST_CASE("FortranEvaluator execute: a directive line between continuation lines") {
+    // The directive line is skipped where the continuation lines are joined,
+    // so its warning is located in the cell's text, which is only in memory.
+    CompilerOptions cu = execute_options();
+    FortranEvaluator e(cu);
+    auto cell = e.execute("integer :: x\nx = 1 + &\n#ifdef X\n2");
+    REQUIRE(cell.ok);
+    CHECK(cell.diagnostics.find("warning: #ifdef ignored") != std::string::npos);
+    CHECK(cell.diagnostics.find("<cell 1>:3:1") != std::string::npos);
+    CHECK(cell.diagnostics.find("3 | #ifdef X") != std::string::npos);
+    CHECK(cell.diagnostics.find("File not found") == std::string::npos);
+    CHECK(e.execute("x").value.text() == "3");
+    cell = e.execute("character(6) :: s\ns = 'abc&\n#ifdef X\n&def'");
+    REQUIRE(cell.ok);
+    CHECK(cell.diagnostics.find("<cell 3>:3:1") != std::string::npos);
+    CHECK(cell.diagnostics.find("3 | #ifdef X") != std::string::npos);
+    CHECK(cell.diagnostics.find("File not found") == std::string::npos);
+    CHECK(e.execute("s").value.text() == "abcdef");
+}
+
 #ifndef __EMSCRIPTEN__
 // The WASM build does not look for undefined references, and a call that
 // needs one aborts the process, so these are native only.

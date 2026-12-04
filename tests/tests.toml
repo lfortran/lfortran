@@ -810,6 +810,10 @@ filename = "warnings/preprocess_01.f90"
 asr = true
 
 [[test]]
+filename = "warnings/preprocess_02.f90"
+asr = true
+
+[[test]]
 filename = "warnings/format_a_integer_01.f90"
 semantics_only_cc = true
 

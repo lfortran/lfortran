@@ -133,12 +133,26 @@ std::string get_line(std::string str, int n)
     return line;
 }
 
+// The text of the file named `filename`, or nullptr when that file has to be
+// read from disk
+static const std::string *source_of(const LocationManager &lm,
+        const std::string &filename) {
+    for (size_t i = lm.files.size(); i-- > 0;) {
+        if (lm.files[i].in_filename == filename) {
+            if (lm.files[i].source.empty()) return nullptr;
+            return &lm.files[i].source;
+        }
+    }
+    return nullptr;
+}
+
 // Converts the linear `loc` of the span to lines and columns in the original
 // code and returns the text of the file `loc.first` is in, or nullptr when
-// that file has to be read from disk
+// that file has to be read from disk. A located span already has its lines
+// and columns, in the file of its name.
 static const std::string *populate_span_linecol(diag::Span &s,
         const LocationManager &lm, bool skip_output_to_input) {
-    if (s.located) return nullptr;
+    if (s.located) return source_of(lm, s.filename);
     std::string first_filename, last_filename;
     const std::string *source = nullptr;
     if (skip_output_to_input) {

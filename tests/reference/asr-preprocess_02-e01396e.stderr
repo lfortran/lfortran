@@ -1,0 +1,11 @@
+warning: #ifdef ignored
+ --> tests/warnings/preprocess_02.f90:7:1
+  |
+7 | #ifdef X
+  | ^^^^^^^^^ help: use the '--cpp' command line option to preprocess it
+
+warning: #endif ignored
+ --> tests/warnings/preprocess_02.f90:9:1
+  |
+9 | #endif
+  | ^^^^^^^ help: use the '--cpp' command line option to preprocess it
