@@ -408,6 +408,50 @@ void associate_maybe_absent_target_with_pointer(Allocator& al,
     call_arg.m_value = pointer_variable;
 }
 
+// An absent optional dummy of a bind(C) procedure is a null pointer, and
+// there is no storage behind it. A scalar dummy that the call reads by value
+// (a VALUE dummy, or an intent(in) type(c_ptr) dummy without TARGET) would
+// be read through that pointer before the call, so `call_arg`, which names
+// the optional dummy of the bind(C) procedure, is replaced by a temporary
+// that is assigned from it only when it is present:
+//     if (is_present) tmp = x
+// The callee does not reference the temporary when the dummy is absent.
+void copy_maybe_absent_bindc_dummy_for_value(Allocator& al,
+        ASR::call_arg_t& call_arg, ASR::Variable_t* dummy,
+        ASR::expr_t* is_present, SymbolTable* scope,
+        Vec<ASR::stmt_t*>& pass_result) {
+    ASR::ttype_t* dummy_type = dummy->m_type;
+    bool is_read_by_value = dummy->m_value_attr ||
+        (ASR::is_a<ASR::CPtr_t>(*dummy_type) &&
+         dummy->m_intent == ASR::intentType::In && !dummy->m_target_attr);
+    if( call_arg.m_value == nullptr || !is_read_by_value ||
+            ASRUtils::is_array(dummy_type) || ASRUtils::is_pointer(dummy_type) ||
+            ASRUtils::is_allocatable(dummy_type) ||
+            !ASR::is_a<ASR::Var_t>(*call_arg.m_value) ) {
+        return;
+    }
+    ASR::expr_t* target = call_arg.m_value;
+    ASR::ttype_t* target_type = ASRUtils::expr_type(target);
+    if( ASRUtils::is_array(target_type) || ASRUtils::is_pointer(target_type) ||
+            ASRUtils::is_allocatable(target_type) ||
+            ASRUtils::is_character(*target_type) ) {
+        return;
+    }
+    const Location& loc = call_arg.loc;
+    std::string temporary_name = scope->get_unique_name(
+        "__libasr_created_optional_value_");
+    ASR::expr_t* temporary = PassUtils::create_auxiliary_variable(loc,
+        temporary_name, al, scope, ASRUtils::duplicate_type(al, target_type),
+        ASR::intentType::Local, ASRUtils::EXPR2VAR(target)->m_type_declaration,
+        target);
+    ASRUtils::ASRBuilder builder(al, loc);
+    pass_result.push_back(al, builder.If(is_present,
+        {ASRUtils::STMT(ASRUtils::make_Assignment_t_util(al, loc, temporary,
+            target, nullptr, false, false))},
+        {}));
+    call_arg.m_value = temporary;
+}
+
 template <typename T>
 ASR::symbol_t *optional_call_symbol(const T &x) {
     return x.m_name;
@@ -689,6 +733,8 @@ bool fill_new_args(Vec<ASR::call_arg_t>& new_args, Allocator& al,
             // Whether `is_present` is the presence of an optional dummy of
             // an owning function, which the actual names
             bool is_present_of_owning_dummy = false;
+            // Whether that dummy is an optional dummy of a bind(C) procedure
+            bool is_present_of_bindc_dummy = false;
             if( i >= (int)x.n_args || x.m_args[i].m_value == nullptr ) {
                 is_present = ASRUtils::EXPR(ASR::make_LogicalConstant_t(
                     al, x.m_args[0].loc, false, logical_t));
@@ -731,6 +777,7 @@ bool fill_new_args(Vec<ASR::call_arg_t>& new_args, Allocator& al,
                             static_cast<int64_t>(ASRUtils::IntrinsicElementalFunctions::Present),
                             present_args.p, present_args.n, 0, logical_t, nullptr));
                         is_present_of_owning_dummy = true;
+                        is_present_of_bindc_dummy = true;
                     }
                     if( k_found ) {
                         break;
@@ -762,6 +809,10 @@ bool fill_new_args(Vec<ASR::call_arg_t>& new_args, Allocator& al,
             }
             if( is_present_of_owning_dummy ) {
                 associate_maybe_absent_target_with_pointer(al, new_args.p[new_args.n - 1],
+                    func_arg_j, is_present, scope, pass_result);
+            }
+            if( is_present_of_bindc_dummy ) {
+                copy_maybe_absent_bindc_dummy_for_value(al, new_args.p[new_args.n - 1],
                     func_arg_j, is_present, scope, pass_result);
             }
             ASR::call_arg_t present_arg;
