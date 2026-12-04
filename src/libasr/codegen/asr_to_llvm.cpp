@@ -10952,6 +10952,23 @@ public:
                     ptr = llvm_utils->declare_global_string(ASRUtils::get_string_type(v->m_type),
                             str_initial_value_string, false,
                             v->m_name);
+                } else if (LLVMFinalize::is_stack_allocated_fixed_string(v)) {
+                    ASR::String_t* st = ASRUtils::get_string_type(v->m_type);
+                    int64_t len = 0;
+                    bool ok = ASRUtils::extract_value(st->m_len, len);
+                    LCOMPILERS_ASSERT(ok && len > 0);
+                    (void)ok;
+                    ptr = llvm_utils->create_string(st, v->m_name);
+                    llvm::ArrayType* buf_type = llvm::ArrayType::get(
+                        llvm::Type::getInt8Ty(context), len * st->m_kind);
+                    llvm::Value* buf = builder->CreateAlloca(buf_type, nullptr, std::string(v->m_name) + "_buf");
+                    llvm::Value* buf_ptr = llvm_utils->create_gep2(buf_type, buf, 0);
+                    llvm::Value* data_ptr = llvm_utils->get_string_data(st, ptr, true);
+                    llvm::Value* len_ptr = llvm_utils->get_string_length(st, ptr, true);
+                    builder->CreateStore(buf_ptr, data_ptr);
+                    builder->CreateStore(
+                        llvm::ConstantInt::get(llvm::Type::getInt64Ty(context), len),
+                        len_ptr);
                 } else {
                     // Create String + Set it up
                     ptr = llvm_utils->create_string(ASRUtils::get_string_type(v->m_type), v->m_name);

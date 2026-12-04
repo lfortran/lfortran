@@ -1195,6 +1195,32 @@ class ASRToLLVMVisitor;
             return false;
         }
 
+        static bool is_stack_allocated_fixed_string(const ASR::Variable_t* v) {
+            if (v->m_intent != ASR::intentType::Local ||
+                v->m_storage != ASR::storage_typeType::Default) {
+                return false;
+            }
+            if (!ASRUtils::is_string_only(v->m_type) ||
+                !ASRUtils::is_descriptorString(v->m_type) ||
+                ASRUtils::is_allocatable_or_pointer(v->m_type)) {
+                return false;
+            }
+            if (!v->m_parent_symtab || !v->m_parent_symtab->asr_owner ||
+                !ASR::is_a<ASR::Function_t>(*ASR::down_cast<ASR::symbol_t>(v->m_parent_symtab->asr_owner))) {
+                return false;
+            }
+            ASR::String_t* st = ASRUtils::get_string_type(v->m_type);
+            if (st->m_len_kind != ASR::string_length_kindType::ExpressionLength ||
+                !st->m_len || !ASRUtils::is_value_constant(st->m_len)) {
+                return false;
+            }
+            int64_t len = 0;
+            if (!ASRUtils::extract_value(st->m_len, len) || len <= 0 || st->m_kind <= 0) {
+                return false;
+            }
+            return len <= 4096 / st->m_kind;
+        }
+
     private:
 
 
@@ -1220,6 +1246,7 @@ class ASRToLLVMVisitor;
 
         void finalize_variable(ASR::Variable_t* const v){
             if(not_finalizable_variable(v)) return;
+            if (is_stack_allocated_fixed_string(v)) return;
             if (llvm_utils_->compiler_options.po.stack_arrays &&
                     ASR::is_a<ASR::Array_t>(*v->m_type)) {
                 ASR::ttype_t* element = ASRUtils::extract_type(v->m_type);
