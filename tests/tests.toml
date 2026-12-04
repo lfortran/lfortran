@@ -1973,6 +1973,62 @@ filename = "errors/allocated_05.f90"
 run = true
 
 [[test]]
+filename = "errors/pdt_len_runtime_01.f90"
+run = true
+
+[[test]]
+filename = "errors/pdt_len_runtime_02.f90"
+run = true
+
+[[test]]
+filename = "errors/pdt_len_runtime_03.f90"
+run = true
+
+[[test]]
+filename = "errors/pdt_len_runtime_04.f90"
+run = true
+
+[[test]]
+filename = "errors/pdt_len_runtime_05.f90"
+run = true
+
+[[test]]
+filename = "errors/pdt_len_runtime_06.f90"
+run = true
+
+[[test]]
+filename = "errors/pdt_len_runtime_07.f90"
+run = true
+
+[[test]]
+filename = "errors/pdt_len_runtime_08.f90"
+run = true
+
+[[test]]
+filename = "errors/pdt_len_runtime_09.f90"
+run = true
+
+[[test]]
+filename = "errors/pdt_len_runtime_10.f90"
+run = true
+
+[[test]]
+filename = "errors/pdt_len_runtime_11.f90"
+run = true
+
+[[test]]
+filename = "errors/pdt_len_runtime_12.f90"
+run = true
+
+[[test]]
+filename = "errors/pdt_len_runtime_13.f90"
+run = true
+
+[[test]]
+filename = "errors/pdt_len_runtime_14.f90"
+run = true
+
+[[test]]
 filename = "finalize_01.f90"
 pass = "intent_out_deallocate"
 llvm = true
@@ -3881,6 +3937,15 @@ semantics_only_cc = true
 
 [[test]]
 filename = "errors/continue_compilation_coarrays.f90"
+semantics_only_cc = true
+
+[[test]]
+filename = "errors/continue_compilation_pdt_len.f90"
+semantics_only_cc = true
+
+[[test]]
+filename = "errors/continue_compilation_pdt_len_syntax.f90"
+syntax_only_cc = true
 semantics_only_cc = true
 
 [[test]]
