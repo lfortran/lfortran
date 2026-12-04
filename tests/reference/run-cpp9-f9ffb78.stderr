@@ -1,0 +1,29 @@
+semantic error: Variable 'undeclared_a' is not declared
+  --> tests/errors/cpp9.f90:13:22
+   |
+13 |    over two lines */ undeclared_a
+   |                      ^^^^^^^^^^^^ 'undeclared_a' is undeclared
+
+semantic error: Variable 'undeclared_b' is not declared
+  --> tests/errors/cpp9.f90:15:9
+   |
+15 |    2) + undeclared_b
+   |         ^^^^^^^^^^^^ 'undeclared_b' is undeclared
+
+semantic error: Variable 'undeclared_c' is not declared
+  --> tests/errors/cpp9.f90:17:9
+   |
+17 |    j) + undeclared_c
+   |         ^^^^^^^^^^^^ 'undeclared_c' is undeclared
+
+semantic error: Variable 'undeclared_d' is not declared
+  --> tests/errors/cpp9.f90:19:24
+   |
+19 |    an argument */ 3) + undeclared_d
+   |                        ^^^^^^^^^^^^ 'undeclared_d' is undeclared
+
+semantic error: Variable 'undeclared_e' is not declared
+  --> tests/errors/cpp9.f90:25:5
+   |
+25 | j = undeclared_e + i
+   |     ^^^^^^^^^^^^ 'undeclared_e' is undeclared

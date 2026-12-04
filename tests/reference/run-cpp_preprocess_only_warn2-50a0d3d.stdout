@@ -2,5 +2,7 @@
 ! only the preprocessed output is printed on stdout
 program cpp_preprocess_only_warn2
 implicit none
+
 print *, 1 +  2
+
 end program

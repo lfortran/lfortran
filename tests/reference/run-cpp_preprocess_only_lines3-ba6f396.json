@@ -1,0 +1,13 @@
+{
+    "basename": "run-cpp_preprocess_only_lines3-ba6f396",
+    "cmd": "lfortran --no-color {infile}",
+    "infile": "tests/cpp_preprocess_only_lines3.F",
+    "infile_hash": "22515b58e8fec9c5097ff295047ae3d071d3075f59df6339daac48d4",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": "run-cpp_preprocess_only_lines3-ba6f396.stdout",
+    "stdout_hash": "980ce04c1844050ffcc044d2680840664d826bdb86aa1c2a007cd8f1",
+    "stderr": null,
+    "stderr_hash": null,
+    "returncode": 0
+}
