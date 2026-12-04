@@ -402,26 +402,6 @@ struct LL {
         unsup(__LINE__);
     }
 
-    // An argument of an instantiation: a type if it can be one, else an
-    // expression
-    ast_t* instantiate_symbol() {
-        size_t s = i;
-        Location l;
-        if (K[i] == KW_OPERATOR && K[i+1] == TK_LPAREN) return decl_op();
-        if (is_var_type_start()) {
-            // A type wins over an expression if both are possible
-            try {
-                ast_t *vt = var_type();
-                if (K[i] == TK_COMMA || K[i] == TK_RBRACE) return vt;
-            } catch (const LLUnsupported &) {
-            }
-            i = s;
-        }
-        ast_t *e = expr();
-        l = span(s);
-        return instantiate_arg_expr(m_a, e, l);
-    }
-
     // A script_unit that is not a program unit: a declaration, a statement
     // or an expression at the top level of a file
     ast_t* top_level_item() {

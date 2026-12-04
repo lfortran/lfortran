@@ -89,11 +89,6 @@
     ;
 // An argument of an instantiation: a type if it can be one, else an
 // expression
-%extern instantiate_symbol -> ast_t*
-    : decl_op
-    | var_type
-    | expr
-    ;
 // A subroutine, a function or a module procedure with its prefixes, or else a
 // main program without the PROGRAM statement; in interactive mode, a
 // declaration, a statement or an expression instead of the main program
@@ -918,6 +913,29 @@ rule id_list_opt -> Vec<ast_t*>
 rule instantiate_symbols -> Vec<ast_t*>
     : "{" "}"                       => empty_list()
     | "{" list=instantiate_arg % "," "}" => list
+    ;
+
+// An argument of an instantiation that is a type, `integer(8)` or
+// `type(t)`, and not an expression
+%lookahead is_type_arg
+    : ( ( KW_INTEGER | KW_REAL | KW_COMPLEX | KW_LOGICAL | KW_CHARACTER )
+            ( "*" ( TK_INTEGER | NESTED ) | NESTED )?
+        | KW_BYTE | KW_DOUBLE_PRECISION | KW_DOUBLE_COMPLEX
+        | KW_DOUBLE ( KW_PRECISION | KW_COMPLEX )
+        | ( KW_LIST | KW_SET | KW_DICT | KW_TUPLE ) NESTED
+        | ( KW_TYPE | KW_CLASS ) "("
+            ( "*" | NAME ( NESTED | "*" ( TK_INTEGER | NESTED ) )?
+            | KW_DOUBLE ( KW_PRECISION | KW_COMPLEX ) ) ")"
+        | KW_PROCEDURE "(" ( NAME NESTED? | KW_DOUBLE KW_PRECISION )? ")" )
+      ( "," | "}" )
+    ;
+
+// An argument of an instantiation: a type if it can be one, else an
+// expression
+rule instantiate_symbol -> ast_t*
+    : decl_op
+    | &is_type_arg var_type
+    | e=expr                        => instantiate_arg_expr(m_a, e, @$)
     ;
 
 rule instantiate_arg -> ast_t*
