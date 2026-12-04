@@ -8,6 +8,9 @@ set -x
 
 RE2C=${RE2C:-re2c}
 PYTHON=${PYTHON:-python}
+CMAKE=${CMAKE:-cmake}
+# The build directory of the parser generator (CMake passes its own)
+LLGEN_BUILD_DIR=${LLGEN_BUILD_DIR:-build/llgen}
 
 # Generate the `version` file (sourced: Windows cannot run the script directly)
 source ci/version.sh
@@ -24,8 +27,10 @@ source ci/version.sh
 # Generate the tokenizer and parser
 (cd src/lfortran && "${RE2C}" -W -b parser/tokenizer.re -o parser/tokenizer.cpp)
 (cd src/lfortran && "${RE2C}" -W -b parser/preprocessor.re -o parser/preprocessor.cpp)
-# Generate the rules of the parser and the tokens from the grammar
-"${PYTHON}" src/lfortran/parser/llgen.py src/lfortran/parser/ll_parser.ll src/lfortran/parser/ll_parser_rules.h src/lfortran/parser/tokens.h
+# Build the parser generator (a C program, for the host) and generate the
+# rules of the parser and the tokens from the grammar (its target `generate`)
+"${CMAKE}" -S src/lfortran/parser/llgen -B "${LLGEN_BUILD_DIR}" -DCMAKE_BUILD_TYPE=Release
+"${CMAKE}" --build "${LLGEN_BUILD_DIR}" --config Release --target generate
 
 # Generate the LSP sources
 "${PYTHON}" src/server/generator/generate_lsp_code.py --schema src/server/generator/metaModel.json --target-language c++ --output-dir src/server

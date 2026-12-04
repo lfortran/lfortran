@@ -17,8 +17,23 @@ if (LFORTRAN_BUILD_ALL)
     find_program(LFORTRAN_SHELL NAMES shell bash REQUIRED
         DOC "Bash-compatible shell (Prefix shell or bash) that runs build0.sh")
     message(STATUS "Running build0.sh with ${LFORTRAN_SHELL}")
+    # build0.sh builds the parser generator, a C program for the host, in
+    # this build directory, with the generator of this build. When this
+    # build cross-compiles (a toolchain file, as with emcmake), the compiler
+    # in the environment can be the cross compiler, so it is not used.
+    set(_BUILD0_ENV)
+    if (CMAKE_TOOLCHAIN_FILE)
+        list(APPEND _BUILD0_ENV --unset=CC --unset=CFLAGS --unset=LDFLAGS)
+    endif ()
+    list(APPEND _BUILD0_ENV "RE2C=${RE2C}" "PYTHON=${LFORTRAN_PYTHON}"
+        "CMAKE=${CMAKE_COMMAND}" "LLGEN_BUILD_DIR=${CMAKE_BINARY_DIR}/llgen"
+        "CMAKE_GENERATOR=${CMAKE_GENERATOR}")
+    if (CMAKE_GENERATOR_PLATFORM)
+        list(APPEND _BUILD0_ENV
+            "CMAKE_GENERATOR_PLATFORM=${CMAKE_GENERATOR_PLATFORM}")
+    endif ()
     # Both shells accept --norc; Bash only reads rc files interactively anyway.
-    execute_process(COMMAND "${CMAKE_COMMAND}" -E env "RE2C=${RE2C}" "PYTHON=${LFORTRAN_PYTHON}" "${LFORTRAN_SHELL}" "--norc" "build0.sh" WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} RESULT_VARIABLE _BUILD0_EXIT)
+    execute_process(COMMAND "${CMAKE_COMMAND}" -E env ${_BUILD0_ENV} "${LFORTRAN_SHELL}" "--norc" "build0.sh" WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} RESULT_VARIABLE _BUILD0_EXIT)
     if (NOT _BUILD0_EXIT EQUAL 0)
         message(FATAL_ERROR "Running build0.sh failed (see error above)")
     endif ()

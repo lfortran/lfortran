@@ -1,6 +1,7 @@
 // The LL grammar of Fortran.
 //
-// llgen.py generates the parser from this file (see llgen.py for the format);
+// The parser generator (llgen/) generates the parser from this file (see
+// llgen/llgen.c for the format);
 // ll_parser.cpp has the rest of it: the tokens, the predicates, the functions
 // declared here as %extern and the functions that the actions call. The
 // actions build the AST with the macros of semantics.h.
@@ -64,7 +65,7 @@
 // Functions written by hand (ll_parser.cpp)
 //
 // The alternatives after an %extern describe what the function parses. The
-// parser does not use them; the check of the grammar (`llgen.py --check`)
+// parser does not use them; the check of the grammar (`llgen --check`)
 // does, for what the function can start with and for what can follow the
 // rules that it calls.
 

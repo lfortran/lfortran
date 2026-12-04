@@ -3,9 +3,9 @@ The LL parser of Fortran. Free form is tokenized by the re2c tokenizer
 (tokenizer.re), fixed form by the fixed-form tokenizer
 (fixedform_tokenizer.cpp); the parser is the same for both.
 
-The grammar is in ll_parser.ll. llgen.py generates from it the member
-functions that parse its rules (ll_parser_rules.h), which are included in the
-class `LL` below. This file has the rest of the parser:
+The grammar is in ll_parser.ll. The parser generator (llgen/) generates from
+it the member functions that parse its rules (ll_parser_rules.h), which are
+included in the class `LL` below. This file has the rest of the parser:
 
 * the tokens: the whole file is tokenized first, into arrays. A keyword is
   just a kind of name:

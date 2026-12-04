@@ -116,8 +116,9 @@ operator = Add | Sub | Mul | Div | Pow | Caret
 ```
 
 The build checks the grammar: if a choice in it is decided only by the order
-of the alternatives, `llgen.py` reports the rule and the tokens and the build
-stops. See `Checking the grammar` at the top of *src/lfortran/parser/llgen.py*.
+of the alternatives, the parser generator `llgen` reports the rule and the
+tokens and the build stops. See `Checking the grammar` at the top of
+*src/lfortran/parser/llgen/llgen.c*.
 
 :fontawesome-solid-code:*src/lfortran/parser/semantics.h*
 ```
