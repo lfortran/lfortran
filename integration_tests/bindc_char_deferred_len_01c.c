@@ -91,6 +91,7 @@ int bcdl01_c_drive_opt(void) {
             CFI_type_char, 0, 0, NULL) != CFI_SUCCESS) return 3;
     if (bcdl01_f_opt_alloc((CFI_cdesc_t *) &a) != 1) return 4;
     if (bcdl01_c_check((CFI_cdesc_t *) &a, 1, "made") != 0) return 5;
+    if (CFI_deallocate((CFI_cdesc_t *) &a) != CFI_SUCCESS) return 9;
     if (CFI_establish((CFI_cdesc_t *) &p, NULL, CFI_attribute_pointer,
             CFI_type_char, 0, 0, NULL) != CFI_SUCCESS) return 6;
     if (bcdl01_f_opt_ptr((CFI_cdesc_t *) &p) != 1) return 7;
