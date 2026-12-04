@@ -85,6 +85,12 @@ struct DesignatorPart {
     bool has_args;
 };
 
+// A value of a DATA statement and its repetition count (or null)
+struct DataValue {
+    ast_t *repeat;
+    ast_t *value;
+};
+
 // RESULT and BIND of a function (or null)
 struct FunctionClauses {
     ast_t *result;
@@ -370,32 +376,6 @@ struct LL {
         return v;
     }
 
-    Vec<ast_t*> data_sets() {
-        Vec<ast_t*> sets;
-        LIST_NEW(sets);
-        for (;;) {
-            LIST_ADD(sets, data_set());
-            if (accept(TK_COMMA)) continue;
-            if (is_sep(K[i])) break;
-        }
-        return sets;
-    }
-
-    Vec<ast_t*> data_stmt_value_list() {
-        Vec<ast_t*> v;
-        LIST_NEW(v);
-        do {
-            ast_t *x = data_stmt_constant();
-            if (accept(TK_STAR)) {
-                ast_t *y = data_stmt_constant();
-                REPEAT_LIST_ADD(v, x, y);
-            } else {
-                LIST_ADD(v, x);
-            }
-        } while (accept(TK_COMMA));
-        return v;
-    }
-
     Vec<ast_t*> decl_statements() {
         Vec<ast_t*> v;
         LIST_NEW(v);
@@ -518,44 +498,6 @@ struct LL {
         return statement();
     }
 
-    // contains_block
-    Vec<ast_t*> contains_block() {
-        expect_(KW_CONTAINS, __LINE__);
-        sep();
-        Vec<ast_t*> v;
-        LIST_NEW(v);
-        for (;;) {
-            ast_t *u = sub_or_func();
-            if (u == nullptr) return v;
-            LIST_ADD(v, u);
-        }
-    }
-
-    // subroutine | function | procedure, with its prefixes; null (and
-    // nothing consumed) if none starts here
-    ast_t* sub_or_func() {
-        size_t s = i;
-        Vec<ast_t*> mods = fn_mods();
-        if (K[i] == KW_TEMPLATE) {
-            i++;
-            Vec<ast_t*> mods2 = fn_mods();
-            if (mods.size() == 0) {
-                mods = mods2;
-            } else if (mods2.size() > 0) {
-                mods = concat_prefix(m_a, mods, mods2);
-            }
-            return templated_unit(s, mods);
-        }
-        if (K[i] == KW_PROCEDURE && mods.size() > 0) {
-            return module_procedure(s, mods);
-        }
-        if (K[i] == KW_SUBROUTINE || K[i] == KW_FUNCTION) {
-            return subprogram(s, mods);
-        }
-        i = s;
-        return nullptr;
-    }
-
     // A script_unit that is not a program unit: a declaration, a statement
     // or an expression at the top level of a file
     ast_t* top_level_item() {
@@ -676,6 +618,35 @@ struct LL {
         Vec<FnArg> v;
         LIST_NEW(v);
         return v;
+    }
+
+    Vec<ast_t*> prepend(ast_t *x, const Vec<ast_t*> &v) {
+        Vec<ast_t*> r;
+        r.reserve(m_a, v.size() + 1);
+        r.push_back(m_a, x);
+        for (size_t k = 0; k < v.size(); k++) r.push_back(m_a, v[k]);
+        return r;
+    }
+
+    // The values of a DATA statement, with the repetitions `r*c`
+    Vec<ast_t*> data_values(Vec<DataValue> &values) {
+        Vec<ast_t*> v;
+        LIST_NEW(v);
+        for (size_t k = 0; k < values.size(); k++) {
+            if (values[k].repeat) {
+                REPEAT_LIST_ADD(v, values[k].repeat, values[k].value);
+            } else {
+                LIST_ADD(v, values[k].value);
+            }
+        }
+        return v;
+    }
+
+    // The prefixes of a templated unit, before and after `template`
+    Vec<ast_t*> join_mods(Vec<ast_t*> mods, Vec<ast_t*> &mods2) {
+        if (mods.size() == 0) return mods2;
+        if (mods2.size() == 0) return mods;
+        return concat_prefix(m_a, mods, mods2);
     }
 
     Vec<ast_t*> two_items(ast_t *x, ast_t *y) {

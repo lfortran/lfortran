@@ -32,6 +32,22 @@
         | KW_PROCEDURE ) "("
     ;
 
+// After at least one prefix, a subroutine, a function, a templated unit or
+// a module procedure starts here
+%lookahead is_subprogram
+    : ( KW_ELEMENTAL | KW_IMPURE | KW_MODULE | KW_PURE | KW_RECURSIVE
+        | KW_NON_RECURSIVE | KW_INTEGER | KW_REAL | KW_COMPLEX | KW_LOGICAL
+        | KW_CHARACTER | KW_BYTE | KW_DOUBLE_PRECISION | KW_DOUBLE_COMPLEX
+        | KW_DOUBLE | KW_PRECISION | KW_LIST | KW_SET | KW_DICT | KW_TUPLE
+        | KW_TYPE | KW_CLASS )
+      ( KW_ELEMENTAL | KW_IMPURE | KW_MODULE | KW_PURE | KW_RECURSIVE
+        | KW_NON_RECURSIVE | KW_INTEGER | KW_REAL | KW_COMPLEX | KW_LOGICAL
+        | KW_CHARACTER | KW_BYTE | KW_DOUBLE_PRECISION | KW_DOUBLE_COMPLEX
+        | KW_DOUBLE | KW_PRECISION | KW_LIST | KW_SET | KW_DICT | KW_TUPLE
+        | KW_TYPE | KW_CLASS | NESTED | "*" | TK_INTEGER )*
+      ( KW_SUBROUTINE | KW_FUNCTION | KW_TEMPLATE | KW_PROCEDURE )
+    ;
+
 // After the `[` of an array constructor: `::` comes before the bracket that
 // closes it, as in `[integer :: 1, 2]`
 %lookahead array_constructor_has_type
@@ -70,15 +86,6 @@
 %extern statement -> ast_t*
     : TK_LABEL? statement1 sep
     ;
-// The data_set_list of a DATA statement, and the values of one set, which
-// can be repeated
-%extern data_sets -> Vec<ast_t*>
-    : data_set ( ","? data_set )*
-    ;
-%extern data_stmt_value_list -> Vec<ast_t*>
-    : data_stmt_constant ( "*" data_stmt_constant )?
-      ( "," data_stmt_constant ( "*" data_stmt_constant )? )*
-    ;
 // The statements of the DO loop with the label of the token `lab`, up to and
 // including the statement that has the label
 %extern labeled_do_body -> Vec<ast_t*>
@@ -107,18 +114,11 @@
     | var_type
     | expr
     ;
-// CONTAINS and the subprograms after it
-%extern contains_block -> Vec<ast_t*> first: KW_CONTAINS
-    : KW_CONTAINS sep
-      ( fn_mods ( KW_TEMPLATE fn_mods templated_unit | module_procedure
-        | subprogram ) )*
-    ;
 // A subroutine, a function or a module procedure with its prefixes, or else a
 // main program without the PROGRAM statement; in interactive mode, a
 // declaration, a statement or an expression instead of the main program
 %extern subprogram_or_main -> ast_t*
-    : fn_mods ( KW_TEMPLATE fn_mods templated_unit | module_procedure
-        | subprogram )
+    : sub_or_func
     | main_program
     | KW_END_PROGRAM sep
     | TK_LABEL ( KW_END | KW_END_PROGRAM | KW_ENDPROGRAM ) sep
@@ -547,9 +547,25 @@ rule data_object_next? -> ast_t*
     : ![ NAME "=" | KW_INTEGER ] o=data_object "," => o
     ;
 
+// The data_set_list of a DATA statement, where the commas are optional
+rule data_sets -> Vec<ast_t*>
+    : x=data_set xs=data_set_next*  => prepend(x, xs)
+    ;
+
+// A name after a set is the next set, not the end name of a named statement
+rule data_set_next? -> ast_t*
+    : %prefer ","? data_set
+    ;
+
 rule data_set -> ast_t*
-    : objects=data_object % "," "/" values=data_stmt_value_list "/"
-                                    => DATA(objects, values, @$)
+    : objects=data_object % "," "/" values=data_stmt_value % "," "/"
+                                    => DATA(objects, data_values(values), @$)
+    ;
+
+// A value of a DATA statement, `r*c` if it is repeated
+rule data_stmt_value -> DataValue
+    : x=data_stmt_constant has=( "*" y=data_stmt_constant )?
+                                    => has ? DataValue{x, y} : DataValue{nullptr, x}
     ;
 
 rule signed_numeric_constant -> ast_t*
@@ -1144,13 +1160,18 @@ rule type_with_kind(size_t s, decl_typeType type) -> ast_t*
 // location of the type inside `procedure(real(8))` is the one of the whole
 // var_type.
 rule var_type -> ast_t*
-    : intrinsic_type_spec
+    : data_type
     | KW_PROCEDURE "(" ")"          => ATTR_TYPE(Procedure, @$)
     | KW_PROCEDURE "(" t=procedure_type_kw kind=paren_kind_args ")"
         => ATTR_TYPE_ATTR(Procedure, attr_type(t, kind, @$), @$)
     | KW_PROCEDURE "(" KW_DOUBLE KW_PRECISION ")"
         => ATTR_TYPE_ATTR(Procedure, ATTR_TYPE(DoublePrecision, @$), @$)
     | KW_PROCEDURE "(" n=id ")"     => ATTR_TYPE_NAME(Procedure, n, @$)
+    ;
+
+// A type that is not a procedure
+rule data_type -> ast_t*
+    : intrinsic_type_spec
     | KW_TYPE "(" "*" ")"           => ATTR_TYPE_STAR(Type, Asterisk, @$)
     | KW_TYPE "(" it=intrinsic_type_spec ")"
                                     => ATTR_TYPE_ATTR(Type, it, @$)
@@ -1476,7 +1497,7 @@ rule fn_mod? -> ast_t*
     | KW_PURE                       => SIMPLE_ATTR(Pure, @$)
     | KW_RECURSIVE                  => SIMPLE_ATTR(Recursive, @$)
     | KW_NON_RECURSIVE              => SIMPLE_ATTR(NonRecursive, @$)
-    | &is_var_type_start var_type
+    | &is_var_type_start data_type
     ;
 
 rule fn_mods -> Vec<ast_t*>
@@ -1553,6 +1574,24 @@ rule end_blockdata -> void
     | ( KW_END_BLOCK_DATA | KW_ENDBLOCKDATA ) id?
     ;
 
+// CONTAINS and the subprograms after it
+rule contains_block -> Vec<ast_t*>
+    : KW_CONTAINS sep list=sub_or_func* => list
+    ;
+
+// A subroutine, a function, a module procedure or a templated unit, with
+// its prefixes
+rule sub_or_func? -> ast_t*
+    : &is_subprogram ms=fn_mod+
+        ( KW_TEMPLATE mods=fn_mods u=templated_unit(@, join_mods(ms, mods))
+            => u
+        | u=module_procedure(@, ms) => u
+        | u=subprogram(@, ms) => u
+        )
+    | KW_TEMPLATE mods=fn_mods u=templated_unit(@, mods) => u
+    | subprogram(@, empty_list())
+    ;
+
 rule contains_block_opt -> Vec<ast_t*>
     : contains_block
     |                               => empty_list()
@@ -1572,7 +1611,7 @@ rule program -> ast_t*
 
 // The subroutine or function that starts at token `s` with the prefixes
 // `mods`
-rule subprogram(size_t s, Vec<ast_t*> &mods) -> ast_t*
+rule subprogram(size_t s, Vec<ast_t*> mods) -> ast_t*
     : KW_SUBROUTINE name=id args=sub_args b=bind? sp=sep decls=decl_statements
         ( contains=contains_block end=end_subroutine ^ sp2=sep
             => subroutine(mods, name, args, b, TRIVIA(sp, sp2, @^), decls, CONTAINS_END2(m_a, contains, end), @^)
@@ -1597,7 +1636,7 @@ rule function_clauses -> FunctionClauses
 
 // A module procedure, `module procedure name ... end procedure`, that starts
 // at token `s`. Its location includes the separator after it.
-rule module_procedure(size_t s, Vec<ast_t*> &mods) -> ast_t*
+rule module_procedure(size_t s, Vec<ast_t*> mods) -> ast_t*
     : KW_PROCEDURE name=id args=sub_args sp=sep decls=decl_statements
         ( contains=contains_block end=end_procedure sp2=sep
             => PROCEDURE(mods, name, args, TRIVIA(sp, sp2, @$), decls, CONTAINS_END2(m_a, contains, end), @$)
@@ -1607,7 +1646,7 @@ rule module_procedure(size_t s, Vec<ast_t*> &mods) -> ast_t*
     ;
 
 // A templated subroutine or function, after `template` and its prefixes
-rule templated_unit(size_t s, Vec<ast_t*> &mods) -> ast_t*
+rule templated_unit(size_t s, Vec<ast_t*> mods) -> ast_t*
     : KW_SUBROUTINE name=id "{" temp_args=id % "," "}" args=sub_args b=bind?
         sp=sep decls=decl_statements end=end_subroutine ^ sp2=sep
         => TEMPLATED_SUBROUTINE1(mods, name, temp_args, args, b, TRIVIA(sp, sp2, @^), decls, end, @^)
