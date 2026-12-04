@@ -305,6 +305,36 @@ unsigned char *identifier_end(unsigned char *name) {
     return name;
 }
 
+// Parses the parameter list of a function-like macro definition, which
+// starts at `cur` just after its `(`, into `args` as cpp does: a
+// comma-separated list of distinct identifiers, separated by blanks and
+// comments. Returns "" with `cur` just after the closing `)`, or the error in
+// the list with `cur` at the offending parameter or character.
+std::string parse_macro_parameters(unsigned char *&cur,
+        std::vector<std::string> &args) {
+    skip_directive_space(cur);
+    while (*cur != ')') {
+        unsigned char *arg_end = identifier_end(cur);
+        if (arg_end == cur) return "syntax error in macro parameter list";
+        std::string arg((char *)cur, arg_end - cur);
+        if (std::find(args.begin(), args.end(), arg) != args.end()) {
+            return "duplicate macro parameter '" + arg + "'";
+        }
+        args.push_back(arg);
+        cur = arg_end;
+        skip_directive_space(cur);
+        if (*cur == ',') {
+            cur++;
+            skip_directive_space(cur);
+            if (*cur == ')') return "syntax error in macro parameter list";
+        } else if (*cur != ')') {
+            return "syntax error in macro parameter list";
+        }
+    }
+    cur++;
+    return "";
+}
+
 // Defines the macro of the `-D` command line `option` as cpp does: as the
 // directive `#define NAME 1` for `-DNAME`, or `#define NAME body` for
 // `-DNAME=body`, where NAME may be followed by a parameter list, as in
@@ -328,29 +358,8 @@ std::string define_command_line_macro(cpp_symtab &macro_definitions,
     if (*cur == '(') {
         md.function_like = true;
         cur++;
-        skip_directive_space(cur);
-        while (*cur != ')') {
-            unsigned char *arg_end = identifier_end(cur);
-            if (arg_end == cur) return "syntax error in macro parameter list";
-            std::string arg((char *)cur, arg_end - cur);
-            if (std::find(md.args.begin(), md.args.end(), arg)
-                    != md.args.end()) {
-                return "duplicate macro parameter '" + arg + "'";
-            }
-            md.args.push_back(arg);
-            cur = arg_end;
-            skip_directive_space(cur);
-            if (*cur == ',') {
-                cur++;
-                skip_directive_space(cur);
-                if (*cur == ')') {
-                    return "syntax error in macro parameter list";
-                }
-            } else if (*cur != ')') {
-                return "syntax error in macro parameter list";
-            }
-        }
-        cur++;
+        std::string error = parse_macro_parameters(cur, md.args);
+        if (!error.empty()) return error;
     }
     skip_blanks(cur);
     md.expansion = std::string((char *)cur);
@@ -370,23 +379,6 @@ std::string define_command_line_macro(cpp_symtab &macro_definitions,
             + " directive", loc);
     }
     throw PreprocessorError("macro names must be identifiers", loc);
-}
-
-// Parse a macro declaration argument, e.g. in:
-// f(a,b, c,  d /* e */ )
-std::string parse_argument(unsigned char *string_start, unsigned char *old_cur, unsigned char *&cur) {
-    skip_directive_space(cur);
-    unsigned char *start = cur;
-    while (std::isalnum(*cur) || *cur == '_') cur++;
-    std::string arg((char *)start, cur - start);
-    skip_directive_space(cur);
-    if (*cur == '\0') {
-        Location loc;
-        loc.first = source_offset(old_cur - string_start);
-        loc.last = loc.first;
-        throw PreprocessorError("Argument list is not closed with ')'", loc);
-    }
-    return arg;
 }
 
 void consume_string_literal(std::string &arg, unsigned char *&cur,
@@ -526,8 +518,7 @@ std::string parse_argument2(unsigned char *string_start, unsigned char *old_cur,
 }
 
 std::vector<std::string> parse_arguments(unsigned char *string_start,
-        unsigned char *&cur, bool skip_spaces,
-        CPPTokenMode token_mode=CPPTokenMode::Fortran,
+        unsigned char *&cur, CPPTokenMode token_mode=CPPTokenMode::Fortran,
         const CPPStringTokens *input_tokens=nullptr,
         std::vector<CPPStringTokens> *argument_tokens=nullptr) {
     std::vector<std::string> args;
@@ -538,12 +529,8 @@ std::vector<std::string> parse_arguments(unsigned char *string_start,
     // `M()` has one (empty) argument and `M(a,)` has two.
     for (;;) {
         CPPStringTokens tokens;
-        if (skip_spaces) {
-            args.push_back(parse_argument(string_start, old_cur, cur));
-        } else {
-            args.push_back(parse_argument2(string_start, old_cur, cur, token_mode,
-                input_tokens, &tokens));
-        }
+        args.push_back(parse_argument2(string_start, old_cur, cur, token_mode,
+            input_tokens, &tokens));
         if (argument_tokens) argument_tokens->push_back(std::move(tokens));
         if (*cur != ',') break;
         cur++;
@@ -1368,29 +1355,36 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 drop_input(lm, output, input, cur-string_start);
                 continue;
             }
-            "#" directive_space* "define" directive_space+ @t1 name @t2 '(' directive_space* ')' whitespace? @t3 [^\n\x00]* @t4 newline  {
-                t4 = directive_end(string_start, t3, cur);
-                if (!branch_enabled) continue;
-                std::string macro_name = token(t1, t2),
-                        macro_subs = token(t3, t4);
+            // A function-like macro: its parameter list is parsed here, so
+            // that an invalid one is reported instead of being left to the
+            // Fortran tokenizer
+            "#" directive_space* "define" directive_space+ @t1 name @t2 '(' {
+                if (!branch_enabled) {
+                    directive_end(string_start, cur, cur);
+                    continue;
+                }
+                std::string macro_name = token(t1, t2);
                 CPPMacro fn;
                 fn.function_like = true;
-                fn.args = {};
-                fn.expansion = macro_subs;
-                macro_definitions[macro_name] = fn;
-                drop_input(lm, output, input, cur-string_start);
-                continue;
-            }
-            "#" directive_space* "define" directive_space+ @t1 name @t2 '(' directive_space* name directive_space* (',' directive_space* name directive_space*)* ')' whitespace? @t3 [^\n\x00]* @t4 newline  {
-                t4 = directive_end(string_start, t3, cur);
-                if (!branch_enabled) continue;
-                std::string macro_name = token(t1, t2),
-                        macro_subs = token(t3, t4);
-                std::vector<std::string> args = parse_arguments(string_start, t2, true);
-                CPPMacro fn;
-                fn.function_like = true;
-                fn.args = args;
-                fn.expansion = macro_subs;
+                unsigned char *body = cur;
+                std::string error = parse_macro_parameters(body, fn.args);
+                if (!error.empty() && body[0] == '.' && body[1] == '.'
+                        && body[2] == '.') {
+                    // Variadic macros are not supported yet: as before,
+                    // the directive is left to the Fortran tokenizer, which
+                    // warns that it is ignored
+                    cur = tok + 1;
+                    output += '#';
+                    continue;
+                }
+                if (!error.empty()) {
+                    Location loc;
+                    loc.first = source_offset(body - string_start);
+                    loc.last = loc.first;
+                    throw PreprocessorError(error, loc);
+                }
+                skip_blanks(body);
+                fn.expansion = token(body, directive_end(string_start, body, cur));
                 macro_definitions[macro_name] = fn;
 
                 drop_input(lm, output, input, cur-string_start);
@@ -1816,7 +1810,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                             std::vector<CPPStringTokens> argument_tokens;
                             if (open_args.empty()) {
                                 cur = skip_to_arguments(cur);
-                                args = parse_arguments(string_start, cur, false, token_mode,
+                                args = parse_arguments(string_start, cur, token_mode,
                                     &input_string_tokens, &argument_tokens);
                                 if (*cur != ')') {
                                     Location loc;
@@ -1829,7 +1823,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                             } else {
                                 unsigned char *args_start = (unsigned char *)&open_args[0];
                                 unsigned char *args_cur = args_start;
-                                args = parse_arguments(args_start, args_cur, false, token_mode,
+                                args = parse_arguments(args_start, args_cur, token_mode,
                                     &open_args_tokens, &argument_tokens);
                                 LCOMPILERS_ASSERT(args_cur + 1 == args_start + open_args.size())
                                 open_args.clear();
