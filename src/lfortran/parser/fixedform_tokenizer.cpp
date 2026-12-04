@@ -2401,6 +2401,15 @@ struct FixedFormRecursiveDescent {
         auto next = cur;
         while (*cur != '\0') {
             // eat_label(cur);
+            if (next_is_eol(cur)) {
+                // An empty line holds no global scope entity, it is a
+                // separator as in free form. The source is just "\n" if it
+                // is empty after preprocessing and prescanning, e.g. it has
+                // only comment lines.
+                push_token_advance(cur, "\n");
+                next = cur;
+                continue;
+            }
             next_line(next);
             lex_global_scope_item(cur, continue_compilation, diagnostics);
             next = cur;
