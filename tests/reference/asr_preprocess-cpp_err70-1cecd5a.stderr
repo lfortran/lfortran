@@ -1,0 +1,7 @@
+C preprocessor error: invalid -D option 'F(1)=x': syntax error in macro parameter list
+
+C preprocessor error: invalid -D option 'G(a,a)=a': duplicate macro parameter 'a'
+
+C preprocessor error: invalid -D option 'H(a=1': syntax error in macro parameter list
+
+C preprocessor error: invalid -D option '1X': macro names must be identifiers

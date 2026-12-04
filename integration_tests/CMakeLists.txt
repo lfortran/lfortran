@@ -6422,6 +6422,14 @@ RUN(NAME cpp_pre_95 LABELS gfortran llvm
     EXTRA_ARGS --cpp
     GFORTRAN_ARGS -cpp)
 
+RUN(NAME cpp_pre_130 LABELS gfortran llvm
+    EXTRA_ARGS --cpp "-DPLUS1(a)=a+1" "-DMUL(a,b)=a*b"
+        "-DSUB( a , b )= a - b" "-DANSWER()=42" "-DONE(a)"
+        "-DTWICE(a)=a + a" -DOBJ=3
+    GFORTRAN_ARGS -cpp "-DPLUS1(a)=a+1" "-DMUL(a,b)=a*b"
+        "-DSUB( a , b )= a - b" "-DANSWER()=42" "-DONE(a)"
+        "-DTWICE(a)=a + a" -DOBJ=3)
+
 RUN(NAME dabs_01 LABELS gfortran llvmImplicit)
 
 RUN(NAME minpack_03 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
