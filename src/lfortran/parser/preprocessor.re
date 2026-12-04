@@ -667,6 +667,23 @@ void interval_end_type_0(LocationManager &lm, size_t output_len,
     interval_end(lm, output_len, input_len, input_interval_len, 0);
 }
 
+// Ends the 1:1 interval where the output drops the input up to `input_end`:
+// a directive and the lines of a skipped group before it. Like cpp, the
+// output keeps each dropped newline, mapped to it, so that the output lines
+// stay the lines of the input.
+void drop_input(LocationManager &lm, std::string &output,
+        const std::string &input, size_t input_end) {
+    const LocationManager::FileLocations &fl = lm.files.back();
+    size_t pos = fl.in_start0.back() + (output.size() - fl.out_start0.back());
+    for (; pos < input_end; pos++) {
+        if (input[pos] == '\n') {
+            interval_end_type_0(lm, output.size(), pos);
+            output += '\n';
+        }
+    }
+    interval_end_type_0(lm, output.size(), input_end);
+}
+
 enum class DirectiveType {
     If,
     Ifdef,
@@ -1107,8 +1124,52 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
         }
         return false;
     };
+    // Like the spliced newlines (`splice_lines()`), the newlines that a
+    // comment or a macro invocation spanning lines drops are emitted after
+    // the end of the output line, which they do not split, so that the
+    // following lines keep their line numbers. The input [start, cur) was
+    // replaced by the output from `output_start`; the newlines that the
+    // replacement kept (such as after a `&` continuation in an argument) are
+    // not dropped, and the newlines still pending follow the first of them.
+    size_t pending_newlines = 0;
+    size_t pending_start = 0;
+    auto add_pending_newlines = [&](unsigned char *start, size_t output_start) {
+        if (macro_expansion) return;
+        size_t n = std::count(start, cur, '\n');
+        size_t kept = std::count(output.begin() + output_start, output.end(), '\n');
+        if (pending_newlines > 0 && kept > 0) {
+            output.insert(output.find('\n', output_start) + 1,
+                pending_newlines, '\n');
+            pending_newlines = 0;
+        }
+        if (n <= kept) return;
+        if (pending_newlines == 0) pending_start = output.size();
+        pending_newlines += n - kept;
+    };
+    auto emit_pending_newlines = [&](size_t input_pos) {
+        interval_end_type_0(lm, output.size(), input_pos);
+        output.append(pending_newlines, '\n');
+        interval_end_type_0(lm, output.size(), input_pos);
+        pending_newlines = 0;
+    };
+    // A character literal continued over lines: the pending newlines follow
+    // its first newline
+    auto append_literal = [&](unsigned char *start) {
+        unsigned char *newline = std::find(start, cur, '\n');
+        if (pending_newlines == 0 || newline == cur) {
+            output.append(token(start, cur));
+            return;
+        }
+        output.append(token(start, newline + 1));
+        emit_pending_newlines(newline + 1 - string_start);
+        output.append(token(newline + 1, cur));
+    };
     try {
     for (;;) {
+        if (pending_newlines > 0 && output.size() > pending_start
+                && output.back() == '\n') {
+            emit_pending_newlines(cur - string_start);
+        }
         unsigned char *tok = cur;
         unsigned char *mar;
         unsigned char *t1, *t2, *t3, *t4, *t5;
@@ -1227,7 +1288,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
             // C-style comments) has no effect.
             "#" whitespace? (comment whitespace?)* newline {
                 if (!branch_enabled) continue;
-                output.append("\n");
+                drop_input(lm, output, input, cur-string_start);
                 continue;
             }
             line_control_space = [ \t\v\f\r] | multi_line_comment;
@@ -1304,7 +1365,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 fn.expansion = macro_subs;
                 macro_definitions[macro_name] = fn;
 
-                interval_end_type_0(lm, output.size(), cur-string_start);
+                drop_input(lm, output, input, cur-string_start);
                 continue;
             }
             "#" directive_space* "define" directive_space+ @t1 name @t2 '(' directive_space* ')' whitespace? @t3 [^\n\x00]* @t4 newline  {
@@ -1317,7 +1378,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 fn.args = {};
                 fn.expansion = macro_subs;
                 macro_definitions[macro_name] = fn;
-                interval_end_type_0(lm, output.size(), cur-string_start);
+                drop_input(lm, output, input, cur-string_start);
                 continue;
             }
             "#" directive_space* "define" directive_space+ @t1 name @t2 '(' directive_space* name directive_space* (',' directive_space* name directive_space*)* ')' whitespace? @t3 [^\n\x00]* @t4 newline  {
@@ -1332,7 +1393,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 fn.expansion = macro_subs;
                 macro_definitions[macro_name] = fn;
 
-                interval_end_type_0(lm, output.size(), cur-string_start);
+                drop_input(lm, output, input, cur-string_start);
                 continue;
             }
             "#" directive_space* "undef" directive_space+ @t1 name @t2 directive_rest newline  {
@@ -1344,7 +1405,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                     macro_definitions.erase(search);
                 }
 
-                interval_end_type_0(lm, output.size(), cur-string_start);
+                drop_input(lm, output, input, cur-string_start);
                 continue;
             }
             "#" directive_space* "ifdef" directive_space+ @t1 name @t2 [^\n\x00]* newline {
@@ -1371,7 +1432,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 ConditionalDirective_stack.push_back(ifdef);
                 if (!ifdef.active) continue;
 
-                interval_end_type_0(lm, output.size(), cur-string_start);
+                drop_input(lm, output, input, cur-string_start);
                 continue;
             }
             "#" directive_space* "ifndef" directive_space+ @t1 name @t2 [^\n\x00]* newline {
@@ -1398,7 +1459,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 ConditionalDirective_stack.push_back(ifndef);
                 if (!ifndef.active) continue;
 
-                interval_end_type_0(lm, output.size(), cur-string_start);
+                drop_input(lm, output, input, cur-string_start);
                 continue;
             }
             // An #ifdef or #ifndef not followed by a name is an error, but
@@ -1453,7 +1514,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 ConditionalDirective_stack.push_back(if_directive);
                 if (!if_directive.active) continue;
 
-                interval_end_type_0(lm, output.size(), cur-string_start);
+                drop_input(lm, output, input, cur-string_start);
                 continue;
             }
             "#" directive_space* "else" @t1 directive_rest newline  {
@@ -1484,7 +1545,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                     continue;
                 }
 
-                interval_end_type_0(lm, output.size(), cur-string_start);
+                drop_input(lm, output, input, cur-string_start);
                 continue;
             }
             // #elifdef NAME and #elifndef NAME (C23) are #elif defined(NAME)
@@ -1542,7 +1603,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                     continue;
                 }
 
-                interval_end_type_0(lm, output.size(), cur-string_start);
+                drop_input(lm, output, input, cur-string_start);
                 continue;
             }
             "#" directive_space* "endif" @t1 directive_rest newline  {
@@ -1561,7 +1622,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                     continue;
                 }
 
-                interval_end_type_0(lm, output.size(), cur-string_start);
+                drop_input(lm, output, input, cur-string_start);
                 continue;
             }
             "#" directive_space* "warning" @t1 directive_rest newline {
@@ -1576,7 +1637,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                     "#warning " + msg, diag::Level::Warning,
                     diag::Stage::CPreprocessor,
                     { diag::Label("", {loc}) }));
-                interval_end_type_0(lm, output.size(), cur-string_start);
+                drop_input(lm, output, input, cur-string_start);
                 continue;
             }
             "#" directive_space* "error" @t1 directive_rest newline {
@@ -1724,6 +1785,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
 
                     // Prepare the start of the interval
                     interval_end_type_0(lm, output.size(), tok-string_start);
+                    size_t replacement_start = output.size();
 
                     size_t name_size = t.size();
                     Location name_loc;
@@ -1950,6 +2012,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                         LCOMPILERS_ASSERT(macro_definitions[t].function_like);
                     }
 
+                    add_pending_newlines(tok, replacement_start);
                     // Prepare the end of the interval
                     interval_end(lm, output.size(), cur-string_start,
                         name_size, 1);
@@ -1963,7 +2026,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 bool closed = scan_literal(cur, *tok);
                 if (!branch_enabled) continue;
                 if (!closed) open_quote = *tok;
-                output.append(token(tok, cur));
+                append_literal(tok);
                 continue;
             }
             "/*" {
@@ -1976,6 +2039,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 cur++;
                 if (!branch_enabled) continue;
                 interval_end_type_0(lm, output.size(), cur-string_start);
+                add_pending_newlines(tok, output.size());
                 continue;
             }
         */
@@ -1984,6 +2048,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
         diagnostics.add(e.d);
         return fail();
     }
+    if (pending_newlines > 0) emit_pending_newlines(input.size());
     lm.files.back().out_start0.push_back(source_offset(output.size()));
     lm.files.back().in_start0.push_back(source_offset(input.size()));
     // The just created interval ID:

@@ -1,0 +1,41 @@
+! The -E output keeps the lines of the source: the newlines of a C comment
+! or a macro invocation that spans lines become blank lines after the
+! output line, which is not split. The newlines that the expansion keeps,
+! after a `&` continuation or a `!` comment, are not added again. Inside a
+! continued character literal or expansion, they follow its first newline
+
+program cpp_preprocess_only_lines2
+
+
+implicit none
+integer :: i, j
+character(len=10) :: s
+i = 1 +  2
+
+j = i  + 3
+
+
+   j = j + 1
+
+i = ((i) + (  j))
+
+j = ((i) + (    1))
+
+
+! GFortran's traditional-mode preprocessor joins these lines into `( & 0)`
+i = ((i) + ( &
+   0))
+j = ((j) + ( & ! a comment
+   0))
+i = i +  ((1) + ( &
+
+   -1))
+
+s = 'ab' //  'cd&
+
+   &ef'
+if (i /= 10) error stop
+if (j /= 11) error stop
+if (s /= 'abcdef') error stop
+print *, i, j, s
+end program

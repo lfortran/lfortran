@@ -1,0 +1,22 @@
+C The -E output keeps the lines of the source in fixed form: the
+C newlines of a macro invocation that spans lines stay in the expansion
+C and are not added again after the output line
+
+      program cpp_preprocess_only_lines3
+      implicit none
+      integer :: i, j
+
+C GFortran's traditional-mode preprocessor joins the continuation lines
+      i = ((1) + (
+     &  2))
+      j = ((i) + (
+     &  ((3) + (
+     &  4))))
+
+
+
+
+      if (i /= 3) error stop
+      if (j /= 10) error stop
+      print *, i, j
+      end program

@@ -2,5 +2,7 @@
 ! preprocessed output on stdout) and the exit status is zero
 program cpp_preprocess_only_warn1
 implicit none
+
 print *, 1 +  2
+
 end program

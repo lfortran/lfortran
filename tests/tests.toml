@@ -542,6 +542,11 @@ filename = "errors/cpp8.f90"
 asr_preprocess = true
 
 [[test]]
+filename = "errors/cpp9.f90"
+options = "--cpp"
+continue_compilation = true
+
+[[test]]
 filename = "errors/cpp_err1.f90"
 asr_preprocess = true
 
@@ -763,6 +768,21 @@ options = "-E"
 filename = "warnings/cpp_preprocess_only_warn2.f90"
 run = true
 options = "-E --no-warnings"
+
+[[test]]
+filename = "cpp_preprocess_only_lines1.F90"
+run = true
+options = "-E"
+
+[[test]]
+filename = "cpp_preprocess_only_lines2.F90"
+run = true
+options = "-E"
+
+[[test]]
+filename = "cpp_preprocess_only_lines3.F"
+run = true
+options = "--fixed-form -E"
 
 [[test]]
 filename = "warnings/cpp_include_warn1.f90"
