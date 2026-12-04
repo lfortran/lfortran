@@ -2,11 +2,11 @@
     "basename": "fortran-coarray_image_queries_01-8a5171d",
     "cmd": "lfortran --pass=coarray --show-fortran --no-color {infile} -o {outfile} --no-error-banner  --line=-1 --column=-1 --coarray=true",
     "infile": "tests/coarray_image_queries_01.f90",
-    "infile_hash": "bbeca5d09e162c9ab4040b98346626990958152c7f72167c0646ac1a",
+    "infile_hash": "dd3a970425e621f34f39e85b8efa4a605d1501d6705898289b53945f",
     "outfile": null,
     "outfile_hash": null,
     "stdout": "fortran-coarray_image_queries_01-8a5171d.f90",
-    "stdout_hash": "69260e6ca3bec1d7b9d493c81649b90dcec96bd4520eceb1a0c306f2",
+    "stdout_hash": "338e3f3f825e29699f60bf3b670e160d315638181acc31115645b9e5",
     "stderr": null,
     "stderr_hash": null,
     "returncode": 0

@@ -56,7 +56,6 @@ program coarrays_54
         if (num_images(team_number=-1) /= 4) error stop 14
 
         team1_image = this_image()
-        sync all
 
         ! Put every image in a team of its own.
         form team(this_image(), team2)
@@ -75,12 +74,13 @@ program coarrays_54
 
             if (num_images(team_number=-1) /= 4) error stop 22
 
+            sync team (team1)
+            sync team (team2)
+
         end team
 
         if (num_images(team1) /= team1_size) error stop 23
         if (this_image(team1) /= team1_image) error stop 24
-
-        sync all
 
     end team
 

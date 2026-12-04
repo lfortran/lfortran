@@ -28,7 +28,7 @@ call __module_prif_prif_change_team(team)
 me_team = lcompilers_prif_this_image_with_team(team)
 n_team = lcompilers_prif_num_images_with_team(team)
 call __module_prif_prif_end_team()
-n_number = lcompilers_prif_num_images_with_team_number(int(1, kind=8))
+n_number = lcompilers_prif_num_images_with_team_number(int(-1, kind=8))
 print *, me, n, me_team, n_team, n_number
 call __module_prif_prif_stop(.false.)
 

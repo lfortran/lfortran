@@ -8,7 +8,6 @@
 #include <libasr/pass/intrinsic_function_registry.h>
 #include <libasr/pass/intrinsic_subroutine_registry.h>
 #include <libasr/pass/intrinsic_array_function_registry.h>
-#include <functional>
 #include <map>
 #include <set>
 
@@ -979,11 +978,7 @@ class PRIFInterface {
         }
 
         void convert_team_type(const Location &loc, ASR::expr_t *team) {
-            if (team && !ASR::is_a<ASR::Var_t>(*team)) {
-                throw LCompilersException("A team argument must be a variable "
-                    "in coarray lowering");
-            }
-            if (team) {
+            if (team && ASR::is_a<ASR::Var_t>(*team)) {
                 ASR::symbol_t *team_sym = ASR::down_cast<ASR::Var_t>(team)->m_v;
                 LCOMPILERS_ASSERT(ASR::is_a<ASR::Variable_t>(*ASRUtils::symbol_get_past_external(team_sym)));
                 ASR::Variable_t *team_var = ASR::down_cast<ASR::Variable_t>(ASRUtils::symbol_get_past_external(team_sym));
@@ -2690,13 +2685,13 @@ class PRIFInterface {
                 args.p, args.n, nullptr, false));
         }
 
-        // Call a wrapper function around the PRIF query subroutine `get_sub()`
+        // Call a wrapper function around the PRIF query subroutine `sub`
         // (result as last argument), created on first use. `query_arg` of type
         // `arg_type` is passed as the first argument; with `arg_type` null and
         // `has_leading_arg`, that argument is absent.
         ASR::expr_t* make_prif_image_query_call(const Location &loc,
                 ASR::ttype_t *type, const std::string &wrapper_name,
-                const std::function<ASR::symbol_t*()> &get_sub,
+                ASR::symbol_t *sub,
                 const std::string &prif_name,
                 bool has_leading_arg, ASR::ttype_t *arg_type,
                 ASR::symbol_t *arg_type_decl, bool by_value,
@@ -2711,7 +2706,6 @@ class PRIFInterface {
                 ASR::symbol_t *ret_sym = declare_variable(
                     fn_symtab, loc, wrapper_name, int32, ASR::intentType::ReturnVar, nullptr,
                     ASR::abiType::Source, ASR::accessType::Public, ASR::presenceType::Required, false);
-                ASR::symbol_t *sub = get_sub();
 
                 Vec<ASR::expr_t*> wrapper_args; wrapper_args.reserve(al, 1);
                 Vec<ASR::call_arg_t> call_args; call_args.reserve(al, 2);
@@ -2767,7 +2761,7 @@ class PRIFInterface {
             if (arg == nullptr) {
                 return make_prif_image_query_call(loc, type,
                     "lcompilers_prif_num_images",
-                    [&]() { return get_or_create_prif_num_images_sub(loc); },
+                    get_or_create_prif_num_images_sub(loc),
                     "prif_num_images",
                     false, nullptr, nullptr, false, nullptr);
             }
@@ -2779,7 +2773,7 @@ class PRIFInterface {
                 }
                 return make_prif_image_query_call(loc, type,
                     "lcompilers_prif_num_images_with_team_number",
-                    [&]() { return get_or_create_prif_num_images_with_team_number_sub(loc); },
+                    get_or_create_prif_num_images_with_team_number_sub(loc),
                     "prif_num_images_with_team_number",
                     true, int64_type, nullptr, true, arg);
             }
@@ -2787,7 +2781,7 @@ class PRIFInterface {
             convert_team_type(loc, arg);
             return make_prif_image_query_call(loc, type,
                 "lcompilers_prif_num_images_with_team",
-                [&]() { return get_or_create_prif_num_images_with_team_sub(loc); },
+                get_or_create_prif_num_images_with_team_sub(loc),
                 "prif_num_images_with_team",
                 true, ASRUtils::make_StructType_t_util(al, loc, team_type_sym, true),
                 team_type_sym, false, arg);
@@ -2796,7 +2790,7 @@ class PRIFInterface {
         // THIS_IMAGE([TEAM]); `team` is null if absent
         ASR::expr_t* make_prif_this_image_call(const Location &loc, ASR::ttype_t *type,
                 ASR::expr_t *team = nullptr) {
-            auto sub = [&]() { return get_or_create_prif_this_image_no_coarray_sub(loc); };
+            ASR::symbol_t *sub = get_or_create_prif_this_image_no_coarray_sub(loc);
             if (team == nullptr) {
                 return make_prif_image_query_call(loc, type,
                     "lcompilers_prif_this_image", sub, "prif_this_image_no_coarray",
