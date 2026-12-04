@@ -31,7 +31,7 @@ LFortran is a modern interactive Fortran compiler based on LLVM.
 - `--fixed-form`: Use fixed form Fortran source parsing
 - `--fixed-form-infer`: Use heuristics to infer if a file is in fixed form
 - `--no-prescan`: Turn off prescan
-- `--show-prescan`: Show tokens for the given file and exit
+- `--show-prescan`: Show the source code after prescanning (and after C preprocessing with `--cpp`) and exit
 - `--show-tokens`: Show tokens for the given file and exit
 - `--show-ast`: Show AST for the given file and exit
 - `--show-asr`: Show ASR for the given file and exit

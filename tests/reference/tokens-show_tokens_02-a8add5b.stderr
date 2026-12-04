@@ -1,0 +1,11 @@
+warning: #ifdef ignored
+ --> tests/show_tokens_02.f90:3:1
+  |
+3 | #ifdef FOO
+  | ^^^^^^^^^^^ help: use the '--cpp' command line option to preprocess it
+
+warning: #endif ignored
+ --> tests/show_tokens_02.f90:4:1
+  |
+4 | #endif
+  | ^^^^^^^ help: use the '--cpp' command line option to preprocess it

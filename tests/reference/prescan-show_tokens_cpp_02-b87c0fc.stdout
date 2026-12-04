@@ -1,0 +1,6 @@
+programshow_tokens_cpp_02
+integeri
+i=7
+print*,i
+endprogram
+
