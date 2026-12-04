@@ -2975,6 +2975,13 @@ class Generator:
         if g.recover:
             self.emit(k, "try {")
             k += 1
+        last = self.group_call(g.alts[-1], g.line)
+        if last.name in self.rules and self.rules[last.name].nullable \
+                and not self.rules[last.name].hook \
+                and not any(isinstance(it, Pred) for it in g.alts[-1]):
+            # The last alternative tests itself: it is null if it does not
+            # start
+            conds = conds[:-1] + [None]
         for n, (alt, cond) in enumerate(zip(g.alts, conds)):
             call = self.group_call(alt, g.line)
             if cond is None:
