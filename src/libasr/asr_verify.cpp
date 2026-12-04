@@ -1189,6 +1189,31 @@ public:
         }
     }
 
+    // An assumed-length or deferred-length character scalar dummy, or an
+    // assumed-length explicit-shape or assumed-size character array dummy,
+    // of a BIND(C) procedure is passed as a C descriptor, which carries its
+    // length, so its characters are not plain C characters of length 1.
+    void verify_bindc_string_descriptor_dummies(const Function_t &x) {
+        ASR::FunctionType_t *ftype = ASRUtils::get_FunctionType(x);
+        for (size_t i = 0; i < x.n_args; i++) {
+            if (!ASR::is_a<ASR::Var_t>(*x.m_args[i])) continue;
+            ASR::symbol_t *arg_sym = ASRUtils::symbol_get_past_external(
+                ASR::down_cast<ASR::Var_t>(x.m_args[i])->m_v);
+            if (!ASR::is_a<ASR::Variable_t>(*arg_sym)) continue;
+            ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(arg_sym);
+            if (!ASRUtils::is_bindc_string_dummy_with_descriptor(*ftype, *v)) {
+                continue;
+            }
+            require_with_loc(ASRUtils::get_string_type(v->m_type)
+                    ->m_physical_type == ASR::DescriptorString,
+                "Assumed-length or deferred-length character dummy `" +
+                std::string(v->m_name) +
+                "` of bind(c) procedure `" + std::string(x.m_name) +
+                "` must have string physical type \"DescriptorString\"",
+                x.m_args[i]->base.loc);
+        }
+    }
+
     // The number of character dummies of `fn` that are passed with a hidden
     // length (ASRUtils::is_string_dummy_with_hidden_length). Their hidden
     // lengths are its last that many dummies.
@@ -1360,6 +1385,7 @@ public:
                                    x.m_name, x.base.base.loc);
         verify_elemental_arguments(x);
         verify_argument_memory_spaces(x);
+        verify_bindc_string_descriptor_dummies(x);
         verify_frames_bound(x.m_symtab, x.m_body, x.n_body);
         if (check_string_length_arguments) verify_hidden_string_lengths(x);
         if (x.m_gpu) verify_gpu_kernel_layout(x);
@@ -5810,6 +5836,17 @@ public:
                     "Array of strings with physical type"
                     " \"StringArraySinglePointer\" must have string physical"
                     " type \"CChar\", not \"DescriptorString\"")
+            }
+            // A descriptor-backed array holds its elements' length in the
+            // descriptor, which plain C characters cannot carry.
+            if(x.m_physical_type == ASR::DescriptorArray ||
+                    x.m_physical_type == ASR::AssumedRankArray){
+                ASR::String_t* str = ASR::down_cast<ASR::String_t>(
+                    ASRUtils::extract_type(x.m_type));
+                require(str->m_physical_type == ASR::DescriptorString,
+                    "Array of strings with physical type \"DescriptorArray\""
+                    " or \"AssumedRankArray\" must have string physical type"
+                    " \"DescriptorString\", not \"CChar\"")
             }
         }
         if(ASRUtils::is_class_type(x.m_type)){

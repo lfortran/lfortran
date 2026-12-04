@@ -267,6 +267,10 @@ namespace LCompilers {
                 {character_type, character_type, llvm::Type::getInt1Ty(context)}, false);
             struct_copy_functype = fnTy;  // void (i8*, i8*, i1)
             string_descriptor = llvm::StructType::create(context,string_descriptor_members, "string_descriptor");
+            llvm::Type* i8Ty = llvm::Type::getInt8Ty(context);
+            cfi_scalar_descriptor = llvm::StructType::create(context, {
+                character_type, llvm::Type::getInt64Ty(context), i32Ty,
+                i8Ty, i8Ty, i8Ty, i8Ty}, "cfi_scalar_descriptor");
         }
 
     llvm::Value* LLVMUtils::lfortran_free(llvm::Value* ptr) {
@@ -1413,7 +1417,11 @@ namespace LCompilers {
                     // For bind(c) array dummies, handle
                     // based on the physical type specified in the ASR.
                     ASR::array_physical_typeType phys_type = ASRUtils::extract_physical_type(arg->m_type);
-                    if (phys_type == ASR::array_physical_typeType::DescriptorArray ||
+                    if (ASRUtils::is_bindc_string_dummy_with_descriptor(
+                            *ASRUtils::get_FunctionType(x), *arg)) {
+                        // The callee reads only the C descriptor's header.
+                        type = cfi_scalar_descriptor->getPointerTo();
+                    } else if (phys_type == ASR::array_physical_typeType::DescriptorArray ||
                         phys_type == ASR::array_physical_typeType::AssumedRankArray) {
                         // DescriptorArray / AssumedRankArray: pass pointer to descriptor struct
                         type = type_original->getPointerTo();
@@ -1427,6 +1435,9 @@ namespace LCompilers {
                     is_array_type = false;
                 } else if (is_array_type) {
                     type = type_original->getPointerTo();
+                } else if (ASRUtils::is_bindc_string_dummy_with_descriptor(
+                        *ASRUtils::get_FunctionType(x), *arg)) {
+                    type = cfi_scalar_descriptor->getPointerTo();
                 } else if (LLVM::is_value_dummy_passed_by_value(*arg)) {
                     type = get_type_from_ttype_t_util(x.m_args[i], arg->m_type, module);
                 } else if (ASRUtils::is_string_dummy_with_hidden_length(

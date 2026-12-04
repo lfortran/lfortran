@@ -1091,6 +1091,17 @@ public:
     };
     std::vector<ScalarWriteback> pending_scalar_writebacks;
 
+    // An allocatable or pointer character actual passed in rank-0 C
+    // descriptor `cfi` (ASRUtils::is_bindc_string_dummy_with_descriptor),
+    // which the callee may have allocated, deallocated or associated.
+    struct BindCStringWriteback {
+        llvm::Value* cfi;
+        llvm::Value* str;
+        int64_t kind;
+        bool may_be_absent;  // then `cfi` is null for an absent actual
+    };
+    std::vector<BindCStringWriteback> pending_bindc_string_writebacks;
+
     int64_t ptr_loads;
     bool lookup_enum_value_for_nonints;
     bool is_assignment_target;
@@ -1153,6 +1164,20 @@ public:
         int cfi_attr;                // CFI attribute
     };
     std::vector<BindCStrideExit> bindc_stride_exits;
+    // An allocatable or pointer character dummy passed as a C descriptor
+    // (ASRUtils::is_bindc_string_dummy_with_descriptor) whose local string
+    // descriptor is stored back in the C descriptor on exit.
+    struct BindCStringExit {
+        llvm::Value* cfi;
+        llvm::Value* desc;
+        int64_t kind;
+        bool optional;
+    };
+    std::vector<BindCStringExit> bindc_string_exits;
+    // The incoming C descriptor pointer of each optional such dummy, null
+    // if the dummy is absent, and the procedure it belongs to.
+    std::map<uint64_t, std::pair<llvm::Function*, llvm::Value*>>
+        bindc_string_optional_cfi;
     struct CharConsolidationWriteback {
         llvm::Value* original_descs_i8;
         llvm::Value* consolidated_desc;
@@ -1836,33 +1861,6 @@ public:
     }
 
 
-    // Length of a character(len=*) bind(c) assumed-rank dummy, or of a select
-    // rank view of it, from its descriptor's elem_len. Null for anything else.
-    llvm::Value* get_assumed_rank_cchar_length(ASR::expr_t* str_expr) {
-        ASR::String_t* str = ASRUtils::get_string_type(ASRUtils::expr_type(str_expr));
-        if (str->m_physical_type != ASR::CChar ||
-                str->m_len_kind != ASR::string_length_kindType::AssumedLength) {
-            return nullptr;
-        }
-        ASR::expr_t* desc_expr = str_expr;
-        if (ASR::is_a<ASR::ArrayPhysicalCast_t>(*str_expr)) {
-            desc_expr = ASR::down_cast<ASR::ArrayPhysicalCast_t>(str_expr)->m_arg;
-        }
-        ASR::ttype_t* desc_asr_type = ASRUtils::expr_type(desc_expr);
-        if (!ASRUtils::is_assumed_rank_array(desc_asr_type)) {
-            return nullptr;
-        }
-        llvm::Value* tmp_copy = tmp;
-        visit_expr_load_wrapper(desc_expr, 0);
-        llvm::Type* desc_type = llvm_utils->get_type_from_ttype_t_util(
-            desc_expr, desc_asr_type, module.get());
-        llvm::Value* elem_len = llvm_utils->CreateLoad2(
-            llvm::Type::getInt64Ty(context), llvm_utils->create_gep2(desc_type, tmp, 1));
-        tmp = tmp_copy;
-        return builder->CreateUDiv(elem_len,
-            llvm::ConstantInt::get(context, llvm::APInt(64, str->m_kind)));
-    }
-
     std::pair<llvm::Value*, llvm::Value*> get_string_data_and_length(ASR::expr_t* str_expr){
         LCOMPILERS_ASSERT(ASR::is_a<ASR::String_t>(*
             ASRUtils::extract_type(ASRUtils::expr_type(str_expr))))
@@ -1925,10 +1923,7 @@ public:
                 }
                 // tmp is i8* (pointer to the character byte)
                 data_and_length.first = llvm_utils->get_string_data(str, tmp);
-                data_and_length.second = get_assumed_rank_cchar_length(str_expr);
-                if (!data_and_length.second) {
-                    data_and_length.second = llvm::ConstantInt::get(context, llvm::APInt(64, 1));
-                }
+                data_and_length.second = llvm::ConstantInt::get(context, llvm::APInt(64, 1));
                 break;
             }
             default:
@@ -2100,9 +2095,6 @@ public:
                 }
             }
             case ASR::CChar: {
-                if (llvm::Value* len = get_assumed_rank_cchar_length(str_expr)) {
-                    return len;
-                }
                 return llvm::ConstantInt::get(context, llvm::APInt(64, 1));
             }
             default:
@@ -4303,7 +4295,8 @@ public:
                     : tmp ;
                 ASR::String_t* str_type = ASR::down_cast<ASR::String_t>(
                     ASRUtils::extract_type(cur_type));
-                if (abt == ASR::abiType::BindC && ASRUtils::is_allocatable(cur_type) &&
+                if (abt == ASR::abiType::BindC && ASRUtils::is_array(cur_type) &&
+                    ASRUtils::is_allocatable(cur_type) &&
                     str_type->m_physical_type == ASR::string_physical_typeType::DescriptorString) {
                     tmp = llvm_utils->CreateLoad2(
                         llvm_utils->string_descriptor->getPointerTo(), tmp);
@@ -5449,35 +5442,8 @@ public:
             case ASRUtils::IntrinsicElementalFunctions::Present: {
                 ASR::expr_t* arg_expr = x.m_args[0];
                 LCOMPILERS_ASSERT(ASR::is_a<ASR::Var_t>(*arg_expr));
-                ASR::Variable_t* arg_var = ASR::down_cast<ASR::Variable_t>(
-                    ASR::down_cast<ASR::Var_t>(arg_expr)->m_v);
-                uint64_t h = get_hash((ASR::asr_t*) arg_var);
-                llvm::Value* arg_ptr = llvm_symtab[h];
-                // The optional dummies of other procedures get a presence
-                // argument instead, so present() is normally left only for
-                // an optional dummy of a bind(c) procedure (or the host
-                // associated variable for one). With --openmp, present() of
-                // the copy of a dummy in an outlined region also gets here
-                // (#19692) and is lowered the same way, which is not right
-                // for it. A bind(c) optional dummy is absent when its
-                // caller passes a null pointer. That pointer is held by
-                // the variable itself, except for an
-                // array that is held by a descriptor: an assumed-shape
-                // array is copied into a local descriptor whose data pointer
-                // is null when absent, and an allocatable or pointer array
-                // is held by the address of the incoming descriptor pointer.
-                ASR::ttype_t* arg_type = arg_var->m_type;
-                if (ASRUtils::is_array(arg_type) &&
-                        (ASRUtils::is_allocatable_or_pointer(arg_type) ||
-                         ASRUtils::extract_physical_type(arg_type) ==
-                            ASR::array_physical_typeType::DescriptorArray)) {
-                    llvm::Type* ptr_type = llvm::PointerType::getUnqual(
-                        llvm::Type::getInt8Ty(context));
-                    arg_ptr = llvm_utils->CreateLoad2(ptr_type, arg_ptr);
-                }
-                tmp = builder->CreateICmpNE(arg_ptr,
-                    llvm::ConstantPointerNull::get(
-                        llvm::cast<llvm::PointerType>(arg_ptr->getType())));
+                tmp = optional_dummy_present(*ASR::down_cast<ASR::Variable_t>(
+                    ASR::down_cast<ASR::Var_t>(arg_expr)->m_v));
                 break;
             }
             default: {
@@ -9475,6 +9441,12 @@ public:
                 builder->CreateStore(llvm::ConstantPointerNull::get(llvm_class_type->getPointerTo()), array_data);
             }
             arr_descr->fill_dimension_descriptor(type_, ptr_, checked_integer_cast<int>(n_dims));
+            // Neither allocated nor associated yet, the descriptor has no
+            // elements: its first element is at its (null) data, as for the
+            // placeholder of an absent optional argument, which is never
+            // allocated or associated.
+            builder->CreateStore(llvm::ConstantInt::get(arr_descr->get_index_type(), 0),
+                arr_descr->get_offset(type_, ptr_, false));
         }
         if( is_array_type && !is_malloc_array_type &&
             !is_list ) {
@@ -12828,6 +12800,305 @@ public:
         }
     }
 
+    // Whether `e` names an optional dummy, which may be absent.
+    static bool is_optional_dummy(ASR::expr_t* e) {
+        if (!ASR::is_a<ASR::Var_t>(*e)) return false;
+        ASR::symbol_t* s = ASRUtils::symbol_get_past_external(
+            ASR::down_cast<ASR::Var_t>(e)->m_v);
+        if (!ASR::is_a<ASR::Variable_t>(*s)) return false;
+        ASR::Variable_t* v = ASR::down_cast<ASR::Variable_t>(s);
+        return ASRUtils::is_arg_dummy(v->m_intent) &&
+            v->m_presence == ASR::presenceType::Optional;
+    }
+
+    // The optional dummy of a bind(c) procedure that `e` names (past
+    // physical casts), or null. present() of it is lowered by
+    // optional_dummy_present().
+    static ASR::Variable_t* bindc_optional_dummy(ASR::expr_t* e) {
+        e = ASRUtils::get_past_physical_casts(e);
+        if (!is_optional_dummy(e)) return nullptr;
+        ASR::Variable_t* v = ASR::down_cast<ASR::Variable_t>(
+            ASRUtils::symbol_get_past_external(ASR::down_cast<ASR::Var_t>(e)->m_v));
+        ASR::asr_t* owner = v->m_parent_symtab->asr_owner;
+        if (!ASR::is_a<ASR::symbol_t>(*owner) ||
+                !ASR::is_a<ASR::Function_t>(*ASR::down_cast<ASR::symbol_t>(owner)) ||
+                ASRUtils::get_FunctionType(ASR::down_cast<ASR::Function_t>(
+                    ASR::down_cast<ASR::symbol_t>(owner)))->m_abi !=
+                    ASR::abiType::BindC) {
+            return nullptr;
+        }
+        return v;
+    }
+
+    // Whether the actual `actual` of the dummy `dummy` is absent when it is
+    // a disassociated pointer or an unallocated allocatable: the dummy is
+    // optional and neither allocatable nor pointer, and the actual (past
+    // physical casts) is allocatable or pointer (F2018 15.5.2.12). The
+    // optional-argument pass passes an absent optional dummy of a procedure
+    // that is not bind(c) as such a pointer.
+    static bool absent_if_unassociated(const ASR::Variable_t& dummy,
+            ASR::expr_t* actual) {
+        return dummy.m_presence == ASR::presenceType::Optional &&
+            !ASRUtils::is_allocatable_or_pointer(dummy.m_type) &&
+            ASRUtils::is_allocatable_or_pointer(ASRUtils::expr_type(
+                ASRUtils::get_past_physical_casts(actual)));
+    }
+
+    // The CFI attribute of a C descriptor of an entity of type `t`.
+    static int8_t cfi_attribute(ASR::ttype_t* t) {
+        if (ASRUtils::is_allocatable(t)) return 2; // CFI_attribute_allocatable
+        if (ASRUtils::is_pointer(t)) return 1;     // CFI_attribute_pointer
+        return 0;                                  // CFI_attribute_other
+    }
+
+    // Stores the characters of string descriptor `str` of kind `kind` in
+    // rank-0 C descriptor `cfi`: base_addr = data, elem_len = len * kind.
+    void store_string_in_cfi_descriptor(llvm::Value* str, llvm::Value* cfi,
+            int64_t kind) {
+        llvm::StructType* cfi_type = llvm_utils->cfi_scalar_descriptor;
+        llvm::Type* i64 = llvm::Type::getInt64Ty(context);
+        llvm::Value* data = llvm_utils->CreateLoad2(llvm_utils->character_type,
+            llvm_utils->create_gep2(string_descriptor, str, 0));
+        llvm::Value* len = llvm_utils->CreateLoad2(i64,
+            llvm_utils->create_gep2(string_descriptor, str, 1));
+        builder->CreateStore(data, llvm_utils->create_gep2(cfi_type, cfi,
+                LLVMArrUtils::SimpleCMODescriptor::CFI_FIELD_BASE_ADDR));
+        builder->CreateStore(builder->CreateMul(len,
+                llvm::ConstantInt::get(i64, kind)),
+            llvm_utils->create_gep2(cfi_type, cfi,
+                LLVMArrUtils::SimpleCMODescriptor::CFI_FIELD_ELEM_LEN));
+    }
+
+    // Stores the characters that rank-0 C descriptor `cfi` describes in
+    // string descriptor `str` of kind `kind`: data = base_addr,
+    // len = elem_len / kind.
+    void load_string_from_cfi_descriptor(llvm::Value* cfi, llvm::Value* str,
+            int64_t kind) {
+        llvm::StructType* cfi_type = llvm_utils->cfi_scalar_descriptor;
+        llvm::Type* i64 = llvm::Type::getInt64Ty(context);
+        llvm::Value* data = llvm_utils->CreateLoad2(llvm_utils->character_type,
+            llvm_utils->create_gep2(cfi_type, cfi,
+                LLVMArrUtils::SimpleCMODescriptor::CFI_FIELD_BASE_ADDR));
+        llvm::Value* len = llvm_utils->CreateLoad2(i64,
+            llvm_utils->create_gep2(cfi_type, cfi,
+                LLVMArrUtils::SimpleCMODescriptor::CFI_FIELD_ELEM_LEN));
+        if (kind != 1) {
+            len = builder->CreateSDiv(len, llvm::ConstantInt::get(i64, kind));
+        }
+        builder->CreateStore(data, llvm_utils->create_gep2(string_descriptor, str, 0));
+        builder->CreateStore(len, llvm_utils->create_gep2(string_descriptor, str, 1));
+    }
+
+    // The extents of the C descriptor of the `i`-th dummy of a procedure of
+    // type `ft`, an explicit-shape or assumed-size character array passed as
+    // a C descriptor (ASRUtils::is_bindc_string_dummy_with_descriptor), in a
+    // call with arguments `args`. The descriptor describes the dummy, so
+    // they are its declared extents, which can refer to other arguments
+    // (`s(n)`); the last extent of an assumed-size array is -1. The
+    // string_length_arguments pass moves a call with a side effect out of
+    // an actual these refer to, so lowering it again here is safe.
+    std::vector<llvm::Value*> bindc_string_array_extents(
+            ASR::FunctionType_t* ft, size_t i, ASR::call_arg_t* args,
+            size_t n_args) {
+        llvm::Type* i64 = llvm::Type::getInt64Ty(context);
+        ASR::dimension_t* dims = nullptr;
+        size_t n_dims = ASRUtils::extract_dimensions_from_ttype(
+            ft->m_arg_types[i], dims);
+        std::vector<llvm::Value*> extents;
+        for (size_t d = 0; d < n_dims; d++) {
+            if (dims[d].m_length == nullptr) {
+                extents.push_back(llvm::ConstantInt::get(i64, -1, true));
+                continue;
+            }
+            ASRUtils::ReplaceFunctionParamWithArg r(al, args, n_args);
+            int64_t ptr_loads_copy = ptr_loads;
+            ptr_loads = 2;
+            this->visit_expr_wrapper(
+                r.replace_FunctionParam_with_arg(dims[d].m_length), true);
+            ptr_loads = ptr_loads_copy;
+            extents.push_back(builder->CreateSExtOrTrunc(tmp, i64));
+        }
+        return extents;
+    }
+
+    // A C descriptor of the characters of string descriptor `str`, the
+    // actual of a character dummy of type `dummy_type` passed as a C
+    // descriptor (ASRUtils::is_bindc_string_dummy_with_descriptor): rank 0
+    // for a scalar, else a contiguous array with lower bounds 0 and extents
+    // `extents`. If `present` is not null, the actual may be an absent
+    // optional dummy, and the result is a null pointer when `present` is
+    // false.
+    llvm::Value* create_cfi_string_descriptor(llvm::Value* str,
+            ASR::ttype_t* dummy_type, llvm::Value* present,
+            const std::vector<llvm::Value*>& extents = {}) {
+        llvm::StructType* cfi_type = llvm_utils->cfi_scalar_descriptor;
+        llvm::Type* i8 = llvm::Type::getInt8Ty(context);
+        llvm::Type* i64 = llvm::Type::getInt64Ty(context);
+        ASR::String_t* str_type = ASRUtils::get_string_type(dummy_type);
+        str = builder->CreateBitCast(str, string_descriptor->getPointerTo());
+        int rank = extents.size();
+        llvm::Value* cfi;
+        if (rank == 0) {
+            cfi = get_call_arg_alloca(cfi_type);
+        } else {
+            llvm::StructType* cfi_array_type = arr_descr->get_cfi_type(i8, rank);
+            llvm::Value* cfi_array = get_call_arg_alloca(cfi_array_type);
+            cfi = builder->CreateBitCast(cfi_array, cfi_type->getPointerTo());
+            llvm::Type* dim_type = arr_descr->get_dimension_descriptor_type();
+            llvm::Value* dim_array = llvm_utils->create_gep2(cfi_array_type,
+                cfi_array, LLVMArrUtils::SimpleCMODescriptor::CFI_FIELD_DIMS);
+            llvm::Value* sm = builder->CreateMul(
+                llvm_utils->CreateLoad2(i64,
+                    llvm_utils->create_gep2(string_descriptor, str, 1)),
+                llvm::ConstantInt::get(i64, str_type->m_kind));
+            for (int d = 0; d < rank; d++) {
+                llvm::Value* dim = llvm_utils->create_gep2(
+                    llvm::ArrayType::get(dim_type, rank), dim_array, d);
+                builder->CreateStore(llvm::ConstantInt::get(i64, 0),
+                    llvm_utils->create_gep2(dim_type, dim,
+                        LLVMArrUtils::SimpleCMODescriptor::DIM_LOWER_BOUND));
+                builder->CreateStore(extents[d], llvm_utils->create_gep2(
+                    dim_type, dim, LLVMArrUtils::SimpleCMODescriptor::DIM_EXTENT));
+                builder->CreateStore(sm, llvm_utils->create_gep2(
+                    dim_type, dim, LLVMArrUtils::SimpleCMODescriptor::DIM_STRIDE));
+                sm = builder->CreateMul(sm, extents[d]);
+            }
+        }
+        store_string_in_cfi_descriptor(str, cfi, str_type->m_kind);
+        builder->CreateStore(
+            llvm::ConstantInt::get(llvm::Type::getInt32Ty(context), 20180515),
+            llvm_utils->create_gep2(cfi_type, cfi,
+                LLVMArrUtils::SimpleCMODescriptor::CFI_FIELD_VERSION));
+        builder->CreateStore(llvm::ConstantInt::get(i8, rank),
+            llvm_utils->create_gep2(cfi_type, cfi,
+                LLVMArrUtils::SimpleCMODescriptor::CFI_FIELD_RANK));
+        builder->CreateStore(llvm::ConstantInt::get(i8,
+                get_cfi_type_code(&str_type->base), true),
+            llvm_utils->create_gep2(cfi_type, cfi,
+                LLVMArrUtils::SimpleCMODescriptor::CFI_FIELD_TYPE));
+        builder->CreateStore(llvm::ConstantInt::get(i8,
+                cfi_attribute(dummy_type)),
+            llvm_utils->create_gep2(cfi_type, cfi,
+                LLVMArrUtils::SimpleCMODescriptor::CFI_FIELD_ATTRIBUTE));
+        builder->CreateStore(llvm::ConstantInt::get(i8, 0),
+            llvm_utils->create_gep2(cfi_type, cfi,
+                LLVMArrUtils::SimpleCMODescriptor::CFI_FIELD_EXTRA));
+        if (present) {
+            return builder->CreateSelect(present, cfi,
+                llvm::ConstantPointerNull::get(cfi_type->getPointerTo()));
+        }
+        return cfi;
+    }
+
+    // A character dummy passed as a C descriptor
+    // (ASRUtils::is_bindc_string_dummy_with_descriptor) gets a local string
+    // descriptor of the characters the C descriptor describes, so that the
+    // body uses it like any other string. An absent optional dummy is a null
+    // C descriptor pointer; its string descriptor has null data, as for any
+    // other absent character dummy. Its presence is that of the C
+    // descriptor (bindc_string_dummy_present), not of data: a present
+    // allocatable or pointer dummy can be unallocated or disassociated. An
+    // allocatable or pointer dummy that is
+    // not intent(in) may be allocated, deallocated or associated by the
+    // body, so its string descriptor is stored back in the C descriptor when
+    // the procedure returns (write_back_bindc_string_descriptor_dummies).
+    void setup_bindc_string_descriptor_dummies(const ASR::Function_t& x) {
+        ASR::FunctionType_t* ft = ASRUtils::get_FunctionType(x);
+        bindc_string_exits.clear();
+        for (size_t i = 0; i < x.n_args; i++) {
+            ASR::symbol_t* s = symbol_get_past_external(
+                ASR::down_cast<ASR::Var_t>(x.m_args[i])->m_v);
+            if (!ASR::is_a<ASR::Variable_t>(*s)) continue;
+            ASR::Variable_t* arg = ASR::down_cast<ASR::Variable_t>(s);
+            if (!ASRUtils::is_bindc_string_dummy_with_descriptor(*ft, *arg)) {
+                continue;
+            }
+            uint64_t h = get_hash((ASR::asr_t*)arg);
+            LCOMPILERS_ASSERT(llvm_symtab.find(h) != llvm_symtab.end());
+            llvm::Value* cfi = llvm_symtab[h];
+            llvm::Value* desc = llvm_utils->create_string_descriptor(
+                std::string(arg->m_name) + "_desc");
+            llvm_symtab[h] = desc;
+            int64_t kind = ASRUtils::get_string_type(arg->m_type)->m_kind;
+            bool optional = arg->m_presence == ASR::presenceType::Optional;
+            auto unpack = [&]() {
+                load_string_from_cfi_descriptor(cfi, desc, kind);
+            };
+            if (optional) {
+                bindc_string_optional_cfi[h] = {
+                    builder->GetInsertBlock()->getParent(), cfi};
+                llvm_utils->create_if_else(builder->CreateIsNull(cfi), [&]() {
+                    builder->CreateStore(llvm::Constant::getNullValue(string_descriptor), desc);
+                }, unpack);
+            } else {
+                unpack();
+            }
+            if (ASRUtils::is_allocatable_or_pointer(arg->m_type) &&
+                    arg->m_intent != ASRUtils::intent_in) {
+                bindc_string_exits.push_back({cfi, desc, kind, optional});
+            }
+        }
+    }
+
+    // Whether optional dummy `v` of the procedure being generated, a
+    // character dummy passed as a C descriptor, is present: its C descriptor
+    // pointer is not null. Null if `v` is not such a dummy.
+    llvm::Value* bindc_string_dummy_present(const ASR::Variable_t& v) {
+        auto it = bindc_string_optional_cfi.find(get_hash((ASR::asr_t*)&v));
+        if (it == bindc_string_optional_cfi.end() ||
+                it->second.first != builder->GetInsertBlock()->getParent()) {
+            return nullptr;
+        }
+        return builder->CreateIsNotNull(it->second.second);
+    }
+
+    // present(v) of the optional dummy `v`.
+    llvm::Value* optional_dummy_present(const ASR::Variable_t& v) {
+        if (llvm::Value* present = bindc_string_dummy_present(v)) {
+            return present;
+        }
+        llvm::Value* arg_ptr = llvm_symtab[get_hash((ASR::asr_t*) &v)];
+        // The optional dummies of other procedures get a presence
+        // argument instead, so present() is normally left only for
+        // an optional dummy of a bind(c) procedure (or the host
+        // associated variable for one). With --openmp, present() of
+        // the copy of a dummy in an outlined region also gets here
+        // (#19692) and is lowered the same way, which is not right
+        // for it. A bind(c) optional dummy is absent when its
+        // caller passes a null pointer. That pointer is held by
+        // the variable itself, except for an
+        // array that is held by a descriptor: an assumed-shape
+        // array is copied into a local descriptor whose data pointer
+        // is null when absent, and an allocatable or pointer array
+        // is held by the address of the incoming descriptor pointer.
+        ASR::ttype_t* arg_type = v.m_type;
+        if (ASRUtils::is_array(arg_type) &&
+                (ASRUtils::is_allocatable_or_pointer(arg_type) ||
+                 ASRUtils::extract_physical_type(arg_type) ==
+                    ASR::array_physical_typeType::DescriptorArray)) {
+            llvm::Type* ptr_type = llvm::PointerType::getUnqual(
+                llvm::Type::getInt8Ty(context));
+            arg_ptr = llvm_utils->CreateLoad2(ptr_type, arg_ptr);
+        }
+        return builder->CreateICmpNE(arg_ptr,
+            llvm::ConstantPointerNull::get(
+                llvm::cast<llvm::PointerType>(arg_ptr->getType())));
+    }
+
+    void write_back_bindc_string_descriptor_dummies() {
+        for (auto& e : bindc_string_exits) {
+            auto pack = [&]() {
+                store_string_in_cfi_descriptor(e.desc, e.cfi, e.kind);
+            };
+            if (e.optional) {
+                llvm_utils->create_if_else(builder->CreateIsNotNull(e.cfi),
+                    pack, [](){});
+            } else {
+                pack();
+            }
+        }
+    }
+
     inline void define_function_entry(const ASR::Function_t& x) {
         uint64_t h = get_hash((ASR::asr_t*)&x);
         procedure_host = &x.base;
@@ -12977,6 +13248,7 @@ public:
             }
         }
 
+        setup_bindc_string_descriptor_dummies(x);
         setup_entry_values(x);
         copy_value_array_args(x);
 
@@ -13335,6 +13607,7 @@ public:
             finalize_list_call_arg_allocas();
             free_heap_fixed_size_arrays();
             convert_bindc_strides_to_byte();
+            write_back_bindc_string_descriptor_dummies();
             llvm::Function* fn = builder->GetInsertBlock()->getParent();
             if (fn->getReturnType()->isVoidTy()) {
                 // On Windows, complex(kind=8) returns use the "pass-as-subroutine" ABI:
@@ -13412,6 +13685,7 @@ public:
             finalize_list_call_arg_allocas();
             free_heap_fixed_size_arrays();
             convert_bindc_strides_to_byte();
+            write_back_bindc_string_descriptor_dummies();
             builder->CreateRetVoid();
         }
     }
@@ -17270,11 +17544,8 @@ public:
                 llvm::Value* src_len_val;
                 if (src_str_type->m_physical_type == ASR::CChar) {
                     src_data = value;
-                    src_len_val = get_assumed_rank_cchar_length(x.m_value);
-                    if (!src_len_val) {
-                        src_len_val = llvm::ConstantInt::get(
-                            context, llvm::APInt(64, 1));
-                    }
+                    src_len_val = llvm::ConstantInt::get(
+                        context, llvm::APInt(64, 1));
                 } else {
                     // DescriptorString
                     src_data = llvm_utils->CreateLoad2(character_type,
@@ -17291,11 +17562,8 @@ public:
                             llvm_utils->create_gep2(llvm_utils->string_descriptor, value, 1));
                     }
                 }
-                llvm::Value* dst_len_val = get_assumed_rank_cchar_length(x.m_target);
-                if (!dst_len_val) {
-                    dst_len_val = llvm::ConstantInt::get(
-                        context, llvm::APInt(64, dst_len));
-                }
+                llvm::Value* dst_len_val = llvm::ConstantInt::get(
+                    context, llvm::APInt(64, dst_len));
                 // copy_len = min(src_len, dst_len)
                 llvm::Value* cmp = builder->CreateICmpULT(src_len_val, dst_len_val);
                 llvm::Value* copy_len = builder->CreateSelect(cmp, src_len_val, dst_len_val);
@@ -17316,19 +17584,6 @@ public:
             bool is_dest_allocatable = ASRUtils::is_allocatable(asr_target_type)
                 || (ASR::is_a<ASR::StructInstanceMember_t>(*x.m_target)
                     && !ASRUtils::is_inline_character_struct_member(x.m_target));
-            // bind(C) allocatable string dummies have an extra pointer
-            // level (string_descriptor** rather than string_descriptor*)
-            // due to the BindC ABI. Dereference to string_descriptor*.
-            if (ASR::is_a<ASR::Var_t>(*x.m_target)) {
-                ASR::Variable_t* target_var = ASRUtils::EXPR2VAR(x.m_target);
-                if (target_var->m_abi == ASR::abiType::BindC &&
-                    ASRUtils::is_allocatable(asr_target_type) &&
-                    ASR::down_cast<ASR::String_t>(ASRUtils::extract_type(asr_target_type))
-                        ->m_physical_type == ASR::string_physical_typeType::DescriptorString) {
-                    target = llvm_utils->CreateLoad2(
-                        llvm_utils->string_descriptor->getPointerTo(), target);
-                }
-            }
             llvm_utils->lfortran_str_copy(target, value,
                 ASR::down_cast<ASR::String_t>(ASRUtils::extract_type(asr_target_type)),
                 ASR::down_cast<ASR::String_t>(ASRUtils::extract_type(asr_value_type)),
@@ -18054,14 +18309,9 @@ public:
                 get_cfi_type_code(elem_asr_type), true),
             llvm_utils->create_gep2(desc_type, desc, 4));
         // attribute (field 5, i8): allocatable=2, pointer=1, other=0
-        int cfi_attr = 0;
-        if (full_type && ASRUtils::is_allocatable(full_type)) {
-            cfi_attr = 2;
-        } else if (full_type && ASRUtils::is_pointer(full_type)) {
-            cfi_attr = 1;
-        }
         builder->CreateStore(
-            llvm::ConstantInt::get(llvm::Type::getInt8Ty(context), cfi_attr),
+            llvm::ConstantInt::get(llvm::Type::getInt8Ty(context),
+                full_type ? cfi_attribute(full_type) : 0),
             llvm_utils->create_gep2(desc_type, desc, 5));
     }
 
@@ -21592,6 +21842,19 @@ public:
             options_str, true, "compiler_options_const");
     }
 
+    // True if `x` is a character dummy passed as a C descriptor
+    // (ASRUtils::is_bindc_string_dummy_with_descriptor), which the procedure
+    // holds in a local string descriptor
+    // (setup_bindc_string_descriptor_dummies).
+    static bool is_bindc_string_descriptor_dummy(const ASR::Variable_t& x) {
+        if (x.m_abi != ASR::abiType::BindC) return false;
+        ASR::symbol_t* owner = ASRUtils::get_asr_owner(&x.base);
+        return owner && ASR::is_a<ASR::Function_t>(*owner) &&
+            ASRUtils::is_bindc_string_dummy_with_descriptor(
+                *ASRUtils::get_FunctionType(ASR::down_cast<ASR::Function_t>(owner)),
+                x);
+    }
+
     inline void fetch_ptr(ASR::Variable_t* x) {
         uint64_t x_h = get_hash((ASR::asr_t*)x);
         LCOMPILERS_ASSERT(llvm_symtab.find(x_h) != llvm_symtab.end());
@@ -21600,13 +21863,18 @@ public:
         tmp = x_v;
         llvm::Type* type_req = nullptr;
         int loads = 0;
+        // A pointer or allocatable character variable with the bind(c) abi
+        // is held through one more pointer, except a dummy passed as a C
+        // descriptor, which is held like a string of any other abi.
+        ASR::abiType abi = is_bindc_string_descriptor_dummy(*x)
+            ? ASR::abiType::Source : x->m_abi;
         while( ptr_loads_copy-- ) {
             if( loads == 0 ) {
-                type_req =  llvm_utils->get_type_from_ttype_t_util(x->m_type, x->m_type_declaration, module.get(), x->m_abi);
+                type_req =  llvm_utils->get_type_from_ttype_t_util(x->m_type, x->m_type_declaration, module.get(), abi);
 
             } else {
                 type_req =  llvm_utils->get_type_from_ttype_t_util(ASRUtils::type_get_past_allocatable_pointer(x->m_type), x->m_type_declaration,
-                    module.get(), x->m_abi);
+                    module.get(), abi);
             }
             tmp = llvm_utils->CreateLoad2(type_req, tmp);
             loads++;
@@ -28233,6 +28501,7 @@ public:
             pending_flat_copybacks.clear();
             pending_cfi_array_writebacks.clear();
             pending_scalar_writebacks.clear();
+            pending_bindc_string_writebacks.clear();
             reset_call_arg_alloca_pool();
         }
         for (size_t i=0; i<x.n_args; i++) {
@@ -28323,6 +28592,50 @@ public:
                     args.push_back(llvm_arg);
                 }
                 continue ;
+            }
+
+            // A dummy of a bind(c) procedure that is passed as a C
+            // descriptor: a character dummy
+            // (ASRUtils::is_bindc_string_dummy_with_descriptor), or an
+            // assumed-shape or assumed-rank array. If it is optional and
+            // neither allocatable nor pointer, and its actual is an optional
+            // dummy of a bind(c) procedure, it receives a null C descriptor
+            // pointer when that dummy is absent. The actual is lowered only
+            // if it is present, as lowering it reads through it (the data of
+            // an assumed-shape array, the descriptor of an allocatable or
+            // pointer array).
+            bool bindc_string_descriptor_dummy = orig_arg != nullptr &&
+                ASR::is_a<ASR::Function_t>(*func_subrout) &&
+                ASRUtils::is_bindc_string_dummy_with_descriptor(
+                    *ASRUtils::get_FunctionType(
+                        ASR::down_cast<ASR::Function_t>(func_subrout)),
+                    *orig_arg);
+            bool bindc_descriptor_dummy = bindc_string_descriptor_dummy ||
+                (orig_arg != nullptr && x_abi == ASR::abiType::BindC &&
+                 ASR::is_a<ASR::Function_t>(*func_subrout) &&
+                 ASRUtils::is_array(orig_arg->m_type) &&
+                 (ASRUtils::extract_physical_type(orig_arg->m_type) ==
+                    ASR::array_physical_typeType::DescriptorArray ||
+                  ASRUtils::extract_physical_type(orig_arg->m_type) ==
+                    ASR::array_physical_typeType::AssumedRankArray));
+            llvm::BasicBlock* absent_actual_block = nullptr;
+            llvm::BasicBlock* actual_merge_block = nullptr;
+            if (bindc_descriptor_dummy &&
+                    orig_arg->m_presence == ASR::presenceType::Optional &&
+                    !ASRUtils::is_allocatable_or_pointer(orig_arg->m_type)) {
+                if (ASR::Variable_t* actual_var = bindc_optional_dummy(
+                        x.m_args[i].m_value)) {
+                    llvm::Value* present = optional_dummy_present(*actual_var);
+                    llvm::Function* caller = builder->GetInsertBlock()->getParent();
+                    llvm::BasicBlock* present_block = llvm::BasicBlock::Create(
+                        context, "actual_present", caller);
+                    actual_merge_block = llvm::BasicBlock::Create(
+                        context, "actual_merge", caller);
+                    absent_actual_block = builder->GetInsertBlock();
+                    builder->CreateCondBr(present, present_block,
+                        actual_merge_block);
+                    builder->SetInsertPoint(present_block);
+                }
             }
 
             if (ASR::is_a<ASR::Var_t>(*x.m_args[i].m_value)) {
@@ -29387,117 +29700,6 @@ public:
                 }
             }
 
-            // For bind(C) with scalar allocatable/pointer deferred-length
-            // character arguments:
-            //  - External C function: build a CFI_cdesc_t* descriptor.
-            //  - Fortran bind(C) subroutine: the callee expects string_descriptor**
-            //    (generated by LFortran), so wrap the string_descriptor* in an
-            //    extra alloca pointer instead of constructing a CFI descriptor.
-            if (orig_arg && x_abi == ASR::abiType::BindC &&
-                ASRUtils::is_character(*orig_arg->m_type) &&
-                !ASRUtils::is_array(orig_arg->m_type) &&
-                (ASRUtils::is_allocatable(orig_arg->m_type) ||
-                 ASRUtils::is_pointer(orig_arg->m_type))) {
-                // Determine callee kind before building the argument.
-                ASR::FunctionType_t* arg_cft =
-                    (func_subrout->type == ASR::symbolType::Function)
-                    ? ASRUtils::get_FunctionType(
-                        ASR::down_cast<ASR::Function_t>(func_subrout))
-                    : nullptr;
-                // Procedure pointer calls (where x.m_name resolves to a
-                // Variable, not a Function) use the LLVM function type
-                // generated from the abstract interface, which uses
-                // LFortran's internal string_descriptor** convention.
-                // Do not build a CFI descriptor for these calls.
-                ASR::symbol_t* call_sym = symbol_get_past_external(x.m_name);
-                bool is_proc_pointer_call = ASR::is_a<ASR::Variable_t>(*call_sym);
-                bool callee_is_extern_c = !is_proc_pointer_call &&
-                                           (!arg_cft ||
-                                            ASRUtils::is_external_procedure_interface(arg_cft));
-
-                // If the interface looks external but there is a Fortran
-                // bind(C) implementation in the same translation unit,
-                // the callee uses LFortran's internal string_descriptor**
-                // layout, not a CFI descriptor.
-                if (callee_is_extern_c && arg_cft &&
-                    arg_cft->m_abi == ASR::abiType::BindC) {
-                    ASR::Function_t* called_fn =
-                        ASR::down_cast<ASR::Function_t>(func_subrout);
-                    SymbolTable* scope = called_fn->m_symtab->parent;
-                    while (scope && scope->parent) scope = scope->parent;
-                    if (scope) {
-                        ASR::symbol_t* impl = scope->get_symbol(
-                            called_fn->m_name);
-                        if (impl && impl != (ASR::symbol_t*)called_fn &&
-                            ASR::is_a<ASR::Function_t>(*impl)) {
-                            ASR::FunctionType_t* impl_ft =
-                                ASRUtils::get_FunctionType(
-                                    ASR::down_cast<ASR::Function_t>(impl));
-                            if (impl_ft->m_abi == ASR::abiType::BindC &&
-                                impl_ft->m_deftype == ASR::deftypeType::Implementation) {
-                                callee_is_extern_c = false;
-                            }
-                        }
-                    }
-                }
-
-                llvm::Value* str_desc = builder->CreateBitCast(
-                    tmp, llvm_utils->string_descriptor->getPointerTo());
-                if (callee_is_extern_c) {
-                    llvm::Value* data_gep = llvm_utils->create_gep2(
-                        llvm_utils->string_descriptor, str_desc, 0);
-                    llvm::Value* data_ptr = llvm_utils->CreateLoad2(
-                        llvm::Type::getInt8Ty(context)->getPointerTo(), data_gep);
-                    llvm::Value* len_gep = llvm_utils->create_gep2(
-                        llvm_utils->string_descriptor, str_desc, 1);
-                    llvm::Value* str_len = llvm_utils->CreateLoad2(
-                        llvm::Type::getInt64Ty(context), len_gep);
-                    ASR::ttype_t* char_type = ASRUtils::extract_type(orig_arg->m_type);
-                    llvm::Type* char_llvm_type = llvm::Type::getInt8Ty(context);
-                    llvm::Type* desc_type = arr_descr->get_array_type(
-                        nullptr,
-                        ASRUtils::type_get_past_allocatable(
-                            ASRUtils::type_get_past_pointer(orig_arg->m_type)),
-                        char_llvm_type, false, orig_arg->m_type_declaration);
-                    llvm::Value* descriptor = llvm_utils->CreateAlloca(
-                        *builder, desc_type, nullptr, "cfi_desc_char");
-                    llvm::DataLayout dl(module->getDataLayout());
-                    uint64_t desc_size = dl.getTypeAllocSize(desc_type);
-                    builder->CreateMemSet(
-                        builder->CreateBitCast(descriptor, llvm::Type::getInt8Ty(context)->getPointerTo()),
-                        llvm::ConstantInt::get(llvm::Type::getInt8Ty(context), 0),
-                        desc_size, llvm::MaybeAlign());
-                    builder->CreateStore(
-                        builder->CreateBitCast(data_ptr, char_llvm_type->getPointerTo()),
-                        llvm_utils->create_gep2(desc_type, descriptor, 0));
-                    builder->CreateStore(
-                        llvm::ConstantInt::get(llvm::Type::getInt8Ty(context), 0),
-                        llvm_utils->create_gep2(desc_type, descriptor, 3));
-                    set_cfi_descriptor_fields(desc_type, descriptor,
-                        char_type, 1, orig_arg->m_type);
-                    builder->CreateStore(str_len,
-                        llvm_utils->create_gep2(desc_type, descriptor, 1));
-                    tmp = descriptor;
-                } else {
-                    // Fortran bind(C) subroutine:
-                    //  - CChar: callee expects i8**; pass tmp (already i8**).
-                    //  - DescriptorString: callee expects string_descriptor**;
-                    //    wrap the descriptor pointer so callee modifications
-                    //    (deallocate, etc.) are reflected in the caller's.
-                    ASR::String_t* formal_str =
-                        ASR::down_cast<ASR::String_t>(ASRUtils::extract_type(
-                            ASRUtils::type_get_past_allocatable_pointer(orig_arg->m_type)));
-                    if (formal_str->m_physical_type != ASR::string_physical_typeType::CChar) {
-                        llvm::Value* arg_ptr = llvm_utils->CreateAlloca(
-                            *builder,
-                            llvm_utils->string_descriptor->getPointerTo(),
-                            nullptr, "str_arg_ptr");
-                        builder->CreateStore(str_desc, arg_ptr);
-                        tmp = arg_ptr;
-                    }
-                }
-            }
-
             // For bind(C) calls with DescriptorArray/AssumedRankArray args,
             // convert the descriptor from LFortran's internal format (element
             // strides) to CFI format (byte strides) and set elem_len.
@@ -29831,6 +30033,21 @@ public:
                             tmp = builder->CreateBitCast(tmp, expected_type);
                         }
                     }
+                    // A disassociated or unallocated actual of an optional
+                    // dummy is absent if its C descriptor has no data
+                    if (absent_if_unassociated(*orig_arg, x.m_args[i].m_value)) {
+                        llvm::StructType* cfi_header =
+                            llvm_utils->cfi_scalar_descriptor;
+                        llvm::Value* base_addr = llvm_utils->CreateLoad2(
+                            llvm_utils->i8_ptr, llvm_utils->create_gep2(
+                                cfi_header, builder->CreateBitCast(tmp,
+                                    cfi_header->getPointerTo()),
+                                LLVMArrUtils::SimpleCMODescriptor::CFI_FIELD_BASE_ADDR));
+                        tmp = builder->CreateSelect(
+                            builder->CreateIsNotNull(base_addr), tmp,
+                            llvm::ConstantPointerNull::get(
+                                llvm::cast<llvm::PointerType>(tmp->getType())));
+                    }
                     if (absent_optional_pointer) {
                         llvm::BasicBlock* converted_block = builder->GetInsertBlock();
                         builder->CreateBr(cfi_merge_block);
@@ -29889,18 +30106,11 @@ public:
                         get_cfi_type_code(elem_asr_type), true),
                     llvm_utils->create_gep2(cfi_type, descriptor,
                         LLVMArrUtils::SimpleCMODescriptor::CFI_FIELD_TYPE));
-                {
-                    int cfi_attr = 0;
-                    if (orig_arg->m_type && ASRUtils::is_allocatable(orig_arg->m_type)) {
-                        cfi_attr = 2;
-                    } else if (orig_arg->m_type && ASRUtils::is_pointer(orig_arg->m_type)) {
-                        cfi_attr = 1;
-                    }
-                    builder->CreateStore(
-                        llvm::ConstantInt::get(llvm::Type::getInt8Ty(context), cfi_attr),
-                        llvm_utils->create_gep2(cfi_type, descriptor,
-                            LLVMArrUtils::SimpleCMODescriptor::CFI_FIELD_ATTRIBUTE));
-                }
+                builder->CreateStore(
+                    llvm::ConstantInt::get(llvm::Type::getInt8Ty(context),
+                        orig_arg->m_type ? cfi_attribute(orig_arg->m_type) : 0),
+                    llvm_utils->create_gep2(cfi_type, descriptor,
+                        LLVMArrUtils::SimpleCMODescriptor::CFI_FIELD_ATTRIBUTE));
                 // extra = 0 (reserved)
                 builder->CreateStore(
                     llvm::ConstantInt::get(llvm::Type::getInt8Ty(context), 0),
@@ -29912,6 +30122,69 @@ public:
                     llvm_utils->create_gep2(cfi_type, descriptor,
                         LLVMArrUtils::SimpleCMODescriptor::CFI_FIELD_VERSION));
                 tmp = descriptor;
+            }
+
+            // A character dummy passed as a C descriptor
+            // (ASRUtils::is_bindc_string_dummy_with_descriptor) receives a
+            // rank-0 C descriptor of the characters of its actual, which is
+            // lowered to its string descriptor. The callee may allocate,
+            // deallocate or associate an allocatable or pointer dummy that
+            // is not intent(in), so its actual is updated from the C
+            // descriptor after the call.
+            if (bindc_string_descriptor_dummy) {
+                ASR::expr_t* actual = ASRUtils::get_past_physical_casts(
+                    x.m_args[i].m_value);
+                bool may_be_absent = actual_merge_block != nullptr ||
+                    (orig_arg->m_presence == ASR::presenceType::Optional &&
+                     is_optional_dummy(actual));
+                llvm::Value* str = builder->CreateBitCast(tmp,
+                    string_descriptor->getPointerTo());
+                auto has_data = [&]() {
+                    return builder->CreateIsNotNull(
+                        llvm_utils->CreateLoad2(llvm_utils->character_type,
+                            llvm_utils->create_gep2(string_descriptor, str, 0)));
+                };
+                // Such an actual is present if its data is not null. The
+                // presence of an optional dummy of a bind(c) procedure is
+                // decided above; any other optional actual that is itself
+                // such a dummy is present if its C descriptor is.
+                llvm::Value* present = nullptr;
+                if (absent_if_unassociated(*orig_arg, x.m_args[i].m_value)) {
+                    present = has_data();
+                } else if (may_be_absent && actual_merge_block == nullptr) {
+                    present = bindc_string_dummy_present(*EXPR2VAR(actual));
+                    if (present == nullptr) {
+                        present = has_data();
+                    }
+                }
+                std::vector<llvm::Value*> extents;
+                if (ASRUtils::is_array(orig_arg->m_type)) {
+                    extents = bindc_string_array_extents(
+                        ASRUtils::get_FunctionType(
+                            ASR::down_cast<ASR::Function_t>(func_subrout)),
+                        i, x.m_args, x.n_args);
+                }
+                tmp = create_cfi_string_descriptor(str, orig_arg->m_type,
+                    present, extents);
+                if (ASRUtils::is_allocatable_or_pointer(orig_arg->m_type) &&
+                        orig_arg->m_intent != ASRUtils::intent_in) {
+                    pending_bindc_string_writebacks.push_back({tmp, str,
+                        ASRUtils::get_string_type(orig_arg->m_type)->m_kind,
+                        may_be_absent});
+                }
+            }
+
+            // The C descriptor of an absent actual of the dummy is null
+            if (actual_merge_block) {
+                llvm::BasicBlock* present_end_block = builder->GetInsertBlock();
+                builder->CreateBr(actual_merge_block);
+                builder->SetInsertPoint(actual_merge_block);
+                llvm::PHINode* cfi = builder->CreatePHI(tmp->getType(), 2);
+                cfi->addIncoming(llvm::ConstantPointerNull::get(
+                    llvm::cast<llvm::PointerType>(tmp->getType())),
+                    absent_actual_block);
+                cfi->addIncoming(tmp, present_end_block);
+                tmp = cfi;
             }
 
             // For bind(C) calls, ensure the argument type matches the
@@ -31746,7 +32019,6 @@ public:
                 }
             }
             builder->CreateCall(fn, args);
-            fixup_descriptor_after_cchar_bind_c_call(x, s, args);
             fixup_scalar_alloc_after_bind_c_call(x, s, args);
             for (auto& fc : pending_flat_copybacks) {
                 copy_flat_back_to_struct(fc.flat_buf, fc.orig_struct_ptr,
@@ -31763,6 +32035,24 @@ public:
             apply_cfi_array_writebacks();
         }
         apply_scalar_writebacks();
+        apply_bindc_string_writebacks();
+    }
+
+    void apply_bindc_string_writebacks() {
+        // A call inside the arguments of another call leaves them to the outer call.
+        if (convert_call_args_depth != 0) return;
+        for (auto& wb : pending_bindc_string_writebacks) {
+            auto unpack = [&]() {
+                load_string_from_cfi_descriptor(wb.cfi, wb.str, wb.kind);
+            };
+            if (wb.may_be_absent) {
+                llvm_utils->create_if_else(builder->CreateIsNotNull(wb.cfi),
+                    unpack, [](){});
+            } else {
+                unpack();
+            }
+        }
+        pending_bindc_string_writebacks.clear();
     }
 
     void apply_scalar_writebacks() {
@@ -31833,70 +32123,6 @@ public:
             }
         }
         pending_cfi_array_writebacks.clear();
-    }
-
-    void fixup_descriptor_after_cchar_bind_c_call(
-            const ASR::SubroutineCall_t &x,
-            ASR::Function_t* s,
-            const std::vector<llvm::Value*>& call_args) {
-        for (size_t i = 0; i < x.n_args; i++) {
-            if (!x.m_args[i].m_value) continue;
-            if (!ASR::is_a<ASR::StringPhysicalCast_t>(*x.m_args[i].m_value)) continue;
-            ASR::StringPhysicalCast_t* cast =
-                ASR::down_cast<ASR::StringPhysicalCast_t>(x.m_args[i].m_value);
-            if (cast->m_old != ASR::string_physical_typeType::DescriptorString ||
-                cast->m_new != ASR::string_physical_typeType::CChar) continue;
-            size_t arg_idx = i;
-            if (arg_idx >= s->n_args) continue;
-            ASR::Variable_t* orig_arg = ASR::down_cast<ASR::Variable_t>(
-                ASRUtils::symbol_get_past_external(
-                    ASR::down_cast<ASR::Var_t>(s->m_args[arg_idx])->m_v));
-            if (!ASRUtils::is_allocatable(orig_arg->m_type)) continue;
-
-            // Get the original string descriptor
-            this->visit_expr_load_wrapper(cast->m_arg, 0);
-            llvm::Value* desc = tmp;
-            llvm::Value* data_ptr = llvm_utils->create_gep2(
-                llvm_utils->string_descriptor, desc, 0);
-
-            // The callee received a CFI descriptor (created during
-            // convert_call_args) and may have updated its base_addr
-            // field (e.g., via _lfortran_strcpy_alloc for intent(out)
-            // allocatable characters). Read back the new data pointer
-            // from the CFI descriptor and store it into the original
-            // string_descriptor so the caller sees the updated value.
-            if (arg_idx < call_args.size()) {
-                llvm::Value* cfi_desc = call_args[arg_idx];
-                llvm::Type* char_llvm_type = llvm::Type::getInt8Ty(context);
-                llvm::Type* cfi_desc_type = arr_descr->get_array_type(
-                    nullptr,
-                    ASRUtils::type_get_past_allocatable(
-                        ASRUtils::type_get_past_pointer(orig_arg->m_type)),
-                    char_llvm_type, false, orig_arg->m_type_declaration);
-                // The call arg may have been bitcast (e.g. %array* -> i8**)
-                // to match the callee's declared parameter type. Cast back
-                // to %array* so the GEP uses the correct struct type.
-                if (cfi_desc->getType() != cfi_desc_type->getPointerTo()) {
-                    cfi_desc = builder->CreateBitCast(cfi_desc,
-                        cfi_desc_type->getPointerTo());
-                }
-                llvm::Value* cfi_base_addr = llvm_utils->CreateLoad2(
-                    character_type,
-                    llvm_utils->create_gep2(cfi_desc_type, cfi_desc, 0));
-                builder->CreateStore(cfi_base_addr, data_ptr);
-            }
-
-            llvm::Value* data = builder->CreateLoad(character_type, data_ptr);
-            llvm::Value* len_ptr = llvm_utils->create_gep2(
-                llvm_utils->string_descriptor, desc, 1);
-            llvm::Value* str_len = builder->CreateCall(
-                module->getOrInsertFunction("strlen",
-                    llvm::FunctionType::get(
-                        llvm::Type::getInt64Ty(context),
-                        {character_type}, false)),
-                {data});
-            builder->CreateStore(str_len, len_ptr);
-        }
     }
 
     // After a bind(C) call, read back the base_addr from any CFI descriptor
@@ -32006,13 +32232,7 @@ public:
                     llvm::ConstantInt::get(llvm::Type::getInt64Ty(context),
                         llvm::APInt(64, 0)));
             } else {
-                // bind(C) allocatable string dummies have an extra pointer
-                // level (string_descriptor** rather than string_descriptor*)
-                // due to the BindC ABI. Use ptr_loads=1 to dereference to
-                // string_descriptor* as get_string_data requires.
-                bool is_bindc = ASR::is_a<ASR::Var_t>(*arg) &&
-                    ASRUtils::EXPR2VAR(arg)->m_abi == ASR::abiType::BindC;
-                visit_expr_load_wrapper(arg, is_bindc ? 1 : 0);
+                visit_expr_load_wrapper(arg, 0);
                 tmp = builder->CreateICmpNE(
                     llvm_utils->get_string_data(str_type, tmp),
                     llvm::ConstantPointerNull::get(character_type));

@@ -573,6 +573,20 @@ static inline ASR::expr_t* get_past_array_physical_cast(ASR::expr_t* x) {
     return get_past_array_physical_cast(ASR::down_cast<ASR::ArrayPhysicalCast_t>(x)->m_arg);
 }
 
+// `x` past any ArrayPhysicalCast and StringPhysicalCast, which change only
+// how the value is represented.
+static inline ASR::expr_t* get_past_physical_casts(ASR::expr_t* x) {
+    if( ASR::is_a<ASR::ArrayPhysicalCast_t>(*x) ) {
+        return get_past_physical_casts(
+            ASR::down_cast<ASR::ArrayPhysicalCast_t>(x)->m_arg);
+    }
+    if( ASR::is_a<ASR::StringPhysicalCast_t>(*x) ) {
+        return get_past_physical_casts(
+            ASR::down_cast<ASR::StringPhysicalCast_t>(x)->m_arg);
+    }
+    return x;
+}
+
 static inline ASR::expr_t* get_past_array_broadcast(ASR::expr_t* x) {
     if( !ASR::is_a<ASR::ArrayBroadcast_t>(*x) ) {
         return x;
@@ -2224,6 +2238,23 @@ bool is_string_dummy_with_hidden_length(
 // hidden length.
 bool is_string_dummy_with_hidden_length(
         const ASR::Function_t &fn, ASR::expr_t *x);
+
+// True if dummy `v` of a BIND(C) procedure of type `ft` is an assumed-length
+// character scalar (`character(len=*)`, not VALUE), a deferred-length
+// allocatable or pointer character scalar (`character(len=:)`) or an
+// assumed-length character array of explicit shape or assumed size
+// (`character(len=*) :: s(n)`, `s(*)`). Such a dummy corresponds to a C
+// descriptor (F2018 18.3.6): a pointer to a CFI_cdesc_t of the dummy's rank
+// whose base_addr is the characters (null if unallocated or disassociated),
+// elem_len the length in bytes of one element and attribute
+// CFI_attribute_other, CFI_attribute_allocatable or CFI_attribute_pointer.
+// An array's descriptor describes the dummy: it is contiguous, with lower
+// bounds 0 and, if assumed-size, -1 as its last extent. Its characters are
+// DescriptorString; the body uses an array as one string descriptor over
+// its contiguous characters, like any explicit-shape or assumed-size
+// character array dummy.
+bool is_bindc_string_dummy_with_descriptor(
+        const ASR::FunctionType_t &ft, const ASR::Variable_t &v);
 
 // True if a procedure of type `a` can be used where type `b` is expected
 // without a FunctionPointerCast: both are opaque or both are explicit, with
