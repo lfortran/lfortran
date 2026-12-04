@@ -1,9 +1,10 @@
 ! An absent optional dummy of a bind(c) procedure that is passed on to an
 ! optional dummy of a procedure that is not bind(c) and takes it by value
-! (VALUE, or an intent(in) type(c_ptr)) is not read by the call
+! (VALUE, or an intent(in) type(c_ptr)) is not read by the call; a present
+! one is read at every call, also in a DO WHILE condition
 module bindc_81_mod
     use iso_c_binding, only: c_int, c_double, c_bool, c_double_complex, &
-        c_ptr, c_null_ptr, c_associated
+        c_ptr, c_null_ptr, c_associated, c_loc
     implicit none
     type, bind(c) :: pair
         integer(c_int) :: x, y
@@ -82,6 +83,29 @@ contains
         end if
     end function
 
+    logical function associated_or_false(b) result(r)
+        type(c_ptr), intent(in), optional :: b
+        r = .false.
+        if (present(b)) r = c_associated(b)
+    end function
+
+    subroutine count_down(n, i, p) bind(c)
+        integer(c_int) :: n
+        integer(c_int), optional :: i
+        type(c_ptr), optional :: p
+        n = 0
+        do while (int_or_minus_one(i) > 0)
+            i = i - 1
+            n = n + 1
+            if (n > 10) error stop 18
+        end do
+        do while (associated_or_false(p))
+            p = c_null_ptr
+            n = n + 1
+            if (n > 20) error stop 19
+        end do
+    end subroutine
+
     subroutine forward(expect, i, d, l, z, s, p) bind(c)
         logical(c_bool), value :: expect
         integer(c_int), optional :: i
@@ -116,10 +140,18 @@ program bindc_81
     complex(c_double_complex) :: z = (1.0_c_double, 2.0_c_double)
     type(pair) :: s
     type(c_ptr) :: p
+    integer(c_int), target :: t
+    integer(c_int) :: n
     s = pair(3, 4)
     p = c_null_ptr
     call forward(.true._c_bool, i, d, l, z, s, p)
     if (i /= 5) error stop 17
     call forward(.false._c_bool)
+    i = 3
+    p = c_loc(t)
+    call count_down(n, i, p)
+    if (n /= 4 .or. i /= 0 .or. c_associated(p)) error stop 20
+    call count_down(n)
+    if (n /= 0) error stop 21
     print *, "ok"
 end program

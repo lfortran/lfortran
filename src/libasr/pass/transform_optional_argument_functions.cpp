@@ -413,10 +413,19 @@ void associate_maybe_absent_target_with_pointer(Allocator& al,
 // (a VALUE dummy, or an intent(in) type(c_ptr) dummy without TARGET) would
 // be read through that pointer before the call, so `call_arg`, which names
 // the optional dummy of the bind(C) procedure, is replaced by a temporary
-// that is assigned from it only when it is present:
-//     if (is_present) tmp = x
-// The callee does not reference the temporary when the dummy is absent.
-void copy_maybe_absent_bindc_dummy_for_value(Allocator& al,
+// pointer that is associated with it when it is present and with a local
+// placeholder otherwise:
+//     if (is_present) then
+//         tmp => x
+//     else
+//         tmp => placeholder
+//     end if
+// The call reads `x` through `tmp` at each evaluation. As in
+// associate_maybe_absent_target_with_pointer, the association depends only
+// on `x`, so it can precede the statement, even one that evaluates the call
+// several times, such as a DO WHILE whose condition calls it. The callee
+// does not reference the placeholder when the dummy is absent.
+void associate_maybe_absent_bindc_dummy_for_value(Allocator& al,
         ASR::call_arg_t& call_arg, ASR::Variable_t* dummy,
         ASR::expr_t* is_present, SymbolTable* scope,
         Vec<ASR::stmt_t*>& pass_result) {
@@ -438,18 +447,25 @@ void copy_maybe_absent_bindc_dummy_for_value(Allocator& al,
         return;
     }
     const Location& loc = call_arg.loc;
-    std::string temporary_name = scope->get_unique_name(
-        "__libasr_created_optional_value_");
-    ASR::expr_t* temporary = PassUtils::create_auxiliary_variable(loc,
-        temporary_name, al, scope, ASRUtils::duplicate_type(al, target_type),
-        ASR::intentType::Local, ASRUtils::EXPR2VAR(target)->m_type_declaration,
-        target);
+    ASR::symbol_t* type_declaration = ASRUtils::EXPR2VAR(target)->m_type_declaration;
+    std::string pointer_name = scope->get_unique_name(
+        "__libasr_created_optional_value_pointer_");
+    ASR::expr_t* pointer_variable = PassUtils::create_auxiliary_variable(loc,
+        pointer_name, al, scope, ASRUtils::make_Pointer_t_util(al, loc,
+            ASRUtils::duplicate_type(al, target_type)),
+        ASR::intentType::Local, type_declaration, target);
+    std::string placeholder_name = scope->get_unique_name(
+        "__libasr_created_optional_value_placeholder_");
+    ASR::expr_t* placeholder = PassUtils::create_auxiliary_variable(loc,
+        placeholder_name, al, scope, ASRUtils::duplicate_type(al, target_type),
+        ASR::intentType::Local, type_declaration, target);
     ASRUtils::ASRBuilder builder(al, loc);
     pass_result.push_back(al, builder.If(is_present,
-        {ASRUtils::STMT(ASRUtils::make_Assignment_t_util(al, loc, temporary,
-            target, nullptr, false, false))},
-        {}));
-    call_arg.m_value = temporary;
+        {ASRUtils::STMT(ASR::make_Associate_t(al, loc, pointer_variable, target,
+            ASR::pointer_bounds_formType::NoPointerBounds))},
+        {ASRUtils::STMT(ASR::make_Associate_t(al, loc, pointer_variable, placeholder,
+            ASR::pointer_bounds_formType::NoPointerBounds))}));
+    call_arg.m_value = pointer_variable;
 }
 
 template <typename T>
@@ -819,7 +835,7 @@ bool fill_new_args(Vec<ASR::call_arg_t>& new_args, Allocator& al,
                     func_arg_j, is_present, scope, pass_result);
             }
             if( is_present_of_bindc_dummy ) {
-                copy_maybe_absent_bindc_dummy_for_value(al, new_args.p[new_args.n - 1],
+                associate_maybe_absent_bindc_dummy_for_value(al, new_args.p[new_args.n - 1],
                     func_arg_j, is_present, scope, pass_result);
             }
             ASR::call_arg_t present_arg;
