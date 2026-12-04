@@ -30934,6 +30934,37 @@ public:
         return call_index + 1;
     }
 
+    // The position of the dummy of `callee` that follows the dummy at
+    // `call_index` and the dummies holding its extents. The presence flag
+    // that transform_optional_argument_functions adds right after an
+    // optional dummy is there: pass_array_by_data inserts the extents of an
+    // assumed-shape dummy, which it gives by its data, between the two.
+    static size_t position_after_extents(ASR::Function_t *callee,
+            size_t call_index) {
+        size_t next = call_index + 1;
+        if (call_index >= callee->n_args) {
+            return next;
+        }
+        ASR::Variable_t *dummy =
+            ASRUtils::expr_to_variable_or_null(callee->m_args[call_index]);
+        if (dummy == nullptr || !ASRUtils::is_array(dummy->m_type)) {
+            return next;
+        }
+        ASR::dimension_t *dims = nullptr;
+        size_t rank = ASRUtils::extract_dimensions_from_ttype(dummy->m_type, dims);
+        for (size_t k = 0; k < rank && next < callee->n_args; k++) {
+            ASR::expr_t *length = dims[k].m_length;
+            if (length == nullptr || !ASR::is_a<ASR::Var_t>(*length) ||
+                    !ASR::is_a<ASR::Var_t>(*callee->m_args[next]) ||
+                    ASR::down_cast<ASR::Var_t>(length)->m_v !=
+                        ASR::down_cast<ASR::Var_t>(callee->m_args[next])->m_v) {
+                break;
+            }
+            next++;
+        }
+        return next;
+    }
+
     template<typename T>
     void bounds_check_call(T& x, bool subroutinecall_was_functioncall = false) {
         ASR::Function_t* function = nullptr;
@@ -31012,8 +31043,9 @@ public:
 
                 llvm::Value* is_present_flag = nullptr;
                 llvm::BasicBlock *optional_check_mergeBB = nullptr;
-                if (i + 1 < x.n_args && x.m_args[i + 1].m_value != nullptr) {
-                    ASR::expr_t* next_arg = x.m_args[i + 1].m_value;
+                size_t presence_index = position_after_extents(function, i);
+                if (presence_index < x.n_args && x.m_args[presence_index].m_value != nullptr) {
+                    ASR::expr_t* next_arg = x.m_args[presence_index].m_value;
                     // The presence of an optional dummy of a bind(c)
                     // procedure, which has no presence argument of its own,
                     // is passed as present() of that dummy
