@@ -95,6 +95,34 @@ contains
         plain_opt_two = f_opt_two(s)
     end function
 
+    integer(c_int) function f_opt_size(s) bind(c, name="bcal03_f_opt_size")
+        character(kind=c_char, len=*), optional :: s(*)
+        f_opt_size = -1
+        if (present(s)) f_opt_size = len(s)
+    end function
+
+    ! Forward an optional pointer or allocatable dummy to a bind(c)
+    ! procedure whose dummy is neither.
+    integer function ptr_opt_two(a)
+        character(kind=c_char, len=:), pointer, optional :: a(:)
+        ptr_opt_two = f_opt_two(a)
+    end function
+
+    integer function ptr_opt_size(a)
+        character(kind=c_char, len=:), pointer, optional :: a(:)
+        ptr_opt_size = f_opt_size(a)
+    end function
+
+    integer function alloc_opt_two(a)
+        character(kind=c_char, len=:), allocatable, optional :: a(:)
+        alloc_opt_two = f_opt_two(a)
+    end function
+
+    integer function alloc_opt_size(a)
+        character(kind=c_char, len=:), allocatable, optional :: a(:)
+        alloc_opt_size = f_opt_size(a)
+    end function
+
     ! A non-bind(c) procedure, which takes the length as a hidden argument.
     integer function plain_size(s)
         character(len=*) :: s(*)
@@ -111,6 +139,9 @@ program bindc_char_assumed_len_03
     character(kind=c_char, len=1) :: y(2, 2)
     character(len=5) :: d(2)
     procedure(c_n), pointer :: pc
+    character(kind=c_char, len=4), target :: t(3)
+    character(kind=c_char, len=:), pointer :: pt(:)
+    character(kind=c_char, len=:), allocatable :: at(:)
 
     ! Fortran calls C
     x = ["abcd", "efgh"]
@@ -163,5 +194,19 @@ program bindc_char_assumed_len_03
     if (f_opt_two() /= -1) error stop 23
     if (plain_opt_two() /= -1) error stop 24
     if (plain_opt_two(x) /= 4) error stop 25
+    t = ["abcd", "efgh", "ijkl"]
+    pt => t(2:3)
+    if (ptr_opt_two(pt) /= 4) error stop 26
+    if (ptr_opt_size(pt) /= 4) error stop 27
+    pt => t(1:3:2)
+    if (ptr_opt_size(pt) /= 4) error stop 28
+    allocate(character(len=3) :: at(2))
+    at = ["abc", "def"]
+    if (alloc_opt_two(at) /= 3) error stop 29
+    if (alloc_opt_size(at) /= 3) error stop 34
+    ! An absent allocatable dummy is not checked here because of the false
+    ! unallocated error of #19814
+    if (ptr_opt_two() /= -1) error stop 35
+    if (ptr_opt_size() /= -1) error stop 36
     print *, "ok"
 end program

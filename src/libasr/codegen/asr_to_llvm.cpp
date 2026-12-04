@@ -9440,6 +9440,12 @@ public:
                 builder->CreateStore(llvm::ConstantPointerNull::get(llvm_class_type->getPointerTo()), array_data);
             }
             arr_descr->fill_dimension_descriptor(type_, ptr_, checked_integer_cast<int>(n_dims));
+            // Neither allocated nor associated yet, the descriptor has no
+            // elements: its first element is at its (null) data, as for the
+            // placeholder of an absent optional argument, which is never
+            // allocated or associated.
+            builder->CreateStore(llvm::ConstantInt::get(arr_descr->get_index_type(), 0),
+                arr_descr->get_offset(type_, ptr_, false));
         }
         if( is_array_type && !is_malloc_array_type &&
             !is_list ) {
