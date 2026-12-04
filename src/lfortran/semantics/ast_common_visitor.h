@@ -3535,7 +3535,15 @@ public:
                     return ASR::make_Var_t(al, loc, v);
                 }
             }
-            if (compiler_options.implicit_typing) {
+            bool implicit_typing_active = compiler_options.implicit_typing;
+            if (implicit_typing_active) {
+                std::string first_letter = std::string(1, var_name[0]);
+                auto it = implicit_dictionary.find(first_letter);
+                if (it != implicit_dictionary.end() && it->second == nullptr) {
+                    implicit_typing_active = false;
+                }
+            }
+            if (implicit_typing_active) {
                 // If inside a statement function body, declare implicit
                 // variables in the parent (enclosing) scope so they are
                 // shared with the host scope, matching Fortran semantics.
@@ -3547,12 +3555,6 @@ public:
                 std::string first_letter = std::string(1,var_name[0]);
                 if (implicit_dictionary.find(first_letter) != implicit_dictionary.end()) {
                     ASR::ttype_t *t = implicit_dictionary[first_letter];
-                    if (t == nullptr) {
-                        diag.semantic_error_label("Variable '" + var_name
-                            + "' is not declared", {loc},
-                            "'" + var_name + "' is undeclared");
-                        throw SemanticAbort();
-                    }
                     ASR::intentType intent;
                     if (std::find(current_procedure_args.begin(),
                             current_procedure_args.end(), var_name) !=
@@ -3576,7 +3578,7 @@ public:
                 if (saved_scope) {
                     current_scope = saved_scope;
                 }
-            } else if (_processing_dimensions && !v) {
+            } else if (_processing_dimensions && !v && !compiler_options.std_f23_conformance) {
                 // Declare an implicit variable with integer type
                 ASR::ttype_t *type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, compiler_options.po.default_integer_kind));
                 SetChar variable_dependencies_vec;
