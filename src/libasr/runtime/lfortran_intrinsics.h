@@ -539,6 +539,10 @@ typedef struct Span {
     const char *filename;
     uint32_t start_l, start_c;
     uint32_t last_l, last_c;
+    // The file and line of the code that was compiled, whose text is shown.
+    // After a line directive, `filename` and `start_l` are the logical ones.
+    const char *source_filename;
+    uint32_t source_l;
 } Span;
 
 typedef struct lfortran_runtime_error_label {

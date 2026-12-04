@@ -6,6 +6,7 @@
 #include <lfortran/ast_kind.h>
 #include <lfortran/parser/parser.h>
 #include <lfortran/parser/parser.tab.hh>
+#include <lfortran/parser/preprocessor.h>
 #include <libasr/diagnostics.h>
 #include <libasr/string_utils.h>
 #include <lfortran/parser/parser_exception.h>
@@ -1397,6 +1398,33 @@ std::string enable_omp_conditional_lines(const std::string &s)
     return r;
 }
 
+// Records the line directives of the original code `s` of the file `fl` (see
+// `FileLocations::line_directives`), which the C preprocessor did not read:
+// the line markers and `#line` lines that start in column 1
+static void record_line_directives(const std::string &s,
+        LocationManager::FileLocations &fl)
+{
+    std::string filename = fl.in_filename;
+    uint32_t line = 1;
+    for (size_t pos = 0; pos < s.size(); line++) {
+        size_t end = s.find('\n', pos);
+        if (end == std::string::npos) end = s.size();
+        if (is_line_marker(s, pos)) {
+            size_t start = pos + 1;
+            while (s[start] == ' ' || s[start] == '\t') start++;
+            bool marker = std::isdigit(static_cast<unsigned char>(s[start]));
+            if (!marker) start += 4;
+            uint32_t logical_line;
+            if (parse_line_control(s.substr(start, end - start), marker,
+                    logical_line, filename)) {
+                fl.line_directives.push_back({line + 1, logical_line,
+                    filename});
+            }
+        }
+        pos = end + 1;
+    }
+}
+
 // Prescans `s` into `out`. Returns false on an error, with the code
 // prescanned before it in `out`.
 bool prescan_into(std::string &out, const std::string &s, LocationManager &lm,
@@ -1404,6 +1432,9 @@ bool prescan_into(std::string &out, const std::string &s, LocationManager &lm,
         std::vector<std::filesystem::path> &include_dirs,
         diag::Diagnostics &diagnostics)
 {
+    if (!lm.files.back().preprocessor) {
+        record_line_directives(s, lm.files.back());
+    }
     if (openmp && !fixed_form) {
         return prescan_impl(out, enable_omp_conditional_lines(s), lm,
             fixed_form, openmp, include_dirs, diagnostics);

@@ -34,6 +34,13 @@ enum class CPPTokenMode {
 // must not be replaced again (C11 6.10.3.4p2).
 using CPPStringTokens = std::map<size_t, size_t>;
 
+// Parses `text`, the operands of a `#line` directive (`marker` false) or of
+// a line marker `#` (`marker` true), into the line number `line` and the
+// file name `filename`, which is left unchanged if `text` has none. Returns
+// false if `text` is not a valid line control.
+bool parse_line_control(const std::string &text, bool marker,
+        uint32_t &line, std::string &filename);
+
 class CPreprocessor
 {
 public:

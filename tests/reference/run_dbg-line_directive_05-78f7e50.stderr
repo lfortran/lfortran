@@ -1,0 +1,5 @@
+  File "tests/errors/line_directive_05.f90", line 5
+    call s()
+  File "virtual.f90", line 101
+    
+ERROR STOP

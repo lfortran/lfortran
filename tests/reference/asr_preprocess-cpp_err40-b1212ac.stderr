@@ -1,0 +1,5 @@
+C preprocessor error: macro 'F' requires 1 argument, but 2 given
+ --> tests/errors/cpp_err40.f90:5:7
+  |
+5 | #line F(1, 2)
+  |       ^ 

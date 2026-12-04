@@ -1,0 +1,5 @@
+runtime error: Runtime error: Array 'x' index out of bounds. Tried to access index 4 of dimension 1, but valid range is 1 to 3.
+ --> tests/errors/line_directive_04.f90:1:1
+  |
+1 | x(i) = 1
+  | ^^^^
