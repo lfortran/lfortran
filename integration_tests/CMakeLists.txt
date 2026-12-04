@@ -3806,6 +3806,7 @@ RUN(NAME line_continuation_05 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME line_continuation_06 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME line_continuation_07 LABELS lean gfortran llvm)
 RUN(NAME line_continuation_08 LABELS gfortran llvm)
+RUN(NAME free_form_directive_01 LABELS gfortran llvm)
 
 RUN(NAME program_01 LABELS gfortran)
 RUN(NAME program_02 LABELS gfortran llvm)

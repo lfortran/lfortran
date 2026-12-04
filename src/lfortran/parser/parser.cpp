@@ -467,19 +467,62 @@ bool is_line_marker(const std::string &s, size_t pos) {
         && (s[pos+4] == ' ' || s[pos+4] == '\t');
 }
 
+// Only used in free-form. The line from `pos` to the `\n` at `end` of the
+// original code `s`, which `file` describes, is a C preprocessor directive
+// that was not preprocessed. It is reported as ignored with the warning the
+// tokenizer gives for such a line. The line has no prescanned code, so the
+// warning is located in the original code, whose `\n` before `pos` are
+// already in `file.in_newlines`.
+void report_ignored_directive_line(const std::string &s, size_t pos,
+    size_t end, const LocationManager::FileLocations &file,
+    diag::Diagnostics &diagnostics)
+{
+    std::string line = s.substr(pos, end + 1 - pos);
+    Allocator al(1024);
+    Tokenizer t;
+    t.set_string(line);
+    diag::Diagnostics line_diagnostics;
+    YYSTYPE yylval;
+    Location loc;
+    t.lex(al, yylval, loc, line_diagnostics, false);
+    for (auto &d : line_diagnostics.diagnostics) {
+        for (auto &label : d.labels) {
+            for (auto &span : label.spans) {
+                LocationManager::file_pos_to_linecol(file.in_newlines,
+                    pos + span.loc.first, span.first_line,
+                    span.first_column);
+                LocationManager::file_pos_to_linecol(file.in_newlines,
+                    pos + span.loc.last, span.last_line, span.last_column);
+                span.filename = file.in_filename;
+                span.located = true;
+            }
+        }
+        diagnostics.diagnostics.push_back(d);
+    }
+}
+
 void cont1(
     const std::string &s,
     size_t &pos,
     bool &in_string,
     char &quote,
-    bool &ws_or_comment
+    bool &ws_or_comment,
+    const LocationManager::FileLocations &file,
+    diag::Diagnostics &diagnostics
 ) {
     ws_or_comment = true;
-    if (s[pos-1] == '\n' && is_line_marker(s, pos)) {
+    if (s[pos-1] == '\n' && s[pos] == '#') {
         // A line marker between continuation lines is skipped like a
-        // comment line, even inside a character literal
+        // comment line, even inside a character literal. So is a directive
+        // line that was not preprocessed (without `--cpp`), with a warning.
         size_t end = s.find('\n', pos);
-        if (end != std::string::npos) {
+        bool line_marker = is_line_marker(s, pos);
+        if (end != std::string::npos
+                && (line_marker || !file.preprocessor)) {
+            if (!line_marker) {
+                report_ignored_directive_line(s, pos, end, file,
+                    diagnostics);
+            }
             pos = end + 1;
             return;
         }
@@ -1198,11 +1241,13 @@ bool prescan_impl(std::string &out, const std::string &s, LocationManager &lm,
                     || (!in_string && next_nonspace_character(s,pos) == '!'))) {
                 size_t pos2=pos+1;
                 bool ws_or_comment = false;
-                cont1(s, pos2, in_string, quote, ws_or_comment);
+                cont1(s, pos2, in_string, quote, ws_or_comment,
+                    lm.files.back(), diagnostics);
                 if (ws_or_comment) lm.files.back().in_newlines.push_back(source_offset(pos2-1));
                 if (ws_or_comment) {
                     while (ws_or_comment) {
-                        cont1(s, pos2, in_string, quote, ws_or_comment);
+                        cont1(s, pos2, in_string, quote, ws_or_comment,
+                            lm.files.back(), diagnostics);
                         if (ws_or_comment) lm.files.back().in_newlines.push_back(source_offset(pos2-1));
                     }}
                     // `pos` will move by more than 1, close the old interval
