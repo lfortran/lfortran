@@ -546,14 +546,14 @@ struct LL {
             }
             return templated_unit(s, mods);
         }
-        ast_t *u;
         if (K[i] == KW_PROCEDURE && mods.size() > 0) {
-            u = module_procedure(s, mods);
-        } else {
-            u = subprogram(s, mods);
+            return module_procedure(s, mods);
         }
-        if (u == nullptr) i = s;
-        return u;
+        if (K[i] == KW_SUBROUTINE || K[i] == KW_FUNCTION) {
+            return subprogram(s, mods);
+        }
+        i = s;
+        return nullptr;
     }
 
     // A script_unit that is not a program unit: a declaration, a statement

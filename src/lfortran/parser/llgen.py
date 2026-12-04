@@ -3,7 +3,7 @@
 Generates a recursive descent parser in C++ from an LL grammar with
 predicates.
 
-    llgen.py grammar.ll rules.h tokens.h [--report]
+    llgen.py grammar.ll rules.h tokens.h [--check]
 
 The output is a list of member functions, one per rule, to be included in the
 class of the parser, which is written by hand (ll_parser.cpp) and provides the
@@ -28,6 +28,17 @@ Declarations
         error recovery: if what follows the call in a rule does not parse,
         FUNCTION(value) is called, and if it returns true (it has reported
         the error and extended the value), what follows is parsed again.
+
+    %extern NAME -> TYPE ...
+        : ALTERNATIVE
+        | ALTERNATIVE
+        ;
+        The same, with a description of what the function parses, written
+        as the alternatives of a rule without `=>`. The parser does not use
+        it; the check of the grammar does (see below).
+
+    %start NAME
+        The rule or function that parses the whole input, for the check.
 
     %predicate NAME
         A condition written by hand, to be used as `&NAME` or `!NAME`.
@@ -75,6 +86,8 @@ Rules
     rule NAME?(PARAMETERS) -> TYPE      `?`: the value is null if the rule
                                         does not start at the current token
 
+An alternative can start with `%prefer` (see below).
+
 An alternative is a sequence of:
 
     KW_X  TK_X  "("     a token
@@ -112,9 +125,50 @@ computes the sequences of tokens that each alternative can start with, as
 far as needed (at most MAX_LOOKAHEAD tokens) to tell it apart from the
 alternatives after it, and tests those tokens, together with the predicates
 at the beginning of the alternative. An alternative that can never be taken
-is an error. With `--report`, the generator lists the alternatives that start
-with a keyword which a later alternative would take as a name, and that have
-no predicate: there the order of the alternatives decides.
+is an error.
+
+Checking the grammar
+--------------------
+
+The parser makes a choice between the alternatives of a rule or a group,
+and whether to take an optional or repeated item, an optional token, or one
+more item of a list. For every choice the generator checks that the test of
+the code it generates is right: that no other choice (a later alternative,
+or what follows the choice if it is optional) can take tokens that the test
+accepts, and that every input that the alternative can take passes its test
+or the test of another alternative. A choice that only the order of the
+alternatives decides is an error. That is the counterpart for this parser of
+an LALR(1) grammar without conflicts.
+
+The check follows the tokens, together with the predicates: a test is an
+automaton over sets of tokens (the token sequences, the %lookahead and token
+patterns, the negations), and a search finds whether a part of the grammar,
+followed by what can follow it, can take tokens that the automaton accepts.
+What follows a rule comes from the places where it is called, in the rules
+and in the descriptions of the functions written by hand, up to %start.
+A %lookahead is followed exactly as the generated code takes it, with the
+depth of NESTED up to MAX_NESTED: the check covers the inputs that nest at
+most that deep in a lookahead.
+
+The result is one of, for each alternative or optional item:
+
+    tokens      the tokens tell it apart
+    keyword     a collision that is only there because a keyword is also a
+                name, and the keyword wins. Taking the keywords out of NAME
+                removes it: it is the non-essential conflict of the Bison
+                grammar that this parser replaced. If instead a name in a
+                test takes a keyword that another choice needs, it is an
+                error.
+    predicate   a predicate tells it apart
+    hand        the alternative starts with a function written by hand,
+                which decides itself whether it takes the tokens
+    preferred   the alternative starts with `%prefer`: where it and a later
+                choice can both take the tokens, it wins, on purpose. It
+                wins in every such collision, so `--check` lists them, with
+                the tokens. A %prefer where nothing collides is an error.
+
+With `--check`, the generator prints the choices that are not decided by the
+tokens, and the count of each kind.
 """
 
 import re
@@ -123,7 +177,16 @@ import sys
 MAX_LOOKAHEAD = 5
 MAX_SEQUENCES = 64    # of tokens, in the test of one alternative
 END = "..."         # in a token sequence: anything can follow
+FULL = -1           # in the check: all of the tokens were taken
+MAX_NESTED = 8      # in the check: the depth of NESTED that is followed
 SEP_TOKENS = {"TK_NEWLINE", "TK_COMMENT", "TK_EOLCOMMENT", "TK_SEMICOLON"}
+
+
+def alt_line(alt, line):
+    for it in alt:
+        if hasattr(it, "line") and it.line:
+            return it.line
+    return line
 
 
 def error(line, msg):
@@ -177,6 +240,11 @@ class Tokens:
 # ----------------------------------------------------------------------------
 # Grammar items
 
+class Alt(list):
+    """The items of an alternative; `prefer`: marked with %prefer"""
+    prefer = False
+
+
 class Tok:
     def __init__(self, name, line):
         self.name, self.line = name, line
@@ -228,6 +296,113 @@ class Extern:
     def __init__(self, type, first, single, resume=None):
         self.type, self.first, self.single = type, first, single
         self.resume = resume
+        self.alts = None        # the description, for the check
+        self.generated = False  # by the generator: its choices are checked
+
+
+class Automaton:
+    """For the check of the grammar: `transitions(state)` is a list of
+    (set of tokens, next state); a test is passed once a state is
+    `accepting`."""
+    def __init__(self, key, start, transitions, accepting):
+        self.key, self.start = key, start
+        self._transitions, self.accepting = transitions, accepting
+        self.cache = {}
+
+    def transitions(self, s):
+        r = self.cache.get(s)
+        if r is None:
+            r = self.cache[s] = self._transitions(s)
+        return r
+
+
+ACC = "accepted"
+
+
+class Ret:
+    """In the check: the state in which the rule returned (`=>`) from
+    inside a group, so that what follows the group is skipped"""
+    def __init__(self, s):
+        self.s = s
+
+    def __eq__(self, other):
+        return isinstance(other, Ret) and other.s == self.s
+
+    def __hash__(self):
+        return hash(("Ret", self.s))
+
+    def __repr__(self):
+        return "Ret(%r)" % (self.s,)
+
+
+def plain(states):
+    return {s for s in states if s != FULL and not isinstance(s, Ret)}
+
+
+def done(states):
+    """FULL and the returns"""
+    return {s for s in states if s == FULL or isinstance(s, Ret)}
+
+
+def unret(states):
+    return {s.s if isinstance(s, Ret) else s for s in states}
+
+
+def product(key, parts):
+    """Accepts once each of the automata `parts` has accepted"""
+    def norm(states):
+        return tuple(ACC if s == ACC or A.accepting(s) else s
+            for A, s in zip(parts, states))
+    def transitions(states):
+        out = [(None, ())]
+        for A, s in zip(parts, states):
+            if s == ACC:
+                out = [(label, t + (ACC,)) for label, t in out]
+                continue
+            new = []
+            for label, t in out:
+                for l2, s2 in A.transitions(s):
+                    l3 = l2 if label is None else label & l2
+                    if l3:
+                        new.append((l3, t + (s2,)))
+            out = new
+        return [(label, norm(t)) for label, t in out if label is not None]
+    return Automaton(key, norm(tuple(A.start for A in parts)), transitions,
+        lambda states: all(s == ACC for s in states))
+
+
+def complement(key, tests):
+    """Accepts when none of the automata `tests` can accept any more: the
+    tokens have failed every test. The start is None if a test accepts
+    at once."""
+    if any(A.accepting(A.start) for A in tests):
+        return Automaton(key, None, lambda S: [], lambda S: False)
+    def transitions(S):
+        regions = [None]
+        labels = [label for i, s in S for label, _ in tests[i].transitions(s)]
+        allt = frozenset().union(*labels) if labels else frozenset()
+        regions = [allt] if allt else []
+        for label in labels:
+            regions = [r for x in regions for r in (x & label, x - label) if r]
+        out = []
+        for r in regions:
+            nxt, passed = set(), False
+            for i, s in S:
+                for label, t in tests[i].transitions(s):
+                    if r <= label:
+                        if tests[i].accepting(t):
+                            passed = True
+                        nxt.add((i, t))
+            if not passed:
+                out.append((r, frozenset(nxt)))
+        # The tokens that no transition takes fail every test
+        out.append((ALL_TOKENS[0] - allt, frozenset()))
+        return [(r, n) for r, n in out if r]
+    return Automaton(key, frozenset((i, A.start) for i, A in
+        enumerate(tests)), transitions, lambda S: not S)
+
+
+ALL_TOKENS = [frozenset()]
 
 
 # ----------------------------------------------------------------------------
@@ -326,7 +501,9 @@ class BodyParser:
         return alts
 
     def seq(self):
-        items = []
+        items = Alt()
+        if self.take("%prefer"):
+            items.prefer = True
         while True:
             self.skip()
             if self.i >= len(self.s) or self.s[self.i] in "|)":
@@ -485,6 +662,7 @@ def read_grammar(filename, tokens):
     lookaheads = []
     nested = None
     operators = []
+    start = []
     i = 0
     while i < len(lines):
         s = lines[i].strip()
@@ -508,8 +686,35 @@ def read_grammar(filename, tokens):
                     if p.i >= len(p.s):
                         break
                     first.append(p.token())
-            externs[m.group(1)] = Extern(m.group(2).strip(), first,
-                m.group(3) == "token", resume)
+            ext = Extern(m.group(2).strip(), first, m.group(3) == "token",
+                resume)
+            externs[m.group(1)] = ext
+            j = i + 1
+            while j < len(lines) and lines[j].strip().startswith("//"):
+                j += 1
+            if j < len(lines) and lines[j].strip().startswith(":"):
+                # The description: alternatives as in a rule
+                k = j
+                while lines[k].strip() != ";":
+                    k += 1
+                    if k >= len(lines):
+                        error(i + 1, "a description without the final `;` "
+                            "line")
+                body = "\n".join(lines[j:k])
+                c = body.index(":")
+                p = BodyParser(body[c+1:], j + 1, tokens)
+                ext.alts = p.alts()
+                p.skip()
+                if p.i != len(p.s):
+                    error(p.line, "unexpected `%s`" % p.s[p.i])
+                for alt in ext.alts:
+                    if any(isinstance(it, Result) for it in alt):
+                        error(j + 1, "a description has no `=>`")
+                i = k + 1
+            else:
+                i += 1
+        elif s.startswith("%start "):
+            start.append(s.split()[1])
             i += 1
         elif s.startswith(("%token ", "%keyword ")):
             i += 1
@@ -586,7 +791,7 @@ def read_grammar(filename, tokens):
             i = j + 1
         else:
             error(i + 1, "unexpected line: " + s)
-    return rules, externs, predicates, operators, lookaheads, nested
+    return rules, externs, predicates, operators, lookaheads, nested, start
 
 
 # ----------------------------------------------------------------------------
@@ -594,8 +799,10 @@ def read_grammar(filename, tokens):
 
 class Generator:
     def __init__(self, rules, externs, predicates, operators, tokens,
-            lookaheads=(), nested=None):
+            lookaheads=(), nested=None, start=()):
         self.lookaheads, self.nested = lookaheads, nested
+        self.start = list(start)
+        self.precise = False
         self.rule_list = rules
         self.rules = {r.name: r for r in rules}
         self.externs = externs
@@ -603,17 +810,31 @@ class Generator:
         self.operators = operators
         self.tokens = tokens
         for name, operand, ops in operators:
-            self.externs[name] = Extern("ast_t*", None, False)
+            ext = Extern("ast_t*", None, False)
+            # The tokens of an expression: prefix operators, an operand,
+            # and then binary operators, each with its operand
+            pre = Group([[Tok(t, 0)] for a, p, t, c in ops
+                if a == "prefix"], "*", 0)
+            binary = Group([[Tok(t, 0), pre, Call(operand, "", 0)]
+                for a, p, t, c in ops if a != "prefix"], "*", 0)
+            ext.alts = [[pre, Call(operand, "", 0), binary]]
+            ext.generated = True
+            self.externs[name] = ext
         self.memo = {}
         self.busy = set()
         self.out = []
-        self.report = []
         self.check()
 
     def check(self):
         for r in self.rule_list:
             for alt in r.alts:
                 self.check_seq(alt, r)
+        for name, ext in self.externs.items():
+            for alt in ext.alts or []:
+                self.check_seq(alt, None)
+        for name in self.start:
+            if name not in self.rules and name not in self.externs:
+                error(0, "unknown %%start `%s`" % name)
 
     def check_seq(self, items, r):
         for it in items:
@@ -639,15 +860,23 @@ class Generator:
     # end of the rule: what follows is not known either.
 
     def first_rule(self, name, k):
-        key = (name, k)
+        if self.precise and (name in self.rules
+                or self.externs[name].alts is not None):
+            return self.first_table(k)[name]
+        key = (name, k, self.precise)
         if key in self.memo:
             return self.memo[key]
         if key in self.busy:
             return {(END,)}
         self.busy.add(key)
+        alts = None
         if name in self.rules:
+            alts = self.rules[name].alts
+        elif self.precise and self.externs[name].alts is not None:
+            alts = self.externs[name].alts
+        if alts is not None:
             f = set()
-            for alt in self.rules[name].alts:
+            for alt in alts:
                 f |= self.first_seq(alt, k)
         else:
             ext = self.externs[name]
@@ -729,6 +958,22 @@ class Generator:
                 return True
         return False
 
+    def witness(self, s1, s2):
+        """Tokens that both a sequence of `s1` and one of `s2` start with"""
+        for a in s1:
+            for b in s2:
+                w = []
+                for x, y in zip(a, b):
+                    if x == END or y == END:
+                        break
+                    if not self.compatible(x, y):
+                        w = None
+                        break
+                    w.append(y if x in ("_", "NAME", "SEP") else x)
+                if w is not None:
+                    return " ".join(w) or "anything"
+        return None
+
     def overlap(self, s1, s2):
         for a in s1:
             for b in s2:
@@ -740,25 +985,6 @@ class Generator:
                         ok = False
                         break
                 if ok:
-                    return True
-        return False
-
-    def keyword_as_name(self, s1, s2):
-        """Do two sets of sequences overlap because a keyword in one of them
-        is taken as a name in the other?"""
-        for a in s1:
-            for b in s2:
-                ok = True
-                found = False
-                for x, y in zip(a, b):
-                    if x == END or y == END:
-                        break
-                    if not self.compatible(x, y):
-                        ok = False
-                        break
-                    if x != y and "NAME" in (x, y) and "_" not in (x, y):
-                        found = True
-                if ok and found:
                     return True
         return False
 
@@ -825,11 +1051,6 @@ class Generator:
                     if f != best:
                         best = f
                         depth = k
-                if not preds and any(self.keyword_as_name(best,
-                        self.first_seq(a, depth)) for a in later):
-                    self.report.append("%s (line %d): in alternative %d a "
-                        "keyword wins over a name of a later alternative"
-                        % (where, line, n + 1))
             depth = max(depth, min(2, self.literal_prefix(alt)),
                 min(MAX_LOOKAHEAD, self.pattern_depth(alt)))
             seqs = self.first_seq(alt, depth)
@@ -841,6 +1062,922 @@ class Generator:
                             "be taken" % (where, m + 1, n + 1))
             res.append((seqs, preds))
         return res
+
+    # ------------------------------------------------------------------
+    # The check of the grammar
+    #
+    # The parser chooses between the alternatives of a rule or a group, and
+    # whether to take an optional or repeated item or to go on with a list,
+    # by testing the tokens (and the predicates) that `decide` gives. Here
+    # each test is compared with the tokens that can come at that place if
+    # a later alternative, or nothing, is the right choice: the first tokens
+    # of the later alternatives and what can follow the choice. For what a
+    # rule written by hand can start with and what it calls, the check uses
+    # its description in the grammar.
+
+    def bodies(self):
+        for r in self.rule_list:
+            yield r.name, r.alts
+        for name, ext in self.externs.items():
+            if ext.alts is not None:
+                yield name, ext.alts
+
+    def first_table(self, k):
+        """The first `k` tokens of every rule and described function, as the
+        least fixed point (precise mode)"""
+        table = self.first_fix.get(k)
+        if table is not None:
+            return table
+        table = self.first_fix[k] = {name: set() for name, _ in self.bodies()}
+        changed = True
+        while changed:
+            changed = False
+            for name, alts in self.bodies():
+                f = set()
+                for alt in alts:
+                    f |= self.first_seq(alt, k)
+                if not f <= table[name]:
+                    table[name] |= f
+                    changed = True
+        return table
+
+    # ------------------------------------------------------------------
+    # Token sets. In the check a token of the grammar is the set of the
+    # tokens that it can be: NAME the names, SEP the separators, `_` all.
+
+    def all_tokens(self):
+        return frozenset(t for t, _ in self.tokens.order)
+
+    def tokset(self, t, mode=None):
+        """In the mode "names" a keyword is not a name"""
+        mode = self.mode if mode is None else mode
+        key = (mode, t)
+        r = self.toksets.get(key)
+        if r is None:
+            if t in ("_", END):
+                r = self.all_tokens()
+            elif t == "NAME":
+                r = frozenset(["TK_NAME"] if mode == "names"
+                    else self.tokens.names)
+            elif t == "SEP":
+                r = frozenset(SEP_TOKENS)
+            else:
+                r = frozenset([t])
+            self.toksets[key] = r
+        return r
+
+    def first1(self, name):
+        """The first tokens of `name`, and whether it can take no tokens"""
+        key = (self.mode, name)
+        r = self.first1_sets.get(key)
+        if r is None:
+            toks, empty = set(), False
+            for x in self.first_table(1)[name]:
+                if x == ():
+                    empty = True
+                else:
+                    toks |= self.tokset(x[0])
+            r = self.first1_sets[key] = (frozenset(toks), empty)
+        return r
+
+    # ------------------------------------------------------------------
+    # The search. A test (the tokens of `decide`, with the predicates) is an
+    # automaton over token sets; the search finds whether a part of the
+    # grammar, followed by what can follow it, can take tokens that the
+    # automaton accepts. The states of the automaton play the role that the
+    # positions in a list of tokens would.
+
+    def find_sites(self, items, path, owner, loop):
+        """The calls in `items`, with their continuations; `loop` is the
+        continuation after the repeated group whose alternative `items` is.
+        A continuation is a list of (items, n), the innermost first: the
+        items from `n` on, then the next one, and at the end what follows
+        the rule."""
+        consuming = [it for it in items
+            if not isinstance(it, (Mark, Pred, Result))]
+        for n, it in enumerate(items):
+            if isinstance(it, Result):
+                break
+            if isinstance(it, Call):
+                if it.suffix == "*":
+                    after = [(items, n)] + path
+                elif it.suffix == "%":
+                    key = (id(items), n)
+                    tail = self.sep_tails.get(key)
+                    if tail is None:
+                        tail = self.sep_tails[key] = [Group([[Tok(it.sep,
+                            it.line), Call(it.name, it.args, it.line)]], "*",
+                            it.line)] + items[n+1:]
+                    after = [(tail, 0)] + path
+                else:
+                    after = [(items, n + 1)] + path
+                if loop is not None and consuming == [it]:
+                    exit = loop
+                elif not path and consuming == [it] and owner in self.rules:
+                    # Null if the call is: the rule is null
+                    exit = "rule"
+                elif owner not in self.rules and not it.suffix \
+                        and not self.externs[owner].generated:
+                    # If the call takes no tokens, the function written by
+                    # hand goes on as it decides
+                    exit = None
+                else:
+                    exit = [(items, n + 1)] + path
+                self.sites[it.name].append((owner, after, exit))
+            elif isinstance(it, Group):
+                if it.suffix == "*":
+                    inner, lp = [(items, n)] + path, [(items, n + 1)] + path
+                else:
+                    inner, lp = [(items, n + 1)] + path, None
+                for alt in it.alts:
+                    self.find_sites(alt, inner, owner, lp)
+
+    def step(self, A, s, y):
+        """The states after a token of the set `y`; FULL if accepted"""
+        r = set()
+        for label, t in A.transitions(s):
+            if label & y:
+                r.add(FULL if A.accepting(t) else t)
+        return r
+
+    def reach(self, A, s, first=None):
+        """The states after any tokens (at least one of `first`, if given)"""
+        start = self.step(A, s, first) if first is not None else {s}
+        return self.closure(lambda t: self.step(A, t, self.all_tokens()),
+            start)
+
+    def closure(self, f, start):
+        """All the states that applying `f` from `start` reaches"""
+        seen, todo, out = plain(start), list(plain(start)), done(start)
+        while todo:
+            j = todo.pop()
+            for k in f(j):
+                if k == FULL or isinstance(k, Ret):
+                    out.add(k)
+                elif k not in seen:
+                    seen.add(k)
+                    todo.append(k)
+        return seen | out
+
+    def ends_seq(self, items, n, A, s):
+        """The states in which items[n:] can end, from state `s`; FULL if
+        the automaton accepts on the way"""
+        cur, out = {s}, set()
+        for it in items[n:]:
+            if isinstance(it, Result):
+                # The rule returns
+                return out | {Ret(j) for j in cur}
+            nxt = set()
+            for j in cur:
+                nxt |= self.ends_item(it, A, j)
+            out |= done(nxt)
+            cur = plain(nxt)
+            if not cur:
+                break
+        return out | cur
+
+    def ends_item(self, it, A, s):
+        if isinstance(it, Mark):
+            return {s}
+        if isinstance(it, Pred):
+            return {s} if it.neg or self.allows(it, A, s) else set()
+        if isinstance(it, Tok):
+            r = self.step(A, s, self.tokset(it.name))
+            if it.optional:
+                r.add(s)
+            return r
+        if isinstance(it, Group):
+            one = lambda j: set().union(*[self.ends_seq(alt, 0, A, j)
+                for alt in it.alts])
+            if it.suffix == "*":
+                return self.closure(one, {s})
+            r = one(s)
+            if it.suffix == "?":
+                r.add(s)
+            return r
+        r = self.ends_name(it.name, A, s)
+        if it.suffix == "?":
+            r = r | {s}
+        elif it.suffix == "*":
+            r = self.closure(lambda j: self.ends_name(it.name, A, j), {s})
+        elif it.suffix == "%":
+            sep = self.tokset(it.sep)
+            def more(j):
+                r = set()
+                for t in self.step(A, j, sep):
+                    r |= {FULL} if t == FULL else self.ends_name(it.name, A, t)
+                return r
+            r = self.closure(more, r)
+        return r
+
+    def ends_name(self, name, A, s):
+        ext = self.externs.get(name)
+        if name in self.rules or ext.alts is not None:
+            toks, empty = self.first1(name)
+            if not empty and not any(label & toks
+                    for label, _ in A.transitions(s)):
+                return set()
+            alts = self.rules[name].alts if name in self.rules else ext.alts
+            return self.memo_get((self.mode, A.key, "ends", name, s),
+                lambda: unret(set().union(*[self.ends_seq(alt, 0, A, s)
+                    for alt in alts])))
+        # Written by hand and not described: what `first` or `token` says
+        if ext.first is None:
+            return self.reach(A, s)
+        first = frozenset().union(*[self.tokset(t) for t in ext.first])
+        if ext.single:
+            return self.step(A, s, first)
+        return self.reach(A, s, first)
+
+    def allows(self, pred, A, s):
+        """Can the automaton, from `s`, accept tokens that the positive
+        predicate `pred` does not reject?"""
+        if pred.name in self.rules:
+            return bool(self.ends_name(pred.name, A, s))
+        B = self.pred_automaton(pred)
+        if B is None:
+            return True
+        # Within a few tokens; further on, the predicate is taken to allow
+        # anything
+        cur = {(s, B.start)}
+        for _ in range(MAX_LOOKAHEAD):
+            nxt = set()
+            for a, b in cur:
+                for la, a2 in A.transitions(a):
+                    for lb, b2 in B.transitions(b):
+                        if la & lb:
+                            if A.accepting(a2) or B.accepting(b2):
+                                return True
+                            nxt.add((a2, b2))
+            if not nxt:
+                return False
+            cur = nxt
+        return True
+
+    def memo_get(self, key, compute):
+        """`compute()` memoized; the values grow to a fixed point (see
+        `query`)"""
+        if key in self.final or key in self.run_done:
+            return self.mval[key]
+        if key in self.busy:
+            v = self.mval.get(key, frozenset())
+            self.approx[key] = v
+            return v
+        self.busy.add(key)
+        v = frozenset(compute()) | self.mval.get(key, frozenset())
+        self.busy.discard(key)
+        if key in self.approx and self.approx[key] != v:
+            self.changed = True
+        self.mval[key] = v
+        self.run_done.add(key)
+        return v
+
+    def query(self, fn):
+        while True:
+            self.changed = False
+            self.run_done, self.busy, self.approx = set(), set(), {}
+            r = fn()
+            if not self.changed:
+                self.final |= self.run_done
+                return r
+
+    def cont_full(self, owner, path, A, states):
+        """Can the continuation `path` in `owner`, from one of the `states`,
+        take tokens that the automaton accepts?"""
+        js = set(states)
+        rets = set()
+        for items, n in path:
+            if FULL in js:
+                return True
+            rets |= {j.s for j in js if isinstance(j, Ret)}
+            nxt = set()
+            for j in plain(js):
+                nxt |= self.ends_seq(items, n, A, j)
+            js = nxt
+        if FULL in js:
+            return True
+        return any(self.follows(owner, A, j) for j in unret(js) | rets)
+
+    def follows(self, name, A, s, kind="follow"):
+        """Can what follows the rule `name` (or, with "exit", what comes
+        where it is called if it takes no tokens) take, from state `s`,
+        tokens that the automaton accepts?"""
+        def compute():
+            if name in self.start and self.step(A, s,
+                    self.tokset("END_OF_FILE")) & {FULL}:
+                return {FULL}
+            for owner, after, exit in self.sites[name]:
+                path = after if kind == "follow" else exit
+                if path == "rule":
+                    if self.follows(owner, A, s, "exit"
+                            if self.rules[owner].nullable else "follow"):
+                        return {FULL}
+                elif path is not None and self.cont_full(owner, path, A,
+                        {s}):
+                    return {FULL}
+            return set()
+        return bool(self.memo_get((self.mode, A.key, kind, name, s), compute))
+
+    # ------------------------------------------------------------------
+    # The automata of the tests
+
+    def new_key(self):
+        self.keys += 1
+        return self.keys
+
+    def chain(self, seqs, mode=None):
+        """The automaton of a set of token sequences, each of which is
+        followed by anything"""
+        mode = self.mode if mode is None else mode
+        nodes = []
+        def number(node):
+            nodes.append(node)
+            n = len(nodes) - 1
+            nodes[n] = {t: number(sub) for t, sub in node.items()
+                if t != END}, END in node
+            return n
+        number(self.trie(seqs))
+        return Automaton(self.new_key(), 0,
+            lambda n: [(self.tokset(t, mode), m)
+                for t, m in nodes[n][0].items()],
+            lambda n: nodes[n][1])
+
+    def pred_automaton(self, pred, deeper="accept", mode=None):
+        """The automaton of a positive predicate, or None if it is written
+        by hand"""
+        if pred.pattern:
+            return self.chain({tuple(alt) for alt in pred.pattern}, mode)
+        for la in self.lookaheads:
+            if la.name == pred.name:
+                return self.look_automaton(la, deeper, mode)
+        return None
+
+    def look_automaton(self, la, deeper, mode=None):
+        """The automaton of a %lookahead, which takes the same path as the
+        generated code: the next token decides whether a repetition goes on
+        and which alternative is taken. A state is the stack of what is
+        left to match, the innermost first. NESTED counts its depth up to
+        MAX_NESTED; a token that opens a group deeper than that makes the
+        automaton accept if `deeper` is "accept", else fail."""
+        mode = self.mode if mode is None else mode
+        key = (mode, la.name, deeper)
+        A = self.look_cache.get(key)
+        if A is not None:
+            return A
+        seqs = {}
+        def sid(seq):
+            seqs[id(seq)] = seq
+            return id(seq)
+        ALL = self.all_tokens()
+        EOF = self.tokset("END_OF_FILE", mode)
+        opens, closes, stops = [frozenset(x) for x in self.nested]
+        def norm(stack):
+            while stack and stack[0][0] == "seq" \
+                    and stack[0][2] >= len(seqs[stack[0][1]]):
+                stack = stack[1:]
+            return stack
+        def first(item):
+            kind, val, _ = item
+            if kind == "tok":
+                return ALL - EOF if val == "_" else self.tokset(val, mode)
+            if kind == "not":
+                return ALL - EOF - frozenset().union(*[self.tokset(t, mode)
+                    for t in val])
+            if kind == "nested":
+                return opens
+            return frozenset().union(*[first(alt[0]) for alt in val])
+        def start(item, cont):
+            """The transitions of `item` from its beginning; `cont` is what
+            is left after it"""
+            kind, val, _ = item
+            if kind in ("tok", "not"):
+                return [(first(item), norm(cont))]
+            if kind == "nested":
+                return [(opens, (("nested", 1),) + cont)]
+            if len(val) == 1:
+                # A sequence; its first item can be repeated or optional
+                stack = norm((("seq", sid(val[0]), 0),) + cont)
+                return transitions(stack) if stack else [(ALL, ())]
+            out, taken = [], frozenset()
+            for alt in val:
+                region = first(alt[0]) - taken
+                taken |= first(alt[0])
+                for label, nxt in start(alt[0], (("seq", sid(alt), 1),)
+                        + cont):
+                    if label & region:
+                        out.append((label & region, norm(nxt)))
+            return out
+        def transitions(stack):
+            if not stack:
+                return []
+            top, rest = stack[0], stack[1:]
+            if top[0] == "nested":
+                d = top[1]
+                out = [(closes, norm(rest) if d == 1
+                        else (("nested", d - 1),) + rest),
+                    (ALL - opens - closes - stops, stack)]
+                if d < MAX_NESTED:
+                    out.append((opens, (("nested", d + 1),) + rest))
+                elif deeper == "accept":
+                    out.append((opens, ()))
+                return [(l, n) for l, n in out if l]
+            item = seqs[top[1]][top[2]]
+            after = (("seq", top[1], top[2] + 1),) + rest
+            if not item[2]:
+                return start(item, after)
+            F = first(item)
+            out = [(l & F, n) for l, n in start(item,
+                stack if item[2] == "*" else after) if l & F]
+            after = norm(after)
+            if not after:
+                out.append((ALL - F, ()))
+            else:
+                out += [(l - F, n) for l, n in transitions(after) if l - F]
+            return out
+        root = [("group", la.alts, "")]
+        A = Automaton(self.new_key(), norm((("seq", sid(root), 0),)),
+            transitions, lambda stack: not stack)
+        self.look_cache[key] = A
+        return A
+
+    def negation(self, patterns, mode=None):
+        """The automaton that accepts when the tokens match none of the
+        token patterns (each a list of alternatives)"""
+        alts = [tuple(self.tokset(t, mode) for t in alt) for p in patterns
+            for alt in p]
+        def transitions(alive):
+            regions = [self.all_tokens()]
+            for k, pos in alive:
+                label = alts[k][pos]
+                regions = [r for x in regions for r in (x & label, x - label)
+                    if r]
+            out = []
+            for r in regions:
+                nxt = set()
+                matched = False
+                for k, pos in alive:
+                    if r <= alts[k][pos]:
+                        if pos + 1 == len(alts[k]):
+                            matched = True
+                        else:
+                            nxt.add((k, pos + 1))
+                if not matched:
+                    out.append((r, frozenset(nxt)))
+            return out
+        return Automaton(self.new_key(), frozenset((k, 0)
+            for k in range(len(alts))), transitions, lambda alive: not alive)
+
+    def test_automaton(self, seq, alt, negative_too=True, deeper="fail",
+            mode=None):
+        """The test of `alt` that `seq` (one of its token sequences) is a
+        part of, with the predicates at the beginning of the alternative"""
+        parts = [self.chain({seq}, mode)]
+        negative = []
+        for it in alt:
+            if isinstance(it, Mark):
+                continue
+            if not isinstance(it, Pred):
+                break
+            if it.neg:
+                if it.pattern:
+                    negative.append(it.pattern)
+            else:
+                B = self.pred_automaton(it, deeper, mode)
+                if B is not None:
+                    parts.append(B)
+        if negative and negative_too:
+            parts.append(self.negation(negative, mode))
+        return product(self.new_key(), parts)
+
+    # ------------------------------------------------------------------
+    # The classification
+
+    def tests(self, alts, where, line):
+        """The tests that the generated code makes"""
+        precise = self.precise
+        self.precise = False
+        res = self.decide(alts, where, line)
+        self.precise = precise
+        return res
+
+    def by_hand(self, alt):
+        """Does the alternative start with a function written by hand that
+        decides itself whether it starts (and returns null if not)?"""
+        for it in alt:
+            if isinstance(it, (Mark, Pred)):
+                continue
+            if isinstance(it, Call) and it.name in self.externs:
+                ext = self.externs[it.name]
+                return ext.first is None and not ext.generated
+            return False
+        return False
+
+    def has_preds(self, alt):
+        for it in alt:
+            if isinstance(it, Pred):
+                return True
+            if not isinstance(it, Mark):
+                return False
+        return False
+
+    def collide(self, seqs, alt, named, test_mode="", mode=""):
+        """The first choice of `named` (what, test(A)) that can take tokens
+        that the test of `alt` accepts, with those tokens. The modes are
+        those of the test and of the other choices."""
+        r = None
+        for x in sorted(seqs):
+            A = self.test_automaton(x, alt, mode=test_mode)
+            self.mode = mode
+            for what, test in named:
+                # A test that accepts at once takes whatever comes
+                if A.accepting(A.start) or self.query(lambda: test(A)):
+                    toks = [t for t in x if t != END]
+                    r = what, " ".join(toks) or "anything"
+                    break
+            self.mode = ""
+            if r:
+                break
+        return r
+
+    def classify(self, seqs, alt, named):
+        """How the test of `alt` (its sequences `seqs` and predicates) is
+        told apart from the other choices `named`; with the colliding choice
+        and tokens"""
+        c = self.collide(seqs, alt, named)
+        if c is None:
+            return (("predicate" if self.has_preds(alt) else None), None)
+        kind = "order"
+        if self.collide(seqs, alt, named, "names", "names") is None:
+            # Only where a keyword is also a name: fine if the keyword wins,
+            # but not if a name of the test takes a keyword that another
+            # choice needs
+            n = self.collide(seqs, alt, named, "", "names")
+            if n is None:
+                return "keyword", c
+            kind, c = "name", n
+        if getattr(alt, "prefer", False):
+            return "preferred", c
+        if kind == "order" and self.by_hand(alt) and not self.has_preds(alt):
+            return "hand", c
+        return kind, c
+
+    # ------------------------------------------------------------------
+    # Witnesses: tokens that take the search from one state to another
+
+    def token_of(self, label, name=None):
+        if name and name not in ("_", "NAME", "SEP", END) and name in label:
+            return name
+        for t in ("TK_NAME", "TK_NEWLINE"):
+            if t in label:
+                return t
+        return sorted(label)[0]
+
+    def wit_steps(self, f, wit, s, t, budget):
+        """Tokens through repeated steps `f` (one step: `wit(j, k)`) from
+        `s` to `t`"""
+        prev, todo = {s: None}, [s]
+        while todo:
+            j = todo.pop(0)
+            for k in f(j):
+                if k not in prev:
+                    prev[k] = j
+                    todo.append(k)
+        if t not in prev:
+            return None
+        path = [t]
+        while prev[path[-1]] is not None:
+            path.append(prev[path[-1]])
+        path.reverse()
+        out = []
+        for a, b in zip(path, path[1:]):
+            w = wit(a, b, budget)
+            if w is None:
+                return None
+            out += w
+        return out
+
+    def wit_seq(self, items, n, A, s, t, budget):
+        key = ("seq", id(items), n, s, t, budget)
+        if key in self.wit_memo:
+            return self.wit_memo[key]
+        self.wit_memo[key] = None       # no witness through a cycle
+        w = self.wit_seq1(items, n, A, s, t, budget)
+        self.wit_memo[key] = w
+        return w
+
+    def wit_seq1(self, items, n, A, s, t, budget):
+        if n >= len(items) or isinstance(items[n], Result):
+            if isinstance(items[n:n+1] and items[n], Result):
+                return [] if t == Ret(s) else None
+            return [] if s == t else None
+        it = items[n]
+        for m in sorted(self.ends_item(it, A, s), key=str):
+            if isinstance(m, Ret):
+                if m == t:
+                    w = self.wit_item(it, A, s, m, budget)
+                    if w is not None:
+                        return w
+                continue
+            if m == FULL:
+                if t == FULL:
+                    w = self.wit_item(it, A, s, FULL, budget)
+                    if w is not None:
+                        return w
+                continue
+            rest = self.ends_seq(items, n + 1, A, m)
+            if t not in rest:
+                continue
+            w1 = self.wit_item(it, A, s, m, budget)
+            if w1 is None:
+                continue
+            w2 = self.wit_seq(items, n + 1, A, m, t, budget)
+            if w2 is not None:
+                return w1 + w2
+        return None
+
+    def wit_item(self, it, A, s, t, budget):
+        if isinstance(it, (Mark, Pred)):
+            return [] if s == t else None
+        if isinstance(it, Tok):
+            if it.optional and s == t:
+                return []
+            for label, u in A.transitions(s):
+                y = label & self.tokset(it.name)
+                if y and (FULL if A.accepting(u) else u) == t:
+                    return [self.token_of(y, it.name)]
+            return None
+        if isinstance(it, Group):
+            def one(j, k, budget):
+                for alt in it.alts:
+                    if k in self.ends_seq(alt, 0, A, j):
+                        w = self.wit_seq(alt, 0, A, j, k, budget)
+                        if w is not None:
+                            return w
+                return None
+            if it.suffix in ("?", "*") and s == t:
+                return []
+            if it.suffix == "*":
+                return self.wit_steps(lambda j: set().union(*[self.ends_seq(
+                    alt, 0, A, j) for alt in it.alts]) if j != FULL else (),
+                    one, s, t, budget)
+            return one(s, t, budget)
+        if it.suffix in ("?", "*") and s == t:
+            return []
+        if it.suffix in ("*", "%"):
+            one = lambda j, k, budget: self.wit_name(it.name, A, j, k, budget)
+            f = lambda j: self.ends_name(it.name, A, j) if j != FULL else ()
+            if it.suffix == "*":
+                return self.wit_steps(f, one, s, t, budget)
+            sep = Tok(it.sep, it.line)
+            def g(j):
+                r = set()
+                for u in self.ends_item(sep, A, j) if j != FULL else ():
+                    r |= {FULL} if u == FULL else self.ends_name(it.name, A, u)
+                return r
+            def two(j, k, budget):
+                for u in self.ends_item(sep, A, j):
+                    if u == FULL and k == FULL:
+                        return self.wit_item(sep, A, j, FULL, budget)
+                    if u != FULL and k in self.ends_name(it.name, A, u):
+                        w = self.wit_name(it.name, A, u, k, budget)
+                        if w is not None:
+                            return self.wit_item(sep, A, j, u, budget) + w
+                return None
+            for m in self.ends_name(it.name, A, s):
+                w = self.wit_name(it.name, A, s, m, budget)
+                if w is None:
+                    continue
+                if m == t:
+                    return w
+                if m != FULL:
+                    w2 = self.wit_steps(g, two, m, t, budget)
+                    if w2 is not None:
+                        return w + w2
+            return None
+        return self.wit_name(it.name, A, s, t, budget)
+
+    def wit_name(self, name, A, s, t, budget):
+        if budget <= 0:
+            return None
+        budget -= 1
+        key = ("name", name, s, t, budget)
+        if key in self.wit_memo:
+            return self.wit_memo[key]
+        self.wit_memo[key] = None
+        w = self.wit_name1(name, A, s, t, budget)
+        self.wit_memo[key] = w
+        return w
+
+    def wit_name1(self, name, A, s, t, budget):
+        ext = self.externs.get(name)
+        if name in self.rules or ext.alts is not None:
+            alts = self.rules[name].alts if name in self.rules else ext.alts
+            for alt in alts:
+                ends = self.ends_seq(alt, 0, A, s)
+                for u in (t, Ret(t)) if t != FULL else (t,):
+                    if u in ends:
+                        w = self.wit_seq(alt, 0, A, s, u, budget)
+                        if w is not None:
+                            return w
+            return None
+        # A function written by hand that is not described
+        first = self.all_tokens() if ext.first is None else \
+            frozenset().union(*[self.tokset(x) for x in ext.first])
+        def one(j, k, budget, first=first):
+            for label, u in A.transitions(j):
+                if label & first and (FULL if A.accepting(u) else u) == k:
+                    return [self.token_of(label & first)]
+            return None
+        if ext.single:
+            return one(s, t, budget)
+        def any_tokens(j, k, budget):
+            return one(j, k, budget, self.all_tokens())
+        for label, u in A.transitions(s):
+            u = FULL if A.accepting(u) else u
+            if label & first:
+                w = [self.token_of(label & first)]
+                if u == t:
+                    return w
+                if u != FULL:
+                    w2 = self.wit_steps(lambda j: self.step(A, j,
+                        self.all_tokens()) if j != FULL else (), any_tokens,
+                        u, t, budget)
+                    if w2 is not None:
+                        return w + w2
+        return None
+
+    def spell(self, tokens):
+        """Tokens as they could be written"""
+        alias = {t: a for a, t in self.tokens.alias.items()}
+        names = {"TK_NAME": "a", "TK_INTEGER": "1", "TK_REAL": "1.0",
+            "TK_STRING": "'s'", "TK_NEWLINE": "\\n", "TK_LABEL": "10",
+            "TK_DEF_OP": ".op.", "END_OF_FILE": "<end>"}
+        out = []
+        for t in tokens:
+            if t in names:
+                out.append(names[t])
+            elif t in alias:
+                out.append(alias[t])
+            elif t.startswith("KW_"):
+                out.append(t[3:].lower())
+            else:
+                out.append(t)
+        return " ".join(out)
+
+    def witness(self, alt, A, cont):
+        """Tokens of `alt` that the automaton accepts; "..." if what follows
+        the alternative is needed"""
+        js = self.ends_seq(alt, 0, A, A.start)
+        # The rules nested at most `budget` deep, for a short witness
+        for budget in (3, 6, 12, 24, 48):
+            self.wit_memo = {}
+            if FULL in js:
+                w = self.wit_seq(alt, 0, A, A.start, FULL, budget)
+                if w is not None:
+                    return w
+                continue
+            for j in sorted(js - {FULL}, key=str):
+                if cont(A, {j}):
+                    w = self.wit_seq(alt, 0, A, A.start, j, budget)
+                    if w is not None:
+                        return w + ["..."]
+        return None
+
+    def complete(self, seqs, alt, others, cont, where, line, what):
+        """Does every input that `alt` (followed by `cont`) can take pass
+        its test, or the test of another alternative of the choice
+        (`others`: their alternatives and token sequences)? Only the
+        predicates can make it fail."""
+        if not any(isinstance(it, Pred) and not it.neg for it in alt
+                if self.has_preds(alt)):
+            return
+        # A negative pattern says which tokens the alternative leaves to the
+        # other choices
+        tests = [self.test_automaton(x, alt, False, "accept") for x in seqs]
+        for a, xs in others:
+            tests += [self.test_automaton(x, a, True, "accept") for x in xs]
+        C = complement(self.new_key(), tests)
+        def test():
+            js = self.ends_seq(alt, 0, C, C.start)
+            return FULL in js or cont(C, js - {FULL})
+        if C.start is not None and self.query(test):
+            w = self.query(lambda: self.witness(alt, C, cont))
+            self.conflicts.append("%s (line %d): %s can take tokens that its "
+                "test rejects: %s" % (where, line, what,
+                self.spell(w) if w else "?"))
+
+    def note(self, kind, c, where, line, what):
+        self.count[kind or "tokens"] += 1
+        if kind in ("order", "name", "hand", "preferred", "keyword"):
+            msg = "%s (line %d): %s or %s: %s" % (where, line, what, c[0],
+                c[1])
+            if kind == "name":
+                self.conflicts.append(msg + " (a name of the first takes a "
+                    "keyword of the second)")
+            elif kind == "order":
+                self.conflicts.append(msg)
+            else:
+                self.listed.append("%s, by %s" % (msg, kind))
+        elif kind == "predicate":
+            self.listed.append("%s (line %d): %s, by predicate"
+                % (where, line, what))
+
+    def check_choice(self, alts, cont, exit, where, line):
+        """The alternatives `alts`, in order; `cont(A, states)`: can what
+        follows the choice take tokens that A accepts; `exit`: the same if
+        none of them is taken (None if one has to be)"""
+        decisions = self.tests(alts, where, line)
+        for n, (alt, (seqs, preds)) in enumerate(zip(alts, decisions)):
+            named = []
+            if self.condition(seqs, preds) is not None:
+                for m, a in enumerate(alts[n+1:]):
+                    def test(A, a=a):
+                        js = self.ends_seq(a, 0, A, A.start)
+                        return FULL in js or cont(A, js - {FULL})
+                    named.append(("alternative %d" % (n + m + 2), test))
+            if exit is not None:
+                named.append(("what follows", lambda A: exit(A, {A.start})))
+            kind, c = self.classify(seqs, alt, named) if named \
+                else (None, None)
+            if getattr(alt, "prefer", False) and kind != "preferred":
+                error(alt_line(alt, line), "%s: alternative %d has %%prefer, "
+                    "but no later choice can take what it takes" % (where,
+                    n + 1))
+            what = "alternative %d" % (n + 1)
+            self.note(kind, c, where, alt_line(alt, line), what)
+            if self.condition(seqs, preds) is not None:
+                others = [(alts[m], decisions[m][0]) for m in range(len(alts))
+                    if m != n]
+                self.complete(seqs, alt, others, cont, where,
+                    alt_line(alt, line), what)
+
+    def check_items(self, items, path, owner, where):
+        for n, it in enumerate(items):
+            if isinstance(it, Result):
+                break
+            rest = [(items, n + 1)] + path
+            after = lambda A, js, rest=rest: self.cont_full(owner, rest, A,
+                js)
+            named = [("what follows", lambda A: after(A, {A.start}))]
+            if isinstance(it, Tok) and it.optional:
+                kind, c = self.classify({(it.name,)}, [], named)
+                self.note(kind, c, where, it.line, it.name)
+            elif isinstance(it, Call) and it.suffix == "%":
+                kind, c = self.classify({(it.sep,)}, [], named)
+                self.note(kind, c, where, it.line, "%s %% %s" % (it.name,
+                    it.sep))
+            elif isinstance(it, Call) and it.suffix == "?" \
+                    and it.name in self.externs \
+                    and self.externs[it.name].first is not None:
+                seqs = {(t, END) for t in self.externs[it.name].first}
+                kind, c = self.classify(seqs, [], named)
+                self.note(kind, c, where, it.line, it.name + "?")
+            elif isinstance(it, Group):
+                inner = [(items, n if it.suffix == "*" else n + 1)] + path
+                cont = lambda A, js, inner=inner: self.cont_full(owner, inner,
+                    A, js)
+                self.check_choice(it.alts, cont, after if it.suffix else None,
+                    where + ", group", it.line)
+                for alt in it.alts:
+                    self.check_items(alt, inner, owner, where)
+
+    def check_grammar(self):
+        """Classifies every choice of the parser; returns the choices that
+        only the order of the alternatives decides"""
+        import collections
+        self.precise = True
+        ALL_TOKENS[0] = self.all_tokens()
+        self.first_fix, self.first1_sets, self.toksets = {}, {}, {}
+        self.look_cache = {}
+        self.mode = ""
+        self.keys = 0
+        self.mval, self.final = {}, set()
+        self.count = collections.Counter()
+        self.conflicts, self.listed = [], []
+        self.sites = {name: [] for name in list(self.rules)
+            + list(self.externs)}
+        self.sep_tails = {}
+        for name, alts in self.bodies():
+            for alt in alts:
+                self.find_sites(alt, [], name, None)
+        for name, alts in list(self.bodies()):
+            if name in self.rules:
+                r = self.rules[name]
+                where = "rule %s" % name
+                cont = lambda A, js, name=name: any(self.follows(name, A, j)
+                    for j in unret(js))
+                exit = (lambda A, js, name=name: any(self.follows(name, A, j,
+                    "exit") for j in js)) if r.nullable else None
+                self.check_choice(alts, cont, exit, where, r.line)
+            elif self.externs[name].generated:
+                where = "operators %s" % name
+            else:
+                # The choices of a function written by hand
+                continue
+            for alt in alts:
+                self.check_items(alt, [], name, where)
+        self.precise = False
+        return self.conflicts
 
     # ------------------------------------------------------------------
     # Conditions
@@ -1492,21 +2629,27 @@ def main():
     if len(args) != 3:
         sys.exit(__doc__)
     tokens = Tokens(args[0])
-    with open(args[2], "w", encoding="utf-8") as f:
-        f.write(tokens.header(args[0].replace("\\", "/").split("/")[-1]))
-    rules, externs, predicates, operators, lookaheads, nested \
+    rules, externs, predicates, operators, lookaheads, nested, start \
         = read_grammar(args[0], tokens)
     g = Generator(rules, externs, predicates, operators, tokens, lookaheads,
-        nested)
-    text = g.generate(args[0].replace("\\", "/").split("/")[-1])
+        nested, start)
+    name = args[0].replace("\\", "/").split("/")[-1]
+    text = g.generate(name)
+    conflicts = g.check_grammar()
+    if conflicts:
+        for c in conflicts:
+            sys.stderr.write("llgen: %s\n" % c)
+        sys.exit("llgen: %d choices fail the check of the grammar; see "
+            "`Checking the grammar` in llgen.py" % len(conflicts))
+    with open(args[2], "w", encoding="utf-8") as f:
+        f.write(tokens.header(name))
     with open(args[1], "w", encoding="utf-8") as f:
         f.write(text)
-    if "--report" in sys.argv:
-        for x in dict.fromkeys(g.report):
-            print(x)
-        print("%d rules; in %d alternatives a keyword wins over a name by the "
-            "order of the alternatives" % (len(rules),
-            len(dict.fromkeys(g.report))))
+    if "--check" in sys.argv:
+        for c in g.listed:
+            print(c)
+        print("choices: " + ", ".join("%d %s" % (v, k)
+            for k, v in sorted(g.count.items())))
 
 
 if __name__ == "__main__":

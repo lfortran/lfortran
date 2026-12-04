@@ -115,6 +115,10 @@ operator = Add | Sub | Mul | Div | Pow | Caret
 %end
 ```
 
+The build checks the grammar: if a choice in it is decided only by the order
+of the alternatives, `llgen.py` reports the rule and the tokens and the build
+stops. See `Checking the grammar` at the top of *src/lfortran/parser/llgen.py*.
+
 :fontawesome-solid-code:*src/lfortran/parser/semantics.h*
 ```
 #define CARET(x,y,l) make_BinOp_t(p.m_a, l, EXPR(x), operatorType::Caret, EXPR(y))

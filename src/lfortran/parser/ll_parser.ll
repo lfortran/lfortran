@@ -14,7 +14,7 @@
 // ----------------------------------------------------------------------------
 // Lookaheads
 
-%nested "(" "[" : ")" "]" "/)" until TK_NEWLINE END_OF_FILE
+%nested "(" "[" "{" : ")" "]" "/)" "}" until TK_NEWLINE END_OF_FILE
 
 // The statement that starts here is an assignment: a name, any number of
 // parenthesized lists and `% name` after it, and then `=`, `=>` or `:=`
@@ -46,38 +46,86 @@
 
 // ----------------------------------------------------------------------------
 // Functions written by hand (ll_parser.cpp)
+//
+// The alternatives after an %extern describe what the function parses. The
+// parser does not use them; the check of the grammar (`llgen.py --check`)
+// does, for what the function can start with and for what can follow the
+// rules that it calls.
 
+%start units
+
+// The whole file
+%extern units -> void
+    : sep? unit*
+    ;
 // A name: TK_NAME or any keyword
 %extern id -> ast_t* token: NAME
 // One or more separators (new lines, comments, `;`); the list is the trivia
 %extern sep -> Vec<ast_t*> first: SEP
+    : ( TK_NEWLINE | TK_COMMENT | TK_EOLCOMMENT | ";" )
+      ( TK_NEWLINE | TK_COMMENT | TK_EOLCOMMENT | ";" )*
+    ;
 // A statement with its label and the separator after it; null if no
 // statement starts here
 %extern statement -> ast_t*
+    : TK_LABEL? statement1 sep
+    ;
 // The data_set_list of a DATA statement, and the values of one set, which
 // can be repeated
 %extern data_sets -> Vec<ast_t*>
+    : data_set ( ","? data_set )*
+    ;
 %extern data_stmt_value_list -> Vec<ast_t*>
+    : data_stmt_constant ( "*" data_stmt_constant )?
+      ( "," data_stmt_constant ( "*" data_stmt_constant )? )*
+    ;
 // The statements of the DO loop with the label of the token `lab`, up to and
 // including the statement that has the label
 %extern labeled_do_body -> Vec<ast_t*>
+    : statement* ( TK_LABEL ( KW_END_DO | KW_ENDDO ) id? sep | enddo )?
+    ;
 // The declarations and statements of a program unit or a BLOCK. With
 // --continue-compilation, after a syntax error in the rest of the unit the
 // parser goes on with more declarations and statements.
 %extern decl_statements -> Vec<ast_t*> resume: more_decl_statements
+    : ( instantiate | deferred_type_decl | pragma_decl | decl_statement )*
+    ;
 // A declaration or a statement that has a label
 %extern labeled_decl_or_statement -> ast_t* first: TK_LABEL
+    : TK_LABEL typed_decl
+    | statement
+    ;
 // A declaration, or else a statement; null if neither starts here
 %extern var_decl_or_statement -> ast_t*
+    : var_decl
+    | statement
+    ;
 // An argument of an instantiation: a type if it can be one, else an
 // expression
 %extern instantiate_symbol -> ast_t*
+    : decl_op
+    | var_type
+    | expr
+    ;
 // CONTAINS and the subprograms after it
 %extern contains_block -> Vec<ast_t*> first: KW_CONTAINS
+    : KW_CONTAINS sep
+      ( fn_mods ( KW_TEMPLATE fn_mods templated_unit | module_procedure
+        | subprogram ) )*
+    ;
 // A subroutine, a function or a module procedure with its prefixes, or else a
 // main program without the PROGRAM statement; in interactive mode, a
 // declaration, a statement or an expression instead of the main program
 %extern subprogram_or_main -> ast_t*
+    : fn_mods ( KW_TEMPLATE fn_mods templated_unit | module_procedure
+        | subprogram )
+    | main_program
+    | KW_END_PROGRAM sep
+    | TK_LABEL ( KW_END | KW_END_PROGRAM | KW_ENDPROGRAM ) sep
+    | decl_statement
+    | statement1 sep
+    | expr sep
+    ;
 
 // ----------------------------------------------------------------------------
 // Expressions
@@ -111,9 +159,11 @@
 
 // A variable, an array element or section, a component or a function call:
 // parts separated by `%`, where a part is a name with its arguments, and
-// then a substring range or the cosubscripts; or the instance of a template
+// then a substring range or the cosubscripts; or the instance of a template.
+// The first alternative is a shortcut for a name alone, which the last one
+// would parse as well.
 rule designator -> ast_t*
-    : ![ _ "(" | _ "%" | _ "[" | _ "{" ] id
+    : %prefer ![ _ "(" | _ "%" | _ "[" | _ "{" ] id
     | n=id t=instantiate_symbols "(" args=fnarray_arg_list_opt ")"
                                     => FUNCCALLORARRAY5(n, args, t, @$)
     | parts=designator_part % "%"
@@ -123,8 +173,9 @@ rule designator -> ast_t*
                                     => designator_ref(parts, @$)
     ;
 
+// `a(1:2)` is the arguments of `a`, not a substring range after it
 rule designator_part -> DesignatorPart
-    : n=id has_args=( "(" args=fnarray_arg_list_opt ")" )?
+    : n=id has_args=( %prefer "(" args=fnarray_arg_list_opt ")" )?
                                     => DesignatorPart{n, args, has_args}
     ;
 
@@ -280,9 +331,11 @@ rule statement1? -> ast_t*
         )?
                                     => PRINT0(fmt, @$)
     | call_statement
-    | KW_EXIT n=id                  => EXIT2(n, @$)
+    // The name after EXIT and CYCLE is theirs, not the end name of a named
+    // statement (`n1: ... n2` above)
+    | %prefer KW_EXIT n=id          => EXIT2(n, @$)
     | KW_EXIT                       => EXIT(@$)
-    | KW_CYCLE n=id                 => CYCLE2(n, @$)
+    | %prefer KW_CYCLE n=id         => CYCLE2(n, @$)
     | KW_CYCLE                      => CYCLE(@$)
     | KW_CONTINUE                   => CONTINUE(@$)
     | KW_RETURN &[ SEP ]            => RETURN(@$)
@@ -735,11 +788,12 @@ rule rank_case? -> ast_t*
 // Declarations
 
 // One declaration or statement of the specification and execution parts,
-// which the grammar does not keep apart. Only a variable
-// declaration and a statement can have a label.
+// which the grammar does not keep apart. Only a variable declaration and a
+// statement can have a label; the first alternative parses both. An
+// assignment (`real = 1.0`) is a statement, not a declaration.
 rule decl_statement? -> ast_t*
-    : labeled_decl_or_statement
-    | &is_assignment statement
+    : %prefer labeled_decl_or_statement
+    | %prefer &is_assignment statement
     | implicit_statement
     | use_statement
     | import_statement
@@ -833,7 +887,10 @@ rule deferred_type_attr -> ast_t*
 // INTERFACE
 rule deferred_decl -> ast_t*
     : KW_DEFERRED
-        ( &[ KW_PROCEDURE "(" NAME ")" "::" | KW_PROCEDURE "(" NAME ")" NAME ]
+        // `procedure(f) :: g` is a deferred procedure, not a constant of
+        // the type `procedure(f)`
+        ( %prefer &[ KW_PROCEDURE "(" NAME ")" "::"
+            | KW_PROCEDURE "(" NAME ")" NAME ]
             KW_PROCEDURE "(" iface=id ")" "::"? ids=id_list ^ sp=sep
                 => DEFERRED_PROCEDURE(iface, ids, TRIVIA_AFTER(sp, @$), @^)
         | vt=var_type
@@ -1514,8 +1571,8 @@ rule program -> ast_t*
     ;
 
 // The subroutine or function that starts at token `s` with the prefixes
-// `mods`; null if none starts here
-rule subprogram?(size_t s, Vec<ast_t*> &mods) -> ast_t*
+// `mods`
+rule subprogram(size_t s, Vec<ast_t*> &mods) -> ast_t*
     : KW_SUBROUTINE name=id args=sub_args b=bind? sp=sep decls=decl_statements
         ( contains=contains_block end=end_subroutine ^ sp2=sep
             => subroutine(mods, name, args, b, TRIVIA(sp, sp2, @^), decls, CONTAINS_END2(m_a, contains, end), @^)

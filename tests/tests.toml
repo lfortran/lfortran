@@ -8034,3 +8034,7 @@ gpu_cuda_kernel = true
 [[test]]
 filename = "../integration_tests/gpu_lanes_block_03.f90"
 gpu_cuda_kernel = true
+
+[[test]]
+filename = "template_instance_assignment.f90"
+ast = true
