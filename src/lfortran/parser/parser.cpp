@@ -715,23 +715,36 @@ void skip_rest_of_line(const std::string &s, size_t &pos)
 
 // Only used in fixed-form, at the end of a line (or past column 72) inside a
 // character literal or Hollerith text. Moves `pos` to the first character
-// of the text on the next continuation line, skipping the comment and blank
-// lines before it. Returns false, leaving `pos` unchanged, if no
-// continuation line follows.
-bool skip_to_continuation_text(const std::string &s, size_t &pos)
+// of the text on the next continuation line, skipping the comment, blank
+// and C preprocessor directive lines before it. The directive lines, in the
+// original code `s` that `file` describes, are reported as ignored. Returns
+// false, leaving `pos` unchanged and reporting nothing, if no continuation
+// line follows.
+bool skip_to_continuation_text(const std::string &s, size_t &pos,
+    const LocationManager::FileLocations &file,
+    diag::Diagnostics &diagnostics)
 {
     size_t next = pos;
     LineType lt;
-    do {
+    std::vector<size_t> directives;
+    while (true) {
         skip_rest_of_line(s, next);
+        if (s[next] == '#' && !is_line_marker(s, next)) {
+            directives.push_back(next);
+            continue;
+        }
         lt = determine_line_type((const unsigned char*)&s[next]);
-    } while (lt == LineType::Comment);
+        if (lt != LineType::Comment) break;
+    }
     if (lt == LineType::Continuation) {
         pos = next + 6;
     } else if (lt == LineType::ContinuationTab) {
         pos = next + 2;
     } else {
         return false;
+    }
+    for (size_t directive : directives) {
+        report_ignored_directive(s, directive, file, diagnostics);
     }
     return true;
 }
@@ -742,9 +755,12 @@ bool skip_to_continuation_text(const std::string &s, size_t &pos)
 // the end of the current line.
 // If `lm` is given, a new location interval is started whenever the string
 // continues on the next continuation line, so that positions in `out` after
-// the jump map back to the right place in `s`.
+// the jump map back to the right place in `s`. Directive lines skipped before
+// a continuation line are reported in `diagnostics`, located using `file`.
 bool parse_string_fixed_form(std::string &out, const std::string &s,
-    size_t &pos, int &col, LocationManager *lm)
+    size_t &pos, int &col, LocationManager *lm,
+    const LocationManager::FileLocations &file,
+    diag::Diagnostics &diagnostics)
 {
     char quote = s[pos];
     LCOMPILERS_ASSERT(quote == '"' || quote == '\'');
@@ -757,7 +773,9 @@ bool parse_string_fixed_form(std::string &out, const std::string &s,
             || (s[pos] == '\r' && s[pos+1] == '\n');
         if (col > 72 || line_end) {
             // The literal continues on the next continuation line
-            if (!skip_to_continuation_text(s, pos)) return false;
+            if (!skip_to_continuation_text(s, pos, file, diagnostics)) {
+                return false;
+            }
             // A line that ends before column 72 is padded with blanks
             if (col <= 72) out.append(73 - col, ' ');
             col = 7;
@@ -826,9 +844,14 @@ bool parse_string_free_form(std::string &out, const std::string &s,
 
 // Calls the fixed-form or free-form version
 bool parse_string(std::string &out, const std::string &s, size_t &pos,
-    bool fixed_form, int &col, LocationManager *lm)
+    bool fixed_form, int &col, LocationManager *lm,
+    const LocationManager::FileLocations &file,
+    diag::Diagnostics &diagnostics)
 {
-    if (fixed_form) return parse_string_fixed_form(out, s, pos, col, lm);
+    if (fixed_form) {
+        return parse_string_fixed_form(out, s, pos, col, lm, file,
+            diagnostics);
+    }
     return parse_string_free_form(out, s, pos, col);
 }
 
@@ -895,7 +918,8 @@ bool in_format_statement(const std::string &out)
 // column 72 is padded with blanks. Returns false, copying nothing, if `pos`
 // does not start an nH edit descriptor.
 bool copy_hollerith_fixed_form(std::string &out, const std::string &s,
-    size_t &pos, int &col, LocationManager &lm)
+    size_t &pos, int &col, LocationManager &lm,
+    diag::Diagnostics &diagnostics)
 {
     size_t p = pos;
     int c = col;
@@ -932,7 +956,10 @@ bool copy_hollerith_fixed_form(std::string &out, const std::string &s,
                 return true;
             }
             // The text continues on the next continuation line
-            if (!skip_to_continuation_text(s, pos)) return true;
+            if (!skip_to_continuation_text(s, pos, lm.files.back(),
+                    diagnostics)) {
+                return true;
+            }
             out.append(pad, ' ');
             i += pad;
             col = 7;
@@ -964,7 +991,8 @@ bool copy_rest_of_line(std::string &out, const std::string &s, size_t &pos,
             Location loc;
             loc.first = source_offset(out.size());
             loc.last = source_offset(out.size());
-            if (!parse_string(out, s, pos, true, col, &lm)) {
+            if (!parse_string(out, s, pos, true, col, &lm, lm.files.back(),
+                    diagnostics)) {
                 report_unterminated_literal(diagnostics, loc, col);
                 return false;
             }
@@ -988,7 +1016,8 @@ bool copy_rest_of_line(std::string &out, const std::string &s, size_t &pos,
                 && (out.back() == '(' || out.back() == ','
                     || out.back() == '/' || out.back() == ':')
                 && in_format_statement(out)
-                && copy_hollerith_fixed_form(out, s, pos, col, lm)) {
+                && copy_hollerith_fixed_form(out, s, pos, col, lm,
+                    diagnostics)) {
             // An nH edit descriptor was copied
         } else {
             // Copy the character, but covert to lowercase
@@ -1045,7 +1074,8 @@ bool process_include(std::string& out, const std::string& s,
 {
     std::string include_filename;
     size_t quote_pos = pos;
-    if (!parse_string(include_filename, s, pos, fixed_form, col, nullptr)) {
+    if (!parse_string(include_filename, s, pos, fixed_form, col, nullptr,
+            lm.files.back(), diagnostics)) {
         // Map the current output position to the opening quote
         lm.files.back().out_start.push_back(source_offset(out.size()));
         lm.files.back().in_start.push_back(source_offset(quote_pos));
