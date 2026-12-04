@@ -92,19 +92,59 @@ ifcont:                                           ; preds = %else, %then
   %24 = load i8*, i8** %23, align 8
   %25 = getelementptr %string_descriptor, %string_descriptor* %command_argument_holder, i32 0, i32 1
   %26 = load i64, i64* %25, align 8
+  %27 = load i8*, i8** %21, align 8
+  %28 = icmp ne i8* %27, null
+  br i1 %28, label %then1, label %else8
+
+then1:                                            ; preds = %ifcont
+  %29 = load i64, i64* %22, align 8
+  %30 = icmp sgt i64 %26, 0
+  %31 = select i1 %30, i64 %26, i64 0
+  %32 = icmp slt i64 %31, %29
+  %33 = select i1 %32, i64 %31, i64 %29
+  %34 = icmp sgt i64 %33, 0
+  br i1 %34, label %then2, label %else3
+
+then2:                                            ; preds = %then1
+  call void @llvm.memmove.p0i8.p0i8.i64(i8* align 1 %27, i8* align 1 %24, i64 %33, i1 false)
+  br label %ifcont4
+
+else3:                                            ; preds = %then1
+  br label %ifcont4
+
+ifcont4:                                          ; preds = %else3, %then2
+  %35 = sub i64 %29, %33
+  %36 = icmp sgt i64 %35, 0
+  br i1 %36, label %then5, label %else6
+
+then5:                                            ; preds = %ifcont4
+  %37 = getelementptr inbounds i8, i8* %27, i64 %33
+  call void @llvm.memset.p0i8.i64(i8* align 1 %37, i8 32, i64 %35, i1 false)
+  br label %ifcont7
+
+else6:                                            ; preds = %ifcont4
+  br label %ifcont7
+
+ifcont7:                                          ; preds = %else6, %then5
+  br label %ifcont9
+
+else8:                                            ; preds = %ifcont
   call void @_lfortran_strcpy_alloc(i8* %0, i8** %21, i64* %22, i8 0, i8 0, i8* %24, i64 %26, i32 1)
+  br label %ifcont9
+
+ifcont9:                                          ; preds = %else8, %ifcont7
   br label %return
 
-return:                                           ; preds = %ifcont
+return:                                           ; preds = %ifcont9
   br label %FINALIZE_SYMTABLE__lcompilers_get_command_argument_
 
 FINALIZE_SYMTABLE__lcompilers_get_command_argument_: ; preds = %return
   br label %Finalize_Variable_command_argument_holder
 
 Finalize_Variable_command_argument_holder:        ; preds = %FINALIZE_SYMTABLE__lcompilers_get_command_argument_
-  %27 = getelementptr %string_descriptor, %string_descriptor* %command_argument_holder, i32 0, i32 0
-  %28 = load i8*, i8** %27, align 8
-  call void @_lfortran_free_alloc(i8* %0, i8* %28)
+  %38 = getelementptr %string_descriptor, %string_descriptor* %command_argument_holder, i32 0, i32 0
+  %39 = load i8*, i8** %38, align 8
+  call void @_lfortran_free_alloc(i8* %0, i8* %39)
   ret void
 }
 
@@ -248,10 +288,50 @@ define internal void @_lcompilers_trim_str(i8* %str, i8* %result, i64 %__libasr_
   %33 = load i8*, i8** %32, align 8
   %34 = getelementptr %string_descriptor, %string_descriptor* %StrSlice_StrView, i32 0, i32 1
   %35 = load i64, i64* %34, align 8
+  %36 = load i8*, i8** %30, align 8
+  %37 = icmp ne i8* %36, null
+  br i1 %37, label %then, label %else5
+
+then:                                             ; preds = %.entry
+  %38 = load i64, i64* %31, align 8
+  %39 = icmp sgt i64 %35, 0
+  %40 = select i1 %39, i64 %35, i64 0
+  %41 = icmp slt i64 %40, %38
+  %42 = select i1 %41, i64 %40, i64 %38
+  %43 = icmp sgt i64 %42, 0
+  br i1 %43, label %then1, label %else
+
+then1:                                            ; preds = %then
+  call void @llvm.memmove.p0i8.p0i8.i64(i8* align 1 %36, i8* align 1 %33, i64 %42, i1 false)
+  br label %ifcont
+
+else:                                             ; preds = %then
+  br label %ifcont
+
+ifcont:                                           ; preds = %else, %then1
+  %44 = sub i64 %38, %42
+  %45 = icmp sgt i64 %44, 0
+  br i1 %45, label %then2, label %else3
+
+then2:                                            ; preds = %ifcont
+  %46 = getelementptr inbounds i8, i8* %36, i64 %42
+  call void @llvm.memset.p0i8.i64(i8* align 1 %46, i8 32, i64 %44, i1 false)
+  br label %ifcont4
+
+else3:                                            ; preds = %ifcont
+  br label %ifcont4
+
+ifcont4:                                          ; preds = %else3, %then2
+  br label %ifcont6
+
+else5:                                            ; preds = %.entry
   call void @_lfortran_strcpy_alloc(i8* %0, i8** %30, i64* %31, i8 0, i8 0, i8* %33, i64 %35, i32 1)
+  br label %ifcont6
+
+ifcont6:                                          ; preds = %else5, %ifcont4
   br label %return
 
-return:                                           ; preds = %.entry
+return:                                           ; preds = %ifcont6
   br label %FINALIZE_SYMTABLE__lcompilers_trim_str
 
 FINALIZE_SYMTABLE__lcompilers_trim_str:           ; preds = %return
@@ -265,6 +345,12 @@ declare void @exit(i32)
 declare i8* @_lfortran_string_malloc_alloc(i8*, i64)
 
 declare i8* @_lfortran_get_default_allocator()
+
+; Function Attrs: argmemonly nounwind willreturn
+declare void @llvm.memmove.p0i8.p0i8.i64(i8* nocapture, i8* nocapture readonly, i64, i1 immarg) #0
+
+; Function Attrs: argmemonly nounwind willreturn writeonly
+declare void @llvm.memset.p0i8.i64(i8* nocapture writeonly, i8, i64, i1 immarg) #1
 
 declare void @_lfortran_strcpy_alloc(i8*, i8**, i64*, i8, i8, i8*, i64, i32)
 
@@ -442,3 +528,6 @@ declare void @_lfortran_empty_read(i32, i32*, i32)
 declare void @_lfortran_connect_unit_for_read(i32, i32, i32*)
 
 declare void @_lfortran_internal_alloc_finalize()
+
+attributes #0 = { argmemonly nounwind willreturn }
+attributes #1 = { argmemonly nounwind willreturn writeonly }
