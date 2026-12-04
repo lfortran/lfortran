@@ -375,13 +375,16 @@ void associate_maybe_absent_target_with_pointer(Allocator& al,
         return;
     }
     ASR::expr_t* target = ASRUtils::get_past_array_physical_cast(call_arg.m_value);
-    // `is_present` is the presence of the optional dummy the actual names
-    LCOMPILERS_ASSERT(ASR::is_a<ASR::Var_t>(*target));
+    // Only an array target is handled. A scalar one may be wrapped in
+    // another cast, such as the physical cast of a character dummy of a
+    // bind(C) procedure, and the pointer dummy is associated with it as is.
     ASR::ttype_t* target_type = ASRUtils::expr_type(target);
     if( !ASRUtils::is_array(target_type) || ASRUtils::is_pointer(target_type) ||
             ASRUtils::is_allocatable(target_type) ) {
         return;
     }
+    // `is_present` is the presence of the optional dummy the actual names
+    LCOMPILERS_ASSERT(ASR::is_a<ASR::Var_t>(*target));
     const Location& loc = call_arg.loc;
     // An assumed-length `character(len=*)` target gives the local temporary
     // a deferred length instead

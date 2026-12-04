@@ -1,6 +1,7 @@
 ! An absent optional character dummy of a bind(c) procedure that is passed
 ! on to an optional character dummy of a procedure that is not bind(c) is
-! absent there too
+! absent there too, also when it is a TARGET passed on to an intent(in)
+! pointer dummy
 module bindc_82_mod
     use iso_c_binding, only: c_char, c_bool
     implicit none
@@ -42,6 +43,24 @@ contains
         end if
     end subroutine
 
+    subroutine take_pointer(b, expect)
+        character(kind=c_char, len=1), pointer, intent(in), optional :: b
+        logical, intent(in) :: expect
+        if (present(b) .neqv. expect) error stop 10
+        if (present(b)) then
+            if (.not. associated(b)) error stop 11
+            if (b /= 'q') error stop 12
+        end if
+    end subroutine
+
+    subroutine forward_target(expect, c) bind(c)
+        logical(c_bool), value :: expect
+        character(kind=c_char, len=1), optional, target :: c
+        logical :: e
+        e = expect
+        call take_pointer(c, e)
+    end subroutine
+
     subroutine forward(expect, c) bind(c)
         logical(c_bool), value :: expect
         character(kind=c_char, len=1), optional :: c
@@ -57,9 +76,11 @@ end module
 program bindc_82
     use bindc_82_mod
     implicit none
-    character(kind=c_char, len=1) :: c
+    character(kind=c_char, len=1), target :: c
     c = 'q'
     call forward(.true._c_bool, c)
     call forward(.false._c_bool)
+    call forward_target(.true._c_bool, c)
+    call forward_target(.false._c_bool)
     print *, "ok"
 end program
