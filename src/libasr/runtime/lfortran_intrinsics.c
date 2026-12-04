@@ -8458,20 +8458,51 @@ LFORTRAN_API int str_compare(char *s1, int64_t s1_len, char *s2, int64_t s2_len)
        position in the collating sequence, so compare them as unsigned
        values. */
     int64_t lim = MIN(s1_len, s2_len);
-    int64_t i;
-    for (i = 0; i < lim; i++) {
-        if (s1[i] != s2[i]) {
-            return (unsigned char)s1[i] - (unsigned char)s2[i];
+    if (lim < 0) {
+        lim = 0;
+    }
+    if (lim > 0) {
+        if (s1[0] != s2[0]) {
+            return (unsigned char)s1[0] - (unsigned char)s2[0];
+        }
+        if (lim > 1) {
+            int res = memcmp(s1, s2, (size_t)lim);
+            if (res != 0) {
+                return res;
+            }
         }
     }
-    for (i = lim; i < s1_len; i++) {
-        if (s1[i] != ' ') {
-            return (unsigned char)s1[i] - (unsigned char)' ';
+    if (s1_len > lim) {
+        const uint64_t spaces8 = 0x2020202020202020ULL;
+        int64_t i = lim;
+        while (i + 8 <= s1_len) {
+            uint64_t chunk;
+            memcpy(&chunk, s1 + i, 8);
+            if (chunk != spaces8) {
+                break;
+            }
+            i += 8;
         }
-    }
-    for (i = lim; i < s2_len; i++) {
-        if (s2[i] != ' ') {
-            return (unsigned char)' ' - (unsigned char)s2[i];
+        for (; i < s1_len; i++) {
+            if (s1[i] != ' ') {
+                return (unsigned char)s1[i] - (unsigned char)' ';
+            }
+        }
+    } else if (s2_len > lim) {
+        const uint64_t spaces8 = 0x2020202020202020ULL;
+        int64_t i = lim;
+        while (i + 8 <= s2_len) {
+            uint64_t chunk;
+            memcpy(&chunk, s2 + i, 8);
+            if (chunk != spaces8) {
+                break;
+            }
+            i += 8;
+        }
+        for (; i < s2_len; i++) {
+            if (s2[i] != ' ') {
+                return (unsigned char)' ' - (unsigned char)s2[i];
+            }
         }
     }
     return 0;
