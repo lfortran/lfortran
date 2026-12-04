@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <cctype>
 #include <cstdint>
 #include <filesystem>
 #include <iostream>
@@ -20,6 +21,7 @@
 #include <libasr/pass/gpu_data_layout.h>
 #include <libasr/pass/gpu_decline.h>
 #include <libasr/pass/gpu_device_struct_storage.h>
+#include <libasr/pass/gpu_offload_array_reduction.h>
 #include <libasr/pass/gpu_offload_collect.h>
 #include <libasr/pass/gpu_offload_designator.h>
 #include <libasr/pass/gpu_offload_host_association.h>
@@ -36,6 +38,59 @@ using ASR::down_cast;
 using ASR::is_a;
 
 static int gpu_kernel_counter = 0;
+
+// A kernel is a global symbol of its object file, and the Metal runtime
+// finds its source by its name, so the kernels of all the files linked
+// into a program need distinct names; the counter only numbers those of
+// one file. The kernel is therefore also named after the scopes the loop
+// is in, from the outermost one (a program, a module or an external
+// procedure, which has a name of its own in the program), each name
+// prefixed by its length so that no two chains of scopes give the same
+// name: `__lfortran_gpu_kernel_<n>_<len><name>...`. A procedure with a
+// binding label is named `b<len><label>` instead: its label is a global
+// identifier, its Fortran name is not, so two external procedures of one
+// name may be linked into a program by distinct labels. Only the
+// procedure a BLOCK is in is named, and a character no identifier of the
+// kernel languages may hold becomes `_`. A chain too long for the names
+// the runtimes accept is replaced by `h` and its FNV-1a hash.
+static std::string gpu_kernel_name(SymbolTable *scope) {
+    std::string chain;
+    for (SymbolTable *s = scope; s != nullptr; s = s->parent) {
+        if (s->asr_owner == nullptr || !ASR::is_a<ASR::symbol_t>(
+                *s->asr_owner)) {
+            break;
+        }
+        ASR::symbol_t *owner = ASR::down_cast<ASR::symbol_t>(s->asr_owner);
+        if (ASR::is_a<ASR::Block_t>(*owner)) continue;
+        std::string name = ASRUtils::symbol_name(owner);
+        std::string marker;
+        if (ASR::is_a<ASR::Function_t>(*owner)) {
+            ASR::FunctionType_t *ftype = ASRUtils::get_FunctionType(
+                ASR::down_cast<ASR::Function_t>(owner));
+            if (ftype->m_abi == ASR::abiType::BindC
+                    && ftype->m_bindc_name != nullptr
+                    && ftype->m_bindc_name[0] != '\0') {
+                name = ftype->m_bindc_name;
+                marker = "b";
+            }
+        }
+        for (char &c : name) {
+            if (!std::isalnum(static_cast<unsigned char>(c))) c = '_';
+        }
+        chain = marker + std::to_string(name.size()) + name + chain;
+    }
+    if (chain.size() > 128) {
+        uint64_t hash = 14695981039346656037ULL;
+        for (char c : chain) {
+            hash = (hash ^ static_cast<unsigned char>(c)) * 1099511628211ULL;
+        }
+        chain = "h" + std::to_string(hash);
+    }
+    std::string name = "__lfortran_gpu_kernel_"
+        + std::to_string(gpu_kernel_counter++);
+    if (!chain.empty()) name += "_" + chain;
+    return name;
+}
 
 // Replaces each expression that stands for an extent the host computes
 // -- the extent node of a BLOCK local's declaration, or a copy a
@@ -662,6 +717,9 @@ void GpuOffloadVisitor::visit_OMPRegion(const ASR::OMPRegion_t &region) {
     // kernel local.
     std::set<std::string> reduction_names;
     for (auto &r : pending_reductions) reduction_names.insert(r.orig_name);
+    for (auto &r : pending_array_reductions) {
+        reduction_names.insert(ASRUtils::symbol_name(r.array));
+    }
 
     std::set<std::string> live_vars;
     for (auto *names : {&assigned_vars, &may_define}) {
@@ -822,7 +880,7 @@ void GpuOffloadVisitor::visit_OMPRegion(const ASR::OMPRegion_t &region) {
     // 2. Create kernel scope and parameters
     SymbolTable *tu_symtab = tu.m_symtab;
     std::string kernel_name = tu_symtab->get_unique_name(
-        "__lfortran_gpu_kernel_" + std::to_string(gpu_kernel_counter++));
+        gpu_kernel_name(this->current_scope));
     SymbolTable *kernel_scope = al.make_new<SymbolTable>(tu_symtab);
 
     Vec<ASR::expr_t*> kernel_args;
@@ -1075,8 +1133,9 @@ void GpuOffloadVisitor::visit_OMPRegion(const ASR::OMPRegion_t &region) {
             LCOMPILERS_ASSERT(k_sym);
             ASR::Variable_t *k_var =
                 ASR::down_cast<ASR::Variable_t>(k_sym);
+            // The bounds are set below.
             ASR::Array_t *k_arr = ASR::down_cast<ASR::Array_t>(
-                ASRUtils::type_get_past_allocatable(k_var->m_type));
+                ASRUtils::type_get_past_allocatable(ASRUtils::own_type(al, k_var)));
 
             ASR::expr_t *host_member_expr = di.host_arg;
 
@@ -1167,11 +1226,12 @@ void GpuOffloadVisitor::visit_OMPRegion(const ASR::OMPRegion_t &region) {
         ASR::symbol_t *k_sym = kernel_scope->get_symbol(sym_name);
         LCOMPILERS_ASSERT(k_sym);
         ASR::Variable_t *k_var = ASR::down_cast<ASR::Variable_t>(k_sym);
-        ASR::ttype_t *k_type = k_var->m_type;
         if (!ASR::is_a<ASR::Array_t>(
-                *ASRUtils::type_get_past_allocatable_pointer(k_type))) {
+                *ASRUtils::type_get_past_allocatable_pointer(k_var->m_type))) {
             continue;
         }
+        // The bounds are set below.
+        ASR::ttype_t *k_type = ASRUtils::own_type(al, k_var);
         ASR::Array_t *k_arr = ASR::down_cast<ASR::Array_t>(
             ASRUtils::type_get_past_allocatable_pointer(k_type));
 
@@ -2504,10 +2564,83 @@ void GpuOffloadVisitor::visit_OMPRegion(const ASR::OMPRegion_t &region) {
     // its slot once, after the loop: in the slot itself every iteration
     // would read and write memory.
     bool strided = false;
-    if (has_accumulators && liveouts.scalars.empty()) {
+    bool array_reductions = !pending_array_reductions.empty();
+    // A kernel whose reductions are all of arrays combined with atomic
+    // updates (gpu_reduction_order_free) and whose iterations run a loop
+    // runs one iteration per thread instead, and each thread that has one
+    // adds its accumulators to the elements at its end (GpuReduceCombine):
+    // such iterations are few and long, as the rows of a matrix-vector
+    // product, and their lanes (gpu_vector_lanes.cpp) keep the registers
+    // that the grid-stride loop and an accumulator live across it would
+    // take from the loads in flight (a matrix-vector product of 1280
+    // iterations of 64 lanes took 7% longer).
+    bool per_iteration = array_reductions && pending_reductions.empty()
+        && std::all_of(pending_array_reductions.begin(),
+            pending_array_reductions.end(),
+            [](const GpuArrayReductionInfo &r) {
+                return gpu_reduction_order_free(r.op, r.element_type);
+            });
+    if (per_iteration) {
+        class Loops : public ASR::BaseWalkVisitor<Loops> {
+        public:
+            bool found = false;
+            std::set<ASR::symbol_t*> blocks;
+            void visit_DoLoop(const ASR::DoLoop_t &) { found = true; }
+            void visit_WhileLoop(const ASR::WhileLoop_t &) { found = true; }
+            void visit_DoConcurrentLoop(const ASR::DoConcurrentLoop_t &) {
+                found = true;
+            }
+            void visit_BlockCall(const ASR::BlockCall_t &x) {
+                ASR::symbol_t *b = ASRUtils::symbol_get_past_external(x.m_m);
+                if (!ASR::is_a<ASR::Block_t>(*b)
+                        || !blocks.insert(b).second) {
+                    return;
+                }
+                ASR::Block_t *block = ASR::down_cast<ASR::Block_t>(b);
+                for (size_t i = 0; i < block->n_body; i++) {
+                    visit_stmt(*block->m_body[i]);
+                }
+            }
+        } loops;
+        for (size_t i = 0; i < body_copy.n; i++) {
+            loops.visit_stmt(*body_copy.p[i]);
+        }
+        per_iteration = loops.found;
+    }
+    int loop_cycles = 0;
+    {
         GpuOffloadedLoopLeaves cycles(nullptr);
         cycles.transform_stmts(body_copy.p, body_copy.n);
-        strided = cycles.offloaded_cycles == 0;
+        loop_cycles = cycles.offloaded_cycles;
+    }
+    if ((has_accumulators || array_reductions) && !per_iteration
+            && liveouts.scalars.empty()) {
+        strided = loop_cycles == 0;
+    }
+    // A reduction of an array is combined at the end of the iterations a
+    // thread runs (GpuReduceCombine), which a cycle of the loop would
+    // leave; and other than in one iteration per thread, every thread of
+    // the launch has to reach it, as it does in a grid-stride loop.
+    if (array_reductions && (per_iteration ? loop_cycles > 0 : !strided)) {
+        report_not_offloaded(loc, GpuDecline(
+            GpuDeclineReason::ArrayReductionLoop,
+            ASRUtils::symbol_name(pending_array_reductions[0].array)));
+        return;
+    }
+    // On a device whose warps combine values, the threads of a warp fold
+    // their accumulators with shuffles and the warp owns one slot, for the
+    // operations and types the shuffle combines.
+    bool warp_slots = strided && device_caps.reduction_warp_slots;
+    for (auto &r : pending_reductions) {
+        if (!warp_slots || !accumulators_of(r)) continue;
+        warp_slots = (r.op == ASR::reduction_opType::ReduceAdd
+                || r.op == ASR::reduction_opType::ReduceMul
+                || r.op == ASR::reduction_opType::ReduceMIN
+                || r.op == ASR::reduction_opType::ReduceMAX)
+            && (ASRUtils::is_real(*r.scalar_type)
+                || ASRUtils::is_integer(*r.scalar_type))
+            && (ASRUtils::extract_kind_from_ttype_t(r.scalar_type) == 4
+                || ASRUtils::extract_kind_from_ttype_t(r.scalar_type) == 8);
     }
     // The local accumulator of each reduction of a grid-stride loop, in the
     // order of pending_reductions (nullptr for one the body never uses).
@@ -2547,6 +2680,29 @@ void GpuOffloadVisitor::visit_OMPRegion(const ASR::OMPRegion_t &region) {
                 slot_replacer.visit_stmt(*body_copy.p[i]);
             }
         }
+    }
+
+    // Each element of an array of a reduction that the body names gets an
+    // accumulator, as a scalar of a grid-stride loop does: the body adds to
+    // it in place of the element, and the threads' accumulators are
+    // combined into the element at the end of the kernel (below). The
+    // elements are kept, still naming the host's symbols, for that.
+    struct ArrayAccumulators {
+        std::vector<ASR::ArrayItem_t*> elements;
+        std::vector<ASR::expr_t*> accumulators;
+    };
+    std::vector<ArrayAccumulators> array_accumulators(
+        pending_array_reductions.size());
+    for (size_t ri = 0; ri < pending_array_reductions.size(); ri++) {
+        auto &r = pending_array_reductions[ri];
+        gpu_replace_array_reduction_elements(al, r.array, body_copy.p,
+            body_copy.n, array_accumulators[ri].elements,
+            array_accumulators[ri].accumulators, [&](size_t) {
+                return ASRUtils::EXPR(ASR::make_Var_t(al, loc,
+                    gpu_new_variable(al, loc, kernel_scope,
+                        kernel_scope->get_unique_name("__gpu_accumulator"),
+                        ASRUtils::duplicate_type(al, r.element_type))));
+            });
     }
 
     // 3. Replace Var references in copied body to point to kernel scope
@@ -2651,13 +2807,20 @@ void GpuOffloadVisitor::visit_OMPRegion(const ASR::OMPRegion_t &region) {
         return value > 0 && (value & (value - 1)) == 0;
     };
     bool tiled = device_caps.tile_width > 0 && n_dims >= 2
-        && slot_index == nullptr
+        && slot_index == nullptr && !array_reductions
         && is_power_of_two(device_caps.tile_width)
         && is_power_of_two(device_caps.threads_per_block)
         && device_caps.threads_per_block % device_caps.tile_width == 0;
     LCOMPILERS_ASSERT(!(strided && tiled));
-    // The number of iterations and the stride of the grid-stride loop.
+    // The scratch buffer of an array reduction, if any (GpuLaunchPlan).
+    int reduce_scratch_arg = -1, reduce_scratch_extent_arg = -1;
+    size_t reduce_items = 0;
+    std::vector<ASR::stmt_t*> unstarted;
+    // The number of iterations and the stride of the grid-stride loop, and
+    // the number of iterations of a kernel that runs one per thread and
+    // combines array reductions at its end.
     ASR::expr_t *stride_total = nullptr, *stride_var = nullptr;
+    ASR::expr_t *iteration_total = nullptr;
     std::vector<ASR::expr_t*> host_starts, host_ends;
     for (const DimInfo &dim : dim_info) {
         host_starts.push_back(dim.host_start);
@@ -2774,7 +2937,17 @@ void GpuOffloadVisitor::visit_OMPRegion(const ASR::OMPRegion_t &region) {
     // (device_launch_expand.cpp), whatever the argument passed here.
     ASR::expr_t *first_chunk_flag = nullptr;
     ASR::symbol_t *first_chunk_parameter = nullptr;
-    if (chunk_fixed_iterations > 0 && has_accumulators) {
+    // So does one whose combination of array reductions starts from the
+    // constants the host no longer assigns before the loop.
+    std::vector<GpuReductionInitializer> initializers;
+    {
+        auto found = reduction_initializers.find(&region);
+        if (found != reduction_initializers.end()) {
+            initializers = found->second;
+        }
+    }
+    if (chunk_fixed_iterations > 0
+            && (has_accumulators || !initializers.empty())) {
         first_chunk_parameter = gpu_new_variable(al, loc, kernel_scope,
             "__gpu_first_chunk", ASRUtils::duplicate_type(al, int_type),
             ASR::intentType::InOut);
@@ -3011,11 +3184,30 @@ void GpuOffloadVisitor::visit_OMPRegion(const ASR::OMPRegion_t &region) {
                 ASRUtils::TYPE(ASR::make_Logical_t(al, loc, 4)), nullptr)),
             limit, stride_total, ASRUtils::duplicate_type(al, index_type),
             nullptr)));
-        return_if(ASRUtils::EXPR(ASR::make_IntegerCompare_t(al, loc,
-            flat_idx, ASR::cmpopType::GtE, stride_var,
-            ASRUtils::TYPE(ASR::make_Logical_t(al, loc, 4)), nullptr)));
+        // The threads past the stride are not done: the threads of a warp
+        // combine their accumulators together, and every thread of the
+        // launch reaches the combination of an array reduction, so these
+        // take part with the identity, and run no iterations.
+        if (!warp_slots && !array_reductions) {
+            return_if(ASRUtils::EXPR(ASR::make_IntegerCompare_t(al, loc,
+                flat_idx, ASR::cmpopType::GtE, stride_var,
+                ASRUtils::TYPE(ASR::make_Logical_t(al, loc, 4)), nullptr)));
+        }
         assign(remain_var, flat_idx);
     } else {
+        if (per_iteration) {
+            // The iterations, whose threads hand over their accumulators.
+            iteration_total = kernel_local("__gpu_iterations", index_type);
+            ASR::expr_t *total = nullptr;
+            for (size_t d = 0; d < n_dims; d++) {
+                ASR::expr_t *dim_range = gpu_loop_extent(al, loc,
+                    widen(kernel_starts[d]), widen(kernel_ends[d]),
+                    index_type);
+                total = total == nullptr ? dim_range
+                    : index_binop(total, ASR::binopType::Mul, dim_range);
+            }
+            assign(iteration_total, total);
+        }
         return_past_iterations();
         // __flat_idx = flat_idx (the raw thread index)
         assign(remain_var, flat_idx);
@@ -3029,9 +3221,37 @@ void GpuOffloadVisitor::visit_OMPRegion(const ASR::OMPRegion_t &region) {
     // largest, set it: a thread of a later chunk keeps combining into what
     // the thread of the same number left in it, and one past the end of a
     // partial chunk has returned above without touching it.
+    // For a warp that owns a slot: whether this thread is the warp's first,
+    // and in the launch (those past the stride only take part).
+    ASR::expr_t *owns_slot = nullptr;
+    if (!warp_slots && array_reductions && slot_index != nullptr) {
+        // A thread past the stride, which stays for the combination of an
+        // array reduction, has no slot of a reduction of a scalar.
+        owns_slot = ASRUtils::EXPR(ASR::make_IntegerCompare_t(al, loc,
+            flat_idx, ASR::cmpopType::Lt, stride_var,
+            ASRUtils::TYPE(ASR::make_Logical_t(al, loc, 4)), nullptr));
+    } else if (warp_slots) {
+        auto bool_type = ASRUtils::TYPE(ASR::make_Logical_t(al, loc, 4));
+        auto index_const = [&](int64_t value) {
+            return ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, value,
+                index_type, ASR::integerbozType::Decimal));
+        };
+        owns_slot = ASRUtils::EXPR(ASR::make_LogicalBinOp_t(al, loc,
+            ASRUtils::EXPR(ASR::make_IntegerCompare_t(al, loc,
+                index_mod(flat_idx, index_const(32)), ASR::cmpopType::Eq,
+                index_const(0), bool_type, nullptr)),
+            ASR::logicalbinopType::And,
+            ASRUtils::EXPR(ASR::make_IntegerCompare_t(al, loc, flat_idx,
+                ASR::cmpopType::Lt, stride_var, bool_type, nullptr)),
+            ASRUtils::duplicate_type(al, bool_type), nullptr));
+    }
     if (slot_index != nullptr) {
         assign(ASRUtils::EXPR(ASR::make_Var_t(al, loc,
-            kernel_scope->get_symbol("__gpu_slot"))), remain_var);
+            kernel_scope->get_symbol("__gpu_slot"))), warp_slots
+            ? index_binop(remain_var, ASR::binopType::Div,
+                ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, 32,
+                    index_type, ASR::integerbozType::Decimal)))
+            : remain_var);
         Vec<ASR::stmt_t*> starts;
         starts.reserve(al, pending_reductions.size());
         for (auto &r : pending_reductions) {
@@ -3042,6 +3262,16 @@ void GpuOffloadVisitor::visit_OMPRegion(const ASR::OMPRegion_t &region) {
                     r.scalar_type),
                 gpu_reduction_identity(al, loc, r.op, r.scalar_type),
                 nullptr, false, false, false, false)));
+        }
+        if (owns_slot != nullptr && starts.n > 0) {
+            // Only the first thread of the warp starts its slot (or, past
+            // the stride, no thread).
+            Vec<ASR::stmt_t*> first_only = starts;
+            starts.reserve(al, 1);
+            starts.n = 0;
+            starts.push_back(al, ASRUtils::STMT(ASR::make_If_t(al, loc,
+                nullptr, owns_slot, first_only.p, first_only.n, nullptr,
+                0)));
         }
         if (first_chunk_flag == nullptr) {
             for (size_t i = 0; i < starts.n; i++) {
@@ -3064,6 +3294,13 @@ void GpuOffloadVisitor::visit_OMPRegion(const ASR::OMPRegion_t &region) {
         auto &r = pending_reductions[ri];
         assign(local_accumulators[ri],
             gpu_reduction_identity(al, loc, r.op, r.scalar_type));
+    }
+    for (size_t ri = 0; ri < pending_array_reductions.size(); ri++) {
+        auto &r = pending_array_reductions[ri];
+        for (ASR::expr_t *acc : array_accumulators[ri].accumulators) {
+            assign(acc, gpu_reduction_identity(al, loc, r.op,
+                r.element_type));
+        }
     }
     // In a grid-stride loop, what follows runs once per iteration: from
     // here on the kernel body is the loop's body (see below).
@@ -3519,6 +3756,8 @@ void GpuOffloadVisitor::visit_OMPRegion(const ASR::OMPRegion_t &region) {
                 }
             }
         }
+        // The loops: the threads past the stride run none of them.
+        size_t loops_start = kernel_body.n;
         ASR::expr_t *rest_start = flat_idx;
         if (copied) {
             kernel_body.push_back(al, do_loop(group, it_const(0),
@@ -3531,16 +3770,189 @@ void GpuOffloadVisitor::visit_OMPRegion(const ASR::OMPRegion_t &region) {
         kernel_body.push_back(al, do_loop(stride_iteration, rest_start,
             index_binop(stride_total, ASR::binopType::Sub, it_const(1)),
             stride_var, loop_body));
-        // slot = slot op accumulator, as the host folds the slots.
+        if (warp_slots || array_reductions) {
+            Vec<ASR::stmt_t*> loops;
+            loops.reserve(al, kernel_body.n - loops_start);
+            for (size_t i = loops_start; i < kernel_body.n; i++) {
+                loops.push_back(al, kernel_body.p[i]);
+            }
+            kernel_body.n = loops_start;
+            kernel_body.push_back(al, ASRUtils::STMT(ASR::make_If_t(al, loc,
+                nullptr, ASRUtils::EXPR(ASR::make_IntegerCompare_t(al, loc,
+                    flat_idx, ASR::cmpopType::Lt, stride_var,
+                    ASRUtils::TYPE(ASR::make_Logical_t(al, loc, 4)),
+                    nullptr)),
+                loops.p, loops.n, nullptr, 0)));
+        }
+        // slot = slot op accumulator, as the host folds the slots. With a
+        // slot per warp, the threads of the warp combine their accumulators
+        // first, and the first of them combines the result into the slot.
+        Vec<ASR::stmt_t*> combines;
+        combines.reserve(al, pending_reductions.size());
         for (size_t ri = 0; ri < pending_reductions.size(); ri++) {
             if (!local_accumulators[ri]) continue;
             auto &r = pending_reductions[ri];
             ASR::expr_t *slot = gpu_reduction_slot(al, loc,
                 accumulators_of(r), slot_index, r.scalar_type);
             ASR::expr_t *acc = local_accumulators[ri];
-            kernel_body.push_back(al, gpu_reduction_combine(al, loc, r.op,
-                slot, acc, r.scalar_type));
+            if (warp_slots) {
+                kernel_body.push_back(al, ASRUtils::STMT(
+                    ASR::make_Assignment_t(al, loc, acc, ASRUtils::EXPR(
+                        ASR::make_GpuLaneReduce_t(al, loc, acc, r.op, 0,
+                            ASRUtils::duplicate_type(al, r.scalar_type),
+                            nullptr)),
+                        nullptr, false, false, false, false)));
+                combines.push_back(al, gpu_reduction_combine(al, loc, r.op,
+                    slot, acc, r.scalar_type));
+            } else if (owns_slot != nullptr) {
+                combines.push_back(al, gpu_reduction_combine(al, loc, r.op,
+                    slot, acc, r.scalar_type));
+            } else {
+                kernel_body.push_back(al, gpu_reduction_combine(al, loc,
+                    r.op, slot, acc, r.scalar_type));
+            }
         }
+        if (combines.n > 0) {
+            kernel_body.push_back(al, ASRUtils::STMT(ASR::make_If_t(al, loc,
+                nullptr, owns_slot, combines.p, combines.n, nullptr, 0)));
+        }
+    }
+    // Every thread of the launch that has iterations, which in a grid-stride
+    // loop is every thread, hands its accumulators of the elements of arrays
+    // to the combination, which applies them to the elements
+    // (GpuReduceCombine). The scratch buffer of the items not combined with
+    // atomic updates is an argument of the kernel, an extent the launch
+    // sets, of an array of the host that is never allocated: only the
+    // device holds it (GpuKernelLaunch.scratch).
+    if (array_reductions) {
+        // The initializers an item starts from.
+        std::set<size_t> started;
+        Vec<ASR::gpu_reduce_item_t> items;
+        items.reserve(al, 4);
+        for (size_t ri = 0; ri < pending_array_reductions.size(); ri++) {
+            auto &r = pending_array_reductions[ri];
+            ArrayAccumulators &a = array_accumulators[ri];
+            for (size_t j = 0; j < a.elements.size(); j++) {
+                ASR::gpu_reduce_item_t item;
+                item.loc = loc;
+                item.m_target = ASRUtils::EXPR((ASR::asr_t*)a.elements[j]);
+                item.m_value = a.accumulators[j];
+                item.m_op = r.op == ASR::reduction_opType::ReduceSub
+                    ? ASR::reduction_opType::ReduceAdd : r.op;
+                item.m_initial = nullptr;
+                for (size_t k = 0; k < initializers.size(); k++) {
+                    const GpuReductionInitializer &init = initializers[k];
+                    if (init.array != r.array) continue;
+                    bool same = init.element->n_args
+                        == a.elements[j]->n_args;
+                    for (size_t d = 0; same && d < init.element->n_args;
+                            d++) {
+                        same = ASRUtils::expr_equal(
+                            init.element->m_args[d].m_right,
+                            a.elements[j]->m_args[d].m_right);
+                    }
+                    if (same) {
+                        item.m_initial = init.value;
+                        started.insert(k);
+                    }
+                }
+                items.push_back(al, item);
+            }
+        }
+        // The items combined with atomic updates need no scratch buffer;
+        // a kernel with only those has none.
+        bool needs_scratch = false;
+        for (size_t i = 0; i < items.n; i++) {
+            needs_scratch = needs_scratch
+                || !gpu_reduce_item_atomic(items[i]);
+        }
+        ASR::symbol_t *scratch = nullptr;
+        if (needs_scratch) {
+            ASR::ttype_t *word_type = ASRUtils::TYPE(
+                ASR::make_Integer_t(al, loc, 8));
+            ASR::ttype_t *extent_type = ASRUtils::TYPE(
+                ASR::make_Integer_t(al, loc, device_caps.offset_kind));
+            ASR::symbol_t *extent = gpu_new_variable(al, loc,
+                kernel_scope, kernel_scope->get_unique_name(
+                    "__gpu_reduce_extent"),
+                extent_type, ASR::intentType::InOut);
+            Vec<ASR::dimension_t> dims;
+            dims.reserve(al, 1);
+            ASR::dimension_t dim;
+            dim.loc = loc;
+            dim.m_start = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al,
+                loc, 1, ASRUtils::duplicate_type(al, extent_type),
+                ASR::integerbozType::Decimal));
+            dim.m_length = ASRUtils::EXPR(ASR::make_Var_t(al, loc,
+                extent));
+            dims.push_back(al, dim);
+            scratch = gpu_new_variable(al, loc, kernel_scope,
+                kernel_scope->get_unique_name("__gpu_reduce_scratch"),
+                ASRUtils::TYPE(ASR::make_Array_t(al, loc, word_type,
+                    dims.p, dims.n,
+                    ASR::array_physical_typeType::DescriptorArray,
+                    ASR::memory_spaceType::Global)),
+                ASR::intentType::InOut);
+            // The host's array, deferred-shape and never allocated.
+            Vec<ASR::dimension_t> deferred;
+            deferred.reserve(al, 1);
+            ASR::dimension_t no_dim;
+            no_dim.loc = loc;
+            no_dim.m_start = nullptr;
+            no_dim.m_length = nullptr;
+            deferred.push_back(al, no_dim);
+            ASR::symbol_t *host_scratch = gpu_new_variable(al, loc,
+                current_scope, current_scope->get_unique_name(
+                    "__gpu_reduce_scratch"), ASRUtils::TYPE(
+                    ASR::make_Allocatable_t(al, loc, ASRUtils::TYPE(
+                        ASR::make_Array_t(al, loc,
+                            ASRUtils::duplicate_type(al, word_type),
+                            deferred.p, deferred.n,
+                            ASR::array_physical_typeType::DescriptorArray,
+                            ASR::memory_spaceType::Global)))));
+            kernel_args.push_back(al, ASRUtils::EXPR(ASR::make_Var_t(al,
+                loc, scratch)));
+            ASR::call_arg_t scratch_arg;
+            scratch_arg.loc = loc;
+            scratch_arg.m_value = ASRUtils::EXPR(ASR::make_Var_t(al, loc,
+                host_scratch));
+            call_args.push_back(al, scratch_arg);
+            reduce_scratch_arg = static_cast<int>(call_args.n) - 1;
+            kernel_args.push_back(al, ASRUtils::EXPR(ASR::make_Var_t(al,
+                loc, extent)));
+            // The launch replaces this with the extent it sizes.
+            ASR::call_arg_t extent_arg;
+            extent_arg.loc = loc;
+            extent_arg.m_value = ASRUtils::EXPR(
+                ASR::make_IntegerConstant_t(al, loc, 1,
+                    ASRUtils::duplicate_type(al, extent_type),
+                    ASR::integerbozType::Decimal));
+            call_args.push_back(al, extent_arg);
+            reduce_scratch_extent_arg =
+                static_cast<int>(call_args.n) - 1;
+        }
+        reduce_items = items.n;
+        ASR::stmt_t *combine = ASRUtils::STMT(
+            ASR::make_GpuReduceCombine_t(al, loc, items.p, items.n,
+                strided ? stride_var : iteration_total,
+                scratch == nullptr ? nullptr
+                    : ASRUtils::EXPR(ASR::make_Var_t(al, loc, scratch)),
+                started.empty() ? nullptr : first_chunk_flag));
+        // An assignment taken from before the loop whose element no
+        // item has, if the rewrites of the body spelled it differently,
+        // is run by the host before the launch after all.
+        std::vector<GpuReductionInitializer> kept;
+        for (size_t k = 0; k < initializers.size(); k++) {
+            if (started.count(k)) {
+                kept.push_back(initializers[k]);
+            } else {
+                unstarted.push_back(initializers[k].assignment);
+            }
+        }
+        initializers = kept;
+        // The elements still name the host's symbols.
+        sym_replacer.visit_stmt(*combine);
+        kernel_body.push_back(al, combine);
     }
 
     // 5. Build function signature
@@ -3604,6 +4016,14 @@ void GpuOffloadVisitor::visit_OMPRegion(const ASR::OMPRegion_t &region) {
     plan.chunk_fixed_iterations = chunk_fixed_iterations;
     plan.first_chunk_parameter = first_chunk_parameter;
     plan.strided = strided;
+    plan.warp_slots = warp_slots;
+    plan.reduce_scratch_arg = reduce_scratch_arg;
+    plan.reduce_scratch_extent_arg = reduce_scratch_extent_arg;
+    plan.reduce_items = reduce_items;
+    for (const GpuReductionInitializer &init : initializers) {
+        plan.reduce_initializers.push_back(init.assignment);
+    }
+    plan.host_initializers = unstarted;
     plan.tile_dims[0] = tiled ? order[0] : 0;
     plan.tile_dims[1] = tiled ? order[1] : 0;
     build_kernel_launch(region, work, loc, plan);
@@ -3670,6 +4090,9 @@ void pass_replace_gpu_offload(Allocator &al, ASR::TranslationUnit_t &unit,
     while (v.asr_changed) {
         v.asr_changed = false;
         v.mark_regions_device_code_runs();
+        // After the marking: a loop that device code runs is serial and
+        // keeps the assignments before it.
+        gpu_take_reduction_initializers(unit, v.reduction_initializers);
         v.visit_TranslationUnit(unit);
         // A loop this pass cannot lower is an error, and the compilation
         // stops after the pass. What was drafted for that loop is not

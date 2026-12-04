@@ -1,4 +1,5 @@
 #include <cctype>
+#include <limits>
 
 #include <libasr/asr_utils.h>
 #include <libasr/codegen/gpu_utils.h>
@@ -48,6 +49,14 @@ GpuDeviceCapabilities gpu_device_capabilities(GpuDevice device) {
             caps.device_function_runtime_sized_locals = false;
             // Every Apple GPU runs SIMD-groups of 32 threads.
             caps.lanes_per_iteration = 32;
+            // The lanes of an iteration are a whole SIMD-group, whose
+            // `simd_sum`, `simd_product`, `simd_min` and `simd_max` combine
+            // 32-bit integers and floats.
+            caps.lane_reductions = true;
+            caps.lane_reduction_max_kind = 4;
+            // As many as the 32-bit thread index of a kernel numbers.
+            caps.lanes_column_iterations_max =
+                std::numeric_limits<int32_t>::max() / 32;
             caps.threads_per_block = 64;
             caps.sequential_loop_unroll_factor = 16;
             // A kernel is compiled for the GPU that runs it, so this is the
@@ -81,6 +90,7 @@ GpuDeviceCapabilities gpu_device_capabilities(GpuDevice device) {
             // `float` array, and a block of 256 threads covers 8 of them.
             caps.tile_width = 32;
             caps.chunked_launches = true;
+            caps.reduction_slots_in_host_memory = true;
             break;
         case GpuDevice::None:
             break;
@@ -91,15 +101,61 @@ GpuDeviceCapabilities gpu_device_capabilities(GpuDevice device) {
 GpuDeviceCapabilities gpu_device_capabilities(const PassOptions &pass_options) {
     GpuDeviceCapabilities caps = gpu_device_capabilities(
         gpu_device_selected(pass_options));
+    if (caps.device == GpuDevice::Cuda && pass_options.gpu_cuda_warps) {
+        // A warp of 32 threads runs the lanes of an iteration; neither the
+        // CPU emulation (which runs the threads of a block one after
+        // another) nor HIP (64-wide wavefronts) has them yet. An H100 keeps
+        // about 230,000 threads resident, so a launch of up to 65,536
+        // iterations of 32 lanes each still fits it a few times over.
+        caps.lanes_per_iteration = 32;
+        caps.lanes_iterations_max = 65536;
+        // Lanes that read one column together: 32 of them read 256 bytes of
+        // it at a time, and a whole block 2 KB, which keeps the memory
+        // channels of an H200 busier (a column sum over 12,288 columns of
+        // 12,288 `real(8)` reads 3.2 TB/s with a warp per column and
+        // 4.4 TB/s with a block).
+        // The block combines the sums of its lanes in a different order than
+        // a warp does. --fast permits that reassociation. --fast-safe does not.
+        if (pass_options.assume_no_runtime_errors()) {
+            caps.lanes_column_block = caps.threads_per_block;
+        }
+        caps.lane_reductions = true;
+        caps.reduction_warp_slots = true;
+        // The lanes share the loops of an iteration whose iterations are
+        // independent too (the scaling of a vector by its norm, once a
+        // reduction has summed it), where one lane would run them all
+        // while the other 31 wait.
+        caps.lane_independent_loops = true;
+        caps.lane_inner_reductions_first = true;
+        caps.wide_loads = true;
+        caps.lanes_block = caps.threads_per_block;
+        // A matrix-vector product of 5120 rows and 17408 columns, 4 rows
+        // per iteration, took 39 us with a warp per iteration and 27 with
+        // two (26 us in hand-written CUDA); one of 34816 rows and 5120
+        // columns 52 and 49 (48).
+        caps.lanes_wide = 64;
+        // 1024 iterations are 32 warps, which an H200 (8,448 resident
+        // warps) runs on a few of its 132 multiprocessors.
+        caps.lanes_scattered_iterations_max = 1024;
+    }
     if (pass_options.descriptor_index_64
             && caps.offsets_follow_descriptor_index_64()) {
         caps.offset_kind = 8;
     }
     if (caps.device == GpuDevice::Cuda && !pass_options.gpu_offload_hip) {
-        // On an H100 PCIe a dot product of 2**27 elements read at 1.63 TB/s
-        // with 2**16 threads and at 1.22 TB/s with 2**17; a 2-norm and a
-        // maximum lost 40% with 2**17.
-        caps.reduction_threads = 65536;
+        // The host folds one slot per thread, so on an H100 PCIe a dot
+        // product of 2**27 elements read at 1.63 TB/s with 2**16 threads
+        // and at 1.22 TB/s with 2**17; a 2-norm and a maximum lost 40% with
+        // 2**17. Where the threads of a warp share a slot the host folds a
+        // 32nd of them, and the threads should be as many as the GPU keeps
+        // resident: an H200 reads a 2-norm of 2**27 elements at 4.0 TB/s with
+        // 2**18 threads, at 3.5 TB/s with 2**17, and at 1.6 TB/s with 2**16,
+        // where the kernel's strides collide in the memory channels.
+        caps.reduction_threads = caps.reduction_warp_slots ? 262144 : 65536;
+        // An NVIDIA GPU and the CPU emulation of one (asr_to_gpu_c.h,
+        // GpuReduceCombine). HIP's wavefronts of 64 threads and Metal have
+        // no lowering of it yet.
+        caps.array_reductions = true;
     }
     if (pass_options.gpu_offload_hip) {
         // ROCm's device compiler does not unroll a loop whose trip count it
@@ -185,6 +241,24 @@ std::string gpu_decline_message(const GpuDecline &decline) {
             return "the loop was not lowered for the gpu";
         case GpuDeclineReason::ReductionClause:
             return "a reduction has no gpu lowering yet";
+        case GpuDeclineReason::ArrayReductionDevice:
+            return "the reduction of array '" + decline.name + "' has no "
+                "lowering for this gpu yet; only cuda combines a reduction "
+                "of an array on the device";
+        case GpuDeclineReason::ArrayReductionType:
+            return "the reduction of array '" + decline.name + "' of "
+                + type_name + " has no gpu lowering: the gpu combines a "
+                "reduction of an array of integer or real of kind 4 or 8 "
+                "with +, -, *, max or min only";
+        case GpuDeclineReason::ArrayReductionElement:
+            return "array '" + decline.name + "' of a reduction is "
+                "referenced other than as an element whose subscripts are "
+                "the same in every iteration; elements an iteration "
+                "chooses would need atomic updates";
+        case GpuDeclineReason::ArrayReductionLoop:
+            return "the reduction of array '" + decline.name + "' is in a "
+                "loop that cycles, or that defines a scalar used after "
+                "it, which has no gpu lowering yet";
         case GpuDeclineReason::LoopWithoutIndex:
             return "the loop has no index";
         case GpuDeclineReason::IncompleteLoopHead:

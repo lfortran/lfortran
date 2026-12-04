@@ -4,9 +4,12 @@
 #include <sstream>
 #include <chrono>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include <lfortran/parser/parser.h>
 #include <lfortran/parser/parser.tab.hh>
+#include <lfortran/parser/preprocessor.h>
 #include <libasr/bigint.h>
 
 using LCompilers::LFortran::parse;
@@ -1300,6 +1303,22 @@ TEST_CASE("Tokenizer") {
     CHECK(tokens(al, s) == ref);
 }
 
+TEST_CASE("Every token converts to text") {
+    // The interactive prompt and --show-tokens convert every token with
+    // token2text(). UMINUS is the first precedence-only symbol after the
+    // tokens declared in parser.yy.
+    using LCompilers::LFortran::token2text;
+    CHECK(token2text(tt::END_OF_FILE) == "end of file");
+    for (int token = tt::TK_NEWLINE; token < tt::UMINUS; token++) {
+        CAPTURE(token);
+        CHECK_NOTHROW(token2text(token));
+    }
+    CHECK(token2text(tt::TK_XOR) == ".xor.");
+    CHECK(token2text(tt::KW_BYTE) == "byte");
+    CHECK(token2text(tt::KW_IN_OUT) == "in out");
+    CHECK(token2text(tt::KW_DOUBLE_COMPLEX) == "doublecomplex");
+}
+
 #define cast(type, p) (LCompilers::LFortran::AST::type##_t*) (p)
 
 TEST_CASE("Location") {
@@ -1483,4 +1502,98 @@ TEST_CASE("Interactive allocate statement") {
         *prog->m_items[0]));
     CHECK(LCompilers::LFortran::AST::is_a<LCompilers::LFortran::AST::Deallocate_t>(
         *prog->m_items[1]));
+}
+
+// A bare I/O statement at interactive top level is that statement, not a call
+// to an undeclared function. A keyword used as a name in an expression stays a
+// call.
+TEST_CASE("Interactive I/O statement") {
+    Allocator al(1024*1024);
+    LCompilers::diag::Diagnostics diagnostics;
+    LCompilers::CompilerOptions co;
+    co.interactive = true;
+
+    auto parse_ok = [&](const std::string &input) {
+        diagnostics.diagnostics.clear();
+        Result<LCompilers::LFortran::AST::TranslationUnit_t*> res =
+            parse(al, input, diagnostics, co);
+        REQUIRE(res.ok);
+        return res.result;
+    };
+
+    using K = LCompilers::LFortran::AST::decl_stmtType;
+    const std::vector<std::pair<std::string, K>> cases = {
+        {"open(newunit=u, file=\"x\")\n", K::Open},
+        {"open(unit=10, file=\"x\", status=\"replace\")\n", K::Open},
+        {"close(u)\n", K::Close},
+        {"rewind(u)\n", K::Rewind},
+        {"backspace(u)\n", K::Backspace},
+        {"endfile(u)\n", K::Endfile},
+        {"flush(u)\n", K::Flush},
+        {"inquire(unit=u, opened=ok)\n", K::Inquire},
+        {"nullify(p)\n", K::Nullify},
+        {"write(u, *)\n", K::Write},
+        {"write(u, \"(A)\") \"text\"\n", K::Write},
+        {"read(u, *)\n", K::Read},
+    };
+    for (auto &c : cases) {
+        auto *tu = parse_ok(c.first);
+        INFO(c.first);
+        REQUIRE(tu->n_items == 1);
+        REQUIRE(tu->m_items[0]->type == LCompilers::LFortran::AST::astType::decl_stmt);
+        CHECK(LCompilers::LFortran::AST::down_cast<
+            LCompilers::LFortran::AST::decl_stmt_t>(tu->m_items[0])->type == c.second);
+    }
+
+    auto *tu = parse_ok("y = open(x)\n");
+    REQUIRE(tu->n_items == 1);
+    REQUIRE(tu->m_items[0]->type == LCompilers::LFortran::AST::astType::decl_stmt);
+    auto *asg = LCompilers::LFortran::AST::down_cast<LCompilers::LFortran::AST::Assignment_t>(
+        LCompilers::LFortran::AST::down_cast<LCompilers::LFortran::AST::decl_stmt_t>(
+            tu->m_items[0]));
+    REQUIRE(LCompilers::LFortran::AST::is_a<LCompilers::LFortran::AST::FuncCallOrArray_t>(
+        *asg->m_value));
+    CHECK(std::string(LCompilers::LFortran::AST::down_cast<
+        LCompilers::LFortran::AST::FuncCallOrArray_t>(asg->m_value)->m_func) == "open");
+
+    tu = parse_ok("program p\nopen(unit=10, file=\"x\")\nclose(10)\nend program\n");
+    REQUIRE(tu->n_items == 1);
+    auto *prog = LCompilers::LFortran::AST::down_cast<LCompilers::LFortran::AST::Program_t>(
+        LCompilers::LFortran::AST::down_cast<LCompilers::LFortran::AST::mod_t>(tu->m_items[0]));
+    REQUIRE(prog->n_items == 2);
+    CHECK(LCompilers::LFortran::AST::is_a<LCompilers::LFortran::AST::Open_t>(
+        *prog->m_items[0]));
+    CHECK(LCompilers::LFortran::AST::is_a<LCompilers::LFortran::AST::Close_t>(
+        *prog->m_items[1]));
+}
+
+TEST_CASE("cpp: an unterminated literal in a macro argument list") {
+    // The apostrophe starts a character literal that ends at the end of the
+    // input. The bytes after the terminating '\0', still in the string's
+    // buffer, would close the argument list if they were read.
+    std::vector<std::string> sources = {
+        "#define f(a) a\nx = f(1 + & ! it's\n  2)\n",
+        "#define f(a) a\nx = f((1 + & ! it's\n  2))\n",
+    };
+    for (const std::string &source : sources) {
+        INFO(source);
+        std::string input = source + std::string(1, '\0') + "))\n";
+        input.resize(source.size());
+        LCompilers::CompilerOptions compiler_options;
+        LCompilers::LFortran::CPreprocessor cpp(compiler_options);
+        LCompilers::LocationManager lm;
+        LCompilers::LocationManager::FileLocations fl;
+        fl.in_filename = "input.F90";
+        lm.files.push_back(fl);
+        lm.file_ends.push_back(input.size());
+        LCompilers::diag::Diagnostics diagnostics;
+        Result<std::string> res = cpp.run(input, lm, cpp.macro_definitions,
+            diagnostics);
+        CHECK(!res.ok);
+        CHECK(diagnostics.diagnostics.size() == 1);
+        if (!diagnostics.diagnostics.empty()) {
+            CHECK(diagnostics.diagnostics[0].stage
+                == LCompilers::diag::Stage::CPreprocessor);
+        }
+    }
 }

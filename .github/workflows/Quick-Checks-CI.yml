@@ -85,19 +85,26 @@ jobs:
             export LFORTRAN_LLVM_VERSION="${{ matrix.llvm-version }}"
             bash ci/test_llvm_integration.sh --options
 
+      # Capability check. The full Metal suite runs once, on Exhaustive's macOS
+      # platform job, which is the only runner with a Metal GPU.
       - name: Test Metal GPU backend (macOS)
         shell: bash -e {0}
         if: contains(matrix.os, 'macos')
         run: |
-            pixi run -e llvm${{ matrix.llvm-version }} integration_tests -b metal -j3
+            pixi run -e llvm${{ matrix.llvm-version }} integration_tests -b metal --smoke -j3
 
       # The CUDA device code is compiled and run on the CPU, so this exercises
-      # the whole CUDA path on a runner that has no GPU.
+      # the CUDA path on a runner that has no GPU. Linux LLVM 21 runs the full
+      # suite once. The other platform jobs keep the capability check.
       - name: Test CUDA GPU backend on the CPU (Linux / macOS)
         shell: bash -e {0}
         if: contains(matrix.os, 'ubuntu') || contains(matrix.os, 'macos')
         run: |
-            pixi run -e llvm${{ matrix.llvm-version }} integration_tests -b cuda_cpu -j3
+            if [[ "${{ matrix.os }}" == ubuntu-* && "${{ matrix.llvm-version }}" == "21" ]]; then
+                pixi run -e llvm${{ matrix.llvm-version }} integration_tests -b cuda_cpu -j3
+            else
+                pixi run -e llvm${{ matrix.llvm-version }} integration_tests -b cuda_cpu --smoke -j3
+            fi
 
       - name: Test (Windows)
         if: contains(matrix.os, 'windows')
@@ -148,6 +155,28 @@ jobs:
             done
             set -e
             exit $EXIT_CODE
+
+      # The `lean` backend of integration_tests: the programs labeled `lean`
+      # are translated with --backend=lean and executed by `lean --run`.
+      - name: Test Lean backend execution
+        shell: bash -e {0}
+        if: contains(matrix.os, 'ubuntu') && contains(matrix.llvm-version, '11')
+        run: |
+            # Tests of lean/label_tests.py, the tool that labels the tests
+            # this backend runs.
+            pixi run -e llvm11 python lean/tests/test_label_tests.py
+            # Lean is not a Pixi dependency here: the programs are built with the
+            # one toolchain that lean/runtime/lean-toolchain names, and conda-forge
+            # does not have that release (its newest lean4 was 4.33.0 in November
+            # 2026). elan installs it, pinned to one elan release, because
+            # elan-init.sh always downloads the newest elan.
+            curl -sSfL https://github.com/leanprover/elan/releases/download/v4.4.0/elan-x86_64-unknown-linux-gnu.tar.gz \
+                | tar xz -C "$RUNNER_TEMP" elan-init
+            "$RUNNER_TEMP/elan-init" -y --default-toolchain none --no-modify-path
+            export PATH="$HOME/.elan/bin:$PATH"
+            # Four Lean processes at once made the runner lose contact before
+            # the step finished.
+            pixi run -e llvm11 integration_tests -b lean -j2
 
       - name: Test GFortran, Debug Build, Fortran, OpenMP, C/C++ backend, Upload Tarball, CPP Build, WASM - Test integration_tests with GFortran
         shell: bash -e {0}
@@ -245,14 +274,20 @@ jobs:
         with:
           fetch-depth: 0
 
+      # The later steps run in this environment with `pixi run`; activating
+      # it provides sccache for ccache-action.
       - uses: prefix-dev/setup-pixi@v0.11.3
         with:
           pixi-version: v0.83.0
           environments: llvm19-wasm
+          activate-environment: llvm19-wasm
           cache: false
 
-      - uses: hendrikmuhs/ccache-action@main
+      # `install: "no"`: use the environment's sccache rather than
+      # downloading one with a plain curl.
+      - uses: hendrikmuhs/ccache-action@f09c25b45002a07be2955cbe52e8cee55643f89d # v1.2.24
         with:
+          install: "no"
           variant: sccache
           key: ${{ github.job }}-pixi-ubuntu-latest-19-o2
           # Both jobs build the same compiler; one copy of the cache is enough.
@@ -323,14 +358,20 @@ jobs:
         with:
           fetch-depth: 0
 
+      # The later steps run in this environment with `pixi run`; activating
+      # it provides sccache for ccache-action.
       - uses: prefix-dev/setup-pixi@v0.11.3
         with:
           pixi-version: v0.83.0
           environments: mlir
+          activate-environment: mlir
           cache: false
 
-      - uses: hendrikmuhs/ccache-action@main
+      # `install: "no"`: use the environment's sccache rather than
+      # downloading one with a plain curl.
+      - uses: hendrikmuhs/ccache-action@f09c25b45002a07be2955cbe52e8cee55643f89d # v1.2.24
         with:
+          install: "no"
           variant: sccache
           key: ${{ github.job }}-pixi-ubuntu-latest
           save: ${{ github.ref == 'refs/heads/main' }}
@@ -366,10 +407,24 @@ jobs:
           environments: llvm11 wasm-build
           cache: false
 
+      # ccache-action needs ccache on PATH. Activating llvm11 would leak its
+      # activation, such as the conda GCC's CFLAGS/CXXFLAGS, into the
+      # wasm-build steps (em++ must not inherit them), so put only the llvm11
+      # ccache on PATH. Each build runs the ccache of its own environment,
+      # the same version.
+      - name: Put the Pixi ccache on PATH
+        shell: bash -e {0}
+        run: |
+            mkdir -p "$RUNNER_TEMP/ccache-bin"
+            ln -s "$(pixi run -e llvm11 bash -c 'command -v ccache')" "$RUNNER_TEMP/ccache-bin/ccache"
+            echo "$RUNNER_TEMP/ccache-bin" >> "$GITHUB_PATH"
+
       # ccache wraps both the native compiler and em++ (Emscripten documents
-      # `ccache emcc`). The cache holds both builds.
-      - uses: hendrikmuhs/ccache-action@main
+      # `ccache emcc`). The cache holds both builds. `install: "no"`: use the
+      # Pixi ccache rather than installing one with apt-get.
+      - uses: hendrikmuhs/ccache-action@f09c25b45002a07be2955cbe52e8cee55643f89d # v1.2.24
         with:
+          install: "no"
           key: ${{ github.job }}-pixi-ubuntu-latest
           max-size: 1500M
           save: ${{ github.ref == 'refs/heads/main' }}

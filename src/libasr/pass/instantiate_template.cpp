@@ -342,7 +342,7 @@ public:
             data_member_names.p, data_member_names.size(), nullptr, 0,
             x->m_abi, x->m_access, x->m_is_packed, x->m_is_abstract,
             x->m_is_sequence,
-            nullptr, 0, m_alignment, nullptr, nullptr, 0);
+            nullptr, 0, m_alignment, nullptr, nullptr, 0, nullptr);
         ASR::symbol_t* struct_sym = ASR::down_cast<ASR::symbol_t>(result);
         ASR::ttype_t* struct_signature = ASRUtils::make_StructType_t_util(al, x->base.base.loc, struct_sym, true);
         ASR::Struct_t* struct_ = ASR::down_cast<ASR::Struct_t>(struct_sym);
@@ -2184,7 +2184,7 @@ public:
         ASR::asr_t* result = ASR::make_Struct_t(al, x->base.base.loc,
             new_scope, s2c(al, new_sym_name), nullptr, nullptr, 0, data_member_names.p,
             data_member_names.size(), nullptr, 0, x->m_abi, x->m_access, x->m_is_packed,
-            x->m_is_abstract, x->m_is_sequence, nullptr, 0, m_alignment, parent, nullptr, 0);
+            x->m_is_abstract, x->m_is_sequence, nullptr, 0, m_alignment, parent, nullptr, 0, nullptr);
         ASR::symbol_t* struct_sym = ASR::down_cast<ASR::symbol_t>(result);
         ASR::ttype_t* struct_type = ASRUtils::make_StructType_t_util(al, x->base.base.loc, struct_sym, true);
         ASR::Struct_t* struct_ = ASR::down_cast<ASR::Struct_t>(struct_sym);
@@ -2369,9 +2369,50 @@ public:
     // The instance of the procedure-local type `struct_sym` in the
     // corresponding instantiated procedure, under its own name; it is
     // instantiated when first needed, before or after the entities using it.
+    // The instantiated procedure that declares `struct_sym`. A component
+    // symbol of a procedure-local type can live in the module, so `sym` is
+    // not always nested in that procedure; `source_scope` is the scope that
+    // contains the reference and is nested like `target_scope`.
     ASR::symbol_t* instantiate_local_type(ASR::symbol_t* struct_sym) {
-        SymbolTable* struct_scope = corresponding_target_scope(
-            ASRUtils::symbol_parent_symtab(struct_sym));
+        SymbolTable* declared_in = ASRUtils::symbol_parent_symtab(struct_sym);
+        SymbolTable* from = ASRUtils::symbol_parent_symtab(sym);
+        bool nested = false;
+        for (SymbolTable* s = from; s != nullptr; s = s->parent) {
+            if (s == declared_in) {
+                nested = true;
+                break;
+            }
+        }
+        SymbolTable* struct_scope = nullptr;
+        if (nested) {
+            struct_scope = corresponding_target_scope(declared_in);
+        } else if (source_scope != nullptr) {
+            SymbolTable* s = source_scope;
+            struct_scope = target_scope;
+            while (s != nullptr && struct_scope != nullptr && s != declared_in) {
+                s = s->parent;
+                struct_scope = struct_scope->parent;
+            }
+            if (s != declared_in) {
+                struct_scope = nullptr;
+            }
+        }
+        if (struct_scope == nullptr) {
+            ASR::symbol_t* owner = ASRUtils::get_asr_owner(struct_sym);
+            while (owner != nullptr && !ASR::is_a<ASR::Function_t>(*owner)
+                    && !ASR::is_a<ASR::Program_t>(*owner)) {
+                owner = ASRUtils::get_asr_owner(owner);
+            }
+            if (owner != nullptr && symbol_subs.find(ASRUtils::symbol_name(owner))
+                    != symbol_subs.end()) {
+                ASR::symbol_t* new_owner = ASRUtils::symbol_get_past_external(
+                    symbol_subs[ASRUtils::symbol_name(owner)]);
+                struct_scope = ASRUtils::symbol_symtab(new_owner);
+            }
+        }
+        if (struct_scope == nullptr) {
+            struct_scope = corresponding_target_scope(declared_in);
+        }
         SymbolInstantiator t(al, template_scope, struct_scope, type_subs,
             symbol_subs, ASRUtils::symbol_name(struct_sym), struct_sym,
             diagnostics);
@@ -3290,6 +3331,9 @@ public:
 
         std::string s_name = ASRUtils::symbol_name(x->m_m);
         SymbolInstantiator t_i(al, template_scope, new_scope, type_subs, symbol_subs, s_name, x->m_m);
+        // old_scope is the procedure (or construct) that contains this
+        // member reference. The member symbol itself may live in the module.
+        t_i.source_scope = old_scope;
         ASR::symbol_t *s = t_i.instantiate();
 
         // An array member whose bounds depend on a deferred constant is a
@@ -3401,15 +3445,16 @@ public:
     }
 
     ASR::asr_t* duplicate_String(ASR::String_t* x) {
-        ASR::String_t* s = ASR::down_cast<ASR::String_t>(
-            ASRUtils::TYPE(BaseExprStmtDuplicator::duplicate_String(x)));
+        ASR::String_t* s = ASR::down_cast<ASR::String_t>(ASR::ttype_mutable_copy(al,
+            ASRUtils::TYPE(BaseExprStmtDuplicator::duplicate_String(x))));
         s->m_len = fold_dimension(s->m_len);
-        return &s->base.base;
+        return (ASR::asr_t*)ASR::intern_ttype_node(al, &s->base);
     }
 
     ASR::asr_t* duplicate_Array(ASR::Array_t* x) {
-        ASR::Array_t* array = ASR::down_cast<ASR::Array_t>(
-            ASRUtils::TYPE(BaseExprStmtDuplicator::duplicate_Array(x)));
+        // The bounds of the copy are folded below.
+        ASR::Array_t* array = ASR::down_cast<ASR::Array_t>(ASR::ttype_mutable_copy(al,
+            ASRUtils::TYPE(BaseExprStmtDuplicator::duplicate_Array(x))));
         for (size_t i = 0; i < array->n_dims; i++) {
             array->m_dims[i].m_start = fold_dimension(array->m_dims[i].m_start);
             array->m_dims[i].m_length = fold_dimension(array->m_dims[i].m_length);

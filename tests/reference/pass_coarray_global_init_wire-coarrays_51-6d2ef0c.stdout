@@ -150,6 +150,7 @@
                     ()
                     ()
                     []
+                    ()
                 ),
             __module_prif_prif_get:
                 (Function
@@ -945,6 +946,7 @@
                     ()
                     ()
                     []
+                    ()
                 ),
             __module_prif_prif_this_image_no_coarray:
                 (Function
@@ -1068,7 +1070,7 @@
                                     coarrays_51_b
                                     [point]
                                     x
-                                    Public
+                                    Private
                                 ),
                             __lfortran_global_init_coarrays_51:
                                 (Function
@@ -1713,6 +1715,7 @@
                     .true.
                     .false.
                     .false.
+                    .false.
                     __lfortran_global_init_coarrays_51_a
                 ),
             coarrays_51_b:
@@ -1902,6 +1905,7 @@
                                     ()
                                     ()
                                     []
+                                    ()
                                 ),
                             pts:
                                 (Variable
@@ -1981,6 +1985,7 @@
                     ()
                     []
                     .true.
+                    .false.
                     .false.
                     .false.
                     __lfortran_global_init_coarrays_51_b
@@ -2328,6 +2333,7 @@
                     ()
                     ()
                     []
+                    ()
                 )
         })
     []

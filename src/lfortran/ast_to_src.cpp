@@ -1721,7 +1721,31 @@ public:
                 r.append(y); \
                 break;
 
+    // A derived-type-spec, `t(4, n=*)`, from an AttrType that names the
+    // type `t` and has its type parameter values as kinds.
+    std::string derived_type_spec(const AttrType_t &x) {
+        std::string r = x.m_name;
+        r.append("(");
+        for (size_t i=0; i<x.n_kind; i++) {
+            visit_kind_item(x.m_kind[i]);
+            r += s;
+            if (i < x.n_kind-1) r.append(", ");
+        }
+        r.append(")");
+        return r;
+    }
+
     void visit_AttrType(const AttrType_t &x) {
+        if ((x.m_type == decl_typeType::TypeType
+                || x.m_type == decl_typeType::TypeClass)
+                && x.m_name && x.n_kind > 0) {
+            std::string spec = derived_type_spec(x);
+            s = syn(gr::Type);
+            s += x.m_type == decl_typeType::TypeType ? "type" : "class";
+            s += syn();
+            s += "(" + spec + ")";
+            return;
+        }
         std::string r;
         r += syn(gr::Type);
         switch (x.m_type) {
@@ -4019,7 +4043,10 @@ public:
 
     void visit_ArrayInitializer(const ArrayInitializer_t &x) {
         std::string r = "[";
-        if (x.m_vartype) {
+        if (x.m_vartype && x.m_classtype) {
+            r.append(derived_type_spec(*down_cast<AttrType_t>(x.m_vartype)));
+            r += " :: ";
+        } else if (x.m_vartype) {
             this->visit_decl_attribute(*x.m_vartype);
             r.append(s);
             r += " :: ";
@@ -4081,6 +4108,11 @@ public:
         }
         r += ")";
         s = r;
+        last_expr_precedence = 13;
+    }
+
+    void visit_TypeSpec(const TypeSpec_t &x) {
+        s = derived_type_spec(*down_cast<AttrType_t>(x.m_vartype));
         last_expr_precedence = 13;
     }
 
@@ -4727,11 +4759,27 @@ public:
     }
     void visit_TypeStmtType(const TypeStmtType_t &x) {
         std::string r = indent;
+        // `type is (t(4))` and `class is (t(4))` have a derived-type-spec
+        AttrType_t* spec = nullptr;
+        if (x.m_vartype && is_a<AttrType_t>(*x.m_vartype)) {
+            spec = down_cast<AttrType_t>(x.m_vartype);
+            if (!spec->m_name || spec->n_kind == 0
+                    || (spec->m_type != decl_typeType::TypeType
+                        && spec->m_type != decl_typeType::TypeClass)) {
+                spec = nullptr;
+            }
+        }
         r += syn(gr::Conditional);
-        r += "type is";
+        if (spec && spec->m_type == decl_typeType::TypeClass) {
+            r += "class is";
+        } else {
+            r += "type is";
+        }
         r += syn();
         r += " (";
-        if (x.m_vartype) {
+        if (spec) {
+            r += derived_type_spec(*spec);
+        } else if (x.m_vartype) {
             this->visit_decl_attribute(*x.m_vartype);
             r += s;
         }

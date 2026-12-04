@@ -60,6 +60,7 @@
               nil
               nil
               []
+              nil
             )
             "other" (Struct
               (SymbolTable
@@ -115,12 +116,14 @@
               nil
               nil
               []
+              nil
             )
           }
         )
         "m"
         nil
         []
+        false
         false
         false
         false

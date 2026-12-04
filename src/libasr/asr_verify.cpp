@@ -2,11 +2,13 @@
 #include <libasr/exception.h>
 #include <libasr/asr_utils.h>
 #include <libasr/asr_verify.h>
+#include <libasr/asr_type_intern_visitor.h>
 #include <libasr/utils.h>
 #include <libasr/pass/intrinsic_function_registry.h>
 #include <libasr/pass/intrinsic_array_function_registry.h>
 #include <libasr/pass/gpu_loop_utils.h>
 #include <libasr/pass/gpu_kernel_abi.h>
+#include <libasr/pass/gpu_offload_array_reduction.h>
 #include <libasr/pass/gpu_offload_rewrite.h>
 
 #include <algorithm>
@@ -39,6 +41,42 @@ bool valid_name(const char *s) {
     }
     return true;
 }
+
+// Finds the rank of the `select rank` block whose body is `block` and whose
+// selector is `selector`; `rank` stays -1 if `block` is not such a block.
+class SelectRankBlockFinder : public BaseWalkVisitor<SelectRankBlockFinder>
+{
+public:
+    const ASR::symbol_t *selector;
+    const ASR::symbol_t *block;
+    int64_t rank = -1;
+
+    SelectRankBlockFinder(const ASR::symbol_t *selector,
+        const ASR::symbol_t *block) : selector(selector), block(block) {}
+
+    void visit_SelectRank(const SelectRank_t &x) {
+        if (ASR::is_a<ASR::Var_t>(*x.m_selector) &&
+                ASRUtils::symbol_get_past_external(
+                    ASR::down_cast<ASR::Var_t>(x.m_selector)->m_v) == selector) {
+            for (size_t i = 0; i < x.n_body; i++) {
+                if (!ASR::is_a<ASR::RankExpr_t>(*x.m_body[i])) {
+                    continue;
+                }
+                ASR::RankExpr_t *rank_expr = ASR::down_cast<ASR::RankExpr_t>(x.m_body[i]);
+                for (size_t j = 0; j < rank_expr->n_body; j++) {
+                    if (ASR::is_a<ASR::BlockCall_t>(*rank_expr->m_body[j]) &&
+                            ASR::down_cast<ASR::BlockCall_t>(
+                                rank_expr->m_body[j])->m_m == block &&
+                            ASR::is_a<ASR::IntegerConstant_t>(*rank_expr->m_rank)) {
+                        rank = ASR::down_cast<ASR::IntegerConstant_t>(
+                            rank_expr->m_rank)->m_n;
+                    }
+                }
+            }
+        }
+        BaseWalkVisitor<SelectRankBlockFinder>::visit_SelectRank(x);
+    }
+};
 
 class VerifyVisitor : public BaseWalkVisitor<VerifyVisitor>
 {
@@ -82,6 +120,8 @@ public:
     bool check_string_format_array_args = false;
     // See ASRVerifyOptions::intrinsic_function.
     bool check_intrinsic_function = false;
+    // See ASRVerifyOptions::skip_bodies_defined_elsewhere.
+    bool skip_bodies_defined_elsewhere = false;
     // See ASRVerifyOptions::nested_vars.
     bool check_nested_vars = false;
     // The StringFormats whose arguments are the items of a READ statement.
@@ -509,14 +549,37 @@ public:
             "The asr_owner invariant failed");
         id_symtab_map[x.m_symtab->counter] = x.m_symtab;
         for (auto &a : x.m_symtab->get_scope()) {
-            // The backends only declare the procedures of a BLOCK: the
-            // procedures of its interface blocks and its external procedures.
             if (ASR::is_a<ASR::Function_t>(*a.second)) {
-                require_with_loc(ASRUtils::get_FunctionType(*ASR::down_cast<ASR::Function_t>(
-                        a.second))->m_deftype != ASR::deftypeType::Implementation,
-                    "The procedure '" + a.first + "' in the scope of a Block "
-                    "must not have an implementation",
-                    a.second->base.loc);
+                bool implementation = ASRUtils::get_FunctionType(
+                    *ASR::down_cast<ASR::Function_t>(a.second))->m_deftype ==
+                        ASR::deftypeType::Implementation;
+                if (implementation) {
+                    // A pass can implement a local type's binding in its
+                    // BLOCK scope, which also makes the local type visible.
+                    bool bound_to_local_type = false;
+                    for (auto &local : x.m_symtab->get_scope()) {
+                        if (!ASR::is_a<ASR::Struct_t>(*local.second)) continue;
+                        ASR::Struct_t *type =
+                            ASR::down_cast<ASR::Struct_t>(local.second);
+                        for (auto &member : type->m_symtab->get_scope()) {
+                            if (!ASR::is_a<ASR::StructMethodDeclaration_t>(
+                                    *member.second)) continue;
+                            auto *binding =
+                                ASR::down_cast<ASR::StructMethodDeclaration_t>(
+                                    member.second);
+                            if (binding->m_proc == a.second) {
+                                bound_to_local_type = true;
+                                break;
+                            }
+                        }
+                        if (bound_to_local_type) break;
+                    }
+                    require_with_loc(bound_to_local_type,
+                        "The procedure '" + a.first +
+                        "' in the scope of a Block may have an implementation "
+                        "only when bound to a type declared in that Block",
+                        a.second->base.loc);
+                }
             }
             this->visit_symbol(*a.second);
         }
@@ -648,32 +711,6 @@ public:
             }
         }
         current_symtab = parent_symtab;
-    }
-
-    // The interface a separate module procedure was declared with, searched
-    // up the chain of ancestor modules a submodule extends, or nullptr.
-    ASR::Function_t* declared_module_interface(SymbolTable *tu_scope,
-            const char *parent_module, const std::string &name) {
-        std::set<std::string> seen;
-        while (parent_module != nullptr && tu_scope != nullptr) {
-            std::string ancestor = parent_module;
-            if (!seen.insert(ancestor).second) return nullptr;
-            ASR::symbol_t *sym = tu_scope->get_symbol(ancestor);
-            if (sym == nullptr || !ASR::is_a<ASR::Module_t>(*sym)) {
-                return nullptr;
-            }
-            ASR::Module_t *m = ASR::down_cast<ASR::Module_t>(sym);
-            ASR::symbol_t *declared = m->m_symtab->get_symbol(name);
-            if (declared != nullptr && ASR::is_a<ASR::Function_t>(*declared)) {
-                ASR::Function_t *f = ASR::down_cast<ASR::Function_t>(declared);
-                if (ASRUtils::get_FunctionType(f)->m_deftype ==
-                        ASR::deftypeType::Interface) {
-                    return f;
-                }
-            }
-            parent_module = m->m_parent_module;
-        }
-        return nullptr;
     }
 
     // A submodule supplies the body of a procedure whose interface its
@@ -1267,6 +1304,11 @@ public:
     }
 
     void visit_Function(const Function_t &x) {
+        bool check_intrinsic_function_copy = check_intrinsic_function;
+        if (skip_bodies_defined_elsewhere
+                && ASRUtils::is_defined_elsewhere(x)) {
+            check_intrinsic_function = false;
+        }
         std::vector<std::string> function_dependencies_copy = function_dependencies;
         function_dependencies.clear();
         function_dependencies.reserve(x.n_dependencies);
@@ -1445,6 +1487,7 @@ public:
         visit_ttype(*x.m_function_signature);
         current_symtab = parent_symtab;
         function_dependencies = function_dependencies_copy;
+        check_intrinsic_function = check_intrinsic_function_copy;
     }
 
     template <typename T>
@@ -1625,6 +1668,25 @@ public:
             require_id(symtab_in_scope(current_symtab, x.m_parent),
                 "asr.verify.struct.parent_in_scope",
                 "Struct::m_parent of '" + std::string(x.m_name) +
+                "' cannot point outside of its symbol table");
+        }
+        // A kind specialization names the type it was made from, which is
+        // not a specialization itself.
+        if (x.m_kind_template != nullptr) {
+            ASR::symbol_t *kind_template = check_external
+                ? ASRUtils::symbol_get_past_external(x.m_kind_template)
+                : x.m_kind_template;
+            require_id(kind_template != nullptr &&
+                    ((ASR::is_a<ASR::Struct_t>(*kind_template) &&
+                      ASR::down_cast<ASR::Struct_t>(
+                        kind_template)->m_kind_template == nullptr) ||
+                     ASR::is_a<ASR::ExternalSymbol_t>(*kind_template)),
+                "asr.verify.struct.kind_template_is_struct",
+                "Struct::m_kind_template of '" + std::string(x.m_name) +
+                "' must be a derived type that is not a kind specialization");
+            require_id(symtab_in_scope(current_symtab, x.m_kind_template),
+                "asr.verify.struct.kind_template_in_scope",
+                "Struct::m_kind_template of '" + std::string(x.m_name) +
                 "' cannot point outside of its symbol table");
         }
         verify_deferred_bindings(x);
@@ -1866,9 +1928,13 @@ public:
 
             if (array_construct && array_construct->n_args > 0) {
                 for (size_t j = 0; j < array_construct->n_args; j++) {
+                    // An element is constant, or has a folded constant value,
+                    // as for `is_value_constant` of the array constructor.
+                    ASR::expr_t *element = array_construct->m_args[j];
                     require( (x.m_symbolic_value == nullptr && x.m_value == nullptr) ||
                             (x.m_symbolic_value != nullptr && x.m_value != nullptr) ||
-                            (x.m_symbolic_value != nullptr && ASRUtils::is_value_constant(array_construct->m_args[j])) ||
+                            (x.m_symbolic_value != nullptr && (ASRUtils::is_value_constant(element) ||
+                                ASRUtils::is_value_constant(ASRUtils::expr_value(element)))) ||
                             (_inside_template && x.m_storage == ASR::storage_typeType::Parameter &&
                                 ASRUtils::reads_valueless_parameter(x.m_symbolic_value)),
                             "Initialisation of " + std::string(x.m_name) +
@@ -3010,6 +3076,8 @@ public:
             require(ASRUtils::is_array(ASRUtils::expr_type(x.m_target)), "DebugCheckArrayBounds::m_target must have an Array type");
 
             require(x.n_components > 0, "DebugCheckArrayBounds::n_components should be greater than 0");
+            require(!x.m_scalar_rhs || x.n_checks == 0,
+                "DebugCheckArrayBounds with scalar_rhs must not have extent checks");
             for (size_t i = 0; i < x.n_components; i++) {
                 require(ASR::is_a<ASR::Var_t>(*x.m_components[i]) ||
                         ASR::is_a<ASR::ArrayPhysicalCast_t>(*x.m_components[i]) ||
@@ -4405,6 +4473,80 @@ public:
         BaseWalkVisitor<VerifyVisitor>::visit_GpuAtomicFetchAdd(x);
     }
 
+    // The combination of a reduction of elements of arrays on the device
+    // (gpu_offload_array_reduction.h): only device code has one, every item
+    // combines a contribution into an element of its type, an integer or a
+    // real of kind 4 or 8, with an operation the device combines, and the
+    // scratch buffer is an integer(8) array.
+    void visit_GpuReduceCombine(const GpuReduceCombine_t &x) {
+        const ASR::Function_t *fn = enclosing_function(current_symtab);
+        require_id(fn != nullptr && ASRUtils::is_device_only_function(*fn),
+            "asr.verify.gpu_reduce_combine.device_code",
+            "GpuReduceCombine is only allowed in device code");
+        for (size_t i = 0; i < x.n_items; i++) {
+            const ASR::gpu_reduce_item_t &item = x.m_items[i];
+            require_id(ASR::is_a<ASR::ArrayItem_t>(
+                    *ASRUtils::get_past_array_physical_cast(item.m_target)),
+                "asr.verify.gpu_reduce_combine.target",
+                "GpuReduceCombine item target must be an element of an "
+                "array");
+            ASR::ttype_t *t = ASRUtils::expr_type(item.m_target);
+            int kind = ASRUtils::extract_kind_from_ttype_t(t);
+            require_id((ASRUtils::is_integer(*t) || ASRUtils::is_real(*t))
+                    && (kind == 4 || kind == 8)
+                    && ASRUtils::check_equal_type(t,
+                        ASRUtils::expr_type(item.m_value), item.m_target,
+                        item.m_value),
+                "asr.verify.gpu_reduce_combine.type",
+                "GpuReduceCombine item must be an integer or a real of kind "
+                "4 or 8, and its value of the same type");
+            require_id(item.m_initial == nullptr
+                    || (ASRUtils::expr_value(item.m_initial) != nullptr
+                        && ASRUtils::check_equal_type(t,
+                            ASRUtils::expr_type(item.m_initial),
+                            item.m_target, item.m_initial)),
+                "asr.verify.gpu_reduce_combine.initial",
+                "GpuReduceCombine item initial value must be a constant of "
+                "the type of its target");
+            require_id(item.m_op == ASR::reduction_opType::ReduceAdd
+                    || item.m_op == ASR::reduction_opType::ReduceMul
+                    || item.m_op == ASR::reduction_opType::ReduceMIN
+                    || item.m_op == ASR::reduction_opType::ReduceMAX,
+                "asr.verify.gpu_reduce_combine.op",
+                "GpuReduceCombine item must add, multiply, or take the "
+                "minimum or the maximum");
+        }
+        require_id(x.m_first == nullptr
+                || ASRUtils::is_integer(*ASRUtils::expr_type(x.m_first)),
+            "asr.verify.gpu_reduce_combine.first",
+            "GpuReduceCombine::m_first must be an integer");
+        require_id(ASRUtils::is_integer(*ASRUtils::expr_type(x.m_threads)),
+            "asr.verify.gpu_reduce_combine.threads",
+            "GpuReduceCombine::m_threads must be an integer");
+        // The items not combined with atomic updates go through the scratch
+        // buffer.
+        bool needs_scratch = false;
+        for (size_t i = 0; i < x.n_items; i++) {
+            needs_scratch = needs_scratch
+                || !gpu_reduce_item_atomic(x.m_items[i]);
+        }
+        require_id(needs_scratch == (x.m_scratch != nullptr),
+            "asr.verify.gpu_reduce_combine.scratch",
+            "GpuReduceCombine::m_scratch is present exactly when an item is "
+            "not combined with atomic updates");
+        if (x.m_scratch != nullptr) {
+            ASR::ttype_t *scratch = ASRUtils::expr_type(x.m_scratch);
+            require_id(ASR::is_a<ASR::Var_t>(*x.m_scratch)
+                    && ASRUtils::is_array(scratch)
+                    && ASRUtils::extract_n_dims_from_ttype(scratch) == 1
+                    && ASRUtils::is_integer(*ASRUtils::extract_type(scratch))
+                    && ASRUtils::extract_kind_from_ttype_t(scratch) == 8,
+                "asr.verify.gpu_reduce_combine.scratch",
+                "GpuReduceCombine::m_scratch must be an integer(8) array");
+        }
+        BaseWalkVisitor<VerifyVisitor>::visit_GpuReduceCombine(x);
+    }
+
     // The lanes of an iteration exist only in a kernel laid out to run
     // each iteration on several of them (gpu_vector_lanes.cpp).
     bool in_kernel_with_lanes() {
@@ -4439,6 +4581,31 @@ public:
         BaseWalkVisitor<VerifyVisitor>::visit_GpuLaneBroadcast(x);
     }
 
+    // In a kernel with lanes, the lanes of an iteration combine what they
+    // hold; in a kernel without, the 32 threads of a warp do (the threads
+    // of a reduction share a slot per warp, gpu_offload.cpp).
+    void visit_GpuLaneReduce(const GpuLaneReduce_t &x) {
+        const ASR::Function_t *fn = enclosing_function(current_symtab);
+        require_id(fn != nullptr && ASRUtils::get_exec_space(*fn)
+                == ASR::exec_spaceType::Kernel,
+            "asr.verify.gpu_lanes.kernel",
+            "GpuLaneReduce is only allowed in a GPU kernel");
+        ASR::ttype_t *t = ASRUtils::expr_type(x.m_arg);
+        require_id(!ASRUtils::is_array(t) && (ASRUtils::is_integer(*t)
+                || ASRUtils::is_real(*t))
+                && ASRUtils::check_equal_type(t, x.m_type, nullptr, nullptr)
+                && (x.m_op == ASR::reduction_opType::ReduceAdd
+                    || x.m_op == ASR::reduction_opType::ReduceMul
+                    || x.m_op == ASR::reduction_opType::ReduceMIN
+                    || x.m_op == ASR::reduction_opType::ReduceMAX)
+                && x.m_value == nullptr && x.m_width >= 0 && x.m_width <= 32
+                && (x.m_width & (x.m_width - 1)) == 0,
+            "asr.verify.gpu_lanes.reduce",
+            "GpuLaneReduce must combine an integer or real scalar of its own "
+            "type with +, *, min or max, over the lanes of the iteration or "
+            "groups of a power of two of them up to 32");
+        BaseWalkVisitor<VerifyVisitor>::visit_GpuLaneReduce(x);
+    }
     // Records the function and module dependencies that a call to
     // `name` as a subroutine introduces in the current scope.
     void record_subroutine_call_dependencies(ASR::symbol_t *name) {
@@ -4554,6 +4721,32 @@ public:
         if ( x.m_var_expr != nullptr ) {
             visit_expr(*x.m_var_expr);
         }
+    }
+
+    void visit_ComplexConstant(const ComplexConstant_t& x) {
+        require(ASRUtils::is_complex(*x.m_type),
+            "ComplexConstant::m_type must be a complex type");
+        require(!ASRUtils::is_array(x.m_type),
+            "ComplexConstant::m_type must not be an array");
+        if (ASRUtils::complex_constant_is_r16(&x)) {
+            require(ASRUtils::real_constant_unpack_r16(x.m_re) != nullptr &&
+                    ASRUtils::real_constant_unpack_r16(x.m_im) != nullptr,
+                "the parts of a complex(16) ComplexConstant must point to "
+                "binary128 values");
+        }
+        BaseWalkVisitor<VerifyVisitor>::visit_ComplexConstant(x);
+    }
+
+    void visit_ComplexConstructor(const ComplexConstructor_t& x) {
+        if (x.m_value != nullptr) {
+            // A complex(10) constant is a ComplexConstructor from two
+            // real(10) constants, as a ComplexConstant holds no x87 parts.
+            require(ASR::is_a<ASR::ComplexConstant_t>(*x.m_value) ||
+                    (ASRUtils::extract_kind_from_ttype_t(x.m_type) == 10 &&
+                     ASR::is_a<ASR::ComplexConstructor_t>(*x.m_value)),
+                "ComplexConstructor::m_value must be a ComplexConstant");
+        }
+        BaseWalkVisitor<VerifyVisitor>::visit_ComplexConstructor(x);
     }
 
     void visit_FunctionType(const FunctionType_t& x) {
@@ -4789,6 +4982,18 @@ public:
         verify_frame_actuals(x);
         if (check_string_length_arguments) verify_hidden_string_length_actuals(x);
         visit_ttype(*x.m_type);
+    }
+
+    // An interned type is shared by every expression and symbol of that
+    // type, so changing it in place would change all of them.
+    void visit_ttype(const ttype_t &x) {
+        if (x.intern_id != 0 && static_cast<uint32_t>(
+                ASR::ttype_intern_hash(&x)) != x.intern_hash) {
+            require_with_loc(false,
+                "an interned type was changed after it was interned",
+                x.base.loc);
+        }
+        BaseWalkVisitor<VerifyVisitor>::visit_ttype(x);
     }
 
     void visit_StructType(const StructType_t& x) {
@@ -5120,8 +5325,8 @@ public:
     void visit_Complex(const Complex_t &x) {
         if (diagnostics.has_error()) return;
         require_id(
-            x.m_kind == 4 || x.m_kind == 8 || x.m_kind == 16 ||
-                x.m_kind >= 1000,
+            x.m_kind == 4 || x.m_kind == 8 || x.m_kind == 10 ||
+                x.m_kind == 16 || x.m_kind >= 1000,
             "asr.verify.type.complex_kind_supported",
             "Complex kind " + std::to_string(x.m_kind) +
                 " is not supported");
@@ -5687,7 +5892,9 @@ public:
 
     void visit_String(const String_t &x){
 /*Check the character kind*/
-        require(ASRUtils::is_supported_character_kind(x.m_kind),
+        // A kind of 1000 or more is the placeholder of a kind type parameter
+        // in the template of a parameterized derived type.
+        require(ASRUtils::is_supported_character_kind(x.m_kind) || x.m_kind >= 1000,
             "String kind must be 1 or 4, found " + std::to_string(x.m_kind));
 /*General Check on the length*/ 
         // The length may reference an ExternalSymbol, which cannot be
@@ -5793,11 +6000,66 @@ public:
         require(x.m_start, "StringSection start member must be provided")
         require(x.m_end, "StringSection end member must be provided")
         require(x.m_step, "StringSection step member must be provided")
-        require(ASR::is_a<ASR::String_t>(*x.m_type), "StringSection return type must be a string")
+        // A substring of an array of strings, such as a component of an
+        // array of derived-type objects, is an array of the same rank.
+        require(ASR::is_a<ASR::String_t>(*ASRUtils::type_get_past_array(x.m_type)),
+            "StringSection return type must be a string")
+        require(ASRUtils::extract_n_dims_from_ttype(x.m_type) ==
+                ASRUtils::extract_n_dims_from_ttype(ASRUtils::expr_type(x.m_arg)),
+            "StringSection must have the rank of its string")
         require(ASRUtils::get_string_type(x.m_type)->m_len, "StringSection's string-return node must have length expression (NOT nullptr)")
         BaseWalkVisitor<VerifyVisitor>::visit_StringSection(x);
     }
 
+
+    // True for an assumed-rank selector inside its `rank (0)` block, where it
+    // is a scalar. The innermost `select rank` block of the selector decides.
+    // Inside a procedure, only `Block` (`block` and the blocks of `select
+    // rank` and `select type`) and `AssociateBlock` (`associate`) own a
+    // scope, so the walk stops at any other owner.
+    bool is_rank_zero_selector(ASR::expr_t *expr) {
+        if (!ASR::is_a<ASR::Var_t>(*expr) ||
+                !ASRUtils::is_assumed_rank_array(ASRUtils::expr_type(expr))) {
+            return false;
+        }
+        ASR::symbol_t *selector = ASRUtils::symbol_get_past_external(
+            ASR::down_cast<ASR::Var_t>(expr)->m_v);
+        for (SymbolTable *s = current_symtab; s && s->parent && s->asr_owner &&
+                ASR::is_a<ASR::symbol_t>(*s->asr_owner); s = s->parent) {
+            ASR::symbol_t *block = ASR::down_cast<ASR::symbol_t>(s->asr_owner);
+            if (ASR::is_a<ASR::AssociateBlock_t>(*block)) {
+                continue;
+            }
+            if (!ASR::is_a<ASR::Block_t>(*block) || !s->parent->asr_owner ||
+                    !ASR::is_a<ASR::symbol_t>(*s->parent->asr_owner)) {
+                return false;
+            }
+            ASR::symbol_t *owner = ASR::down_cast<ASR::symbol_t>(s->parent->asr_owner);
+            ASR::stmt_t **body = nullptr;
+            size_t n_body = 0;
+            if (ASR::is_a<ASR::Function_t>(*owner)) {
+                body = ASR::down_cast<ASR::Function_t>(owner)->m_body;
+                n_body = ASR::down_cast<ASR::Function_t>(owner)->n_body;
+            } else if (ASR::is_a<ASR::Program_t>(*owner)) {
+                body = ASR::down_cast<ASR::Program_t>(owner)->m_body;
+                n_body = ASR::down_cast<ASR::Program_t>(owner)->n_body;
+            } else if (ASR::is_a<ASR::Block_t>(*owner)) {
+                body = ASR::down_cast<ASR::Block_t>(owner)->m_body;
+                n_body = ASR::down_cast<ASR::Block_t>(owner)->n_body;
+            } else if (ASR::is_a<ASR::AssociateBlock_t>(*owner)) {
+                body = ASR::down_cast<ASR::AssociateBlock_t>(owner)->m_body;
+                n_body = ASR::down_cast<ASR::AssociateBlock_t>(owner)->n_body;
+            }
+            SelectRankBlockFinder finder(selector, block);
+            for (size_t i = 0; i < n_body; i++) {
+                finder.visit_stmt(*body[i]);
+            }
+            if (finder.rank != -1) {
+                return finder.rank == 0;
+            }
+        }
+        return false;
+    }
 
     void visit_Allocate(const Allocate_t &x) {
         if(check_external){
@@ -5835,7 +6097,8 @@ public:
 
             if( x.m_source == nullptr ) {
                 for( size_t i = 0; i < x.n_args; i++ ) {
-                    if( ASRUtils::is_array(ASRUtils::expr_type(x.m_args[i].m_a)) ) {
+                    if( ASRUtils::is_array(ASRUtils::expr_type(x.m_args[i].m_a)) &&
+                            !is_rank_zero_selector(x.m_args[i].m_a) ) {
                         require(x.m_args[i].n_dims > 0,
                             "Allocate for arrays should have dimensions specified, "
                             "found only array variable with no dimensions");
@@ -6055,6 +6318,30 @@ static bool declares_frame_type(SymbolTable *scope) {
     return false;
 }
 
+ASR::Function_t* declared_module_interface(SymbolTable *tu_scope,
+        const char *parent_module, const std::string &name) {
+    std::set<std::string> seen;
+    while (parent_module != nullptr && tu_scope != nullptr) {
+        std::string ancestor = parent_module;
+        if (!seen.insert(ancestor).second) return nullptr;
+        ASR::symbol_t *sym = tu_scope->get_symbol(ancestor);
+        if (sym == nullptr || !ASR::is_a<ASR::Module_t>(*sym)) {
+            return nullptr;
+        }
+        ASR::Module_t *m = ASR::down_cast<ASR::Module_t>(sym);
+        ASR::symbol_t *declared = m->m_symtab->get_symbol(name);
+        if (declared != nullptr && ASR::is_a<ASR::Function_t>(*declared)) {
+            ASR::Function_t *f = ASR::down_cast<ASR::Function_t>(declared);
+            if (ASRUtils::get_FunctionType(f)->m_deftype ==
+                    ASR::deftypeType::Interface) {
+                return f;
+            }
+        }
+        parent_module = m->m_parent_module;
+    }
+    return nullptr;
+}
+
 bool asr_verify(const ASR::TranslationUnit_t &unit,
             const ASRVerifyOptions &options,
             diag::Diagnostics &diagnostics) {
@@ -6062,6 +6349,7 @@ bool asr_verify(const ASR::TranslationUnit_t &unit,
     v.check_string_length_arguments = options.string_length_arguments;
     v.check_string_format_array_args = options.string_format_array_args;
     v.check_intrinsic_function = options.intrinsic_function;
+    v.skip_bodies_defined_elsewhere = options.skip_bodies_defined_elsewhere;
     v.check_nested_vars = options.nested_vars ||
         declares_frame_type(unit.m_symtab);
     try {

@@ -10,12 +10,16 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import call, patch
 
 
 ROOT = Path(__file__).resolve().parent.parent
 INTEGRATION = ROOT / "integration_tests"
+# Pinned to a release commit; every use must name the same one.
+CCACHE_ACTION = ("uses: hendrikmuhs/ccache-action@"
+                 "f09c25b45002a07be2955cbe52e8cee55643f89d # v1.2.24\n")
 
 
 class SmokeSelectionTests(unittest.TestCase):
@@ -35,6 +39,11 @@ class SmokeSelectionTests(unittest.TestCase):
             "    log.write(json.dumps(sys.argv[1:]) + '\\n')\n"
         )
         compiler.chmod(0o755)
+        # The lean backend finds elan when it is configured, and runs it only
+        # when its tests are built.
+        elan = cls.bin / "elan"
+        elan.write_text(f"#!{sys.executable}\nimport sys\nsys.exit(1)\n")
+        elan.chmod(0o755)
         cls.configurations = {}
         cls.targets = {}
 
@@ -91,6 +100,32 @@ class SmokeSelectionTests(unittest.TestCase):
             "finalization_01", "bindc_iso_fb_01", "read_94",
             "preprocessor_define_equals", "fixed_form_module_01",
         } <= smoke)
+
+    def test_gpu_smoke_keeps_a_capability_check(self):
+        expected = {
+            "gpu_metal_01", "gpu_metal_02", "gpu_metal_03",
+            "gpu_scalar_reduction_actual_01",
+        }
+        for backend in ("metal", "cuda", "cuda_cpu"):
+            with self.subTest(backend=backend):
+                smoke, _ = self.configure(backend)
+                full, _ = self.configure(backend, smoke=False)
+                self.assertTrue(expected <= smoke, smoke)
+                self.assertLess(len(smoke), 20)
+                self.assertGreater(len(full), 300)
+
+    def test_lean_backend_selects_its_label_or_the_one_given(self):
+        labeled, _ = self.configure("lean", smoke=False)
+        self.assertIn("stop_01", labeled)
+        self.assertNotIn("abort_01", labeled)
+        # Trying the tests of the llvm label: the others are selected too,
+        # and a test with several sources is left out, as lean translates one.
+        tried, _ = self.configure("lean", smoke=False,
+                                  flags=("-DLFORTRAN_SELECT_LABEL=llvm",))
+        self.assertTrue(labeled <= tried)
+        self.assertIn("abort_01", tried)
+        self.assertNotIn("intrinsics_483", tried)
+        self.assertGreater(len(tried), 10 * len(labeled))
 
     def test_option_suffixes_do_not_change_selection(self):
         names, _ = self.configure("llvm", flags=(
@@ -186,10 +221,9 @@ class MacOSEnvironmentTests(unittest.TestCase):
         setup = source.split("uses: prefix-dev/setup-pixi@", 1)[1].split("\n\n", 1)[0]
         self.assertIn("environments: llvm${{ matrix.llvm-version }}\n", setup)
         self.assertIn("activate-environment: llvm${{ matrix.llvm-version }}\n", setup)
-        # ccache-action prepends /usr/local/bin to PATH; the environment's
-        # tools, such as CMake, must stay ahead of it.
-        self.assertLess(source.index("uses: hendrikmuhs/ccache-action@"),
-                        source.index("uses: prefix-dev/setup-pixi@"))
+        # ccache-action uses the sccache of the activated environment.
+        self.assertLess(source.index("uses: prefix-dev/setup-pixi@"),
+                        source.index("uses: hendrikmuhs/ccache-action@"))
 
     def checker(self):
         spec = importlib.util.spec_from_file_location(
@@ -324,6 +358,46 @@ class RunnerTests(unittest.TestCase):
                     self.assertIn(shlex.quote("-DLFORTRAN_EXCLUDE_TESTS=a_01;b_02"), configure)
                 else:
                     self.assertNotIn("LFORTRAN_EXCLUDE_TESTS", configure)
+
+    def test_select_label_reaches_cmake_configure(self):
+        spec = importlib.util.spec_from_file_location(
+            "integration_runner", INTEGRATION / "run_tests.py"
+        )
+        runner = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(runner)
+        with patch.object(sys, "argv", ["run_tests.py", "-b", "lean",
+                                        "--select-label", "llvm"]):
+            self.assertEqual(runner.get_args().select_label, "llvm")
+        for select_label in (None, "llvm"):
+            with self.subTest(select_label=select_label), \
+                    tempfile.TemporaryDirectory() as build_dir, \
+                    patch.object(runner, "BUILD_DIR", Path(build_dir)), \
+                    patch.object(runner, "run_cmd") as command:
+                runner.run_test("lean", "lf", select_label=select_label)
+                configure = next(call.args[0] for call in command.call_args_list
+                                 if " cmake " in call.args[0])
+                self.assertEqual("-DLFORTRAN_SELECT_LABEL=llvm" in configure,
+                                 select_label == "llvm")
+
+    def test_keep_going_builds_the_rest_and_runs_every_test(self):
+        spec = importlib.util.spec_from_file_location(
+            "integration_runner", INTEGRATION / "run_tests.py"
+        )
+        runner = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(runner)
+        for keep_going in (False, True):
+            with self.subTest(keep_going=keep_going), \
+                    tempfile.TemporaryDirectory() as build_dir, \
+                    patch.object(runner, "BUILD_DIR", Path(build_dir)), \
+                    patch.object(runner, "run_cmd") as command:
+                runner.run_test("lean", "lf", keep_going=keep_going)
+                commands = [call.args[0] for call in command.call_args_list]
+                # Only the build may fail: configure and ctest are checked.
+                checks = [call.kwargs.get("check", True)
+                          for call in command.call_args_list]
+                self.assertEqual(commands[1], "make -j8 -k" if keep_going else "make -j8")
+                self.assertEqual(checks, [True, not keep_going, True])
+                self.assertTrue(commands[-1].startswith("ctest -j8"))
 
     def test_reference_build_dir_keeps_writes_out_of_source(self):
         sys.path.insert(0, str(ROOT / "src/libasr"))
@@ -536,8 +610,21 @@ class WorkflowPolicyTests(unittest.TestCase):
         workflows = ROOT / ".github/workflows"
         quick = (workflows / "Quick-Checks-CI.yml").read_text()
         shared = (workflows / "Compiler-Compatibility-CI.yml").read_text()
-        self.assertIn("integration_tests -b metal -j3", quick)
-        self.assertIn("integration_tests -b cuda_cpu -j3", quick)
+        metal = quick.split("      - name: Test Metal GPU backend (macOS)\n", 1)[1]
+        metal = metal.split("\n      - ", 1)[0]
+        self.assertIn("if: contains(matrix.os, 'macos')", metal)
+        self.assertIn("integration_tests -b metal --smoke -j3", metal)
+        self.assertNotIn("integration_tests -b metal -j3\n", metal)
+        cuda = quick.split("      - name: Test CUDA GPU backend on the CPU (Linux / macOS)\n", 1)[1]
+        cuda = cuda.split("\n      - ", 1)[0]
+        self.assertIn("integration_tests -b cuda_cpu -j3", cuda)
+        self.assertIn("integration_tests -b cuda_cpu --smoke -j3", cuda)
+        exhaustive = (workflows / "Exhaustive-Checks-CI.yml").read_text()
+        full_metal = exhaustive.split("      - name: Test full Metal GPU backend (macOS)\n", 1)[1]
+        full_metal = re.split(r"\n  [A-Za-z0-9_-]+:\n", full_metal, maxsplit=1)[0]
+        self.assertIn("if: contains(matrix.os, 'macos')", full_metal)
+        self.assertIn("integration_tests -b metal -j3", full_metal)
+        self.assertNotIn("--smoke", full_metal)
         self.assertIn("scope: quick", quick)
         caffeine = shared.split("      - name: Test coarray runtime with Caffeine\n", 1)[1]
         caffeine = caffeine.split("\n  test_llvm_wasm:", 1)[0]
@@ -795,7 +882,7 @@ class WorkflowPolicyTests(unittest.TestCase):
                  *(ROOT / ".github/actions").glob("*/action.yml")]
         steps = 0
         for path in paths:
-            for step in path.read_text().split("uses: hendrikmuhs/ccache-action@main\n")[1:]:
+            for step in path.read_text().split(CCACHE_ACTION)[1:]:
                 steps += 1
                 self.assertRegex(step.split("\n\n", 1)[0] + "\n", save, path)
         self.assertGreaterEqual(steps, 8)
@@ -821,31 +908,55 @@ class WorkflowPolicyTests(unittest.TestCase):
                     continue
                 self.assertIsNone(installer.search(line), f"{path}:{number}: {line.strip()}")
 
-    def test_activated_pixi_environments_come_after_ccache(self):
-        # ccache-action prepends the runner's /usr/local/bin to PATH. An
-        # environment activated before it loses to the runner's tools, such
-        # as a newer CMake, in every later step.
+    def test_ccache_action_uses_the_pixi_compiler_cache(self):
+        # Pixi provides ccache and sccache. With `install: "no"` the action
+        # never downloads them (a plain curl without retries, which failed
+        # jobs on transient GitHub errors) and fails if they are missing, so
+        # a Pixi step must put them on PATH first.
         paths = [*(ROOT / ".github/workflows").glob("*.yml"),
                  *(ROOT / ".github/actions").glob("*/action.yml")]
-        activated = 0
+        steps = 0
         for path in paths:
             source = path.read_text()
+            self.assertEqual(source.count("hendrikmuhs/ccache-action@"),
+                             source.count(CCACHE_ACTION), path)
             jobs = ([source] if path.name == "action.yml"
                     else re.split(r"\n  [A-Za-z0-9_-]+:\n", source))
             for job in jobs:
-                if "uses: hendrikmuhs/ccache-action@" not in job:
-                    continue
-                for setup in re.finditer(r"uses: prefix-dev/setup-pixi@", job):
-                    if "activate-environment:" not in job[setup.start():].split("\n\n", 1)[0]:
-                        continue
-                    activated += 1
-                    self.assertLess(job.index("uses: hendrikmuhs/ccache-action@"),
-                                    setup.start(), path)
-        self.assertGreaterEqual(activated, 4)
+                for use in re.finditer(re.escape(CCACHE_ACTION), job):
+                    steps += 1
+                    step = job[use.end():].split("\n\n", 1)[0]
+                    self.assertIn('install: "no"\n', step, path)
+                    before = job[:use.start()]
+                    activations = [
+                        setup.start() for setup in
+                        re.finditer(r"uses: prefix-dev/setup-pixi@", before)
+                        if "activate-environment:"
+                        in before[setup.start():].split("\n\n", 1)[0]]
+                    self.assertTrue(activations
+                                    or "- name: Put the Pixi ccache on PATH\n" in before,
+                                    path)
+        self.assertGreaterEqual(steps, 8)
+
+    def test_pixi_provides_the_compiler_caches(self):
+        manifest = (ROOT / "pixi.toml").read_text()
+
+        def table(name):
+            return manifest.split(f"\n[{name}]\n", 1)[1].split("\n[", 1)[0]
+
+        self.assertRegex(table("feature.build.dependencies"), r'(?m)^sccache = "==')
+        ccache = re.search(r'(?m)^ccache = "==[^"]+"$', table("feature.ccache.dependencies"))
+        self.assertTrue(ccache)
+        # The WASM build shares one cache between both environments.
+        self.assertIn(ccache.group(0), table("feature.wasm-build.dependencies"))
+        environments = table("environments")
+        for name in ("llvm11", "llvm21"):
+            line = re.search(rf"^{name} = .*$", environments, re.M).group(0)
+            self.assertIn('"ccache"', line, name)
 
     def test_platform_ccache_fits_a_debug_build(self):
         action = (ROOT / ".github/actions/build-platform/action.yml").read_text()
-        step = action.split("uses: hendrikmuhs/ccache-action@main\n", 1)[1].split("\n\n", 1)[0]
+        step = action.split(CCACHE_ACTION, 1)[1].split("\n\n", 1)[0]
         self.assertIn("max-size: 1500M", step)
 
     def test_only_quick_saves_platform_caches(self):
@@ -853,7 +964,7 @@ class WorkflowPolicyTests(unittest.TestCase):
         # keys; two ~1.5 GB copies per platform overflow the 10 GB cache limit.
         workflows = ROOT / ".github/workflows"
         action = (ROOT / ".github/actions/build-platform/action.yml").read_text()
-        step = action.split("uses: hendrikmuhs/ccache-action@main\n", 1)[1].split("\n\n", 1)[0]
+        step = action.split(CCACHE_ACTION, 1)[1].split("\n\n", 1)[0]
         self.assertIn("save: ${{ github.ref == 'refs/heads/main' && inputs.save-cache == 'true' }}", step)
         self.assertIn("    default: 'true'\n", action.split("  save-cache:\n", 1)[1].split("\nruns:", 1)[0])
         for name, saves in (("Quick-Checks-CI.yml", True), ("Exhaustive-Checks-CI.yml", False)):
@@ -900,7 +1011,7 @@ class WorkflowPolicyTests(unittest.TestCase):
     def test_wasm_build_uses_the_compiler_cache(self):
         quick = (ROOT / ".github/workflows/Quick-Checks-CI.yml").read_text()
         wasm = quick.split("\n  build_to_wasm_and_upload:\n", 1)[1]
-        cache = wasm.split("uses: hendrikmuhs/ccache-action@main\n", 1)[1].split("\n\n", 1)[0]
+        cache = wasm.split(CCACHE_ACTION, 1)[1].split("\n\n", 1)[0]
         self.assertNotIn("variant: sccache", cache)
         self.assertIn("key: ${{ github.job }}-pixi-ubuntu-latest\n", cache)
         self.assertIn("max-size: 1500M", cache)
@@ -977,7 +1088,7 @@ class WorkflowPolicyTests(unittest.TestCase):
         build = source.split("      - name: Build\n", 1)[1].split("\n      - name:", 1)[0]
         self.assertIn('if [[ "$LFORTRAN_CI_SCOPE" == "quick" && "${{ matrix.llvm-version }}" == "11" ]]; then\n'
                       "                BUILD_TYPE=Debug", build)
-        cache = source.split("uses: hendrikmuhs/ccache-action@main\n", 1)[1].split("\n\n", 1)[0]
+        cache = source.split(CCACHE_ACTION, 1)[1].split("\n\n", 1)[0]
         self.assertIn("key: ${{ github.job }}-${{ matrix.os }}-${{ matrix.llvm-version }}"
                       "${{ (inputs.scope == 'quick' && matrix.llvm-version == '11') && '-debug' || '' }}\n",
                       cache)
@@ -1021,7 +1132,8 @@ class QuickScriptTests(unittest.TestCase):
                         CI_CALLS=str(self.calls))
         for name in (
             "build0.sh", "src/bin/lfortran", "run_tests.py", "integration_tests/run_tests.py",
-            "expr2", "expr2-debug", "modules_15", "intrinsics_04", "intrinsics_04s", "system_clock_02",
+            "expr2", "expr2-debug", "modules_15", "bindc_optional_array_01",
+            "intrinsics_04", "intrinsics_04s", "system_clock_02",
             "bin/gcc", "bin/clang", "bin/cl", "bin/nproc", "bin/cmake",
             "bin/make", "bin/ctest", "bin/pip", "bin/llvm-dwarfdump", "bin/dsymutil",
             "bin/pixi",
@@ -1072,7 +1184,8 @@ class QuickScriptTests(unittest.TestCase):
                 work.mkdir()
                 # ci/test.sh uses fixed relative paths and creates one build dir.
                 for entry in ("src", "integration_tests", "run_tests.py", "expr2",
-                              "modules_15", "intrinsics_04", "intrinsics_04s", "system_clock_02"):
+                              "modules_15", "bindc_optional_array_01",
+                              "intrinsics_04", "intrinsics_04s", "system_clock_02"):
                     if entry == "integration_tests":
                         (work / entry).mkdir()
                         (work / entry / "run_tests.py").symlink_to(
@@ -1103,6 +1216,21 @@ class QuickScriptTests(unittest.TestCase):
                     (compiler, ["integration_tests/system_clock_02.f90", "-o", "system_clock_02"]),
                     (clock, []),
                 ])
+                optional_probe = str(self.directory / "bindc_optional_array_01")
+                optional_probe_calls = [(path, args) for path, args in calls if
+                    path == optional_probe or
+                    (path == compiler and "integration_tests/bindc_optional_array_01.f90" in args) or
+                    (Path(path).name == "cl" and
+                     "integration_tests/bindc_optional_array_01c.c" in args)]
+                expected_probe_calls = [
+                    (str(self.directory / "bin/cl"),
+                     ["/MD", "/c", "integration_tests/bindc_optional_array_01c.c",
+                      "/Fobindc_optional_array_01c.o"]),
+                    (compiler, ["integration_tests/bindc_optional_array_01.f90",
+                                "bindc_optional_array_01c.o", "-o", "bindc_optional_array_01"]),
+                    (optional_probe, []),
+                ] if win == "1" else []
+                self.assertEqual(optional_probe_calls, expected_probe_calls)
                 reference_calls = [args for path, args in calls
                                    if path == str(self.directory / "run_tests.py")]
                 integration_calls = [args for path, args in calls
@@ -1166,7 +1294,7 @@ class QuickScriptTests(unittest.TestCase):
         source = (ROOT / ".github/workflows/Exhaustive-Checks-CI.yml").read_text()
         platform = source.split("\n  platform:\n", 1)[1].split("\n  debug_outOfSource:\n", 1)[0]
         step = platform.split("      - name: Test full platform coverage\n", 1)[1]
-        script = step.split("        run: |\n", 1)[1]
+        script = step.split("        run: |\n", 1)[1].split("\n      - ", 1)[0]
         (self.directory / "ci").mkdir()
         (self.directory / "ci/test_llvm_integration.sh").symlink_to(
             ROOT / "ci/test_llvm_integration.sh"
@@ -1394,19 +1522,19 @@ class QuickScriptTests(unittest.TestCase):
         self.assertIn("-DCMAKE_BUILD_TYPE=Debug", build1)
         self.assertIn("-DWITH_INTERNAL_ALLOC_CHECK=yes", build1)
 
-    def test_only_linux_llvm_21_platform_compiler_is_optimized(self):
+    def test_linux_platform_compilers_are_optimized(self):
         action = (ROOT / ".github/actions/build-platform/action.yml").read_text()
         step = action.split("    - name: Select compiler optimization\n", 1)[1].split("\n\n", 1)[0]
         self.assertIn("id: optimize\n", step)
         script = step.split("      run: |\n", 1)[1]
-        cache = action.split("uses: hendrikmuhs/ccache-action@main\n", 1)[1].split("\n\n", 1)[0]
+        cache = action.split(CCACHE_ACTION, 1)[1].split("\n\n", 1)[0]
         # -O2 objects get their own cache instead of mixing with -O0 ones.
         self.assertIn("key: Build-pixi-${{ inputs.os }}-${{ inputs.llvm-version }}"
                       "${{ steps.optimize.outputs.key-suffix }}\n", cache)
         self.assertLess(action.index("name: Select compiler optimization"),
-                        action.index("uses: hendrikmuhs/ccache-action@main"))
+                        action.index(CCACHE_ACTION))
         for platform, llvm, optimized in (
-                ("ubuntu-latest", "21", True), ("ubuntu-latest", "11", False),
+                ("ubuntu-latest", "21", True), ("ubuntu-latest", "11", True),
                 ("macos-latest", "11", False), ("windows-2025", "11", False),
                 ("macos-latest", "21", False)):
             with self.subTest(platform=platform, llvm=llvm):
@@ -1423,6 +1551,32 @@ class QuickScriptTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertEqual(env_file.read_text(), "LFORTRAN_CI_OPTIMIZE=yes\n" if optimized else "")
                 self.assertEqual(output_file.read_text(), "key-suffix=-o2\n" if optimized else "")
+
+    def test_cuda_cpu_full_suite_runs_on_linux_llvm_21_only(self):
+        quick = (ROOT / ".github/workflows/Quick-Checks-CI.yml").read_text()
+        build = quick.split("\n  Build:\n", 1)[1].split("\n  compatibility:\n", 1)[0]
+        script = build.split(
+            "      - name: Test CUDA GPU backend on the CPU (Linux / macOS)\n", 1)[1]
+        script = script.split("        run: |\n", 1)[1].split("\n      - ", 1)[0]
+        for platform, llvm, full in (
+                ("ubuntu-latest", "21", True),
+                ("ubuntu-latest", "11", False),
+                ("macos-latest", "11", False)):
+            with self.subTest(platform=platform, llvm=llvm):
+                self.calls.write_text("")
+                rendered = script.replace("${{ matrix.os }}", platform)
+                rendered = rendered.replace("${{ matrix.llvm-version }}", llvm)
+                result = subprocess.run(
+                    ["bash", "-e"], input=rendered, cwd=self.directory,
+                    env=self.env, capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                calls = [json.loads(line)[1] for line in self.calls.read_text().splitlines()]
+                expected = ["run", "-e", f"llvm{llvm}", "integration_tests",
+                            "-b", "cuda_cpu", "-j3"]
+                if not full:
+                    expected = ["run", "-e", f"llvm{llvm}", "integration_tests",
+                                "-b", "cuda_cpu", "--smoke", "-j3"]
+                self.assertEqual(calls, [expected])
 
     def test_build_types_preserve_existing_platform_configuration(self):
         # LLVM is a Release build on Windows: mixing build modes fails to link.
@@ -2191,6 +2345,628 @@ class CaffeineTests(unittest.TestCase):
         result = self.select_reference()
         self.assertEqual(result.stdout, "true\n")
         self.assertIn("conservative", result.stderr)
+
+
+class MergebotTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        spec = importlib.util.spec_from_file_location(
+            "mergebot", ROOT / ".agents/skills/mergebot/scripts/mergebot.py")
+        cls.bot = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cls.bot)
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory(prefix="mergebot-tests-")
+        self.addCleanup(temporary.cleanup)
+        self.directory = Path(temporary.name)
+        (self.directory / "locks").mkdir()
+        state_patch = patch.object(self.bot, "state_dir", return_value=self.directory)
+        state_patch.start()
+        self.addCleanup(state_patch.stop)
+        self.bot._cache.clear()
+        self.label = {"id": "L", "createdAt": "2026-11-13T10:30:00Z",
+                      "actor": {"login": "maintainer"},
+                      "label": {"name": "auto-merge"}, "__typename": "LabeledEvent"}
+        self.runs = [self.quick_run("H", "2026-11-13T10:00:00Z")]
+        self.bot.save_pr_state(1, {"label_id": "L", "approved_head": "H", "method": "merge"})
+
+    def info(self, **overrides):
+        info = {
+            "number": 1, "open": True, "labeled": True, "label_id": "L",
+            "approval_problem": None, "approval_pending": None,
+            "head": "H", "approved_head": "H", "method": "merge", "rebase": None,
+            "head_repo": "contributor/lfortran", "head_branch": "feature",
+            "draft": False, "ci": "success", "conflicts": [], "mergeable": "MERGEABLE",
+            "lock": None, "head_bot_pushed": False,
+            "quick_run": {"id": 10, "attempt": 1, "status": "completed",
+                          "conclusion": "success"},
+        }
+        info.update(overrides)
+        return info
+
+    def args(self, **overrides):
+        args = dict(number=1, reason="validation evidence", reason_file=None,
+                    expect="H", owner="worker", worktree=str(self.directory), base="main",
+                    needs_review=False, verdict="same", allow_red_main=False,
+                    subject=None, body_file=None, draft=False, method="merge",
+                    squash=False)
+        args.update(overrides)
+        return SimpleNamespace(**args)
+
+    @staticmethod
+    def quick_run(sha, created, id=10):
+        return {"id": id, "event": "pull_request", "head_sha": sha, "created_at": created,
+                "head_branch": "feature",
+                "head_repository": {"full_name": "contributor/lfortran"},
+                "run_attempt": 1, "status": "completed", "conclusion": "success",
+                "html_url": f"run/{id}"}
+
+    @staticmethod
+    def force_push(sha, created):
+        return {"__typename": "HeadRefForcePushedEvent", "createdAt": created,
+                "afterCommit": sha and {"oid": sha}}
+
+    def fetch_facts(self, head="H", runs=None, nodes=(), can_write=True):
+        pr = {
+            "title": "PR", "state": "OPEN", "createdAt": "2026-11-13T09:00:00Z",
+            "baseRefName": "main", "headRefOid": head,
+            "headRefName": "feature", "headRepository": {"nameWithOwner": "contributor/lfortran"},
+            "author": {"login": "contributor"}, "isDraft": False,
+            "maintainerCanModify": True, "mergeable": "CONFLICTING",
+            "labels": {"nodes": [{"name": "auto-merge"}]},
+        }
+        runs = self.runs if runs is None else runs
+
+        def items(path, key):
+            return runs if "/actions/workflows/" in path else []
+
+        with patch.object(self.bot, "load_pr", return_value=(pr, [self.label, *nodes])), \
+                patch.object(self.bot, "login", return_value="maintainer"), \
+                patch.object(self.bot, "can_write", return_value=can_write), \
+                patch.object(self.bot, "gh_items", side_effect=items), \
+                patch.object(self.bot, "required_checks", return_value={"A"}):
+            return self.bot.facts(1, with_conflicts=False)
+
+    def test_head_pushed_before_label_is_approved_while_conflicting(self):
+        # The head's Quick run predates the label; main moved and now conflicts.
+        self.bot.save_pr_state(1, {"label_id": "L"})
+        info = self.fetch_facts()
+        self.assertIsNone(info["approval_problem"])
+        self.assertIsNone(info["approval_pending"])
+        self.assertEqual(info["approved_head"], "H")
+        self.assertEqual(info["quick_run"]["id"], 10)
+        with patch.object(self.bot, "facts", return_value=info), patch.object(self.bot, "comment"):
+            self.bot.cmd_pickup(self.args())
+        self.assertEqual(self.bot.pr_state(1, "L")["approved_head"], "H")
+
+    def test_unprovable_head_is_rejected_not_assumed(self):
+        self.bot.save_pr_state(1, {"label_id": "L"})
+        for runs in ([], [self.quick_run("G", "2026-11-13T10:00:00Z")]):
+            with self.subTest(runs=runs):
+                info = self.fetch_facts(runs=runs)
+                self.assertIn("cannot prove", info["approval_problem"])
+                self.assertIsNone(info["approved_head"])
+                with patch.object(self.bot, "facts", return_value=info), \
+                        patch.object(self.bot, "gh") as gh:
+                    with self.assertRaisesRegex(SystemExit, "cannot prove"):
+                        self.bot.cmd_pickup(self.args())
+                    gh.assert_not_called()
+
+    def test_push_at_or_after_label_is_rejected(self):
+        self.bot.save_pr_state(1, {"label_id": "L"})
+        for time in (self.label["createdAt"], "2026-11-13T10:31:00Z"):
+            with self.subTest(time=time):
+                info = self.fetch_facts(runs=self.runs + [self.quick_run("H", time, id=11)])
+                self.assertIn("at or after the label", info["approval_problem"])
+
+    def test_force_push_back_to_an_older_head_after_label_is_rejected(self):
+        # H was pushed, then X (conflicting, so no run) was labeled; the
+        # return to H needs a force-push, which the timeline timestamps.
+        self.bot.save_pr_state(1, {"label_id": "L"})
+        info = self.fetch_facts(nodes=[self.force_push("H", "2026-11-13T10:31:00Z")])
+        self.assertIn("at or after the label", info["approval_problem"])
+        info = self.fetch_facts(nodes=[self.force_push(None, "2026-11-13T10:31:00Z")])
+        self.assertIn("unknown", info["approval_problem"])
+
+    def test_force_push_before_label_is_evidence(self):
+        evidence = self.bot.push_evidence(
+            [self.label, self.force_push("X", "2026-11-13T10:10:00Z")], self.runs)
+        self.assertIsNone(self.bot.labeled_head_problem(self.label["createdAt"], "X", evidence))
+        self.assertIn("cannot prove",
+                      self.bot.labeled_head_problem(self.label["createdAt"], "H", evidence))
+
+    def test_simultaneous_evidence_for_two_heads_is_not_proof(self):
+        evidence = [("2026-11-13T10:00:00Z", "H"), ("2026-11-13T10:00:00Z", "X")]
+        self.assertIn("cannot prove",
+                      self.bot.labeled_head_problem(self.label["createdAt"], "H", evidence))
+
+    def test_journal_is_authoritative_after_pickup(self):
+        # Mergebot's own rebases come after the label; the journal approves them.
+        info = self.fetch_facts(runs=self.runs + [self.quick_run("H", "2026-11-13T11:00:00Z", 11)])
+        self.assertIsNone(info["approval_problem"])
+        self.assertEqual(info["quick_run"]["id"], 11)
+
+    def test_labeler_must_have_write_access(self):
+        self.assertIn("write access", self.fetch_facts(can_write=False)["approval_problem"])
+
+    def test_comment_markers_never_authorize_a_head_or_method(self):
+        nodes = [{
+            "__typename": "IssueComment", "author": {"login": "maintainer"},
+            "createdAt": "2026-11-13T10:31:00Z", "url": "comment",
+            "body": "<!-- mergebot:pushed sha=X from=H -->\n"
+                    "<!-- mergebot:approved sha=X method=squash -->",
+        }]
+        info = self.fetch_facts(head="X", nodes=nodes)
+        self.assertIn("head changed", info["approval_problem"])
+        self.assertEqual(info["method"], "merge")
+
+    def test_relabel_does_not_reuse_old_approval_or_method(self):
+        self.label["id"] = "new-label"
+        info = self.fetch_facts(head="X", runs=[self.quick_run("X", "2026-11-13T10:00:00Z")])
+        self.assertIsNone(info["approval_problem"])
+        self.assertEqual(info["approved_head"], "X")
+        self.assertIsNone(info["method"])
+
+    def test_push_with_same_timestamp_is_not_approved_by_date(self):
+        self.assertIn("head changed", self.fetch_facts(head="X")["approval_problem"])
+
+    def test_pending_rebase_is_not_approved_until_completed(self):
+        transition = dict(head="B", before=None, owner="worker", status="pushed")
+        self.bot.save_pr_state(1, {"label_id": "L", "approved_head": "H", "method": "merge",
+                                  "rebase": transition, "pushes": [{"from": "H", "head": "B"}]})
+        info = self.fetch_facts(head="B")
+        self.assertIsNone(info["approval_problem"])
+        self.assertIn("unfinished", info["approval_pending"])
+        with self.assertRaisesRegex(SystemExit, "unfinished"):
+            self.bot.require_approved(info)
+        self.bot.cmd_lock(self.args())
+        with patch.object(self.bot, "facts", return_value=info), \
+                patch.object(self.bot, "clean_head", return_value="B"), \
+                patch.object(self.bot, "comment"):
+            self.bot.cmd_complete(self.args(expect="B"))
+        self.assertIsNone(self.fetch_facts(head="B")["approval_pending"])
+        self.assertEqual(self.bot.pr_state(1, "L")["approved_head"], "B")
+
+    def test_completion_can_switch_to_squash_when_landed_changes_dropped_out(self):
+        self.bot.save_pr_state(1, {"label_id": "L", "approved_head": "H", "method": "merge",
+                                  "rebase": {"head": "B", "owner": "worker"}})
+        self.bot.cmd_lock(self.args())
+        info = self.info(head="B", rebase={"head": "B", "owner": "worker"},
+                         approval_pending="unfinished")
+        with patch.object(self.bot, "facts", return_value=info), \
+                patch.object(self.bot, "clean_head", return_value="B"), \
+                patch.object(self.bot, "cmd_reject") as reject, \
+                patch.object(self.bot, "comment") as comment:
+            with self.assertRaisesRegex(SystemExit, "equivalent rebase"):
+                self.bot.cmd_complete(self.args(expect="B", verdict="changed", squash=True))
+            reject.assert_not_called()
+            self.bot.cmd_complete(self.args(expect="B", squash=True))
+        state = self.bot.pr_state(1, "L")
+        self.assertEqual((state["approved_head"], state["method"]), ("B", "squash"))
+        self.assertIn("Switching to **squash**", comment.call_args.args[1])
+
+    def test_completion_rejects_a_different_final_head(self):
+        self.bot.cmd_lock(self.args())
+        info = self.info(rebase={"head": "B", "owner": "worker"}, head="B",
+                         approval_pending="unfinished")
+        with patch.object(self.bot, "facts", return_value=info), \
+                patch.object(self.bot, "clean_head", return_value="C"):
+            with self.assertRaisesRegex(SystemExit, "worktree"):
+                self.bot.cmd_complete(self.args(expect="B"))
+        self.assertEqual(self.bot.pr_state(1, "L")["approved_head"], "H")
+
+    def test_failed_push_leaves_pending_not_approved(self):
+        self.bot.cmd_lock(self.args())
+
+        def run(command, **kwargs):
+            if command[:2] == ["git", "push"]:
+                raise SystemExit("push failed")
+            return SimpleNamespace(returncode=0)
+
+        with patch.object(self.bot, "facts", return_value=self.info()), \
+                patch.object(self.bot, "clean_head", return_value="B"), \
+                patch.object(self.bot, "fetch", return_value="main"), \
+                patch.object(self.bot, "check_commits"), \
+                patch.object(self.bot, "run", side_effect=run), \
+                patch.object(self.bot, "comment") as comment:
+            with self.assertRaisesRegex(SystemExit, "push failed"):
+                self.bot.cmd_push(self.args())
+            comment.assert_not_called()
+        state = self.bot.pr_state(1, "L")
+        self.assertEqual(state["approved_head"], "H")
+        self.assertEqual(state["rebase"]["status"], "prepared")
+        self.assertIn("unfinished", self.fetch_facts(head="B")["approval_pending"])
+
+    def test_changed_rebase_revokes_label_before_push(self):
+        self.bot.cmd_lock(self.args())
+        actions = []
+
+        def run(command, **kwargs):
+            if command[:2] == ["git", "push"]:
+                actions.append("push")
+            return SimpleNamespace(returncode=0)
+
+        with patch.object(self.bot, "facts", return_value=self.info()), \
+                patch.object(self.bot, "clean_head", return_value="B"), \
+                patch.object(self.bot, "fetch", return_value="main"), \
+                patch.object(self.bot, "check_commits"), \
+                patch.object(self.bot, "run", side_effect=run), \
+                patch.object(self.bot, "cmd_reject", side_effect=lambda args: actions.append("reject")), \
+                patch.object(self.bot, "comment"), patch("builtins.print"):
+            self.bot.cmd_push(self.args(needs_review=True))
+        self.assertEqual(actions, ["reject", "push"])
+        self.assertEqual(self.bot.pr_state(1, "L")["approved_head"], "H")
+
+    def test_pr_bug_verdict_is_rejected_as_draft(self):
+        self.bot.cmd_lock(self.args())
+        info = self.info(head="B", rebase={"head": "B", "owner": "worker"},
+                         approval_pending="unfinished")
+        with patch.object(self.bot, "facts", return_value=info), \
+                patch.object(self.bot, "clean_head", return_value="B"), \
+                patch.object(self.bot, "cmd_reject") as reject:
+            self.bot.cmd_complete(self.args(expect="B", verdict="pr-bug"))
+        self.assertTrue(reject.call_args.args[0].draft)
+
+    def test_merge_rejects_active_and_expired_locks(self):
+        for stale in (False, True):
+            with self.subTest(stale=stale), \
+                    patch.object(self.bot, "paused", return_value=False), \
+                    patch.object(self.bot, "facts", return_value=self.info(
+                        lock={"owner": "worker", "stale": stale})), \
+                    patch.object(self.bot, "main_state", return_value={"blocked": False}), \
+                    patch.object(self.bot, "gh") as gh:
+                with self.assertRaisesRegex(SystemExit, "rebase lock"):
+                    self.bot.cmd_merge(self.args())
+                gh.assert_not_called()
+
+    def test_merge_allows_pending_main_but_not_suspected_main_failure(self):
+        for blocked in (False, True):
+            with self.subTest(blocked=blocked), \
+                    patch.object(self.bot, "paused", return_value=False), \
+                    patch.object(self.bot, "facts", return_value=self.info()), \
+                    patch.object(self.bot, "main_state", return_value={"green": False, "blocked": blocked}), \
+                    patch.object(self.bot, "comment"), patch.object(self.bot, "gh") as gh:
+                if blocked:
+                    with self.assertRaisesRegex(SystemExit, "suspected"):
+                        self.bot.cmd_merge(self.args())
+                    gh.assert_not_called()
+                else:
+                    self.bot.cmd_merge(self.args())
+                    self.assertIn("--match-head-commit", gh.call_args.args)
+
+    def test_merge_waits_for_current_quick_attempt(self):
+        info = self.info(quick_run={"status": "in_progress", "conclusion": None})
+        with patch.object(self.bot, "paused", return_value=False), \
+                patch.object(self.bot, "facts", return_value=info), \
+                patch.object(self.bot, "main_state", return_value={"blocked": False}), \
+                patch.object(self.bot, "gh") as gh:
+            with self.assertRaisesRegex(SystemExit, "Quick run"):
+                self.bot.cmd_merge(self.args())
+            gh.assert_not_called()
+
+    def test_unfinished_rebase_cannot_be_unlocked(self):
+        self.bot.cmd_lock(self.args())
+        self.bot.save_pr_state(1, {"label_id": "L", "rebase": {"head": "B"}})
+        with patch.object(self.bot, "facts", return_value=self.info()):
+            with self.assertRaisesRegex(SystemExit, "unfinished rebase"):
+                self.bot.cmd_unlock(self.args())
+        self.assertIsNotNone(self.bot.lock_info(1))
+
+    def test_new_label_can_retire_an_old_interrupted_rebase(self):
+        self.bot.cmd_lock(self.args())
+        self.bot.save_pr_state(1, {"label_id": "old-label", "rebase": {"head": "B"}})
+        with patch.object(self.bot, "facts", return_value=self.info(label_id="new-label")):
+            self.bot.cmd_unlock(self.args())
+        self.assertIsNone(self.bot.lock_info(1))
+
+    def test_merge_method_cannot_race_with_rebase_worker(self):
+        with patch.object(self.bot, "facts", return_value=self.info(lock={"owner": "worker"})):
+            with self.assertRaisesRegex(SystemExit, "wait for the rebase worker"):
+                self.bot.cmd_squash(self.args())
+
+    def test_wrong_worker_cannot_push_or_unlock(self):
+        self.bot.cmd_lock(self.args())
+        with patch.object(self.bot, "facts", return_value=self.info()):
+            with self.assertRaisesRegex(SystemExit, "not locked"):
+                self.bot.cmd_push(self.args(owner="other"))
+        with self.assertRaisesRegex(SystemExit, "not locked"):
+            self.bot.cmd_unlock(self.args(owner="other"))
+
+    def test_partial_failure_still_counts_as_in_flight(self):
+        info = self.info(ci="failure", quick_run={"status": "in_progress"})
+        with patch.object(self.bot, "facts", return_value=info), \
+                patch.object(self.bot, "main_state", return_value={}), \
+                patch.object(self.bot, "paused", return_value=False), \
+                patch.object(self.bot, "login", return_value="maintainer"), \
+                patch("builtins.print") as output:
+            self.bot.cmd_status(SimpleNamespace(numbers=[1]))
+        self.assertEqual(json.loads(output.call_args.args[0])["in_flight"], 1)
+
+    def test_rerun_waits_for_the_whole_workflow(self):
+        info = self.info(quick_run={"status": "in_progress", "conclusion": None})
+        with patch.object(self.bot, "facts", return_value=info), \
+                patch.object(self.bot, "gh") as gh, patch("builtins.print") as output:
+            self.bot.cmd_rerun(self.args())
+        gh.assert_not_called()
+        self.assertIn("still running", output.call_args.args[0])
+
+    def main_run(self, id, sha, conclusion=None, attempt=1):
+        return {"id": id, "head_sha": sha, "conclusion": conclusion,
+                "status": "completed" if conclusion else "in_progress",
+                "run_attempt": attempt, "html_url": f"run/{id}"}
+
+    def main_status(self, runs, sha="new", jobs=(), previous="failure"):
+        def response(*args):
+            if "/attempts/" in args[1]:
+                return {"conclusion": previous}
+            return {"workflow_runs": runs}
+        with patch.object(self.bot, "gh_json", side_effect=response), \
+                patch.object(self.bot, "gh", return_value=sha), \
+                patch.object(self.bot, "gh_items", return_value=list(jobs)):
+            return self.bot.main_state()
+
+    def test_main_pending_does_not_wait_for_previous_success(self):
+        state = self.main_status([self.main_run(2, "new")])
+        self.assertFalse(state["green"])
+        self.assertFalse(state["blocked"])
+
+    def test_main_failed_job_blocks_before_workflow_finishes(self):
+        state = self.main_status([self.main_run(2, "new"), self.main_run(1, "old", "success")],
+                                 jobs=[{"conclusion": "failure"}])
+        self.assertTrue(state["blocked"])
+
+    def test_cancelled_main_run_does_not_hide_an_already_failed_job(self):
+        state = self.main_status([self.main_run(2, "new", "cancelled"),
+                                  self.main_run(1, "old", "success")],
+                                 jobs=[{"conclusion": "failure"}])
+        self.assertTrue(state["blocked"])
+
+    def test_main_failure_stays_blocked_through_rerun_and_clears_on_success(self):
+        self.assertTrue(self.main_status([self.main_run(2, "new", "failure")])["blocked"])
+        self.assertTrue(self.main_status([
+            self.main_run(2, "new", attempt=2), self.main_run(1, "old", "success")])["blocked"])
+        self.assertFalse(self.main_status([self.main_run(2, "new", "success", attempt=2)])["blocked"])
+
+    def test_fresh_session_recovers_failed_main_attempt(self):
+        state = self.main_status([self.main_run(2, "new", attempt=2),
+                                  self.main_run(1, "old", "success")])
+        self.assertTrue(state["blocked"])
+
+    def test_newer_green_main_clears_older_failure(self):
+        self.main_status([self.main_run(2, "bad", "failure")], sha="bad")
+        state = self.main_status([self.main_run(3, "new", "success"),
+                                  self.main_run(2, "bad", "failure")])
+        self.assertFalse(state["blocked"])
+
+    def test_main_suspicion_persists_until_qualifying_success(self):
+        with patch.object(self.bot, "facts", return_value=self.info()), \
+                patch.object(self.bot, "main_state", return_value={
+                    "green": False, "sha": "new", "run_floor": 2}), \
+                patch.object(self.bot, "comment"):
+            self.bot.cmd_suspect_main(self.args())
+        self.assertTrue(self.main_status([self.main_run(2, "new"),
+                                          self.main_run(1, "old", "success")])["blocked"])
+        self.assertFalse(self.main_status([self.main_run(2, "new", "success")])["blocked"])
+
+    def test_status_does_not_overwrite_concurrent_main_suspicion(self):
+        path = self.directory / "main-suspicions" / "2.json"
+        suspicion = {"head": "P", "main_sha": "new", "run_floor": 2, "reason": "shared failure"}
+
+        def jobs(*args):
+            self.bot.write_json(path, suspicion)
+            return []
+
+        with patch.object(self.bot, "gh_json", return_value={
+                "workflow_runs": [self.main_run(2, "new"), self.main_run(1, "old", "success")]}), \
+                patch.object(self.bot, "gh", return_value="new"), \
+                patch.object(self.bot, "gh_items", side_effect=jobs):
+            result = self.bot.main_state()
+        self.assertTrue(result["blocked"])
+        self.assertEqual(result["suspicions"]["2"], suspicion)
+        self.assertEqual(json.loads(path.read_text()), suspicion)
+
+    def test_ci_state_uses_the_latest_required_check_runs(self):
+        def run(id, name, status="completed", conclusion="success"):
+            return {"id": id, "name": name, "status": status, "conclusion": conclusion}
+
+        required = {"A", "B"}
+        self.assertEqual(self.bot.ci_state(required, [run(1, "A"), run(2, "B")]),
+                         ("success", []))
+        self.assertEqual(self.bot.ci_state(required, [run(1, "A")]), ("pending", []))
+        self.assertEqual(self.bot.ci_state(required, [
+            run(1, "A", conclusion="failure"), run(2, "B", "in_progress", None)]),
+            ("failure", ["A"]))
+        # A rerun supersedes the failed attempt; optional checks do not matter.
+        self.assertEqual(self.bot.ci_state(required, [
+            run(1, "A", conclusion="failure"), run(3, "A"), run(2, "B"),
+            run(4, "C", conclusion="failure")]), ("success", []))
+
+    def test_vague_subjects(self):
+        for subject in ("fix", "Fix typo", "update", "wip", "fix: tests",
+                        "Address review comments", "Apply suggestions from code review",
+                        "fixup! fix: x", "Update reference tests"):
+            self.assertTrue(self.bot.vague_subject(subject), subject)
+        for subject in ("fix: evaluate real(10) digits and exponent inquiries",
+                        "Fix the lower bound of implied-shape parameters",
+                        "refactor: move BOZ parsing into the tokenizer"):
+            self.assertFalse(self.bot.vague_subject(subject), subject)
+
+    def test_history_facts(self):
+        def commit(sha, subject, parents=("p",), body="", added=None, removed=None):
+            return {"sha": sha, "subject": subject, "parents": list(parents),
+                    "body": body, "added": added or {}, "removed": removed or {}}
+
+        clean = self.bot.history_facts([
+            commit("a" * 40, "fix: handle BOZ constants in data statements",
+                   added={"src/x.cpp": ["int boz = 1;"]}),
+            commit("b" * 40, "test: register the BOZ data statement test",
+                   added={"integration_tests/CMakeLists.txt": ["RUN(NAME boz_01)"]}),
+        ])
+        self.assertEqual((clean["merges"], clean["reverts"], clean["vague_subjects"],
+                          clean["churn"], clean["references_rewritten"]),
+                         ([], [], [], [], []))
+        ref = "tests/reference/asr-boz-1.json"
+        messy = self.bot.history_facts([
+            commit("a" * 40, "fix: handle BOZ constants",
+                   added={"src/x.cpp": ["int boz = 1;", "}"], ref: ["x"]}),
+            commit("b" * 40, "Merge branch main", parents=("p", "q")),
+            commit("c" * 40, 'Revert "fix: handle BOZ constants"',
+                   body="This reverts commit aaaa.",
+                   removed={"src/x.cpp": ["int boz = 1;", "}"]}, added={ref: ["y"]}),
+            commit("d" * 40, "fix", added={"src/y.cpp": ["z"]}),
+        ])
+        self.assertEqual(messy["merges"], ["bbbbbbbbbb"])
+        self.assertEqual(messy["reverts"], ["cccccccccc"])
+        self.assertEqual(messy["vague_subjects"], ["dddddddddd fix"])
+        # Trivial lines such as a lone brace are not counted as churn.
+        self.assertEqual(messy["churn"], [{"added_in": "aaaaaaaaaa",
+                                           "removed_in": "cccccccccc", "lines": 1}])
+        self.assertEqual(messy["references_rewritten"], [ref])
+
+    def test_squash_requests_and_subjects(self):
+        comments = [
+            {"author": "a", "body": "Please squash this one.", "url": "u1",
+             "createdAt": "2026-11-13T10:00:00Z"},
+            {"author": "b", "body": "Switching.\n<!-- mergebot:method method=squash -->",
+             "url": "u2", "createdAt": "2026-11-13T10:01:00Z"},
+            {"author": "c", "body": "Looks good.", "url": "u3",
+             "createdAt": "2026-11-13T10:02:00Z"},
+        ]
+        self.assertEqual([c["url"] for c in self.bot.squash_requests(comments)], ["u1"])
+        self.assertEqual(self.bot.squash_subject("fix: x", 7), "fix: x (#7)")
+        self.assertEqual(self.bot.squash_subject("fix: x (#7)", 7), "fix: x (#7)")
+        self.assertRegex("Co-authored-by: A <a@b.c>", self.bot.TRAILER)
+
+
+class ApprovebotTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        spec = importlib.util.spec_from_file_location(
+            "approvebot", ROOT / ".agents/skills/approvebot/scripts/approvebot.py")
+        cls.bot = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cls.bot)
+
+    def pr(self, **overrides):
+        pr = {"number": 1, "head": "H", "draft": False, "labels": []}
+        pr.update(overrides)
+        return pr
+
+    def entry(self, **overrides):
+        entry = {"head": "H", "label": self.bot.APPROVED, "kind": "C3"}
+        entry.update(overrides)
+        return entry
+
+    def test_select_authors(self):
+        writers = {"certik", "assem2002", "rebcabin"}
+        # rebcabin can merge but is outside the team, so the member list
+        # never includes that login. A teammate without merge rights drops out.
+        selected = self.bot.select_authors(
+            ["certik", "assem2002", "reader-only"], lambda login: login in writers)
+        self.assertEqual(selected, {"certik", "assem2002"})
+        self.assertEqual(self.bot.select_authors(["reader-only"], lambda login: False),
+                         set())
+
+    def test_areas(self):
+        area = self.bot.area
+        self.assertEqual(area("src/libasr/pass/intrinsic_array_function_registry.h"),
+                         "production")
+        self.assertEqual(area("src/lfortran/tests/test_gpu.cpp"), "test")
+        self.assertEqual(area("src/libasr/asdl_cpp.py"), "control")
+        self.assertEqual(area("integration_tests/pack_01.f90"), "test")
+        self.assertEqual(area("integration_tests/CMakeLists.txt"), "registration")
+        self.assertEqual(area("tests/tests.toml"), "registration")
+        self.assertEqual(area("tests/reference/asr-x-1.stderr"), "reference")
+        self.assertEqual(area(".agents/skills/approvebot/SKILL.md"), "control")
+        self.assertEqual(area("src/CMakeLists.txt"), "control")
+        self.assertEqual(area("doc/src/installation.md"), "docs")
+        self.assertEqual(area("examples/nbody/ANALYSIS.md"), "docs")
+        summary = self.bot.summarize_files([
+            {"path": "src/a.cpp", "additions": 3, "deletions": 1},
+            {"path": "src/b.cpp", "additions": 2, "deletions": 0}])
+        self.assertEqual(summary["production"]["lines"], 6)
+        self.assertEqual(summary["production"]["files"], 2)
+
+    def test_registrations(self):
+        diff = "\n".join([
+            "+++ b/integration_tests/CMakeLists.txt",
+            " RUN(NAME old_01 LABELS gfortran llvm)",
+            "+RUN(NAME new_01 LABELS gfortran llvm) # pack (#15051)",
+            "+RUN(NAME new_02 LABELS llvm EXTRA_ARGS --fast -DFOO NO_STD_F23)",
+            "+RUN(NAME new_03 LABELS gfortran llvm NO_FAST_MATH GFORTRAN_ARGS -fno-range-check)",
+            "+RUN(NAME new_04 LABELS gfortran llvm",
+            "-RUN(NAME gone_01 LABELS gfortran llvm)",
+        ])
+        entries, warnings = self.bot.registrations(diff)
+        self.assertEqual([e["name"] for e in entries], ["new_01", "new_02", "new_03"])
+        self.assertEqual(entries[0]["labels"], ["gfortran", "llvm"])
+        self.assertEqual(entries[0]["options"], [])
+        self.assertEqual(entries[1]["labels"], ["llvm"])
+        self.assertEqual(entries[1]["options"], ["EXTRA_ARGS", "NO_STD_F23"])
+        self.assertEqual(entries[2]["options"], ["NO_FAST_MATH", "GFORTRAN_ARGS"])
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("multi-line", warnings[0])
+
+    def test_next_action(self):
+        bot = self.bot
+        self.assertEqual(bot.next_action(self.pr(), None, "success"), "classify")
+        self.assertEqual(bot.next_action(self.pr(), None, "pending"), "classify")
+        self.assertEqual(bot.next_action(self.pr(), None, "failure"), "skip: CI failed")
+        self.assertEqual(bot.next_action(self.pr(draft=True), None, None), "skip: draft")
+        self.assertTrue(bot.next_action(self.pr(labels=[bot.AUTO_MERGE]), None, None)
+                        .startswith("hands-off"))
+        self.assertTrue(bot.next_action(self.pr(labels=[bot.REVIEW]), None, "success")
+                        .startswith("hands-off"))
+        labeled = self.pr(labels=[bot.APPROVED])
+        self.assertEqual(bot.next_action(labeled, self.entry(), None), "done")
+        self.assertEqual(bot.next_action(labeled, self.entry(), "pending"), "done")
+        # The head failed CI after its verdict.
+        self.assertEqual(bot.next_action(labeled, self.entry(), "failure"), "retract")
+        # A needs-review verdict from an older policy is judged again.
+        review = self.pr(labels=[bot.REVIEW])
+        old_review = self.entry(label=bot.REVIEW, policy=bot.POLICY_VERSION - 1)
+        self.assertEqual(bot.next_action(review, old_review, "success"), "retract")
+        self.assertEqual(bot.next_action(review, self.entry(
+            label=bot.REVIEW, policy=bot.POLICY_VERSION), "success"), "done")
+        self.assertEqual(bot.next_action(labeled, self.entry(
+            policy=bot.POLICY_VERSION - 1), "success"), "done")
+        self.assertEqual(bot.next_action(self.pr(head="H2", labels=[bot.APPROVED]),
+                                         self.entry(), None), "retract")
+        self.assertEqual(bot.next_action(self.pr(), self.entry(retracted="t"), "success"),
+                         "classify")
+        # The maintainer disagreed, or took the PR over with auto-merge.
+        self.assertEqual(bot.next_action(self.pr(labels=[bot.REVIEW]), self.entry(), None),
+                         "ack")
+        merged = self.pr(labels=[bot.APPROVED, bot.AUTO_MERGE])
+        self.assertEqual(bot.next_action(merged, self.entry(), None), "ack")
+        self.assertEqual(bot.next_action(merged, self.entry(acked="t"), None), "done")
+        rebased = self.pr(head="H2", labels=[bot.APPROVED, bot.AUTO_MERGE])
+        self.assertTrue(bot.next_action(rebased, self.entry(acked="t"), None)
+                        .startswith("hands-off"))
+
+    def test_human_action_and_outcome(self):
+        bot = self.bot
+        approved, review = self.entry(), self.entry(label=bot.REVIEW)
+        self.assertIsNone(bot.human_action(approved, [bot.APPROVED], "OPEN"))
+        action = bot.human_action(approved, [bot.APPROVED, bot.AUTO_MERGE], "OPEN")
+        self.assertEqual((action, bot.outcome(approved, action)), ("auto-merge", "agree"))
+        action = bot.human_action(review, [bot.REVIEW, bot.AUTO_MERGE], "OPEN")
+        self.assertEqual(bot.outcome(review, action), "disagree")
+        action = bot.human_action(approved, [bot.REVIEW], "OPEN")
+        self.assertEqual((action, bot.outcome(approved, action)),
+                         ("relabeled to needs-review", "disagree"))
+        action = bot.human_action(approved, [], "OPEN")
+        self.assertEqual(action, "removed bot-approved")
+        self.assertEqual(bot.outcome(approved, bot.human_action(approved, [], "MERGED")),
+                         "agree")
+        self.assertEqual(bot.outcome(approved, bot.human_action(approved, [], "CLOSED")),
+                         "disagree")
+        self.assertEqual(bot.outcome(review, bot.human_action(review, [], "CLOSED")),
+                         "agree")
+        self.assertEqual(bot.outcome(review, bot.human_action(review, [], "MERGED")),
+                         "agree")
+        # Merged by mergebot after the maintainer applied auto-merge.
+        action = bot.human_action(review, [bot.REVIEW, bot.AUTO_MERGE], "MERGED")
+        self.assertEqual((action, bot.outcome(review, action)), ("auto-merge", "disagree"))
 
 
 if __name__ == "__main__":

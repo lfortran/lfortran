@@ -6,8 +6,11 @@
 #include <libasr/c_cpp_keywords.h>
 #include <libasr/codegen/gpu_utils.h>
 #include <libasr/pass/gpu_kernel_abi.h>
+#include <libasr/pass/gpu_offload_array_reduction.h>
 #include <libasr/pass/gpu_device_struct_storage.h>
 #include <libasr/pass/gpu_offload_designator.h>
+#include <libasr/pass/gpu_wide_loads.h>
+#include <libasr/pass/gpu_vector_lanes.h>
 #include <libasr/codegen/gpu_symbol_map.h>
 #include <libasr/codegen/c_utils.h>
 #include <libasr/codegen/c_loop_control.h>
@@ -59,6 +62,29 @@ class GpuMathHelperScanner : public ASR::BaseWalkVisitor<GpuMathHelperScanner> {
 public:
     bool needs_erf = false;
     bool needs_erfc = false;
+    bool needs_lane_reduce = false;
+    void visit_GpuLaneReduce(const ASR::GpuLaneReduce_t &x) {
+        needs_lane_reduce = true;
+        ASR::BaseWalkVisitor<GpuMathHelperScanner>::visit_GpuLaneReduce(x);
+    }
+    void visit_GpuLaneBroadcast(const ASR::GpuLaneBroadcast_t &x) {
+        needs_lane_reduce = true;
+        ASR::BaseWalkVisitor<GpuMathHelperScanner>::visit_GpuLaneBroadcast(x);
+    }
+    bool needs_wide_load = false;
+    void visit_GpuWideLoad(const ASR::GpuWideLoad_t &x) {
+        needs_wide_load = true;
+        ASR::BaseWalkVisitor<GpuMathHelperScanner>::visit_GpuWideLoad(x);
+    }
+    void visit_GpuLaneBarrier(const ASR::GpuLaneBarrier_t &x) {
+        needs_lane_reduce = true;
+        ASR::BaseWalkVisitor<GpuMathHelperScanner>::visit_GpuLaneBarrier(x);
+    }
+    bool needs_reduce_combine = false;
+    void visit_GpuReduceCombine(const ASR::GpuReduceCombine_t &x) {
+        needs_reduce_combine = true;
+        ASR::BaseWalkVisitor<GpuMathHelperScanner>::visit_GpuReduceCombine(x);
+    }
     // The type of an integer power device code computes, by kind.
     std::map<int64_t, ASR::ttype_t*> integer_power_types;
     void visit_IntegerBinOp(const ASR::IntegerBinOp_t &x) {
@@ -102,6 +128,8 @@ inline bool is_gpu_intercepted_intrinsic(const std::string &name) {
         "_lcompilers_dble_",
         "_lcompilers_int_",
         "_lcompilers_nint_",
+        "_lcompilers_anint_",
+        "_lcompilers_aint_",
         "_lcompilers_sqrt_",
         "_lcompilers_abs_",
         "_lcompilers_sin_",
@@ -256,8 +284,9 @@ public:
     }
 
     // The thread's slice of the workspace, or nullptr when the array is
-    // empty or not allocated. The slice starts at the thread's index times
-    // the slice size, which is multiplied in 64 bits whatever the dialect's
+    // empty or not allocated. The slice starts at the thread's index (the
+    // iteration's, for the lanes of an iteration, which share its slice)
+    // times the slice size, which is multiplied in 64 bits whatever the dialect's
     // kind for element offsets: one thread's slice is an array the kernel
     // indexes in that kind, but the slices of all threads together hold
     // more than 2**32 elements of a buffer with modest slices and many
@@ -274,8 +303,9 @@ public:
             active += ")";
         }
         return active + ") ? (" + gpu_workspace_buffer_name(ws.buffer_index) +
-            " + ((" + gpu_offset_type(8) + ")" + dialect.global_thread_id() +
-            ") * " + slice + ") : nullptr";
+            " + ((" + gpu_offset_type(8) + ")" + (kernel_has_lanes()
+                ? dialect.lane_global_thread_id() : dialect.global_thread_id())
+            + ") * " + slice + ") : nullptr";
     }
 
     // The element count of one thread's slice of a workspace, which the
@@ -534,6 +564,9 @@ public:
     // The layout of the kernel whose arguments are currently bound, the
     // one `emit_kernel_signature` wrote the parameter list from.
     const ASR::gpu_kernel_layout_t *current_kernel_layout = nullptr;
+    // The lanes every launch gives an iteration of the kernel being written
+    // (kernel_fixed_lanes), or zero.
+    int64_t current_fixed_lanes = 0;
 
     // A loop of the device code being written, innermost last. `leave`
     // names the variable an exit (1) or a cycle (2) of the loop sets when
@@ -791,20 +824,25 @@ public:
             ASRUtils::extract_kind_from_ttype_t(type) < 4;
     }
 
-    // min/max of two arguments, each spelled with the result's device type
-    // when that is narrower than int.
+    // min/max of any number of arguments (folded from the left), each
+    // spelled with the result's device type when that is narrower than int.
     void emit_min_max(const char *name, ASR::ttype_t *type,
-            ASR::expr_t *a, ASR::expr_t *b) {
+            const std::vector<ASR::expr_t*> &args) {
         std::string open = "", close = "";
         if (type && is_narrow_integer(type)) {
             open = "((" + gpu_type(type) + ")(";
             close = "))";
         }
-        src << name << "(" << open;
-        if (a) visit_expr(a);
-        src << close << ", " << open;
-        if (b) visit_expr(b);
-        src << close << ")";
+        if (args.empty()) return;
+        for (size_t i = 1; i < args.size(); i++) src << name << "(";
+        src << open;
+        if (args[0]) visit_expr(args[0]);
+        src << close;
+        for (size_t i = 1; i < args.size(); i++) {
+            src << ", " << open;
+            if (args[i]) visit_expr(args[i]);
+            src << close << ")";
+        }
     }
 
     // The unsigned integer type of the same width as gpu_type(type), for an
@@ -1111,7 +1149,12 @@ public:
                     return;
                 }
             }
-            src << get_indent() << elem_type << " "
+            // An array of the iteration that the lanes of a block share
+            // (gpu_vector_lanes.cpp) is the block's.
+            std::string space = arr->m_memory_space
+                    == ASR::memory_spaceType::Shared
+                ? space_prefix(arr->m_memory_space) : std::string();
+            src << get_indent() << space << elem_type << " "
                 << sanitize_name(std::string(var->m_name));
             if (is_alloc) {
                 // Use pre-scanned compile-time size, runtime
@@ -3192,6 +3235,9 @@ public:
 
     bool needs_erf_helper = false;
     bool needs_erfc_helper = false;
+    bool needs_lane_reduce_helper = false;
+    bool needs_wide_load_helper = false;
+    bool needs_reduce_combine_helper = false;
     std::map<int64_t, ASR::ttype_t*> integer_power_types;
 
     void scan_for_math_helpers(const ASR::TranslationUnit_t &tu) {
@@ -3212,6 +3258,9 @@ public:
         }
         needs_erf_helper = scanner.needs_erf;
         needs_erfc_helper = scanner.needs_erfc;
+        needs_lane_reduce_helper = scanner.needs_lane_reduce;
+        needs_wide_load_helper = scanner.needs_wide_load;
+        needs_reduce_combine_helper = scanner.needs_reduce_combine;
         integer_power_types = scanner.integer_power_types;
     }
 
@@ -3247,6 +3296,11 @@ public:
 
     void emit_math_helpers() {
         emit_integer_power_helpers();
+        if (needs_lane_reduce_helper) src << dialect.lane_reduce_helper();
+        if (needs_wide_load_helper) src << dialect.wide_load_helper();
+        if (needs_reduce_combine_helper) {
+            src << dialect.reduce_combine_helper();
+        }
         if (needs_erf_helper) {
             src << "// Abramowitz & Stegun approximation (7.1.26), max error ~1.5e-7\n";
             src << dialect.device_fn_qualifier()
@@ -3321,6 +3375,7 @@ public:
 
         emitted_funcs.clear();
         std::vector<std::string> kernel_names;
+        kernel_variants.clear();
         for (auto &item : tu.m_symtab->get_scope()) {
             if (ASRUtils::is_device_kernel(item.second)) {
                 ASR::Function_t *kf =
@@ -3330,7 +3385,8 @@ public:
             }
         }
 
-        dialect.emit_translation_unit_epilogue(src, kernel_names);
+        dialect.emit_translation_unit_epilogue(src, kernel_names,
+            kernel_variants);
     }
 
     // Get the device struct name for a struct-typed variable
@@ -3571,6 +3627,7 @@ public:
         array_extent_params.clear();
         struct_from_array_elem.clear();
         current_kernel_layout = nullptr;
+        current_fixed_lanes = 0;
         ASR::FunctionType_t *ftype = ASR::down_cast<ASR::FunctionType_t>(
             fn->m_function_signature);
         std::string ret_type = "void";
@@ -3975,6 +4032,7 @@ public:
         array_extent_params.clear();
         struct_from_array_elem.clear();
         current_kernel_layout = nullptr;
+        current_fixed_lanes = 0;
     }
 
     // What `emit` writes to `src`, which it leaves as it was.
@@ -4035,6 +4093,14 @@ public:
             emit_function_def(function, device_function_name(function));
         }
 
+        kernel_main_loop = nullptr;
+        if (dialect.overlaps_kernels()) {
+            const ASR::stmt_t *first = first_memory_statement(x.m_body,
+                x.n_body);
+            if (first && ASR::is_a<ASR::DoLoop_t>(*first)) {
+                kernel_main_loop = first;
+            }
+        }
         emit_kernel_signature(x);
         bind_kernel_arguments(x);
 
@@ -4050,20 +4116,417 @@ public:
                 [&]() { emit_local_var_decl(var); }));
         }
 
+        trailing_barriers.clear();
+        find_trailing_barriers(x.m_body, x.n_body);
+        writing_kernel_body = true;
         std::string body = captured_source([&]() {
             for (size_t i = 0; i < x.n_body; i++) {
                 visit_stmt(x.m_body[i]);
             }
         });
-        src << gpu_referenced_declarations(kernel_declarations, body)
-            << body;
+        writing_kernel_body = false;
+        std::string code = gpu_referenced_declarations(kernel_declarations,
+            body) + body;
         kernel_declarations.clear();
+        std::string test = common_lanes_test(x);
+        if (test.empty()) {
+            src << code;
+        } else {
+            // The kernel twice: for the lanes most launches give it, which
+            // the device compiler then knows (its loops have constant steps
+            // and trip counts, its combinations stay in the warp), and for
+            // any other number.
+            std::string in = get_indent(), nested;
+            for (size_t i = 0; i < code.size(); i++) {
+                if (i == 0 || code[i - 1] == '\n') nested += "    ";
+                nested += code[i];
+            }
+            src << in << "if (" << test << ") {\n" << nested << in
+                << "} else {\n" << nested << in << "}\n";
+        }
 
         indent_level--;
         src << "}\n\n";
 
+        if (!kernel_variant.name.empty()) {
+            std::string kernel_source = src.str().substr(
+                static_cast<size_t>(kernel_variant.start));
+            LCOMPILERS_ASSERT(kernel_source.rfind(kernel_variant.signature, 0)
+                == 0);
+            std::string body = kernel_source.substr(
+                kernel_variant.signature.size());
+            for (const auto &r : dialect.variant_rewrites(
+                    kernel_variant.fixed_lanes)) {
+                size_t at = body.find(r.first);
+                LCOMPILERS_ASSERT(at != std::string::npos);
+                body.replace(at, r.first.size(), r.second);
+            }
+            src << kernel_variant.qualifier << kernel_variant.name << "("
+                << body;
+            kernel_variants.push_back({name, kernel_variant.name});
+        }
+
         dialect.emit_kernel_epilogue(src, name, kernel_params);
     }
+
+    // The lanes every launch gives an iteration of the kernel `x`, or zero
+    // when a launch decides: a kernel that reads vectors of 16 bytes on a
+    // block of caps.lanes_wide threads, or one whose arrays of the
+    // iteration the block shares, on all the threads of a block
+    // (gpu_vector_lanes.cpp).
+    int64_t kernel_fixed_lanes(const ASR::Function_t &x) const {
+        if (x.m_gpu == nullptr || x.m_gpu->m_lanes == nullptr) return 0;
+        if (gpu_kernel_block_shared(x)) return x.m_gpu->m_lanes_max;
+        GpuDeviceCapabilities kernel_caps = gpu_device_capabilities(co.po);
+        if (kernel_caps.lanes_wide > 0
+                && x.m_gpu->m_lanes_max == kernel_caps.lanes_wide) {
+            return kernel_caps.lanes_wide;
+        }
+        return 0;
+    }
+
+    // The second version of the kernel being written, for more blocks per
+    // multiprocessor (emit_kernel_signature): where its source starts, the
+    // start of the kernel's signature, which the second version replaces
+    // by its qualifier and name. No name when there is none.
+    struct KernelVariant {
+        std::streampos start = 0;
+        std::string signature, qualifier, name;
+        // The lanes every launch gives an iteration (kernel_fixed_lanes).
+        int64_t fixed_lanes = 0;
+    };
+    KernelVariant kernel_variant;
+    // The kernels of the translation unit that have a second version, and
+    // its name.
+    std::vector<std::pair<std::string, std::string>> kernel_variants;
+
+    // The test, empty for none, of the lanes a launch most often gives the
+    // kernel `x`, when they are a run-time value: kernels that every
+    // launch gives the same lanes name them as a constant already
+    // (emit_lane_prologue).
+    std::string common_lanes_test(const ASR::Function_t &x) const {
+        const ASR::gpu_kernel_layout_t &layout = *x.m_gpu;
+        if (layout.m_lanes == nullptr || kernel_fixed_lanes(x) > 0) {
+            return "";
+        }
+        for (size_t i = 0; i < layout.n_scalars; i++) {
+            if (layout.m_scalars[i].m_member == nullptr
+                    && ASRUtils::symbol_get_past_external(
+                        layout.m_scalars[i].m_variable)
+                    == ASRUtils::symbol_get_past_external(layout.m_lanes)) {
+                return dialect.common_lanes_test(
+                    gpu_argument_name(layout.m_scalars[i], layout),
+                    layout.m_lanes_max);
+            }
+        }
+        return "";
+    }
+
+    // The lane barriers the kernel being written ends with: past them its
+    // threads return, so they wait for nothing.
+    std::set<const ASR::stmt_t*> trailing_barriers;
+    // Whether the statements being written are those of a kernel, not of
+    // a device function it calls.
+    bool writing_kernel_body = false;
+    void find_trailing_barriers(ASR::stmt_t **body, size_t n) {
+        // A combination of array reductions reads only what the first lane
+        // of each iteration holds, and waits for the others itself where it
+        // has to (asr_to_cuda.cpp), so the barriers before it are as good as
+        // the kernel's last.
+        while (n > 0 && ASR::is_a<ASR::GpuReduceCombine_t>(*body[n - 1])) {
+            n--;
+        }
+        while (n > 0 && ASR::is_a<ASR::GpuLaneBarrier_t>(*body[n - 1])) {
+            trailing_barriers.insert(body[--n]);
+        }
+        if (n == 0) return;
+        ASR::stmt_t *last = body[n - 1];
+        if (ASR::is_a<ASR::BlockCall_t>(*last)) {
+            ASR::symbol_t *b = ASRUtils::symbol_get_past_external(
+                ASR::down_cast<ASR::BlockCall_t>(last)->m_m);
+            if (ASR::is_a<ASR::Block_t>(*b)) {
+                ASR::Block_t *block = ASR::down_cast<ASR::Block_t>(b);
+                find_trailing_barriers(block->m_body, block->n_body);
+            }
+        } else if (ASR::is_a<ASR::If_t>(*last)) {
+            ASR::If_t *i = ASR::down_cast<ASR::If_t>(last);
+            find_trailing_barriers(i->m_body, i->n_body);
+            find_trailing_barriers(i->m_orelse, i->n_orelse);
+        }
+    }
+
+    // Whether the vectors the GpuWideLoad statements in `body` read all
+    // start at a multiple of 16 bytes, as a C condition; empty when the
+    // body has none.
+    std::string wide_loads_aligned(ASR::stmt_t **body, size_t n_body) {
+        class Found : public ASR::BaseWalkVisitor<Found> {
+        public:
+            std::vector<const ASR::GpuWideLoad_t*> loads;
+            void visit_GpuWideLoad(const ASR::GpuWideLoad_t &x) {
+                loads.push_back(&x);
+            }
+            void visit_BlockCall(const ASR::BlockCall_t &x) {
+                ASR::Block_t *block = ASR::down_cast<ASR::Block_t>(
+                    ASRUtils::symbol_get_past_external(x.m_m));
+                for (size_t i = 0; i < block->n_body; i++) {
+                    this->visit_stmt(*block->m_body[i]);
+                }
+            }
+        } found;
+        for (size_t i = 0; i < n_body; i++) found.visit_stmt(*body[i]);
+        std::set<std::string> seen;
+        std::string out;
+        for (const ASR::GpuWideLoad_t *w : found.loads) {
+            std::string c = dialect.wide_aligned(expr_str(w->m_array),
+                w->m_aligned ? expr_str(w->m_aligned) : "true");
+            if (!seen.insert(c).second) continue;
+            out += (out.empty() ? "" : " && ") + c;
+        }
+        return out;
+    }
+
+    // Whether the iterations of a loop with these statements combine values
+    // across the lanes of an iteration (GpuLaneReduce, a lane barrier)
+    // outside the loops inside it, and one of those reads vectors: the
+    // grid-stride loop of a kernel with a reduction, whose iterations are
+    // whole iterations of the offloaded loop. Written twice for the test of
+    // whether its vectors start at a multiple of 16 bytes, it would have its
+    // combinations, their shared memory and their barriers twice; the loops
+    // inside it that read the vectors are written twice instead (a
+    // matrix-vector product took 9% longer).
+    bool combines_lanes_around_loops(ASR::stmt_t **body, size_t n_body) {
+        class Found : public ASR::BaseWalkVisitor<Found> {
+        public:
+            bool combines = false;
+            bool loop_reads_vectors = false;
+            void visit_GpuLaneReduce(const ASR::GpuLaneReduce_t &) {
+                combines = true;
+            }
+            void visit_GpuLaneBarrier(const ASR::GpuLaneBarrier_t &) {
+                combines = true;
+            }
+            void visit_DoLoop(const ASR::DoLoop_t &x) {
+                loop_reads_vectors = loop_reads_vectors
+                    || holds_wide_load(x.m_body, x.n_body);
+            }
+            void visit_WhileLoop(const ASR::WhileLoop_t &x) {
+                loop_reads_vectors = loop_reads_vectors
+                    || holds_wide_load(x.m_body, x.n_body);
+            }
+            void visit_BlockCall(const ASR::BlockCall_t &x) {
+                ASR::Block_t *block = ASR::down_cast<ASR::Block_t>(
+                    ASRUtils::symbol_get_past_external(x.m_m));
+                for (size_t i = 0; i < block->n_body; i++) {
+                    this->visit_stmt(*block->m_body[i]);
+                }
+            }
+        } found;
+        for (size_t i = 0; i < n_body; i++) found.visit_stmt(*body[i]);
+        return found.combines && found.loop_reads_vectors;
+    }
+
+    // Writes a counted loop, a `do` statement.
+    void emit_do_loop(ASR::stmt_t *stmt) {
+        ASR::DoLoop_t *dl = ASR::down_cast<ASR::DoLoop_t>(stmt);
+        if (dl->n_orelse > 0) {
+            // Only internal lowerings create a loop-else, and none
+            // of them runs on device code.
+            throw CodeGenError("gpu offload: a DO loop with an "
+                "else block reached the device code generator",
+                stmt->base.loc);
+        }
+        GpuLoopFrame frame = begin_loop(dl->m_name, dl->m_body,
+            dl->n_body);
+        std::set<ASR::symbol_t*> written = loop_written(
+            dl->m_body, dl->n_body);
+        if (dl->m_head.m_v != nullptr) {
+            written.insert(gpu_designator_base(dl->m_head.m_v).root);
+        }
+        bool wide = holds_wide_load(dl->m_body, dl->n_body);
+        if (!wide && predicated_unroll(*dl)) {
+            emit_predicated_loop(*dl, frame, written);
+            return;
+        }
+        // The loop over the chunks of a row is unrolled whatever the size
+        // of its body: it reads vectors, and each iteration is long.
+        emit_counted_for(dl->m_head, written, stmt->base.loc,
+            small_innermost_loop(dl->m_body, dl->n_body) || wide,
+            holds_lane_reduce(dl->m_body, dl->n_body), wide,
+            indexes_registers(*dl));
+        emit_loop_body(frame, dl->m_body, dl->n_body);
+        if (stmt == kernel_main_loop) {
+            dialect.emit_dependents_trigger(src, get_indent());
+        }
+    }
+
+    // The iterations a predicated loop takes at a time (predicated_unroll).
+    static constexpr int64_t predicated_unroll_factor = 8;
+
+    // Whether the loop `l` of a kernel whose every launch gives an
+    // iteration the lanes of a block (kernel_fixed_lanes) is written as
+    // predicated_unroll_factor iterations at a time, each under a test of
+    // the end: a short loop of a body of few statements, a step known at
+    // compile time and a number of iterations that is not (the chunks of
+    // an attention). nvcc unrolls such a loop by its pragma and runs the
+    // iterations it has left one after another, each waiting for its load;
+    // predicated, the loads of the iterations of a step are issued
+    // together (the merge of 19 chunks went from 6.9 to 4.2 us on an
+    // H200).
+    bool predicated_unroll(const ASR::DoLoop_t &l) {
+        if (current_fixed_lanes <= 0 || l.m_head.m_v == nullptr
+                || dialect.unroll_whole_pragma().empty()
+                || !small_innermost_loop(l.m_body, l.n_body)
+                || holds_lane_reduce(l.m_body, l.n_body)) {
+            return false;
+        }
+        int64_t step = 0, end = 0, start = 0;
+        if (!ASRUtils::extract_value(ASRUtils::expr_value(
+                    l.m_head.m_increment), step) || step <= 0) {
+            return false;
+        }
+        if (ASRUtils::extract_value(ASRUtils::expr_value(l.m_head.m_start),
+                    start)
+                && ASRUtils::extract_value(ASRUtils::expr_value(
+                    l.m_head.m_end), end)) {
+            return false;
+        }
+        class Leaves : public ASR::BaseWalkVisitor<Leaves> {
+        public:
+            bool found = false;
+            void visit_Exit(const ASR::Exit_t &) { found = true; }
+            void visit_Cycle(const ASR::Cycle_t &) { found = true; }
+            void visit_Return(const ASR::Return_t &) { found = true; }
+        } leaves;
+        for (size_t i = 0; i < l.n_body; i++) leaves.visit_stmt(*l.m_body[i]);
+        return !leaves.found;
+    }
+
+    // Writes the loop of predicated_unroll: steps of the iterations, each
+    // iteration of a step under a test of the count, unrolled whole; the
+    // variable ends one step past the last iteration, as Fortran has it.
+    // The iterations are counted in unsigned arithmetic, as
+    // emit_counted_for counts them, so that an end near the largest value
+    // of the type does not overflow.
+    void emit_predicated_loop(const ASR::DoLoop_t &l,
+            const GpuLoopFrame &frame,
+            const std::set<ASR::symbol_t*> &written) {
+        ASR::ttype_t *type = ASRUtils::expr_type(l.m_head.m_v);
+        std::string type_name = gpu_type(type);
+        std::string unsigned_name = ASRUtils::extract_kind_from_ttype_t(
+            type) == 8 ? "unsigned long long" : "unsigned";
+        std::string v = captured_source([&]() { visit_expr(l.m_head.m_v); });
+        std::string start = loop_control(l.m_head.m_start, "start", type,
+            written);
+        std::string end = loop_control(l.m_head.m_end, "end", type, written);
+        std::string inc = captured_source([&]() {
+            visit_expr(l.m_head.m_increment); });
+        std::string id = std::to_string(loop_control_count++);
+        std::string trips = "__lfortran_trips_" + id;
+        std::string base = "__lfortran_base_" + id;
+        std::string k = "__lfortran_part_" + id;
+        // The value of the variable `count` steps from the start.
+        auto value = [&](const std::string &count) {
+            return "(" + type_name + ")((" + unsigned_name + ")(" + start
+                + ") + (" + unsigned_name + ")(" + count + ") * ("
+                + unsigned_name + ")(" + inc + "))";
+        };
+        std::string in = get_indent();
+        int64_t u = predicated_unroll_factor;
+        src << in << "const " << type_name << " " << trips << " = " << end
+            << " >= " << start << " ? (" << type_name << ")(("
+            << unsigned_name << ")(" << end << " - " << start << ") / ("
+            << unsigned_name << ")(" << inc << ")) + 1 : 0;\n";
+        src << in << "for (" << type_name << " " << base << " = 0; " << base
+            << " < " << trips << "; " << base << " += " << u << ") {\n";
+        src << in << "    " << dialect.unroll_whole_pragma() << "\n";
+        src << in << "    for (int " << k << " = 0; " << k << " < " << u
+            << "; " << k << "++) {\n";
+        src << in << "        if (" << base << " + " << k << " < " << trips
+            << ") {\n";
+        src << in << "            " << v << " = " << value(base + " + " + k)
+            << ";\n";
+        indent_level += 2;
+        emit_loop_body(frame, l.m_body, l.n_body);
+        indent_level -= 2;
+        src << in << "    }\n" << in << "}\n";
+        src << in << v << " = " << value(trips) << ";\n";
+    }
+
+    // The most iterations of a loop unrolled whole for a private array it
+    // indexes (indexes_registers).
+    static constexpr int64_t whole_unroll_max = 64;
+
+    // Whether `l` runs at most whole_unroll_max iterations, known at compile
+    // time, has no loop inside, and indexes an array of the thread's own by
+    // its variable: the elements a lane keeps of a column
+    // (gpu_vector_lanes.cpp, hold_elements). Unrolled whole, every index is
+    // a constant, and the array lives in registers rather than in the
+    // thread's local memory.
+    static bool indexes_registers(const ASR::DoLoop_t &l) {
+        if (l.m_head.m_v == nullptr) return false;
+        int64_t start = 0, end = 0, step = 1;
+        if (!ASRUtils::extract_value(ASRUtils::expr_value(l.m_head.m_start),
+                    start)
+                || !ASRUtils::extract_value(ASRUtils::expr_value(
+                    l.m_head.m_end), end)
+                || (l.m_head.m_increment && !ASRUtils::extract_value(
+                    ASRUtils::expr_value(l.m_head.m_increment), step))
+                || step <= 0 || end < start
+                || (end - start)/step + 1 > whole_unroll_max
+                || !small_innermost_loop(l.m_body, l.n_body)) {
+            return false;
+        }
+        class Finder : public ASR::BaseWalkVisitor<Finder> {
+        public:
+            ASR::symbol_t *v;
+            bool found = false;
+            void visit_ArrayItem(const ASR::ArrayItem_t &x) {
+                if (ASR::is_a<ASR::Var_t>(*x.m_v)) {
+                    ASR::symbol_t *a = ASRUtils::symbol_get_past_external(
+                        ASR::down_cast<ASR::Var_t>(x.m_v)->m_v);
+                    ASR::Variable_t *var = ASR::is_a<ASR::Variable_t>(*a)
+                        ? ASR::down_cast<ASR::Variable_t>(a) : nullptr;
+                    // Not a named constant, which the device compiler
+                    // folds already.
+                    ASR::ttype_t *t = var && var->m_storage
+                            == ASR::storage_typeType::Default
+                            && var->m_value == nullptr
+                            && var->m_symbolic_value == nullptr
+                        ? var->m_type : nullptr;
+                    if (t && ASR::is_a<ASR::Array_t>(*t)
+                            && ASR::down_cast<ASR::Array_t>(t)->m_memory_space
+                                == ASR::memory_spaceType::Thread) {
+                        for (size_t i = 0; i < x.n_args; i++) {
+                            ASR::expr_t *sub = x.m_args[i].m_right;
+                            CountVar c(v);
+                            if (sub) c.visit_expr(*sub);
+                            if (c.found) found = true;
+                        }
+                    }
+                }
+                ASR::BaseWalkVisitor<Finder>::visit_ArrayItem(x);
+            }
+            class CountVar : public ASR::BaseWalkVisitor<CountVar> {
+            public:
+                ASR::symbol_t *v;
+                bool found = false;
+                explicit CountVar(ASR::symbol_t *v_) : v(v_) {}
+                void visit_Var(const ASR::Var_t &x) {
+                    if (ASRUtils::symbol_get_past_external(x.m_v) == v) {
+                        found = true;
+                    }
+                }
+            };
+        } finder;
+        finder.v = gpu_designator_base(l.m_head.m_v).root;
+        for (size_t i = 0; i < l.n_body && !finder.found; i++) {
+            finder.visit_stmt(*l.m_body[i]);
+        }
+        return finder.found;
+    }
+
+    bool wide_versioned = false;
+    bool wide_assume_aligned = false;
 
     // Opens a loop: one that an exit or a cycle of its own leaves from a
     // loop inside it gets the variable that says which one did.
@@ -4164,6 +4627,211 @@ public:
 
     size_t loop_control_count = 0;
 
+    // Whether the kernel being written streams down rows of a matrix
+    // (streams_strided_rows).
+    bool kernel_streams_strided_rows = false;
+    // Whether the kernel has lanes that read vectors of 16 bytes.
+    bool kernel_lane_vectors = false;
+    // Numbers the shared arrays of batched lane combinations (emit_stmts).
+    int batched_reductions = 0;
+
+    // Whether the kernel being written runs each iteration on lanes.
+    bool kernel_has_lanes() const {
+        return current_kernel_layout != nullptr
+            && current_kernel_layout->m_lanes != nullptr;
+    }
+
+    // Whether the vector `w` reads is one of a matrix (an array of two or
+    // more dimensions) that the kernel does not write, read where the lanes
+    // of an iteration share a loop: a row of the weights of a matrix-vector
+    // product. Such vectors are read in the order of the statements
+    // (dialect.wide_load), all at the start of a step of the loop.
+    bool wide_load_pinned(const ASR::GpuWideLoad_t &w) const {
+        if (!kernel_has_lanes()
+                || !ASR::is_a<ASR::ArrayItem_t>(*w.m_source)
+                || ASR::down_cast<ASR::ArrayItem_t>(w.m_source)->n_args < 2
+                || !ASR::is_a<ASR::Var_t>(*w.m_array)) {
+            return false;
+        }
+        ASR::symbol_t *array = ASRUtils::symbol_get_past_external(
+            ASR::down_cast<ASR::Var_t>(w.m_array)->m_v);
+        for (size_t i = 0; i < current_kernel_layout->n_buffers; i++) {
+            const ASR::gpu_kernel_argument_t &a =
+                current_kernel_layout->m_buffers[i];
+            if (a.m_member == nullptr && a.m_kind
+                        == ASR::gpu_argument_kindType::GpuArray
+                    && ASRUtils::symbol_get_past_external(a.m_variable)
+                        == array) {
+                return !a.m_written;
+            }
+        }
+        return false;
+    }
+
+    // Whether a launch may give an iteration of the kernel being written
+    // the lanes of a whole block, more than a SIMD-group has.
+    bool kernel_has_block_lanes() const {
+        return kernel_has_lanes() && current_kernel_layout->m_lanes_max > 32;
+    }
+
+    // Whether a sequential loop with this body is unrolled
+    // (dialect.unroll_pragma): one of at most 8 statements with no loop in
+    // it, such as the inner product of a matrix-vector product. Unrolled,
+    // a thread has the loads of several iterations in flight at once,
+    // which a GPU needs to keep its memory busy with few threads.
+    static bool small_innermost_loop(ASR::stmt_t **body, size_t n_body) {
+        class HasLoop : public ASR::BaseWalkVisitor<HasLoop> {
+        public:
+            bool found = false;
+            void visit_DoLoop(const ASR::DoLoop_t &) { found = true; }
+            void visit_WhileLoop(const ASR::WhileLoop_t &) { found = true; }
+            void visit_DoConcurrentLoop(const ASR::DoConcurrentLoop_t &) {
+                found = true;
+            }
+            void visit_BlockCall(const ASR::BlockCall_t &) { found = true; }
+        };
+        if (n_body == 0 || n_body > 8) return false;
+        HasLoop h;
+        for (size_t i = 0; i < n_body && !h.found; i++) h.visit_stmt(*body[i]);
+        return !h.found;
+    }
+
+    // Whether the statements combine the values of the lanes of an
+    // iteration (GpuLaneReduce).
+    // Whether a loop reads vectors of 16 bytes per iteration
+    // (gpu_wide_loads.cpp): then each iteration holds the loads of 16
+    // elements and their arithmetic already, and the loop is unrolled less.
+    static bool holds_wide_load(ASR::stmt_t **body, size_t n_body) {
+        class Found : public ASR::BaseWalkVisitor<Found> {
+        public:
+            bool found = false;
+            std::set<const ASR::Function_t*> seen;
+            void visit_GpuWideLoad(const ASR::GpuWideLoad_t &) {
+                found = true;
+            }
+            // A function the loop calls holds the loads as well.
+            void visit_FunctionCall(const ASR::FunctionCall_t &x) {
+                ASR::symbol_t *callee =
+                    ASRUtils::symbol_get_past_external(x.m_name);
+                if (ASR::is_a<ASR::Function_t>(*callee)) {
+                    ASR::Function_t *f = ASR::down_cast<ASR::Function_t>(callee);
+                    if (seen.insert(f).second) {
+                        for (size_t i = 0; i < f->n_body && !found; i++) {
+                            this->visit_stmt(*f->m_body[i]);
+                        }
+                    }
+                }
+                ASR::BaseWalkVisitor<Found>::visit_FunctionCall(x);
+            }
+            void visit_BlockCall(const ASR::BlockCall_t &x) {
+                ASR::Block_t *block = ASR::down_cast<ASR::Block_t>(
+                    ASRUtils::symbol_get_past_external(x.m_m));
+                for (size_t i = 0; i < block->n_body; i++) {
+                    this->visit_stmt(*block->m_body[i]);
+                }
+            }
+        };
+        Found f;
+        for (size_t i = 0; i < n_body && !f.found; i++) f.visit_stmt(*body[i]);
+        return f.found;
+    }
+
+    static bool holds_lane_reduce(ASR::stmt_t **body, size_t n_body) {
+        class Found : public ASR::BaseWalkVisitor<Found> {
+        public:
+            bool found = false;
+            void visit_GpuLaneReduce(const ASR::GpuLaneReduce_t &) {
+                found = true;
+            }
+            void visit_BlockCall(const ASR::BlockCall_t &x) {
+                ASR::Block_t *block = ASR::down_cast<ASR::Block_t>(
+                    ASRUtils::symbol_get_past_external(x.m_m));
+                for (size_t i = 0; i < block->n_body; i++) {
+                    this->visit_stmt(*block->m_body[i]);
+                }
+            }
+        };
+        Found f;
+        for (size_t i = 0; i < n_body && !f.found; i++) f.visit_stmt(*body[i]);
+        return f.found;
+    }
+
+    // Whether `kernel` has a small innermost loop (small_innermost_loop)
+    // that reads an array through its variable times a stride that is not
+    // a constant: each thread then streams down a row of a matrix that the
+    // threads of the launch read a column of together (`a(i, j)` over `j`,
+    // laid out as `(i - lb1) + n*(j - lb2)`). Such a thread needs the loads
+    // of the unrolled iterations in flight at once, and the registers for
+    // them, rather than many other threads to hide each load.
+    static bool streams_strided_rows(const ASR::Function_t &kernel) {
+        class Rows : public ASR::BaseWalkVisitor<Rows> {
+        public:
+            bool found = false;
+            ASR::symbol_t *v = nullptr;
+            static bool mentions(ASR::expr_t *e, ASR::symbol_t *s) {
+                class M : public ASR::BaseWalkVisitor<M> {
+                public:
+                    ASR::symbol_t *s; bool found = false;
+                    void visit_Var(const ASR::Var_t &x) {
+                        if (ASRUtils::symbol_get_past_external(x.m_v) == s) {
+                            found = true;
+                        }
+                    }
+                } m;
+                m.s = s;
+                m.visit_expr(*e);
+                return m.found;
+            }
+            void visit_IntegerBinOp(const ASR::IntegerBinOp_t &x) {
+                if (v != nullptr && x.m_op == ASR::binopType::Mul) {
+                    bool l = mentions(x.m_left, v), r = mentions(x.m_right, v);
+                    if ((l && !r && !ASRUtils::expr_value(x.m_right))
+                            || (r && !l && !ASRUtils::expr_value(x.m_left))) {
+                        found = true;
+                    }
+                }
+                ASR::BaseWalkVisitor<Rows>::visit_IntegerBinOp(x);
+            }
+            void visit_ArrayItem(const ASR::ArrayItem_t &x) {
+                // A later subscript of an array not yet laid out flat.
+                for (size_t i = 1; v != nullptr && i < x.n_args; i++) {
+                    if (x.m_args[i].m_right && mentions(x.m_args[i].m_right, v)
+                            && !(x.m_args[0].m_right
+                                && mentions(x.m_args[0].m_right, v))) {
+                        found = true;
+                    }
+                }
+                ASR::BaseWalkVisitor<Rows>::visit_ArrayItem(x);
+            }
+            void visit_DoLoop(const ASR::DoLoop_t &x) {
+                if (small_innermost_loop(x.m_body, x.n_body)
+                        && x.m_head.m_v != nullptr
+                        && ASR::is_a<ASR::Var_t>(*x.m_head.m_v)) {
+                    ASR::symbol_t *saved = v;
+                    v = ASRUtils::symbol_get_past_external(
+                        ASR::down_cast<ASR::Var_t>(x.m_head.m_v)->m_v);
+                    for (size_t i = 0; i < x.n_body; i++) {
+                        this->visit_stmt(*x.m_body[i]);
+                    }
+                    v = saved;
+                    return;
+                }
+                ASR::BaseWalkVisitor<Rows>::visit_DoLoop(x);
+            }
+            void visit_BlockCall(const ASR::BlockCall_t &x) {
+                ASR::Block_t *block = ASR::down_cast<ASR::Block_t>(
+                    ASRUtils::symbol_get_past_external(x.m_m));
+                for (size_t i = 0; i < block->n_body; i++) {
+                    this->visit_stmt(*block->m_body[i]);
+                }
+            }
+        } rows;
+        for (size_t i = 0; i < kernel.n_body && !rows.found; i++) {
+            rows.visit_stmt(*kernel.m_body[i]);
+        }
+        return rows.found;
+    }
+
     // The scalars of the kernel being written that are positive by
     // construction: the lanes of an iteration.
     std::set<ASR::symbol_t*> positive_scalars() const {
@@ -4214,7 +4882,9 @@ public:
     // not evident (see CUtils::loop_step_sign) needs a test that depends
     // on it.
     void emit_counted_for(const ASR::do_loop_head_t &head,
-            const std::set<ASR::symbol_t*> &written, const Location &loc) {
+            const std::set<ASR::symbol_t*> &written, const Location &loc,
+            bool unroll = false, bool unroll_few = false,
+            bool wide = false, bool whole = false) {
         if (head.m_v == nullptr) {
             src << get_indent() << "for (;;) {\n";
             return;
@@ -4233,11 +4903,78 @@ public:
         std::string inc = step_known ? std::string()
             : loop_control(head.m_increment, "step", type, written);
         std::string v = captured_source([&]() { visit_expr(head.m_v); });
+        int sign = step_known ? (step > 0 ? 1 : -1)
+            : CUtils::loop_step_sign(head.m_increment, positive_scalars());
+        bool pragma = unroll && !dialect.unroll_pragma().empty();
+        // The loops the compiler made of a grid-stride reduction keep the
+        // short unroll: they run few iterations, and a deep one only costs
+        // registers.
+        bool deep = kernel_streams_strided_rows && v.rfind("__gpu_", 0) != 0;
+        if (pragma && !step_known && sign > 0) {
+            // A loop whose step is a run-time value, as the loop of one lane
+            // of an iteration is (gpu_vector_lanes.cpp), is counted by the
+            // number of its iterations: nvcc unrolls this form, but not
+            // `for (i = start + lane; i <= end; i += lanes)`, whose
+            // iterations it cannot count ahead. A column sum over
+            // 12,288 rows reads 3.7 TB/s on an H200 in the second form and
+            // 4.4 TB/s in the first. The index still ends one step past the
+            // last iteration.
+            std::string trips = "__lfortran_trips_"
+                + std::to_string(loop_control_count);
+            std::string count = "__lfortran_count_"
+                + std::to_string(loop_control_count++);
+            std::string type_name = gpu_type(type);
+            src << get_indent() << v << " = ";
+            visit_expr(head.m_start);
+            src << ";\n";
+            // The span is not negative there, and an unsigned division is
+            // shorter than a signed one.
+            std::string unsigned_name = ASRUtils::extract_kind_from_ttype_t(
+                type) == 8 ? "unsigned long long" : "unsigned";
+            src << get_indent() << "const " << type_name << " " << trips
+                << " = " << end << " >= " << v << " ? (" << type_name << ")(("
+                << unsigned_name << ")(" << end << " - " << v << ") / ("
+                << unsigned_name << ")(" << inc << ")) + 1 : 0;\n";
+            // A loop of a constant length shared by a warp's lanes runs
+            // few iterations on each (4 of 128): unrolled by 16, nvcc runs
+            // them all in the loop that finishes the unrolled one, where
+            // each waits for its load before the next is issued (the sums
+            // over the 128 x 128 state of a gated delta rule took 3 of
+            // their 4 us). It is unrolled by the iterations of a lane.
+            std::string unroll_text = wide
+                ? dialect.unroll_wide_pragma(kernel_lane_vectors)
+                : dialect.unroll_pragma(deep);
+            int64_t end_value = 0;
+            if (!wide && !unroll_text.empty() && kernel_has_lanes()
+                    && ASRUtils::extract_value(ASRUtils::expr_value(
+                        head.m_end), end_value) && end_value > 0) {
+                // The lanes of a warp, or of a kernel whose every launch
+                // gives an iteration the same number.
+                int64_t lanes = current_fixed_lanes > 0
+                    ? current_fixed_lanes : 32;
+                int64_t per_lane = (end_value + lanes - 1) / lanes;
+                if (per_lane < 16) {
+                    unroll_text = "#pragma unroll "
+                        + std::to_string(std::max<int64_t>(per_lane, 1));
+                }
+            }
+            src << get_indent() << unroll_text << "\n";
+            src << get_indent() << "for (" << type_name << " " << count
+                << " = 0; " << count << " < " << trips << "; " << count
+                << "++, " << v << " += " << inc << ") {\n";
+            return;
+        }
+        if (whole && !dialect.unroll_whole_pragma().empty()) {
+            src << get_indent() << dialect.unroll_whole_pragma() << "\n";
+        } else if (pragma) {
+            src << get_indent() << (wide ? dialect.unroll_wide_pragma(kernel_lane_vectors)
+                : dialect.unroll_pragma(deep)) << "\n";
+        } else if (unroll_few && !dialect.unroll_few_pragma().empty()) {
+            src << get_indent() << dialect.unroll_few_pragma() << "\n";
+        }
         src << get_indent() << "for (" << v << " = ";
         visit_expr(head.m_start);
         src << "; ";
-        int sign = step_known ? (step > 0 ? 1 : -1)
-            : CUtils::loop_step_sign(head.m_increment, positive_scalars());
         if (sign != 0) {
             src << v << (sign > 0 ? " <= " : " >= ") << end;
         } else {
@@ -4257,6 +4994,249 @@ public:
             src << " -= " << -step;
         }
         src << ") {\n";
+    }
+
+    // The identity of the operation `op` of a GpuReduceCombine (0 adds, 1
+    // multiplies, 2 takes the smaller, 3 the larger) in `type`: what a
+    // thread that contributes nothing hands over. The extremes are the
+    // largest finite values, as a reduction of a scalar starts from
+    // (gpu_reduction_identity).
+    std::string reduce_identity(ASR::ttype_t *type, int op) {
+        int kind = ASRUtils::extract_kind_from_ttype_t(type);
+        std::string t = gpu_type(type);
+        if (ASRUtils::is_real(*type)) {
+            double huge = kind == 8 ? 1.7976931348623157e308 : 3.40282347e38;
+            double value = op == 0 ? 0.0 : op == 1 ? 1.0
+                : op == 2 ? huge : -huge;
+            return "((" + t + ")" + dialect.real_literal(value, kind) + ")";
+        }
+        std::string largest = kind == 8 ? "9223372036854775807LL"
+            : "2147483647";
+        std::string value = op == 0 ? "0" : op == 1 ? "1"
+            : op == 2 ? largest : "(-" + largest + " - 1)";
+        return "((" + t + ")" + value + ")";
+    }
+
+    // GpuReduceCombine, which the dialect writes out: it knows how the
+    // threads of a block can combine values and wait for each other.
+    void emit_reduce_combine(const ASR::GpuReduceCombine_t &x) {
+        std::vector<GpuReduceCombineItem> items;
+        for (size_t i = 0; i < x.n_items; i++) {
+            const ASR::gpu_reduce_item_t &item = x.m_items[i];
+            ASR::ttype_t *type = ASRUtils::expr_type(item.m_target);
+            GpuReduceCombineItem code;
+            code.op = item.m_op == ASR::reduction_opType::ReduceAdd ? 0
+                : item.m_op == ASR::reduction_opType::ReduceMul ? 1
+                : item.m_op == ASR::reduction_opType::ReduceMIN ? 2 : 3;
+            code.target = expr_str(item.m_target);
+            code.value = expr_str(item.m_value);
+            code.type = gpu_type(type);
+            code.identity = reduce_identity(type, code.op);
+            code.atomic = gpu_reduce_item_atomic(item);
+            // The constant the host no longer assigns before the loop, in
+            // the launch's first chunk.
+            if (item.m_initial != nullptr) {
+                code.start = x.m_first == nullptr ? expr_str(item.m_initial)
+                    : "(" + expr_str(x.m_first) + " != 0 ? "
+                        + expr_str(item.m_initial) + " : " + code.target
+                        + ")";
+            }
+            items.push_back(code);
+        }
+        dialect.emit_reduce_combine(src, get_indent(), items,
+            expr_str(x.m_threads),
+            x.m_scratch == nullptr ? std::string() : expr_str(x.m_scratch),
+            kernel_has_lanes());
+    }
+
+    // `v = GpuLaneReduce(v)`: the variable and the operation (0 adds, 1
+    // multiplies, 2 takes the smallest, 3 the largest).
+    static bool lane_reduce_assignment(ASR::stmt_t *stmt, ASR::expr_t *&var,
+            int &op) {
+        if (!ASR::is_a<ASR::Assignment_t>(*stmt)) return false;
+        ASR::Assignment_t *a = ASR::down_cast<ASR::Assignment_t>(stmt);
+        if (!ASR::is_a<ASR::Var_t>(*a->m_target)
+                || !ASR::is_a<ASR::GpuLaneReduce_t>(*a->m_value)) {
+            return false;
+        }
+        ASR::GpuLaneReduce_t *r = ASR::down_cast<ASR::GpuLaneReduce_t>(
+            a->m_value);
+        if (r->m_width > 0 || !ASR::is_a<ASR::Var_t>(*r->m_arg)
+                || ASR::down_cast<ASR::Var_t>(r->m_arg)->m_v
+                    != ASR::down_cast<ASR::Var_t>(a->m_target)->m_v) {
+            return false;
+        }
+        ASR::ttype_t *t = ASRUtils::expr_type(a->m_target);
+        if (!ASRUtils::is_real(*t) && !ASRUtils::is_integer(*t)) return false;
+        var = a->m_target;
+        op = r->m_op == ASR::reduction_opType::ReduceAdd ? 0
+            : r->m_op == ASR::reduction_opType::ReduceMul ? 1
+            : r->m_op == ASR::reduction_opType::ReduceMIN ? 2 : 3;
+        return true;
+    }
+
+    // The statements of a body. Where an iteration may have the lanes of a
+    // whole block, consecutive combinations of what the lanes hold (the
+    // sums of the rows of a matrix-vector product) meet in shared memory
+    // together, behind one barrier rather than one each: a block of 64
+    // threads that sums 4 rows of 5120 columns spent a third of its time
+    // waiting at the barriers of 5 combinations.
+    void emit_stmts(ASR::stmt_t **body, size_t n) {
+        for (size_t i = 0; i < n; i++) {
+            std::vector<std::pair<ASR::expr_t*, int>> run;
+            if (kernel_has_block_lanes() && dialect.batched_block_reduce()) {
+                for (size_t j = i; j < n; j++) {
+                    ASR::expr_t *var = nullptr;
+                    int op = 0;
+                    if (!lane_reduce_assignment(body[j], var, op)) break;
+                    run.push_back({var, op});
+                }
+            }
+            // A kernel whose every launch gives an iteration the lanes of a
+            // block (kernel_fixed_lanes) combines one value this way too,
+            // inline, behind one barrier, rather than in
+            // __lfortran_block_reduce, which waits at two.
+            if (run.size() < (current_fixed_lanes > 32 ? 1u : 2u)) {
+                visit_stmt(body[i]);
+                continue;
+            }
+            std::vector<std::string> names, types;
+            for (auto &r : run) {
+                names.push_back(expr_str(r.first));
+                types.push_back(gpu_type(ASRUtils::expr_type(r.first)));
+            }
+            std::string id = std::to_string(batched_reductions++);
+            std::string in = get_indent();
+            src << in << "if (__gpu_lanes_n > 32) {\n";
+            for (size_t k = 0; k < run.size(); k++) {
+                src << in << "    " << names[k] << " = __lfortran_lane_reduce<"
+                    << run[k].second << ">(" << names[k]
+                    << ", 32, 0xffffffffu);\n";
+            }
+            for (size_t k = 0; k < run.size(); k++) {
+                src << in << "    __shared__ " << types[k]
+                    << " __lfortran_partial" << id << "_" << k << "[32];\n";
+            }
+            src << in << "    if ((threadIdx.x & 31u) == 0) {\n";
+            for (size_t k = 0; k < run.size(); k++) {
+                src << in << "        __lfortran_partial" << id << "_" << k
+                    << "[threadIdx.x >> 5] = " << names[k] << ";\n";
+            }
+            src << in << "    }\n" << in << "    __syncthreads();\n";
+            for (size_t k = 0; k < run.size(); k++) {
+                src << in << "    " << names[k] << " = __lfortran_partial" << id
+                    << "_" << k << "[0];\n";
+            }
+            src << in << "    for (int __i = 1; __i < (__gpu_lanes_n >> 5); __i++) {\n";
+            for (size_t k = 0; k < run.size(); k++) {
+                src << in << "        " << names[k] << " = __lfortran_lane_combine<"
+                    << run[k].second << ">(" << names[k] << ", __lfortran_partial"
+                    << id << "_" << k << "[__i]);\n";
+            }
+            // The partial results are this combination's own: only when
+            // it runs again, in a loop, must the block first have read them.
+            src << in << "    }\n"
+                << (writing_kernel_body && loop_frames.empty() ? ""
+                    : in + "    __syncthreads();\n")
+                << in << "} else {\n";
+            for (size_t k = 0; k < run.size(); k++) {
+                src << in << "    " << names[k] << " = __lfortran_lane_reduce<"
+                    << run[k].second << ">(" << names[k]
+                    << ", __gpu_lanes_n, __gpu_lane_mask);\n";
+            }
+            src << in << "}\n";
+            i += run.size() - 1;
+        }
+    }
+
+    /*
+    When a kernel lets the next one start (--gpu-overlap).
+
+    The runtime launches every kernel to overlap the kernel before it in the
+    stream (programmatic stream serialization), and each kernel waits for
+    the one before it (griddepcontrol.wait) at entry, before it touches
+    memory, so where a kernel lets the next one start decides only how soon
+    the next one is resident, never what it reads. A kernel whose first
+    statement that touches memory is a loop, its main loop (the rows of a
+    matrix-vector product), lets the next one start right after that loop
+    (griddepcontrol.launch_dependents): the next kernel's blocks are then
+    on the multiprocessors when this one ends. Letting it start right after
+    the wait instead is slower: its blocks occupy the multiprocessors while
+    this one still has blocks to start.
+    */
+    // The main loop of the kernel being written, or nullptr.
+    const ASR::stmt_t *kernel_main_loop = nullptr;
+
+    // Whether running a statement may touch memory: anything but assigning
+    // scalars of the kernel, sizes of its arrays (arguments of the kernel
+    // too) and constants, and tests of them.
+    class TouchesMemory : public ASR::BaseWalkVisitor<TouchesMemory> {
+    public:
+        bool found = false;
+        void visit_ArrayItem(const ASR::ArrayItem_t &) { found = true; }
+        void visit_ArraySection(const ASR::ArraySection_t &) { found = true; }
+        void visit_StructInstanceMember(const ASR::StructInstanceMember_t &) {
+            found = true;
+        }
+        void visit_FunctionCall(const ASR::FunctionCall_t &) { found = true; }
+        void visit_GpuLaneReduce(const ASR::GpuLaneReduce_t &) {
+            found = true;
+        }
+        void visit_GpuLaneBroadcast(const ASR::GpuLaneBroadcast_t &) {
+            found = true;
+        }
+        void visit_GpuAtomicFetchAdd(const ASR::GpuAtomicFetchAdd_t &) {
+            found = true;
+        }
+        void visit_stmt(const ASR::stmt_t &x) {
+            switch (x.type) {
+                case ASR::stmtType::Assignment: {
+                    auto *a = ASR::down_cast<ASR::Assignment_t>(&x);
+                    if (!ASR::is_a<ASR::Var_t>(*a->m_target)
+                            || ASRUtils::is_array(ASRUtils::expr_type(
+                                a->m_target))
+                            || a->m_overloaded) {
+                        found = true;
+                        return;
+                    }
+                    this->visit_expr(*a->m_value);
+                    return;
+                }
+                case ASR::stmtType::If:
+                case ASR::stmtType::Return:
+                    ASR::BaseWalkVisitor<TouchesMemory>::visit_stmt(x);
+                    return;
+                default:
+                    found = true;
+                    return;
+            }
+        }
+    };
+
+    static bool touches_memory(const ASR::stmt_t &s) {
+        TouchesMemory t;
+        t.visit_stmt(s);
+        return t.found;
+    }
+
+    // The first statement of `body`, or of the blocks it runs, that may
+    // touch memory; nullptr when none does.
+    static const ASR::stmt_t *first_memory_statement(ASR::stmt_t **body,
+            size_t n) {
+        for (size_t i = 0; i < n; i++) {
+            if (ASR::is_a<ASR::BlockCall_t>(*body[i])) {
+                ASR::symbol_t *b = ASRUtils::symbol_get_past_external(
+                    ASR::down_cast<ASR::BlockCall_t>(body[i])->m_m);
+                if (!ASR::is_a<ASR::Block_t>(*b)) return body[i];
+                ASR::Block_t *block = ASR::down_cast<ASR::Block_t>(b);
+                const ASR::stmt_t *s = first_memory_statement(block->m_body,
+                    block->n_body);
+                if (s) return s;
+                continue;
+            }
+            if (touches_memory(*body[i])) return body[i];
+        }
+        return nullptr;
     }
 
     void visit_stmt(ASR::stmt_t *stmt) {
@@ -4904,16 +5884,12 @@ public:
                     visit_expr(if_stmt->m_test);
                     src << ") {\n";
                     indent_level++;
-                    for (size_t i = 0; i < if_stmt->n_body; i++) {
-                        visit_stmt(if_stmt->m_body[i]);
-                    }
+                    emit_stmts(if_stmt->m_body, if_stmt->n_body);
                     indent_level--;
                     if (if_stmt->n_orelse > 0) {
                         src << get_indent() << "} else {\n";
                         indent_level++;
-                        for (size_t i = 0; i < if_stmt->n_orelse; i++) {
-                            visit_stmt(if_stmt->m_orelse[i]);
-                        }
+                        emit_stmts(if_stmt->m_orelse, if_stmt->n_orelse);
                         indent_level--;
                     }
                     src << get_indent() << "}\n";
@@ -4928,11 +5904,34 @@ public:
                 throw CodeGenError("gpu offload: a stop statement reached "
                     "the device code generator", stmt->base.loc);
             }
+            case ASR::stmtType::GpuWideLoad: {
+                ASR::GpuWideLoad_t *w = ASR::down_cast<ASR::GpuWideLoad_t>(stmt);
+                std::vector<std::string> targets;
+                for (size_t i = 0; i < w->n_targets; i++) {
+                    targets.push_back(expr_str(w->m_targets[i]));
+                }
+                src << dialect.wide_load(get_indent(), targets,
+                    expr_str(w->m_source), expr_str(w->m_array),
+                    w->m_aligned ? expr_str(w->m_aligned) : "true",
+                    wide_assume_aligned, wide_load_pinned(*w));
+                break;
+            }
+            case ASR::stmtType::GpuReduceCombine: {
+                emit_reduce_combine(
+                    *ASR::down_cast<ASR::GpuReduceCombine_t>(stmt));
+                break;
+            }
             case ASR::stmtType::GpuLaneBarrier: {
                 LCOMPILERS_ASSERT(current_kernel_layout != nullptr
                     && current_kernel_layout->m_lanes != nullptr);
+                if (trailing_barriers.count(stmt)) break;
+                if (current_fixed_lanes > 32) {
+                    dialect.emit_block_barrier(src, get_indent());
+                    break;
+                }
                 dialect.emit_lane_barrier(src, get_indent(),
-                    ASRUtils::symbol_name(current_kernel_layout->m_lanes));
+                    ASRUtils::symbol_name(current_kernel_layout->m_lanes),
+                    kernel_has_block_lanes());
                 break;
             }
             case ASR::stmtType::Return: {
@@ -4958,22 +5957,33 @@ public:
             }
             case ASR::stmtType::DoLoop: {
                 ASR::DoLoop_t *dl = ASR::down_cast<ASR::DoLoop_t>(stmt);
-                if (dl->n_orelse > 0) {
-                    // Only internal lowerings create a loop-else, and none
-                    // of them runs on device code.
-                    throw CodeGenError("gpu offload: a DO loop with an "
-                        "else block reached the device code generator",
-                        stmt->base.loc);
+                std::string aligned = wide_versioned ? std::string()
+                    : wide_loads_aligned(dl->m_body, dl->n_body);
+                if (!aligned.empty()
+                        && combines_lanes_around_loops(dl->m_body, dl->n_body)) {
+                    aligned.clear();
                 }
-                GpuLoopFrame frame = begin_loop(dl->m_name, dl->m_body,
-                    dl->n_body);
-                std::set<ASR::symbol_t*> written = loop_written(
-                    dl->m_body, dl->n_body);
-                if (dl->m_head.m_v != nullptr) {
-                    written.insert(gpu_designator_base(dl->m_head.m_v).root);
+                if (aligned.empty()) {
+                    emit_do_loop(stmt);
+                    break;
                 }
-                emit_counted_for(dl->m_head, written, stmt->base.loc);
-                emit_loop_body(frame, dl->m_body, dl->n_body);
+                // The loop twice: where every vector it reads starts at a
+                // multiple of 16 bytes (a test of values that no iteration
+                // changes), the vectors are read without testing each, and
+                // where one does not, as the statement says.
+                wide_versioned = true;
+                src << get_indent() << "if (" << aligned << ") {\n";
+                indent_level++;
+                wide_assume_aligned = true;
+                emit_do_loop(stmt);
+                wide_assume_aligned = false;
+                indent_level--;
+                src << get_indent() << "} else {\n";
+                indent_level++;
+                emit_do_loop(stmt);
+                indent_level--;
+                src << get_indent() << "}\n";
+                wide_versioned = false;
                 break;
             }
             case ASR::stmtType::DoConcurrentLoop: {
@@ -5077,9 +6087,7 @@ public:
                     }));
                 }
                 std::string body = captured_source([&]() {
-                    for (size_t i = 0; i < block->n_body; i++) {
-                        visit_stmt(block->m_body[i]);
-                    }
+                    emit_stmts(block->m_body, block->n_body);
                 });
                 src << gpu_referenced_declarations(declarations, body)
                     << body;
@@ -5477,7 +6485,7 @@ public:
             case ASR::exprType::RealBinOp: {
                 ASR::RealBinOp_t *op = ASR::down_cast<ASR::RealBinOp_t>(expr);
                 ASR::expr_t *rsqrt_arg = nullptr;
-                if (co.po.fast && !co.po.no_fast_math
+                if (co.po.assume_no_runtime_errors() && !co.po.no_fast_math
                         && op->m_op == ASR::binopType::Div
                         && is_real_one(op->m_left)) {
                     rsqrt_arg = sqrt_argument(op->m_right);
@@ -5709,8 +6717,30 @@ public:
                         visit_expr(fc->m_args[0].m_value);
                     }
                     src << ")";
-                } else if (fn_name.find("_lcompilers_int_") == 0 ||
-                           fn_name.find("_lcompilers_nint_") == 0) {
+                } else if (fn_name.find("_lcompilers_nint_") == 0) {
+                    // Rounds half away from zero, as Fortran does.
+                    std::string target = gpu_type(fc->m_type);
+                    src << "((" << target << ")round(";
+                    if (fc->n_args > 0 && fc->m_args[0].m_value) {
+                        visit_expr(fc->m_args[0].m_value);
+                    }
+                    src << "))";
+                } else if (fn_name.find("_lcompilers_anint_") == 0
+                        || fn_name.find("_lcompilers_aint_") == 0) {
+                    // Rounds half away from zero, or toward zero, in the
+                    // argument's own type, then converts to the kind of
+                    // the result: one or two instructions, where the
+                    // lowered function tests the sign and the range (and
+                    // was left as a call where `nint` is spliced in).
+                    std::string target = gpu_type(fc->m_type);
+                    src << "((" << target << ")"
+                        << (fn_name.find("_lcompilers_anint_") == 0
+                            ? "round(" : "trunc(");
+                    if (fc->n_args > 0 && fc->m_args[0].m_value) {
+                        visit_expr(fc->m_args[0].m_value);
+                    }
+                    src << "))";
+                } else if (fn_name.find("_lcompilers_int_") == 0) {
                     std::string target = gpu_type(fc->m_type);
                     src << "((" << target << ")";
                     if (fc->n_args > 0 && fc->m_args[0].m_value) {
@@ -5776,14 +6806,20 @@ public:
                     }
                 } else if (fn_name.find("_lcompilers_min_") == 0 ||
                            fn_name.find("_lcompilers_min0_") == 0) {
-                    emit_min_max("min", fc->m_type,
-                        fc->n_args > 0 ? fc->m_args[0].m_value : nullptr,
-                        fc->n_args > 1 ? fc->m_args[1].m_value : nullptr);
+                    {
+                        std::vector<ASR::expr_t*> margs;
+                        for (size_t i = 0; i < fc->n_args; i++)
+                            margs.push_back(fc->m_args[i].m_value);
+                        emit_min_max("min", fc->m_type, margs);
+                    }
                 } else if (fn_name.find("_lcompilers_max_") == 0 ||
                            fn_name.find("_lcompilers_max0_") == 0) {
-                    emit_min_max("max", fc->m_type,
-                        fc->n_args > 0 ? fc->m_args[0].m_value : nullptr,
-                        fc->n_args > 1 ? fc->m_args[1].m_value : nullptr);
+                    {
+                        std::vector<ASR::expr_t*> margs;
+                        for (size_t i = 0; i < fc->n_args; i++)
+                            margs.push_back(fc->m_args[i].m_value);
+                        emit_min_max("max", fc->m_type, margs);
+                    }
                 } else if (fn_name.find("_lcompilers_merge_") == 0) {
                     // merge(tsource, fsource, mask) -> (mask ? tsource : fsource)
                     src << "(";
@@ -5801,6 +6837,23 @@ public:
                     // Resolve to actual function name
                     ASR::Function_t *fn = resolve_function(fc->m_name);
                     std::string call_name = fn ? device_function_name(fn) : fn_name;
+                    // An instruction a pass calls through an interface of
+                    // its own (gpu_dp4a.cpp: `__dp4a`, `__byte_perm`) takes
+                    // and gives the types of the interface; one whose C++
+                    // result is of another type, as the unsigned of
+                    // `__byte_perm`, is converted to the type of the call.
+                    bool instruction = fn && fn->n_body == 0
+                        && fn->m_return_var
+                        && ASRUtils::get_FunctionType(fn)->m_deftype
+                            == ASR::deftypeType::Interface
+                        && ASRUtils::get_FunctionType(fn)->m_abi
+                            == ASR::abiType::BindC
+                        && !ASRUtils::is_array(fc->m_type)
+                        && (ASRUtils::is_integer(*fc->m_type)
+                            || ASRUtils::is_real(*fc->m_type));
+                    if (instruction) {
+                        src << "((" << gpu_type(fc->m_type) << ")";
+                    }
                     src << sanitize_name(call_name) << "(";
                     bool first_arg = true;
                     for (size_t i = 0; i < fc->n_args; i++) {
@@ -5854,6 +6907,7 @@ public:
                         }
                     }
                     src << ")";
+                    if (instruction) src << ")";
                 }
                 break;
             }
@@ -5977,7 +7031,10 @@ public:
                 break;
             }
             case ASR::exprType::GpuThreadIndex: {
-                src << dialect.thread_index();
+                // In a kernel with lanes, the thread index numbers the
+                // iterations (gpu_vector_lanes.cpp).
+                src << (kernel_has_lanes() ? dialect.lane_thread_index()
+                    : dialect.thread_index());
                 break;
             }
             case ASR::exprType::GpuBlockIndex: {
@@ -5985,7 +7042,25 @@ public:
                 break;
             }
             case ASR::exprType::GpuBlockSize: {
-                src << dialect.block_size();
+                src << (kernel_has_lanes() ? dialect.lane_block_size()
+                    : dialect.block_size());
+                break;
+            }
+            case ASR::exprType::GpuLaneReduce: {
+                ASR::GpuLaneReduce_t *r =
+                    ASR::down_cast<ASR::GpuLaneReduce_t>(expr);
+                int op = r->m_op == ASR::reduction_opType::ReduceAdd ? 0
+                    : r->m_op == ASR::reduction_opType::ReduceMul ? 1
+                    : r->m_op == ASR::reduction_opType::ReduceMIN ? 2 : 3;
+                if (r->m_width > 0) {
+                    // The lanes of each group of `width` consecutive
+                    // lanes of a warp, all of which run the combination.
+                    src << dialect.lane_group_reduce(expr_str(r->m_arg), op,
+                        r->m_width);
+                    break;
+                }
+                src << dialect.lane_reduce(expr_str(r->m_arg), op,
+                    kernel_has_lanes(), kernel_has_block_lanes());
                 break;
             }
             case ASR::exprType::GpuLaneIndex: {
@@ -5998,9 +7073,11 @@ public:
                 // A logical travels as an integer.
                 if (ASRUtils::is_logical(*b->m_type)) {
                     src << "(" << dialect.lane_broadcast("(int)("
-                        + expr_str(b->m_arg) + ")") << " != 0)";
+                        + expr_str(b->m_arg) + ")", kernel_has_block_lanes())
+                        << " != 0)";
                 } else {
-                    src << dialect.lane_broadcast(expr_str(b->m_arg));
+                    src << dialect.lane_broadcast(expr_str(b->m_arg),
+                        kernel_has_block_lanes());
                 }
                 break;
             }
@@ -6491,9 +7568,11 @@ public:
                 src << ")";
             }
         } else if (id == static_cast<int64_t>(IEF::Min)) {
-            emit_min_max("min", f->m_type, f->m_args[0], f->m_args[1]);
+            emit_min_max("min", f->m_type,
+                std::vector<ASR::expr_t*>(f->m_args, f->m_args + f->n_args));
         } else if (id == static_cast<int64_t>(IEF::Max)) {
-            emit_min_max("max", f->m_type, f->m_args[0], f->m_args[1]);
+            emit_min_max("max", f->m_type,
+                std::vector<ASR::expr_t*>(f->m_args, f->m_args + f->n_args));
         } else if (id == static_cast<int64_t>(IEF::Real)) {
             // Real cast: just emit the argument with a float cast
             src << "((" << gpu_type(f->m_type) << ")(";

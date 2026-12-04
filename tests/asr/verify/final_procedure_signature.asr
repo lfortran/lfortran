@@ -32,6 +32,7 @@
               nil
               nil
               []
+              nil
             )
             "cleanup" (Function
               (SymbolTable
@@ -137,6 +138,7 @@
         "m"
         nil
         []
+        false
         false
         false
         false

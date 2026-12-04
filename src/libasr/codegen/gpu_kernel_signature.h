@@ -29,7 +29,60 @@ void ASRToGpuCVisitor<D>::emit_kernel_signature(const ASR::Function_t &kernel) {
         }
         src << "};\n\n";
     }
-    src << dialect.kernel_qualifier() << name << "(\n";
+    bool streams_rows = streams_strided_rows(kernel);
+    // A launch over one loop (a row of a matrix per thread) has few threads
+    // to hide the loads; one over two or more has plenty, and the registers
+    // of a deep unroll cost it more (a 4096 x 4096 matrix product loses 40%
+    // at 64).
+    size_t loop_dimensions = 0;
+    for (size_t i = 0; i < layout.n_scalars; i++) {
+        if (gpu_argument_name(layout.m_scalars[i], layout).rfind(
+                "__loop_end_", 0) == 0) {
+            loop_dimensions++;
+        }
+    }
+    kernel_streams_strided_rows = streams_rows && loop_dimensions <= 1;
+    kernel_lane_vectors = kernel.m_gpu->m_lanes != nullptr
+        && holds_wide_load(kernel.m_body, kernel.n_body);
+    // A kernel that reads vectors of 16 bytes may run an iteration on each
+    // block of caps.lanes_wide threads (gpu_vector_lanes.cpp), and its
+    // register bound is for blocks of that size; one whose arrays of the
+    // iteration the block shares, on blocks of as many threads as an
+    // iteration has lanes.
+    GpuDeviceCapabilities kernel_caps = gpu_device_capabilities(co.po);
+    int64_t kernel_threads = gpu_kernel_block_shared(kernel)
+        ? kernel.m_gpu->m_lanes_max
+        : kernel_lane_vectors && kernel_caps.lanes_wide > 0
+            && kernel.m_gpu->m_lanes_max == kernel_caps.lanes_wide
+        ? kernel_caps.lanes_wide : kernel_caps.threads_per_block;
+    // The bound on the registers of a kernel whose lanes read vectors is
+    // for many blocks per multiprocessor; one whose arrays of the iteration
+    // the block shares keeps the registers for the elements its lanes keep
+    // (gpu_vector_lanes.cpp, hold_elements), and has one version.
+    bool block_shared = gpu_kernel_block_shared(kernel);
+    int64_t lane_vectors = kernel_lane_vectors && !block_shared
+        ? std::max<int64_t>(1, gpu_wide_vectors_per_iteration(kernel)) : 0;
+    std::string qualifier = dialect.kernel_qualifier(kernel_threads,
+        streams_rows, lane_vectors);
+    // A kernel whose iteration is a whole block of lanes that read vectors
+    // of 16 bytes may have a second version for more blocks per
+    // multiprocessor (visit_device_kernel), the same source under its own
+    // name and qualifier.
+    kernel_variant = {};
+    if (kernel_lane_vectors && !block_shared && kernel_caps.lanes_wide > 0
+            && kernel.m_gpu->m_lanes_max == kernel_caps.lanes_wide) {
+        auto variant = dialect.occupancy_variant(kernel_threads, streams_rows,
+            lane_vectors);
+        if (!variant.first.empty()) {
+            kernel_variant.start = src.tellp();
+            kernel_variant.signature = qualifier + name + "(";
+            kernel_variant.qualifier = variant.first;
+            kernel_variant.name = name + "__blocks"
+                + std::to_string(variant.second);
+            kernel_variant.fixed_lanes = kernel_caps.lanes_wide;
+        }
+    }
+    src << qualifier << name << "(\n";
     kernel_params.clear();
     int slot = 0;
     bool previous = false;
@@ -87,6 +140,7 @@ void ASRToGpuCVisitor<D>::emit_kernel_signature(const ASR::Function_t &kernel) {
     }
     src << ")\n{\n";
     indent_level++;
+    dialect.emit_kernel_entry(src, get_indent());
     // The declarations ahead of the body are collected rather than written,
     // so that the kernel writes only those its body refers to.
     kernel_declarations.clear();
@@ -103,7 +157,8 @@ void ASRToGpuCVisitor<D>::emit_kernel_signature(const ASR::Function_t &kernel) {
     if (layout.m_lanes) {
         std::stringstream prologue;
         dialect.emit_lane_prologue(prologue, get_indent(),
-            ASRUtils::symbol_name(layout.m_lanes));
+            ASRUtils::symbol_name(layout.m_lanes),
+            kernel_fixed_lanes(kernel));
         kernel_declarations.push_back({{}, prologue.str()});
     }
     if (layout.m_packed) {
@@ -126,6 +181,7 @@ template <typename D>
 void ASRToGpuCVisitor<D>::bind_kernel_arguments(const ASR::Function_t &kernel) {
     const auto &layout = *kernel.m_gpu;
     current_kernel_layout = &layout;
+    current_fixed_lanes = kernel_fixed_lanes(kernel);
     func_array_size_params.clear();
     func_array_lb_params.clear();
     func_array_data_params.clear();

@@ -53,7 +53,10 @@ default stream ordering every copy and launch:
   slot keeps as well. What a launch leaves there is dead once it ends (a part
   the host reads back is read before the next launch is made), and the
   stream runs the launches one after another, so every launch of the kernel
-  uses the same memory, however many of them are still pending.
+  uses the same memory, however many of them are still pending. The memory
+  is zero when the slot gets it, so a kernel can keep a counter there that
+  each launch leaves zero, without a copy or a clear at each launch (the
+  combination of a reduction of elements of arrays, GpuReduceCombine).
 * Memory a launch may still use is freed only at the next sync.
 
 That is the copy memory model, which every device has. A device that shares
@@ -87,8 +90,10 @@ MANAGED_MIN_BYTES, such as an allocatable array, is managed memory:
 * The host does not change a range a pending launch reads before
   lfortran_gpu_wait, as in the unified model.
 * Freeing managed memory waits for every launch first.
-* Smaller allocations, and memory the allocator did not make (stack and
-  static arrays), keep the copy model.
+* Smaller allocations, the slots of a reduction (allocated between
+  lfortran_gpu_begin_host_allocations and lfortran_gpu_end_host_allocations),
+  and memory the allocator did not make (stack and static arrays), keep the
+  copy model.
 
 The model is chosen at the first allocation the allocator could make managed
 or when the runtime starts, whichever is first: LFORTRAN_GPU_MEMORY=copy,
@@ -131,6 +136,9 @@ typedef struct resident {
 
 // Ends the program with a message when `err` is an error.
 static void check(cudaError_t err, const char *what);
+// Makes the launches recorded for a graph (see "Replay of repeated launch
+// sequences" below) before anything else the runtime does on the device.
+static void replay_barrier(void);
 
 enum { MEMORY_UNCHOSEN = -1, MEMORY_COPY, MEMORY_UNIFIED, MEMORY_MANAGED };
 static int memory_model = MEMORY_UNCHOSEN;
@@ -139,9 +147,15 @@ static int memory_model = MEMORY_UNCHOSEN;
 static int unified_memory = 0;
 
 // The smallest allocation the managed memory model makes managed memory:
-// making managed memory costs much more than malloc, and copying a smaller
-// range at a launch costs little.
-enum { MANAGED_MIN_BYTES = 1 << 20 };
+// making managed memory costs much more than malloc (the cache of freed blocks
+// below spares a procedure that allocates at every call most of it), and
+// copying a smaller range at a launch costs little. But a smaller array that
+// the host looks at between kernels (a call of a procedure of the program,
+// which the compiler cannot look into) is copied back and forth around every
+// kernel, and a decode step full of such arrays was idle on the device for a
+// third of its time. So an array of 4 KB and more is managed memory; the
+// allocations of less than 1 MiB prefer the device (see managed_alloc).
+enum { MANAGED_MIN_BYTES = 4096 };
 
 // The managed allocations, sorted by address.
 typedef struct managed_range {
@@ -189,7 +203,7 @@ static int managed_contains(const void *p, size_t size) {
     return inside;
 }
 
-static int managed_record(void *p, size_t size) {
+static int managed_record(void *p, size_t size, int fresh) {
     managed_lock();
     if (n_managed == managed_capacity) {
         size_t capacity = managed_capacity ? 2*managed_capacity : 64;
@@ -206,7 +220,7 @@ static int managed_record(void *p, size_t size) {
     memmove(&managed[i + 1], &managed[i], (n_managed - i)*sizeof(managed_range));
     managed[i].base = (char *)p;
     managed[i].size = size;
-    managed[i].fresh = 1;
+    managed[i].fresh = fresh;
     n_managed++;
     managed_unlock();
     return 1;
@@ -229,6 +243,11 @@ static size_t managed_forget(void *p) {
     return size;
 }
 
+// Whether work was issued to the device since the last time the host waited
+// for it: a launch, an asynchronous copy or a prefetch. The host waits for the
+// device only then, however often the program asks it to sync.
+static int device_busy = 0;
+
 // Prefetches the `size` bytes of managed memory at `p` to `device`, on the
 // default stream. CUDA 13 names the destination by a location rather than a
 // device number; HIP keeps the device number.
@@ -241,6 +260,38 @@ static cudaError_t prefetch_to_device(const void *p, size_t size, int device) {
     return cudaMemPrefetchAsync(p, size, location, 0, 0);
 #else
     return cudaMemPrefetchAsync(p, size, device, 0);
+#endif
+}
+
+// The allocations of less than this many bytes are not prefetched but have
+// their pages given a home on the device.
+enum { MANAGED_PREFETCH_MIN_BYTES = 1 << 20 };
+
+// Makes the `size` bytes of managed memory at `p` live on `device`, and maps
+// them for the host: the pages a kernel writes stay on the device while the
+// host reads a few of them (the arrays it checks or samples), which are then
+// read in place across the bus instead of moved to the memory of the host
+// and faulted back by the next kernel. Without this, the small arrays of a
+// program that the host looks at between kernels were migrated back and forth,
+// and now and then a step of a program took 100 to 600 milliseconds instead of
+// 44.
+static void prefer_device(const void *p, size_t size, int device) {
+#if defined(LFORTRAN_GPU_HIP)
+    (void)p; (void)size; (void)device;
+#elif defined(CUDART_VERSION) && CUDART_VERSION >= 13000
+    struct cudaMemLocation on_device, on_host;
+    memset(&on_device, 0, sizeof(on_device));
+    memset(&on_host, 0, sizeof(on_host));
+    on_device.type = cudaMemLocationTypeDevice;
+    on_device.id = device;
+    on_host.type = cudaMemLocationTypeHost;
+    (void)cudaMemAdvise(p, size, cudaMemAdviseSetPreferredLocation, on_device);
+    (void)cudaMemAdvise(p, size, cudaMemAdviseSetAccessedBy, on_host);
+#elif defined(CUDART_VERSION)
+    (void)cudaMemAdvise(p, size, cudaMemAdviseSetPreferredLocation, device);
+    (void)cudaMemAdvise(p, size, cudaMemAdviseSetAccessedBy, cudaCpuDeviceId);
+#else
+    (void)p; (void)size; (void)device;
 #endif
 }
 
@@ -263,7 +314,102 @@ static void managed_to_device(void *p, size_t size) {
     int device = 0;
     check(cudaGetDevice(&device), "cudaGetDevice");
     check(prefetch_to_device(base, length, device), "cudaMemPrefetchAsync");
+    device_busy = 1;
     (void)size;
+}
+
+
+// Fills the `length` bytes at `dst`, the start of or inside a managed
+// allocation no launch has used yet, with `fill`, and puts them on the device.
+// Filling such an array from the host makes the driver map every page of it on
+// the host first (about 20 GB/s) and the first launch then move it all to the
+// device. Here the allocation is placed on the device first, and `fill`
+// (which reads at most `n` bytes of the data at `offset` into `buffer`, and
+// returns the bytes it read) reads into page-locked buffers that are copied to
+// the device while the next one is read: about 35 GB/s, and the array is on the
+// device when the call returns. Returns the bytes filled, or -1 and nothing
+// done when the memory is not such an array or the buffers cannot be made.
+typedef int64_t (*lfortran_gpu_fill_t)(void *context, char *buffer,
+    int64_t n, int64_t offset);
+
+enum { STAGE_BUFFERS = 4, STAGE_BYTES = 32 << 20 };
+static char *stage_buffer[STAGE_BUFFERS];
+static cudaEvent_t stage_event[STAGE_BUFFERS];
+static volatile int stage_lock_word = 0;
+#if defined(__GNUC__)
+static void stage_lock(void) {
+    while (__sync_lock_test_and_set(&stage_lock_word, 1)) {}
+}
+static void stage_unlock(void) {
+    __sync_lock_release(&stage_lock_word);
+}
+#else
+static void stage_lock(void) {}
+static void stage_unlock(void) {}
+#endif
+
+#ifdef __cplusplus
+extern "C"
+#endif
+int64_t lfortran_gpu_fill_managed(void *dst, int64_t length,
+        lfortran_gpu_fill_t fill, void *context) {
+    if (n_managed == 0 || length <= 0) return -1;
+    stage_lock();
+    int64_t result = -1, done = 0;
+    int chunks = 0, device = 0, usable = 0;
+    size_t i = 0, size = 0;
+    char *base = NULL;
+    if (!stage_buffer[0]) {
+        for (int i = 0; i < STAGE_BUFFERS; i++) {
+            if (cudaMallocHost((void **)&stage_buffer[i], STAGE_BYTES)
+                    != cudaSuccess || cudaEventCreate(&stage_event[i])
+                    != cudaSuccess) {
+                for (int j = 0; j <= i; j++) {
+                    if (stage_buffer[j]) cudaFreeHost(stage_buffer[j]);
+                    stage_buffer[j] = NULL;
+                }
+                goto done;
+            }
+        }
+    }
+    managed_lock();
+    i = managed_upper(dst);
+    usable = i > 0 && managed[i - 1].fresh
+        && (char *)dst + length <= managed[i - 1].base + managed[i - 1].size;
+    base = usable ? managed[i - 1].base : NULL;
+    size = usable ? managed[i - 1].size : 0;
+    if (usable) managed[i - 1].fresh = 0;
+    managed_unlock();
+    if (!usable) goto done;
+    check(cudaGetDevice(&device), "cudaGetDevice");
+    check(prefetch_to_device(base, size, device), "cudaMemPrefetchAsync");
+    device_busy = 1;
+    while (done < length) {
+        int b = chunks % STAGE_BUFFERS;
+        // The copy that used the buffer last is finished before it is reused.
+        if (chunks >= STAGE_BUFFERS) {
+            check(cudaEventSynchronize(stage_event[b]), "cudaEventSynchronize");
+        }
+        int64_t n = length - done;
+        if (n > STAGE_BYTES) n = STAGE_BYTES;
+        int64_t got = fill(context, stage_buffer[b], n, done);
+        if (got <= 0) break;
+        check(cudaMemcpyAsync((char *)dst + done, stage_buffer[b], (size_t)got,
+            cudaMemcpyHostToDevice, 0), "cudaMemcpyAsync H2D");
+        check(cudaEventRecord(stage_event[b], 0), "cudaEventRecord");
+        done += got;
+        chunks++;
+        if (got < n) break;
+    }
+    // Every copy is finished before the buffers are used again or the caller
+    // looks at the data.
+    for (int j = 0; j < STAGE_BUFFERS && j < chunks; j++) {
+        check(cudaEventSynchronize(stage_event[j]), "cudaEventSynchronize");
+    }
+    result = done;
+done:
+    stage_unlock();
+    return result;
 }
 
 static size_t managed_size(void *p) {
@@ -290,6 +436,14 @@ typedef struct slot_cache {
 typedef struct kernel_entry {
     const char *name;
     kernel_func_t func;
+    // A second version of the kernel, held to fewer registers so that more
+    // of its blocks share a multiprocessor (the kernel source registers it
+    // with lfortran_gpu_register_kernel_variant), or NULL. `occupancy`
+    // holds how many blocks of `occupancy_threads` threads of each version
+    // share one (launch_version).
+    kernel_func_t variant;
+    int occupancy_threads;
+    int occupancy[2];
     slot_cache cache;
 } kernel_entry;
 static kernel_entry **kernel_registry = NULL;
@@ -332,6 +486,20 @@ void lfortran_gpu_register_kernel(const char *name, kernel_func_t func) {
     kernel_registry[n_registered++] = entry;
 }
 
+// The kernel registered last under `name` has a second version, `func`.
+#ifdef __cplusplus
+extern "C"
+#endif
+void lfortran_gpu_register_kernel_variant(const char *name,
+        kernel_func_t func) {
+    for (int i = n_registered; i-- > 0;) {
+        if (strcmp(kernel_registry[i]->name, name) == 0) {
+            kernel_registry[i]->variant = func;
+            return;
+        }
+    }
+}
+
 typedef struct scalar_arg {
     void *data;
     size_t size;
@@ -345,6 +513,7 @@ enum { ARG_NONE = 0, ARG_BUFFER, ARG_SCALAR, ARG_SCRATCH };
 
 struct lfortran_gpu_kernel {
     kernel_func_t func;
+    kernel_entry *entry;
     lfortran_gpu_ctx *ctx;
     void *buffer_host_ptrs[MAX_ARGS];
     void *buffer_device_ptrs[MAX_ARGS];
@@ -367,10 +536,172 @@ static void check(cudaError_t err, const char *what) {
     }
 }
 
+// How many times the host waited for the device: a freed block is reused once
+// the host has waited since it was freed.
+static uint64_t sync_epoch = 0;
+
+static void device_synchronize(void) {
+    replay_barrier();
+    if (!device_busy) return;
+    device_busy = 0;
+    check(cudaDeviceSynchronize(), "cudaDeviceSynchronize");
+    sync_epoch++;
+}
+
+// Device memory comes from a cache of freed blocks, since cudaMalloc and
+// cudaFree cost tens of microseconds and the device heap is rebuilt at every
+// call of a procedure that has a temporary array. A block is rounded up to a
+// size class (four to each power of two) and returned to its class when it is
+// freed; it goes back to the driver only when the cache is full, when it is
+// too large to cache, or when the driver is out of memory.
+enum { POOL_MIN_BYTES = 512, POOL_CLASSES = 128 };
+static const size_t POOL_MAX_BLOCK_BYTES = (size_t)256 << 20;
+static const size_t POOL_MAX_CACHED_BYTES = (size_t)2048 << 20;
+
+typedef struct device_block {
+    void *ptr;
+    size_t size;
+} device_block;
+
+// The blocks the driver handed out and that are not freed yet, in a hash table
+// (open addressing, keyed by address): the size of a block is not known when
+// it is freed.
+static device_block *live_blocks = NULL;
+static size_t live_capacity = 0;
+static size_t n_live = 0;
+static device_block free_blocks[POOL_CLASSES][1024];
+static int n_free_blocks[POOL_CLASSES];
+static size_t cached_bytes = 0;
+
+static size_t block_slot(const void *p, size_t capacity) {
+    uintptr_t a = (uintptr_t)p;
+    a ^= a >> 17;
+    a *= (uintptr_t)0x9E3779B97F4A7C15ull;
+    return (size_t)(a >> 7) & (capacity - 1);
+}
+
+static void live_insert(void *p, size_t size) {
+    if ((n_live + 1) * 2 > live_capacity) {
+        size_t capacity = live_capacity ? 2 * live_capacity : 1024;
+        device_block *grown = (device_block*)calloc(capacity,
+            sizeof(device_block));
+        if (!grown) {
+            fprintf(stderr, "lfortran_gpu: out of memory\n");
+            exit(1);
+        }
+        for (size_t i = 0; i < live_capacity; i++) {
+            if (!live_blocks[i].ptr) continue;
+            size_t j = block_slot(live_blocks[i].ptr, capacity);
+            while (grown[j].ptr) j = (j + 1) & (capacity - 1);
+            grown[j] = live_blocks[i];
+        }
+        free(live_blocks);
+        live_blocks = grown;
+        live_capacity = capacity;
+    }
+    size_t j = block_slot(p, live_capacity);
+    while (live_blocks[j].ptr) j = (j + 1) & (live_capacity - 1);
+    live_blocks[j].ptr = p;
+    live_blocks[j].size = size;
+    n_live++;
+}
+
+// Removes the block at `p` from the table and returns its size, or 0.
+static size_t live_remove(void *p) {
+    if (!live_capacity) return 0;
+    size_t j = block_slot(p, live_capacity);
+    while (live_blocks[j].ptr) {
+        if (live_blocks[j].ptr == p) {
+            size_t size = live_blocks[j].size;
+            live_blocks[j].ptr = NULL;
+            n_live--;
+            // Shift back the entries that probed past the hole.
+            size_t hole = j;
+            for (size_t k = (j + 1) & (live_capacity - 1); live_blocks[k].ptr;
+                    k = (k + 1) & (live_capacity - 1)) {
+                size_t home = block_slot(live_blocks[k].ptr, live_capacity);
+                if (((k - home) & (live_capacity - 1))
+                        >= ((k - hole) & (live_capacity - 1))) {
+                    live_blocks[hole] = live_blocks[k];
+                    live_blocks[k].ptr = NULL;
+                    hole = k;
+                }
+            }
+            return size;
+        }
+        j = (j + 1) & (live_capacity - 1);
+    }
+    return 0;
+}
+
+// The size class of `size` and the size of the blocks in it.
+static int pool_class(size_t size, size_t *block_size) {
+    size_t n = POOL_MIN_BYTES;
+    int c = 0;
+    while (n < size) {
+        // Four classes to each power of two: n, 5n/4, 3n/2, 7n/4.
+        size_t step = n / 4 ? n / 4 : 1;
+        for (int i = 0; i < 4 && n < size; i++) { n += step; c++; }
+        if (n < size && n > ((size_t)1 << 62)) break;
+    }
+    *block_size = n;
+    return c;
+}
+
+static void pool_flush(void) {
+    for (int c = 0; c < POOL_CLASSES; c++) {
+        for (int i = 0; i < n_free_blocks[c]; i++) {
+            (void)cudaFree(free_blocks[c][i].ptr);
+        }
+        n_free_blocks[c] = 0;
+    }
+    cached_bytes = 0;
+}
+
 static void* device_alloc(size_t size) {
+    if (size == 0) size = 1;
+    size_t block_size = size;
+    int c = -1;
+    if (size <= POOL_MAX_BLOCK_BYTES) {
+        c = pool_class(size, &block_size);
+        if (c >= POOL_CLASSES) c = -1;
+    }
+    if (c >= 0 && n_free_blocks[c] > 0) {
+        device_block b = free_blocks[c][--n_free_blocks[c]];
+        cached_bytes -= b.size;
+        live_insert(b.ptr, b.size);
+        return b.ptr;
+    }
     void *d_ptr = NULL;
-    check(cudaMalloc(&d_ptr, size), "cudaMalloc");
+    cudaError_t err = cudaMalloc(&d_ptr, block_size);
+    if (err != cudaSuccess && cached_bytes > 0) {
+        pool_flush();
+        err = cudaMalloc(&d_ptr, block_size);
+    }
+    check(err, "cudaMalloc");
+    live_insert(d_ptr, block_size);
     return d_ptr;
+}
+
+// Gives the block at `d_ptr` back: to the cache, or to the driver.
+static void device_release(void *d_ptr) {
+    size_t block_size = live_remove(d_ptr);
+    if (block_size == 0) {
+        check(cudaFree(d_ptr), "cudaFree");
+        return;
+    }
+    size_t unused;
+    int c = block_size <= POOL_MAX_BLOCK_BYTES
+        ? pool_class(block_size, &unused) : -1;
+    if (c < 0 || c >= POOL_CLASSES || n_free_blocks[c] == 1024
+            || cached_bytes + block_size > POOL_MAX_CACHED_BYTES) {
+        check(cudaFree(d_ptr), "cudaFree");
+        return;
+    }
+    free_blocks[c][n_free_blocks[c]].ptr = d_ptr;
+    free_blocks[c][n_free_blocks[c]].size = block_size;
+    n_free_blocks[c]++;
+    cached_bytes += block_size;
 }
 
 static void sync_all(void);
@@ -404,9 +735,10 @@ static void remove_entry(int i) {
 static void end_wait_period(void);
 
 static void sync_all(void) {
+    replay_barrier();
     n_syncs++;
     pending_in_place_reads = 0;
-    check(cudaDeviceSynchronize(), "cudaDeviceSynchronize");
+    device_synchronize();
     end_wait_period();
     for (int i = 0; i < n_entries; i++) {
         if (!entries[i].used || !entries[i].dirty) continue;
@@ -417,7 +749,7 @@ static void sync_all(void) {
         entries[i].dirty = 0;
     }
     for (int i = 0; i < n_deferred; i++) {
-        check(cudaFree(deferred_free[i]), "cudaFree");
+        device_release(deferred_free[i]);
     }
     n_deferred = 0;
 }
@@ -504,8 +836,10 @@ static void* resident_for_write(void *host, size_t size, int discard) {
         e->fresh = 0;
     }
     if (!discard && !e->fresh) {
+        replay_barrier();
         check(cudaMemcpyAsync(e->device, host, size, cudaMemcpyHostToDevice,
             0), "cudaMemcpyAsync H2D");
+        device_busy = 1;
     }
     e->dirty = 1;
     e->fresh = 0;
@@ -524,8 +858,10 @@ static void* kept_read(void *host, size_t size) {
         e->fresh = 0;
     }
     if (!e->fresh) {
+        replay_barrier();
         check(cudaMemcpyAsync(e->device, host, size, cudaMemcpyHostToDevice,
             0), "cudaMemcpyAsync H2D");
+        device_busy = 1;
         e->fresh = 1;
     }
     return e->device;
@@ -551,6 +887,82 @@ static void* slot_buffer(slot_cache *cache, int idx, size_t size) {
     cache->buffers[idx] = device_alloc(length);
     cache->capacities[idx] = length;
     return cache->buffers[idx];
+}
+
+
+// Small arrays a launch only reads, such as the weights of one layer of a
+// model, are copied to the device once and kept: the host bytes are compared
+// with a shadow of what the device holds, which costs a few nanoseconds, and
+// the copy is made again only when they differ. A copy for each launch costs
+// a stream operation each, which leaves the device idle between the kernels
+// of a short sequence. The entries live until the runtime shuts down.
+enum { SMALL_READ_ENTRIES = 4096 };
+static const size_t SMALL_READ_MAX_BYTES = 16 * 1024;
+static const size_t SMALL_READ_MAX_TOTAL_BYTES = (size_t)64 << 20;
+typedef struct small_read_entry {
+    const void *host;
+    size_t size;
+    void *device;
+    void *shadow;
+} small_read_entry;
+static small_read_entry small_reads[SMALL_READ_ENTRIES];
+static size_t small_read_bytes = 0;
+
+// The device copy of the `size` bytes at `host`, up to date, or NULL when the
+// range is not kept (too large, or no room).
+static void* small_read(const void *host, size_t size) {
+    // LFORTRAN_GPU_SMALL_READS=0 turns the cache off.
+    static int enabled = -1;
+    if (enabled < 0) {
+        const char *value = getenv("LFORTRAN_GPU_SMALL_READS");
+        enabled = !(value && value[0] == '0');
+    }
+    if (!enabled || size > SMALL_READ_MAX_BYTES) return NULL;
+    size_t h = ((uintptr_t)host >> 4) * 11400714819323198485ull;
+    h = (h >> 20) & (SMALL_READ_ENTRIES - 1);
+    for (size_t probe = 0; probe < 16; probe++) {
+        small_read_entry *e = &small_reads[(h + probe) & (SMALL_READ_ENTRIES - 1)];
+        if (e->host == host) {
+            if (e->size == size && memcmp(e->shadow, host, size) == 0) {
+                return e->device;
+            }
+            if (e->size != size) {
+                if (small_read_bytes + size > SMALL_READ_MAX_TOTAL_BYTES + e->size) return NULL;
+                void *shadow = malloc(size);
+                if (!shadow) return NULL;
+                free_later(e->device);
+                free(e->shadow);
+                small_read_bytes += size;
+                small_read_bytes -= e->size;
+                e->shadow = shadow;
+                e->size = size;
+                e->device = device_alloc(size);
+            }
+            memcpy(e->shadow, host, size);
+            replay_barrier();
+            check(cudaMemcpyAsync(e->device, e->shadow, size,
+                cudaMemcpyHostToDevice, 0), "cudaMemcpyAsync H2D");
+            device_busy = 1;
+            return e->device;
+        }
+        if (!e->host) {
+            if (small_read_bytes + size > SMALL_READ_MAX_TOTAL_BYTES) return NULL;
+            void *shadow = malloc(size);
+            if (!shadow) return NULL;
+            e->host = host;
+            e->size = size;
+            e->shadow = shadow;
+            e->device = device_alloc(size);
+            small_read_bytes += size;
+            memcpy(shadow, host, size);
+            replay_barrier();
+            check(cudaMemcpyAsync(e->device, shadow, size,
+                cudaMemcpyHostToDevice, 0), "cudaMemcpyAsync H2D");
+            device_busy = 1;
+            return e->device;
+        }
+    }
+    return NULL;
 }
 
 // The memory model of the device (see the comment at the top of this file),
@@ -666,13 +1078,104 @@ typedef struct host_allocator {
 // is not managed.
 static host_allocator previous_allocator;
 
+// Managed memory comes from a cache of freed blocks too: cudaMallocManaged
+// and cudaFree cost tens of microseconds, and a procedure with an automatic
+// array (or one that allocates a temporary) pays them at every call, with the
+// device heap rebuilt each time. A block is rounded up to a size class (the
+// classes of the device memory cache) and returned to its class when it is
+// freed. It goes back to the driver only when its class is full, when the
+// cache holds too much, when it is too large to cache, or when the driver is
+// out of memory. The recorded size of a block is the size of the whole block.
+// A launch that is still pending may use a block when it is freed, so a block
+// is handed out again only after the host has waited for the device since (or
+// when the device has no work pending): the free does not wait for the device,
+// and the host runs ahead of the device through the launches of a procedure
+// that allocates temporaries.
+typedef struct managed_free_block {
+    void *ptr;
+    size_t size;
+    uint64_t epoch;
+} managed_free_block;
+enum { MANAGED_POOL_PER_CLASS = 1024 };
+static managed_free_block managed_free_blocks[POOL_CLASSES][MANAGED_POOL_PER_CLASS];
+static int n_managed_free_blocks[POOL_CLASSES];
+static size_t managed_cached_bytes = 0;
+static const size_t MANAGED_MAX_BLOCK_BYTES = (size_t)256 << 20;
+static const size_t MANAGED_MAX_CACHED_BYTES = (size_t)1024 << 20;
+
+// Gives every cached block back to the driver.
+static void managed_cache_flush(void) {
+    device_synchronize();
+    managed_lock();
+    for (int c = 0; c < POOL_CLASSES; c++) {
+        for (int i = 0; i < n_managed_free_blocks[c]; i++) {
+            (void)cudaFree(managed_free_blocks[c][i].ptr);
+        }
+        n_managed_free_blocks[c] = 0;
+    }
+    managed_cached_bytes = 0;
+    managed_unlock();
+}
+
+// The depth of lfortran_gpu_begin_host_allocations calls not yet ended: the
+// allocations made meanwhile are memory of the host. They are the slots of a
+// reduction, which the host reads right after every launch: as managed memory
+// the host's reads would fault each page over from the device, and the next
+// launch's writes fault it back (a dot product of POT3D took 400 microseconds
+// instead of 40), while the copy model copies the slots back in one go.
+#if defined(__GNUC__)
+static __thread int host_allocations = 0;
+#else
+static int host_allocations = 0;
+#endif
+
+void lfortran_gpu_begin_host_allocations(void) {
+    host_allocations++;
+}
+
+void lfortran_gpu_end_host_allocations(void) {
+    if (host_allocations > 0) host_allocations--;
+}
+
 static void* managed_alloc(void *context, int64_t size) {
-    if (size >= MANAGED_MIN_BYTES
+    if (size >= MANAGED_MIN_BYTES && host_allocations == 0
             && current_memory_model() == MEMORY_MANAGED) {
+        size_t block_size = (size_t)size;
+        int c = -1;
+        if (block_size <= MANAGED_MAX_BLOCK_BYTES) {
+            c = pool_class(block_size, &block_size);
+            if (c >= POOL_CLASSES) { c = -1; block_size = (size_t)size; }
+        }
         void *p = NULL;
-        if (cudaMallocManaged(&p, (size_t)size, cudaMemAttachGlobal)
-                == cudaSuccess && p) {
-            if (managed_record(p, (size_t)size)) return p;
+        if (c >= 0) {
+            managed_lock();
+            for (int i = n_managed_free_blocks[c]; i-- > 0;) {
+                managed_free_block *b = &managed_free_blocks[c][i];
+                if (b->epoch < sync_epoch || !device_busy) {
+                    p = b->ptr;
+                    *b = managed_free_blocks[c][--n_managed_free_blocks[c]];
+                    managed_cached_bytes -= block_size;
+                    break;
+                }
+            }
+            managed_unlock();
+            if (p) {
+                if (managed_record(p, block_size,
+                        block_size >= MANAGED_PREFETCH_MIN_BYTES)) return p;
+                (void)cudaFree(p);
+                p = NULL;
+            }
+        }
+        cudaError_t err = cudaMallocManaged(&p, block_size,
+            cudaMemAttachGlobal);
+        if (err != cudaSuccess && managed_cached_bytes > 0) {
+            managed_cache_flush();
+            err = cudaMallocManaged(&p, block_size, cudaMemAttachGlobal);
+        }
+        if (err == cudaSuccess && p) {
+            int large = block_size >= MANAGED_PREFETCH_MIN_BYTES;
+            if (!large) prefer_device(p, block_size, 0);
+            if (managed_record(p, block_size, large)) return p;
             (void)cudaFree(p);
         }
     }
@@ -680,9 +1183,30 @@ static void* managed_alloc(void *context, int64_t size) {
 }
 
 static void managed_dealloc(void *context, void *ptr) {
-    if (managed_forget(ptr)) {
+    size_t block_size = managed_forget(ptr);
+    if (block_size) {
+        size_t unused = 0;
+        int c = block_size <= MANAGED_MAX_BLOCK_BYTES
+            ? pool_class(block_size, &unused) : -1;
+        if (c >= 0 && c < POOL_CLASSES && unused == block_size) {
+            int cached = 0;
+            managed_lock();
+            if (n_managed_free_blocks[c] < MANAGED_POOL_PER_CLASS
+                    && managed_cached_bytes + block_size
+                        <= MANAGED_MAX_CACHED_BYTES) {
+                managed_free_block *b
+                    = &managed_free_blocks[c][n_managed_free_blocks[c]++];
+                b->ptr = ptr;
+                b->size = block_size;
+                b->epoch = sync_epoch;
+                managed_cached_bytes += block_size;
+                cached = 1;
+            }
+            managed_unlock();
+            if (cached) return;
+        }
         // A pending launch may still use the memory.
-        (void)cudaDeviceSynchronize();
+        device_synchronize();
         (void)cudaFree(ptr);
         return;
     }
@@ -721,9 +1245,25 @@ static host_allocator *program_allocator(void) {
 }
 #endif
 
+// Only a program on Linux reads a file through the stream that calls it, and
+// a Mach-O link does not accept an undefined weak reference.
+#if !defined(__APPLE__)
+#ifdef __cplusplus
+extern "C"
+#endif
+void _lfortran_set_gpu_fill(int64_t (*function)(void *, int64_t,
+    int64_t (*)(void *, char *, int64_t, int64_t), void *))
+    __attribute__((weak));
+#endif
+
 __attribute__((constructor)) static void install_managed_allocator(void) {
     host_allocator *a = program_allocator();
     if (!a || a->alloc == managed_alloc) return;
+#if !defined(__APPLE__)
+    if (_lfortran_set_gpu_fill) {
+        _lfortran_set_gpu_fill(lfortran_gpu_fill_managed);
+    }
+#endif
     previous_allocator = *a;
     a->alloc = managed_alloc;
     a->realloc_func = managed_realloc;
@@ -737,6 +1277,23 @@ __attribute__((constructor)) static void install_managed_allocator(void) {
 // model without the user setting HSA_XNACK=1.
 __attribute__((constructor)) static void enable_xnack(void) {
     lfortran_gpu_hip_enable_xnack();
+}
+#endif
+
+#if defined(__GNUC__) && !defined(LFORTRAN_GPU_HIP) \
+    && !defined(LFORTRAN_CUDA_CPU_EMULATION) && !defined(LFORTRAN_GPU_LAZY_INIT)
+// Before the program: the CUDA context of the device is created at the first
+// CUDA call, which costs 0.25-0.3 s on an H200. Made lazily, it is the first
+// managed allocation or the first launch that pays it, inside the timers of a
+// program that times itself (as an nvfortran program that selects its device
+// first does not), although the program takes as long either way. It is
+// created on the main thread: in a thread started here, cudaSetDevice could
+// run before the CUDA runtime was ready and crash. Without a device nothing
+// is done, and the first use reports the error. A program linked with
+// `--gpu-lazy-init` (LFORTRAN_GPU_LAZY_INIT) leaves the context to the first
+// use.
+__attribute__((constructor)) static void create_context_early(void) {
+    if (cudaSetDevice(0) == cudaSuccess) (void)cudaFree(0);
 }
 #endif
 
@@ -761,6 +1318,9 @@ void lfortran_gpu_shutdown(lfortran_gpu_ctx* ctx) {
     }
     memset(entries, 0, sizeof(entries));
     n_entries = 0;
+    for (int i = 0; i < SMALL_READ_ENTRIES; i++) free(small_reads[i].shadow);
+    memset(small_reads, 0, sizeof(small_reads));
+    small_read_bytes = 0;
     // The reset frees the managed allocations too.
     managed_lock();
     n_managed = 0;
@@ -792,6 +1352,7 @@ lfortran_gpu_kernel* lfortran_gpu_load_kernel(
 
     lfortran_gpu_kernel *k = (lfortran_gpu_kernel*)calloc(1, sizeof(lfortran_gpu_kernel));
     k->func = kernel_registry[entry]->func;
+    k->entry = kernel_registry[entry];
     k->ctx = ctx;
     k->n_args = 0;
     k->cache = &kernel_registry[entry]->cache;
@@ -858,6 +1419,650 @@ void lfortran_gpu_set_scalar_arg(lfortran_gpu_kernel* k, int idx,
     k->scalar_args[idx].size = size;
     k->kind[idx] = ARG_SCALAR;
     if (idx >= k->n_args) k->n_args = idx + 1;
+}
+
+/*
+Replay of repeated launch sequences as CUDA graphs.
+
+A program that runs the same kernels in the same order again and again (the
+layers of a model for every token, the steps of a time loop) launches each
+of them with a stream operation, and the device spends time between the
+kernels of the stream processing each launch. A graph of the same kernels,
+launched once, runs them back to back. So the runtime watches the launches
+for a sequence that repeats, and replays the repetitions of it as graphs:
+
+* The launches are numbered, and the runtime keeps the kernel and block size
+  of the last REPLAY_HISTORY of them. When a kernel is launched for the third
+  time at the same distance P from its last launch, and the P launches
+  before the last are the P launches since (the same kernels, with the same
+  block sizes, in the same order), the sequence of those P launches is a
+  cycle, which the runtime expects to repeat from this launch on. A cycle
+  that failed to repeat twice is not expected again; a longer cycle replaces
+  a shorter one (the layers of a model repeat within a token, the tokens
+  repeat as a whole).
+* The launches of an expected cycle are not made: their kernel, grid and
+  arguments are recorded, and every `chunk` of them is launched as one
+  graph once its last launch is recorded. While the host waits for the
+  device at every repetition, the first two launches are made as they come
+  and the chunks have 4, 8, ... up to 256 launches, so that the device
+  starts on the first ones while the host records the next; once the host
+  is ahead of the device (the previous repetition still runs when the next
+  is recorded) for two repetitions in a row, the whole cycle is one chunk,
+  whose kernels the device runs back to back. A chunk has two graphs, which
+  the repetitions use in turn: the first two capture them on a stream of
+  their own and instantiate them, and later ones set the grid and the
+  arguments of each kernel node that differ from what the graph holds
+  (cudaGraphExecKernelNodeSetParams), while the other graph may still be
+  pending, and launch it. The graphs run on the default stream, as every
+  launch and copy of this runtime, and keep the overlap of consecutive
+  kernels (--gpu-overlap) as programmatic edges. On an H200, a decode step
+  of Qwen3.8-27B (452 launches, the host ahead) went from 8.86 to 8.82 ms.
+* A launch that is not the expected one makes the recorded launches of the
+  chunk (none of which has run) and itself be launched as usual, and ends
+  the cycle.
+* Anything else the runtime does on the device -- a copy, a free, a
+  wait -- first launches the recorded launches as usual
+  (replay_barrier): it must come after them, as it would have. The rest of
+  the chunk is then launched as usual too; a chunk that a barrier interrupts
+  twice is never recorded again, and a cycle in one chunk goes back to
+  chunks for good. A prefetch or a fill of managed memory no launch has
+  used yet needs no barrier. What the host does in memory a kernel uses
+  it does after a wait or a sync (gpu_launch_sync.cpp), which is such a
+  barrier, so a recorded launch sees the memory as it would have.
+
+LFORTRAN_GPU_GRAPHS=0 turns the replay off.
+*/
+
+// Whether launches overlap the end of the kernel before them (--gpu-overlap
+// on an sm_90 or newer device).
+static int replay_overlap = 0;
+
+static void issue_launch(kernel_func_t func, dim3 grid, dim3 block,
+        void **args, cudaStream_t stream) {
+#ifdef LFORTRAN_GPU_OVERLAP
+    if (replay_overlap) {
+        cudaLaunchConfig_t cfg;
+        memset(&cfg, 0, sizeof(cfg));
+        cfg.gridDim = grid;
+        cfg.blockDim = block;
+        cfg.stream = stream;
+        cudaLaunchAttribute attr[1];
+        attr[0].id = cudaLaunchAttributeProgrammaticStreamSerialization;
+        attr[0].val.programmaticStreamSerializationAllowed = 1;
+        cfg.attrs = attr;
+        cfg.numAttrs = 1;
+        check(cudaLaunchKernelExC(&cfg, (const void*)func, args),
+            "cudaLaunchKernelExC");
+        device_busy = 1;
+        return;
+    }
+#endif
+    check(cudaLaunchKernel((const void*)func, grid, block, args, 0, stream),
+        "cudaLaunchKernel");
+    device_busy = 1;
+}
+
+#if !defined(LFORTRAN_CUDA_CPU_EMULATION) && !defined(LFORTRAN_GPU_HIP)
+
+enum {
+    REPLAY_HISTORY = 1 << 14,
+    REPLAY_MIN_PERIOD = 4,
+    REPLAY_MAX_PERIOD = 4096,
+    REPLAY_CHUNK_MAX = 256,
+    REPLAY_FAILED = 8,
+    // Repetitions in a row with the host ahead (behind) before the cycle is
+    // launched as one graph (in chunks again).
+    REPLAY_SWITCH = 2,
+};
+
+// A launch: the kernel, its grid and block, and the values of its
+// arguments, one after another.
+typedef struct replay_launch {
+    kernel_func_t func;
+    dim3 grid, block;
+    int n_args;
+    size_t sizes[MAX_ARGS];
+    unsigned char *bytes;
+    size_t capacity;
+} replay_launch;
+
+// A chunk of the cycle, launched as one graph. It has two, used by the
+// repetitions in turn, so that the arguments of one can be set while the
+// other is still pending.
+typedef struct replay_chunk {
+    int start, end;
+    cudaGraph_t graph[2];
+    cudaGraphExec_t exec[2];
+    // Launch as usual: the first launches of the cycle, a chunk that
+    // barriers interrupt, or one whose graph could not be made.
+    int direct;
+    int interrupted;
+} replay_chunk;
+
+typedef struct replay_kernel {
+    kernel_func_t func;
+    // The two last launches of the kernel, plus one (0: none).
+    long long last[2];
+    // The periods at which a cycle starting at the kernel failed to repeat,
+    // and how often.
+    int failed_period[REPLAY_FAILED];
+    int failed_count[REPLAY_FAILED];
+} replay_kernel;
+
+static int replay_enabled = -1;
+static long long replay_launches = 0;
+static kernel_func_t replay_history_func[REPLAY_HISTORY];
+static dim3 replay_history_block[REPLAY_HISTORY];
+// The cycle expected: its period (0: none), the kernel it starts at (an
+// index into replay_kernels, which grows), the position of the next launch
+// in it, the launches recorded (`pending`), and, for each of the two graphs
+// of a chunk, the arguments it holds (`applied`) and its nodes.
+static int replay_period = 0;
+static int replay_start = 0;
+static int replay_pos = 0;
+static kernel_func_t *replay_expected_func = NULL;
+static dim3 *replay_expected_block = NULL;
+static replay_launch *replay_pending = NULL;
+static replay_launch *replay_applied[2] = {NULL, NULL};
+static cudaGraphNode_t *replay_nodes[2] = {NULL, NULL};
+static size_t replay_records = 0;
+static replay_chunk *replay_chunks = NULL;
+static int replay_n_chunks = 0;
+// The repetition being recorded, counted from the start of the cycle.
+static long long replay_iteration = 0;
+// The chunk of the next launch, and whether its launches are made as usual
+// in this repetition (a barrier interrupted it).
+static int replay_chunk_at = 0;
+static int replay_chunk_direct = 0;
+// Whether the cycle is one chunk, and how many repetitions in a row found
+// the host ahead of the device, or behind it: the previous repetition still
+// running (replay_done) when this one is recorded, or done.
+static int replay_whole = 0;
+static int replay_ahead = 0, replay_behind = 0;
+// Whether a barrier interrupted the cycle as one chunk: it is launched in
+// chunks from the end of that repetition on.
+static int replay_whole_interrupted = 0;
+static cudaEvent_t replay_done[2] = {NULL, NULL};
+static cudaStream_t replay_capture_stream = NULL;
+static replay_kernel *replay_kernels = NULL;
+static int replay_n_kernels = 0;
+
+static void *replay_alloc(void *p, size_t size) {
+    void *grown = realloc(p, size);
+    if (!grown) {
+        fprintf(stderr, "lfortran_gpu: out of memory\n");
+        exit(1);
+    }
+    return grown;
+}
+
+static void replay_store(replay_launch *r, kernel_func_t func, dim3 grid,
+        dim3 block, int n_args, void **args, const size_t *sizes) {
+    size_t total = 0;
+    for (int i = 0; i < n_args; i++) total += sizes[i];
+    if (r->capacity < total) {
+        r->bytes = (unsigned char *)replay_alloc(r->bytes, total);
+        r->capacity = total;
+    }
+    size_t at = 0;
+    for (int i = 0; i < n_args; i++) {
+        memcpy(r->bytes + at, args[i], sizes[i]);
+        r->sizes[i] = sizes[i];
+        at += sizes[i];
+    }
+    r->func = func;
+    r->grid = grid;
+    r->block = block;
+    r->n_args = n_args;
+}
+
+// The pointers to the values of the arguments of `r`.
+static void replay_arg_pointers(const replay_launch *r, void **args) {
+    size_t at = 0;
+    for (int i = 0; i < r->n_args; i++) {
+        args[i] = r->bytes + at;
+        at += r->sizes[i];
+    }
+}
+
+static void replay_copy(replay_launch *to, const replay_launch *from) {
+    void *args[MAX_ARGS];
+    replay_arg_pointers(from, args);
+    replay_store(to, from->func, from->grid, from->block, from->n_args, args,
+        from->sizes);
+}
+
+static int replay_same(const replay_launch *a, const replay_launch *b) {
+    if (a->func != b->func || a->n_args != b->n_args
+            || a->grid.x != b->grid.x || a->grid.y != b->grid.y
+            || a->grid.z != b->grid.z) {
+        return 0;
+    }
+    size_t total = 0;
+    for (int i = 0; i < a->n_args; i++) {
+        if (a->sizes[i] != b->sizes[i]) return 0;
+        total += a->sizes[i];
+    }
+    return memcmp(a->bytes, b->bytes, total) == 0;
+}
+
+static void replay_issue(const replay_launch *r) {
+    void *args[MAX_ARGS];
+    replay_arg_pointers(r, args);
+    issue_launch(r->func, r->grid, r->block, args, 0);
+}
+
+// Launches the recorded launches of the chunk being recorded as usual.
+static void replay_flush(void) {
+    if (replay_period == 0 || replay_chunk_direct) return;
+    replay_chunk *c = &replay_chunks[replay_chunk_at];
+    for (int p = c->start; p < replay_pos; p++) {
+        replay_issue(&replay_pending[p]);
+    }
+}
+
+static void replay_destroy_chunks(void) {
+    for (int c = 0; c < replay_n_chunks; c++) {
+        for (int g = 0; g < 2; g++) {
+            // A graph still running is freed when it is done.
+            if (replay_chunks[c].exec[g]) {
+                cudaGraphExecDestroy(replay_chunks[c].exec[g]);
+            }
+            if (replay_chunks[c].graph[g]) {
+                cudaGraphDestroy(replay_chunks[c].graph[g]);
+            }
+        }
+    }
+    replay_n_chunks = 0;
+}
+
+static void replay_end_cycle(void) {
+    replay_flush();
+    replay_destroy_chunks();
+    replay_period = 0;
+}
+
+static void replay_barrier(void) {
+    if (replay_period == 0 || replay_chunk_direct) return;
+    replay_chunk *c = &replay_chunks[replay_chunk_at];
+    if (replay_pos == c->start) return;
+    replay_flush();
+    replay_chunk_direct = 1;
+    // A cycle in one chunk goes back to chunks at the end of the
+    // repetition, for good; a chunk interrupted twice is launched as usual.
+    if (replay_whole) {
+        replay_whole_interrupted = 1;
+    } else if (++c->interrupted >= 2) {
+        c->direct = 1;
+    }
+}
+
+static replay_kernel *replay_kernel_of(kernel_func_t func) {
+    for (int i = 0; i < replay_n_kernels; i++) {
+        if (replay_kernels[i].func == func) return &replay_kernels[i];
+    }
+    replay_kernels = (replay_kernel *)replay_alloc(replay_kernels,
+        (replay_n_kernels + 1) * sizeof(replay_kernel));
+    replay_kernel *r = &replay_kernels[replay_n_kernels++];
+    memset(r, 0, sizeof(*r));
+    r->func = func;
+    return r;
+}
+
+static int replay_failures(replay_kernel *r, int period) {
+    for (int i = 0; i < REPLAY_FAILED; i++) {
+        if (r->failed_period[i] == period) return r->failed_count[i];
+    }
+    return 0;
+}
+
+static void replay_fail(replay_kernel *r, int period) {
+    int slot = 0;
+    for (int i = 0; i < REPLAY_FAILED; i++) {
+        if (r->failed_period[i] == period) {
+            r->failed_count[i]++;
+            return;
+        }
+        if (r->failed_count[i] < r->failed_count[slot]) slot = i;
+    }
+    r->failed_period[slot] = period;
+    r->failed_count[slot] = 1;
+}
+
+static int same_dim(dim3 a, dim3 b) {
+    return a.x == b.x && a.y == b.y && a.z == b.z;
+}
+
+// The period of a cycle that starts at this launch, the launch `i` of the
+// kernel `r`, or 0.
+static int replay_cycle_at(replay_kernel *r, long long i) {
+    if (r->last[0] == 0 || r->last[1] == 0) return 0;
+    long long j = r->last[0] - 1, j2 = r->last[1] - 1;
+    long long period = i - j;
+    if (j - j2 != period || period < REPLAY_MIN_PERIOD
+            || period > REPLAY_MAX_PERIOD || i - j2 > REPLAY_HISTORY
+            || period <= replay_period
+            || replay_failures(r, (int)period) >= 2) {
+        return 0;
+    }
+    for (long long q = 0; q < period; q++) {
+        long long a = (j2 + q) % REPLAY_HISTORY, b = (j + q) % REPLAY_HISTORY;
+        if (replay_history_func[a] != replay_history_func[b]
+                || !same_dim(replay_history_block[a],
+                    replay_history_block[b])) {
+            return 0;
+        }
+    }
+    return (int)period;
+}
+
+// Splits the cycle into chunks: one, or, while the device may be waiting
+// for the host, the first two launches made as usual and then chunks of 4,
+// 8, ... up to REPLAY_CHUNK_MAX, so that the device starts on the first
+// launches while the host records the next.
+static void replay_plan(int whole) {
+    replay_destroy_chunks();
+    replay_chunks = (replay_chunk *)replay_alloc(replay_chunks,
+        (size_t)replay_period * sizeof(replay_chunk));
+    for (int start = 0, size = whole ? replay_period : 2;
+            start < replay_period;) {
+        replay_chunk *c = &replay_chunks[replay_n_chunks++];
+        memset(c, 0, sizeof(*c));
+        c->start = start;
+        c->end = start + size < replay_period ? start + size : replay_period;
+        c->direct = !whole && start == 0;
+        start = c->end;
+        if (size < REPLAY_CHUNK_MAX) size *= 2;
+    }
+    replay_whole = whole;
+    replay_ahead = replay_behind = 0;
+}
+
+// Expects the cycle of `period` launches before launch `i` to repeat from
+// launch `i` on.
+static void replay_begin_cycle(replay_kernel *r, long long i, int period) {
+    replay_end_cycle();
+    size_t n = (size_t)period;
+    replay_expected_func = (kernel_func_t *)replay_alloc(replay_expected_func,
+        n * sizeof(kernel_func_t));
+    replay_expected_block = (dim3 *)replay_alloc(replay_expected_block,
+        n * sizeof(dim3));
+    // The launch records keep their storage from one cycle to the next.
+    if (replay_records < n) {
+        replay_pending = (replay_launch *)replay_alloc(replay_pending,
+            n * sizeof(replay_launch));
+        memset(replay_pending + replay_records, 0,
+            (n - replay_records) * sizeof(replay_launch));
+        for (int g = 0; g < 2; g++) {
+            replay_applied[g] = (replay_launch *)replay_alloc(
+                replay_applied[g], n * sizeof(replay_launch));
+            memset(replay_applied[g] + replay_records, 0,
+                (n - replay_records) * sizeof(replay_launch));
+            replay_nodes[g] = (cudaGraphNode_t *)replay_alloc(
+                replay_nodes[g], n * sizeof(cudaGraphNode_t));
+        }
+        replay_records = n;
+    }
+    for (int q = 0; q < period; q++) {
+        long long a = (i - period + q) % REPLAY_HISTORY;
+        replay_expected_func[q] = replay_history_func[a];
+        replay_expected_block[q] = replay_history_block[a];
+    }
+    replay_period = period;
+    replay_plan(0);
+    replay_whole_interrupted = 0;
+    replay_start = (int)(r - replay_kernels);
+    replay_pos = 0;
+    replay_iteration = 0;
+    replay_chunk_at = 0;
+    replay_chunk_direct = replay_chunks[0].direct;
+}
+
+// The node of the kernel launched last on the capturing stream.
+static cudaGraphNode_t replay_captured_node(cudaStream_t stream) {
+    enum cudaStreamCaptureStatus status;
+    const cudaGraphNode_t *deps = NULL;
+    size_t n_deps = 0;
+#if CUDART_VERSION >= 13000
+    if (cudaStreamGetCaptureInfo(stream, &status, NULL, NULL, &deps, NULL,
+            &n_deps) != cudaSuccess || n_deps != 1) {
+        return NULL;
+    }
+#else
+    if (cudaStreamGetCaptureInfo(stream, &status, NULL, NULL, &deps,
+            &n_deps) != cudaSuccess || n_deps != 1) {
+        return NULL;
+    }
+#endif
+    return deps[0];
+}
+
+// Graph `g` of chunk `c`, captured from its recorded launches. Whether it
+// could be made.
+static int replay_capture(replay_chunk *c, int g) {
+    if (!replay_capture_stream && cudaStreamCreateWithFlags(
+            &replay_capture_stream, cudaStreamNonBlocking) != cudaSuccess) {
+        return 0;
+    }
+    if (cudaStreamBeginCapture(replay_capture_stream,
+            cudaStreamCaptureModeThreadLocal) != cudaSuccess) {
+        return 0;
+    }
+    int ok = 1;
+    for (int p = c->start; p < c->end && ok; p++) {
+        void *args[MAX_ARGS];
+        replay_arg_pointers(&replay_pending[p], args);
+        issue_launch(replay_pending[p].func, replay_pending[p].grid,
+            replay_pending[p].block, args, replay_capture_stream);
+        replay_nodes[g][p] = replay_captured_node(replay_capture_stream);
+        if (!replay_nodes[g][p]) ok = 0;
+    }
+    cudaGraph_t graph = NULL;
+    if (cudaStreamEndCapture(replay_capture_stream, &graph) != cudaSuccess) {
+        ok = 0;
+    }
+    if (ok && cudaGraphInstantiate(&c->exec[g], graph, 0) != cudaSuccess) {
+        c->exec[g] = NULL;
+        ok = 0;
+    }
+    if (!ok) {
+        (void)cudaGetLastError();
+        if (graph) cudaGraphDestroy(graph);
+        return 0;
+    }
+    c->graph[g] = graph;
+    for (int p = c->start; p < c->end; p++) {
+        replay_copy(&replay_applied[g][p], &replay_pending[p]);
+    }
+    return 1;
+}
+
+// Launches chunk `c`, whose launches are all recorded, as a graph.
+static void replay_run_chunk(replay_chunk *c) {
+    int g = (int)(replay_iteration & 1);
+    if (!c->exec[g] && !replay_capture(c, g)) {
+        c->direct = 1;
+        for (int p = c->start; p < c->end; p++) {
+            replay_issue(&replay_pending[p]);
+        }
+        return;
+    }
+    for (int p = c->start; p < c->end; p++) {
+        replay_launch *r = &replay_pending[p];
+        if (replay_same(r, &replay_applied[g][p])) continue;
+        void *args[MAX_ARGS];
+        replay_arg_pointers(r, args);
+        struct cudaKernelNodeParams params;
+        memset(&params, 0, sizeof(params));
+        params.func = (void *)r->func;
+        params.gridDim = r->grid;
+        params.blockDim = r->block;
+        params.kernelParams = args;
+        check(cudaGraphExecKernelNodeSetParams(c->exec[g],
+            replay_nodes[g][p], &params),
+            "cudaGraphExecKernelNodeSetParams");
+        replay_copy(&replay_applied[g][p], r);
+    }
+    check(cudaGraphLaunch(c->exec[g], 0), "cudaGraphLaunch");
+    device_busy = 1;
+}
+
+// At the end of a repetition: launches its graphs in one chunk from now on
+// when the host has been ahead of the device (the previous repetition
+// still running) for REPLAY_SWITCH repetitions in a row, in chunks again
+// when it has been behind as long.
+static void replay_end_repetition(void) {
+    int g = (int)(replay_iteration & 1);
+    if (!replay_done[g] && cudaEventCreateWithFlags(&replay_done[g],
+            cudaEventDisableTiming) != cudaSuccess) {
+        replay_done[g] = NULL;
+        return;
+    }
+    if (replay_iteration > 0 && replay_done[1 - g]) {
+        if (cudaEventQuery(replay_done[1 - g]) == cudaErrorNotReady) {
+            replay_ahead++;
+            replay_behind = 0;
+        } else {
+            (void)cudaGetLastError();
+            replay_behind++;
+            replay_ahead = 0;
+        }
+    }
+    check(cudaEventRecord(replay_done[g], 0), "cudaEventRecord");
+    if (!replay_whole && !replay_whole_interrupted
+            && replay_ahead >= REPLAY_SWITCH) {
+        replay_plan(1);
+    } else if (replay_whole && (replay_whole_interrupted
+            || replay_behind >= REPLAY_SWITCH)) {
+        replay_plan(0);
+    }
+}
+
+// Makes the launch of `func`, or records it as one of the cycle expected.
+static void replay_launch_or_issue(kernel_func_t func, dim3 grid, dim3 block,
+        int n_args, void **args, const size_t *sizes) {
+    if (replay_enabled < 0) {
+        const char *value = getenv("LFORTRAN_GPU_GRAPHS");
+        replay_enabled = !(value && value[0] == '0');
+    }
+    if (!replay_enabled) {
+        issue_launch(func, grid, block, args, 0);
+        return;
+    }
+    long long i = replay_launches++;
+    replay_history_func[i % REPLAY_HISTORY] = func;
+    replay_history_block[i % REPLAY_HISTORY] = block;
+    replay_kernel *r = replay_kernel_of(func);
+    int period = replay_cycle_at(r, i);
+    if (period) {
+        replay_begin_cycle(r, i, period);
+    } else if (replay_period && (func != replay_expected_func[replay_pos]
+            || !same_dim(block, replay_expected_block[replay_pos]))) {
+        replay_fail(&replay_kernels[replay_start], replay_period);
+        replay_end_cycle();
+    }
+    r->last[1] = r->last[0];
+    r->last[0] = i + 1;
+    if (replay_period == 0 || replay_chunk_direct) {
+        issue_launch(func, grid, block, args, 0);
+    } else {
+        replay_store(&replay_pending[replay_pos], func, grid, block, n_args,
+            args, sizes);
+        device_busy = 1;
+    }
+    if (replay_period == 0) return;
+    replay_pos++;
+    replay_chunk *c = &replay_chunks[replay_chunk_at];
+    if (replay_pos < c->end) return;
+    if (!replay_chunk_direct) replay_run_chunk(c);
+    replay_chunk_at++;
+    if (replay_pos == replay_period) {
+        replay_end_repetition();
+        replay_iteration++;
+        replay_pos = 0;
+        replay_chunk_at = 0;
+    }
+    replay_chunk_direct = replay_chunks[replay_chunk_at].direct;
+}
+
+#else
+// The CPU emulation and HIP make every launch as it comes.
+static void replay_barrier(void) {}
+
+static void replay_launch_or_issue(kernel_func_t func, dim3 grid, dim3 block,
+        int n_args, void **args, const size_t *sizes) {
+    (void)n_args;
+    (void)sizes;
+    (void)replay_overlap;
+    issue_launch(func, grid, block, args, 0);
+}
+#endif
+
+#if !defined(LFORTRAN_CUDA_CPU_EMULATION) && !defined(LFORTRAN_GPU_HIP)
+static int multiprocessor_count(void) {
+    static int count = -1;
+    if (count < 0) {
+        int device = 0;
+        if (cudaGetDevice(&device) != cudaSuccess
+                || cudaDeviceGetAttribute(&count,
+                    cudaDevAttrMultiProcessorCount, device) != cudaSuccess) {
+            count = 0;
+        }
+    }
+    return count;
+}
+#endif
+
+// The version of the kernel of `k` a launch of `blocks` blocks of
+// `threads` threads runs. The blocks of a launch run in waves: as many at a
+// time as share a multiprocessor, times the multiprocessors. The blocks of
+// a wave share the memory bandwidth of their multiprocessor, so a wave of
+// n blocks each takes about n times as long as a wave of one, and the last
+// wave as long as a full one: the launch takes about ceil(waves) * n. A
+// version that lets more blocks share a multiprocessor pays when it saves
+// a wave. The more blocks a multiprocessor holds, the more loads they keep
+// in flight, which pays for a few more blocks in the waves: the version
+// with more blocks is taken up to 1/64 more. On an H200 (132
+// multiprocessors), a q8 matrix-vector product of 4120 blocks takes 3
+// waves of 14 or 2 of 16 (42 against 32: 27.1 us against 26.1), one of
+// 8704 blocks 5 of either (70 against 80: 52.0 us against 52.4), one of
+// 62,080 blocks 34 or 30 (476 against 480: 325 us against 318). The
+// kernel itself when it has one version, or when the device does not tell
+// its occupancy.
+static kernel_func_t launch_version(lfortran_gpu_kernel *k,
+        long long blocks, int threads) {
+    kernel_entry *e = k->entry;
+    if (e == NULL || e->variant == NULL) return k->func;
+#if defined(LFORTRAN_CUDA_CPU_EMULATION) || defined(LFORTRAN_GPU_HIP)
+    (void)blocks;
+    (void)threads;
+    return k->func;
+#else
+    if (e->occupancy_threads != threads) {
+        e->occupancy_threads = threads;
+        kernel_func_t versions[2] = {e->func, e->variant};
+        for (int v = 0; v < 2; v++) {
+            int n = 0;
+            if (cudaOccupancyMaxActiveBlocksPerMultiprocessor(&n,
+                    (const void*)versions[v], threads, 0) != cudaSuccess) {
+                (void)cudaGetLastError();
+                n = 0;
+            }
+            e->occupancy[v] = n;
+        }
+    }
+    int multiprocessors = multiprocessor_count();
+    if (multiprocessors <= 0 || e->occupancy[0] <= 0
+            || e->occupancy[1] <= 0) {
+        return k->func;
+    }
+    long long cost[2];
+    for (int v = 0; v < 2; v++) {
+        long long wave = (long long)e->occupancy[v] * multiprocessors;
+        cost[v] = (blocks + wave - 1) / wave * e->occupancy[v];
+    }
+    return cost[1] * 64 <= cost[0] * 65 ? e->variant : k->func;
+#endif
 }
 
 void lfortran_gpu_launch(lfortran_gpu_ctx* ctx, lfortran_gpu_kernel* k,
@@ -938,6 +2143,8 @@ void lfortran_gpu_launch(lfortran_gpu_ctx* ctx, lfortran_gpu_kernel* k,
                 } else if (!d_ptr && !unified_memory
                         && size >= KEEP_READ_MIN_BYTES) {
                     d_ptr = kept_read(host, size);
+                } else if (!d_ptr && !unified_memory) {
+                    d_ptr = small_read(host, size);
                 }
                 if (d_ptr) {
                     k->copied[i] = 0;
@@ -949,9 +2156,11 @@ void lfortran_gpu_launch(lfortran_gpu_ctx* ctx, lfortran_gpu_kernel* k,
                     d_ptr = slot_buffer(k->cache, i, size);
                     if (!k->copied[i] || d_ptr != previous
                             || k->cache->filled_by[i] != k) {
+                        replay_barrier();
                         check(cudaMemcpyAsync(d_ptr, host, size,
                             cudaMemcpyHostToDevice, 0),
                             "cudaMemcpyAsync H2D");
+        device_busy = 1;
                         k->copied[i] = 1;
                         k->cache->filled_by[i] = k;
                     }
@@ -961,9 +2170,16 @@ void lfortran_gpu_launch(lfortran_gpu_ctx* ctx, lfortran_gpu_kernel* k,
         }
         for (int i = 0; i < k->n_args; i++) {
             if (k->kind[i] != ARG_SCRATCH) continue;
+            void *previous = k->cache->buffers[i];
             k->buffer_device_ptrs[i] = k->buffer_sizes[i] == 0 ? NULL
                 : slot_buffer(k->cache, i, k->buffer_sizes[i]);
             k->cache->filled_by[i] = NULL;
+            if (k->buffer_device_ptrs[i] != NULL
+                    && k->buffer_device_ptrs[i] != previous) {
+                check(cudaMemsetAsync(k->buffer_device_ptrs[i], 0,
+                    k->cache->capacities[i], 0), "cudaMemsetAsync");
+                device_busy = 1;
+            }
         }
     } while (syncs != n_syncs);
 
@@ -985,6 +2201,7 @@ void lfortran_gpu_launch(lfortran_gpu_ctx* ctx, lfortran_gpu_kernel* k,
             } else {
                 check(cudaMemsetAsync(k->buffer_device_ptrs[i], 0xff,
                     k->buffer_sizes[i], 0), "cudaMemsetAsync");
+                device_busy = 1;
             }
         }
     }
@@ -993,11 +2210,14 @@ void lfortran_gpu_launch(lfortran_gpu_ctx* ctx, lfortran_gpu_kernel* k,
     // Build the kernel argument array for cudaLaunchKernel: a device
     // pointer for a buffer, the value for a scalar.
     void *args[MAX_ARGS];
+    size_t sizes[MAX_ARGS];
     int arg_idx = 0;
     for (int i = 0; i < k->n_args; i++) {
         if (k->kind[i] == ARG_SCALAR) {
+            sizes[arg_idx] = k->scalar_args[i].size;
             args[arg_idx++] = k->scalar_args[i].data;
         } else {
+            sizes[arg_idx] = sizeof(void *);
             args[arg_idx++] = &k->buffer_device_ptrs[i];
         }
     }
@@ -1005,8 +2225,24 @@ void lfortran_gpu_launch(lfortran_gpu_ctx* ctx, lfortran_gpu_kernel* k,
     dim3 grid_dim = {(unsigned)grid[0], (unsigned)grid[1], (unsigned)grid[2]};
     dim3 block_dim = {(unsigned)block[0], (unsigned)block[1],
         (unsigned)block[2]};
-    check(cudaLaunchKernel((const void*)k->func, grid_dim, block_dim, args, 0,
-        0), "cudaLaunchKernel");
+    kernel_func_t func = launch_version(k,
+        (long long)grid[0] * grid[1] * grid[2], block[0] * block[1] * block[2]);
+#ifdef LFORTRAN_GPU_OVERLAP
+    // --gpu-overlap: the kernels begin with griddepcontrol.wait, so the
+    // launch may overlap the end of the previous kernel of the stream. On a
+    // device older than sm_90 the kernels have no wait: launch as usual.
+    static int overlap = -1;
+    if (overlap < 0) {
+        int dev = 0, major = 0;
+        overlap = cudaGetDevice(&dev) == cudaSuccess
+            && cudaDeviceGetAttribute(&major,
+                cudaDevAttrComputeCapabilityMajor, dev) == cudaSuccess
+            && major >= 9;
+    }
+    replay_overlap = overlap;
+#endif
+    replay_launch_or_issue(func, grid_dim, block_dim, arg_idx, args,
+        sizes);
     if (reads_in_place) pending_in_place_reads = 1;
 }
 
@@ -1017,10 +2253,11 @@ void lfortran_gpu_sync(lfortran_gpu_ctx* ctx) {
 
 void lfortran_gpu_wait(lfortran_gpu_ctx* ctx) {
     if (!ctx) return;
+    replay_barrier();
     end_wait_period();
     if (!pending_in_place_reads) return;
     pending_in_place_reads = 0;
-    check(cudaDeviceSynchronize(), "cudaDeviceSynchronize");
+    device_synchronize();
 }
 
 void lfortran_gpu_keep(lfortran_gpu_ctx* ctx, void* ptr, size_t size) {
@@ -1048,7 +2285,7 @@ void lfortran_gpu_discard(lfortran_gpu_ctx* ctx, void* ptr, size_t size) {
         }
     }
     // A pending launch may read the memory in place too.
-    int read_in_place = pending_in_place_reads && managed_contains(ptr, size);
+    int read_in_place = 0;
     for (int i = 0; i < n_entries && pending_in_place_reads; i++) {
         if (entries[i].used && entries[i].in_place
                 && overlaps(entries[i].host, entries[i].size, ptr, size)) {

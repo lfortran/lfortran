@@ -132,6 +132,45 @@ void asr_mod(const std::string &src) {
     CHECK(LCompilers::pickle(*asr) == LCompilers::pickle(*asr2));
 }
 
+TEST_CASE("Varint encoding") {
+    const uint64_t values[] = {0, 1, 127, 128, 255, 300, 16383, 16384,
+        4294967295LU, 4294967296LU, 18446744073709551615LU};
+    LCompilers::BinaryWriter w;
+    for (uint64_t v : values) {
+        w.write_int64(v);
+    }
+    w.write_int32(4294967295U);
+    w.write_float64(-0.1);
+    w.write_string("abc");
+    std::string s = w.get_str();
+    // 0, 1 and 127 take one byte, 2^64-1 takes ten.
+    CHECK(s.size() == 1+1+1+2+2+2+2+3+5+5+10 + 5 + 8 + 1+3);
+    LCompilers::BinaryReader r(s);
+    for (uint64_t v : values) {
+        CHECK(r.read_int64() == v);
+    }
+    CHECK(r.read_int32() == 4294967295U);
+    CHECK(r.read_float64() == -0.1);
+    CHECK(r.read_string() == "abc");
+    CHECK_THROWS(r.read_int64());
+
+    // A value that does not fit in 32 bits is not read as one.
+    LCompilers::BinaryWriter w2;
+    w2.write_int64(4294967296LU);
+    LCompilers::BinaryReader r2(w2.get_str());
+    CHECK_THROWS(r2.read_int32());
+
+    for (int64_t n : {int64_t(0), int64_t(-1), int64_t(1), int64_t(-64),
+            int64_t(63), std::numeric_limits<int64_t>::min(),
+            std::numeric_limits<int64_t>::max()}) {
+        CHECK(LCompilers::zigzag_decode(LCompilers::zigzag_encode(n)) == n);
+    }
+    CHECK(LCompilers::zigzag_encode(0) == 0);
+    CHECK(LCompilers::zigzag_encode(-1) == 1);
+    CHECK(LCompilers::zigzag_encode(1) == 2);
+    CHECK(LCompilers::zigzag_encode(-64) == 127);
+}
+
 TEST_CASE("AST Tests") {
     ast_ser("x = 2+2**2");
 

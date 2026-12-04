@@ -176,11 +176,13 @@
                                     ()
                                     ()
                                     []
+                                    ()
                                 )
                         })
                     derived_types_04_bitset
                     ()
                     []
+                    .false.
                     .false.
                     .false.
                     .false.

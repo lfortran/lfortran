@@ -117,6 +117,26 @@ set(WITH_LFORTRAN_ASSERT ${WITH_LFORTRAN_ASSERT_DEFAULT}
 # LFORTRAN_STATIC_BIN
 set(LFORTRAN_STATIC_BIN no CACHE BOOL "Build LFortran as a static binary")
 
+# LFORTRAN_THIN_ARCHIVES
+# A thin archive lists its object files instead of copying them. Only C++
+# static libraries use it: they stay in the build tree, while the installed
+# runtime archives are C.
+set(LFORTRAN_THIN_ARCHIVES_DEFAULT no)
+if (NOT MSVC AND NOT APPLE AND NOT EMSCRIPTEN AND CMAKE_AR)
+    execute_process(COMMAND ${CMAKE_AR} --version
+        OUTPUT_VARIABLE _LFORTRAN_AR_VERSION ERROR_QUIET
+        RESULT_VARIABLE _LFORTRAN_AR_RESULT)
+    if (_LFORTRAN_AR_RESULT EQUAL 0 AND _LFORTRAN_AR_VERSION MATCHES "GNU ar|LLVM")
+        set(LFORTRAN_THIN_ARCHIVES_DEFAULT yes)
+    endif()
+endif()
+set(LFORTRAN_THIN_ARCHIVES ${LFORTRAN_THIN_ARCHIVES_DEFAULT}
+    CACHE BOOL "Build the C++ static libraries as thin archives")
+if (LFORTRAN_THIN_ARCHIVES)
+    set(CMAKE_CXX_ARCHIVE_CREATE "<CMAKE_AR> qcT <TARGET> <LINK_FLAGS> <OBJECTS>")
+    set(CMAKE_CXX_ARCHIVE_APPEND "<CMAKE_AR> qT <TARGET> <LINK_FLAGS> <OBJECTS>")
+endif()
+
 # WITH_LFORTRAN_BINARY_MODFILES
 set(WITH_LFORTRAN_BINARY_MODFILES YES
     CACHE BOOL "Use binary modfiles")
@@ -362,6 +382,75 @@ if (WITH_LLVM)
     if(CMAKE_SYSTEM_NAME MATCHES "Linux" AND LLVM_VERSION_MAJOR GREATER_EQUAL 12)
         set(WITH_LIBUNWIND_FORCE yes)
     endif()
+
+    # The driver links ELF executables itself with LLD. Windows keeps its
+    # platform linker. macOS is handled below.
+    # LLD 7–9 cannot read the SHT_GROUP sections in the current C runtime,
+    # so those builds keep the external compiler driver.
+    # MLIR's imported targets link the shared libLLVM.so. Statically linking
+    # LLD pulls a second copy of LLVM into the same process and corrupts the
+    # heap, so an MLIR build keeps the external compiler driver.
+    if (NOT EMSCRIPTEN AND CMAKE_SYSTEM_NAME STREQUAL "Linux"
+            AND LLVM_VERSION_MAJOR GREATER_EQUAL 10
+            AND NOT WITH_MLIR)
+        # LLVM 10 and newer export an LLD CMake package. An older package
+        # layout ships the same static libraries and headers without it.
+        find_package(LLD CONFIG
+            HINTS
+                "$ENV{CONDA_PREFIX}/lib/cmake/lld"
+                "${CMAKE_PREFIX_PATH}/lib/cmake/lld"
+        )
+        if (TARGET lldELF)
+            set(HAVE_LFORTRAN_LLD yes)
+            message(STATUS "Linking the LFortran driver with LLD ${LLVM_PACKAGE_VERSION}")
+        else()
+            find_library(LFORTRAN_LLD_ELF NAMES liblldELF.a
+                HINTS "${LLVM_LIBRARY_DIR}" "$ENV{CONDA_PREFIX}/lib"
+                NO_DEFAULT_PATH)
+            find_path(LFORTRAN_LLD_INCLUDE_DIR lld/Common/Driver.h
+                HINTS ${LLVM_INCLUDE_DIRS} "$ENV{CONDA_PREFIX}/include"
+                NO_DEFAULT_PATH)
+            if (LFORTRAN_LLD_ELF AND LFORTRAN_LLD_INCLUDE_DIR)
+                set(HAVE_LFORTRAN_LLD yes)
+                set(LLD_INCLUDE_DIRS "${LFORTRAN_LLD_INCLUDE_DIR}")
+                message(STATUS
+                    "Linking the LFortran driver with LLD ${LLVM_PACKAGE_VERSION} from ${LFORTRAN_LLD_ELF}")
+            else()
+                message(FATAL_ERROR
+                    "LLD ${LLVM_PACKAGE_VERSION} was not found. Install the "
+                    "lld package that matches this LLVM.")
+            endif()
+        endif()
+        # Keep LLVM static. The imported lldELF target also names the shared
+        # libLLVM, and the two copies register the same cl::opt options.
+        # src/bin links the static LLD archives against the component archives
+        # instead of that interface.
+        set(LFORTRAN_LLD_TARGET lldELF)
+    endif()
+
+    # The driver links Mach-O executables itself with LLD's Mach-O port.
+    # LLD 13 is the first to link arm64, but LLD 13 and 14 cannot read the
+    # export trie (LC_DYLD_EXPORTS_TRIE) in dylibs that Apple's current linker
+    # writes, such as the LFortran runtime. Older LLVM keeps Apple's clang
+    # and linker.
+    if (NOT EMSCRIPTEN AND APPLE
+            AND LLVM_VERSION_MAJOR GREATER_EQUAL 15
+            AND NOT WITH_MLIR)
+        find_package(LLD CONFIG
+            HINTS
+                "$ENV{CONDA_PREFIX}/lib/cmake/lld"
+                "${CMAKE_PREFIX_PATH}/lib/cmake/lld"
+        )
+        set(LFORTRAN_LLD_TARGET lldMachO)
+        if (TARGET ${LFORTRAN_LLD_TARGET})
+            set(HAVE_LFORTRAN_LLD yes)
+            message(STATUS "Linking the LFortran driver with LLD ${LLVM_PACKAGE_VERSION}")
+        else()
+            message(FATAL_ERROR
+                "LLD ${LLVM_PACKAGE_VERSION} was not found. Install the "
+                "lld package that matches this LLVM.")
+        endif()
+    endif()
 endif()
 
 function(configure_lfortran_kernel)
@@ -537,6 +626,7 @@ message("C++ compiler flags    : ${CMAKE_CXX_FLAGS_${BTYPE}}")
 message("Installation prefix: ${CMAKE_INSTALL_PREFIX}")
 message("WITH_LFORTRAN_ASSERT: ${WITH_LFORTRAN_ASSERT}")
 message("LFORTRAN_STATIC_BIN: ${LFORTRAN_STATIC_BIN}")
+message("LFORTRAN_THIN_ARCHIVES: ${LFORTRAN_THIN_ARCHIVES}")
 message("LFORTRAN_BUILD_TO_WASM: ${LFORTRAN_BUILD_TO_WASM}")
 message("WITH_STACKTRACE: ${WITH_STACKTRACE}")
 message("WITH_RUNTIME_STACKTRACE: ${WITH_RUNTIME_STACKTRACE}")

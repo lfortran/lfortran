@@ -1,0 +1,11 @@
+warning: #warning before include
+ --> tests/errors/cpp_include_err3.f90:6:1
+  |
+6 | #warning before include
+  | ^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+C preprocessor error: #error include oops
+ --> tests/errors/cpp_include_err3.h:1:1
+  |
+1 | #error include oops
+  | ^^^^^^^^^^^^^^^^^^^^ 

@@ -114,14 +114,14 @@
                                                                                             "kind": 4
                                                                                         },
                                                                                         "loc": {
-                                                                                            "first": 67,
-                                                                                            "last": 67,
+                                                                                            "first": 52,
+                                                                                            "last": 59,
                                                                                             "first_filename": "tests/json_loc_fixed_form.f",
-                                                                                            "first_line": 8,
-                                                                                            "first_column": 13,
+                                                                                            "first_line": 6,
+                                                                                            "first_column": 7,
                                                                                             "last_filename": "tests/json_loc_fixed_form.f",
-                                                                                            "last_line": 8,
-                                                                                            "last_column": 13
+                                                                                            "last_line": 6,
+                                                                                            "last_column": 15
                                                                                         }
                                                                                     },
                                                                                     "intboz_type": "Decimal"
@@ -263,14 +263,14 @@
                                                                                         "kind": 4
                                                                                     },
                                                                                     "loc": {
-                                                                                        "first": 67,
-                                                                                        "last": 67,
+                                                                                        "first": 52,
+                                                                                        "last": 59,
                                                                                         "first_filename": "tests/json_loc_fixed_form.f",
-                                                                                        "first_line": 8,
-                                                                                        "first_column": 13,
+                                                                                        "first_line": 6,
+                                                                                        "first_column": 7,
                                                                                         "last_filename": "tests/json_loc_fixed_form.f",
-                                                                                        "last_line": 8,
-                                                                                        "last_column": 13
+                                                                                        "last_line": 6,
+                                                                                        "last_column": 15
                                                                                     }
                                                                                 },
                                                                                 "intboz_type": "Decimal"
@@ -432,6 +432,7 @@
                         "loaded_from_mod": false,
                         "intrinsic": false,
                         "has_submodules": false,
+                        "host_only_object": false,
                         "global_init": []
                     },
                     "loc": {

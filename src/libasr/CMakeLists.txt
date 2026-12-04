@@ -21,7 +21,8 @@ endif ()
 configure_file(config.h.in ${CMAKE_CURRENT_BINARY_DIR}/config.h)
 
 if (NOT "${CMAKE_CURRENT_SOURCE_DIR}" STREQUAL "${CMAKE_CURRENT_BINARY_DIR}")
-    foreach(header IN ITEMS lfortran_intrinsics.h lfortran_stdin.h ISO_Fortran_binding.h)
+    foreach(header IN ITEMS lfortran_intrinsics.h lfortran_stdin.h
+            lfortran_interrupt.h ISO_Fortran_binding.h)
         configure_file(
             "${CMAKE_CURRENT_SOURCE_DIR}/runtime/${header}"
             "${CMAKE_CURRENT_BINARY_DIR}/runtime/${header}"
@@ -34,6 +35,7 @@ set(SRC
     codegen/asr_to_cpp.cpp
     codegen/asr_to_c.cpp
     codegen/asr_to_julia.cpp
+    codegen/asr_to_lean.cpp
     codegen/asr_to_python.cpp
     codegen/asr_to_fortran.cpp
     codegen/asr_to_py.cpp
@@ -113,6 +115,7 @@ set(SRC
     pass/gpu_offload_stop.cpp
     pass/gpu_offload_component_fit.cpp
     pass/gpu_offload_designator.cpp
+    pass/gpu_offload_array_reduction.cpp
     pass/gpu_offload_preflight.cpp
     pass/gpu_offload_rewrite.cpp
     pass/gpu_offload_collect.cpp
@@ -129,9 +132,11 @@ set(SRC
     pass/gpu_launch_sync.cpp
     pass/gpu_sequential_unroll.cpp
     pass/gpu_residue_unroll.cpp
+    pass/gpu_dp4a.cpp
     pass/gpu_integer_powers.cpp
     pass/gpu_device_guard_fold.cpp
     pass/gpu_affine.cpp
+    pass/gpu_inline_loop_calls.cpp
     pass/gpu_loop_utils.cpp
     pass/gpu_loop_fusion.cpp
     pass/gpu_time_skew.cpp
@@ -140,6 +145,7 @@ set(SRC
     pass/gpu_call_guards.cpp
     pass/dead_array_store.cpp
     pass/gpu_vector_lanes.cpp
+    pass/gpu_wide_loads.cpp
     pass/gpu_memory_space.cpp
     pass/gpu_device_workspace.cpp
     pass/gpu_struct_component_args.cpp
@@ -154,6 +160,7 @@ set(SRC
     asr_utils.cpp
     casting_utils.cpp
     asr_scopes.cpp
+    asr_type_table.cpp
     asr_text.cpp
     asr_text_parser.cpp
     modfile.cpp
@@ -167,6 +174,7 @@ if (WITH_LLVM)
         codegen/llvm_array_utils.cpp
         codegen/llvm_utils.cpp
         codegen/llvm_rsqrt.cpp
+        codegen/llvm_reductions.cpp
     )
     if (WITH_MLIR)
         set(SRC ${SRC} codegen/asr_to_mlir.cpp)
@@ -182,6 +190,8 @@ if (WITH_LLVM)
         set_source_files_properties(codegen/llvm_utils.cpp PROPERTIES
             COMPILE_FLAGS -Wno-deprecated-declarations)
         set_source_files_properties(codegen/llvm_rsqrt.cpp PROPERTIES
+            COMPILE_FLAGS -Wno-deprecated-declarations)
+        set_source_files_properties(codegen/llvm_reductions.cpp PROPERTIES
             COMPILE_FLAGS -Wno-deprecated-declarations)
         set_source_files_properties(stacktrace.cpp PROPERTIES
             COMPILE_FLAGS -Wno-deprecated-declarations)

@@ -15,7 +15,7 @@ SUPPORTED_BACKENDS = ['llvm', 'llvm2', 'llvm_rtlib', 'c', 'cpp', 'x86', 'wasm',
                       'llvm_wasm', 'llvm_wasm_emcc', 'llvm_omp', 'llvm_submodule',
                       'mlir', 'llvm_goc',
                       'llvm_single_invocation', 'metal', 'cuda',
-                      'cuda_cpu', 'hip']
+                      'cuda_cpu', 'hip', 'lean']
 SUPPORTED_STANDARDS = ['lf', 'f23', 'legacy']
 BASE_DIR = os.path.dirname(os.path.realpath(__file__))
 LFORTRAN_PATH = f"{BASE_DIR}/../src/bin"
@@ -28,14 +28,14 @@ use_ninja = False
 user_specified_threads = False
 verbose = False
 
-def run_cmd(cmd, cwd=None):
+def run_cmd(cmd, cwd=None, check=True):
     print(f"+ {cmd}")
     process = sp.run(cmd, shell=True, cwd=cwd)
-    if process.returncode != 0:
+    if check and process.returncode != 0:
         print("Command failed.")
         exit(1)
 
-def run_test(backend, std, test_pattern=None, smoke=False, exclude=()):
+def run_test(backend, std, test_pattern=None, smoke=False, exclude=(), select_label=None, keep_going=False):
     cwd = BUILD_DIR / f"test-{backend}"
     cwd.mkdir(parents=True)
     if std == "f23":
@@ -72,6 +72,8 @@ def run_test(backend, std, test_pattern=None, smoke=False, exclude=()):
         common += " -DLFORTRAN_SMOKE=ON"
     if exclude:
         common += " " + shlex.quote("-DLFORTRAN_EXCLUDE_TESTS=" + ";".join(exclude))
+    if select_label:
+        common += " " + shlex.quote("-DLFORTRAN_SELECT_LABEL=" + select_label)
     if backend == "gfortran":
         fc = shlex.quote(os.environ.get("FC") or "gfortran")
         run_cmd(f"FC={fc} cmake" + common,
@@ -101,6 +103,12 @@ def run_test(backend, std, test_pattern=None, smoke=False, exclude=()):
                 f"-DDETECT_LEAKS={detect_leaks_tests} -DLLVM_GOC={separate_compilation} "
                 f"{std_string} " + common,
                 cwd=cwd)
+
+    # With `--keep-going`, the tests that fail to build are expected: the
+    # others are built and every test is run.
+    keep = ""
+    if keep_going:
+        keep = " -k 0" if use_ninja else " -k"
 
     # If a test pattern is provided, find matching tests and build only those
     if test_pattern:
@@ -137,7 +145,8 @@ def run_test(backend, std, test_pattern=None, smoke=False, exclude=()):
         v_flag = " -v" if verbose and use_ninja else ""
         v_env = "VERBOSE=1 " if verbose and not use_ninja else ""
         for test_name in test_names:
-            run_cmd(f"{v_env}{build_cmd}{j_flag}{v_flag} {test_name}", cwd=cwd)
+            run_cmd(f"{v_env}{build_cmd}{j_flag}{keep}{v_flag} {test_name}", cwd=cwd,
+                    check=not keep_going)
     else:
         # Build all tests
         build_cmd = "ninja" if use_ninja else "make"
@@ -147,7 +156,7 @@ def run_test(backend, std, test_pattern=None, smoke=False, exclude=()):
             j_flag = f" -j{NO_OF_THREADS}"
         v_flag = " -v" if verbose and use_ninja else ""
         v_env = "VERBOSE=1 " if verbose and not use_ninja else ""
-        run_cmd(f"{v_env}{build_cmd}{j_flag}{v_flag}", cwd=cwd)
+        run_cmd(f"{v_env}{build_cmd}{j_flag}{keep}{v_flag}", cwd=cwd, check=not keep_going)
 
     # Build ctest command with optional test pattern filter
     ctest_cmd = f"ctest -j{NO_OF_THREADS} --output-on-failure"
@@ -163,13 +172,13 @@ def run_test(backend, std, test_pattern=None, smoke=False, exclude=()):
     run_cmd(ctest_cmd, cwd=cwd)
 
 
-def test_backend(backend, std, test_pattern=None, smoke=False, exclude=()):
+def test_backend(backend, std, test_pattern=None, smoke=False, exclude=(), select_label=None, keep_going=False):
     if backend not in SUPPORTED_BACKENDS:
         raise Exception(f"Unsupported Backend: {backend}\n")
     if std not in SUPPORTED_STANDARDS:
         raise Exception(f"Unsupported Backend: {std}\n")
 
-    run_test(backend, std, test_pattern, smoke, exclude)
+    run_test(backend, std, test_pattern, smoke, exclude, select_label, keep_going)
 
 def check_module_names():
     from glob import glob
@@ -219,6 +228,10 @@ def get_args():
                 help="Do not build or run these registered tests (the NAME of RUN or COMPILE) in any mode")
     parser.add_argument("--ninja", action='store_true',
                 help="Use Ninja build system instead of Make (faster builds)")
+    parser.add_argument("--select-label", type=str,
+                help="Run the tests with this label instead of the backend's own")
+    parser.add_argument("--keep-going", action="store_true",
+                help="Build the other tests when some fail to build, then run the tests that were built")
     parser.add_argument("-m", action='store_true',
                 help="Check that all module names are unique")
     parser.add_argument("-v", "--verbose", action='store_true',
@@ -266,7 +279,8 @@ def main():
     verbose = args.verbose
     test_pattern = args.test
     for backend in args.backends:
-        test_backend(backend, args.std, test_pattern, args.smoke, args.exclude)
+        test_backend(backend, args.std, test_pattern, args.smoke, args.exclude,
+                     args.select_label, args.keep_going)
 
 if __name__ == "__main__":
     main()

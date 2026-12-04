@@ -3,6 +3,7 @@
 #include <libasr/asr_utils.h>
 #include <libasr/utils.h>
 #include <libasr/pass/pass_utils.h>
+#include <libasr/pass/gpu_decline.h>
 #include <libasr/pass/gpu_device_struct_storage.h>
 #include <libasr/codegen/gpu_utils.h>
 #include <libasr/containers.h>
@@ -562,13 +563,15 @@ class PromoteAllocatableToNonAllocatable:
                 if( ASR::is_a<ASR::Var_t>(*alloc_arg.m_a) ) {
                     var_sym = ASR::down_cast<ASR::Var_t>(alloc_arg.m_a)->m_v;
                 }
-                // A variable declared in the translation unit, as an interactive
-                // cell does, has no symbol owner. It is not a module variable.
+                // Only a procedure's or a program's own variable can be
+                // promoted. A module variable, and a variable declared in the
+                // translation unit (an interactive cell's, which has no symbol
+                // owner), outlive the procedure that allocates them.
                 ASR::symbol_t* owner = (var_sym != nullptr
                         && ASR::is_a<ASR::Variable_t>(*var_sym))
                     ? ASRUtils::get_asr_owner(var_sym) : nullptr;
-                bool in_module = owner != nullptr
-                    && ASR::is_a<ASR::Module_t>(*owner);
+                bool is_global = owner == nullptr
+                    || ASR::is_a<ASR::Module_t>(*owner);
                 if( var_sym != nullptr &&
                     is_allocatable_array &&
                     !is_deferred_len_character_array &&
@@ -578,7 +581,7 @@ class PromoteAllocatableToNonAllocatable:
                     // host, whose allocation outlives this procedure.
                     ASRUtils::has_own_storage(*ASR::down_cast<ASR::Variable_t>(
                         var_sym)) &&
-                    !in_module &&
+                    !is_global &&
                     (!device_only || in_device) &&
                     (ASRUtils::expr_intent(alloc_arg.m_a) == ASRUtils::intent_local ||
                      (in_device && ASRUtils::expr_intent(alloc_arg.m_a) ==
@@ -600,9 +603,11 @@ class PromoteAllocatableToNonAllocatable:
                         if(ASRUtils::is_character(*array_type) && 
                             ASR::down_cast<ASR::String_t>(array_type)->m_len_kind ==
                             ASR::string_length_kindType::DeferredLength){
-                            ASR::String_t* str = ASR::down_cast<ASR::String_t>(array_type);
-                            str->m_len = alloc_arg.m_len_expr;
-                            str->m_len_kind = ASR::string_length_kindType::ExpressionLength;
+                            array_type = ASRUtils::with_changed<ASR::String_t>(al, array_type,
+                                [&](ASR::String_t &str) {
+                                    str.m_len = alloc_arg.m_len_expr;
+                                    str.m_len_kind = ASR::string_length_kindType::ExpressionLength;
+                                });
                         }
                     alloc_variable->m_type = ASRUtils::make_Array_t_util(al, x.base.base.loc,
                     array_type, alloc_arg.m_dims, alloc_arg.n_dims);
@@ -1020,7 +1025,7 @@ class DeviceImplicitAllocInserter:
             ASR::alloc_arg_t alloc_arg;
             alloc_arg.loc = loc;
             alloc_arg.m_a = target;
-            alloc_arg.m_dims = dims;
+            alloc_arg.m_dims = ASRUtils::dimensions_copy(al, dims, n_dims);
             alloc_arg.n_dims = n_dims;
             alloc_arg.m_codims = nullptr;
             alloc_arg.n_codims = 0;
@@ -1194,7 +1199,8 @@ class FixPromotedResultCalls:
             if( ftype->m_return_var_type == nullptr ) {
                 return;
             }
-            ASR::ttype_t* return_type = ASRUtils::duplicate_type(
+            // The bounds of the copy are set below.
+            ASR::ttype_t* return_type = ASRUtils::duplicate_type_mutable(
                 al, ftype->m_return_var_type);
             ASR::dimension_t* dims = nullptr;
             size_t n_dims = ASRUtils::extract_dimensions_from_ttype(
@@ -1225,7 +1231,7 @@ class FixPromotedResultCalls:
                 }
             }
             ASR::FunctionCall_t& xx = const_cast<ASR::FunctionCall_t&>(x);
-            xx.m_type = return_type;
+            xx.m_type = ASR::intern_ttype_tree(al, return_type);
         }
 };
 
@@ -1247,7 +1253,8 @@ inline void rebuild_promoted_signatures(Allocator& al,
 // array's extents, and a device has no runtime descriptor to read them from.
 void pass_promote_device_allocatable(
     Allocator &al, ASR::TranslationUnit_t &unit,
-    const PassOptions &/*pass_options*/) {
+    const PassOptions &pass_options) {
+    if (!gpu_device_capabilities(pass_options).device_selected()) return;
     // An allocation can be sized from another allocatable of the routine,
     // or from a component of a derived-type local, which only has a shape
     // on entry once it is promoted or stored itself, so the promotion is

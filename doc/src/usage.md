@@ -176,9 +176,10 @@ sequences. Unsupported controls, invalid UTF-8, and unfinished sequences when
 leaving a cell produce an explicit error. Retained incomplete sequences,
 styling metadata per refresh, and a final-cell combining cluster are each
 limited to 64 KiB; rejection restores terminal mode and cursor visibility.
-A cell's output is shown when the cell finishes or reads input. A cell that fails
-aborts the cells waiting behind it, unless it was sent with `stop_on_error`
-false.
+A cell's output is shown when the cell finishes or reads input. A cell that fails,
+including one interrupted with `KeyboardInterrupt`, aborts the cells waiting
+behind it, unless the failing request was sent with `stop_on_error=false`.
+Newly submitted cells can run after interruption with either setting.
 Delivery is not guaranteed if a client cannot consume output fast enough.
 Once more than 64 MiB of output waits for a client, the built-in kernel drops
 the oldest of it, not the newest, and puts a notice in its place, so that a
@@ -189,32 +190,57 @@ part of it not yet sent cannot be dropped. While it is still being sent, the
 latest output is kept and earlier output is replaced by that notice, so nothing
 is lost silently and memory stays bounded.
 
+On Linux and macOS, a runtime error, such as an index out of bounds or a
+failed READ without `iostat=`, ends only its cell: the cell shows the error
+and fails with a `RuntimeError`, and the session goes on. Elsewhere, and with
+`--openmp`, it stops the kernel, as it stops a program.
+
 A READ asks the client that ran the cell. If that client disconnects, the
 READ fails with an I/O error: a READ with `iostat=` gets it and the cell goes
-on, but any other READ stops the kernel with a runtime error, as it stops a
-program. STOP, ERROR STOP and a crash stop the kernel too. A kernel that stops
-ends the session of every client; the prompt that started it then exits with
-the kernel's exit status, as it did when it ran its cells itself.
+on; any other READ fails with a runtime error. STOP, ERROR STOP and a crash
+stop the kernel. A kernel that stops ends the session of every client; the
+prompt that started it then exits with the kernel's exit status, as it did
+when it ran its cells itself.
 
 The prompt that starts a kernel ends that kernel when the prompt exits, and
 removes the connection file. Exiting ends the kernel while another client is
-still connected, and during a cell that does not return. Ctrl-C ends the
-prompt and the kernel. The kernel also stops, removing the connection file,
+still connected, and during a cell that does not return. On Linux and macOS,
+at the idle prompt, as in IPython, Ctrl-C discards the line being edited and
+shows a new prompt; Ctrl-D on an empty line exits. During a cell, Ctrl-C
+interrupts it, also while it waits for input in a READ: the cell stops with a
+`KeyboardInterrupt`, and the prompt and the session's state remain. Pressing
+it again soon after only repeats the interrupt. A cell that cannot be
+interrupted, such as one inside a long call into C code, keeps running. After
+two seconds the prompt then says so, and one more Ctrl-C ends the prompt and
+the kernel it started, losing the session's state. This is the way to stop a
+cell that does not return; a prompt that only joined ends but leaves the
+kernel running. When the prompt does not read a terminal, Ctrl-C at the idle
+prompt ends the prompt and the kernel. On Windows, Ctrl-C ends the prompt and
+the kernel. The kernel also stops, removing the connection file,
 when that prompt cannot end it, such as when its terminal closes or it is
 killed with `kill -9`. A prompt that only joins, with
 `lfortran --connect FILE`, leaves the kernel running; that session lasts
-until the kernel itself stops. The way to stop a cell that does not return
-is to end the prompt that started the kernel. Jupyter's Interrupt has no
-effect until the cell ends. Whoever can read the connection file can run
+until the kernel itself stops. Jupyter's Interrupt stops a
+running cell in the built-in and the Xeus kernel on Linux and macOS, also while it waits
+for input in a READ. What the cell did before it was interrupted stays done
+(variables it assigned, output it wrote); it is not rolled back, and what it
+allocated and did not free leaks. A single long call into foreign code still
+runs until it returns. The commands that `execute_command_line` runs are
+ended with it, unless the kernel is the foreground job of a terminal, where
+Ctrl-C at that terminal reaches the command instead. See
+[interactive evaluation](interactive_evaluation.md) for how a cell is
+interrupted and the limits. Whoever can read the connection file can run
 code as its owner. The file is readable by its owner only.
 
 The client is LFortran's own. The kernel is LFortran's own implementation of
 the Jupyter messaging protocol (ZeroMQ over TCP with HMAC-SHA256 signatures),
 which needs no third-party library. In a build with `WITH_XEUS=yes`,
 `lfortran` and `lfortran kernel` both run the Xeus kernel, and the prompt
-still ends that kernel when it exits. The Xeus kernel uses Xeus's own server
-for every channel. A READ whose client has disconnected waits there, and the
-clients behind that cell wait with it. A cell that fails aborts the requests
+still ends that kernel when it exits. It uses Xeus's split server, which reads
+control messages on their own thread, so an interrupt reaches a running cell.
+For TCP/IPv4 connections, it uses LFortran's stdin channel, so that an
+interrupt ends a READ that waits for input; with other transports, a READ
+waits for its input before an interrupt takes effect. A cell that fails aborts the requests
 already waiting with an error reply and no idle status, so a client that
 waits for the aborted cell to become idle waits with it. See
 `src/lfortran/jupyter.cpp` and `src/lfortran/fortran_kernel.cpp`.
@@ -239,6 +265,27 @@ compilation options, output options, link options and so on.
 * `--cpp`, Enable C preprocessing
 * `-E`, Preprocess only; do not compile, assemble or link
 
+With `--cpp`, `#line <number> ["filename"]` and numeric line markers
+(`# <number> ["filename"]`) set the logical location used by `__LINE__` and
+`__FILE__`. Numeric markers can also have flags after the filename. The number
+applies to the following source line; omitting the filename keeps the current
+logical name. Filename operands are C string literals: escapes such as `\056`
+and `\x2E` are decoded before updating the logical name. A decoded NUL terminates
+the logical filename. Whitespace between
+the line number and the opening filename quote is optional. C block comments
+separate directive tokens, but remain literal inside quoted filenames.
+Standard `#line` operands support macro expansion using C string-literal
+quoting, including escaped quotes; numeric-marker operands are not expanded.
+Builtins in continued directives retain their operand locations, including
+lines crossed by block comments.
+Newlines in logical filenames are re-escaped when emitting `__FILE__`.
+Generated filename strings remain single tokens during macro rescanning;
+macro-like text inside them is not expanded.
+These locations also apply inside macro expansions. An included file has its
+own logical location, and returning from it restores the including file's
+location. Logical filenames do not change include search paths. This controls
+builtin macro values, not parser diagnostic remapping.
+
 ### Other inputs
 
 * `-D <macro>=<value>` Define a macro (or 1 if <value> omitted)
@@ -248,7 +295,8 @@ compilation options, output options, link options and so on.
 
 ### Compiler feature selections
 
-* `--fast`, Optimize for best performance on the host CPU (disable strict standard compliance). This implies native CPU selection unless `--march`, `--mcpu`, `--mtune`, or `--target` is specified. Without `--fast`, the LLVM backend runs no optimizations, like `-O0` in Clang and Flang (WebAssembly targets keep LLVM's default code generation level, which keeps the number of locals per function within engine limits); `-O<level>` is currently accepted and ignored.
+* `--fast`, Optimize for best performance on the host CPU (disable strict standard compliance). This implies native CPU selection unless `--march`, `--mcpu`, `--mtune`, or `--target` is specified. Without `--fast`, the LLVM backend runs no optimizations, like `-O0` in Clang and Flang (WebAssembly targets keep LLVM's default code generation level, which keeps the number of locals per function within engine limits); `-O<level>` is currently accepted and ignored. Runtime checks are off, and LLVM is told that the corresponding errors cannot happen (`nsw`, `noalias`, TBAA, and fast-math `nnan`/`ninf`).
+* `--fast-safe`, The optimizations of `--fast`, with every runtime check still on. LLVM is not told that a runtime error cannot happen, so a failing check is reported instead of becoming undefined behavior. It selects the native CPU the same way `--fast` does. It cannot be combined with `--fast`. `--array-bounds-checking` and `--no-array-bounds-checking` override the check either mode would select.
 * `--implicit-argument-casting`, Allow implicit argument casting
 * `--internal-procedure-thunks <K>`, The number of instances of a procedure that can be active at the same time while holding procedure values of its internal procedures (default 8); see [Procedure values of internal procedures](#procedure-values-of-internal-procedures)
 * `--implicit-interface`, Allow implicit interface
@@ -288,6 +336,8 @@ compilation options, output options, link options and so on.
 * `-J <value>`, Where to save mod files
 * `-o <value>`, Specify the file to place the compiler's output into
 * `--static`, Create a static executable
+* `--save-temps`, Keep the temporary directory of the intermediate files and print its path; see [Temporary files](#temporary-files)
+* `--clean-temp`, Remove the temporary directories of compiler runs that were killed and exit; see [Temporary files](#temporary-files)
 
 ### Compiler debugging
 
@@ -387,14 +437,65 @@ The C and C++ backends also use this selection when compiling empty C objects
 for module-only source files, retaining `cc` as the default when neither
 variable is set. This does not change the C++ compiler used for generated C++.
 
-The LLVM backend's native linker selection is separate: it defaults to `clang`
-and can be changed with `--linker` / `--linker-path` or the
-`LFORTRAN_LINKER` / `LFORTRAN_LINKER_PATH` environment variables.
+The LLVM backend links Linux and macOS executables itself, with LLD built
+into the `lfortran` binary. On Linux it locates the C runtime (startup
+objects, dynamic linker, libc and libgcc); on macOS it links against
+`libSystem` from the SDK in `SDKROOT` or the one `xcrun` selects, for the
+release in `MACOSX_DEPLOYMENT_TARGET`. When that variable is unset, the
+minimum is the macOS version implied by the target triple, which is the
+version Apple clang uses by default. Object files record the same release,
+so the link does not mix a newer object with an older executable. It does
+not invoke clang or gcc for that link. `--linker` selects a different
+linker: `lld` is the built-in one, and `clang` or `gcc` is an external
+compiler driver (on macOS, `--linker=clang` uses Apple's clang and linker).
+`--linker-path` and `LFORTRAN_LINKER` / `LFORTRAN_LINKER_PATH` apply to an
+external driver. On macOS the built-in linker needs LLVM 15 or newer (the
+first LLD that reads the dylibs Apple's linker writes); builds with older
+LLVM keep Apple's clang.
+Windows keeps `link.exe`. A build with MLIR (`-DWITH_MLIR=yes`)
+also keeps the external linker: the MLIR libraries load `libLLVM.so`, and a
+second static copy of LLVM in that process corrupts the heap.
 
 Native LLVM OpenMP programs use Clang with LLVM's `libomp`. Pass `--openmp`
 during both compilation and linking, and `--openmp-lib-dir=/path/to/lib`
 when linking. The Pixi `llvm_omp` integration backend uses the selected
 environment's `lib` directory.
+
+## Temporary files
+
+LFortran writes the intermediate files of an invocation (the objects of a
+build from several source files, the C, C++ or Fortran code generated by
+those backends, and the GPU kernel sources and objects of a link) into a
+private directory, `lfortran-<host>-<pid>-XXXXXX`, that only you can read.
+It is created, only when an intermediate file is needed, in the directory
+named by the `TMPDIR` environment variable, or in `/tmp` when `TMPDIR` is
+unset or empty (on Windows, in the directory returned by `GetTempPath`,
+which follows `TMP` and `TEMP`):
+
+```bash
+TMPDIR=$HOME/tmp lfortran a.f90 b.f90 -o prog
+```
+
+The directory is removed with everything in it when the compiler finishes,
+also after an error, and when it is ended by a signal that it can catch: an
+interrupt (`Ctrl+C`, `Ctrl+\`, `SIGTERM`, `SIGHUP`, `SIGPIPE`), a crash
+(`SIGSEGV`, `SIGBUS`, `SIGILL`, `SIGFPE`, `SIGABRT`) or a resource limit
+(`SIGXCPU`, `SIGXFSZ`); on Windows, also when the console is closed or
+`Ctrl+C` or `Ctrl+Break` is pressed. To inspect the intermediate files, use
+`--save-temps`: the directory is kept and its path is printed to standard
+error:
+
+```console
+$ lfortran --save-temps a.f90 b.f90 -o prog
+lfortran: temporary files kept in /tmp/lfortran-node1-12345-a1B2c3
+```
+
+A compiler that is killed with `SIGKILL` (for example by a job scheduler or
+the out-of-memory killer), or a machine that loses power, cannot remove the
+directory. `lfortran --clean-temp` removes the directories in `TMPDIR` that
+belong to you, were created on the same host, and whose compiler process no
+longer exists, and prints each removed directory. Directories of compilers that are still running, of other
+users and of other hosts are left alone.
 
 ## Differences from other compilers
 

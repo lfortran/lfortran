@@ -1,0 +1,13 @@
+{
+    "basename": "llvm-runtime_stacktrace_04-2abb1f7",
+    "cmd": "lfortran --no-color --show-llvm {infile} -o {outfile}",
+    "infile": "tests/errors/runtime_stacktrace_04.f90",
+    "infile_hash": "045d07bf56095a9f5d027f0f381366f5bb4e9979bddef6156bd2ebe1",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": "llvm-runtime_stacktrace_04-2abb1f7.stdout",
+    "stdout_hash": "03ce040e683e1f5a00d083661cc67c2d2cb1ac4c8a6ff69c0584dc16",
+    "stderr": null,
+    "stderr_hash": null,
+    "returncode": 0
+}

@@ -15,7 +15,7 @@
                                     array_item_in_bounds_01_m
                                     [t]
                                     u
-                                    Public
+                                    Private
                                 ),
                             a:
                                 (ExternalSymbol
@@ -2930,11 +2930,13 @@
                                     ()
                                     ()
                                     []
+                                    ()
                                 )
                         })
                     array_item_in_bounds_01_m
                     ()
                     []
+                    .false.
                     .false.
                     .false.
                     .false.

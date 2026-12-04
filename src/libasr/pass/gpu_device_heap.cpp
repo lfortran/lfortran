@@ -860,7 +860,7 @@ public:
             ASR::make_Struct_t(al, loc, symtab, s2c(al, image_name), nullptr,
                 nullptr, 0, names.p, names.n, nullptr, 0,
                 ASR::abiType::Source, ASR::accessType::Public, false, false,
-                false, nullptr, 0, nullptr, nullptr, nullptr, 0));
+                false, nullptr, 0, nullptr, nullptr, nullptr, 0, nullptr));
         ASR::down_cast<ASR::Struct_t>(sym)->m_struct_signature =
             ASRUtils::make_StructType_t_util(al, loc, sym, true);
         global->add_symbol(image_name, sym);
@@ -3731,7 +3731,7 @@ private:
             ASR::alloc_arg_t arg;
             arg.loc = loc;
             arg.m_a = b.Var(&v->base);
-            arg.m_dims = dims;
+            arg.m_dims = ASRUtils::dimensions_copy(al, dims, n_dims);
             arg.n_dims = n_dims;
             arg.m_len_expr = nullptr;
             arg.m_type = nullptr;

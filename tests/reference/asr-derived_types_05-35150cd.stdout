@@ -462,6 +462,7 @@
                                     ()
                                     ()
                                     []
+                                    ()
                                 ),
                             ~string_type:
                                 (GenericProcedure
@@ -480,6 +481,7 @@
                     .false.
                     .false.
                     .true.
+                    .false.
                     ()
                 ),
             stdlib_string_type_constructor:
@@ -939,6 +941,7 @@
                     stdlib_string_type_constructor
                     derived_types_05_stdlib_string_type
                     [derived_types_05_stdlib_string_type]
+                    .false.
                     .false.
                     .false.
                     .false.

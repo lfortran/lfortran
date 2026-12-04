@@ -1065,25 +1065,60 @@ target, procedure or frame dummy -- gets a *deferring twin*,
 itself only calls the twin and then waits as before. The pass makes the
 twins first, of the modules of the file and of those loaded from module
 files alike: the choice depends only on the declaration, which is in the
-module file, so every file that uses the module makes the same twins. The
+module file, so every file that uses the module makes the same twins. A
+module compiled with `--separate-compilation` and without a GPU device (a
+library built for the host) records that its object defines its procedures
+and no twins: other files call its procedures themselves. In the default
+mode the file with the main program compiles the procedures of the modules
+it uses, with their twins only if it is compiled with `--gpu`, so it must be
+compiled with `--gpu` too when other files that call them are. The
 calls the pass sees by name are redirected to the twin; a call through a
 procedure pointer, a dummy procedure or a binding, and one from a file
 compiled without a GPU device or from C, reaches the subroutine, which
-waits. The twin may return with launches pending, provided they write and
-read only what its dummy arguments hold -- not what an intent(in) dummy
-holds, a module variable, what a pointer points to -- and none may have
+waits. The twin may return with launches pending, provided they write only
+what its dummy arguments hold -- not what an intent(in) dummy holds, and
+not what a pointer points to -- and read only that or a variable of a module
+or of this file that is not a target or a pointer, and none may have
 recorded a stop (whose replay reads a status buffer that is a local of the
 twin): otherwise it waits at its exits as before, once the launches on its
 locals are discarded. A call of a twin is followed like a launch: it may
 leave launches pending that write the actual arguments of the dummies that
-are not intent(in), and read the others -- or, for a twin of this file, only
-those that the launches pending at its exits do. A caller does not wait
-before the call for the launches pending on an array actual argument that
-only the twin can name (a local or dummy no pointer reaches); the twin
-starts as if launches its caller made were pending on what its array
-dummies hold, and waits where it accesses them on the host. Before any other
-actual argument, a module variable, and when a launch that may have
-recorded a stop is pending, the caller waits as before.
+are not intent(in), and read the others and those module or file variables
+-- or, for a twin of this file, only what the launches pending at its exits
+do. A caller does not wait before the call for the launches pending on an
+array actual argument the twin is handed, a module array included, and not
+only one that only the twin can name; the twin starts as if launches its
+caller made were pending on what its array dummies hold, and waits where it
+accesses them on the host. When every exit of that twin has waited, the
+wait covered the launches pending at the call, and the caller keeps only
+what the twin still leaves pending. Before any other actual argument, what
+other procedures can reach, and when a launch that may have recorded a stop
+is pending, the caller waits as before.
+
+An external subroutine or scalar function defined in this file gets a twin
+on the same terms when its body launches a kernel or calls a procedure that
+does. The body is compiled here, so the choice may use it. A target dummy
+still gets a twin when the body itself associates no pointer with it: a
+pointer this body creates could outlive the call under a name other than
+the dummy, and the launch is then not left pending. That is not because the
+dummy is safe when the body associates nothing. The caller may already have
+associated a pointer with the actual argument, and this body does not see
+that pointer. A call that may read or write through it is ordered with the
+launch inside the procedure that launched the kernel, before the call. That
+is a call whose body is not summarized, and a summarized call whose roots
+can alias the dummy. A module or file pointer stays a path, so it overlaps
+the dummy, and a pointer component makes the call reach other storage. The
+actual argument's own name can alias a scalar or assumed-shape target dummy
+that is not `intent(in)`, when a variable that is not local to the launching
+procedure has the same declared type, kind, and rank. An explicit-shape or
+assumed-size dummy does not overlap every such name. A summarized call that
+only names a variable of a different type, such as a module integer a timer
+increments, does not. A module procedure is not given
+a twin: only its declaration decides, and a target dummy still gets no twin.
+Another file calls the original procedure, which waits. A call through an
+explicit interface of that procedure in this file is redirected to the twin
+too. A scalar function's twin returns the same result; the original assigns
+that result and then waits.
 
 Storage that a launch only reads the runtime may hand the kernel in place
 (the unified and managed memory models), and the host must not change it
@@ -1156,11 +1191,23 @@ Of a derived-type value it is handed, a call whose callee's body is known
 accesses only the components the body names. A call of a procedure whose
 body is known, launches nothing and has no pointer, target or procedure
 dummy accesses what that body accesses: the same parts of its actual
-arguments, the variables of its host procedure it names, what another
-procedure can reach only when the body names or calls something that can,
-and it acts outside the program when the body may, `stop` included. So a
-call that only asks for the shapes of its arguments (`call
-check_shapes(x, y)`) does not wait for the launch that writes them.
+arguments, the variables of its host procedure it names, and the module or
+file variables it names. A pointer variable among those stays a path, so it
+overlaps every target, including a target dummy of the caller that this body
+never associates a pointer with. A pointer component is not itself a root,
+but it reaches other storage, so that path is kept and the call also counts
+as reaching what another procedure can reach. What another procedure can
+reach, beyond those roots, counts when the body calls a procedure whose
+accesses are not known that way, or a path's root or a component is a
+pointer; such a call also reaches a target dummy, because the caller may
+already have associated a pointer with its actual argument. A path whose
+root and components are not pointers is not proof that every non-pointer
+name is unreachable from the launch: a scalar or assumed-shape target dummy
+that is not `intent(in)` may still be the actual argument those names refer
+to. The call acts outside the program when the body may, `stop`
+included. So a call that only asks for the shapes of its arguments (`call
+check_shapes(x, y)`) does not wait for the launch that writes them, and
+neither does one that only increments a module integer.
 
 The data the host copies for a launch itself -- a contiguous copy of a
 strided array, the components of an array of derived type, the arrays of a
@@ -1218,13 +1265,73 @@ An assignment whose every element is assigned again before anything reads it
 (`dcdw = 0.` followed by `dcdw = sum(reduce_dcdw, dim=4)`) is removed before
 this, by the `dead_array_store` pass, so it costs no launch at all.
 
+### Reductions of arrays
+
+A reduction of a scalar (`reduce(+: s)`) gives each thread an accumulator,
+the threads of a warp combine theirs, and the host folds one slot per warp
+into `s` once the launch is done, so the host waits for the launch. A
+reduction of an array (`reduce(+: ss)`) whose iterations name the same
+elements of it -- `ss(1)`, or `ss(k)` for a `k` the loop does not change --
+is combined on the device instead, and the host does not wait: a later
+launch can read the elements, as the next RMSNorm of a transformer reads the
+sum of the squares of the residual its update computes.
+
+```fortran
+ss(1) = 0
+do concurrent (i = 1:n) reduce(+: ss)
+    ss(1) = ss(1) + x(i)*x(i)
+end do
+```
+
+Each element the body names gets an accumulator of its own in every thread
+(`gpu_offload_array_reduction.cpp`), which replaces the element in the body;
+the kernel runs its iterations in a grid-stride loop that every thread of
+the launch finishes, and ends with a `GpuReduceCombine` of the accumulators.
+Where the operation gives the same result in any order -- a sum of integers,
+a maximum or a minimum -- the threads of each warp combine theirs, and the
+warp adds the result to the element with one atomic update: the element
+keeps what it held before the loop combined with every contribution, as
+Fortran says, and nothing else is needed. A sum of reals is fixed-point
+summed this way where the program scales it to integers, as the RMSNorm of a
+transformer can (`ss(k) = ss(k) + nint(s * 2.0**24, int64)`). Otherwise,
+on an NVIDIA GPU the threads of each block combine theirs in a fixed order,
+the block writes the result to its part of a scratch buffer of the launch
+and arrives at a counter at the start of the buffer, and the block that
+arrives last combines the parts of all the blocks in the order of the blocks
+and applies them to the elements (`ss(1) = ss(1) + total`). The result is the
+same, bit for bit, however the blocks were scheduled. A launch that runs in
+chunks combines each chunk into the elements in turn. The runtime keeps the
+scratch buffer of a kernel from one launch to the next, zero when it is new,
+and the last block leaves the counter zero again, so a launch allocates and
+copies nothing for it. Where an iteration runs on several lanes, the first
+lane's accumulators count, and the statements that only add to them run on
+the first lane alone. The CPU emulation runs the threads one after another,
+and each thread is a part.
+
+A constant that the statement right before the loop assigns to such an
+element (`ss(1) = 0` above) would make the host wait for the launches that
+use `ss` before the loop, so the combination starts from it instead, and the
+host assigns it only when the loop has no iterations. An element combined
+with atomic updates starts from what it holds, so its assignment stays on
+the host; a program that wants no wait there clears the element on the
+device instead, as the loop that reads it can for the next one
+(`if (i == 1) ss(3 - k) = 0`, which the lanes of an iteration allow).
+
+An element an iteration chooses (`h(idx(i))`, a histogram) would need atomic
+updates, and is an error, as are the whole array, a section of it, a type
+other than an integer or a real of kind 4 or 8, an operation other than `+`,
+`-`, `*`, `max` and `min`, a loop that cycles or defines a scalar used after
+it, and a device other than CUDA (Metal and HIP).
+
 ### Fast math in device code
 
 With `--fast` (and without `--no-fast-math`) the CUDA and HIP device code
 computes `1/sqrt(x)` as `rsqrt(x)`, one operation where a correctly rounded
 quotient of a correctly rounded root takes two long ones: an n-body
 force loop ran 16% faster on an H100. The result can differ from the exact
-one in the last bit, as host code under `--fast` can.
+one in the last bit, as host code under `--fast` can. `--fast-safe` does not
+rewrite the quotient and does not pass `--use_fast_math` to the device
+compiler.
 
 ### Packed data: unrolling by the divisor
 
@@ -1261,13 +1368,80 @@ time instead of 2.73 ms.
 A real power with a constant integer exponent from 0 to 8 in device code,
 such as `x**2`, is written as the products the host computes it with
 (`gpu_integer_powers`): `x*x`, `x*(x*x)`, `(x*x)*(x*x)` and so on, with `x`
-evaluated once, into a variable of its own unless it is one already. The
+evaluated once, into a variable of its own unless it is one already, a
+constant, or an element of an array, which is read in each factor (so that
+the elements a statement reads side by side are still read as one vector,
+see Lanes). The
 device's `pow` takes a logarithm and an exponential under fast math, which
 is slower and not always exact (a product of powers of two came out
 inexact on an Apple M1), where `x*x` is the correctly rounded square the
 host computes. A power whose base can only be evaluated where it is written
 (in the test of a `do while`, or an operand of `.and.` that need not be
 evaluated) is kept as it is, unless its base is a variable or an element.
+
+### Packed byte dot product (`dp4a`)
+
+With `--gpu=cuda` on an NVIDIA GPU, the portable integer dot product of the
+four signed bytes of two `integer(4)` values plus a third,
+
+```fortran
+r = c + shifta(shiftl(a, 24), 24) * shifta(shiftl(b, 24), 24) &
+      + shifta(shiftl(a, 16), 24) * shifta(shiftl(b, 16), 24) &
+      + shifta(shiftl(a,  8), 24) * shifta(shiftl(b,  8), 24) &
+      + shifta(a, 24) * shifta(b, 24)
+```
+
+is written as one call of the `__dp4a` instruction (`gpu_dp4a`), whether it
+is in a function of its own, in the loop or inlined into it. The results
+are the same as the plain arithmetic's, except that the instruction wraps
+where the sum overflows. The additions may be associated any way, the
+factors of a product may be swapped, `a` and `b` may be any expressions
+(the same in all four products, compared node for node) and every other term
+is added to `c`. The four left shifts must be 24, 16, 8 and 0 (a shift by
+0 may be left out), once each. Other spellings (`ishft`, `ibits`,
+`int(..., int8)`), other kinds, and sums with a missing or repeated byte
+position are left as they are. HIP, Metal and the CPU emulation (`cuda_cpu`)
+do not have the instruction and compile the arithmetic.
+
+The same pass writes a byte of an `integer(4)` placed in the low byte of a
+constant whose low byte is zero, `ior(iand(shiftr(w, 8*k), 255), c)` (or
+`iand(w, 255)`, `shiftr(w, 24)`, `ibits(w, 8*k, 8)` for the byte, with the
+operands of `ior` in either order), as one `__byte_perm(w, c, 0x7650 + k)`,
+which takes the low byte from w and the others from c: one instruction for
+the shift and the mask. A q8 dequantization reads a byte as a real this way,
+`transfer(ior(byte, 1258291200), 0.0) - 8388608.0`.
+
+### Loads in flight
+
+A GPU hides the latency of memory with many threads, each waiting for a
+load, or with few threads that each have many loads in flight. A loop with
+few iterations -- the rows of a matrix-vector product -- has few threads, so
+each must stream down its row with many loads outstanding. Two things in
+the device code for an NVIDIA GPU (`--gpu=cuda`) give it that; HIP unrolls
+such loops four times in the `gpu_sequential_unroll` pass instead:
+
+* A small innermost sequential loop (at most 8 statements, no loop inside)
+  is unrolled 16 times (`#pragma unroll 16`), as nvfortran does, so a thread
+  issues the loads of 16 iterations before it needs the first. In a kernel
+  with lanes, a loop of a length known at compile time is unrolled by the
+  iterations each of 32 lanes takes when they are fewer: a loop of 128 by
+  4. Unrolled by 16, nvcc ran its few iterations in the loop that finishes
+  the unrolled one, each waiting for its load (the sums over the 128 x 128
+  state of a gated delta rule took 3 of their 4 us). The trips of such loops
+  are counted with an unsigned division, and the lanes of a whole warp
+  combine their values with shuffles under a constant mask.
+* A kernel whose small innermost loop reads an array through its variable
+  times a stride that is not a constant (`a(i, j)` over `j`: each thread
+  streams down a row while the threads read a column together) is declared
+  `__launch_bounds__(threads_per_block, 1)`. Without the second bound ptxas
+  keeps the kernel to the registers that let eight blocks share a
+  multiprocessor, and reuses the register of every load as soon as its
+  value is consumed, which leaves a few loads in flight. With it, the
+  unrolled matrix-vector product keeps all 32 in flight in 80 registers
+  and runs at 86% of the memory bandwidth of an H100 instead of 31%. Other
+  kernels get `__launch_bounds__(threads_per_block)` only: a gather, such
+  as a sparse matrix-vector product, needs the occupancy to hide its loads
+  and lost a quarter of its speed with the second bound.
 
 ### Lanes: an iteration on a SIMD-group
 
@@ -1278,9 +1452,9 @@ thread: a GPU thread does not run ahead of a load the way a CPU core does,
 so every element of every array statement inside the iteration costs a
 memory latency. The `gpu_vector_lanes` pass, right after
 `gpu_kernel_finalize`, rewrites such a kernel so that each iteration runs on
-the lanes of a SIMD-group, which share the loops inside it (Metal only, 32
-lanes; a device's capabilities say how many, see `GpuDeviceCapabilities::
-lanes_per_iteration`):
+the lanes of a SIMD-group, which share the loops inside it (32 lanes on
+Metal and on an NVIDIA GPU; a device's capabilities say how many, see
+`GpuDeviceCapabilities::lanes_per_iteration`, and which loops they share):
 
 * A loop whose iterations are independent -- it assigns every shared array
   at one subscript list holding its variable, reads such an array only at
@@ -1291,11 +1465,64 @@ lanes_per_iteration`):
   (`GpuLaneBarrier`). Adjacent loops over the same iterations are joined
   first, and a loop whose body is one more such loop shares out the pairs
   of iterations of both.
+* A loop that accumulates into private scalars -- the inner product of a
+  matrix-vector product, the forces on one body -- by statements
+  `s = s op e` (`+`, `-`, `*`, `max`, `min`, one operation per scalar),
+  and otherwise only assigns scalars of its own in every iteration and
+  integers it adds constants to (the second index of an array statement
+  whose sections start at different subscripts), in statements, blocks or
+  loops of its body, is shared out as well where the
+  lanes can combine values (`lane_reductions`: an NVIDIA GPU, whose warps
+  run them, and Metal, for values of 4 bytes): the lanes but the first
+  start every accumulator at the identity, and after the loop every lane
+  gets them combined (`GpuLaneReduce`: shuffles within the warp on CUDA,
+  `simd_sum`, `simd_product`, `simd_min` and `simd_max` on Metal). A loop that reads a matrix
+  along a row (`a(i, j)` over `j`) is left to one lane per iteration, since
+  the threads of the launch already read a column of it together, and so
+  are a loop of fewer than 64 iterations known at compile time and a loop
+  whose bounds are read from an array, as the rows of a compressed sparse
+  matrix are, which usually hold a few elements. An independent loop
+  that holds such a loop of a length not known at compile time has that
+  sum shared out rather than its own iterations, which may be fewer than
+  the lanes (a long sum split in a few parts). A launch
+  with one lane per iteration runs the loop as it was, in the other branch
+  of a test of the lanes, except in a kernel that reads vectors of 16 bytes
+  (see below), whose launches get lanes whatever their size: it keeps the
+  shared-out loop alone, which also runs on one lane (the second copy made
+  nvcc schedule the first worse, and a quantized matrix-vector product took
+  5% longer). On an H100 the forces of an n-body loop of 32768
+  bodies run 1.5 times faster this way and the column sums of a 12288 by
+  12288 matrix 2.6 times faster.
 * A statement with an effect the lanes must not repeat -- one that writes
   shared memory outside such a loop, calls a procedure that is not pure,
   or takes elements of the device heap -- runs on the first lane, and the
   others take the scalars it assigned from it (`GpuLaneBroadcast`).
 * Everything else runs on every lane, with the same values.
+
+The pass sees the loops of the kernel's own body, not those of the
+procedures it calls, so a call in a kernel of a small pure function that
+runs a loop, such as `sum_squares(x(:, m))` returning `sum(x**2)`, is
+inlined first (`gpu_inline_loop_calls`, using the inliner of the loop
+transformations, `GpuInliner`): its loop is then one of the kernel's, and
+the lanes share it and combine its sum. An RMS norm of a 5120-element row
+computes its sum of squares this way. A call of a small pure function that
+is one expression of its arguments, an array among them -- the dot product
+of one chunk of a row of a quantized matrix with the vector,
+`a1 = a1 + qdot(w, s, x, n, c)` -- is replaced by that expression, written
+with the elements of the actual arguments: the loop over the chunks is then
+a reduction the lanes share, and its statement reads the words and the
+elements of the vector side by side, as vectors (`gpu_wide_loads`). As a
+call of its own, its reads are behind pointers that the device compiler
+cannot tell apart, and a 4-row q8 product of 34816 by 5120 took 324 us on an
+H200 instead of 92 us.
+
+A loop shared out between the lanes steps by the lanes, so each lane runs a
+loop of its own with one load after another. On Metal such a loop is
+unrolled sixteen times like a sequential loop of device code
+(`gpu_sequential_unroll`, its copies at `group + k*lanes`), so that each
+lane has sixteen independent loads in flight: the lanes of a 5120-element
+sum of squares then wait for memory once per sixteen elements, not once per
+element.
 
 A lane that stops in a shared-out loop records the stop and returns, as a
 thread does, and the other lanes return after the loop. A kernel is left as
@@ -1306,12 +1533,94 @@ iteration uses as a temporary, which the launch shares between all threads
 (a known limitation, which lanes would only make show more often).
 
 The host chooses the lanes per launch: the SIMD-group width for a launch of
-at most 1024 iterations, one otherwise, where the iterations fill the GPU
-anyway and the lanes would only repeat each other's work. The kernel takes
+at most `lanes_iterations_max` iterations (1024 on Metal, 65536 on an NVIDIA
+GPU, which keeps about 230,000 threads resident), one otherwise, where the
+iterations fill the GPU anyway and the lanes would only repeat each other's
+work. A kernel whose shared-out loops all read along the first subscript of
+the arrays they name, at least one along a column the iteration takes (a
+later subscript depends on it), and that repeats no such column walk on
+every lane, gets lanes up to `lanes_column_iterations_max` iterations
+(`huge(0)/32` on Metal): one lane per iteration would read 32 columns at
+once there, a few elements at a time, while the lanes read one column
+together. Every row of a quantized matrix-vector product, and every row of a
+gated-delta state update, is such an iteration. On an NVIDIA GPU a kernel
+with workspaces or that takes memory from the device heap keeps one lane
+per iteration. The kernel takes
 the lanes as its last parameter (`gpu_kernel_layout.lanes`); its thread
 index then numbers the iterations, the host starts `lanes` threads per
 iteration, and a workspace slice belongs to an iteration, shared by its
 lanes.
+
+The `gpu_wide_loads` pass runs after `gpu_vector_lanes`, on an NVIDIA GPU. A
+statement of device code that reads, for certain, the elements `a(c, ...)`,
+`a(c + 1, ...)`, ... of an array the kernel is given, enough of them to fill
+16 bytes (4 of a 4-byte type, 8 of a 2-byte one), and whose first subscript
+otherwise moves by multiples of that number, reads them from new variables,
+which a `GpuWideLoad` before the statement assigns: from the 16 bytes at the
+first element when they start at a multiple of 16, one by one when they do
+not (the test depends on the address of the array and on its lower bound and
+extents only, and the device code tests it once per kernel). A subscript
+that adds the lower bound of the array, as the element of an array dummy
+of an inlined function does (`a(i + (lbound(a, 1) - 1))`), counts from the
+start of the array whatever its lower bound is. A warp then reads
+512 contiguous bytes per instruction, with a quarter or an eighth of the
+instructions of the loads of single elements: the codes and activations of
+a lane of a quantized matrix-vector product read at 1.2 to 1.8 times the
+speed. Such a kernel needs no more lanes than a warp to keep the memory busy,
+so it does not get the lanes of a block (`gpu_reads_wide` in
+`gpu_wide_loads.cpp`), and its loops are unrolled twice (not at all where
+its lanes share them: `unroll_wide_pragma` in `asr_to_cuda.cpp`), where a
+loop of single elements is unrolled sixteen times.
+
+The lanes of such a kernel need the vectors an iteration of their loop reads
+in flight together, each in 4 registers and about as many for what is
+decoded from it. So the kernel is declared
+`__launch_bounds__(threads_per_block, blocks)`, with as many blocks per
+multiprocessor as leave each thread `8 + 8*vectors` of its 65536 registers,
+at most six blocks of 256 (`kernel_qualifier` in `asr_to_cuda.cpp`; the
+vectors are counted once per element they start at, by
+`gpu_wide_vectors_per_iteration`). A q8 matrix-vector product of 34816 by
+5120 on an H200 that takes four rows per iteration reads 8 vectors (four
+rows of words and the vector's four, which the rows share) and gets three
+blocks: 61 us, where six blocks spilled its registers and took 92 us. One
+that takes a row per iteration reads 5 and gets five blocks, and two rows
+(6 vectors) get four.
+
+An iteration of such a kernel is a warp that streams a whole row, and its
+launches have few iterations, so a launch with a warp per iteration starts
+blocks of two warps rather than of `threads_per_block` threads
+(`wide_block_iterations` in `gpu_vector_lanes.cpp`): the 320 blocks of 8
+warps of a product of 5120 rows, two per iteration, fell three on some of
+the 132 multiprocessors of an H200 and two on the others, which then waited
+for them (43 us; 38 us with blocks of two warps).
+
+The vectors a statement of a loop reads are read at the start of the loop's
+body (`hoist` in `gpu_wide_loads.cpp`), ahead of the arithmetic of the
+statements before it, together with the other elements its statements read
+for certain (the scale of a row of a quantized product), into variables of
+their own: nvcc keeps a load where it is under a tight register bound, and
+the last rows of a 4-row product were read halfway through the iteration.
+A load moves only when nothing in the body assigns its array or, before it,
+a variable its subscripts read, and nothing leaves the body early (an
+`exit`, a `cycle`, a stop).
+
+A kernel whose loop reads four or more rows of one array side by side
+(`gpu_wide_rows_per_iteration`) gives each iteration the 64 lanes of a block
+of its own instead (`lanes_wide`), as a hand-written product gives a block
+to several rows: twice the lanes keep twice the loads of each row in flight
+with no more registers. Every launch of it has those lanes, so the kernel
+names them as a constant, and its launch bound is for blocks of 64 threads.
+On an H200 a q8 product of 34816 by 5120, four rows per iteration, took
+54.7 us with a warp per iteration and takes 51.6 us with 64 lanes (with the
+combinations of their sums batched, below). With two rows, a warp is faster
+(5120 by 17408: 38.5 us, against 46.8 us with 64 lanes).
+
+Where an iteration has the lanes of a whole block, consecutive statements
+that each combine what the lanes hold (the sums of the rows of such a
+product) meet in shared memory together, behind one barrier rather than one
+each (`emit_stmts` in `asr_to_gpu_c.h`): a block of 64 threads that sums 4
+rows of 5120 columns spent a third of its time waiting at the barriers of 5
+combinations.
 
 ### Deliberate relaxations
 
@@ -1344,7 +1653,17 @@ environment variable `LFORTRAN_GPU_PROFILE` is set:
 At exit, or at `lfortran_gpu_shutdown`, the runtime waits for the launches
 still pending and prints the totals and a table of the kernels, sorted by GPU
 time, to stderr, or to the file `LFORTRAN_GPU_PROFILE_FILE` names. A kernel is
-named by its entry point, `__lfortran_gpu_kernel_<n>_<id>`. The totals are
+named by its entry point, `__lfortran_gpu_kernel_<n>_<scopes>`: the number
+of the kernel in its file and the names of the program units and procedures
+the loop is in, each prefixed by its length (for example
+`__lfortran_gpu_kernel_0_6solver6update` for the first kernel of the file,
+in the procedure `update` of the module `solver`), followed by `_<id>` with
+`--separate-compilation`. A procedure with a binding label,
+`bind(c, name="<label>")`, is named by its label, prefixed by `b` and its
+length (`__lfortran_gpu_kernel_0_b8solve_c1` for `name="solve_c1"`), since
+only the label of such a procedure is global. Scopes whose names together are
+longer than 128 characters are replaced by `h` and a hash of them,
+`__lfortran_gpu_kernel_<n>_h<digits>`. The totals are
 also available to C code through `lfortran_gpu_metal_telemetry_snapshot`
 (`lfortran_gpu_runtime.h`). To get the cost of one step of a program, such as
 one generated token, run it for two numbers of steps and subtract the

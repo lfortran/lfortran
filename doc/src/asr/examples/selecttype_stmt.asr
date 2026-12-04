@@ -64,6 +64,7 @@
               :alignment nil
               :parent (SymbolRef 1 "shape")
               :kind_params []
+              :kind_template nil
             )
             "shape" (Struct
               :symtab (SymbolTable
@@ -89,6 +90,7 @@
               :alignment nil
               :parent nil
               :kind_params []
+              :kind_template nil
             )
           }
         )
@@ -98,6 +100,7 @@
         :loaded_from_mod false
         :intrinsic false
         :has_submodules false
+        :host_only_object false
         :global_init nil
       )
       "main" (Program

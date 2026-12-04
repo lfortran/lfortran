@@ -10,12 +10,15 @@ unit
 
 symbol
     = Program(symbol_table symtab, identifier name, identifier* dependencies, stmt* body, identifier? global_init, location start_name, location end_name)
-    | Module(symbol_table symtab, identifier name, identifier? parent_module, identifier* dependencies, bool loaded_from_mod, bool intrinsic, bool has_submodules, identifier? global_init, location start_name, location end_name)
+    -- `host_only_object`: the module's own object file defines its procedures
+    -- and was compiled without GPU offloading, so it defines no deferring
+    -- twins of them (gpu_launch_sync).
+    | Module(symbol_table symtab, identifier name, identifier? parent_module, identifier* dependencies, bool loaded_from_mod, bool intrinsic, bool has_submodules, bool host_only_object, identifier? global_init, location start_name, location end_name)
     | Function(symbol_table symtab, identifier name, ttype function_signature, identifier* dependencies, expr* args, stmt* body, expr? return_var, access access, bool deterministic, bool side_effect_free, string? module_file, gpu_kernel_layout? gpu, interface_body? interface_body, location start_name, location end_name)
     | GenericProcedure(symbol_table parent_symtab, identifier name, symbol* procs, access access)
     | CustomOperator(symbol_table parent_symtab, identifier name, symbol* procs, access access)
     | ExternalSymbol(symbol_table parent_symtab, identifier name, symbol external, identifier module_name, identifier* scope_names, identifier original_name, access access)
-    | Struct(symbol_table symtab, identifier name, ttype struct_signature, identifier* dependencies, identifier* members, identifier* member_functions, abi abi, access access, bool is_packed, bool is_abstract, bool is_sequence, call_arg* initializers, expr? alignment, symbol? parent, identifier* kind_params)
+    | Struct(symbol_table symtab, identifier name, ttype struct_signature, identifier* dependencies, identifier* members, identifier* member_functions, abi abi, access access, bool is_packed, bool is_abstract, bool is_sequence, call_arg* initializers, expr? alignment, symbol? parent, identifier* kind_params, symbol? kind_template)
     | Enum(symbol_table symtab, identifier name, identifier* dependencies, identifier* members, abi abi, access access, enumtype enum_value_type, ttype type, symbol? parent)
     | Union(symbol_table symtab, identifier name, identifier* dependencies, identifier* members, abi abi, access access, call_arg* initializers, symbol? parent)
     -- A Local integer Variable of Default storage whose symbolic_value is not
@@ -76,8 +79,10 @@ stmt
     -- assigned as the variable of an intrinsic assignment.
     | Assignment(expr target, expr value, stmt? overloaded, bool realloc_lhs, bool move_allocation, bool new_target, bool new_allocation)
     -- The run-time shape check of an array assignment: `checks` are the
-    -- extents it compares, in that order (see array_extent_check)
-    | DebugCheckArrayBounds(expr target, expr* components, array_extent_check* checks, bool move_allocation)
+    -- extents it compares, in that order (see array_extent_check).
+    -- `scalar_rhs` is true when the RHS is scalar (allocation-only check;
+    -- automatic LHS reallocation does not apply).
+    | DebugCheckArrayBounds(expr target, expr* components, array_extent_check* checks, bool move_allocation, bool scalar_rhs)
     -- Pointer assignment `target => value`. A target that is an array
     -- section of a pointer gives the bounds of the pointer: `form` is
     -- PointerBoundsSpec for a bounds-spec-list (`p(lb:) => a`: only the
@@ -107,7 +112,7 @@ stmt
     | FileRewind(int label, expr? unit, expr? iostat, expr? err, expr? iomsg)
     | FileEndfile(int label, expr? unit, expr? iostat, expr? iomsg, expr? err)
     | FileInquire(int label, expr? unit, expr? file, expr? iostat, expr? err, expr? exist, expr? opened, expr? number, expr? named, expr? name, expr? access, expr? sequential, expr? direct, expr? form, expr? formatted, expr? unformatted, expr? recl, expr? nextrec, expr? blank, expr? position, expr? action, expr? read, expr? write, expr? readwrite, expr? delim, expr? pad, expr? flen, expr? blocksize, expr? convert, expr? carriagecontrol, expr? size, expr? pos, expr? iolength, expr* iolength_vars, expr? decimal, expr? sign, expr? encoding, expr? stream, expr? iomsg, expr? round, expr? pending, expr? asynchronous)
-    | FileWrite(int label, expr? unit, expr? iomsg, expr? iostat, expr? id, expr* values, expr? separator, expr? end, stmt? overloaded, bool is_formatted, symbol? nml, expr? rec, expr? pos, expr? asynchronous, expr? decimal)
+    | FileWrite(int label, expr? unit, expr? iomsg, expr? iostat, expr? id, expr* values, expr? separator, expr? end, stmt? overloaded, bool is_formatted, symbol? nml, expr? rec, expr? pos, expr? asynchronous, expr? decimal, expr? delim)
     | Return()
     | Select(identifier? name, expr test, case_stmt* body, stmt* default, bool enable_fall_through)
     | Stop(expr? code)
@@ -162,6 +167,36 @@ stmt
     -- back: the host may then change what the kernels only read.
     | GpuWait()
     | GpuLaneBarrier()
+    -- The end of a reduction into elements of arrays, combined on the
+    -- device. Every thread of the launch reaches it (none has returned), or,
+    -- when every item is combined with atomic updates, every thread that
+    -- has iterations, each holding a contribution `values(j)` of each item;
+    -- those of the
+    -- threads numbered below `threads`, as the kernel numbers its threads
+    -- (of an iteration on several lanes, whose lanes hold the same values,
+    -- the first lane's), are combined in an order that does not depend on
+    -- how the threads were scheduled, and the target is left as `target op
+    -- (that combination)`: the target is an element of an array argument of
+    -- the kernel, of an integer or real type of kind 4 or 8, and `op` adds,
+    -- multiplies, or takes the smaller or the larger. An item whose
+    -- operation gives the same result in any order (gpu_reduce_item_atomic:
+    -- an integer sum, a maximum, a minimum) and that has no `initial` value
+    -- is combined into its target with atomic updates. The others need
+    -- `scratch`, an integer(8) array argument of the kernel that the launch
+    -- holds as a scratch buffer (GpuKernelLaunch.scratch) of at least 1 +
+    -- n_items * threads elements, which is zero when its memory is new, and
+    -- the combination leaves its first element, a counter, zero (see
+    -- asr_to_gpu_c.h); without them it is nil. An item with an `initial`
+    -- value is left as `initial op (that combination)` instead by the first
+    -- launch of a launch that runs in chunks, the one for which `first` is
+    -- not zero, or by the only one when `first` is nil: the host assigns the
+    -- target nothing before.
+    | GpuReduceCombine(gpu_reduce_item* items, expr threads, expr? scratch, expr? first)
+    -- targets(j) = source(j) for the consecutive elements of one array that
+    -- start at `source`: read as one vector when `array` starts at a
+    -- multiple of 16 bytes and `aligned`, which says that the elements start
+    -- at one too (nil: they always do), holds.
+    | GpuWideLoad(expr* targets, expr source, expr array, expr? aligned)
     | GpuDiscard(expr* vars)
     -- Goes right before a GpuSync or GpuWait: the host does not change the
     -- arrays `vars` from there until a launch reads them or the next GpuSync
@@ -307,6 +342,9 @@ expr
     | GpuAtomicFetchAdd(expr target, expr increment, ttype type, expr? value)
     | GpuLaneIndex(ttype type, expr? value)
     | GpuLaneBroadcast(expr arg, ttype type, expr? value)
+    -- `width`: zero combines the lanes of the iteration; a power of two up to
+    -- a SIMD-group combines each group of that many consecutive lanes.
+    | GpuLaneReduce(expr arg, reduction_op op, int width, ttype type, expr? value)
 
 ttype
     = Integer(int kind)
@@ -388,13 +426,21 @@ gpu_kernel_argument = (symbol variable, symbol? member, ttype type, gpu_argument
 gpu_workspace_dimension = (expr extent, symbol? parameter)
 gpu_workspace = (symbol variable, gpu_workspace_dimension* dims, int buffer_index, int element_size, expr? allocation_if, symbol? allocation_parameter, bool allocation_on_true)
 gpu_scratch_buffer = (int argument_index, expr size, expr? read_back)
+-- One element `target` of a GpuReduceCombine, combined with `op` from the
+-- contributions `value` of the threads, starting from `initial`, a constant,
+-- if there is one, or else from what the target holds.
+gpu_reduce_item = (expr target, expr value, reduction_op op, expr? initial)
 -- A dimension of the iteration space of a GpuKernelLaunch that the launch
 -- may split into chunks, each run as a launch of its kernel over a box of
 -- the space: the kernel parameters that hold its bounds, which each launch
 -- sets to the bounds of its box. The launch reads the bounds of the whole
 -- dimension from its arguments for them.
 gpu_launch_dimension = (symbol start_parameter, symbol end_parameter)
-gpu_kernel_layout = (gpu_kernel_argument* buffers, gpu_kernel_argument* scalars, gpu_workspace* workspaces, bool packed, int source_argument_count, symbol* device_functions, symbol? lanes)
+-- `lanes`: the argument that holds the lanes an iteration runs on, if the
+-- kernel shares its iterations between lanes (gpu_vector_lanes.cpp).
+-- `lanes_max`: the most lanes a launch gives an iteration of the kernel (0
+-- without `lanes`): above a warp, the lanes are the warps of a block.
+gpu_kernel_layout = (gpu_kernel_argument* buffers, gpu_kernel_argument* scalars, gpu_workspace* workspaces, bool packed, int source_argument_count, symbol* device_functions, symbol? lanes, int lanes_max)
 -- Facts about a Function that is an interface body (deftype Interface).
 -- `abstract`: the body is in an abstract interface block. Its name is not a
 -- global identifier: it only names the characteristics of procedure pointers,

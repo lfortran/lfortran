@@ -1,0 +1,13 @@
+{
+    "basename": "asr_json-include_location_06-ae2ea12",
+    "cmd": "lfortran --show-asr --no-indent --json {infile} -o {outfile}",
+    "infile": "tests/errors/include_location_06.f90",
+    "infile_hash": "f8a269302b49f3848f444c0964f17dde4e4eda3489d41959b8789f2a",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": "asr_json-include_location_06-ae2ea12.stdout",
+    "stdout_hash": "9747b1383f4849f622df4cb27bf770b806a74a4cd8aeb7cc149f30a2",
+    "stderr": null,
+    "stderr_hash": null,
+    "returncode": 0
+}

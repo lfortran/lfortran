@@ -120,6 +120,7 @@
                                                     ()
                                                     ()
                                                     []
+                                                    ()
                                                 ),
                                             a:
                                                 (Variable
@@ -412,6 +413,7 @@
                     nested_call_filter_mod
                     ()
                     []
+                    .false.
                     .false.
                     .false.
                     .false.

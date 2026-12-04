@@ -1,0 +1,5 @@
+C preprocessor error: missing binary operator before token '('
+ --> tests/errors/cpp_err11.f90:7:10
+  |
+7 | #if 0 || OUTER
+  |          ^^^^^ 

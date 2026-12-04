@@ -1,0 +1,13 @@
+{
+    "basename": "asr-include_slash_init_01-44012f0",
+    "cmd": "lfortran --show-asr --no-color {infile} -o {outfile}",
+    "infile": "tests/warnings/include_slash_init_01.f90",
+    "infile_hash": "73be7b223af49dddd61041a36f0f0589affa206fb485a9cf247446a4",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": "asr-include_slash_init_01-44012f0.stdout",
+    "stdout_hash": "3734c0a9fa05d53d81936ca8d70d9e9e8c1f81c718562c220f0a0a1d",
+    "stderr": "asr-include_slash_init_01-44012f0.stderr",
+    "stderr_hash": "ddbd4c6f6279ad7ef04f5be08e563d911d800ff3e621a6391c6a1387",
+    "returncode": 0
+}

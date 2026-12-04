@@ -1,0 +1,5 @@
+semantic error: a simd directive must be followed by a DO loop
+ --> tests/errors/openmp_simd_01.f90:4:1
+  |
+4 | !$omp simd
+  | ^^^^^^^^^^ 

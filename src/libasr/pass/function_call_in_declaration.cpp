@@ -7,6 +7,7 @@
 #include <libasr/pass/pass_utils.h>
 #include <libasr/pass/replace_function_call_in_declaration.h>
 #include <libasr/pass/intrinsic_array_function_registry.h>
+#include <libasr/pass/update_array_dim_intrinsic_calls.h>
 #include <libasr/pickle.h>
 
 namespace LCompilers {
@@ -117,6 +118,11 @@ public:
     ASR::expr_t* call_for_return_var = nullptr;
     Vec<ASR::expr_t*>* newargsp = nullptr;
     ASR::TranslationUnit_t &tt;
+    // Where the helper functions are created when the procedure whose type
+    // is rewritten is not in this translation unit, see
+    // rewrite_enclosing_unit_signatures. Null: in the global scope of the
+    // procedure.
+    SymbolTable* helper_scope = nullptr;
 
     struct ArgInfo {
         int arg_number;
@@ -277,7 +283,7 @@ public:
 
         std::vector<ArgInfo> indices = get_arg_indices_used::get(&x->base, current_scope);
 
-        SymbolTable* global_scope = current_scope->get_tu_scope();
+        SymbolTable* global_scope = helper_scope ? helper_scope : current_scope->get_tu_scope();
         SetChar current_function_dependencies; current_function_dependencies.clear(al);
         // The hoisted expression may name a type declared inside a program,
         // which nothing in the global scope can reach and no ExternalSymbol
@@ -379,7 +385,7 @@ public:
         if (!assignment_value) return;
 
         std::vector<ArgInfo> indices = get_arg_indices_used::get(x, current_scope);
-        SymbolTable* global_scope = current_scope->parent;
+        SymbolTable* global_scope = helper_scope ? helper_scope : current_scope->parent;
         SetChar current_function_dependencies; current_function_dependencies.clear(al);
         // The hoisted expression may name a type declared inside a program,
         // which nothing in the global scope can reach and no ExternalSymbol
@@ -805,6 +811,29 @@ public:
     }
 };
 
+/*
+    The explicit-shape arrays that an expression references. A Var names a
+    Variable directly only in the scope that declares it or a nested one, so
+    the bounds of the array name variables visible where the expression is.
+*/
+class ExplicitShapeArrayCollector : public ASR::BaseWalkVisitor<ExplicitShapeArrayCollector> {
+public:
+    std::set<ASR::symbol_t*> arrays;
+
+    void visit_Var(const ASR::Var_t &x) {
+        if (!ASR::is_a<ASR::Variable_t>(*x.m_v)) return;
+        ASR::ttype_t* type = ASR::down_cast<ASR::Variable_t>(x.m_v)->m_type;
+        if (!ASR::is_a<ASR::Array_t>(*type)) return;
+        ASR::Array_t* array_t = ASR::down_cast<ASR::Array_t>(type);
+        if (array_t->m_physical_type == ASR::array_physical_typeType::AssumedRankArray) return;
+        for (size_t i = 0; i < array_t->n_dims; i++) {
+            if (array_t->m_dims[i].m_start == nullptr ||
+                    array_t->m_dims[i].m_length == nullptr) return;
+        }
+        arrays.insert(x.m_v);
+    }
+};
+
 /* ================================== VISITOR ==================================*/
 
 class FunctionTypeVisitor : public ASR::CallReplacerOnExpressionsVisitor<FunctionTypeVisitor>
@@ -876,9 +905,27 @@ public:
         pass_result.reserve(al, 1);
     }
 
-    void call_replacer_(ASR::expr_t* value) {
+    /*
+        A specification expression inquires about the bounds of a local
+        array, never about its elements (F2018 10.1.11). Before `expr` is
+        evaluated in a helper function, the inquiries about an explicit-shape
+        array are replaced by the bounds it is declared with, which for an
+        automatic array are the locals that capture them on entry. The helper
+        is then passed those bounds rather than the array, whose type names
+        variables of the scope that declares it.
+    */
+    void replace_explicit_shape_inquiries(ASR::expr_t* &expr) {
+        ExplicitShapeArrayCollector collector;
+        collector.visit_expr(*expr);
+        if (!collector.arrays.empty()) {
+            replace_declared_array_inquiries(al, expr, collector.arrays);
+        }
+    }
+
+    void call_replacer_(ASR::expr_t* /*value*/) {
+        replace_explicit_shape_inquiries(*current_expr);
         replacer.current_expr = current_expr;
-        replacer.assignment_value = value;
+        replacer.assignment_value = *current_expr;
         replacer.replace_expr(*current_expr);
         replacer.assignment_value = nullptr;
     }
@@ -904,6 +951,7 @@ public:
                 // Intrinsic array functions in a bound are handled by
                 // later passes as before.
                 if (*bound && expr_contains_functionCall_with_Nonscalar_return::check(*bound, true)) {
+                    replace_explicit_shape_inquiries(*bound);
                     replacer.current_expr = bound;
                     replacer.assignment_value = *bound;
                     replacer.replace_with_helper_function_call(*bound);
@@ -918,6 +966,7 @@ public:
         if (!ASRUtils::is_entry_initialized_local(x)) return;
         if (expr_contains_functionCall_with_Nonscalar_return::check(x.m_symbolic_value)) {
             ASR::expr_t** initializer = const_cast<ASR::expr_t**>(&x.m_symbolic_value);
+            replace_explicit_shape_inquiries(*initializer);
             replacer.current_expr = initializer;
             replacer.assignment_value = *initializer;
             replacer.replace_with_helper_function_call(*initializer);
@@ -1089,6 +1138,7 @@ public:
         }
         visit_construct(x);
     }
+    void visit_TranslationUnit(const ASR::TranslationUnit_t &x) { visit_construct(x); }
     void visit_Module(const ASR::Module_t &x)                   { visit_construct(x); }
     void visit_Program(const ASR::Program_t &x) {
         if (capture_array_bounds(x.m_symtab)) {
@@ -1174,8 +1224,9 @@ public:
             ASR::expr_t** current_expr_copy = current_expr;
             current_expr = const_cast<ASR::expr_t**>(&(x.m_len));
             { // Same as `this->call_replacer_()`. We did in here to workaround. In general this needs a refactor.
+                replace_explicit_shape_inquiries(*current_expr);
                 replacer.current_expr = current_expr;
-                replacer.assignment_value = x.m_len;
+                replacer.assignment_value = *current_expr;
                 replacer.replace_with_helper_function_call(*current_expr);
             }
             current_expr = current_expr_copy;
@@ -1325,11 +1376,70 @@ public:
 
 };
 
+/*
+    A translation unit can be compiled in the scope of an enclosing one, as
+    interactive evaluation does, and call the procedures declared there. The
+    types of the calls are built from the signatures of those procedures,
+    which this pass rewrote in the translation unit that declares them, not in
+    this one. Rewrite them here too, with the helper functions created in this
+    translation unit, which is the one compiled.
+*/
+class EnclosingUnitProcedureCollector
+    : public ASR::BaseWalkVisitor<EnclosingUnitProcedureCollector>
+{
+    SymbolTable* unit_scope;
+
+    void collect(ASR::symbol_t* name) {
+        ASR::symbol_t* sym = ASRUtils::symbol_get_past_external(name);
+        if (sym == nullptr) return;
+        // A type-bound call names the binding, not the procedure.
+        sym = ASRUtils::symbol_get_past_StructMethodDeclaration(sym);
+        if (!ASR::is_a<ASR::Function_t>(*sym)) return;
+        if (ASRUtils::symbol_parent_symtab(sym)->get_tu_scope() == unit_scope) return;
+        ASR::Function_t* f = ASR::down_cast<ASR::Function_t>(sym);
+        if (std::find(procedures.begin(), procedures.end(), f) == procedures.end()) {
+            procedures.push_back(f);
+        }
+    }
+
+public:
+    std::vector<ASR::Function_t*> procedures;
+
+    EnclosingUnitProcedureCollector(SymbolTable* unit_scope)
+        : unit_scope(unit_scope) {}
+
+    void visit_FunctionCall(const ASR::FunctionCall_t &x) {
+        collect(x.m_name);
+        ASR::BaseWalkVisitor<EnclosingUnitProcedureCollector>::visit_FunctionCall(x);
+    }
+
+    void visit_SubroutineCall(const ASR::SubroutineCall_t &x) {
+        collect(x.m_name);
+        ASR::BaseWalkVisitor<EnclosingUnitProcedureCollector>::visit_SubroutineCall(x);
+    }
+};
+
+static void rewrite_enclosing_unit_signatures(FunctionTypeVisitor &v,
+        ASR::TranslationUnit_t &unit) {
+    if (unit.m_symtab->parent == nullptr) return;
+    EnclosingUnitProcedureCollector collector(unit.m_symtab);
+    collector.visit_TranslationUnit(unit);
+    v.replacer.helper_scope = unit.m_symtab;
+    for (ASR::Function_t* f : collector.procedures) {
+        v.current_scope = f->m_symtab;
+        v.visit_FunctionType(*ASR::down_cast<ASR::FunctionType_t>(
+            f->m_function_signature));
+    }
+    v.replacer.helper_scope = nullptr;
+    v.current_scope = nullptr;
+}
+
 void pass_replace_function_call_in_declaration(Allocator &al, ASR::TranslationUnit_t &unit,
                         const LCompilers::PassOptions& /*pass_options*/) {
     FunctionTypeVisitor v(al, unit);
     PassUtils::make_new_tu_functions_private(unit, [&]() {
         v.visit_TranslationUnit(unit);
+        rewrite_enclosing_unit_signatures(v, unit);
     });
     PassUtils::UpdateDependenciesVisitor x(al);
     x.visit_TranslationUnit(unit);

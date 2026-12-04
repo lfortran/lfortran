@@ -393,6 +393,10 @@ filename = "../integration_tests/abort_01.f90"
 llvm = true
 
 [[test]]
+filename = "errors/bessel_j16_large_01.f90"
+asr = true
+
+[[test]]
 filename = "errors/array_size_01.f90"
 asr = true
 
@@ -576,7 +580,123 @@ filename = "errors/cpp_err10.f90"
 asr_preprocess = true
 
 [[test]]
+filename = "errors/cpp_err11.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "errors/cpp_err12.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "errors/cpp_err13.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "errors/cpp_err14.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "errors/cpp_err15.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "errors/cpp_err16.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "errors/cpp_err17.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "errors/cpp_err18.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "errors/cpp_err19.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "errors/cpp_err20.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "errors/cpp_err21.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "errors/cpp_err22.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "errors/cpp_err23.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "errors/cpp_err24.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "errors/cpp_err25.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "errors/cpp_err26.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "errors/cpp_err27.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "errors/cpp_err28.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "errors/cpp_err29.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "errors/cpp_err30.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "errors/cpp_err31.f90"
+asr_preprocess = true
+
+[[test]]
 filename = "warnings/cpp_warn1.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "warnings/cpp_warn2.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "warnings/cpp_warn3.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "errors/cpp_include_err1.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "errors/cpp_include_err2.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "errors/cpp_include_err3.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "errors/cpp_include_err4.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "errors/cpp_include_err5.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "warnings/cpp_include_warn1.f90"
 asr_preprocess = true
 
 [[test]]
@@ -734,6 +854,22 @@ asr_preprocess = true
 cpp_infer = true
 
 [[test]]
+filename = "preprocessor25.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "preprocessor26.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "preprocessor27.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "preprocessor28.f90"
+asr_preprocess = true
+
+[[test]]
 filename = "expr1.f90"
 interactive = true
 ast = true
@@ -749,6 +885,10 @@ asr = true
 llvm = true
 obj = true
 pass = "global_stmts"
+
+[[test]]
+filename = "../examples/expr2.f90"
+lean = true
 
 [[test]]
 filename = "expr3.f90"
@@ -1551,6 +1691,10 @@ filename = "boz1.f90"
 tokens = true
 
 [[test]]
+filename = "show_tokens_01.f90"
+tokens = true
+
+[[test]]
 filename = "derived_type1.f90"
 asr = true
 
@@ -2335,6 +2479,11 @@ run = true
 [[test]]
 filename = "../integration_tests/print_12.f90"
 run = true
+
+# The C backend prints a logical as T or F, not as the integer 1 or 0.
+[[test]]
+filename = "../integration_tests/print_logical_c_01.f90"
+c = true
 
 [[test]]
 filename = "../integration_tests/read_40.f90"
@@ -4682,6 +4831,14 @@ filename = "../integration_tests/gpu_kernel_source_08.f90"
 gpu_cuda_kernel = true
 
 [[test]]
+filename = "../integration_tests/gpu_array_reduction_03.f90"
+gpu_cuda_kernel = true
+
+[[test]]
+filename = "../integration_tests/gpu_array_reduction_05.f90"
+gpu_cuda_kernel = true
+
+[[test]]
 filename = "../integration_tests/gpu_metal_213.f90"
 gpu_cuda_kernel = true
 
@@ -5003,6 +5160,11 @@ gpu_offload_cuda = true
 [[test]]
 filename = "../integration_tests/gpu_decline_52.f90"
 gpu_offload_cuda = true
+
+[[test]]
+filename = "../integration_tests/gpu_decline_53.f90"
+gpu_offload_cuda = true
+gpu_offload_metal = true
 
 [[test]]
 filename = "gpu_decline_impure_condition.f90"
@@ -5681,6 +5843,166 @@ filename = "../integration_tests/gpu_metal_636.f90"
 gpu_metal_kernel = true
 gpu_cuda_kernel = true
 
+# The lanes of a SIMD-group on Metal (gpu_vector_lanes.cpp): a kernel that
+# has no loop to share out keeps one thread per iteration, and a block that
+# holds none runs on the first lane, handing on what lives on after it.
+[[test]]
+filename = "../integration_tests/gpu_lanes_blocks_01.f90"
+gpu_metal_kernel = true
+
+# The lanes share loops out that call functions the compiler implements
+# intrinsics with (`modulo`, `ibits`, `int`), which are not declared pure
+# but have no effect besides their value.
+[[test]]
+filename = "../integration_tests/gpu_lanes_calls_01.f90"
+gpu_metal_kernel = true
+gpu_cuda_kernel = true
+
+# Reductions shared out between the lanes of a SIMD-group on Metal and
+# combined with simd_sum, simd_product, simd_min and simd_max.
+[[test]]
+filename = "../integration_tests/gpu_lanes_reduce_02.f90"
+gpu_metal_kernel = true
+
+# Accumulators updated under an `if` (a maximum written as `if (v > m) m = v`,
+# a count, a sum of the elements that pass a test), shared out between the
+# lanes of a warp and combined.
+[[test]]
+filename = "../integration_tests/gpu_lanes_reduce_03.f90"
+gpu_cuda_kernel = true
+gpu_metal_kernel = true
+
+# A loop whose body is a block with locals, shared out between the lanes.
+[[test]]
+filename = "../integration_tests/gpu_lanes_blocks_02.f90"
+gpu_metal_kernel = true
+
+# A loop whose variable a later loop reuses inside a loop of its own,
+# shared out between the lanes.
+[[test]]
+filename = "../integration_tests/gpu_lanes_reuse_01.f90"
+gpu_metal_kernel = true
+
+# The loops shared out between the lanes, which step by the lanes, are
+# unrolled on Metal like the sequential loops of device code.
+[[test]]
+filename = "../integration_tests/gpu_lanes_unroll_01.f90"
+gpu_metal_kernel = true
+
+# A kernel's calls of small pure functions that run a loop are inlined, so
+# that the lanes of an iteration share the loop and combine its sum.
+[[test]]
+filename = "../integration_tests/gpu_inline_loop_calls_01.f90"
+gpu_metal_kernel = true
+gpu_cuda_kernel = true
+
+# A kernel's calls of small pure subroutines in a loop are inlined, so that
+# the lanes of an iteration share the loop instead of running it on the first
+# lane.
+[[test]]
+filename = "../integration_tests/gpu_inline_loop_subroutine_01.f90"
+gpu_cuda_kernel = true
+
+# Nested `do concurrent` loops shared out between the lanes.
+[[test]]
+filename = "../integration_tests/gpu_lanes_nested_01.f90"
+gpu_metal_kernel = true
+
+# On an NVIDIA GPU, the loops of an iteration whose iterations are
+# independent are shared out between the lanes too, after a reduction
+# and in an iteration with automatic arrays.
+[[test]]
+filename = "../integration_tests/gpu_lanes_independent_01.f90"
+gpu_cuda_kernel = true
+
+# On an NVIDIA GPU, the phases of attention in one kernel: the `do concurrent`
+# loops inside the iteration of a head are shared out between its lanes, also
+# where a plain loop with a sum is inside them.
+[[test]]
+filename = "../integration_tests/gpu_lanes_concurrent_01.f90"
+gpu_cuda_kernel = true
+
+# On an NVIDIA GPU, a nested `do concurrent` that assigns at subscripts that do
+# not tell its iterations apart by themselves (a modulo, a division) is shared
+# out between the lanes all the same.
+[[test]]
+filename = "../integration_tests/gpu_lanes_concurrent_02.f90"
+gpu_cuda_kernel = true
+
+# On an NVIDIA GPU, the sum over the codes of a group of a quantized
+# matrix-vector product is shared out between 16 lanes, and a warp runs two
+# iterations.
+[[test]]
+filename = "../integration_tests/gpu_lanes_groups_01.f90"
+gpu_cuda_kernel = true
+
+# On an NVIDIA GPU, a sum over groups of a factor times the sum of a group's
+# codes, plus a term that does not depend on it, is combined across the lanes
+# once, after the loop over the groups.
+[[test]]
+filename = "../integration_tests/gpu_lanes_defer_01.f90"
+gpu_cuda_kernel = true
+
+# On an NVIDIA GPU, a statement that adds two terms to a sum at once
+# (`t = t + a + b`) is a sum the lanes of an iteration share out, as two
+# statements that add each are.
+[[test]]
+filename = "../integration_tests/gpu_lanes_chain_01.f90"
+gpu_cuda_kernel = true
+
+# On an NVIDIA GPU, the launch whose lanes are as many as the iterations of the
+# loop over the words of a group runs a copy of the loop over the groups in
+# which each lane takes its one word without a loop around it.
+[[test]]
+filename = "../integration_tests/gpu_lanes_exact_01.f90"
+gpu_cuda_kernel = true
+
+# On an NVIDIA GPU, the term of a group that does not depend on the sum of its
+# codes is added up by the lanes, over the groups of their own, after the loop.
+[[test]]
+filename = "../integration_tests/gpu_lanes_term_01.f90"
+gpu_cuda_kernel = true
+
+# On an NVIDIA GPU, a launch of a few iterations gives each the lanes of a
+# whole block, which combine their values across warps in shared memory.
+[[test]]
+filename = "../integration_tests/gpu_lanes_block_02.f90"
+gpu_cuda_kernel = true
+
+# On an NVIDIA GPU, the elements a statement reads side by side (the four packed
+# words of a quantized weight, the sixteen activations they multiply) are read
+# as vectors of 16 bytes when the arrays start at a multiple of 16 bytes.
+[[test]]
+filename = "../integration_tests/gpu_wide_loads_01.f90"
+gpu_cuda_kernel = true
+
+# A sum read across the columns of an array, shared out between the lanes
+# of an iteration only for a launch of few iterations.
+[[test]]
+filename = "../integration_tests/gpu_lanes_scattered_01.f90"
+gpu_cuda_kernel = true
+
+# The portable integer dot product of four signed bytes (written with
+# shifta and shiftl), as a function, nested, and in a loop, becomes the
+# CUDA dp4a instruction or Metal vector arithmetic; near misses stay arithmetic.
+[[test]]
+filename = "../integration_tests/gpu_dp4a_idiom_01.f90"
+gpu_cuda_kernel = true
+gpu_metal_kernel = true
+
+# A sum that reads across columns followed by a loop that updates the array
+# from it, in one iteration: the sum is shared out for a launch of few
+# iterations only, and not repeated on every lane.
+[[test]]
+filename = "../integration_tests/gpu_lanes_scattered_02.f90"
+gpu_cuda_kernel = true
+
+# A loop in one branch of an `if` inside a loop, shared out between the
+# lanes.
+[[test]]
+filename = "../integration_tests/gpu_lanes_branches_01.f90"
+gpu_metal_kernel = true
+
 [[test]]
 filename = "errors/array_bounds_check_01.f90"
 run = true
@@ -5788,6 +6110,23 @@ options = "--strict-array-bounds-checking"
 filename = "errors/array_bounds_check_26.f90"
 run = true
 options = "--strict-array-bounds-checking"
+
+[[test]]
+filename = "errors/array_bounds_check_27.f90"
+run = true
+options = "--implicit-interface"
+
+[[test]]
+filename = "errors/array_bounds_check_28.f90"
+run = true
+
+[[test]]
+filename = "errors/array_bounds_check_29.f90"
+run = true
+
+[[test]]
+filename = "errors/array_bounds_check_30.f90"
+run = true
 
 [[test]]
 filename = "../integration_tests/statement_01.f90"
@@ -5987,6 +6326,27 @@ asr = true
 
 [[test]]
 filename = "errors/runtime_stacktrace_01.f90"
+run_with_dbg = true
+
+[[test]]
+filename = "errors/runtime_stacktrace_02.f"
+options = "--fixed-form"
+run_with_dbg = true
+
+[[test]]
+filename = "errors/runtime_stacktrace_03.f90"
+options = "--cpp"
+run_with_dbg = true
+
+[[test]]
+filename = "errors/runtime_stacktrace_04.f90"
+options = "-g"
+llvm = true
+run_with_dbg = true
+
+[[test]]
+filename = "errors/runtime_stacktrace_05.f90"
+extrafiles = "errors/runtime_stacktrace_05_module.f90"
 run_with_dbg = true
 
 [[test]]
@@ -6334,6 +6694,14 @@ filename = "warnings/bindc_char_len_01.f90"
 asr = true
 
 [[test]]
+filename = "warnings/include_slash_init_01.f90"
+asr = true
+
+[[test]]
+filename = "warnings/include_slash_init_02.f"
+asr = true
+
+[[test]]
 filename = "char_arr_assignment.f90"
 asr = true
 
@@ -6382,6 +6750,10 @@ filename = "errors/coarray_02.f90"
 asr = true
 
 [[test]]
+filename = "errors/coarray_component_01.f90"
+asr = true
+
+[[test]]
 filename = "errors/atomic_01.f90"
 asr = true
 
@@ -6410,6 +6782,10 @@ filename = "errors/openmp_default_01.f90"
 asr_openmp = true
 
 [[test]]
+filename = "errors/openmp_missing_end_01.f90"
+asr_openmp = true
+
+[[test]]
 filename = "errors/openmp_threadprivate_common_01.f90"
 asr_openmp = true
 
@@ -6432,6 +6808,24 @@ asr_openmp = true
 [[test]]
 filename = "errors/openmp_critical_01.f90"
 asr_openmp = true
+
+[[test]]
+filename = "errors/openmp_simd_01.f90"
+asr_openmp = true
+
+[[test]]
+filename = "errors/openmp_simd_02.f90"
+asr_openmp = true
+
+[[test]]
+filename = "errors/openmp_simd_03.f90"
+llvm = true
+options = "--openmp"
+
+[[test]]
+filename = "errors/openmp_simd_04.f90"
+llvm = true
+options = "--openmp"
 
 [[test]]
 filename = "errors/intrinsics3.f90"
@@ -6504,6 +6898,15 @@ asr = true
 [[test]]
 filename = "errors/ifix_01.f90"
 asr = true
+
+[[test]]
+filename = "errors/alog_real8_01.f90"
+asr = true
+
+[[test]]
+filename = "errors/specific_default_real8_01.f90"
+semantics_only_cc = true
+options = "-fdefault-real-8"
 
 [[test]]
 filename = "errors/intrinsics14.f90"
@@ -6794,6 +7197,14 @@ filename = "errors/unterminated_comment_01.f90"
 asr_preprocess = true
 
 [[test]]
+filename = "errors/unterminated_comment_02.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "errors/unterminated_comment_03.f90"
+asr_preprocess = true
+
+[[test]]
 filename = "errors/unterminated_ifndef_01.f90"
 asr_preprocess = true
 
@@ -6884,6 +7295,14 @@ filename = "module_struct_global_separate_compilation_01.f90"
 llvm = true
 options = "--separate-compilation"
 
+# A module compiled on its own defines only its own procedures: the intrinsics
+# the procedures of a used module call are in that module's object (#19638).
+[[test]]
+filename = "../integration_tests/modules_96_m2.f90"
+llvm = true
+options = "-c --separate-compilation"
+extrafiles = "../integration_tests/modules_96_m1.f90"
+
 [[test]]
 filename = "../integration_tests/operator_overloading_12.f90"
 asr = true
@@ -6959,6 +7378,11 @@ run = true
 options = "< tests/stdin_read_advance_01.in"
 
 [[test]]
+filename = "stdin_read_list_directed_repeat_01.f90"
+run = true
+options = "< tests/stdin_read_list_directed_repeat_01.in"
+
+[[test]]
 filename = "mangle_underscore_external_01.f90"
 llvm = true
 options = "--mangle-underscore-external"
@@ -6988,6 +7412,14 @@ run = true
 
 [[test]]
 filename = "../integration_tests/allocatable_component_unnamed_unallocated_01.f90"
+run = true
+
+[[test]]
+filename = "../integration_tests/allocatable_component_vector_subscript_unallocated_01.f90"
+run = true
+
+[[test]]
+filename = "../integration_tests/allocatable_component_vector_subscript_shape_01.f90"
 run = true
 
 [[test]]
@@ -7127,6 +7559,52 @@ asr = true
 
 [[test]]
 filename = "errors/include_location_02.f"
+ast = true
+
+# Errors in code from an INCLUDE file are reported in that file: a run-time
+# error (free and fixed form) and a compile-time error in a nested INCLUDE.
+[[test]]
+filename = "errors/include_location_03.f90"
+run = true
+
+[[test]]
+filename = "errors/include_location_04.f"
+run = true
+options = "--fixed-form"
+
+[[test]]
+filename = "errors/include_location_05.f90"
+asr = true
+
+# The locations of an INCLUDE file are saved in the module file
+[[test]]
+filename = "errors/include_location_06.f90"
+extrafiles = "errors/include_location_06_module.f90"
+asr_json = true
+
+# Errors raised while prescanning an INCLUDE file are reported in that file:
+# an unterminated literal in a nested INCLUDE file (fixed form) and an
+# unterminated file name of an INCLUDE line in an INCLUDE file (free form)
+[[test]]
+filename = "errors/include_location_07.f"
+ast = true
+
+[[test]]
+filename = "errors/include_location_08.f90"
+ast = true
+
+# A missing INCLUDE file is reported at its INCLUDE line: in fixed form, in
+# free form after continuation lines, and in an INCLUDE file
+[[test]]
+filename = "errors/include_location_09.f"
+ast = true
+
+[[test]]
+filename = "errors/include_location_10.f90"
+ast = true
+
+[[test]]
+filename = "errors/include_location_11.f90"
 ast = true
 
 [[test]]
@@ -7285,6 +7763,10 @@ asr = true
 
 [[test]]
 filename = "asr/verify/associate_block_call_target_is_function.asr"
+asr = true
+
+[[test]]
+filename = "asr/verify/struct_kind_template_is_function.asr"
 asr = true
 
 [[test]]
@@ -7820,3 +8302,122 @@ options = "--implicit-interface --implicit-typing"
 [[test]]
 filename = "../integration_tests/type_bound_private_01.f90"
 fortran = true
+
+# Passing a procedure to an external dummy inserts FunctionPointerCast.
+[[test]]
+filename = "../integration_tests/implicit_interface_114.f90"
+fortran = true
+options = "--implicit-interface"
+
+# A program-scope implicit call has no internal procedure. The printed
+# program must not open `contains`, and must not spell a cast temporary.
+[[test]]
+filename = "implicit_interface_external_01.f90"
+fortran = true
+options = "--implicit-interface"
+
+[[test]]
+filename = "errors/legacy_array_sections_type_mismatch_01.f90"
+asr = true
+options = "--legacy-array-sections"
+
+[[test]]
+filename = "errors/chdir_pure_01.f90"
+asr = true
+options = "--std=f23"
+
+[[test]]
+filename = "read_real16_long_token_error_01.f90"
+run = true
+
+# Lane loops of a length known at compile time, unrolled by the iterations of
+# a lane (`#pragma unroll 4` for 128), with unsigned trip counts.
+[[test]]
+filename = "../integration_tests/gpu_lanes_const_trips_01.f90"
+gpu_cuda_kernel = true
+
+# The vectors and the scalar elements a loop of a wide-load kernel reads for
+# certain, read at the start of its body; not past an `exit`.
+[[test]]
+filename = "../integration_tests/gpu_wide_loads_hoist_01.f90"
+gpu_cuda_kernel = true
+
+# A q8 product of four rows per iteration runs an iteration on the 64 lanes
+# of a block (`__launch_bounds__(64, ...)`, lanes named as a constant); one of
+# two rows on the 32 lanes of a warp.
+[[test]]
+filename = "../integration_tests/gpu_wide_rows_01.f90"
+gpu_cuda_kernel = true
+
+# Consecutive combinations of the lanes of a whole block (sums, maxima,
+# minima, products, of reals and integers) meet in shared memory together.
+[[test]]
+filename = "../integration_tests/gpu_lanes_block_03.f90"
+gpu_cuda_kernel = true
+
+# The rows that follow the sums an iteration's lanes combine are shared out
+# among the lanes (the device code needs no GPU to be written).
+[[test]]
+filename = "../integration_tests/gpu_lanes_split_01.f90"
+gpu_cuda_kernel = true
+
+# Rows that read a scalar only the first lane holds (the contribution of an
+# array reduction) stay on the first lane.
+[[test]]
+filename = "../integration_tests/gpu_lanes_split_02.f90"
+gpu_cuda_kernel = true
+
+# The lanes of an iteration read an element of an array and its first lane
+# then assigns one: they wait for each other only when the two elements may
+# be the same (`ss(i)` and `ss(i)`, not `ss(2*i)` and `ss(2*i - 1)`).
+[[test]]
+filename = "../integration_tests/gpu_lanes_disjoint_01.f90"
+gpu_cuda_kernel = true
+
+# A kernel whose iteration is a block of lanes that read vectors of 16 bytes
+# has a second version, held to fewer registers and numbering its iterations
+# by its blocks.
+[[test]]
+filename = "../integration_tests/gpu_lanes_variants_01.f90"
+gpu_cuda_kernel = true
+
+# The arrays of an iteration that runs on all the threads of a block live in
+# the block's shared memory (`__shared__`): every launch runs one iteration
+# per block (its lanes named as a constant), the loops that fill the arrays
+# are shared out, and the lanes meet at a barrier before they read them. The
+# phase over 64 columns runs each column on 4 of the 256 lanes, which share
+# out its sum and combine it through shared memory.
+[[test]]
+filename = "../integration_tests/gpu_block_shared_01.f90"
+gpu_cuda_kernel = true
+
+# With --gpu-overlap every kernel waits for the one before it at entry; one
+# whose first statement that touches memory is a loop (gemv4) lets the next
+# kernel start after that loop, the others (flip, update) only by exiting.
+[[test]]
+filename = "../integration_tests/gpu_overlap_trigger_01.f90"
+gpu_cuda_kernel = true
+options = "--gpu-overlap"
+
+[[test]]
+filename = "pdt_type_spec1.f90"
+ast = true
+ast_f90 = true
+
+# A READ whose implied-do bound designates an array with a subscript the READ
+# defines is reported, not run with the old subscript (#18938).
+[[test]]
+filename = "errors/read_implied_do_bound_01.f90"
+llvm = true
+
+# A binding that names an internal procedure of the main program is reported
+# (#14918).
+[[test]]
+filename = "errors/binding_internal_procedure_01.f90"
+semantics_only_cc = true
+
+# A section of a READ implied-do list that calls an impure function in a
+# subscript is kept as a section, not read element by element (#18938).
+[[test]]
+filename = "read_implied_do_impure_subscript_01.f90"
+asr = true

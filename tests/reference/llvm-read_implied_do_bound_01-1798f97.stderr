@@ -1,0 +1,5 @@
+ASR pass error: this formatted READ with nested implied-do loops is not yet supported
+  --> tests/errors/read_implied_do_bound_01.f90:15:5
+   |
+15 |     read(s, '(5i2)') k, ((y(i,j), i=1,ubound(t(k)%a,1)), j=1,m)
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ an item may share storage with a loop bound or subscript, or has a type or kind it cannot read yet

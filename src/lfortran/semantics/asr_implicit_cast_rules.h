@@ -99,6 +99,44 @@ private:
   };
 
 public:
+  // Whether a cast of the constant array `value` to `dest_type` involves a
+  // real(10), real(16) or complex(16) element, which the casts of the raw
+  // data of an array constant do not handle.
+  static bool is_extended_array_cast(ASR::expr_t *value, ASR::ttype_t *dest_type) {
+      return ASRUtils::is_extended_real_or_complex(ASRUtils::expr_type(value))
+          || ASRUtils::is_extended_real_or_complex(dest_type);
+  }
+
+  // The constant array `array` converted to the element type `dest_type`, by
+  // converting each of its elements, or nullptr if an element does not fold
+  // or an array constant cannot hold `dest_type` (complex(10)).
+  static ASR::expr_t* fold_array_cast_by_element(Allocator &al,
+          const Location &a_loc, ASR::ArrayConstant_t *array,
+          ASR::ttype_t *dest_type, diag::Diagnostics &diag) {
+      if (!ASRUtils::is_array_constant_element_type(
+              ASRUtils::extract_type(dest_type))) {
+          return nullptr;
+      }
+      size_t array_size = ASRUtils::get_fixed_size_of_array(array->m_type);
+      Vec<ASR::expr_t*> elements; elements.reserve(al, array_size);
+      for (size_t i = 0; i < array_size; i++) {
+          ASR::expr_t *element = ASRUtils::fetch_ArrayConstant_value(al, array, i);
+          set_converted_value(al, a_loc, &element, ASRUtils::expr_type(element),
+              dest_type, diag);
+          if (ASRUtils::expr_value(element) == nullptr) {
+              return nullptr;
+          }
+          elements.push_back(al, element);
+      }
+      ASR::Array_t *array_type = ASR::down_cast<ASR::Array_t>(array->m_type);
+      void *new_data = ASRUtils::set_ArrayConstant_data(elements.p, array_size, dest_type);
+      ASR::ttype_t *new_array_type = ASRUtils::TYPE(ASR::make_Array_t(al,
+          dest_type->base.loc, dest_type, array_type->m_dims, array_type->n_dims,
+          ASR::array_physical_typeType::FixedSizeArray, ASR::memory_spaceType::Global));
+      return ASRUtils::EXPR(ASRUtils::make_ArrayConstant_t_util(al, array->base.base.loc,
+          new_data, new_array_type, array->m_storage_format));
+  }
+
   /*
    * Adds ImplicitCast node if necessary.
    *
@@ -137,10 +175,10 @@ public:
           return;
       }
 
-    ASR::ttype_t *source_type2 = ASRUtils::type_get_past_array(
-      ASRUtils::type_get_past_pointer(source_type));
-    ASR::ttype_t *dest_type2 = ASRUtils::type_get_past_array(
-      ASRUtils::type_get_past_pointer(dest_type));
+    // Allocatable is a wrapper, like Pointer. The cast kind comes from the
+    // element types; an allocatable integer array is still an integer array.
+    ASR::ttype_t *source_type2 = ASRUtils::extract_type(source_type);
+    ASR::ttype_t *dest_type2 = ASRUtils::extract_type(dest_type);
     if (source_type2->type == dest_type2->type ||
         ASRUtils::is_same_type_pointer(source_type, dest_type)) {
       bool is_source_pointer = ASRUtils::is_pointer(source_type);
@@ -161,6 +199,27 @@ public:
     LCOMPILERS_ASSERT(source_type2->type < num_types);
     LCOMPILERS_ASSERT(dest_type2->type < num_types);
     int cast_kind = rule_map[source_type2->type][dest_type2->type];
+    if ((ASR::cast_kindType)cast_kind == ASR::cast_kindType::RealToComplex) {
+        // The real is first converted to the kind of the complex parts, so
+        // that the backend only builds the complex from parts of its kind.
+        int src_part_kind = ASRUtils::extract_kind_from_ttype_t(source_type2);
+        int dest_part_kind = ASRUtils::extract_kind_from_ttype_t(dest_type2);
+        if (src_part_kind != dest_part_kind &&
+                (src_part_kind == 10 || dest_part_kind == 10)) {
+            ASR::ttype_t *part_type = ASRUtils::TYPE(ASR::make_Real_t(al,
+                dest_type2->base.loc, dest_part_kind));
+            if (ASRUtils::is_array(source_type)) {
+                ASR::dimension_t* m_dims = nullptr;
+                size_t n_dims = ASRUtils::extract_dimensions_from_ttype(source_type, m_dims);
+                part_type = ASRUtils::make_Array_t_util(al, source_type->base.loc,
+                    part_type, m_dims, n_dims);
+            }
+            set_converted_value(al, a_loc, convert_can, source_type, part_type, diag);
+            source_type = ASRUtils::expr_type(*convert_can);
+            source_type2 = ASRUtils::type_get_past_array(
+                ASRUtils::type_get_past_pointer(source_type));
+        }
+    }
     if (cast_kind == error_case) {
       std::string allowed_types_str = type_names[dest_type2->type][1];
       std::string dest_type_str = type_names[dest_type2->type][0];
@@ -170,7 +229,12 @@ public:
       throw SemanticAbort();
     } else if (cast_kind != no_cast_required) {
         ASR::expr_t *value=nullptr;
-        if ((ASR::cast_kindType)cast_kind == ASR::cast_kindType::RealToInteger) {
+        ASR::expr_t *source_value = ASRUtils::expr_value(*convert_can);
+        if (source_value && ASR::is_a<ASR::ArrayConstant_t>(*source_value)
+                && is_extended_array_cast(source_value, dest_type2)) {
+            value = fold_array_cast_by_element(al, a_loc,
+                ASR::down_cast<ASR::ArrayConstant_t>(source_value), dest_type2, diag);
+        } else if ((ASR::cast_kindType)cast_kind == ASR::cast_kindType::RealToInteger) {
             if (ASRUtils::expr_value(*convert_can)) {
                 LCOMPILERS_ASSERT(ASR::is_a<ASR::Integer_t>(*dest_type2))
                 LCOMPILERS_ASSERT(ASR::is_a<ASR::Real_t>(*ASRUtils::extract_type(ASRUtils::expr_type(*convert_can))))
@@ -238,7 +302,7 @@ public:
                         // kind=10 m_r is a pointer to the long double bytes
                         value = ASRUtils::make_RealConstant_r10(al, a_loc,
                             static_cast<long double>(i->m_n), dest_type2);
-                    } else if (dest_kind == 16) {
+                    } else if (ASRUtils::is_wide_float_kind(dest_kind)) {
                         // kind=16 m_r is a pointer to the binary128 bytes;
                         // every int64 value is exact in binary128.
                         value = ASRUtils::make_RealConstant_r16(al, a_loc,
@@ -291,6 +355,9 @@ public:
                                                   array_type->m_dims, array_type->n_dims, ASR::array_physical_typeType::FixedSizeArray, ASR::memory_spaceType::Global));
                         value = ASRUtils::EXPR(ASRUtils::make_ArrayConstant_t_util(al, value->base.loc,
                             new_data, new_array_type, array->m_storage_format));
+                    } else if (dest_kind == 10) {
+                        // the data of a constant array has no real(10) or complex(10) element: not folded
+                        value = nullptr;
                     }
                 }
             }
@@ -303,16 +370,20 @@ public:
                     ASR::RealConstant_t *r = ASR::down_cast<ASR::RealConstant_t>(value);
                     int src_kind = ASRUtils::extract_kind_from_ttype_t(r->m_type);
                     int dest_kind = ASRUtils::extract_kind_from_ttype_t(dest_type2);
-                    if (src_kind == 10 || dest_kind == 10) {
+                    if (src_kind == 10) {
                         // kind=10 m_r is a pointer to the long double bytes.
-                        // A cast between kind=10 and kind=16 is left to run time.
-                        value = nullptr;
-                        if (src_kind != 16 && dest_kind != 16) {
-                            double rval = src_kind == 10
-                                ? ASRUtils::real_constant_get_r10(r) : r->m_r;
-                            value = ASRUtils::make_RealConstant_util(al, a_loc,
-                                rval, dest_type2);
-                        }
+                        // Widening to kind=16 is exact; the narrowing
+                        // conversions round once, to the destination kind.
+                        value = ASRUtils::make_RealConstant_from_r10(al, a_loc,
+                            ASRUtils::real_constant_get_r10(r), dest_type2);
+                    } else if (src_kind == 16 && dest_kind == 10) {
+                        value = ASRUtils::make_RealConstant_r10(al, a_loc,
+                            lf_f128_to_long_double(
+                                ASRUtils::real_constant_get_r16(r)), dest_type2);
+                    } else if (dest_kind == 10) {
+                        // real(4) and real(8) values are exact in real(10)
+                        value = ASRUtils::make_RealConstant_util(al, a_loc,
+                            r->m_r, dest_type2);
                     } else if (src_kind == 16) {
                         // kind=16 m_r is a pointer to the binary128 bytes.
                         lf_float128 v = ASRUtils::real_constant_get_r16(r);
@@ -350,6 +421,9 @@ public:
                                                 array_type->m_dims, array_type->n_dims, ASR::array_physical_typeType::FixedSizeArray, ASR::memory_spaceType::Global));
                       value = ASRUtils::EXPR(ASRUtils::make_ArrayConstant_t_util(al, value->base.loc,
                             new_data, new_array_type, array->m_storage_format));
+                  } else if (dest_kind == 10) {
+                      // the data of a constant array has no real(10) or complex(10) element: not folded
+                      value = nullptr;
                   }
               }
             }
@@ -362,13 +436,23 @@ public:
                     ASR::RealConstant_t *r = ASR::down_cast<ASR::RealConstant_t>(value);
                     // kind=10 and kind=16 m_r is a pointer to the value's bytes
                     int src_kind = ASRUtils::extract_kind_from_ttype_t(r->m_type);
+                    int dest_kind = ASRUtils::extract_kind_from_ttype_t(dest_type2);
+                    if (dest_kind == 10 || (dest_kind == 16 && src_kind == 10)) {
+                      // a ComplexConstant cannot hold a complex(10) value; a
+                      // conversion between real(10) and real(16) is left to run time
+                      value = ASRUtils::make_wide_complex_from_real(al, a_loc, value, dest_type2);
+                    } else if (src_kind == 16 && dest_kind == 16) {
+                      value = ASRUtils::make_ComplexConstant_r16(al, a_loc,
+                          ASRUtils::real_constant_get_r16(r), lf_f128_from_double(0.0), dest_type2);
+                    } else {
                     double rval = src_kind == 10
                         ? ASRUtils::real_constant_get_r10(r)
                         : src_kind == 16
                         ? lf_f128_to_double(ASRUtils::real_constant_get_r16(r))
                         : r->m_r;
-                    value = (ASR::expr_t *)ASR::make_ComplexConstant_t(al, a_loc,
+                    value = (ASR::expr_t *)ASRUtils::make_ComplexConstant_util(al, a_loc,
                       rval, 0, dest_type2);
+                    }
                 } else {
                     LCOMPILERS_ASSERT(ASR::is_a<ASR::ArrayConstant_t>(*value));
                     ASR::ArrayConstant_t* array = ASR::down_cast<ASR::ArrayConstant_t>(value);
@@ -404,6 +488,9 @@ public:
                                                   array_type->m_dims, array_type->n_dims, ASR::array_physical_typeType::FixedSizeArray, ASR::memory_spaceType::Global));
                         value = ASRUtils::EXPR(ASRUtils::make_ArrayConstant_t_util(al, value->base.loc,
                             new_data, new_array_type, array->m_storage_format));
+                    } else if (dest_kind == 10) {
+                        // the data of a constant array has no real(10) or complex(10) element: not folded
+                        value = nullptr;
                     }
                 }
             }
@@ -412,11 +499,15 @@ public:
                 LCOMPILERS_ASSERT(ASR::is_a<ASR::Real_t>(*ASRUtils::type_get_past_pointer(dest_type2)))
                 LCOMPILERS_ASSERT(ASR::is_a<ASR::Complex_t>(*ASRUtils::extract_type(ASRUtils::expr_type(*convert_can))))
                 value = ASRUtils::expr_value(*convert_can);
-                if (ASR::is_a<ASR::ComplexConstant_t>(*value)) {
-                  ASR::ComplexConstant_t *r = ASR::down_cast<ASR::ComplexConstant_t>(value);
-                  double rval = r->m_re;
-                  value = (ASR::expr_t *)ASR::make_RealConstant_t(al, a_loc,
-                      rval, dest_type2);
+                if (ASR::is_a<ASR::ComplexConstructor_t>(*value) ||
+                    (ASR::is_a<ASR::ComplexConstant_t>(*value) &&
+                     ASRUtils::extract_kind_from_ttype_t(dest_type2) == 10)) {
+                  // from or to complex(10), whose constant is a ComplexConstructor
+                  value = ASRUtils::fold_wide_complex_cast(al, a_loc, value, ASR::cast_kindType::ComplexToReal, dest_type2);
+                } else if (ASR::is_a<ASR::ComplexConstant_t>(*value)) {
+                  value = ASRUtils::fold_complex_cast(al, a_loc,
+                      ASR::down_cast<ASR::ComplexConstant_t>(value),
+                      ASR::cast_kindType::ComplexToReal, dest_type2);
                 } else {
                   value = nullptr;
                 }
@@ -428,7 +519,7 @@ public:
                 value = ASRUtils::expr_value(*convert_can);
                 if (ASR::is_a<ASR::ComplexConstant_t>(*value)) {
                   ASR::ComplexConstant_t *r = ASR::down_cast<ASR::ComplexConstant_t>(value);
-                  double rval = r->m_re;
+                  double rval = ASRUtils::complex_constant_re(r);
                   int64_t ival = (int64_t)rval;
                   value = (ASR::expr_t *)ASR::make_IntegerConstant_t(al, a_loc,
                       ival, dest_type2);
@@ -520,8 +611,12 @@ public:
                 if( ASR::is_a<ASR::IntegerConstant_t>(*value) ) {
                     ASR::IntegerConstant_t *i = ASR::down_cast<ASR::IntegerConstant_t>(value);
                     int64_t ival = i->m_n;
-                    value = (ASR::expr_t *)ASR::make_ComplexConstant_t(al, a_loc,
+                    if (ASRUtils::extract_kind_from_ttype_t(dest_type2) == 10) {
+                        value = ASRUtils::make_wide_complex_from_integer(al, a_loc, ival, dest_type2);
+                    } else {
+                    value = (ASR::expr_t *)ASRUtils::make_ComplexConstant_util(al, a_loc,
                       static_cast<double>(ival), 0, dest_type2);
+                    }
                 } else {
                     LCOMPILERS_ASSERT(ASR::is_a<ASR::ArrayConstant_t>(*value));
                     ASR::ArrayConstant_t* array = ASR::down_cast<ASR::ArrayConstant_t>(value);
@@ -565,6 +660,9 @@ public:
                                                   array_type->m_dims, array_type->n_dims, ASR::array_physical_typeType::FixedSizeArray, ASR::memory_spaceType::Global));
                         value = ASRUtils::EXPR(ASRUtils::make_ArrayConstant_t_util(al, value->base.loc,
                             new_data, new_array_type, array->m_storage_format));
+                    } else if (dest_kind == 10) {
+                        // the data of a constant array has no real(10) or complex(10) element: not folded
+                        value = nullptr;
                     }
                 }
             }
@@ -573,12 +671,15 @@ public:
                 LCOMPILERS_ASSERT(ASR::is_a<ASR::Complex_t>(*dest_type2))
                 LCOMPILERS_ASSERT(ASR::is_a<ASR::Complex_t>(*ASRUtils::extract_type(ASRUtils::expr_type(*convert_can))))
                 value = ASRUtils::expr_value(*convert_can);
-                if( ASR::is_a<ASR::ComplexConstant_t>(*value) ) {
-                    ASR::ComplexConstant_t *c = ASR::down_cast<ASR::ComplexConstant_t>(value);
-                    double re = c->m_re;
-                    double im = c->m_im;
-                    value = (ASR::expr_t *)ASR::make_ComplexConstant_t(al, a_loc,
-                      re, im, dest_type2);
+                if( ASR::is_a<ASR::ComplexConstructor_t>(*value) ||
+                    (ASR::is_a<ASR::ComplexConstant_t>(*value) &&
+                     ASRUtils::extract_kind_from_ttype_t(dest_type2) == 10) ) {
+                    // from or to complex(10), whose constant is a ComplexConstructor
+                    value = ASRUtils::fold_wide_complex_cast(al, a_loc, value, ASR::cast_kindType::ComplexToComplex, dest_type2);
+                } else if( ASR::is_a<ASR::ComplexConstant_t>(*value) ) {
+                    value = ASRUtils::fold_complex_cast(al, a_loc,
+                        ASR::down_cast<ASR::ComplexConstant_t>(value),
+                        ASR::cast_kindType::ComplexToComplex, dest_type2);
                 } else {
                     LCOMPILERS_ASSERT(ASR::is_a<ASR::ArrayConstant_t>(*value));
                     ASR::ArrayConstant_t* array = ASR::down_cast<ASR::ArrayConstant_t>(value);
@@ -607,6 +708,9 @@ public:
                                                           array_type->m_dims, array_type->n_dims, ASR::array_physical_typeType::FixedSizeArray, ASR::memory_spaceType::Global));
                         value = ASRUtils::EXPR(ASRUtils::make_ArrayConstant_t_util(al, value->base.loc,
                             new_data, new_array_type, array->m_storage_format));
+                    } else if (dest_kind == 10) {
+                        // the data of a constant array has no real(10) or complex(10) element: not folded
+                        value = nullptr;
                     }
                 }
             }
@@ -702,6 +806,10 @@ public:
 
       if( !ASRUtils::is_array(source_type) ) {
           dest_type = dest_type2;
+      } else {
+          // The converted value is not itself a pointer, even when the
+          // entity it is converted for (e.g. an associate name) is one.
+          dest_type = ASRUtils::type_get_past_pointer(dest_type);
       }
       if( ASRUtils::is_array(source_type) && !ASRUtils::is_array(dest_type) ) {
           ASR::dimension_t* m_dims = nullptr;

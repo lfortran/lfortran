@@ -155,7 +155,7 @@
                                     []
                                     [(SubroutineCall
                                         2 filewrite_string____1
-                                        2 filewrite_string____1
+                                        4 filewrite
                                         [((FunctionCall
                                             2 join_path
                                             ()
@@ -237,6 +237,7 @@
                     .false.
                     .false.
                     .false.
+                    .false.
                     ()
                 ),
             modules_39_module_fpm_filesystem_39:
@@ -244,6 +245,104 @@
                     (SymbolTable
                         4
                         {
+                            filewrite:
+                                (Function
+                                    (SymbolTable
+                                        5
+                                        {
+                                            filedata:
+                                                (Variable
+                                                    5
+                                                    filedata
+                                                    []
+                                                    In
+                                                    ()
+                                                    ()
+                                                    Default
+                                                    (Array
+                                                        (String 1 () AssumedLength DescriptorString)
+                                                        [(()
+                                                        ())]
+                                                        DescriptorArray
+                                                        Global
+                                                    )
+                                                    ()
+                                                    Source
+                                                    Public
+                                                    Required
+                                                    .false.
+                                                    .false.
+                                                    .false.
+                                                    ()
+                                                    .false.
+                                                    .false.
+                                                    .false.
+                                                    NotMethod
+                                                    ()
+                                                    []
+                                                    ()
+                                                ),
+                                            filename:
+                                                (Variable
+                                                    5
+                                                    filename
+                                                    []
+                                                    In
+                                                    ()
+                                                    ()
+                                                    Default
+                                                    (String 1 () AssumedLength DescriptorString)
+                                                    ()
+                                                    Source
+                                                    Public
+                                                    Required
+                                                    .false.
+                                                    .false.
+                                                    .false.
+                                                    ()
+                                                    .false.
+                                                    .false.
+                                                    .false.
+                                                    NotMethod
+                                                    ()
+                                                    []
+                                                    ()
+                                                )
+                                        })
+                                    filewrite
+                                    (FunctionType
+                                        [(String 1 () AssumedLength DescriptorString)
+                                        (Array
+                                            (String 1 () AssumedLength DescriptorString)
+                                            [(()
+                                            ())]
+                                            DescriptorArray
+                                            Global
+                                        )]
+                                        ()
+                                        Source
+                                        Interface
+                                        ()
+                                        .false.
+                                        .false.
+                                        .false.
+                                        .false.
+                                        .false.
+                                        []
+                                        .false.
+                                        Host
+                                    )
+                                    []
+                                    [(Var 5 filename)
+                                    (Var 5 filedata)]
+                                    []
+                                    ()
+                                    Public
+                                    .true.
+                                    .true.
+                                    ()
+                                    (.true.)
+                                ),
                             filewrite_string____1:
                                 (Function
                                     (SymbolTable
@@ -661,6 +760,7 @@
                     ()
                     []
                     .true.
+                    .false.
                     .false.
                     .false.
                     ()

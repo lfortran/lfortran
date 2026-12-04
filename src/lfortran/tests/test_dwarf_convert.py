@@ -27,13 +27,13 @@ Address            Line   Column File   ISA Discriminator Flags
 
 
 class TestDwarfConvert(unittest.TestCase):
-    def convert(self, directory, tables):
+    def convert(self, directory, tables, options=()):
         raw = directory / "raw.txt"
         text = directory / "lines.txt"
         binary = directory / "lines.dat"
         raw.write_text(".debug_line contents:\n" + "".join(tables))
-        subprocess.run([sys.executable, str(CONVERTER), str(raw), str(text),
-                        str(binary)], check=True)
+        subprocess.run([sys.executable, str(CONVERTER), *options, str(raw),
+                        str(text), str(binary)], check=True)
         metadata = text.read_text().splitlines()
         filename_count = int(metadata[0])
         filenames = metadata[1:filename_count + 1]
@@ -103,6 +103,59 @@ class TestDwarfConvert(unittest.TestCase):
                 (0x110, 3, 0),
                 (0x110, 5, 1),
                 (0x120, 6, 1),
+            ])
+
+    def test_keep_paths(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary).resolve()
+            # A Fortran program compiled as `lfortran sub/main.f90 -g` whose
+            # line 4 includes `inc/part.inc` (resolved as `sub/inc/part.inc`)
+            # and a second compilation unit with a file in the compilation
+            # directory. The runtime stacktrace prints these names relative to
+            # the current directory, so they must be kept as recorded.
+            first = '''debug_line[0x00000000]
+Line table prologue:
+include_directories[  1] = "sub"
+include_directories[  2] = "sub/inc"
+file_names[  1]:
+           name: "main.f90"
+      dir_index: 1
+file_names[  2]:
+           name: "part.inc"
+      dir_index: 2
+
+Address            Line   Column File   ISA Discriminator Flags
+------------------ ------ ------ ------ --- ------------- -------------
+0x100 3 1 1 0 0 is_stmt
+0x110 4 1 2 0 0 is_stmt
+0x120 5 1 1 0 0 end_sequence
+
+'''
+            second = '''debug_line[0x00000040]
+Line table prologue:
+file_names[  1]:
+           name: "other.f90"
+      dir_index: 0
+
+Address            Line   Column File   ISA Discriminator Flags
+------------------ ------ ------ ------ --- ------------- -------------
+0x130 7 1 1 0 0 is_stmt
+0x140 8 1 1 0 0 end_sequence
+
+'''
+            filenames, rows = self.convert(directory, [first, second],
+                                           ["--keep-paths"])
+            self.assertEqual(filenames, [
+                "sub/main.f90",
+                "sub/inc/part.inc",
+                "other.f90",
+            ])
+            self.assertEqual(rows, [
+                (0x100, 3, 0),
+                (0x110, 4, 1),
+                (0x120, 5, 0),
+                (0x130, 7, 2),
+                (0x140, 8, 2),
             ])
 
 

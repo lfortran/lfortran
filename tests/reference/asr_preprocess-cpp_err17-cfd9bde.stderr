@@ -1,0 +1,5 @@
+C preprocessor error: integer constant is too large for its type
+ --> tests/errors/cpp_err17.f90:3:5
+  |
+3 | #if 99999999999999999999 > 0
+  |     ^^^^^^^^^^^^^^^^^^^^ 

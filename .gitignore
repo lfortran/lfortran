@@ -91,6 +91,7 @@ src/libasr/asr_expr_call_replacer_visitor.h
 src/libasr/asr_expr_stmt_duplicator_visitor.h
 src/libasr/asr_expr_type_visitor.h
 src/libasr/asr_expr_value_visitor.h
+src/libasr/asr_type_intern_visitor.h
 src/libasr/asr_json_visitor.h
 src/libasr/asr_lookup_name_visitor.h
 src/libasr/asr_pass_walk_visitor.h
@@ -243,6 +244,10 @@ doc/man/lfortran.1
 /.fix-issue/
 # make-release state, downstream clones, and downloaded tarballs/logs.
 /.release/
+# mergebot state: pause flag, locks, worktree pool, notes, and messages.
+/.mergebot/
+# approvebot state: journal, feedback ledger, and its worktree and build of main.
+/.approvebot/
 /mre_*.f90
 /re_*.f90
 /test_ref

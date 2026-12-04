@@ -107,6 +107,7 @@
                                     ()
                                     ()
                                     []
+                                    ()
                                 ),
                             build_target_t:
                                 (Struct
@@ -195,6 +196,7 @@
                                     ()
                                     ()
                                     []
+                                    ()
                                 ),
                             func:
                                 (Function
@@ -300,6 +302,7 @@
                     fpm_targets
                     ()
                     []
+                    .false.
                     .false.
                     .false.
                     .false.

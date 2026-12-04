@@ -145,7 +145,9 @@ With `--fast`, the LLVM backend uses Fortran dummy-argument restrictions to
 mark eligible parameters `noalias`. It also distinguishes array data from
 compiler-managed descriptors and struct pointer fields using TBAA. Numeric
 and logical elements share one data class, so this metadata does not claim
-that two data arrays cannot overlap.
+that two data arrays cannot overlap. `--fast-safe` runs the same
+optimizations and does not add this metadata, `nsw` on signed arithmetic, or
+fast-math `nnan`/`ninf`.
 
 For direct component accesses through nonpointer, non-TARGET CLASS variables,
 ASR storage facts distinguish inline numeric/logical components from elements
@@ -167,6 +169,14 @@ represented by `ScopedVariableAttribute`, referring to the canonical
 host/use-associated variable without changing its declaration. Such regions
 also exclude the variable from whole-procedure alias promises and dead
 whole-array store elimination.
+
+The data class also includes the elements of numeric and logical
+explicit-shape and assumed-size dummy arguments, TARGET ones too: a TARGET
+dummy argument is the one kind of dummy argument that is not `noalias`, and
+without the data class a store to its elements would force a loop to reload the
+descriptors of the allocatable arrays it reads, and keep it from vectorizing.
+The globals that hold the pointer to the descriptor of a module allocatable or
+pointer array are descriptor memory.
 
 The data class includes owned local automatic and fixed-size arrays, but not
 raw local storage associated through EQUIVALENCE or COMMON, saved storage, or

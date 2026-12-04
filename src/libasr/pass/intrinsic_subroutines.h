@@ -43,6 +43,7 @@ enum class IntrinsicImpureSubroutines : int64_t {
     Exit,
     GetCwd,
     Pause,
+    Chdir,
     // ...
 };
 
@@ -141,6 +142,105 @@ namespace GetCwd {
     }
 
 } // namespace GetCwd
+
+namespace Chdir {
+
+    static inline bool scalar_default_character(ASR::expr_t* arg) {
+        if (!arg) return false;
+        ASR::ttype_t* type = expr_type(arg);
+        return is_character(*type) && !is_array(type) &&
+            extract_kind_from_ttype_t(type) == 1;
+    }
+
+    static inline bool scalar_integer_status(ASR::expr_t* arg) {
+        if (!arg) return false;
+        ASR::ttype_t* type = expr_type(arg);
+        return is_integer(*type) && !is_array(type) &&
+            GetCwd::definable_output(arg);
+    }
+
+    static inline void verify_args(const ASR::IntrinsicImpureSubroutine_t& x,
+            diag::Diagnostics& diagnostics) {
+        require_impl(x.n_args == 1 || x.n_args == 2,
+            "chdir requires one or two arguments", x.base.base.loc, diagnostics);
+        if (x.n_args > 0) {
+            require_impl(scalar_default_character(x.m_args[0]),
+                "chdir name must be a scalar default-kind character",
+                x.base.base.loc, diagnostics);
+        }
+        if (x.n_args == 2) {
+            require_impl(scalar_integer_status(x.m_args[1]),
+                "chdir status must be a scalar integer variable",
+                x.base.base.loc, diagnostics);
+        }
+    }
+
+    static inline ASR::asr_t* create_Chdir(Allocator& al, const Location& loc,
+            Vec<ASR::expr_t*>& args, diag::Diagnostics& diag) {
+        if (!scalar_default_character(args[0])) {
+            append_error(diag,
+                "chdir name must be a scalar default-kind character", loc);
+            return nullptr;
+        }
+        Vec<ASR::expr_t*> actuals; actuals.reserve(al, 2);
+        actuals.push_back(al, args[0]);
+        if (args[1]) {
+            if (!scalar_integer_status(args[1])) {
+                append_error(diag,
+                    "chdir status must be a scalar integer variable", loc);
+                return nullptr;
+            }
+            actuals.push_back(al, args[1]);
+        }
+        return ASR::make_IntrinsicImpureSubroutine_t(al, loc,
+            static_cast<int64_t>(IntrinsicImpureSubroutines::Chdir),
+            actuals.p, actuals.n, 0);
+    }
+
+    // The runtime trims trailing blanks, as gfortran does, then calls chdir.
+    static inline ASR::expr_t* runtime_call(Allocator& al, const Location& loc,
+            SymbolTable* scope, ASR::expr_t* name, SetChar& dep) {
+        ASRBuilder b(al, loc);
+        std::string c_name = "_lfortran_chdir";
+        Vec<ASR::ttype_t*> types; types.reserve(al, 2);
+        types.push_back(al, b.UnboundedArray(b.String(b.i32(1),
+            ASR::ExpressionLength, ASR::CChar), 1));
+        types.push_back(al, int64);
+        ASR::symbol_t* interface = b.create_c_func(c_name, scope, int32, 2, types);
+        ASR::Variable_t* path = EXPR2VAR(ASR::down_cast<ASR::Function_t>(
+            interface)->m_args[0]);
+        path->m_intent = ASR::intentType::In;
+        path->m_value_attr = false;
+        scope->add_symbol(c_name, interface);
+        dep.push_back(al, s2c(al, c_name));
+        Vec<ASR::expr_t*> actuals; actuals.reserve(al, 2);
+        actuals.push_back(al, create_string_physical_cast(al, name, ASR::CChar));
+        actuals.push_back(al, EXPR(ASR::make_StringLen_t(al, loc, name, int64,
+            nullptr)));
+        return b.Call(interface, actuals, int32);
+    }
+
+    static inline ASR::stmt_t* instantiate_Chdir(Allocator& al, const Location& loc,
+            SymbolTable* scope, Vec<ASR::ttype_t*>& arg_types,
+            Vec<ASR::call_arg_t>& new_args, int64_t /*overload_id*/) {
+        declare_basic_variables("_lcompilers_chdir_subroutine");
+        fill_func_arg_sub("name", b.String(nullptr, ASR::AssumedLength), In);
+        ASR::expr_t* status = runtime_call(al, loc, fn_symtab, args[0], dep);
+        if (arg_types.n == 2) {
+            fill_func_arg_sub("status", arg_types[1], Out);
+            status = CastingUtil::perform_casting(status, arg_types[1], al, loc);
+            body.push_back(al, b.Assignment(args[1], status));
+        } else {
+            ASR::expr_t* ignored = declare("status", int32, Local);
+            body.push_back(al, b.Assignment(ignored, status));
+        }
+        ASR::symbol_t* subroutine = make_ASR_Function_t(fn_name, fn_symtab, dep, args,
+            body, nullptr, ASR::abiType::Source, ASR::deftypeType::Implementation, nullptr);
+        scope->add_symbol(fn_name, subroutine);
+        return b.SubroutineCall(subroutine, new_args);
+    }
+
+} // namespace Chdir
 
 namespace RandomInit {
 
@@ -429,6 +529,8 @@ namespace RandomNumber {
         int kind = ASRUtils::extract_kind_from_ttype_t(arg_types[0]);
         if ( kind == 4 ) {
             c_func_name = "_lfortran_sp_rand_num";
+        } else if ( kind == 16 ) {
+            c_func_name = "_lfortran_qp_rand_num";
         } else {
             c_func_name = "_lfortran_dp_rand_num";
         }
@@ -437,10 +539,19 @@ namespace RandomNumber {
         declare_basic_variables(new_name);
         fill_func_arg_sub("r", ASRUtils::duplicate_type_with_empty_dims(al, arg_types[0]), Out);
         SymbolTable *fn_symtab_1 = al.make_new<SymbolTable>(fn_symtab);
-        Vec<ASR::expr_t*> args_1; args_1.reserve(al, 0);
-        ASR::expr_t *return_var_1 = b.Variable(fn_symtab_1, c_func_name,
-           ASRUtils::extract_type(arg_types[0]),
-           ASRUtils::intent_return_var, nullptr, ASR::abiType::BindC, false);
+        Vec<ASR::expr_t*> args_1; args_1.reserve(al, 1);
+        ASR::expr_t *return_var_1 = nullptr;
+        if (kind == 16) {
+            // real(16) values are returned through a pointer argument to avoid
+            // depending on the platform's fp128 return convention
+            args_1.push_back(al, b.Variable(fn_symtab_1, "r",
+                ASRUtils::extract_type(arg_types[0]), ASR::intentType::Out,
+                nullptr, ASR::abiType::BindC, false));
+        } else {
+            return_var_1 = b.Variable(fn_symtab_1, c_func_name,
+                ASRUtils::extract_type(arg_types[0]),
+                ASRUtils::intent_return_var, nullptr, ASR::abiType::BindC, false);
+        }
         SetChar dep_1; dep_1.reserve(al, 1);
         Vec<ASR::stmt_t*> body_1; body_1.reserve(al, 1);
         ASR::symbol_t *s = make_ASR_Function_t(c_func_name, fn_symtab_1, dep_1, args_1,
@@ -470,6 +581,11 @@ namespace RandomNumber {
             body.push_back(al, PassUtils::create_do_loop_helper_random_number(al, loc, do_loop_variables, s, args[0],
                     ASRUtils::extract_type(arg_types[0]),
                     b.ArrayItem_01(args[0], do_loop_variables), func_call, 1));
+        } else if (kind == 16) {
+            Vec<ASR::call_arg_t> call_args; call_args.reserve(al, 1);
+            ASR::call_arg_t arg; arg.loc = loc; arg.m_value = args[0];
+            call_args.push_back(al, arg);
+            body.push_back(al, b.SubroutineCall(s, call_args));
         } else {
             Vec<ASR::expr_t*> call_args; call_args.reserve(al, 0);
             body.push_back(al, b.Assignment(args[0], b.Call(s, call_args, ASRUtils::extract_type(arg_types[0]))));
@@ -1002,7 +1118,9 @@ namespace DateAndTime {
                 character(*) :: date
                 character(32) :: date_string_holder
                 call _lfortran_date(date_string_holder)
-                date = date_string_holder
+                ! CCYYMMDD is 8 characters. The C buffer is NUL-terminated,
+                ! so assign that value and let this assignment blank-pad.
+                date = date_string_holder(1:8)
             */
 
             // Create `_lfortran_date` interface
@@ -1019,9 +1137,10 @@ namespace DateAndTime {
             call_to_lfortran_date.push_back(al, {loc, ASRUtils::create_string_physical_cast(al, date_string_holder, ASR::CChar)});
             body.push_back(al, b.SubroutineCall(_lfortran_date, call_to_lfortran_date));
 
-            // Declare func_arg `date` + assign `date_string_holder` into func arg `date`
+            // Declare func_arg `date` + assign the 8-character value.
             fill_func_arg_sub("date", arg_types[0], Out);
-            body.push_back(al, b.Assignment(args[0], date_string_holder));
+            body.push_back(al, b.Assignment(args[0],
+                b.StringSection(date_string_holder, b.i32(1), b.i32(8))));
 
         } else {
             fill_func_arg_sub("date", real32, In);
@@ -1034,9 +1153,11 @@ namespace DateAndTime {
                     end subroutine
                 end interface
                 character(*) :: time
-                character(32) :: time_string_holder
+                character(13) :: time_string_holder
                 call _lfortran_time(time_string_holder)
-                time = time_string_holder
+                ! hhmmss.sss is 10 characters. The C buffer is NUL-terminated,
+                ! so assign that value and let this assignment blank-pad.
+                time = time_string_holder(1:10)
             */
 
             // Create `_lfortran_time` interface
@@ -1053,9 +1174,10 @@ namespace DateAndTime {
             call_to_lfortran_time.push_back(al, {loc, ASRUtils::create_string_physical_cast(al, time_string_holder, ASR::CChar)});
             body.push_back(al, b.SubroutineCall(_lfortran_time, call_to_lfortran_time));
 
-            // Declare func_arg `time` + assign `string_holder` into func arg `time`
+            // Declare func_arg `time` + assign the 10-character value.
             fill_func_arg_sub("time", arg_types[1], Out);
-            body.push_back(al, b.Assignment(args[1], time_string_holder));
+            body.push_back(al, b.Assignment(args[1],
+                b.StringSection(time_string_holder, b.i32(1), b.i32(10))));
         }  else {
             fill_func_arg_sub("time", real32, In);
         }
@@ -1067,9 +1189,11 @@ namespace DateAndTime {
                     end subroutine
                 end interface
                 character(*), intent(inout) :: zone
-                character(32) :: zone_string_holder
-                call _lfortran_time(zone_string_holder)
-                zone = zone_string_holder
+                character(12) :: zone_string_holder
+                call _lfortran_zone(zone_string_holder)
+                ! Shhmm is 5 characters. The C buffer is NUL-terminated,
+                ! so assign that value and let this assignment blank-pad.
+                zone = zone_string_holder(1:5)
             */
 
             // Create `_lfortran_zone` interface
@@ -1086,9 +1210,10 @@ namespace DateAndTime {
             call_to_lfortran_zone.push_back(al, {loc, ASRUtils::create_string_physical_cast(al, zone_string_holder, ASR::CChar)});
             body.push_back(al, b.SubroutineCall(_lfortran_zone, call_to_lfortran_zone));
 
-            // Declare func_arg `zone` + assign `string_holder` into func arg `zone`
+            // Declare func_arg `zone` + assign the 5-character value.
             fill_func_arg_sub("zone", arg_types[2], Out);
-            body.push_back(al, b.Assignment(args[2], zone_string_holder));
+            body.push_back(al, b.Assignment(args[2],
+                b.StringSection(zone_string_holder, b.i32(1), b.i32(5))));
         } else {
             fill_func_arg_sub("zone", real32, In);
         }
@@ -1184,6 +1309,16 @@ namespace GetEnvironmentVariable {
         };
 
         fill_func_arg_sub("name", get_assumed_len_string(arg_types[0]), In);
+        // Trailing blanks in `name` are insignificant unless `trim_name` is .false.
+        ASR::expr_t* trim_name = has_trim_name ? declare("trim_name", arg_types[arg_types.size() - 1], In) : nullptr;
+        ASR::expr_t* name_len = declare("name_len", int32, Local);
+        ASR::stmt_t* set_trimmed_name_len = b.Assignment(name_len, StringLenTrim::StringLenTrim(b, args[0], int32, scope));
+        if (trim_name) {
+            body.push_back(al, b.If(trim_name, {set_trimmed_name_len},
+                {b.Assignment(name_len, b.StringLen(args[0]))}));
+        } else {
+            body.push_back(al, set_trimmed_name_len);
+        }
         if ( arg_types.size() >= 2 && ASRUtils::is_character(*arg_types[1]) ) {// this is the case where args[1] is `value`
             /*
             interface 
@@ -1240,7 +1375,7 @@ namespace GetEnvironmentVariable {
             ASR::expr_t* length_to_allocate = declare("length_to_allocate", int32, Local);
             Vec<ASR::expr_t*> call_args; call_args.reserve(al, 1);
             call_args.push_back(al, ASRUtils::create_string_physical_cast(al, args[0], ASR::CChar));
-            call_args.push_back(al, b.StringLen(args[0] /* name */));
+            call_args.push_back(al, name_len);
             body.push_back(al, b.Assignment(length_to_allocate, b.Call(_lfortran_get_length_of_environment_variable, call_args, int32)));
 
             // Declare allocatable string_holder + allocate
@@ -1250,7 +1385,7 @@ namespace GetEnvironmentVariable {
             // Call `_lfortran_get_environment_variable`
             Vec<ASR::call_arg_t> call_to_lfortran_get_environment_variable; call_to_lfortran_get_environment_variable.reserve(al, 2);
             call_to_lfortran_get_environment_variable.push_back(al, {loc, ASRUtils::create_string_physical_cast(al, args[0], ASR::CChar)});
-            call_to_lfortran_get_environment_variable.push_back(al, {loc, b.StringLen(args[0] /* name */)});
+            call_to_lfortran_get_environment_variable.push_back(al, {loc, name_len});
             call_to_lfortran_get_environment_variable.push_back(al, {loc, ASRUtils::create_string_physical_cast(al, envVar_string_holder, ASR::CChar)});
             body.push_back(al, b.SubroutineCall(_lfortran_get_environment_variable, call_to_lfortran_get_environment_variable));
 
@@ -1279,13 +1414,13 @@ namespace GetEnvironmentVariable {
                 dep.push_back(al, s2c(al, status_func_name));
                 Vec<ASR::expr_t*> status_call_args; status_call_args.reserve(al, 3);
                 status_call_args.push_back(al, ASRUtils::create_string_physical_cast(al, args[0], ASR::CChar));
-                status_call_args.push_back(al, b.StringLen(args[0] /* name */));
+                status_call_args.push_back(al, name_len);
                 status_call_args.push_back(al, b.StringLen(args[1] /* value */));
                 body.push_back(al, b.Assignment(args[arg_idx], b.Call(_lfortran_get_environment_variable_status, status_call_args, arg_types[arg_idx])));
                 arg_idx++;
             }
             if (has_trim_name) {
-                fill_func_arg_sub("trim_name", arg_types[arg_idx], In);
+                args.push_back(al, trim_name);
             }
         } else if ( !has_value && arg_types.size() >= 2 ) {
             // this is the case where value is not provided
@@ -1303,7 +1438,7 @@ namespace GetEnvironmentVariable {
                 dep.push_back(al, s2c(al, c_func_name));
                 Vec<ASR::expr_t*> call_args; call_args.reserve(al, 1);
                 call_args.push_back(al,  ASRUtils::create_string_physical_cast(al, args[0], ASR::CChar));
-                call_args.push_back(al,  b.StringLen(args[0] /*name*/) );
+                call_args.push_back(al, name_len);
                 body.push_back(al, b.Assignment(args[arg_idx], b.Call(s, call_args, arg_types[arg_idx])));
                 arg_idx++;
             }
@@ -1322,13 +1457,13 @@ namespace GetEnvironmentVariable {
                 // Call the status function and assign result
                 Vec<ASR::expr_t*> status_call_args; status_call_args.reserve(al, 2);
                 status_call_args.push_back(al, ASRUtils::create_string_physical_cast(al, args[0], ASR::CChar));
-                status_call_args.push_back(al, b.StringLen(args[0] /* name */));
+                status_call_args.push_back(al, name_len);
                 body.push_back(al, b.Assignment(args[arg_idx], b.Call(_lfortran_get_environment_variable_status, status_call_args, arg_types[arg_idx])));
                 arg_idx++;
             }
 
             if (has_trim_name) {
-                fill_func_arg_sub("trim_name", arg_types[arg_idx], In);
+                args.push_back(al, trim_name);
             }
         }
         ASR::symbol_t *new_symbol = make_ASR_Function_t(fn_name, fn_symtab, dep, args,

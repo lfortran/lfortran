@@ -1,7 +1,12 @@
 #include <algorithm>
+#include <csetjmp>
+#include <cstdlib>
+#include <deque>
 #include <iostream>
 #include <fstream>
 #include <optional>
+
+#include <libasr/runtime/lfortran_interrupt.h>
 
 #include <llvm/IR/LLVMContext.h>
 #include <llvm/ADT/STLExtras.h>
@@ -37,6 +42,7 @@
 #include <llvm/Target/TargetMachine.h>
 #include <llvm/Transforms/Scalar.h>
 #include <llvm/Transforms/Scalar/GVN.h>
+#include <llvm/Transforms/InstCombine/InstCombine.h>
 #include <llvm/Transforms/Scalar/InstSimplifyPass.h>
 #include <llvm/Transforms/IPO.h>
 #include <llvm/Transforms/IPO/AlwaysInliner.h>
@@ -63,6 +69,8 @@
     #include <llvm/Transforms/Scalar/LICM.h>
     #include <llvm/Transforms/Scalar/LoopPassManager.h>
     #include <llvm/Transforms/Scalar/SimpleLoopUnswitch.h>
+    #include <llvm/Transforms/Scalar/SROA.h>
+    #include <llvm/Transforms/Scalar/SimplifyCFG.h>
 #else
 #    include <llvm/Transforms/IPO/PassManagerBuilder.h>
 #endif
@@ -101,6 +109,7 @@
 #include <libasr/codegen/KaleidoscopeJIT.h>
 #include <libasr/codegen/evaluator.h>
 #include <libasr/codegen/asr_to_llvm.h>
+#include <libasr/codegen/llvm_reductions.h>
 #include <libasr/codegen/llvm_rsqrt.h>
 #include <libasr/codegen/asr_to_cpp.h>
 #include <libasr/exception.h>
@@ -174,8 +183,18 @@ bool is_host_target(const llvm::Triple &target)
 {
     llvm::Triple host(llvm::Triple::normalize(
         llvm::sys::getDefaultTargetTriple()));
-    return target.getArch() == host.getArch()
-        && target.getOS() == host.getOS()
+    if (target.getArch() != host.getArch()) {
+        return false;
+    }
+    if (target.getOS() == host.getOS()
+            && target.getEnvironment() == host.getEnvironment()) {
+        return true;
+    }
+    // Darwin and MacOSX name one Apple platform. MACOSX_DEPLOYMENT_TARGET
+    // rewrites the default darwin triple to macosxMAJOR.MINOR.MICRO, and
+    // that host is still the machine we are compiling on.
+    return target.isMacOSX() && host.isMacOSX()
+        && target.getVendor() == host.getVendor()
         && target.getEnvironment() == host.getEnvironment();
 }
 
@@ -586,6 +605,11 @@ std::unique_ptr<llvm::TargetMachine> create_target_machine(
         options.AllowFPOpFusion = llvm::FPOpFusion::Fast;
     }
     llvm::Triple triple(config.triple);
+    // ELF startup code runs .init_array. LLD leaves .ctors as its own section,
+    // so constructors there never run. Clang emits .init_array on ELF.
+    if (triple.isOSBinFormatELF()) {
+        options.UseInitArray = true;
+    }
     // WebAssembly objects are linked into static executables (wasm-ld for
     // WASI, emcc for Emscripten), which do not need position independent
     // code; clang also defaults to the static model there. In the PIC model
@@ -647,6 +671,103 @@ void LLVMTargetConfig::apply_target_attributes(llvm::Module &module) const
     }
 }
 
+namespace {
+
+// "15", "15.7" and "15.7.1" are accepted. Missing components are 0.
+bool parse_macos_version(const char *text, unsigned &major, unsigned &minor,
+        unsigned &micro) {
+    major = 0;
+    minor = 0;
+    micro = 0;
+    if (text == nullptr || *text == '\0') {
+        return false;
+    }
+    char *end = nullptr;
+    unsigned long value = std::strtoul(text, &end, 10);
+    if (end == text) {
+        return false;
+    }
+    major = static_cast<unsigned>(value);
+    if (*end == '\0') {
+        return true;
+    }
+    if (*end != '.') {
+        return false;
+    }
+    text = end + 1;
+    value = std::strtoul(text, &end, 10);
+    if (end == text) {
+        return false;
+    }
+    minor = static_cast<unsigned>(value);
+    if (*end == '\0') {
+        return true;
+    }
+    if (*end != '.') {
+        return false;
+    }
+    text = end + 1;
+    value = std::strtoul(text, &end, 10);
+    if (end == text || *end != '\0') {
+        return false;
+    }
+    micro = static_cast<unsigned>(value);
+    return true;
+}
+
+std::string format_macos_version(unsigned major, unsigned minor, unsigned micro) {
+    return std::to_string(major) + "." + std::to_string(minor) + "."
+        + std::to_string(micro);
+}
+
+bool macos_version_numbers(const llvm::Triple &triple, unsigned &major,
+        unsigned &minor, unsigned &micro) {
+#if LLVM_VERSION_MAJOR >= 15
+    llvm::VersionTuple version;
+    if (!triple.getMacOSXVersion(version)) {
+        return false;
+    }
+    major = version.getMajor();
+    minor = version.getMinor() ? *version.getMinor() : 0;
+    micro = version.getSubminor() ? *version.getSubminor() : 0;
+    return true;
+#else
+    return triple.getMacOSXVersion(major, minor, micro);
+#endif
+}
+
+} // namespace
+
+std::string apply_macos_deployment_target(const std::string &triple) {
+    const char *deployment = std::getenv("MACOSX_DEPLOYMENT_TARGET");
+    unsigned major = 0;
+    unsigned minor = 0;
+    unsigned micro = 0;
+    if (!parse_macos_version(deployment, major, minor, micro)) {
+        return triple;
+    }
+    llvm::Triple rewritten(triple);
+    if (!rewritten.isMacOSX()) {
+        return triple;
+    }
+    rewritten.setOSName("macosx" + format_macos_version(major, minor, micro));
+    return rewritten.str();
+}
+
+std::string macos_platform_version(const std::string &triple) {
+    llvm::Triple parsed(triple);
+    if (!parsed.isMacOSX()) {
+        return "";
+    }
+    unsigned major = 0;
+    unsigned minor = 0;
+    unsigned micro = 0;
+    if (!macos_version_numbers(parsed, major, minor, micro)) {
+        return "";
+    }
+    return format_macos_version(major, minor, micro);
+}
+
 LLVMTargetConfig resolve_llvm_target_config(
     const CompilerOptions &compiler_options)
 {
@@ -654,10 +775,10 @@ LLVMTargetConfig resolve_llvm_target_config(
 
     LLVMTargetConfig config;
     config.fast = compiler_options.po.fast;
-    config.fast_math = compiler_options.po.fast
+    config.fast_math = compiler_options.po.assume_no_runtime_errors()
         && !compiler_options.po.no_fast_math;
     config.triple = compiler_options.target.empty()
-        ? llvm::sys::getDefaultTargetTriple()
+        ? apply_macos_deployment_target(llvm::sys::getDefaultTargetTriple())
         : llvm::Triple::normalize(compiler_options.target);
     llvm::Triple triple(config.triple);
     config.host_target = is_host_target(triple);
@@ -704,6 +825,22 @@ LLVMTargetConfig resolve_llvm_target_config(
         validate_cpu(*target, triple, config.tune_cpu, "--mtune");
     }
 
+#if LLVM_VERSION_MAJOR < 10
+    // The x86 backends of LLVM 7, 8 and 9 add the fp128 register class (XMM)
+    // to an x86-64 subtarget only when it has MMX (X86ISelLowering.cpp:
+    // `is64Bit() && hasMMX()`). Without it, fp128 arguments are expanded into
+    // integer pairs, so real(16) arithmetic and comparisons call the libgcc
+    // helpers (e.g. __subtf3, __lttf2) with fp128 in general purpose
+    // registers, while libgcc and the psABI expect SSE registers, and every
+    // real(16) result is wrong. The "generic" CPU that we use by default has
+    // only x87 plus the 64-bit baseline SSE2, but no MMX. Target the x86-64
+    // baseline, which clang uses by default and which includes MMX. LLVM 10
+    // removed the MMX condition.
+    if (march.empty() && resolved_cpu.empty()
+            && triple.getArch() == llvm::Triple::x86_64) {
+        config.cpu = "x86-64";
+    }
+#endif
     config.features = join_features(features);
     std::unique_ptr<llvm::TargetMachine> machine
         = create_target_machine(config);
@@ -860,6 +997,50 @@ LLVMEvaluator::~LLVMEvaluator()
     context.reset();
 }
 
+#if !defined(__EMSCRIPTEN__) && (defined(__linux__) || defined(__APPLE__)) \
+        && (defined(__x86_64__) || defined(__aarch64__))
+bool LLVMEvaluator::interrupt_supported() { return true; }
+
+LLVMEvaluator::CallStatus LLVMEvaluator::run_interruptible(
+        void (*fn)(void *), void *context) {
+    if (_lfortran_cell_interrupt_requested()) return CallStatus::interrupted;
+    jmp_buf env;
+    // longjmp returns here: with 1 from an interrupt, with 2 from a runtime
+    // error. A local changed after setjmp would be indeterminate, so this
+    // buffer is not written again. setjmp's value may only be tested.
+    switch (setjmp(env)) {
+        case 0:
+            break;
+        case 2:
+            _lfortran_set_interrupt_env(nullptr);
+            return CallStatus::failed;
+        default:
+            _lfortran_set_interrupt_env(nullptr);
+            return CallStatus::interrupted;
+    }
+    _lfortran_set_interrupt_env(&env);
+    fn(context);
+    _lfortran_set_interrupt_env(nullptr);
+    return CallStatus::completed;
+}
+#else
+bool LLVMEvaluator::interrupt_supported() { return false; }
+
+LLVMEvaluator::CallStatus LLVMEvaluator::run_interruptible(
+        void (*fn)(void *), void *context) {
+    fn(context);
+    return CallStatus::completed;
+}
+#endif
+
+void LLVMEvaluator::request_interrupt() {
+    _lfortran_set_cell_interrupt(1);
+}
+
+void LLVMEvaluator::clear_interrupt() {
+    _lfortran_set_cell_interrupt(0);
+}
+
 void LLVMEvaluator::configure_module(llvm::Module &module) const
 {
 #if LLVM_VERSION_MAJOR >= 21
@@ -896,6 +1077,34 @@ std::unique_ptr<LLVMModule> LLVMEvaluator::parse_module2(const std::string &sour
     return std::make_unique<LLVMModule>(parse_module(source, filename));
 }
 
+namespace {
+// The symbols that `m` uses and that the JIT resolves elsewhere: those it
+// does not define, and those it defines that `jit_symbols` already assigns to
+// an earlier module, since the JIT keeps the first definition of a name (a
+// redefinition whose body is dropped, a weak or linkonce duplicate). Those
+// that need no definition (intrinsics, extern_weak) are not included, nor
+// are uses by constant expressions that nothing uses, which make no
+// relocation.
+std::vector<std::string> external_refs(llvm::Module &m,
+        const std::map<std::string, size_t> &jit_symbols) {
+    std::vector<std::string> refs;
+    for (llvm::GlobalValue &gv : m.global_values()) {
+        if (!gv.hasName() || gv.hasExternalWeakLinkage()) continue;
+        if (!gv.isDeclaration() && (gv.hasLocalLinkage()
+                || jit_symbols.count(gv.getName().str()) == 0)) {
+            continue;
+        }
+        if (llvm::Function *fn = llvm::dyn_cast<llvm::Function>(&gv)) {
+            if (fn->isIntrinsic()) continue;
+        }
+        gv.removeDeadConstantUsers();
+        if (gv.use_empty()) continue;
+        refs.push_back(gv.getName().str());
+    }
+    return refs;
+}
+}
+
 void LLVMEvaluator::add_module(const std::string &source) {
     std::unique_ptr<llvm::Module> module = parse_module(source);
     // TODO: apply LLVM optimizations here
@@ -914,6 +1123,16 @@ void LLVMEvaluator::add_module(std::unique_ptr<llvm::Module> mod) {
     // cases when the Module was constructed directly, not via parse_module().
     configure_module(*mod);
     mod->setDataLayout(jit->getDataLayout());
+    JITModule jm;
+    jm.refs = external_refs(*mod, jit_symbols);
+    jm.linkable = jm.refs.empty();
+    std::vector<std::string> defined;
+    for (llvm::GlobalValue &gv : mod->global_values()) {
+        if (!gv.isDeclaration() && gv.hasName() && !gv.hasLocalLinkage()
+                && !gv.hasAvailableExternallyLinkage()) {
+            defined.push_back(gv.getName().str());
+        }
+    }
     llvm::Error err = jit->addModule(std::move(mod), context);
     if (err) {
         llvm::SmallVector<char, 128> buf;
@@ -923,11 +1142,90 @@ void LLVMEvaluator::add_module(std::unique_ptr<llvm::Module> mod) {
         if (msg[msg.size()-1] == '\n') msg = msg.substr(0, msg.size()-1);
         throw LCompilersException("addModule() returned an error: " + msg);
     }
-
+    jit_modules.push_back(jm);
+    for (const std::string &name : defined) {
+        jit_symbols.emplace(name, jit_modules.size() - 1);
+    }
 }
 
 void LLVMEvaluator::add_module(std::unique_ptr<LLVMModule> m) {
     add_module(std::move(m->m_m));
+}
+
+bool LLVMEvaluator::is_process_symbol(const std::string &name) {
+    // Only called for symbols that no module of the JIT defines, so the
+    // lookup goes to the host process and links nothing.
+    if (process_symbols.count(name) > 0) return true;
+#if LLVM_VERSION_MAJOR < 8
+    llvm::JITSymbol s = jit->findSymbol(name);
+    if (s) {
+        process_symbols.insert(name);
+        return true;
+    }
+    llvm::Error err = s.takeError();
+    if (!err) return false;
+#else
+#if LLVM_VERSION_MAJOR < 17
+    llvm::Expected<llvm::JITEvaluatedSymbol>
+#else
+    llvm::Expected<llvm::orc::ExecutorSymbolDef>
+#endif
+        s = jit->lookup(name);
+    if (s) {
+        process_symbols.insert(name);
+        return true;
+    }
+    bool not_found = false;
+    llvm::Error err = llvm::handleErrors(s.takeError(),
+        [&](llvm::orc::SymbolsNotFound &) { not_found = true; });
+    if (not_found && !err) return false;
+#endif
+    llvm::SmallVector<char, 128> buf;
+    llvm::raw_svector_ostream dest(buf);
+    llvm::logAllUnhandledErrors(std::move(err), dest, "");
+    std::string msg = std::string(dest.str().data(), dest.str().size());
+    if (!msg.empty() && msg[msg.size()-1] == '\n') {
+        msg = msg.substr(0, msg.size()-1);
+    }
+    throw LCompilersException("lookup() failed to find the symbol '"
+        + name + "', error: " + msg);
+}
+
+std::vector<std::string> LLVMEvaluator::undefined_symbols(LLVMModule &m) {
+    std::vector<std::string> undefined;
+    std::set<std::string> seen;
+    std::vector<size_t> visited;
+    std::deque<std::string> names;
+    for (const std::string &name : external_refs(*m.m_m, jit_symbols)) {
+        names.push_back(name);
+    }
+    // A name that `m` defines first resolves to `m`, added to the JIT next.
+    for (llvm::GlobalValue &gv : m.m_m->global_values()) {
+        if (!gv.isDeclaration() && gv.hasName() && !gv.hasLocalLinkage()
+                && !gv.hasAvailableExternallyLinkage()
+                && jit_symbols.count(gv.getName().str()) == 0) {
+            seen.insert(gv.getName().str());
+        }
+    }
+    while (!names.empty()) {
+        std::string name = names.front();
+        names.pop_front();
+        if (!seen.insert(name).second) continue;
+        auto it = jit_symbols.find(name);
+        if (it != jit_symbols.end()) {
+            JITModule &jm = jit_modules[it->second];
+            if (!jm.linkable) {
+                visited.push_back(it->second);
+                names.insert(names.end(), jm.refs.begin(), jm.refs.end());
+            }
+        } else if (!is_process_symbol(name)) {
+            undefined.push_back(name);
+        }
+    }
+    if (undefined.empty()) {
+        for (size_t i : visited) jit_modules[i].linkable = true;
+    }
+    return undefined;
 }
 
 intptr_t LLVMEvaluator::get_symbol_address(const std::string &name) {
@@ -1045,6 +1343,48 @@ void LLVMEvaluator::create_empty_object_file(const std::string &filename) {
     save_object_file(*module, filename);
 }
 
+#if LLVM_VERSION_MAJOR >= 13
+// Some x86 CPUs with AVX-512, such as AMD Zen 4 and Zen 5, prefer 512-bit
+// vectors. The loop vectorizer gains from them in loops over long arrays. The
+// SLP vectorizer, however, then packs two independent groups of four doubles
+// of straight-line code into one 512-bit vector: values move between the two
+// halves on the dependence chain, and a 512-bit load of two halves that were
+// just stored as 256-bit vectors cannot be forwarded from the stores. While
+// an object of this class exists, the SLP vectorizer uses at most 256-bit
+// vectors on such targets, as it does on the x86 CPUs that prefer 256-bit
+// vectors. LLVM has no per-pass setting for this, only a command line option,
+// which the destructor resets.
+class SLPVectorWidthLimit {
+public:
+    SLPVectorWidthLimit(llvm::Module &m, llvm::TargetMachine &tm) {
+        if (!tm.getTargetTriple().isX86()) return;
+        llvm::Function *definition = nullptr;
+        for (llvm::Function &f : m) {
+            if (!f.isDeclaration()) {
+                definition = &f;
+                break;
+            }
+        }
+        if (!definition) return;
+        llvm::TypeSize width = tm.getTargetTransformInfo(*definition)
+            .getRegisterBitWidth(
+                llvm::TargetTransformInfo::RGK_FixedWidthVector);
+        if (width.getKnownMinValue() <= 256) return;
+        auto &options = llvm::cl::getRegisteredOptions();
+        auto it = options.find("slp-max-reg-size");
+        if (it != options.end() && it->second->getNumOccurrences() == 0) {
+            option = it->second;
+            option->addOccurrence(0, "slp-max-reg-size", "256");
+        }
+    }
+    ~SLPVectorWidthLimit() {
+        if (option) option->reset();
+    }
+private:
+    llvm::cl::Option *option = nullptr;
+};
+#endif
+
 #if LLVM_VERSION_MAJOR < 9
 // IndVarSimplify in LLVM 7 and 8 can mark the increment of a loop counter
 // that starts at -1 (a DO loop starting at 0) as `nuw`. Unrolling an inner
@@ -1066,6 +1406,9 @@ static void disable_upper_bound_unrolling() {
 
 void LLVMEvaluator::opt(llvm::Module &m) {
     configure_module(m);
+#if LLVM_VERSION_MAJOR >= 13
+    SLPVectorWidthLimit slp_vector_width_limit(m, *TM);
+#endif
 
 #if LLVM_VERSION_MAJOR >= 17
     llvm::LoopAnalysisManager LAM;
@@ -1121,6 +1464,100 @@ void LLVMEvaluator::opt(llvm::Module &m) {
     mpm.add(llvm::createVerifierPass());
     mpm.run(m);
 #endif
+    // The late cleanup and the horizontal reduction rewrite only run on
+    // functions that the rewrite may apply to: definitions for x86 with AVX
+    // that contain a vector whose lanes are sums of three squares. Other
+    // functions and targets (such as AArch64) keep the code of the pipeline
+    // above.
+    std::vector<llvm::Function *> late_functions;
+    for (llvm::Function &f : m) {
+        if (may_recombine_horizontal_reductions(f, *TM)) {
+            late_functions.push_back(&f);
+        }
+    }
+
+    // SROA runs before the vectorizer, so a fixed-size local array that the
+    // vectorized loop then accesses keeps its stack slot. Simplifying once
+    // more promotes it and exposes the reductions the vectorizer built.
+    // The loop passes after the last GVN also leave loads of memory that
+    // was set from constants, such as the values a loop starts from; GVN
+    // forwards them, so the horizontal reduction pass can see the
+    // components that stay zero across the loop.
+    if (!late_functions.empty()) {
+#if LLVM_VERSION_MAJOR >= 17
+        llvm::FunctionPassManager LateFPM;
+        LateFPM.addPass(llvm::SROAPass(llvm::SROAOptions(
+            llvm::SROAOptions::ModifyCFG)));
+        LateFPM.addPass(llvm::GVNPass());
+        LateFPM.addPass(llvm::InstCombinePass());
+        LateFPM.addPass(llvm::SimplifyCFGPass());
+        for (llvm::Function *f : late_functions) {
+            LateFPM.run(*f, FAM);
+        }
+        // The functions changed outside of a module pass: drop the module
+        // analyses (and through them the function ones) computed before.
+        MAM.invalidate(m, llvm::PreservedAnalyses::none());
+#else
+        llvm::legacy::FunctionPassManager late(&m);
+        late.add(llvm::createTargetTransformInfoWrapperPass(
+            TM->getTargetIRAnalysis()));
+        late.add(llvm::createSROAPass());
+        late.add(llvm::createGVNPass());
+        late.add(llvm::createInstructionCombiningPass());
+        late.add(llvm::createCFGSimplificationPass());
+        late.doInitialization();
+        for (llvm::Function *f : late_functions) {
+            late.run(*f);
+        }
+        late.doFinalization();
+#endif
+    }
+
+    // The horizontal reduction pass finds the sums of squares of three
+    // vector components that the SLP vectorizer builds, in whatever lane
+    // layout, and rewrites them as pairwise horizontal additions. It only
+    // matches fast math instructions, so ordinary compilations keep their
+    // existing output.
+    bool reduced = false;
+    for (llvm::Function *f : late_functions) {
+        reduced |= recombine_horizontal_reductions(*f, *TM);
+    }
+    if (reduced) {
+        // Simplify and schedule the rewritten reductions. This is LLVM's
+        // module O1 pipeline, so it also revisits functions the matcher
+        // left unchanged.
+#if LLVM_VERSION_MAJOR >= 17
+        llvm::ModulePassManager Final
+            = PB.buildPerModuleDefaultPipeline(llvm::OptimizationLevel::O1);
+        Final.run(m, MAM);
+#else
+        llvm::legacy::PassManager final_mpm;
+        final_mpm.add(new llvm::TargetLibraryInfoWrapperPass(
+            TM->getTargetTriple()));
+        final_mpm.add(llvm::createTargetTransformInfoWrapperPass(
+            TM->getTargetIRAnalysis()));
+        llvm::legacy::FunctionPassManager final_fpm(&m);
+        final_fpm.add(llvm::createTargetTransformInfoWrapperPass(
+            TM->getTargetIRAnalysis()));
+        llvm::PassManagerBuilder final_builder;
+        final_builder.OptLevel = 1;
+        final_builder.SizeLevel = 0;
+        final_builder.Inliner = llvm::createFunctionInliningPass(1, 0, false);
+        final_builder.populateFunctionPassManager(final_fpm);
+        final_builder.populateModulePassManager(final_mpm);
+        final_fpm.doInitialization();
+        for (llvm::Function &func : m) {
+            final_fpm.run(func);
+        }
+        final_fpm.doFinalization();
+        final_mpm.run(m);
+#endif
+    }
+
+    // The Newton step of a reciprocal square root is written in IR, and IR
+    // optimizations (InstCombine in recent LLVM) fold it back into a bare
+    // 1/sqrt(x), which the code generator is then told to estimate without
+    // refinement. So the expansion runs after every IR optimization.
     for (llvm::Function &f : m) {
         expand_reciprocal_sqrt(f, TM->getTargetTriple());
     }

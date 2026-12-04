@@ -1,0 +1,5 @@
+C preprocessor error: macro names must be identifiers
+ --> tests/errors/cpp_err28.f90:4:10
+  |
+4 | #elifndef(X)
+  |          ^ 

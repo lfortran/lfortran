@@ -1,4 +1,5 @@
 #include <libasr/asr.h>
+#include <libasr/asr_walk_visitor.h>
 #include <libasr/pass/intrinsic_function_registry.h>
 #include <libasr/pass/intrinsic_array_function_registry.h>
 #include <libasr/pass/intrinsic_subroutine_registry.h>
@@ -7,6 +8,7 @@
 
 #include <map>
 #include <set>
+#include <vector>
 
 using LCompilers::ASR::is_a;
 using LCompilers::ASR::down_cast;
@@ -14,6 +16,120 @@ using LCompilers::ASR::down_cast;
 Allocator al(8);
 
 namespace LCompilers {
+
+// A call through an implicit interface names a pointer temporary (and, for a
+// procedure-pointer component, the call-site interface). Neither is a Fortran
+// name. The interface is that temporary's type declaration, or the `m_to` of
+// the cast in `m_dt`. Symbols used only as the type of a dummy of such an
+// interface are the same kind of thing.
+class CollectUnprintedSymbols : public ASR::BaseWalkVisitor<CollectUnprintedSymbols> {
+public:
+    struct Call {
+        ASR::symbol_t *name;
+        ASR::symbol_t *original;
+        ASR::expr_t *dt;
+    };
+    std::vector<Call> calls;
+    std::map<ASR::symbol_t*, std::vector<ASR::symbol_t*>> type_decl_vars;
+
+    void visit_FunctionCall(const ASR::FunctionCall_t &x) {
+        calls.push_back({x.m_name, x.m_original_name, x.m_dt});
+        ASR::BaseWalkVisitor<CollectUnprintedSymbols>::visit_FunctionCall(x);
+    }
+
+    void visit_SubroutineCall(const ASR::SubroutineCall_t &x) {
+        calls.push_back({x.m_name, x.m_original_name, x.m_dt});
+        ASR::BaseWalkVisitor<CollectUnprintedSymbols>::visit_SubroutineCall(x);
+    }
+
+    void visit_Variable(const ASR::Variable_t &x) {
+        if (x.m_type_declaration) {
+            ASR::symbol_t *decl = ASRUtils::symbol_get_past_external(x.m_type_declaration);
+            if (ASR::is_a<ASR::Function_t>(*decl)) {
+                type_decl_vars[decl].push_back(const_cast<ASR::symbol_t*>(&x.base));
+            }
+        }
+        ASR::BaseWalkVisitor<CollectUnprintedSymbols>::visit_Variable(x);
+    }
+};
+
+static bool is_procedure_symbol(ASR::symbol_t *sym) {
+    sym = ASRUtils::symbol_get_past_external(sym);
+    return ASR::is_a<ASR::Function_t>(*sym) || ASR::is_a<ASR::Variable_t>(*sym)
+        || ASR::is_a<ASR::StructMethodDeclaration_t>(*sym);
+}
+
+static std::set<ASR::symbol_t*> unprinted_call_symbols(const ASR::TranslationUnit_t &tu) {
+    CollectUnprintedSymbols collector;
+    collector.visit_TranslationUnit(tu);
+    std::set<ASR::symbol_t*> hidden;
+    for (auto &call : collector.calls) {
+        if (call.name == nullptr) continue;
+        ASR::symbol_t *callee = ASRUtils::symbol_get_past_external(call.name);
+        if (call.dt && ASR::is_a<ASR::FunctionPointerCast_t>(*call.dt)) {
+            ASR::FunctionPointerCast_t *cast = ASR::down_cast<ASR::FunctionPointerCast_t>(call.dt);
+            if (cast->m_to) {
+                ASR::symbol_t *to = ASRUtils::symbol_get_past_external(cast->m_to);
+                if (ASR::is_a<ASR::Function_t>(*to)) hidden.insert(to);
+            }
+            if (ASR::is_a<ASR::Function_t>(*callee)) hidden.insert(callee);
+        }
+        // The descriptor original is kept as an abstract interface so the
+        // call can name the procedure the user wrote. The printed call
+        // names the specialised callee, not that interface.
+        if (call.original != nullptr && ASR::is_a<ASR::Function_t>(*callee)) {
+            ASR::symbol_t *user = ASRUtils::symbol_get_past_external(call.original);
+            if (ASR::is_a<ASR::Function_t>(*user)) {
+                ASR::Function_t *user_fn = ASR::down_cast<ASR::Function_t>(user);
+                ASR::Function_t *callee_fn = ASR::down_cast<ASR::Function_t>(callee);
+                if (user_fn != callee_fn && callee_fn->n_args > user_fn->n_args
+                        && ASRUtils::is_abstract_interface(*user_fn)) {
+                    hidden.insert(user);
+                }
+            }
+        }
+        if (call.original && ASRUtils::symbol_get_past_external(call.original) != callee
+                && ASR::is_a<ASR::Variable_t>(*callee) && is_procedure_symbol(call.original)) {
+            hidden.insert(callee);
+            ASR::Variable_t *temp = ASR::down_cast<ASR::Variable_t>(callee);
+            if (temp->m_type_declaration) {
+                ASR::symbol_t *decl = ASRUtils::symbol_get_past_external(temp->m_type_declaration);
+                if (ASR::is_a<ASR::Function_t>(*decl)) hidden.insert(decl);
+            }
+        }
+    }
+    bool grew = true;
+    while (grew) {
+        grew = false;
+        for (auto &item : collector.type_decl_vars) {
+            if (hidden.find(item.first) != hidden.end()) continue;
+            bool used_outside = false;
+            bool used_inside = false;
+            for (ASR::symbol_t *var : item.second) {
+                if (hidden.find(var) != hidden.end()) {
+                    used_inside = true;
+                    continue;
+                }
+                SymbolTable *scope = ASRUtils::symbol_parent_symtab(var);
+                ASR::symbol_t *owner = nullptr;
+                if (scope && scope->asr_owner && ASR::is_a<ASR::symbol_t>(*scope->asr_owner)) {
+                    owner = ASRUtils::symbol_get_past_external(
+                        ASR::down_cast<ASR::symbol_t>(scope->asr_owner));
+                }
+                if (owner && hidden.find(owner) != hidden.end()) {
+                    used_inside = true;
+                } else {
+                    used_outside = true;
+                }
+            }
+            if (used_inside && !used_outside) {
+                hidden.insert(item.first);
+                grew = true;
+            }
+        }
+    }
+    return hidden;
+}
 
 enum Precedence {
     Eqv = 2,
@@ -63,6 +179,10 @@ public:
     // The names the imports of specific procedures are declared under, see
     // `import_name`.
     std::map<const ASR::symbol_t*, std::string> import_names;
+
+    // Call-site interfaces and the pointer temporaries that hold a
+    // FunctionPointerCast. Not Fortran declarations.
+    std::set<ASR::symbol_t*> unprinted_symbols;
 
 public:
     ASRToFortranVisitor(bool _use_colors, int _indent)
@@ -152,6 +272,74 @@ public:
                 throw LCompilersException("Logicalbinop type not implemented");
             }
         }
+    }
+
+    bool unprinted_symbol(ASR::symbol_t *sym) const {
+        if (sym == nullptr) return false;
+        sym = ASRUtils::symbol_get_past_external(sym);
+        return unprinted_symbols.find(sym) != unprinted_symbols.end();
+    }
+
+    // m_dt is the passed object of a type-bound procedure. A
+    // FunctionPointerCast there is the procedure itself (a component with an
+    // implicit interface), not that object.
+    static bool takes_passed_object(ASR::symbol_t *name, ASR::expr_t *dt) {
+        if (dt == nullptr || ASR::is_a<ASR::FunctionPointerCast_t>(*dt)) {
+            return false;
+        }
+        return !ASRUtils::get_class_proc_nopass_val(name);
+    }
+
+    // The procedure a call spells. A cast's argument is that procedure
+    // (a name, or a component designator). A call through the pointer
+    // temporary names m_original_name, set when the call was built.
+    // `prefer_original` is the function-call rule: a non-generic original
+    // name is the name Fortran uses.
+    void append_called_procedure(std::string &r, ASR::symbol_t *name,
+            ASR::symbol_t *original, ASR::expr_t *dt, bool prefer_original) {
+        if (dt && ASR::is_a<ASR::FunctionPointerCast_t>(*dt)) {
+            visit_expr(*ASR::down_cast<ASR::FunctionPointerCast_t>(dt)->m_arg);
+            r += src;
+            return;
+        }
+        bool named_original = original
+            && !ASR::is_a<ASR::GenericProcedure_t>(
+                *ASRUtils::symbol_get_past_external(original))
+            && !ASR::is_a<ASR::CustomOperator_t>(
+                *ASRUtils::symbol_get_past_external(original));
+        bool cast_temp = named_original && unprinted_symbol(name)
+            && ASR::is_a<ASR::Variable_t>(*ASRUtils::symbol_get_past_external(name));
+        if (!dt && cast_temp) {
+            r += call_name(original);
+            return;
+        }
+        // A specialised array callee keeps the procedure the user wrote
+        // in `original` and takes extra extent arguments. The arguments
+        // printed below belong to `name`, so the name does too.
+        bool specialised = false;
+        if (name != nullptr && original != nullptr) {
+            ASR::symbol_t *callee = ASRUtils::symbol_get_past_external(name);
+            ASR::symbol_t *user = ASRUtils::symbol_get_past_external(original);
+            specialised = callee != user
+                && ASR::is_a<ASR::Function_t>(*callee)
+                && ASR::is_a<ASR::Function_t>(*user)
+                && ASR::down_cast<ASR::Function_t>(callee)->n_args
+                    > ASR::down_cast<ASR::Function_t>(user)->n_args;
+        }
+        if (prefer_original && named_original) {
+            // symbol_name, not call_name: this is the path a function call
+            // already used, and the specialised callee's symbol name is the
+            // name it used when original_name still pointed at that callee.
+            r += ASRUtils::symbol_name(specialised ? name : original);
+            return;
+        }
+        if (dt) {
+            visit_expr(*dt);
+            r += src + "%";
+            r += ASRUtils::symbol_name(ASRUtils::symbol_get_past_external(name));
+            return;
+        }
+        r += call_name(name);
     }
 
     // Whether `x` is an import of a specific procedure of a generic, such as
@@ -560,6 +748,7 @@ public:
 
     /********************************** Unit **********************************/
     void visit_TranslationUnit(const ASR::TranslationUnit_t &x) {
+        unprinted_symbols = unprinted_call_symbols(x);
         std::string r = "";
         std::vector<std::string> build_order
             = ASRUtils::determine_module_dependencies(x);
@@ -574,7 +763,7 @@ public:
 
         tu_functions = "";
         for (auto &item : x.m_symtab->get_scope()) {
-            if (is_a<ASR::Function_t>(*item.second)) {
+            if (is_a<ASR::Function_t>(*item.second) && !unprinted_symbol(item.second)) {
                 visit_symbol(*item.second);
                 tu_functions += src;
                 tu_functions += "\n";
@@ -672,6 +861,9 @@ public:
 
         bool prepend_contains_keyword = true;
         for (auto &item : x.m_symtab->get_scope()) {
+            if (is_a<ASR::Function_t>(*item.second) && unprinted_symbol(item.second)) {
+                continue;
+            }
             if (is_a<ASR::Function_t>(*item.second)
                     && ASRUtils::is_bare_implicit_interface(
                         *down_cast<ASR::Function_t>(item.second))) {
@@ -748,7 +940,9 @@ public:
         for (auto &item : x.m_symtab->get_scope()) {
             if (is_a<ASR::Function_t>(*item.second)) {
                 ASR::Function_t *f = down_cast<ASR::Function_t>(item.second);
-                if (ASRUtils::is_device_kernel(item.second)) {
+                if (unprinted_symbol(item.second)) {
+                    continue;
+                } else if (ASRUtils::is_device_kernel(item.second)) {
                     func_name.push_back(item.first);
                 } else if (ASRUtils::is_bare_implicit_interface(*f)) {
                     visit_symbol(*item.second);
@@ -819,6 +1013,10 @@ public:
     }
 
     void visit_Function(const ASR::Function_t &x) {
+        if (unprinted_symbol(const_cast<ASR::symbol_t*>(&x.base))) {
+            src.clear();
+            return;
+        }
         if (ASRUtils::is_device_kernel(&x.base)) {
             visit_device_kernel(x);
             return;
@@ -991,7 +1189,9 @@ public:
         for (auto &item : x.m_symtab->get_scope()) {
             if (is_a<ASR::Function_t>(*item.second)) {
                 ASR::Function_t *f = down_cast<ASR::Function_t>(item.second);
-                if (ASRUtils::is_bare_implicit_interface(*f)) {
+                if (unprinted_symbol(item.second)) {
+                    continue;
+                } else if (ASRUtils::is_bare_implicit_interface(*f)) {
                     visit_symbol(*item.second);
                     r += src;
                 } else if (ASRUtils::get_FunctionType(f)->m_deftype == ASR::deftypeType::Interface) {
@@ -1252,6 +1452,10 @@ public:
     // void visit_Union(const ASR::Union_t &x) {}
 
     void visit_Variable(const ASR::Variable_t &x) {
+        if (unprinted_symbol(const_cast<ASR::symbol_t*>(&x.base))) {
+            src.clear();
+            return;
+        }
         std::string r = indent;
         std::string dims = "(";
         std::string var_type = get_type(x.m_type, x.m_type_declaration);
@@ -1600,6 +1804,13 @@ public:
     }
 
     void visit_Associate(const ASR::Associate_t &x) {
+        // Association of the temporary that holds a procedure cast.
+        // The cast is not Fortran; the call prints the procedure itself.
+        if (ASR::is_a<ASR::Var_t>(*x.m_target)
+                && unprinted_symbol(ASR::down_cast<ASR::Var_t>(x.m_target)->m_v)) {
+            src.clear();
+            return;
+        }
         std::string t;
         if (x.m_form == ASR::pointer_bounds_formType::PointerBoundsSpec) {
             // The upper bounds follow from the data target: `p(lb:) => a`
@@ -2119,6 +2330,11 @@ public:
             if (x.m_end && nml_src.empty()) {
                 out += ", advance='no'";
             }
+            if (x.m_delim) {
+                visit_expr(*x.m_delim);
+                out += ", delim=";
+                out += src;
+            }
             out += ") ";
         };
 
@@ -2295,15 +2511,9 @@ public:
     void visit_SubroutineCall(const ASR::SubroutineCall_t &x) {
         std::string r = indent;
         r += "call ";
-        if (x.m_dt) {
-            visit_expr(*x.m_dt);
-            r += src + "%";
-            r += ASRUtils::symbol_name(ASRUtils::symbol_get_past_external(x.m_name));
-        } else {
-            r += call_name(x.m_name);
-        }
+        append_called_procedure(r, x.m_name, x.m_original_name, x.m_dt, false);
         r += "(";
-        bool is_method = (x.m_dt != nullptr) && !ASRUtils::get_class_proc_nopass_val(x.m_name);
+        bool is_method = takes_passed_object(x.m_name, x.m_dt);
         size_t start_idx = is_method ? 1 : 0;
         bool first_arg = true;
         for (size_t i = start_idx; i < x.n_args; i ++) {
@@ -2345,6 +2555,34 @@ public:
     void visit_GpuSync(const ASR::GpuSync_t &/*x*/) {
         std::string r = indent;
         r += "gpu sync";
+        handle_line_truncation(r, 2);
+        r += "\n";
+        src = r;
+    }
+
+    void visit_GpuWideLoad(const ASR::GpuWideLoad_t &x) {
+        std::string r = indent;
+        r += "gpu wide load";
+        for (size_t i = 0; i < x.n_targets; i++) {
+            visit_expr(*x.m_targets[i]);
+            r += " " + src;
+        }
+        visit_expr(*x.m_source);
+        r += " from " + src;
+        handle_line_truncation(r, 2);
+        r += "\n";
+        src = r;
+    }
+
+    void visit_GpuReduceCombine(const ASR::GpuReduceCombine_t &x) {
+        std::string r = indent;
+        r += "gpu reduce combine";
+        for (size_t i = 0; i < x.n_items; i++) {
+            visit_expr(*x.m_items[i].m_target);
+            r += " " + src;
+            visit_expr(*x.m_items[i].m_value);
+            r += " <- " + src;
+        }
         handle_line_truncation(r, 2);
         r += "\n";
         src = r;
@@ -2748,22 +2986,9 @@ public:
     void visit_FunctionCall(const ASR::FunctionCall_t &x) {
         std::string r = "";
         // A call through a generic or an operator calls its specific.
-        if (x.m_original_name && !ASR::is_a<ASR::GenericProcedure_t>(
-                    *ASRUtils::symbol_get_past_external(x.m_original_name))
-                && !ASR::is_a<ASR::CustomOperator_t>(
-                    *ASRUtils::symbol_get_past_external(x.m_original_name))) {
-            r += ASRUtils::symbol_name(x.m_original_name);
-        } else {
-            if (x.m_dt) {
-                visit_expr(*x.m_dt);
-                r += src + "%";
-                r += ASRUtils::symbol_name(ASRUtils::symbol_get_past_external(x.m_name));
-            } else {
-                r += call_name(x.m_name);
-            }
-        }
+        append_called_procedure(r, x.m_name, x.m_original_name, x.m_dt, true);
         r += "(";
-        bool is_method = (x.m_dt != nullptr) && !ASRUtils::get_class_proc_nopass_val(x.m_name);
+        bool is_method = takes_passed_object(x.m_name, x.m_dt);
         size_t start_idx = is_method ? 1 : 0;
         for (size_t i = start_idx; i < x.n_args; i ++) {
             visit_expr(*x.m_args[i].m_value);
@@ -2804,6 +3029,7 @@ public:
             SET_INTRINSIC_SUBROUTINE_NAME(Exit, "exit")
             SET_INTRINSIC_SUBROUTINE_NAME(System, "system")
             SET_INTRINSIC_SUBROUTINE_NAME(Sleep, "sleep")
+            SET_INTRINSIC_SUBROUTINE_NAME(Chdir, "chdir")
             SET_INTRINSIC_SUBROUTINE_NAME(CoSum, "co_sum")
             SET_INTRINSIC_SUBROUTINE_NAME(CoBroadcast, "co_broadcast")
             SET_INTRINSIC_SUBROUTINE_NAME(CoMax, "co_max")
@@ -3583,6 +3809,11 @@ public:
 
     // void visit_OverloadedUnaryMinus(const ASR::OverloadedUnaryMinus_t &x) {}
 
+    // A procedure-type view is not Fortran syntax. Print the procedure.
+    void visit_FunctionPointerCast(const ASR::FunctionPointerCast_t &x) {
+        visit_expr(*x.m_arg);
+    }
+
     void visit_Cast(const ASR::Cast_t &x) {
         visit_expr(*x.m_arg);
         int dest_kind = ASRUtils::extract_kind_from_ttype_t(x.m_type);
@@ -3642,14 +3873,29 @@ public:
         this->visit_expr(*x.m_arg);
     }
 
+    // `arg%re` for a designator (it can be an assignment target), else `real(arg)`
+    void visit_complex_part(ASR::expr_t *arg, const std::string &part,
+            const std::string &intrinsic) {
+        visit_expr(*arg);
+        ASR::expr_t *base = arg;
+        if (ASR::is_a<ASR::ArrayPhysicalCast_t>(*base)) {
+            base = ASR::down_cast<ASR::ArrayPhysicalCast_t>(base)->m_arg;
+        }
+        if (ASR::is_a<ASR::Var_t>(*base) || ASR::is_a<ASR::ArrayItem_t>(*base) ||
+                ASR::is_a<ASR::ArraySection_t>(*base) ||
+                ASR::is_a<ASR::StructInstanceMember_t>(*base)) {
+            src += "%" + part;
+        } else {
+            src = intrinsic + "(" + src + ")";
+        }
+    }
+
     void visit_ComplexRe(const ASR::ComplexRe_t &x) {
-        visit_expr(*x.m_arg);
-        src = "real(" + src + ")";
+        visit_complex_part(x.m_arg, "re", "real");
     }
 
     void visit_ComplexIm(const ASR::ComplexIm_t &x) {
-        visit_expr(*x.m_arg);
-        src = "aimag(" + src + ")";
+        visit_complex_part(x.m_arg, "im", "aimag");
     }
 
     // void visit_CLoc(const ASR::CLoc_t &x) {}
@@ -3769,6 +4015,15 @@ public:
     void visit_GpuLaneBroadcast(const ASR::GpuLaneBroadcast_t &x) {
         visit_expr(*x.m_arg);
         src = "gpu_lane_broadcast(" + src + ")";
+    }
+
+    void visit_GpuLaneReduce(const ASR::GpuLaneReduce_t &x) {
+        visit_expr(*x.m_arg);
+        const char *op = x.m_op == ASR::reduction_opType::ReduceAdd ? "+"
+            : x.m_op == ASR::reduction_opType::ReduceMul ? "*"
+            : x.m_op == ASR::reduction_opType::ReduceMIN ? "min" : "max";
+        src = std::string("gpu_lane_reduce(") + op + ", " + src
+            + (x.m_width > 0 ? ", " + std::to_string(x.m_width) : "") + ")";
     }
 
     void visit_GpuAtomicFetchAdd(const ASR::GpuAtomicFetchAdd_t &x) {

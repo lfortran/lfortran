@@ -86,14 +86,14 @@
                                                                                         "kind": 4
                                                                                     },
                                                                                     "loc": {
-                                                                                        "first": 321,
-                                                                                        "last": 321,
+                                                                                        "first": 266,
+                                                                                        "last": 293,
                                                                                         "first_filename": "tests/json_loc_module.f90",
-                                                                                        "first_line": 8,
-                                                                                        "first_column": 3,
+                                                                                        "first_line": 5,
+                                                                                        "first_column": 1,
                                                                                         "last_filename": "tests/json_loc_module.f90",
-                                                                                        "last_line": 8,
-                                                                                        "last_column": 3
+                                                                                        "last_line": 5,
+                                                                                        "last_column": 28
                                                                                     }
                                                                                 },
                                                                                 "intboz_type": "Decimal"
@@ -164,14 +164,14 @@
                                                                     "kind": 4
                                                                 },
                                                                 "loc": {
-                                                                    "first": 326,
-                                                                    "last": 326,
+                                                                    "first": 266,
+                                                                    "last": 293,
                                                                     "first_filename": "tests/json_loc_module.f90",
-                                                                    "first_line": 8,
-                                                                    "first_column": 8,
+                                                                    "first_line": 5,
+                                                                    "first_column": 1,
                                                                     "last_filename": "tests/json_loc_module.f90",
-                                                                    "last_line": 8,
-                                                                    "last_column": 8
+                                                                    "last_line": 5,
+                                                                    "last_column": 28
                                                                 }
                                                             },
                                                             "intboz_type": "Decimal"
@@ -334,6 +334,7 @@
                         "loaded_from_mod": true,
                         "intrinsic": false,
                         "has_submodules": false,
+                        "host_only_object": false,
                         "global_init": []
                     },
                     "loc": {

@@ -317,6 +317,36 @@ semantic error: dummy argument 'y' of pure function 'add' must be intent(in) or 
 585 |         integer :: x, y
     |                       ^ 
 
+semantic error: Array 'h' with a deferred shape cannot be a local variable; it must be a dummy argument, allocatable, or pointer
+   --> tests/errors/continue_compilation_2.f90:648:17
+    |
+648 |         real :: h(:)  ! {Error} deferred shape: the ALLOCATABLE statement is not for the component
+    |                 ^^^^ 
+
+semantic error: Array 'h' with a deferred shape cannot be a local variable; it must be a dummy argument, allocatable, or pointer
+   --> tests/errors/continue_compilation_2.f90:652:17
+    |
+652 |         real :: h(:)  ! {Error} deferred shape: the host's ALLOCATABLE statement is not for this local
+    |                 ^^^^ 
+
+semantic error: Allocatable array 'a' must have a deferred shape or assumed rank
+   --> tests/errors/continue_compilation_2.f90:656:9
+    |
+656 |         real :: a(3)  ! {Error} an allocatable array must have a deferred shape
+    |         ^^^^^^^^^^^^ 
+
+semantic error: An 'allocatable' variable cannot have an initialization expression
+   --> tests/errors/continue_compilation_2.f90:662:20
+    |
+662 |         integer :: n = 3  ! {Error} an allocatable variable cannot have an initializer
+    |                    ^^^^^ 
+
+semantic error: `allocatable` attribute conflicts with `pointer` attribute
+   --> tests/errors/continue_compilation_2.f90:667:9
+    |
+667 |         real, pointer :: b(:)  ! {Error} allocatable conflicts with pointer
+    |         ^^^^^^^^^^^^^^^^^^^^^ 
+
 semantic error: Unexpected args, SetExponent expects (real, int) as arguments
   --> tests/errors/continue_compilation_2.f90:36:18
    |
@@ -728,49 +758,49 @@ semantic error: `pos` argument of `ibclr` intrinsic must be non-negative
 448 |     print *, ibclr(1, -2)
     |              ^^^^^^^^^^^^ 
 
-semantic error: Type and kind of the relevant arguments of Dshiftl must be the same
+semantic error: arguments of the 'dshiftl' intrinsic must have the same type and kind, found integer(4) and integer(8)
    --> tests/errors/continue_compilation_2.f90:450:14
     |
 450 |     print *, dshiftl(1, 1_8, 1)
     |              ^^^^^^^^^^^^^^^^^^ 
 
-semantic error: Type and kind of the relevant arguments of Ior must be the same
+semantic error: arguments of the 'ior' intrinsic must have the same type and kind, found integer(4) and integer(8)
    --> tests/errors/continue_compilation_2.f90:452:14
     |
 452 |     print *, ior(1, 1_8)
     |              ^^^^^^^^^^^ 
 
-semantic error: Type and kind of the relevant arguments of Ieor must be the same
+semantic error: arguments of the 'ieor' intrinsic must have the same type and kind, found integer(4) and integer(8)
    --> tests/errors/continue_compilation_2.f90:454:14
     |
 454 |     print *, ieor(1, 1_8)
     |              ^^^^^^^^^^^^ 
 
-semantic error: Type and kind of the relevant arguments of Hypot must be the same
+semantic error: arguments of the 'hypot' intrinsic must have the same type and kind, found real(4) and real(8)
    --> tests/errors/continue_compilation_2.f90:456:14
     |
 456 |     print *, hypot(1.0, 2.7_8)
     |              ^^^^^^^^^^^^^^^^^ 
 
-semantic error: Type and kind of the relevant arguments of Ior must be the same
+semantic error: arguments of the 'ior' intrinsic must have the same type and kind, found integer(4) and integer(8)
    --> tests/errors/continue_compilation_2.f90:458:14
     |
 458 |     print *, ior(intr8_x, intr8_y)
     |              ^^^^^^^^^^^^^^^^^^^^^ 
 
-semantic error: Type and kind of the relevant arguments of Iand must be the same
+semantic error: arguments of the 'iand' intrinsic must have the same type and kind, found integer(4) and integer(8)
    --> tests/errors/continue_compilation_2.f90:460:14
     |
 460 |     print *, iand(intr9_x, intr9_y)
     |              ^^^^^^^^^^^^^^^^^^^^^^ 
 
-semantic error: Type and kind of the relevant arguments of Ieor must be the same
+semantic error: arguments of the 'ieor' intrinsic must have the same type and kind, found integer(4) and integer(8)
    --> tests/errors/continue_compilation_2.f90:462:14
     |
 462 |     print *, ieor(intr10_x, intr10_y)
     |              ^^^^^^^^^^^^^^^^^^^^^^^^ 
 
-semantic error: Type and kind of the relevant arguments of Hypot must be the same
+semantic error: arguments of the 'hypot' intrinsic must have the same type and kind, found real(4) and real(8)
    --> tests/errors/continue_compilation_2.f90:466:14
     |
 466 |     print *, hypot(intr11_x, intr11_y)

@@ -15,7 +15,7 @@
                                     allocate_on_assignment_03_m
                                     [t]
                                     v
-                                    Public
+                                    Private
                                 ),
                             a:
                                 (Variable
@@ -195,6 +195,7 @@
                                     ()
                                     ()
                                     []
+                                    ()
                                 )
                         })
                     allocate_on_assignment_03
@@ -231,7 +232,7 @@
                                     SameTypeAs
                                     [(Var 5 a)
                                     (Var 5 b)]
-                                    0
+                                    1
                                     (Logical 4)
                                     ()
                                 )
@@ -305,7 +306,7 @@
                                     SameTypeAs
                                     [(Var 5 a)
                                     (Var 5 a)]
-                                    0
+                                    1
                                     (Logical 4)
                                     ()
                                 )
@@ -509,6 +510,7 @@
                                     ()
                                     ()
                                     []
+                                    ()
                                 ),
                             t2:
                                 (Struct
@@ -561,11 +563,13 @@
                                     ()
                                     2 t
                                     []
+                                    ()
                                 )
                         })
                     allocate_on_assignment_03_m
                     ()
                     []
+                    .false.
                     .false.
                     .false.
                     .false.

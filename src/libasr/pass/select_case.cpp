@@ -150,7 +150,10 @@ Vec<ASR::stmt_t*> replace_selectcase(Allocator &al, const ASR::Select_t &select_
 
     if (!ASR::is_a<ASR::Var_t>(*a)) {
         const Location& loc = select_case.base.base.loc;
-        ASR::ttype_t* a_type = ASRUtils::expr_type(a);
+        // The temporary is assigned the value of the selector, which for a
+        // pointer function result is the value of its target.
+        ASR::ttype_t* a_type = ASRUtils::type_get_past_pointer(
+            ASRUtils::expr_type(a));
         if (ASRUtils::is_character(*a_type)) {
             a_type = ASRUtils::TYPE(ASR::make_Allocatable_t(al, loc,
                 ASRUtils::TYPE(ASR::make_String_t(al, loc,
@@ -248,7 +251,10 @@ Vec<ASR::stmt_t*> replace_selectcase_with_fall_through(
 
     if (!ASR::is_a<ASR::Var_t>(*a)) {
         const Location& loc = select_case.base.base.loc;
-        ASR::ttype_t* a_type = ASRUtils::expr_type(a);
+        // The temporary is assigned the value of the selector, which for a
+        // pointer function result is the value of its target.
+        ASR::ttype_t* a_type = ASRUtils::type_get_past_pointer(
+            ASRUtils::expr_type(a));
         if (ASRUtils::is_character(*a_type)) {
             a_type = ASRUtils::TYPE(ASR::make_Allocatable_t(al, loc,
                 ASRUtils::TYPE(ASR::make_String_t(al, loc,
@@ -298,6 +304,10 @@ public:
     }
 
     void visit_Select(const ASR::Select_t &x) {
+        // Lower the Selects nested in the case bodies and in the default
+        // block first, so that the If chain built below contains no Select
+        // and nesting of any depth is lowered in a single walk.
+        ASR::ASRPassBaseWalkVisitor<SelectCaseVisitor>::visit_Select(x);
         if( x.m_enable_fall_through ) {
             pass_result = replace_selectcase_with_fall_through(al, x, current_scope);
         } else {
@@ -312,9 +322,6 @@ public:
 void pass_replace_select_case(Allocator &al, ASR::TranslationUnit_t &unit,
                               const LCompilers::PassOptions& /*pass_options*/) {
     SelectCaseVisitor v(al);
-    // Each call transforms only one layer of nested loops, so we call it twice
-    // to transform doubly nested loops:
-    v.visit_TranslationUnit(unit);
     v.visit_TranslationUnit(unit);
 }
 

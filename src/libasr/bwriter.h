@@ -3,6 +3,7 @@
 
 #include <sstream>
 #include <iomanip>
+#include <limits>
 
 #include <libasr/asr_utils.h>
 #include <libasr/exception.h>
@@ -140,23 +141,33 @@ public:
         s.append(uint16_to_string(i));
     }
 
+    // Integers are written as unsigned LEB128: 7 bits per byte, low bits
+    // first, the high bit set on every byte but the last. Most values in a
+    // module file (lengths, kinds, symbol table ids, source positions) are
+    // small, so this takes 1-3 bytes instead of 4 or 8.
     void write_int32(uint32_t i) {
-        s.append(uint32_to_string(i));
+        write_varint(i);
     }
 
     void write_int64(uint64_t i) {
-        s.append(uint64_to_string(i));
+        write_varint(i);
     }
 
     void write_string(const std::string &t) {
         write_int64(t.size());
+        write_string_body(t);
+    }
+
+    // The characters of a string whose length was written separately.
+    void write_string_body(const std::string &t) {
         s.append(t);
     }
 
+    // The bits of a double are not small, so they keep a fixed width.
     void write_float64(double d) {
         void *p = &d;
         uint64_t *ip = (uint64_t*)p;
-        write_int64(*ip);
+        s.append(uint64_to_string(*ip));
     }
 
     void write_uintptr(uintptr_t i) {
@@ -170,6 +181,14 @@ public:
         }
     }
 
+private:
+    void write_varint(uint64_t i) {
+        while (i >= 0x80) {
+            s.push_back(static_cast<char>((i & 0x7F) | 0x80));
+            i >>= 7;
+        }
+        s.push_back(static_cast<char>(i));
+    }
 };
 
 class BinaryReader
@@ -199,26 +218,24 @@ public:
     }
 
     uint32_t read_int32() {
-        if (pos+4 > s.size()) {
-            throw LCompilersException("read_int32: String is too short for deserialization.");
+        uint64_t n = read_varint();
+        if (n > std::numeric_limits<uint32_t>::max()) {
+            throw LCompilersException("read_int32: value out of range in deserialization.");
         }
-        uint32_t n = string_to_uint32(&s[pos]);
-        pos += 4;
-        return n;
+        return static_cast<uint32_t>(n);
     }
 
     uint64_t read_int64() {
-        if (pos+8 > s.size()) {
-            throw LCompilersException("read_int64: String is too short for deserialization.");
-        }
-        uint64_t n = string_to_uint64(&s[pos]);
-        pos += 8;
-        return n;
+        return read_varint();
     }
 
     std::string read_string() {
-        size_t n = read_int64();
-        if (pos+n > s.size()) {
+        return read_string_body(read_int64());
+    }
+
+    // Counterpart of BinaryWriter::write_string_body().
+    std::string read_string_body(uint64_t n) {
+        if (n > s.size() - pos) {
             throw LCompilersException("read_string: String is too short for deserialization.");
         }
         std::string r = std::string(&s[pos], n);
@@ -227,7 +244,11 @@ public:
     }
 
     double read_float64() {
-        uint64_t x = read_int64();
+        if (pos+8 > s.size()) {
+            throw LCompilersException("read_float64: String is too short for deserialization.");
+        }
+        uint64_t x = string_to_uint64(&s[pos]);
+        pos += 8;
         uint64_t *ip = &x;
         void *p = ip;
         double *dp = (double*)p;
@@ -246,6 +267,23 @@ public:
         }
 
         return p;
+    }
+
+private:
+    // Counterpart of BinaryWriter::write_varint().
+    uint64_t read_varint() {
+        uint64_t n = 0;
+        for (int shift = 0; shift < 64; shift += 7) {
+            if (pos >= s.size()) {
+                throw LCompilersException("read_varint: String is too short for deserialization.");
+            }
+            uint8_t byte = static_cast<uint8_t>(s[pos++]);
+            n |= static_cast<uint64_t>(byte & 0x7F) << shift;
+            if ((byte & 0x80) == 0) {
+                return n;
+            }
+        }
+        throw LCompilersException("read_varint: integer too long in deserialization.");
     }
 };
 
@@ -283,6 +321,10 @@ public:
 
     void write_string(const std::string &t) {
         write_int64(t.size());
+        write_string_body(t);
+    }
+
+    void write_string_body(const std::string &t) {
         s.append(t);
         s += " ";
     }
@@ -375,8 +417,11 @@ public:
     }
 
     std::string read_string() {
-        size_t n = read_int64();
-        if (pos+n > s.size()) {
+        return read_string_body(read_int64());
+    }
+
+    std::string read_string_body(uint64_t n) {
+        if (n >= s.size() - pos) {
             throw LCompilersException("read_string: String is too short for deserialization.");
         }
         std::string r = std::string(&s[pos], n);

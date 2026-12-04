@@ -23,9 +23,15 @@ cmake -E copy integration_tests/gpu_metal_485.f90 \
     integration_tests/gpu_metal_490.f90 integration_tests/gpu_metal_491.f90 \
     integration_tests/gpu_metal_527.f90 \
     integration_tests/gpu_integer_powers_01.f90 \
+    integration_tests/gpu_dp4a_idiom_01.f90 \
     integration_tests/gpu_guard_fold_01.f90 \
     integration_tests/gpu_guard_fold_02.f90 \
+    integration_tests/gpu_inline_loop_calls_01.f90 \
+    integration_tests/gpu_lanes_columns_02.f90 \
+    integration_tests/gpu_lanes_parts_01.f90 \
+    integration_tests/gpu_private_reduction_02.f90 \
     integration_tests/gpu_optional_launch_04.f90 \
+    integration_tests/gpu_optional_launch_05.f90 \
     integration_tests/gpu_scalar_reduction_actual_01.f90 \
     integration_tests/gpu_private_reduction_01.f90 \
     integration_tests/gpu_reduction_overwrite_01.f90 \
@@ -46,6 +52,12 @@ cmake -E copy integration_tests/noalias_dummy_06.f90 \
 
 # Copy Files:
 cmake -E copy CMakeLists.txt README.md LICENSE version $dest
+
+# Python byte-code caches (__pycache__/*.pyc) are written into src/ when
+# build0.sh runs the code generators. They are not sources and depend on the
+# Python version, so leave them out of the tarball. (Python, not `find`: on
+# Windows `find` is FIND.EXE.)
+"${PYTHON:-python}" -c 'import pathlib, shutil, sys; [shutil.rmtree(p) for p in list(pathlib.Path(sys.argv[1]).rglob("__pycache__"))]' "$dest"
 
 # Create the tarball
 cmake -E make_directory dist

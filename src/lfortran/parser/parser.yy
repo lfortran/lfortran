@@ -14,8 +14,8 @@ see the documentation in that script for details and motivation.
 %param {LCompilers::LFortran::Parser &p}
 %locations
 %glr-parser
-%expect    189 // shift/reduce conflicts
-%expect-rr 189 // reduce/reduce conflicts
+%expect    192 // shift/reduce conflicts
+%expect-rr 192 // reduce/reduce conflicts
 
 // Uncomment this to get verbose error messages
 //%define parse.error verbose
@@ -394,6 +394,7 @@ void yyerror(YYLTYPE *yyloc, LCompilers::LFortran::Parser &p,
 %type <ast> designator
 %type <ast> signed_numeric_constant
 %type <ast> expr
+%type <ast> array_ctor_type_spec
 %type <ast> def_unary_operand
 %type <ast> cond_expr_tail
 %type <ast> cond_consequent
@@ -583,10 +584,13 @@ void yyerror(YYLTYPE *yyloc, LCompilers::LFortran::Parser &p,
 %type <vec_ast> data_stmt_value_list
 %type <ast> data_stmt_repeat
 %type <ast> data_stmt_constant
+%type <ast> data_complex_part
 %type <ast> data_object
 %type <ast> integer_type_spec
 %type <vec_kind_arg> kind_arg_list
 %type <kind_arg> kind_arg2
+%type <vec_kind_arg> type_param_spec_list
+%type <kind_arg> type_param_spec_star
 %type <vec_ast> interface_body
 %type <ast> interface_item
 %type <interface_op_type> operator_type
@@ -604,6 +608,7 @@ void yyerror(YYLTYPE *yyloc, LCompilers::LFortran::Parser &p,
 %type <ast> implicit_none_spec
 %type <vec_ast> implicit_none_spec_star
 %type <ast> procedure_decl
+%type <vec_ast> final_procedure_stmt
 %type <vec_ast> access_spec_list
 %type <ast> access_spec
 %type <ast> proc_modifier
@@ -663,13 +668,27 @@ script_unit
     | derived_type_decl
     | union_type_decl
     | enum_decl
+    | interface_decl
     | interactive_statement %dprec 7
-    // expr sep outranks a statement, so a bare allocate(a) would be a call.
-    // These two are the statement. A call in an expression (y = allocate(n))
-    // is still an expression. Do not keep sep on the node: a blank line would
-    // become trivia, and the previous AST left that separator off.
+    // expr sep outranks a statement, so a bare allocate(a) or open(u) would be
+    // a call. Each statement below is the statement: allocate, deallocate and
+    // nullify act on memory, and open, close, rewind, backspace, endfile,
+    // flush, inquire, read and write are I/O. A call in an expression
+    // (y = allocate(n)) is still an expression. Do not keep sep on the node: a
+    // blank line would become trivia, and the previous AST left that separator
+    // off.
     | allocate_statement sep %dprec 9
     | deallocate_statement sep %dprec 9
+    | nullify_statement sep %dprec 9
+    | open_statement sep %dprec 9
+    | close_statement sep %dprec 9
+    | rewind_statement sep %dprec 9
+    | backspace_statement sep %dprec 9
+    | endfile_statement sep %dprec 9
+    | flush_statement sep %dprec 9
+    | inquire_statement sep %dprec 9
+    | read_statement sep %dprec 9
+    | write_statement sep %dprec 9
     | expr sep           %dprec 8
     | KW_END_PROGRAM sep { $$ = SYMBOL($1, @$); }
     | TK_LABEL KW_END sep { $$ = LABELED_END($1, $2, @$); }
@@ -921,7 +940,14 @@ derived_type_contains_opt
 
 procedure_list
     : procedure_list procedure_decl { $$ = $1; LIST_ADD($$, $2); }
+    | procedure_list final_procedure_stmt { $$ = LIST_EXTEND(p.m_a, $1, $2); }
     | procedure_decl { LIST_NEW($$); LIST_ADD($$, $1); }
+    | final_procedure_stmt { $$ = $1; }
+    ;
+
+final_procedure_stmt
+    : KW_FINAL "::" id_list sep {
+        $$ = FINAL_SUBROUTINE_NAMES($3, TRIVIA_AFTER($4, @$), @$); }
     ;
 
 procedure_decl
@@ -943,7 +969,6 @@ procedure_decl
             $$ = GENERIC_WRITE($2, $5, $8, TRIVIA_AFTER($9, @$), @$); }
     | KW_GENERIC access_spec_list KW_READ "(" id ")" "=>" id_list sep {
             $$ = GENERIC_READ($2, $5, $8, TRIVIA_AFTER($9, @$), @$); }
-    | KW_FINAL "::" id sep { $$ = FINAL_NAME($3, TRIVIA_AFTER($4, @$), @$); }
     | KW_PRIVATE sep { $$ = PRIVATE(Private, TRIVIA_AFTER($2, @$), @$); }
     ;
 
@@ -1559,6 +1584,14 @@ signed_numeric_constant
     | "+" signed_numeric_constant %prec UMINUS { $$ = UNARY_PLUS ($2, @$); }
     ;
 
+// F2023 R719/R720: real-part and imag-part are a signed numeric literal or a
+// named constant (a name), not a general expression. A sign on a name, as in
+// (-a, 0.0), is not a complex literal.
+data_complex_part
+    : signed_numeric_constant { $$ = $1; }
+    | id { $$ = $1; }
+    ;
+
 data_stmt_constant
     : designator { $$ = $1; }
     | signed_numeric_constant { $$ = $1; }
@@ -1566,13 +1599,34 @@ data_stmt_constant
     | TK_BOZ_CONSTANT { $$ = BOZ($1, @$); }
     | ".true."  { $$ = TRUE($1, @$); }
     | ".false." { $$ = FALSE($1, @$); }
-    | "(" signed_numeric_constant "," signed_numeric_constant ")" { $$ = COMPLEX($2, $4, @$); }
+    | "(" data_complex_part "," data_complex_part ")" { $$ = COMPLEX($2, $4, @$); }
 
     ;
 
 kind_arg_list
     : kind_arg_list "," kind_arg2 { $$ = $1; LIST_ADD($$, *$3); }
     | kind_arg2 { LIST_NEW($$); LIST_ADD($$, *$1); }
+    ;
+
+// A type parameter list with a `*`, `n=*` or `n=:` value, as in
+// `allocate(t(4, n=*) :: x)`. Its values before the first such value are
+// parsed as the arguments of a function reference, which `t(4` also begins,
+// so that the grammar does not need to decide between the two before it sees
+// a value that only a type parameter list can have. A type parameter list
+// without such a value is parsed as a function reference.
+type_param_spec_list
+    : type_param_spec_star { LIST_NEW($$); LIST_ADD($$, *$1); }
+    | fnarray_arg_list_opt "," type_param_spec_star {
+            $$ = fnargs_to_kind_items(p.m_a, $1, p.diag); LIST_ADD($$, *$3); }
+    | type_param_spec_list "," fnarray_arg {
+            $$ = $1; LIST_ADD($$, fnarg_to_kind_item(*$3, p.diag)); }
+    | type_param_spec_list "," type_param_spec_star { $$ = $1; LIST_ADD($$, *$3); }
+    ;
+
+type_param_spec_star
+    : "*" { $$ = KIND_ARG1S(@$); }
+    | id "=" "*" { $$ = KIND_ARG2S($1, @$); }
+    | id "=" ":" { $$ = KIND_ARG2C($1, @$); }
     ;
 
 kind_arg2
@@ -1792,12 +1846,12 @@ statements
     ;
 
 sep
-    : sep sep_one { $$ = $1; LIST_ADD($$, $2); }
-    | sep_one { LIST_NEW($$); LIST_ADD($$, $1); }
+    : sep sep_one { $$ = sep_add(p.m_a, $1, @1, $2, @2); }
+    | sep_one { $$ = sep_new(p.m_a, $1); }
     ;
 
 sep_one
-    : TK_NEWLINE { $$ = NEWLINE(@$); }
+    : TK_NEWLINE { $$ = nullptr; }
     | TK_COMMENT { $$ = COMMENT($1, @$); }
     | TK_EOLCOMMENT { $$ = EOLCOMMENT($1, @$); }
     | ";" { $$ = SEMICOLON(@$); }
@@ -1840,9 +1894,9 @@ statement1
     ;
 
 // Top-level script units give expr a higher precedence than a statement, so
-// allocate and deallocate are recognized on their own there. Every other
-// statement keeps the previous precedence. A labeled statement is unchanged:
-// a label cannot be an expression.
+// the statements listed there are recognized on their own and are not reached
+// here. Every other statement keeps the previous precedence. A labeled
+// statement is unchanged: a label cannot be an expression.
 interactive_statement
     : interactive_statement1 sep { $$ = $1; TRIVIA_($$, TRIVIA_AFTER($2, @$)); }
     | TK_LABEL statement1 sep { $$ = $2;
@@ -1854,9 +1908,22 @@ interactive_statement1
     | multi_line_statement
     ;
 
+// Moved out of other_single_line_statement so that an interactive cell cannot
+// reach them through interactive_statement1, where they would conflict with the
+// top-level expression a second time.
 single_line_statement
     : allocate_statement
     | deallocate_statement
+    | nullify_statement
+    | open_statement
+    | close_statement
+    | rewind_statement
+    | backspace_statement
+    | endfile_statement
+    | flush_statement
+    | inquire_statement
+    | read_statement
+    | write_statement
     | other_single_line_statement
     ;
 
@@ -1864,7 +1931,6 @@ other_single_line_statement
     : assign_statement
     | assignment_statement
     | associate_statement
-    | close_statement
     | continue_statement
     | cycle_statement
     | entry_statement
@@ -1872,7 +1938,6 @@ other_single_line_statement
     | event_post_statement
     | event_wait_statement
     | exit_statement
-    | flush_statement
     | forall_statement_single
     | format_statement
     | data_statement
@@ -1880,17 +1945,10 @@ other_single_line_statement
     | goto_statement
     | if_statement_single
     | include_statement
-    | inquire_statement
-    | nullify_statement
-    | open_statement
     | pause_statement
     | pragma_statement
     | print_statement
-    | read_statement
     | return_statement
-    | rewind_statement
-    | backspace_statement
-    | endfile_statement
     | stop_statement
     | subroutine_call
     | sync_all_statement
@@ -1898,7 +1956,6 @@ other_single_line_statement
     | sync_memory_statement
     | sync_team_statement
     | where_statement_single
-    | write_statement
     ;
 
 multi_line_statement
@@ -1961,6 +2018,9 @@ block_statement
 allocate_statement
     : KW_ALLOCATE "(" fnarray_arg_list_opt ")" {
             $$ = ALLOCATE_STMT($3, @$); }
+    | KW_ALLOCATE "(" id "(" type_param_spec_list ")" "::" fnarray_arg_list_opt ")" {
+            $$ = ALLOCATE_STMT_TYPE_SPEC(
+                ATTR_TYPE_NAME_KIND(Type, $3, $5, SPAN(@3, @6)), $8, @$); }
     ;
 
 deallocate_statement
@@ -2236,6 +2296,9 @@ select_type_body_statement
                 TRIVIA_AFTER($9, @$), $10, @$); }
     | KW_TYPE KW_IS "(" var_type ")" sep statements { $$ = TYPE_STMTVAR($4, TRIVIA_AFTER($6, @$), $7, @$); }
     | KW_CLASS KW_IS "(" id ")" sep statements { $$ = CLASS_STMT($4, TRIVIA_AFTER($6, @$), $7, @$); }
+    | KW_CLASS KW_IS "(" id "(" kind_arg_list ")" ")" sep statements {
+            $$ = TYPE_STMTVAR(ATTR_TYPE_NAME_KIND(Class, $4, $6, SPAN(@4, @7)),
+                TRIVIA_AFTER($9, @$), $10, @$); }
     | KW_CLASS KW_DEFAULT sep statements { $$ = CLASS_DEFAULT(TRIVIA_AFTER($3, @$), $4, @$); }
     ;
 
@@ -2596,12 +2659,33 @@ def_unary_operand
     | "[" id "::" expr_list_opt rbracket { $$ = ARRAY_IN3($2, $4, @$); }
     ;
 
+// The type-spec of an array constructor, as an ArrayInitializer without
+// values. `integer(ip)` and `t(4)` are both a var_type and an id with
+// arguments; the GLR parses of the two merge here by %dprec, before `::`,
+// instead of running in parallel over all the values of the constructor,
+// which exhausts the parser for long constructors.
+array_ctor_type_spec
+    : var_type %dprec 2 {
+            Vec<ast_t*> none; none.reserve(p.m_a, 0);
+            $$ = ARRAY_IN2($1, none, @$); }
+    | id %dprec 1 {
+            Vec<ast_t*> none; none.reserve(p.m_a, 0);
+            $$ = ARRAY_IN3($1, none, @$); }
+    | id "(" fnarray_arg_list_opt ")" %dprec 1 {
+            Vec<kind_item_t> kind = fnargs_to_kind_items(p.m_a, $3, p.diag);
+            Vec<ast_t*> none; none.reserve(p.m_a, 0);
+            $$ = ARRAY_IN4($1, ATTR_TYPE_NAME_KIND(Type, $1, kind, SPAN(@1, @4)),
+                none, @$); }
+    ;
+
 expr
 // ### primary
     : designator { $$ = $1; }
     | "[" expr_list_opt rbracket { $$ = ARRAY_IN1($2, @$); }
-    | "[" var_type "::" expr_list_opt rbracket %dprec 2 { $$ = ARRAY_IN2($2, $4, @$); }
-    | "[" id "::" expr_list_opt rbracket %dprec 1 { $$ = ARRAY_IN3($2, $4, @$); }
+    | "[" array_ctor_type_spec "::" expr_list_opt rbracket {
+            ArrayInitializer_t *spec = down_cast2<ArrayInitializer_t>($2);
+            $$ = make_ArrayInitializer_t(p.m_a, @$, spec->m_vartype,
+                spec->m_classtype, EXPRS($4), $4.size()); }
     | TK_INTEGER { $$ = INTEGER($1, @$); }
     | TK_REAL { $$ = REAL($1, @$); }
     | TK_STRING { $$ = STRING($1, @$); }

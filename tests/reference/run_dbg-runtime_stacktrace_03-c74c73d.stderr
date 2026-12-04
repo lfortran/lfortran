@@ -1,0 +1,5 @@
+  File "tests/errors/runtime_stacktrace_03.f90", line 10
+    call check(x)
+  File "tests/errors/runtime_stacktrace_03.f90", line 14
+    if (i == 6) error stop "stop on line 14"
+ERROR STOP stop on line 14

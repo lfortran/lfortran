@@ -1,0 +1,13 @@
+{
+    "basename": "llvm-openmp_simd_03-87c43b9",
+    "cmd": "lfortran --no-color --show-llvm {infile} -o {outfile}",
+    "infile": "tests/errors/openmp_simd_03.f90",
+    "infile_hash": "e335189798267133aaea057349f3aea47d95636cfb515fed3dc16d6f",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "llvm-openmp_simd_03-87c43b9.stderr",
+    "stderr_hash": "319c7c18cb966d4156fb4812bed7cbfbd7d953b1943b66394b0167a3",
+    "returncode": 1
+}

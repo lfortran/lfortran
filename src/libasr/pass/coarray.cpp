@@ -88,7 +88,7 @@ class PRIFInterface {
                 al, loc, struct_symtab, s2c(al, symbol_name), nullptr,
                 nullptr, 0, nullptr, 0, nullptr, 0,
                 ASR::abiType::Source, ASR::accessType::Public,
-                false, false, false, nullptr, 0, nullptr, nullptr, nullptr, 0);
+                false, false, false, nullptr, 0, nullptr, nullptr, nullptr, 0, nullptr);
             ASR::symbol_t *struct_sym = ASR::down_cast<ASR::symbol_t>(struct_asr);
             ASR::Struct_t *struct_t = ASR::down_cast<ASR::Struct_t>(struct_sym);
             ASR::ttype_t *struct_type = ASRUtils::make_StructType_t_util(al, loc, struct_sym, true);
@@ -120,7 +120,7 @@ class PRIFInterface {
                 al, loc, struct_symtab, s2c(al, symbol_name), nullptr,
                 nullptr, 0, members.p, members.n, nullptr, 0,
                 ASR::abiType::BindC, ASR::accessType::Public,
-                false, false, false, nullptr, 0, nullptr, nullptr, nullptr, 0);
+                false, false, false, nullptr, 0, nullptr, nullptr, nullptr, 0, nullptr);
             ASR::symbol_t *struct_sym = ASR::down_cast<ASR::symbol_t>(struct_asr);
             ASR::Struct_t *struct_t = ASR::down_cast<ASR::Struct_t>(struct_sym);
 
@@ -490,9 +490,8 @@ class PRIFInterface {
                 ASR::symbol_t *hsym_use = get_symbol_in_scope(orig_scope, current_scope, hsym_orig, loc);
                 return ASRUtils::EXPR(ASR::make_Var_t(al, loc, hsym_use));
             }
-            LCOMPILERS_ASSERT_MSG(false,
-                "Coarray variable used before prif_allocate_coarray initialization");
-            return nullptr;
+            throw LCompilersException(
+                "make_prif_handle_expr not yet implemented for non-Var_t expressions");
         }
 
         ASR::expr_t* get_handle_base_expr(ASR::expr_t *expr) {
@@ -943,7 +942,7 @@ class PRIFInterface {
                 al, loc, struct_symtab, s2c(al, symbol_name), nullptr,
                 nullptr, 0, nullptr, 0, nullptr, 0,
                 ASR::abiType::Source, ASR::accessType::Public,
-                false, false, false, nullptr, 0, nullptr, nullptr, nullptr, 0);
+                false, false, false, nullptr, 0, nullptr, nullptr, nullptr, 0, nullptr);
             ASR::symbol_t *struct_sym = ASR::down_cast<ASR::symbol_t>(struct_asr);
             ASR::Struct_t *struct_t = ASR::down_cast<ASR::Struct_t>(struct_sym);
             global_scope->add_symbol(symbol_name, struct_sym);
@@ -1583,7 +1582,7 @@ class PRIFInterface {
                 ASR::asr_t* dtype = ASR::make_Struct_t(al, loc, struct_symtab,
                                                 s2c(al, derived_type_name), nullptr, nullptr, 0, nullptr, 0,
                                                 nullptr, 0, ASR::abiType::Source, ASR::accessType::Public, false, true, false,
-                                                nullptr, 0, nullptr, nullptr, nullptr, 0);
+                                                nullptr, 0, nullptr, nullptr, nullptr, 0, nullptr);
                 ASR::symbol_t* struct_symbol = ASR::down_cast<ASR::symbol_t>(dtype);
                 ASR::ttype_t* struct_type = ASRUtils::make_StructType_t_util(al, loc, struct_symbol, true);
                 ASR::Struct_t* struct_ = ASR::down_cast<ASR::Struct_t>(struct_symbol);
@@ -1908,7 +1907,11 @@ class PRIFInterface {
             select_errmsg_arg(errmsg, errmsg_alloc);
             Vec<ASR::call_arg_t> call_args; call_args.reserve(al, 4);
 
+            // The image set is an assumed-shape dummy of prif_sync_images.
             ASR::call_arg_t arg1; arg1.loc = loc; arg1.m_value = image_set;
+            if (image_set && ASRUtils::is_array(ASRUtils::expr_type(image_set))) {
+                arg1.m_value = ASRUtils::cast_to_descriptor(al, image_set);
+            }
             ASR::call_arg_t arg2; arg2.loc = loc; arg2.m_value = stat;
             ASR::call_arg_t arg3; arg3.loc = loc; arg3.m_value = errmsg;
             ASR::call_arg_t arg4; arg4.loc = loc; arg4.m_value = errmsg_alloc;
@@ -2230,8 +2233,12 @@ class PRIFInterface {
             select_errmsg_arg(errmsg, errmsg_alloc);
 
             Vec<ASR::call_arg_t> call_args; call_args.reserve(al, 9);
-            ASR::call_arg_t a1; a1.loc=loc; a1.m_value=lcobounds_val;
-            ASR::call_arg_t a2; a2.loc=loc; a2.m_value=ucobounds_val;
+            // The cobounds are assumed-shape dummies of
+            // prif_allocate_coarray, so they are passed by descriptor.
+            ASR::call_arg_t a1; a1.loc=loc;
+            a1.m_value=ASRUtils::cast_to_descriptor(al, lcobounds_val);
+            ASR::call_arg_t a2; a2.loc=loc;
+            a2.m_value=ASRUtils::cast_to_descriptor(al, ucobounds_val);
             ASR::call_arg_t a3; a3.loc=loc; a3.m_value=sz;
             ASR::call_arg_t a4; a4.loc=loc; a4.m_value=null_fptr;
             ASR::call_arg_t a5; a5.loc=loc; a5.m_value=hexpr;
@@ -3098,7 +3105,9 @@ class PRIFInterface {
 
                 Vec<ASR::call_arg_t> call_args; call_args.reserve(al, 2);
                 ASR::call_arg_t handle_arg; handle_arg.loc = loc; handle_arg.m_value = coarray_handle;
-                ASR::call_arg_t sizes_arg; sizes_arg.loc = loc; sizes_arg.m_value = sizes;
+                // `sizes` is an assumed-shape dummy of prif_coshape.
+                ASR::call_arg_t sizes_arg; sizes_arg.loc = loc;
+                sizes_arg.m_value = ASRUtils::cast_to_descriptor(al, sizes);
                 call_args.push_back(al, handle_arg);
                 call_args.push_back(al, sizes_arg);
 

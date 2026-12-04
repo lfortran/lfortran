@@ -1,0 +1,5 @@
+C preprocessor error: Unterminated comment
+ --> tests/errors/unterminated_comment_02.f90:2:13
+  |
+2 | #define X 1 /* unterminated comment starts here
+  |             ^ 

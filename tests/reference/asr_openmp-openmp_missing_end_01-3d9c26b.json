@@ -1,0 +1,13 @@
+{
+    "basename": "asr_openmp-openmp_missing_end_01-3d9c26b",
+    "cmd": "lfortran --show-asr --no-color --openmp {infile} -o {outfile}",
+    "infile": "tests/errors/openmp_missing_end_01.f90",
+    "infile_hash": "8abb6442c549124a772de59f8da5ac5fd8734bb63fca891227f743fb",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "asr_openmp-openmp_missing_end_01-3d9c26b.stderr",
+    "stderr_hash": "1ca4443384523f091d43778d5943d4668338664afd1ca3522d6ef5ce",
+    "returncode": 2
+}

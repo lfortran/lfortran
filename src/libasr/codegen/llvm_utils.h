@@ -252,11 +252,11 @@ class ASRToLLVMVisitor;
         bool is_llvm_pointer(const ASR::ttype_t& asr_type);
 
         // A non-optional scalar integer, real or logical VALUE dummy
-        // argument is passed by value (the same convention as GFortran).
-        // VALUE dummies with the bind(c) ABI follow the C ABI and are
-        // lowered by the bind(c) specific code paths instead.
-        static inline bool is_value_dummy_passed_by_value(const ASR::Variable_t& v) {
-            if (!v.m_value_attr || v.m_abi == ASR::abiType::BindC ||
+        // argument, which the procedure copies into a local variable, also
+        // when the procedure has the bind(c) ABI and the argument is passed
+        // by value according to the C ABI.
+        static inline bool is_scalar_value_dummy_held_in_local(const ASR::Variable_t& v) {
+            if (!v.m_value_attr ||
                     v.m_presence == ASR::presenceType::Optional ||
                     !ASRUtils::is_arg_dummy(v.m_intent)) {
                 return false;
@@ -265,6 +265,15 @@ class ASRToLLVMVisitor;
                    ASR::is_a<ASR::UnsignedInteger_t>(*v.m_type) ||
                    ASR::is_a<ASR::Real_t>(*v.m_type) ||
                    ASR::is_a<ASR::Logical_t>(*v.m_type);
+        }
+
+        // A non-optional scalar integer, real or logical VALUE dummy
+        // argument is passed by value (the same convention as GFortran).
+        // VALUE dummies with the bind(c) ABI follow the C ABI and are
+        // lowered by the bind(c) specific code paths instead.
+        static inline bool is_value_dummy_passed_by_value(const ASR::Variable_t& v) {
+            return v.m_abi != ASR::abiType::BindC &&
+                is_scalar_value_dummy_held_in_local(v);
         }
 
         // A scalar VALUE dummy of derived type of a procedure without the
@@ -387,7 +396,7 @@ class ASRToLLVMVisitor;
             std::map<uint64_t, llvm::Value*> &llvm_symtab; // llvm_symtab_value
 
 
-            llvm::StructType *complex_type_4, *complex_type_8;
+            llvm::StructType *complex_type_4, *complex_type_8, *complex_type_10, *complex_type_16;
             llvm::StructType *complex_type_4_ptr, *complex_type_8_ptr;
             llvm::PointerType *character_type;
             llvm::Type* string_descriptor; /* { i8* --DATA-- , i64 --LENGTH-- } */
@@ -427,6 +436,38 @@ class ASRToLLVMVisitor;
             llvm::Value* lfortran_free_nocheck(llvm::Value* ptr);
             llvm::Value* lfortran_free_alloc(llvm::Value* allocator, llvm::Value* ptr);
 
+            // Whether this compilation polls for a cell interrupt
+            // (CompilerOptions::cell_interrupts).
+            bool cell_interrupts_enabled() const {
+                return compiler_options.cell_interrupts;
+            }
+
+            // While this is entered, a poll inside a procedure called from the
+            // middle of a statement returns instead of abandoning the cell.
+            void emit_interrupt_defer(bool enter) {
+                if (!cell_interrupts_enabled()) return;
+                const char *name = enter
+                    ? "_lfortran_interrupt_defer_enter"
+                    : "_lfortran_interrupt_defer_leave";
+                llvm::Function *fn = LLVM::get_or_declare_function(
+                    *module, name, void_type, {});
+                builder->CreateCall(fn, {});
+            }
+
+            // Ends the program after a runtime error that was printed. A
+            // cell (cell_interrupts) fails instead: the runtime returns to
+            // the evaluator.
+            void emit_error_exit() {
+                if (cell_interrupts_enabled()) {
+                    llvm::Function *fn = LLVM::get_or_declare_function(
+                        *module, "_lcompilers_error_exit", void_type, {});
+                    builder->CreateCall(fn, {});
+                } else {
+                    exit(context, *module, *builder, llvm::ConstantInt::get(
+                        context, llvm::APInt(32, 1)));
+                }
+            }
+
             // Emit a local getter under native --fast; otherwise cache in entry.
             llvm::Value* get_allocator(llvm::Module* mod);
 
@@ -461,6 +502,15 @@ class ASRToLLVMVisitor;
             llvm::Value* allocate_string_descriptor_on_heap(llvm::Type* string_desc_type);
             void ensure_string_descriptor_on_heap(llvm::Type* array_desc_type, llvm::Value* array_desc,
                 llvm::Type* string_desc_type);
+            // Copies `src_str_desc` into the string descriptor the array descriptor owns.
+            void copy_to_own_string_descriptor(llvm::Type* array_desc_type, llvm::Value* array_desc,
+                llvm::Type* string_desc_type, llvm::Value* src_str_desc);
+            // Sets the data of the string descriptor the array descriptor owns to null.
+            void disassociate_own_string_descriptor(llvm::Type* array_desc_type, llvm::Value* array_desc,
+                llvm::Type* string_desc_type);
+            // Stores a new heap descriptor in `desc_ptr` if it is null; returns the descriptor.
+            llvm::Value* ensure_array_descriptor_on_heap(ASR::expr_t* expr, ASR::ttype_t* array_type,
+                llvm::Type* desc_type, llvm::Value* desc_ptr);
 
             /// Check llvm SSA is matching some type.
             void validate_llvm_SSA([[maybe_unused]] llvm::Type* type_to_check_against, [[maybe_unused]] llvm::Value* llvm_SSA);
@@ -1330,6 +1380,9 @@ class ASRToLLVMVisitor;
             int rank = ASRUtils::extract_n_dims_from_ttype(type);
             int dummy_rank = ASRUtils::extract_n_dims_from_ttype(
                 ASRUtils::expr_type(final_proc->m_args[0]));
+            // The final subroutine runs inside the statement that is leaving
+            // the entity. A poll in it must not abandon that statement.
+            llvm_utils_->emit_interrupt_defer(true);
             if (rank == 0) {
                 builder_->CreateCall(final_fn, {builder_->CreateBitCast(ptr,
                     final_fn->getFunctionType()->getParamType(0))});
@@ -1339,6 +1392,7 @@ class ASRToLLVMVisitor;
             } else {
                 call_final_per_element(final_fn, ptr, type, struct_sym);
             }
+            llvm_utils_->emit_interrupt_defer(false);
         }
 
         /**
@@ -1462,7 +1516,7 @@ class ASRToLLVMVisitor;
             }
         }
 
-        void finalize_pointer(llvm::Value* ptr, ASR::ttype_t* const t, [[maybe_unused]] ASR::Struct_t* const struct_sym, bool in_struct){
+        void finalize_pointer(llvm::Value* ptr, ASR::ttype_t* const t, ASR::Struct_t* const struct_sym, bool in_struct){
             LCOMPILERS_ASSERT_MSG(ASRUtils::is_pointer(t), "Must be finalizable pointer.")
             auto const t_past = ASRUtils::type_get_past_pointer(t);
             switch (t_past->type) {
@@ -1472,15 +1526,29 @@ class ASRToLLVMVisitor;
                     const bool class_descr_arr = ASRUtils::is_class_type(ASRUtils::extract_type(t_past))
                         && ASRUtils::is_array_physically_descriptor(t_past);
                     if(class_descr_arr) {
-                        llvm::Value* const data_ptr = llvm_utils_->create_gep2(get_llvm_type(t_past, struct_sym), ptr, 0);
-                        llvm::Type* const wrapper_ptr_type = llvm_utils_->getClassType(struct_sym, true);
-                        llvm::Value* const wrapper = builder_->CreateLoad(wrapper_ptr_type, data_ptr);
-                        llvm_utils_->lfortran_free_nocheck(wrapper);
-                        // A pointer local to a BLOCK or SELECT TYPE construct
-                        // is finalized each time the construct completes, so
-                        // leave it disassociated for the next execution.
-                        builder_->CreateStore(llvm::ConstantPointerNull::get(
-                            llvm::cast<llvm::PointerType>(wrapper_ptr_type)), data_ptr);
+                        check_if_allocated_then_finalize(ptr, t, struct_sym, [&]() {
+                            llvm::Value* const data_ptr = llvm_utils_->create_gep2(
+                                get_llvm_type(t_past, struct_sym), ptr, 0);
+                            llvm::Type* const wrapper_ptr_type =
+                                llvm_utils_->getClassType(struct_sym, true);
+                            llvm::Value* const wrapper =
+                                builder_->CreateLoad(wrapper_ptr_type, data_ptr);
+                            llvm_utils_->lfortran_free_nocheck(wrapper);
+                            // A pointer local to a BLOCK or SELECT TYPE construct
+                            // is finalized each time the construct completes, so
+                            // leave it disassociated for the next execution.
+                            builder_->CreateStore(llvm::ConstantPointerNull::get(
+                                llvm::cast<llvm::PointerType>(wrapper_ptr_type)), data_ptr);
+                        });
+                    }
+                    if(in_struct && ASRUtils::is_character(*t_past)
+                            && ASRUtils::is_array_physically_descriptor(t_past)) {
+                        // The pointer owns its string descriptor (not the data it points to).
+                        llvm_utils_->create_if_else(builder_->CreateIsNotNull(ptr), [&]() {
+                            llvm_utils_->lfortran_free_nocheck(llvm_utils_->CreateLoad2(
+                                llvm_utils_->string_descriptor->getPointerTo(),
+                                llvm_utils_->create_gep2(get_llvm_type(t_past, struct_sym), ptr, 0)));
+                        }, [](){});
                     }
                     if(in_struct) { llvm_utils_->lfortran_free_nocheck(ptr); }
                 }
@@ -3391,6 +3459,9 @@ class ASRToLLVMVisitor;
             void create_new_vtable_for_struct_type(ASR::symbol_t* struct_sym,
                                                 llvm::Module* module);
             void create_type_info_for_struct(ASR::symbol_t* struct_sym,
+                                            llvm::Module* module);
+            // The type family of `struct_t` its type-info object names.
+            llvm::Constant* get_type_family(ASR::Struct_t* struct_t,
                                             llvm::Module* module);
 
             llvm::Function* define_allocate_struct_function(ASR::symbol_t* struct_sym, llvm::Module* module);

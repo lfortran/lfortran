@@ -1,4 +1,9 @@
+#include <cstdint>
+#include <map>
 #include <string>
+#include <unordered_map>
+#include <unordered_set>
+#include <vector>
 
 #include <libasr/config.h>
 #include <libasr/serialization.h>
@@ -26,6 +31,28 @@ class ASRSerializationVisitor :
         public ASR::SerializationBaseVisitor<ASRSerializationVisitor>
 {
 public:
+    // Types form a DAG, and equal (interned) types are one node, so each
+    // node is written once and then referred to by its number.
+    std::unordered_map<const ASR::ttype_t*, uint64_t> ttype_id;
+    uint64_t next_ttype_id = 0;
+    // Strings and symbol references are numbered in the order they are
+    // first written; a later occurrence is written as its number.
+    std::unordered_map<std::string, uint64_t> string_id;
+    std::unordered_map<const ASR::symbol_t*, uint64_t> symbol_id;
+
+    // A string is written as 2*n+1 if it is the string numbered n, and as
+    // 2*length followed by its characters otherwise.
+    void write_string(const std::string &t) {
+        auto it = string_id.find(t);
+        if (it != string_id.end()) {
+            write_int64(2*it->second + 1);
+            return;
+        }
+        string_id.emplace(t, string_id.size());
+        write_int64(2*static_cast<uint64_t>(t.size()));
+        write_string_body(t);
+    }
+
     void write_bool(bool b) {
         if (b) {
             write_int8(1);
@@ -34,22 +61,53 @@ public:
         }
     }
 
+    // A type is written as 2*n+1 if it is the type numbered n, and as 0
+    // followed by the type otherwise. Types are numbered in the order they
+    // are written, so the number of a new type is implicit. A type is built
+    // from its children, so it never refers to itself.
+    void visit_ttype(const ASR::ttype_t &x) {
+        auto it = ttype_id.find(&x);
+        if (it != ttype_id.end()) {
+            write_int64(2*it->second + 1);
+            return;
+        }
+        ttype_id.emplace(&x, next_ttype_id++);
+        write_int64(0);
+        ASR::SerializationBaseVisitor<ASRSerializationVisitor>::visit_ttype(x);
+    }
+
+    // A symbol reference is written as 2*n+1 if it is the reference
+    // numbered n, and otherwise as twice the id of the symbol's symbol
+    // table, its kind and its name.
     void write_symbol(const ASR::symbol_t &x) {
-        write_int64(symbol_parent_symtab(&x)->counter);
+        auto it = symbol_id.find(&x);
+        if (it != symbol_id.end()) {
+            write_int64(2*it->second + 1);
+            return;
+        }
+        symbol_id.emplace(&x, symbol_id.size());
+        write_int64(2*static_cast<uint64_t>(symbol_parent_symtab(&x)->counter));
         write_int8(x.type);
         write_string(symbol_name(&x));
     }
 
-    // A kind=16 RealConstant does not keep its value in m_r: a double cannot
-    // hold a binary128, so m_r packs a pointer to 16 separately allocated bytes
-    // (see real_constant_pack_r16() in asr_utils.h). That pointer is worthless
-    // once the module file is read back, so write the payload itself. The kind
-    // is known here because RealConstant serializes `type` before `r` (see
-    // serialization_overrides in asdl_cpp.py).
+    // Kind 16 and kind 10 RealConstants do not keep their value in m_r. A
+    // double cannot hold binary128 or a host long double, so m_r packs a
+    // pointer to arena bytes (real_constant_pack_r16 / real_constant_pack_r10
+    // in asr_utils.h). That pointer is worthless once the module file is read
+    // back, so write the payload itself. The kind is known here because
+    // RealConstant serializes `type` before `r` (see serialization_overrides
+    // in asdl_cpp.py). Kind 10's payload is sizeof(long double) bytes.
     void write_real(double r, ASR::ttype_t *type) {
-        if (ASRUtils::extract_kind_from_ttype_t(type) == 16) {
+        int64_t kind = ASRUtils::extract_kind_from_ttype_t(type);
+        if (kind == 16) {
             const uint8_t *bytes = ASRUtils::real_constant_unpack_r16(r);
             for (int i = 0; i < 16; i++) {
+                write_int8(bytes[i]);
+            }
+        } else if (kind == 10) {
+            const uint8_t *bytes = ASRUtils::real_constant_unpack_r10(r);
+            for (size_t i = 0; i < sizeof(long double); i++) {
                 write_int8(bytes[i]);
             }
         } else {
@@ -57,10 +115,22 @@ public:
         }
     }
 
+    // Counterpart of write_real() for the parts of a ComplexConstant: only
+    // kind 16 parts are pointers to binary128 payloads.
+    void write_complex_part(double part, ASR::ttype_t *type) {
+        if (ASRUtils::extract_kind_from_ttype_t(type) == 16) {
+            const uint8_t *bytes = ASRUtils::real_constant_unpack_r16(part);
+            for (int i = 0; i < 16; i++) {
+                write_int8(bytes[i]);
+            }
+        } else {
+            write_float64(part);
+        }
+    }
+
     void visit_StringConstant(const ASR::StringConstant_t &x) {
         write_int8(x.base.type);
-        write_int64(x.base.base.loc.first);
-        write_int64(x.base.base.loc.last);
+        write_location(x.base.base.loc);
 
         int64_t len = 0;
         bool len_found = false;
@@ -104,6 +174,29 @@ class ASRDeserializationVisitor :
         public ASR::DeserializationBaseVisitor<ASRDeserializationVisitor>
 {
 public:
+    // The types read so far, by number; nullptr while a type is being read.
+    std::vector<ASR::asr_t*> ttype_by_id;
+    // Counterparts of ASRSerializationVisitor::string_id and symbol_id.
+    std::vector<std::string> strings;
+    std::vector<ASR::symbol_t*> symbols;
+    // The stubs read_symbol() created that are not filled yet. Only a stub
+    // is filled, so a symbol in `symbols` is never replaced.
+    std::unordered_set<ASR::symbol_t*> unfilled_stubs;
+
+    std::string read_string() {
+        uint64_t v = read_int64();
+        if (v & 1) {
+            uint64_t n = v >> 1;
+            if (n >= strings.size()) {
+                throw LCompilersException("Deserialization failed: string "
+                    + std::to_string(n) + " is not defined");
+            }
+            return strings[n];
+        }
+        strings.push_back(read_string_body(v >> 1));
+        return strings.back();
+    }
+
     ASRDeserializationVisitor(Allocator &al, const std::string &s,
         bool load_symtab_id, uint32_t offset) :
 #ifdef WITH_LFORTRAN_BINARY_MODFILES
@@ -127,22 +220,74 @@ public:
     }
 
     // Counterpart of ASRSerializationVisitor::write_real(): rebuild the m_r
-    // payload of a RealConstant. For kind=16 the 16 binary128 bytes are copied
-    // into the current allocator and their address is packed back into m_r.
+    // payload of a RealConstant. For kind 16 and kind 10 the payload bytes
+    // are copied into the current allocator and their address is packed back
+    // into m_r. Kind 10 is sizeof(long double) host long-double bytes.
     double read_real(ASR::ttype_t *type) {
+        int64_t kind = ASRUtils::extract_kind_from_ttype_t(type);
+        if (kind == 16) {
+            uint8_t *bytes = static_cast<uint8_t*>(al.alloc(16));
+            for (int i = 0; i < 16; i++) {
+                bytes[i] = read_int8();
+            }
+            return ASRUtils::real_constant_pack_r16(bytes);
+        } else if (kind == 10) {
+            constexpr size_t n = sizeof(long double);
+            uint8_t *bytes = static_cast<uint8_t*>(al.alloc(n));
+            for (size_t i = 0; i < n; i++) {
+                bytes[i] = read_int8();
+            }
+            return ASRUtils::real_constant_pack_r10(bytes);
+        } else {
+            return read_float64();
+        }
+    }
+
+    // Counterpart of ASRSerializationVisitor::write_complex_part().
+    double read_complex_part(ASR::ttype_t *type) {
         if (ASRUtils::extract_kind_from_ttype_t(type) == 16) {
             uint8_t *bytes = static_cast<uint8_t*>(al.alloc(16));
             for (int i = 0; i < 16; i++) {
                 bytes[i] = read_int8();
             }
             return ASRUtils::real_constant_pack_r16(bytes);
-        } else {
-            return read_float64();
         }
+        return read_float64();
+    }
+
+    // Counterpart of ASRSerializationVisitor::visit_ttype().
+    ASR::asr_t* deserialize_ttype() {
+        uint64_t tag = read_int64();
+        if (tag != 0) {
+            uint64_t id = tag / 2;
+            if (tag % 2 == 0 || id >= ttype_by_id.size()
+                    || ttype_by_id[id] == nullptr) {
+                throw LCompilersException(
+                    "Deserialization failed: type id "
+                    + std::to_string(id) + " is not defined");
+            }
+            return ttype_by_id[id];
+        }
+        size_t id = ttype_by_id.size();
+        ttype_by_id.push_back(nullptr);
+        // The generated constructors intern the type.
+        ASR::asr_t *t = ASR::DeserializationBaseVisitor<
+            ASRDeserializationVisitor>::deserialize_ttype();
+        ttype_by_id[id] = t;
+        return t;
     }
 
     ASR::symbol_t *read_symbol() {
-        uint64_t symtab_id = read_int64();
+        uint64_t v = read_int64();
+        if (v & 1) {
+            uint64_t n = v >> 1;
+            if (n >= symbols.size()) {
+                throw LCompilersException("Deserialization failed: symbol "
+                    "reference " + std::to_string(n) + " is not defined");
+            }
+            return symbols[n];
+        }
+        uint64_t symtab_id = v >> 1;
         uint64_t symbol_type = read_int8();
         std::string symbol_name  = read_string();
         if (id_symtab_map.find(symtab_id) == id_symtab_map.end()) {
@@ -163,8 +308,11 @@ public:
             Location loc{0, 0};
             ASR::symbol_t *s = ASR::make_symbol_stub(al, ty, loc);
             symtab->add_symbol(symbol_name, s);
+            unfilled_stubs.insert(s);
         }
+        // Filling a stub keeps its pointer, so the symbol can be remembered.
         ASR::symbol_t *sym = symtab->get_symbol(symbol_name);
+        symbols.push_back(sym);
         return sym;
     }
 
@@ -176,6 +324,10 @@ public:
             // We have to copy the contents of `sym` into `sym2` without
             // changing the `sym2` pointer already in the table
             ASR::symbol_t *sym2 = symtab.get_symbol(name);
+            if (unfilled_stubs.erase(sym2) == 0) {
+                throw LCompilersException("Deserialization failed: symbol '"
+                    + name + "' is defined twice");
+            }
             ASR::fill_symbol_stub(sym2, sym);
         }
     }

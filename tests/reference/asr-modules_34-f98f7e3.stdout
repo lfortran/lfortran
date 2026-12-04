@@ -24,6 +24,7 @@
                     .false.
                     .false.
                     .false.
+                    .false.
                     ()
                 ),
             fpm_manifest_modules_34:
@@ -46,6 +47,7 @@
                     ()
                     [fpm_manifest_package_modules_34]
                     .true.
+                    .false.
                     .false.
                     .false.
                     ()
@@ -164,6 +166,7 @@
                                     ()
                                     ()
                                     []
+                                    ()
                                 ),
                             version_t:
                                 (ExternalSymbol
@@ -182,6 +185,7 @@
                     .true.
                     .false.
                     .false.
+                    .false.
                     ()
                 ),
             fpm_modules_34:
@@ -189,6 +193,16 @@
                     (SymbolTable
                         4
                         {
+                            1_package_config_t_version:
+                                (ExternalSymbol
+                                    4
+                                    1_package_config_t_version
+                                    11 version
+                                    fpm_manifest_package_modules_34
+                                    [package_config_t]
+                                    version
+                                    Private
+                                ),
                             build_model:
                                 (Function
                                     (SymbolTable
@@ -199,16 +213,6 @@
                                                     (SymbolTable
                                                         6
                                                         {
-                                                            1_package_config_t_version:
-                                                                (ExternalSymbol
-                                                                    6
-                                                                    1_package_config_t_version
-                                                                    11 version
-                                                                    fpm_manifest_package_modules_34
-                                                                    [package_config_t]
-                                                                    version
-                                                                    Public
-                                                                ),
                                                             1_version_t:
                                                                 (ExternalSymbol
                                                                     6
@@ -282,7 +286,7 @@
                                                         ()
                                                         [((StructInstanceMember
                                                             (Var 5 package)
-                                                            6 1_package_config_t_version
+                                                            4 1_package_config_t_version
                                                             (StructType
                                                                 [(Allocatable
                                                                     (Array
@@ -302,7 +306,7 @@
                                                         ((Var 5 version))]
                                                         (StructInstanceMember
                                                             (Var 5 package)
-                                                            6 1_package_config_t_version
+                                                            4 1_package_config_t_version
                                                             (StructType
                                                                 [(Allocatable
                                                                     (Array
@@ -489,6 +493,7 @@
                     fpm_manifest_package_modules_34
                     fpm_versioning_modules_34]
                     .true.
+                    .false.
                     .false.
                     .false.
                     ()
@@ -829,12 +834,14 @@
                                     ()
                                     ()
                                     []
+                                    ()
                                 )
                         })
                     fpm_versioning_modules_34
                     ()
                     [fpm_versioning_modules_34]
                     .true.
+                    .false.
                     .false.
                     .false.
                     ()

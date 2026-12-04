@@ -80,6 +80,71 @@ struct GpuDeviceCapabilities {
     // cheaply and see each other's writes after such a wait. One means an
     // iteration runs on one thread (see gpu_vector_lanes.cpp).
     int lanes_per_iteration = 1;
+    // A launch gets lanes only when it has at most this many iterations;
+    // with more, the iterations alone fill the GPU.
+    int64_t lanes_iterations_max = 1024;
+    // And a kernel whose lanes read along a column of an array that each
+    // iteration takes a column of (gpu_vector_lanes.cpp, `pays_at_any_size`)
+    // gets them up to this many: one lane per iteration would read 32
+    // columns at once there, and lanes read one.
+    int64_t lanes_column_iterations_max = 1024;
+    // The lanes a kernel of that second kind gets, when more than
+    // lanes_per_iteration: the whole block of threads (one iteration per
+    // block), which combine and wait for each other through shared memory.
+    // Zero keeps lanes_per_iteration.
+    int lanes_column_block = 0;
+    // A launch of at most `lanes_block_iterations_max` iterations gives
+    // each the lanes of a whole block, `lanes_block` of them, where the
+    // device combines their values across SIMD-groups; zero or one means
+    // an iteration never has more lanes than lanes_per_iteration. A
+    // launch of so few iterations leaves most of the GPU idle even with
+    // 32 lanes, and the lanes then sit in different warps whose results
+    // meet in shared memory behind a block barrier.
+    int lanes_block = 1;
+    int64_t lanes_block_iterations_max = 1024;
+    // A kernel that reads vectors of 16 bytes (gpu_wide_loads.cpp) gives
+    // each iteration a block of this many threads, all its lanes, as a
+    // hand-written matrix-vector product gives the rows of a block: twice
+    // the lanes of a warp keep twice as many loads in flight for each row,
+    // with no more registers. Zero keeps lanes_per_iteration.
+    int lanes_wide = 0;
+    // A kernel whose lanes share out a sum that reads across the columns of
+    // an array, each lane its own column, while one lane per iteration
+    // would read along them with consecutive threads (gpu_vector_lanes.cpp,
+    // give_lanes), gets lanes only for a launch of at most this many
+    // iterations: so few that one thread per iteration leaves the GPU
+    // nearly idle, each waiting on one load after another. Zero gives such
+    // a kernel no lanes.
+    int64_t lanes_scattered_iterations_max = 0;
+    // Whether the lanes of an iteration can share a loop that accumulates
+    // into private scalars and combine what each lane accumulated
+    // (GpuLaneReduce).
+    bool lane_reductions = false;
+    // The widest integer or real kind of a value the lanes combine.
+    int lane_reduction_max_kind = 8;
+    // Whether the lanes of an iteration share loops whose iterations are
+    // independent (gpu_vector_lanes.cpp). Off where only reductions are
+    // shared out (NVIDIA GPUs and Metal do).
+    bool lane_independent_loops = true;
+    // Whether, in a reduction loop whose body holds a reduction loop of a
+    // fixed number of iterations of at least half the lanes (the 64 codes
+    // of a group of a quantized matrix-vector product), the lanes share
+    // out the inner loop and all go through the outer one, instead of one
+    // iteration of the outer loop per lane: the lanes then read along the
+    // inner loop's consecutive elements, not a group's length apart.
+    bool lane_inner_reductions_first = false;
+
+    // Whether adjacent elements an iteration reads together may be read as
+    // one vector (gpu_wide_loads.cpp).
+    bool wide_loads = false;
+
+    // Whether the slots a reduction fills, which the host folds right after
+    // every launch, are allocated between lfortran_gpu_begin_host_allocations
+    // and lfortran_gpu_end_host_allocations, so that the runtime keeps them
+    // out of managed memory (lfortran_gpu_cuda.c): the host reading the slots
+    // a kernel wrote would move each of their pages from the device and the
+    // next launch move it back, one page fault at a time.
+    bool reduction_slots_in_host_memory = false;
 
     int threads_per_block = 256;
 
@@ -100,6 +165,23 @@ struct GpuDeviceCapabilities {
     // 3.6 TB/s with 2**17 threads, and the fold of their 1 MB of slots takes
     // 0.1 ms.
     int64_t reduction_threads = 131072;
+
+    // Whether the threads of a warp combine their accumulators of a
+    // reduction with shuffles (GpuLaneReduce), so that a launch with a
+    // reduction has one slot per warp instead of one per thread. The host
+    // then folds a 32nd of the slots, and a launch can run many more
+    // threads than the host could fold the slots of.
+    bool reduction_warp_slots = false;
+
+    // Whether a REDUCE of an array, whose elements every iteration names
+    // the same, is combined on the device (GpuReduceCombine): the threads
+    // of a block combine what they accumulated, each block leaves its part
+    // in a scratch buffer of the launch, and the block that finishes last,
+    // which an atomic counter tells, combines the parts in the order of the
+    // blocks and applies them to the elements. The host never reads them,
+    // so it does not wait for the launch. Where it is not, such a loop is
+    // an error.
+    bool array_reductions = false;
 
     // Whether a launch of more iterations than the chunk limit
     // (PassOptions::gpu_chunk_limit) runs its kernel once per chunk of the
@@ -171,6 +253,17 @@ enum class GpuDeclineReason {
     // which the pass never reached.
     LoopNotLowered,
     ReductionClause,
+    // A REDUCE of an array (`name`), which the device combines in place
+    // (gpu_offload.cpp): on a device that does not, of a type or an
+    // operation it does not combine (`type`, the element type), referenced
+    // other than as elements every iteration names the same (`a(k)`, not
+    // `a(i)`, which would need atomic updates), or in a loop that does not
+    // run in a grid-stride loop (a cycle of the loop, or a scalar it defines
+    // that is used after it).
+    ArrayReductionDevice,
+    ArrayReductionType,
+    ArrayReductionElement,
+    ArrayReductionLoop,
     LoopWithoutIndex,
     IncompleteLoopHead,
     // A loop index of an integer kind wider than the device numbers the

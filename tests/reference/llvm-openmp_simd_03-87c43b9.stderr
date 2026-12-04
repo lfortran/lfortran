@@ -1,0 +1,5 @@
+ASR pass error: private variable 'w' of a simd construct inside a parallel region is not supported yet
+ --> tests/errors/openmp_simd_03.f90:8:5
+  |
+8 |     !$omp simd private(w)
+  |     ^^^^^^^^^^^^^^^^^^^^^ only an integer, real, complex or logical scalar is supported here

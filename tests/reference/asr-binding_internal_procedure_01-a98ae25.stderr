@@ -1,0 +1,11 @@
+semantic error: 'get' must be a module procedure or an external procedure with an explicit interface
+  --> tests/errors/binding_internal_procedure_01.f90:25:13
+   |
+25 |             procedure, nopass :: get
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: 'set_a' must be a module procedure or an external procedure with an explicit interface
+ --> tests/errors/binding_internal_procedure_01.f90:8:9
+  |
+8 |         procedure :: set_a
+  |         ^^^^^^^^^^^^^^^^^^^ 

@@ -325,6 +325,7 @@
                                     ()
                                     ()
                                     []
+                                    ()
                                 ),
                             write_formatted:
                                 (Function
@@ -567,6 +568,7 @@
                     string_14_stdlib_string_type
                     ()
                     []
+                    .false.
                     .false.
                     .false.
                     .false.

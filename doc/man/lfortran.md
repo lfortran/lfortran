@@ -26,7 +26,7 @@ LFortran is a modern interactive Fortran compiler based on LLVM.
 - `-D TEXT ...`: Define `<macro>=<value>` (or 1 if `<value>` omitted)
 - `--version`: Display compiler version information
 - `-W TEXT ...`: Linker flags
-- `-f TEXT ...`: All `-f*` flags (only -fPIC, -fPIE & -fdefault-integer-8 supported for now)
+- `-f TEXT ...`: All `-f*` flags (only -fPIC, -fPIE, -fdefault-integer-8, -fdefault-real-8 & -fdefault-double-8 supported for now)
 - `--cpp`: Enable C preprocessing
 - `--fixed-form`: Use fixed form Fortran source parsing
 - `--fixed-form-infer`: Use heuristics to infer if a file is in fixed form
@@ -37,7 +37,10 @@ LFortran is a modern interactive Fortran compiler based on LLVM.
 - `--show-asr`: Show ASR for the given file and exit
 - `--with-intrinsic-mods`: Show intrinsic modules in ASR
 - `--show-ast-f90`: Show Fortran from AST for the given file and exit
-- `--no-color`: Turn off colored AST/ASR
+- `--color=WHEN`: Color diagnostics and AST/ASR: `auto` (the default) colors
+  only output to a terminal and not when the `NO_COLOR` environment variable
+  is set to a non-empty value, `always` or `never`
+- `--no-color`: Turn off colored diagnostics and AST/ASR (same as `--color=never`)
 - `--no-indent`: Turn off Indented print ASR/AST
 - `--tree`: Tree structure print ASR/AST
 - `--json`: Print ASR/AST Json format
@@ -56,12 +59,15 @@ LFortran is a modern interactive Fortran compiler based on LLVM.
 - `--show-asm`: Show assembly for the given file and exit
 - `--show-wat`: Show WAT (WebAssembly Text Format) and exit
 - `--show-julia`: Show Julia translation source for the given file and exit
+- `--show-lean`: Show Lean 4 translation source for the given file and exit (prototype)
 - `--show-gpu-kernel-source`: Show the GPU kernel source for the backend selected by `--gpu` and exit
 - `--gpu-allow-cpu-fallback`: Run a parallel loop that uses a construct the selected GPU does not support (`real(8)` on Metal, `real(10)` or `real(16)`, or input/output) on the CPU with a warning, instead of failing compilation. A loop the GPU offloading pipeline cannot lower is still an error
 - `--show-fortran`: Show Fortran translation source for the given file and exit
 - `--show-stacktrace`: Show internal stacktrace on compiler errors
 - `--symtab-only`: Only create symbol tables in ASR (skip executable stmt)
 - `--time-report`: Show compilation time report
+- `--save-temps`: Keep the temporary directory of the intermediate files and print its path
+- `--clean-temp`: Remove the temporary directories of compiler runs that were killed (whose process no longer exists) on this host and exit
 - `--static`: Create a static executable
 - `--no-warnings`: Turn off all warnings
 - `--no-style-suggestions`: Turn off style suggestions
@@ -74,7 +80,9 @@ LFortran is a modern interactive Fortran compiler based on LLVM.
 - `--separate-compilation`: Generate object code into .o files
 - `--rtlib`: Include the full runtime library in the LLVM output
 - `--fast`: Optimize for best performance on the host CPU (disable strict standard compliance)
-- `--link-with-gcc`: Calls GCC for linking instead of clang
+- `--fast-safe`: Optimizations of `--fast`, with runtime checks on. Cannot be combined with `--fast`
+- `--linker TEXT`: Linker for the LLVM backend. The default on Linux and macOS is the built-in LLD. An MLIR build keeps the external driver. `clang` and `gcc` select an external compiler driver
+- `--linker-path TEXT`: Directory of an external linker
 - `--target TEXT`: Generate code for the given target
 - `--march TEXT`: Generate code for the selected instruction-set architecture (`native` for the host)
 - `--mcpu TEXT`: Generate and tune code for the selected CPU (`native` for the host)
@@ -106,6 +114,16 @@ LFortran is a modern interactive Fortran compiler based on LLVM.
   the original statement, and their storage is reclaimed at statement exit.
   User-declared allocatables and allocatable or pointer function results retain
   their allocation semantics.
+
+# ENVIRONMENT
+
+- `TMPDIR`: Directory for the private temporary directory
+  `lfortran-<host>-<pid>-XXXXXX` of the intermediate files of an invocation
+  (default `/tmp`). The directory is removed when the compiler finishes or
+  fails, and when it is ended by a signal that it can catch (an interrupt such
+  as `SIGINT`, `SIGQUIT`, `SIGTERM` or `SIGHUP`, a crash, or `SIGXCPU` or
+  `SIGXFSZ`), unless `--save-temps` is given. After `SIGKILL` or a power loss,
+  `--clean-temp` removes it.
 
 # SUBCOMMANDS
 

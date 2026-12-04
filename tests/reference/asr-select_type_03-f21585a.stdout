@@ -90,6 +90,7 @@
                                     ()
                                     ()
                                     []
+                                    ()
                                 ),
                             toml_stat:
                                 (Variable
@@ -152,6 +153,7 @@
                     .true.
                     .false.
                     .false.
+                    .false.
                     ()
                 ),
             class_default_select_type_user:
@@ -168,6 +170,26 @@
                                     []
                                     enum_stat
                                     Public
+                                ),
+                            1_enum_stat_fatal:
+                                (ExternalSymbol
+                                    2
+                                    1_enum_stat_fatal
+                                    5 fatal
+                                    class_default_select_type
+                                    [enum_stat]
+                                    fatal
+                                    Private
+                                ),
+                            1_enum_stat_success:
+                                (ExternalSymbol
+                                    2
+                                    1_enum_stat_success
+                                    5 success
+                                    class_default_select_type
+                                    [enum_stat]
+                                    success
+                                    Private
                                 ),
                             check_table:
                                 (Function
@@ -379,16 +401,7 @@
                                                     (SymbolTable
                                                         10
                                                         {
-                                                            1_enum_stat_success:
-                                                                (ExternalSymbol
-                                                                    10
-                                                                    1_enum_stat_success
-                                                                    5 success
-                                                                    class_default_select_type
-                                                                    [enum_stat]
-                                                                    success
-                                                                    Public
-                                                                )
+                                                            
                                                         })
                                                     ~select_type_block_
                                                     [(Associate
@@ -423,7 +436,7 @@
                                                             (Var 8 stat)
                                                             (StructInstanceMember
                                                                 (Var 2 toml_stat)
-                                                                10 1_enum_stat_success
+                                                                2 1_enum_stat_success
                                                                 (Integer 4)
                                                                 (IntegerConstant 0 (Integer 4) Decimal)
                                                             )
@@ -441,16 +454,7 @@
                                                     (SymbolTable
                                                         11
                                                         {
-                                                            1_enum_stat_fatal:
-                                                                (ExternalSymbol
-                                                                    11
-                                                                    1_enum_stat_fatal
-                                                                    5 fatal
-                                                                    class_default_select_type
-                                                                    [enum_stat]
-                                                                    fatal
-                                                                    Public
-                                                                )
+                                                            
                                                         })
                                                     ~select_type_block_1
                                                     [(If
@@ -466,7 +470,7 @@
                                                             (Var 8 stat)
                                                             (StructInstanceMember
                                                                 (Var 2 toml_stat)
-                                                                11 1_enum_stat_fatal
+                                                                2 1_enum_stat_fatal
                                                                 (Integer 4)
                                                                 (IntegerConstant -1 (Integer 4) Decimal)
                                                             )
@@ -657,6 +661,7 @@
                                     ()
                                     2 toml_value
                                     []
+                                    ()
                                 ),
                             toml_value:
                                 (Struct
@@ -737,11 +742,13 @@
                                     ()
                                     ()
                                     []
+                                    ()
                                 )
                         })
                     class_default_select_type_user
                     ()
                     [class_default_select_type]
+                    .false.
                     .false.
                     .false.
                     .false.

@@ -331,7 +331,7 @@ namespace LCompilers {
         void get_dim_rank(ASR::ttype_t* x_type, ASR::dimension_t*& m_dims, int& n_dims);
 
         ASR::ttype_t* set_dim_rank(ASR::ttype_t* x_type, ASR::dimension_t*& m_dims, int& n_dims,
-                                    bool create_new=false, Allocator* al=nullptr);
+                                    Allocator& al);
 
         int get_rank(ASR::expr_t* x);
 
@@ -351,7 +351,6 @@ namespace LCompilers {
             ASR::ttype_t* casted_type=nullptr);
 
         bool is_args_contains_allocatable(ASR::expr_t* x);
-        void fix_dimension(ASR::Cast_t* x, ASR::expr_t* arg_expr);
 
         ASR::ttype_t* get_matching_type(ASR::expr_t* sibling, Allocator& al);
 
@@ -484,12 +483,12 @@ namespace LCompilers {
 
         ASR::stmt_t* create_do_loop_helper_norm2(Allocator &al, const Location &loc,
             std::vector<ASR::expr_t*> do_loop_variables, ASR::expr_t* array, ASR::expr_t* res,
-            int curr_idx);
+            int curr_idx, ASR::expr_t* factor = nullptr);
 
         ASR::stmt_t* create_do_loop_helper_norm2_dim(Allocator &al, const Location &loc,
             std::vector<ASR::expr_t*> do_loop_variables, std::vector<ASR::expr_t*> res_idx,
             ASR::stmt_t* inner_most_do_loop, ASR::expr_t* c, ASR::expr_t* array, ASR::expr_t* res,
-            int curr_idx, int dim, bool apply_sqrt);
+            int curr_idx, int dim, ASR::stmt_t* finalize);
 
         ASR::stmt_t* create_do_loop_helper_parity(Allocator &al, const Location &loc,
             std::vector<ASR::expr_t*> do_loop_variables, ASR::expr_t* array, ASR::expr_t* res,
@@ -611,7 +610,7 @@ namespace LCompilers {
                     Vec<ASR::alloc_arg_t> alloc_args; alloc_args.reserve(al, 1);
                     ASR::alloc_arg_t alloc_arg; alloc_arg.loc = x->base.base.loc;
                     alloc_arg.m_a = result_var_; alloc_arg.m_len_expr = nullptr;
-                    alloc_arg.m_type = nullptr; alloc_arg.m_dims = res_arr->m_dims;
+                    alloc_arg.m_type = nullptr; alloc_arg.m_dims = ASRUtils::dimensions_copy(al, res_arr->m_dims, res_arr->n_dims);
                     alloc_arg.n_dims = res_arr->n_dims; alloc_arg.m_sym_subclass = nullptr;
                     alloc_arg.m_codims = nullptr; alloc_arg.n_codims = 0;
                     alloc_args.push_back(al, alloc_arg);

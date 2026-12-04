@@ -100,6 +100,7 @@
                                     ()
                                     ()
                                     []
+                                    ()
                                 ),
                             sds:
                                 (Struct
@@ -190,11 +191,13 @@
                                     ()
                                     ()
                                     []
+                                    ()
                                 )
                         })
                     mod_struct_allocate
                     ()
                     []
+                    .false.
                     .false.
                     .false.
                     .false.
@@ -213,7 +216,7 @@
                                     mod_struct_allocate
                                     [rp1d]
                                     f
-                                    Public
+                                    Private
                                 ),
                             1_sds_scales:
                                 (ExternalSymbol
@@ -223,7 +226,7 @@
                                     mod_struct_allocate
                                     [sds]
                                     scales
-                                    Public
+                                    Private
                                 ),
                             rp1d:
                                 (ExternalSymbol

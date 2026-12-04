@@ -1,0 +1,13 @@
+{
+    "basename": "gpu_cuda_kernel-gpu_lanes_defer_01-8f588c8",
+    "cmd": "lfortran --no-color --gpu=cuda --show-gpu-kernel-source {infile}",
+    "infile": "tests/../integration_tests/gpu_lanes_defer_01.f90",
+    "infile_hash": "6d3b63e0ac24ccde001a0ff3dd646ddfa08b70447f0b64a281f95a62",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": "gpu_cuda_kernel-gpu_lanes_defer_01-8f588c8.stdout",
+    "stdout_hash": "c3a298becacccfe0281e0da4e2a0ab9e3ac23356d06eb0f4f67d454e",
+    "stderr": null,
+    "stderr_hash": null,
+    "returncode": 0
+}

@@ -33,11 +33,14 @@ class ReplaceIntrinsicSubroutines : public ASR::CallReplacerOnExpressionsVisitor
         bool remove_original_statement;
         Vec<ASR::stmt_t*> pass_result;
         Vec<ASR::stmt_t*>* parent_body;
+        bool skip_bodies_defined_elsewhere;
 
     public:
 
-        ReplaceIntrinsicSubroutines(Allocator& al_) :
-        al(al_), remove_original_statement(false) {
+        ReplaceIntrinsicSubroutines(Allocator& al_,
+            bool skip_bodies_defined_elsewhere_) :
+        al(al_), remove_original_statement(false),
+        skip_bodies_defined_elsewhere(skip_bodies_defined_elsewhere_) {
             parent_body = nullptr;
             pass_result.n = 0;
         }
@@ -67,6 +70,15 @@ class ReplaceIntrinsicSubroutines : public ASR::CallReplacerOnExpressionsVisitor
                 arg_types, new_args, x.m_overload_id);
             remove_original_statement = true;
             pass_result.push_back(al, subroutine_call);
+        }
+
+        void visit_Function(const ASR::Function_t &x) {
+            // The body of a procedure defined elsewhere is compiled, with the
+            // intrinsic subroutines it calls, where it is defined.
+            if (skip_bodies_defined_elsewhere
+                    && ASRUtils::is_defined_elsewhere(x)) return;
+            ASR::CallReplacerOnExpressionsVisitor<ReplaceIntrinsicSubroutines>
+                ::visit_Function(x);
         }
 
         void transform_stmts(ASR::stmt_t **&m_body, size_t &n_body) {
@@ -170,8 +182,8 @@ class ReplaceIntrinsicSubroutines : public ASR::CallReplacerOnExpressionsVisitor
 };
 
 void pass_replace_intrinsic_subroutine(Allocator &al, ASR::TranslationUnit_t &unit,
-                             const LCompilers::PassOptions& /*pass_options*/) {
-    ReplaceIntrinsicSubroutines v(al);
+                             const LCompilers::PassOptions& pass_options) {
+    ReplaceIntrinsicSubroutines v(al, pass_options.skip_bodies_defined_elsewhere);
     PassUtils::make_new_tu_functions_private(unit, [&]() {
         v.visit_TranslationUnit(unit);
     });

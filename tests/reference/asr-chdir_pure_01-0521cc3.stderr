@@ -1,0 +1,11 @@
+warning: `chdir` is a GNU extension
+ --> tests/errors/chdir_pure_01.f90:4:3
+  |
+4 |   call chdir('.')  ! {Error} Call to impure intrinsic subroutine is not allowed inside a PURE procedure
+  |   ^^^^^^^^^^^^^^^ standard Fortran has no chdir intrinsic; call the platform function through a bind(c) interface
+
+semantic error: Call to impure intrinsic subroutine is not allowed inside a PURE procedure
+ --> tests/errors/chdir_pure_01.f90:4:3
+  |
+4 |   call chdir('.')  ! {Error} Call to impure intrinsic subroutine is not allowed inside a PURE procedure
+  |   ^^^^^^^^^^^^^^^ 

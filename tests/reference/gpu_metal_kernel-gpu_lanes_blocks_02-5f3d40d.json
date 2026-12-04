@@ -1,0 +1,13 @@
+{
+    "basename": "gpu_metal_kernel-gpu_lanes_blocks_02-5f3d40d",
+    "cmd": "lfortran --no-color --gpu=metal --show-gpu-kernel-source {infile}",
+    "infile": "tests/../integration_tests/gpu_lanes_blocks_02.f90",
+    "infile_hash": "27e0d1eabf5e99029716a6d8e91627506f498a2e0d8dc3ca2fc69882",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": "gpu_metal_kernel-gpu_lanes_blocks_02-5f3d40d.stdout",
+    "stdout_hash": "d5d70d0b607244335694fcea25b5ffc06ff0756cb79b4198ed87bfba",
+    "stderr": null,
+    "stderr_hash": null,
+    "returncode": 0
+}

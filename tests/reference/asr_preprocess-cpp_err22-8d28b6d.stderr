@@ -1,0 +1,5 @@
+C preprocessor error: token '"1.0"' is not valid in preprocessor expressions
+ --> tests/errors/cpp_err22.f90:4:5
+  |
+4 | #if VERSION == "1.0"
+  |     ^^^^^^^ 

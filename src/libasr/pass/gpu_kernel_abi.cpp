@@ -859,13 +859,13 @@ void pass_gpu_kernel_storage(Allocator &al, ASR::TranslationUnit_t &unit,
         });
         for (auto &array : fixed) {
             auto *var = ASR::down_cast<ASR::Variable_t>(array.second);
-            var->m_type = ASRUtils::duplicate_type(al, var->m_type);
             auto *type = ASR::down_cast<ASR::Array_t>(
-                ASRUtils::type_get_past_allocatable(var->m_type));
+                ASRUtils::type_get_past_allocatable(ASRUtils::own_type(al, var)));
             // Global here means private storage in a workspace, not a
             // shared value. The ABI planner records its per-thread slice.
             type->m_memory_space = array.first <= remaining
                 ? ASR::memory_spaceType::Thread : ASR::memory_spaceType::Global;
+            var->m_type = ASR::intern_ttype_tree(al, var->m_type);
             if (array.first <= remaining) remaining -= array.first;
         }
     }

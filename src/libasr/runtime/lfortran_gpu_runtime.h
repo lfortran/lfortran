@@ -171,7 +171,10 @@ void lfortran_gpu_set_scalar_arg(lfortran_gpu_kernel* k, int idx,
     const void* val, size_t size);
 // A buffer of `size` bytes only the device holds: nothing is copied in or
 // back. What the launch leaves in it lasts until the next launch of the
-// kernel; the runtime may keep the memory for later launches.
+// kernel; the runtime may keep the memory for later launches. The CUDA
+// runtime gives it zero when the memory is new, so what a launch leaves
+// zero there the next launch finds zero (GpuReduceCombine); Metal does not
+// combine on the device and makes no such promise.
 void lfortran_gpu_set_scratch_arg(lfortran_gpu_kernel* k, int idx,
     size_t size);
 // Copies the leading `size` bytes of the scratch buffer `idx` into `dst`,
@@ -208,6 +211,11 @@ void lfortran_gpu_discard(lfortran_gpu_ctx* ctx, void* ptr, size_t size);
 // them may still serve the launches after this one.
 void lfortran_gpu_keep(lfortran_gpu_ctx* ctx, void* ptr, size_t size);
 long long lfortran_gpu_heap_size(void);
+// The allocations the program makes between these two calls (the slots of a
+// reduction, which the host reads right after every launch) are memory of the
+// host, never managed memory.
+void lfortran_gpu_begin_host_allocations(void);
+void lfortran_gpu_end_host_allocations(void);
 
 // The size in bytes of the device's last-level cache, which the loop
 // transformations compare what a launch touches with (gpu_index_set_split).

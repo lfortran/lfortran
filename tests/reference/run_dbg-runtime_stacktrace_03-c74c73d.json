@@ -1,0 +1,13 @@
+{
+    "basename": "run_dbg-runtime_stacktrace_03-c74c73d",
+    "cmd": "lfortran {infile} -g --no-color",
+    "infile": "tests/errors/runtime_stacktrace_03.f90",
+    "infile_hash": "26f63cc4459c9c5e8da3e77eece9c01dd73c70fa36709eb58c17fbcb",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "run_dbg-runtime_stacktrace_03-c74c73d.stderr",
+    "stderr_hash": "88c04b636a0f9a6b39fe5e0f60982a12fe91875fbe8b8c9df2ba3f09",
+    "returncode": 1
+}

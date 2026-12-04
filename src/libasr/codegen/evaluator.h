@@ -5,6 +5,7 @@
 #include <iostream>
 #include <map>
 #include <memory>
+#include <set>
 
 #include <libasr/alloc.h>
 #include <libasr/asr_scopes.h>
@@ -33,6 +34,16 @@ namespace mlir {
 }
 
 namespace LCompilers {
+
+// When `MACOSX_DEPLOYMENT_TARGET` is set, a macOS triple names that release
+// instead of the host OS. Object files and the link then record one minimum,
+// which is what Apple's clang does. Other triples, and an unset variable,
+// are returned unchanged.
+std::string apply_macos_deployment_target(const std::string &triple);
+
+// The macOS version a triple records, such as "15.0.0". Empty when `triple`
+// is not a macOS or Darwin triple.
+std::string macos_platform_version(const std::string &triple);
 
 struct LLVMTargetConfig {
     std::string triple;
@@ -87,8 +98,22 @@ private:
     std::unique_ptr<llvm::LLVMContext> context;
     LLVMTargetConfig target_config;
     std::unique_ptr<llvm::TargetMachine> TM;
+    // What each module added to the JIT refers to and defines, so that what
+    // running code would link can be checked without linking anything (see
+    // undefined_symbols()).
+    struct JITModule {
+        std::vector<std::string> refs;
+        // Everything it refers to, directly or through other modules, is
+        // known to be defined.
+        bool linkable;
+    };
+    std::vector<JITModule> jit_modules;
+    // The module (index into `jit_modules`) that defines each symbol.
+    std::map<std::string, size_t> jit_symbols;
+    std::set<std::string> process_symbols;
     LLVMEvaluator(LLVMTargetConfig target_config);
     void configure_module(llvm::Module &module) const;
+    bool is_process_symbol(const std::string &name);
 public:
     LLVMEvaluator(const std::string &t = "");
     LLVMEvaluator(const CompilerOptions &compiler_options);
@@ -98,6 +123,14 @@ public:
     void add_module(const std::string &source);
     void add_module(std::unique_ptr<llvm::Module> mod);
     void add_module(std::unique_ptr<LLVMModule> m);
+    // The symbols that running code of `m` would need and that are defined
+    // nowhere, neither by a module added earlier nor by the host process. The
+    // JIT links a module as a whole the first time a symbol of it is looked
+    // up, and with it every module it refers to, so these include what such
+    // a module refers to. If linking fails, the symbols involved stay failed
+    // for the rest of the session, so nothing is looked up in the modules
+    // here, and `m` is not added.
+    std::vector<std::string> undefined_symbols(LLVMModule &m);
     intptr_t get_symbol_address(const std::string &name);
     std::string get_asm(llvm::Module &m);
     void save_asm_file(llvm::Module &m, const std::string &filename);
@@ -124,6 +157,28 @@ public:
         T (*f)(Args...) = (T (*)(Args...))addr;
         return f(args...);
     }
+
+    // Cooperative interruption of one JIT call. run_interruptible() calls
+    // fn(context) on this thread. Code compiled with
+    // CompilerOptions::cell_interrupts polls a process-wide runtime flag at
+    // loop back edges, backward gotos and procedure entry, and longjmps back
+    // here when the flag is set (src/libasr/runtime/lfortran_interrupt.h).
+    // A runtime error longjmps back here too, instead of ending the process.
+    // It returns `interrupted` if an interrupt abandoned the call, or was
+    // requested before it began, and `failed` if a runtime error did. The
+    // abandoned frames are not unwound: what they allocated leaks, and what
+    // they had done stays done. `fn` itself must not own anything that needs
+    // a destructor while it calls JIT code. Supported on Linux and macOS,
+    // x86-64 and AArch64; elsewhere `fn` runs to its end, and a runtime
+    // error ends the process.
+    enum class CallStatus { completed, interrupted, failed };
+    static bool interrupt_supported();
+    static CallStatus run_interruptible(void (*fn)(void *context), void *context);
+    // Any thread. The running call notices it at its next poll. The request
+    // is process-wide: only one interruptible call may run at a time.
+    static void request_interrupt();
+    // Clears the request, so that later calls run.
+    static void clear_interrupt();
 };
 
 

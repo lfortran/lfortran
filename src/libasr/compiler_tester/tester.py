@@ -728,7 +728,7 @@ def tester_main(compiler, single_test, is_lcompilers_executable_installed=False)
     for test in filtered_tests:
         if 'extrafiles' in test:
             if continue_on_failure:
-                exc = run_one(test, True, True)
+                exc = run_one(test, skip_run_with_dbg, True)
                 if exc:
                     failures.append(exc)
             else:
@@ -739,7 +739,7 @@ def tester_main(compiler, single_test, is_lcompilers_executable_installed=False)
                     excluded_backends=excluded_backends,
                     verbose=verbose,
                     no_llvm=no_llvm,
-                    skip_run_with_dbg=True,
+                    skip_run_with_dbg=skip_run_with_dbg,
                     no_color=True)
     filtered_tests = [test for test in filtered_tests if 'extrafiles' not in test]
 

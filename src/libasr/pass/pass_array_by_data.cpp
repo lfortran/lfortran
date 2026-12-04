@@ -85,6 +85,56 @@ static void remap_block_calls(Vec<ASR::stmt_t*>& body,
     }
 }
 
+// Whether `x`, a BLOCK in it or a procedure it contains has a variable
+// that keeps its value between calls: one with the SAVE attribute, explicit
+// (also a bare SAVE statement) or implied by an initializer or a DATA
+// statement, or a threadprivate one. The frame slots that nested_vars gives
+// a host for the procedure values it makes do not count: they are not
+// state of the program, each body binds them to its own frames, and a unit
+// that reads the procedure from a module file does not see them.
+static bool has_saved_state(ASR::Function_t* x) {
+    std::vector<SymbolTable*> scopes{x->m_symtab};
+    for (size_t i = 0; i < scopes.size(); i++) {
+        for (auto& item : scopes[i]->get_scope()) {
+            ASR::symbol_t* sym = item.second;
+            if (ASR::is_a<ASR::Variable_t>(*sym)) {
+                ASR::storage_typeType storage =
+                    ASR::down_cast<ASR::Variable_t>(sym)->m_storage;
+                if ((storage == ASR::storage_typeType::Save ||
+                        storage == ASR::storage_typeType::Threadprivate) &&
+                        !ASRUtils::is_frame_slot(*ASR::down_cast<ASR::Variable_t>(sym))) {
+                    return true;
+                }
+            } else if (ASR::is_a<ASR::Block_t>(*sym) ||
+                    ASR::is_a<ASR::AssociateBlock_t>(*sym) ||
+                    ASR::is_a<ASR::Function_t>(*sym)) {
+                scopes.push_back(ASRUtils::symbol_symtab(sym));
+            }
+        }
+    }
+    return false;
+}
+
+/*
+The by-data copy of a procedure is a private optimization, never a
+contract. The procedure's own name always stays its complete entry, with
+the descriptor ABI. Only a direct call that sees the definition (in the same
+translation unit, or of a module procedure, whose callers apply this same
+test to the same module) calls the copy. Calls through an interface body,
+a procedure pointer or a dummy procedure, and references to the procedure
+as a value, use the procedure itself.
+
+So the copy may exist only where having two bodies cannot be observed: a
+procedure with saved state is not copied, because each body would have its
+own. An ENTRY is a procedure of its own that calls the procedure holding
+the shared body and its state, so this test applies to that one. An
+interface body has no definition to copy.
+*/
+static bool may_copy(ASR::Function_t* x) {
+    return ASRUtils::get_FunctionType(x)->m_deftype ==
+            ASR::deftypeType::Implementation && !has_saved_state(x);
+}
+
 /*
 A device procedure is transformed in place (see proc2inplace below), so a
 dummy it takes by data is taken that way from every caller, and addressed
@@ -201,7 +251,6 @@ class PassArrayByDataProcedureVisitor : public PassUtils::PassVisitor<PassArrayB
     public:
 
         std::map< ASR::symbol_t*, std::pair<ASR::symbol_t*, std::vector<size_t>> > proc2newproc;
-        std::set<ASR::symbol_t*> newprocs;
         // A procedure transformed in place rather than specialised into a
         // copy, and the argument list it had before the extents were added.
         // A call site is still written against that list, so it is what the
@@ -357,7 +406,6 @@ class PassArrayByDataProcedureVisitor : public PassUtils::PassVisitor<PassArrayB
             }
             parent_scope->add_symbol(new_name, new_symbol);
             proc2newproc[(ASR::symbol_t*) x] = std::make_pair(new_symbol, indices);
-            newprocs.insert(new_symbol);
             return new_symbol;
         }
 
@@ -450,7 +498,8 @@ class PassArrayByDataProcedureVisitor : public PassUtils::PassVisitor<PassArrayB
                         return;
                     }
                     pass_array_by_data_functions.push_back(subrout);
-                    if( ASRUtils::is_pass_array_by_data_possible(subrout, arg_indices) ) {
+                    if( may_copy(subrout) &&
+                            ASRUtils::is_pass_array_by_data_possible(subrout, arg_indices) ) {
                         ASR::symbol_t* new_sym = insert_new_procedure(subrout, arg_indices);
                         if( new_sym != nullptr ) {
                             ASR::Function_t* new_subrout = ASR::down_cast<ASR::Function_t>(new_sym);
@@ -481,10 +530,7 @@ class PassArrayByDataProcedureVisitor : public PassUtils::PassVisitor<PassArrayB
             for (SymbolTable* s = x.m_symtab->parent; s != nullptr; s = s->parent) {
                 if( !ASRUtils::is_tu_scope(s) ) continue;
                 // The earlier cell's own procedures and the ones nested
-                // in them, as that cell specialised them. A dummy
-                // procedure whose interface was specialised takes its
-                // actual argument by data, so a procedure this cell
-                // passes to it has to be the specialisation as well.
+                // in them, as that cell specialised them.
                 const ASR::TranslationUnit_t& tu =
                     *ASR::down_cast2<ASR::TranslationUnit_t>(s->asr_owner);
                 std::deque<ASR::Function_t*> functions;
@@ -509,59 +555,6 @@ class PassArrayByDataProcedureVisitor : public PassUtils::PassVisitor<PassArrayB
                 if( ASR::is_a<ASR::Module_t>(*a.second) ) {
                     this->visit_symbol(*a.second);
                 }
-            }
-
-            // When a module has submodules, the Interface declaration
-            // (empty body) can be transformed but the Implementation
-            // (in the submodule) may fail (e.g. body contains reshape).
-            // Remove such Interface entries so callers are not redirected
-            // to a function that has no definition.
-            std::vector<ASR::symbol_t*> iface_to_remove;
-            for (auto& kv : proc2newproc) {
-                ASR::Function_t* func = ASR::down_cast<ASR::Function_t>(kv.first);
-                ASR::FunctionType_t* ftype = ASRUtils::get_FunctionType(func);
-                if (ftype->m_deftype != ASR::deftypeType::Interface) continue;
-                // Only consider module procedure interfaces (m_module=true).
-                // Abstract interfaces should not be removed.
-                if (!ftype->m_module) continue;
-                SymbolTable* parent_symtab = func->m_symtab->parent;
-                if (!parent_symtab || !parent_symtab->asr_owner) continue;
-                ASR::symbol_t* parent_sym = ASR::down_cast<ASR::symbol_t>(
-                    parent_symtab->asr_owner);
-                if (!ASR::is_a<ASR::Module_t>(*parent_sym)) continue;
-                ASR::Module_t* mod = ASR::down_cast<ASR::Module_t>(parent_sym);
-                if (!mod->m_has_submodules) continue;
-                std::string func_name = std::string(func->m_name);
-                bool impl_processed = false;
-                bool impl_declared = false;
-                for (auto& top_item : x.m_symtab->get_scope()) {
-                    if (!ASR::is_a<ASR::Module_t>(*top_item.second)) continue;
-                    ASR::Module_t* sub_mod = ASR::down_cast<ASR::Module_t>(
-                        top_item.second);
-                    if (!sub_mod->m_parent_module) continue;
-                    if (std::string(sub_mod->m_parent_module) !=
-                            std::string(mod->m_name)) continue;
-                    ASR::symbol_t* impl_sym = sub_mod->m_symtab->resolve_symbol(
-                        func_name);
-                    if (impl_sym && ASR::is_a<ASR::Function_t>(*impl_sym)) {
-                        impl_declared = true;
-                        if (proc2newproc.find(impl_sym) != proc2newproc.end()) {
-                            impl_processed = true;
-                            break;
-                        }
-                    }
-                }
-                if (impl_declared && !impl_processed) {
-                    iface_to_remove.push_back(kv.first);
-                }
-            }
-            for (ASR::symbol_t* sym : iface_to_remove) {
-                ASR::Function_t* new_func = ASR::down_cast<ASR::Function_t>(
-                    proc2newproc[sym].first);
-                SymbolTable* scope = new_func->m_symtab->parent;
-                scope->erase_symbol(std::string(new_func->m_name));
-                newprocs.erase(proc2newproc[sym].first);
-                proc2newproc.erase(sym);
             }
 
             // Visit the program
@@ -614,91 +607,18 @@ class EditProcedureReplacer: public ASR::BaseExprReplacer<EditProcedureReplacer>
     EditProcedureReplacer(PassArrayByDataProcedureVisitor& v_):
      v(v_), current_scope(nullptr) {}
 
-    /*
-        We need this for the cases where pass array by data is possible for parent function and also
-        for the child function. Let's take the following example:
-        ```fortran
-        subroutine cobyla(x)
-            implicit none
-
-            real, intent(inout) :: x(:)
-            call evaluate(calcfc_internal)
-            contains
-
-            subroutine calcfc_internal(x_internal)
-                implicit none
-                real, intent(in) :: x_internal(:)
-            end subroutine calcfc_internal
-
-            subroutine evaluate(calcfc)
-                use, non_intrinsic :: pintrf_mod, only : OBJCON
-                implicit none
-                procedure(OBJCON) :: calcfc
-            end subroutine evaluate
-
-        end subroutine
-        ```
-
-        Here, cobyla is parent and calcfc_internal is child. What happens is by `bfs` we first
-        create `cobyla_real____0` and add it as a symbol in global scope. Then we visit `cobyla`,
-        create `calcfc_internal_real____0` as replacement of `calcfc_internal` and add it as a symbol
-        in scope of `cobyla`. Now, we visit `cobyla_real____0` and replace `calcfc_internal` with
-        `calcfc_internal_real____0`
-
-        This means both symbols `cobyla` and `cobyla_real____0` have `calcfc_internal_real____0` as a symbol
-        but eventually `cobyla` is removed from scope.
-
-        In `proc2newproc` we map `cobyla(1) -> cobyla_real____0(2)` and `calcfc_internal(1.1) -> calcfc_internal_real____0(1.2)`
-        and also have `calcfc_internal(2.1) -> calcfc_internal_real____0(2.2)`. Where `(x)` represents symtab counter.
-
-        When it comes to replace `call evaluate(calcfc_internal(1.1))`, it gets replaced with `call evaluate(calcfc_internal_real____0(1.2))`
-        which eventually gets deleted. We need to actually replace it with `call evaluate(calcfc_internal_real____0(2.2))`, so what we do is
-        we resolve the symbol to the latest symbol in the scope.
-
-        From `calcfc_internal(1.1)`, we get `calcfc_internal_real____0(1.2)` and then we get the parent of `calcfc_internal_real____0(1.2)`,
-        i.e. `cobyla(1)`, resolve it to `cobyla_real____0(2)` and then get the symbol `calcfc_internal_real____0(2.2)` from it.
-    */
-    ASR::symbol_t* resolve_new_proc(ASR::symbol_t* old_sym) {
-        ASR::symbol_t* ext_sym = ASRUtils::symbol_get_past_external(old_sym);
-        if( v.proc2newproc.find(ext_sym) != v.proc2newproc.end() ) {
-            ASR::symbol_t* new_sym = v.proc2newproc[ext_sym].first;
-            SymbolTable* new_sym_scope = ASRUtils::symbol_parent_symtab(new_sym);
-            ASR::asr_t* new_sym_parent = new_sym_scope->asr_owner;
-            if ( ASR::is_a<ASR::symbol_t>(*new_sym_parent) &&
-                 current_scope->get_counter() != new_sym_scope->get_counter() &&
-                 !ASRUtils::is_parent(new_sym_scope, current_scope) ) {
-                ASR::symbol_t* resolved_parent_sym = resolve_new_proc(ASR::down_cast<ASR::symbol_t>(new_sym_parent));
-                if ( resolved_parent_sym != nullptr ) {
-                    ASR::symbol_t* sym_to_return = ASRUtils::symbol_symtab(resolved_parent_sym)->get_symbol(ASRUtils::symbol_name(new_sym));
-                    return sym_to_return ? sym_to_return : new_sym;
-                }
-            }
-            return new_sym;
-        }
-        return nullptr;
-    }
-
+    // A copied body names the symbols of the original; name those of the
+    // copy instead. Follow the symbol's scope path: a name lookup from the
+    // current scope binds a dummy to a nested declaration of the same name,
+    // such as the associate name of SELECT TYPE. A procedure named as a
+    // value (an actual argument or a pointer target) stays the procedure,
+    // never its by-data copy.
     void replace_Var(ASR::Var_t* x) {
-        ASR::symbol_t* x_sym_ = x->m_v;
-        bool is_external = ASR::is_a<ASR::ExternalSymbol_t>(*x_sym_);
-        if ( v.proc2newproc.find(ASRUtils::symbol_get_past_external(x_sym_)) != v.proc2newproc.end() ) {
-            x->m_v = resolve_new_proc(x_sym_);
-            if( is_external ) {
-                ASR::ExternalSymbol_t* x_sym_ext = ASR::down_cast<ASR::ExternalSymbol_t>(x_sym_);
-                std::string new_func_sym_name = current_scope->get_unique_name(ASRUtils::symbol_name(
-                    ASRUtils::symbol_get_past_external(x_sym_)));
-                 ASR::symbol_t* new_func_sym_ = ASR::down_cast<ASR::symbol_t>(
-                    ASR::make_ExternalSymbol_t(v.al, x_sym_->base.loc, current_scope,
-                        s2c(v.al, new_func_sym_name), x->m_v, x_sym_ext->m_module_name,
-                        x_sym_ext->m_scope_names, x_sym_ext->n_scope_names, ASRUtils::symbol_name(x->m_v),
-                        x_sym_ext->m_access));
-                v.proc2newproc[x_sym_] = {new_func_sym_, {}};
-                current_scope->add_symbol(new_func_sym_name, new_func_sym_);
-                x->m_v = new_func_sym_;
-            }
-            return ;
+        ASR::symbol_t* copied = symbol_in_copy(x->m_v);
+        if (copied != x->m_v) {
+            x->m_v = copied;
+            return;
         }
-
         edit_symbol_pointer(v)
     }
 
@@ -739,8 +659,14 @@ class EditProcedureReplacer: public ASR::BaseExprReplacer<EditProcedureReplacer>
                 // Don't replace dims when the target has more dimensions than
                 // the source (e.g., assumed-rank target with 15 empty dims).
                 if (arr->n_dims <= src_arr->n_dims) {
-                    arr->m_dims = ASRUtils::duplicate_dimensions(v.al, src_arr->m_dims, src_arr->n_dims);
-                    arr->n_dims = src_arr->n_dims;
+                    ASR::dimension_t* dims = ASRUtils::duplicate_dimensions(
+                        v.al, src_arr->m_dims, src_arr->n_dims);
+                    size_t n_dims = src_arr->n_dims;
+                    x->m_type = ASRUtils::with_changed<ASR::Array_t>(v.al,
+                        x->m_type, [&](ASR::Array_t &a) {
+                            a.m_dims = dims;
+                            a.n_dims = n_dims;
+                        });
                 }
             }
         }
@@ -910,88 +836,6 @@ class EditProcedureVisitor: public ASR::CallReplacerOnExpressionsVisitor<EditPro
         ASR::CallReplacerOnExpressionsVisitor<EditProcedureVisitor>::visit_StringFormat(x);
     }
 
-    void update_procedure_variable_type_declarations(SymbolTable* symtab) {
-        for (auto it: symtab->get_scope()) {
-            if ( ASR::is_a<ASR::Variable_t>(*it.second) &&
-                ASR::down_cast<ASR::Variable_t>(it.second)->m_type_declaration ) {
-                ASR::Variable_t* var = ASR::down_cast<ASR::Variable_t>(it.second);
-                ASR::symbol_t* resolved_type_dec = nullptr;
-                if ( v.proc2newproc.find(var->m_type_declaration) != v.proc2newproc.end() ) {
-                    resolved_type_dec = v.proc2newproc[var->m_type_declaration].first;
-                } else if ( v.proc2newproc.find(ASRUtils::symbol_get_past_external(var->m_type_declaration)) != v.proc2newproc.end() ) {
-                    resolved_type_dec = v.proc2newproc[ASRUtils::symbol_get_past_external(var->m_type_declaration)].first;
-                }
-                if ( resolved_type_dec ) {
-                    ASR::Function_t* fn = ASR::down_cast<ASR::Function_t>(resolved_type_dec);
-                    // The rewritten procedure lives in whichever scope this
-                    // pass rebuilt it into, so import it the same way the
-                    // shared Variable constructor would.
-                    ASR::symbol_t* new_type_dec = ASRUtils::import_type_declaration(
-                        v.al, resolved_type_dec, var->m_parent_symtab);
-                    if ( !ASRUtils::is_visible_from(new_type_dec, var->m_parent_symtab) &&
-                            ASR::is_a<ASR::ExternalSymbol_t>(*var->m_type_declaration) ) {
-                        // The old declaration reached the procedure through an
-                        // ExternalSymbol; the specialisation lives beside the
-                        // original, so it is reachable the very same way.
-                        ASR::ExternalSymbol_t* old_ext = ASR::down_cast<ASR::ExternalSymbol_t>(
-                            var->m_type_declaration);
-                        std::string ext_name = var->m_parent_symtab->get_unique_name(
-                            ASRUtils::symbol_name(resolved_type_dec));
-                        new_type_dec = ASR::down_cast<ASR::symbol_t>(
-                            ASR::make_ExternalSymbol_t(v.al, old_ext->base.base.loc,
-                                var->m_parent_symtab, s2c(v.al, ext_name), resolved_type_dec,
-                                old_ext->m_module_name, old_ext->m_scope_names,
-                                old_ext->n_scope_names,
-                                ASRUtils::symbol_name(resolved_type_dec), old_ext->m_access));
-                        var->m_parent_symtab->add_symbol(ext_name, new_type_dec);
-                    }
-                    var->m_type_declaration = new_type_dec;
-                    ASR::ttype_t* new_type = fn->m_function_signature;
-                    if (ASR::is_a<ASR::Pointer_t>(*var->m_type)) {
-                        new_type = ASRUtils::TYPE(ASR::make_Pointer_t(v.al, var->base.base.loc, new_type));
-                    }
-                    var->m_type = new_type;
-                }
-            }
-        }
-    }
-
-    void visit_TranslationUnit(const ASR::TranslationUnit_t& x) {
-        // In interactive mode the earlier cells' procedures were specialised
-        // again in this cell (see PassArrayByDataProcedureVisitor). Edit them
-        // the same way their own cell did, so that this cell declares them
-        // with the signature that cell compiled: a dummy procedure whose
-        // interface was specialised takes its actual argument by data.
-        for (SymbolTable* s = x.m_symtab->parent; s != nullptr; s = s->parent) {
-            if( !ASRUtils::is_tu_scope(s) ) continue;
-            SymbolTable* current_scope_copy = current_scope;
-            current_scope = s;
-            for (auto &a : s->get_scope()) {
-                if( ASR::is_a<ASR::Module_t>(*a.second) ||
-                    ASR::is_a<ASR::Function_t>(*a.second) ) {
-                    this->visit_symbol(*a.second);
-                }
-            }
-            current_scope = current_scope_copy;
-        }
-        ASR::CallReplacerOnExpressionsVisitor<EditProcedureVisitor>::visit_TranslationUnit(x);
-    }
-
-    void visit_Module(const ASR::Module_t& x) {
-        update_procedure_variable_type_declarations(x.m_symtab);
-        ASR::CallReplacerOnExpressionsVisitor<EditProcedureVisitor>::visit_Module(x);
-    }
-
-    void visit_Program(const ASR::Program_t& x) {
-        update_procedure_variable_type_declarations(x.m_symtab);
-        ASR::CallReplacerOnExpressionsVisitor<EditProcedureVisitor>::visit_Program(x);
-    }
-
-    void visit_Function(const ASR::Function_t& x) {
-        update_procedure_variable_type_declarations(x.m_symtab);
-        ASR::CallReplacerOnExpressionsVisitor<EditProcedureVisitor>::visit_Function(x);
-    }
-
 };
 
 // Copying an input to contiguous storage must not make its descriptor or
@@ -1107,7 +951,9 @@ class EditProcedureCallsVisitor : public ASR::ASRPassBaseWalkVisitor<EditProcedu
             const LCompilers::PassOptions& pass_options_):
         al(al_), v(v_), not_to_be_erased(not_to_be_erased_), pass_options(pass_options_) {}
 
-        // this is exactly the same as the one in EditProcedureReplacer
+        // The by-data copy of `old_sym`, or nullptr. A procedure nested in a
+        // copied procedure has a copy in each of them; take the one that the
+        // current scope sees.
         ASR::symbol_t* resolve_new_proc(ASR::symbol_t* old_sym) {
             ASR::symbol_t* ext_sym = ASRUtils::symbol_get_past_external(old_sym);
             if( v.proc2newproc.find(ext_sym) != v.proc2newproc.end() ) {
@@ -1126,39 +972,6 @@ class EditProcedureCallsVisitor : public ASR::ASRPassBaseWalkVisitor<EditProcedu
                 return new_sym;
             }
             return nullptr;
-        }
-
-        template <typename T>
-        void update_args_for_pass_arr_by_data_funcs_passed_as_callback(const T& x) {
-            bool args_updated = false;
-            Vec<ASR::call_arg_t> new_args;
-            new_args.reserve(al, x.n_args);
-            for ( size_t i = 0; i < x.n_args; i++ ) {
-                ASR::call_arg_t arg = x.m_args[i];
-                ASR::expr_t* expr = arg.m_value;
-                if (expr) {
-                    if (ASR::is_a<ASR::Var_t>(*expr)) {
-                        ASR::Var_t* var = ASR::down_cast<ASR::Var_t>(expr);
-                        ASR::symbol_t* sym = var->m_v;
-                        if ( v.proc2newproc.find(sym) != v.proc2newproc.end() ) {
-                            ASR::symbol_t* new_var_sym = resolve_new_proc(sym);
-                            ASR::expr_t* new_var = ASRUtils::EXPR(ASR::make_Var_t(al, var->base.base.loc, new_var_sym));
-                            {
-                                // update exisiting arg
-                                arg.m_value = new_var;
-                                arg.loc = arg.loc;
-                            }
-                            args_updated = true;
-                        }
-                    }
-                }
-                new_args.push_back(al, arg);
-            }
-            if (args_updated) {
-                T&xx = const_cast<T&>(x);
-                xx.m_args = new_args.p;
-                xx.n_args = new_args.size();
-            }
         }
 
         inline void get_dimensions(ASR::expr_t* array, Vec<ASR::expr_t*>& dims,
@@ -1321,16 +1134,6 @@ class EditProcedureCallsVisitor : public ASR::ASRPassBaseWalkVisitor<EditProcedu
                     new_args.push_back(al, orig_args[i]);
                     continue;
                 } else if (std::find(indices.begin(), indices.end(), i) == indices.end()) {
-                    ASR::expr_t* expr = orig_args[i].m_value;
-                    if (ASR::is_a<ASR::Var_t>(*expr)) {
-                        ASR::Var_t* var = ASR::down_cast<ASR::Var_t>(expr);
-                        ASR::symbol_t* sym = var->m_v;
-                        if ( v.proc2newproc.find(sym) != v.proc2newproc.end() ) {
-                            ASR::symbol_t* new_var_sym = v.proc2newproc[sym].first;
-                            ASR::expr_t* new_var = ASRUtils::EXPR(ASR::make_Var_t(al, var->base.base.loc, new_var_sym));
-                            orig_args[i].m_value = new_var;
-                        }
-                    }
                     orig_args[i].m_value = maybe_cast_class_arg_to_struct(
                         subrout_sym, i, orig_args[i].m_value);
                     // The function parameter expects PointerArray but the actual
@@ -1593,6 +1396,63 @@ class EditProcedureCallsVisitor : public ASR::ASRPassBaseWalkVisitor<EditProcedu
             current_scope = nullptr;
         }
 
+        // A host-associated explicit-shape array is a descriptor view. The
+        // dummy it is passed to is still a data pointer. Extract that pointer
+        // here: the callee was not rewritten, so the call would otherwise
+        // hand over the descriptor.
+        template <typename T>
+        void cast_descriptor_actual_to_data_pointer(T& x) {
+            if( x.m_name == nullptr ) {
+                return;
+            }
+            ASR::symbol_t* resolved = ASRUtils::symbol_get_past_external(x.m_name);
+            if( !(ASR::is_a<ASR::Function_t>(*resolved) ||
+                    ASR::is_a<ASR::StructMethodDeclaration_t>(*resolved) ||
+                    ASR::is_a<ASR::Variable_t>(*resolved)) ) {
+                return;
+            }
+            if( ASR::is_a<ASR::Variable_t>(*resolved) ) {
+                ASR::ttype_t* var_type = ASR::down_cast<ASR::Variable_t>(resolved)->m_type;
+                if( ASR::is_a<ASR::Pointer_t>(*var_type) ) {
+                    var_type = ASR::down_cast<ASR::Pointer_t>(var_type)->m_type;
+                }
+                if( !ASR::is_a<ASR::FunctionType_t>(*var_type) ) {
+                    return;
+                }
+            }
+            ASR::FunctionType_t* ft = ASRUtils::get_FunctionType(x.m_name);
+            for( size_t i = 0; i < x.n_args && i < ft->n_arg_types; i++ ) {
+                if( x.m_args[i].m_value == nullptr ) {
+                    continue;
+                }
+                ASR::ttype_t* formal = ft->m_arg_types[i];
+                if( formal == nullptr || ASRUtils::is_pointer(formal) ||
+                        ASRUtils::is_allocatable(formal) ||
+                        !ASRUtils::is_array(formal) ||
+                        ASRUtils::extract_physical_type(formal) !=
+                            ASR::array_physical_typeType::PointerArray ) {
+                    continue;
+                }
+                ASR::ttype_t* actual = ASRUtils::expr_type(x.m_args[i].m_value);
+                if( actual == nullptr || !ASRUtils::is_array(actual) ) {
+                    continue;
+                }
+                ASR::ttype_t* actual_array = ASRUtils::type_get_past_allocatable(
+                    ASRUtils::type_get_past_pointer(actual));
+                if( !ASR::is_a<ASR::Array_t>(*actual_array) ||
+                        ASR::down_cast<ASR::Array_t>(actual_array)->m_physical_type !=
+                            ASR::array_physical_typeType::DescriptorArray ) {
+                    continue;
+                }
+                ASR::ttype_t* cast_type = ASRUtils::duplicate_type(al, actual_array,
+                    nullptr, ASR::array_physical_typeType::PointerArray, true);
+                x.m_args[i].m_value = ASRUtils::EXPR(ASRUtils::make_ArrayPhysicalCast_t_util(
+                    al, x.m_args[i].m_value->base.loc, x.m_args[i].m_value,
+                    ASR::array_physical_typeType::DescriptorArray,
+                    ASR::array_physical_typeType::PointerArray, cast_type, nullptr));
+            }
+        }
+
         bool can_edit_call(ASR::call_arg_t* args, size_t n_args) {
             for ( size_t i = 0; i < n_args; i++ ) {
                 if( args[i].m_value &&
@@ -1605,19 +1465,6 @@ class EditProcedureCallsVisitor : public ASR::ASRPassBaseWalkVisitor<EditProcedu
             return true;
         }
         
-        // A dummy procedure that takes arrays by data replaces the one that
-        // took descriptors, so no procedure taking descriptors is left to
-        // call: every call has to go to the replacement.
-        bool replaces_dummy_procedure(ASR::symbol_t* sym) {
-            auto it = v.proc2newproc.find(sym);
-            if( it == v.proc2newproc.end() ) {
-                return false;
-            }
-            ASR::symbol_t* new_sym = ASRUtils::symbol_get_past_external(it->second.first);
-            return ASR::is_a<ASR::Function_t>(*new_sym) &&
-                ASRUtils::is_dummy_procedure(*ASR::down_cast<ASR::Function_t>(new_sym));
-        }
-
         static bool is_struct_method_declaration(ASR::symbol_t* const sym){
             return ASR::is_a<ASR::StructMethodDeclaration_t>(*ASRUtils::symbol_get_past_external(sym));
         }
@@ -1629,94 +1476,6 @@ class EditProcedureCallsVisitor : public ASR::ASRPassBaseWalkVisitor<EditProcedu
             bool is_external = ASR::is_a<ASR::ExternalSymbol_t>(*subrout_sym);
             subrout_sym = ASRUtils::symbol_get_past_StructMethodDeclaration(
                             ASRUtils::symbol_get_past_external(subrout_sym));
-            if(ASR::is_a<ASR::Variable_t>(*ASRUtils::symbol_get_past_external(x.m_name))){
-                // Case: procedure(cb) :: call_back (Here call_back is variable of type cb which is a function)
-                ASR::Variable_t* variable = ASR::down_cast<ASR::Variable_t>(ASRUtils::symbol_get_past_external(x.m_name));
-                ASR::symbol_t* type_dec = variable->m_type_declaration;
-                subrout_sym = ASRUtils::symbol_get_past_external(type_dec);
-
-                // check if subrout_sym is present as value in proc2newproc
-                bool is_present = false;
-                std::vector<size_t> present_indices;
-                ASR::symbol_t* original_subrout_sym = nullptr;
-                for ( auto it: v.proc2newproc ) {
-                    if (it.second.first == subrout_sym) {
-                        is_present = true;
-                        present_indices = it.second.second;
-                        original_subrout_sym = it.first;
-                        break;
-                    }
-                }
-
-                if ( v.proc2newproc.find(subrout_sym) != v.proc2newproc.end()) {
-                    ASR::symbol_t* new_x_name = nullptr;
-                    if (is_external && (v.proc2newproc.find(x.m_name) != v.proc2newproc.end())) {
-                        new_x_name = v.proc2newproc[x.m_name].first;
-                    } else {
-                        new_x_name = resolve_new_proc(x.m_name);
-                        // If the call target was an ExternalSymbol and
-                        // resolve_new_proc returned a symbol outside the
-                        // current scope (e.g. a new Variable inside a
-                        // struct's symtab), wrap it in an ExternalSymbol
-                        // so that m_name stays within the current scope.
-                        if (is_external && new_x_name != nullptr &&
-                            ASRUtils::symbol_parent_symtab(new_x_name)->get_counter() !=
-                                current_scope->get_counter()) {
-                            ASR::ExternalSymbol_t* orig_ext =
-                                ASR::down_cast<ASR::ExternalSymbol_t>(x.m_name);
-                            std::string new_ext_name = current_scope->get_unique_name(
-                                ASRUtils::symbol_name(new_x_name));
-                            ASR::symbol_t* new_ext = ASR::down_cast<ASR::symbol_t>(
-                                ASR::make_ExternalSymbol_t(al, x.m_name->base.loc,
-                                    current_scope, s2c(al, new_ext_name), new_x_name,
-                                    orig_ext->m_module_name,
-                                    orig_ext->m_scope_names, orig_ext->n_scope_names,
-                                    ASRUtils::symbol_name(new_x_name),
-                                    orig_ext->m_access));
-                            current_scope->add_symbol(new_ext_name, new_ext);
-                            new_x_name = new_ext;
-                        }
-                    }
-                    // If the variable hasn't been registered yet (e.g. due to
-                    // alphabetical visit order where an AssociateBlock or Block
-                    // containing the call is visited before this variable),
-                    // process it now so the call can be properly updated.
-                    if ( new_x_name == nullptr && !is_external &&
-                         v.proc2newproc.find((ASR::symbol_t*)variable) == v.proc2newproc.end() ) {
-                        visit_Variable(*variable);
-                        new_x_name = resolve_new_proc(x.m_name);
-                    }
-                    if ( new_x_name != nullptr ) {
-                        ASR::Function_t* new_func = ASR::down_cast<ASR::Function_t>(resolve_new_proc(subrout_sym));
-                        ASR::Variable_t* call_var = ASR::down_cast<ASR::Variable_t>(ASRUtils::symbol_get_past_external(x.m_name));
-                        ASR::ttype_t* new_type = new_func->m_function_signature;
-                        if (ASR::is_a<ASR::Pointer_t>(*call_var->m_type)) {
-                            new_type = ASRUtils::TYPE(ASR::make_Pointer_t(v.al, call_var->base.base.loc, new_type));
-                        }
-                        call_var->m_type = new_type;
-                        xx.m_name = new_x_name;
-                        xx.m_original_name = new_x_name;
-                        std::vector<size_t>& indices = v.proc2newproc[subrout_sym].second;
-                        // Self is now explicitly in call args, so no offset needed.
-                        Vec<ASR::call_arg_t> new_args = construct_new_args(subrout_sym, x.n_args, x.m_args, indices);
-                        xx.m_args = new_args.p;
-                        xx.n_args = new_args.size();
-                        return;
-                    } else if ( new_x_name == nullptr ) {
-                        std::vector<size_t>& indices = v.proc2newproc[subrout_sym].second;
-                        Vec<ASR::call_arg_t> new_args = construct_new_args(subrout_sym, x.n_args, x.m_args, indices);
-                        xx.m_args = new_args.p;
-                        xx.n_args = new_args.size();
-                        return;
-                    }
-                } else if ( is_present ) {
-                    Vec<ASR::call_arg_t> new_args = construct_new_args(original_subrout_sym, x.n_args, x.m_args, present_indices);
-                    xx.m_args = new_args.p;
-                    xx.n_args = new_args.size();
-                    return;
-                }
-            }
-
             auto inplace = v.proc2inplace.find(subrout_sym);
             if( inplace != v.proc2inplace.end() ) {
                 // The callee kept its name and symbol, so only the arguments
@@ -1728,13 +1487,15 @@ class EditProcedureCallsVisitor : public ASR::ASRPassBaseWalkVisitor<EditProcedu
                 return;
             }
             if( !can_edit_call(x.m_args, x.n_args)
-                    && !is_struct_method_declaration(x.m_name)
-                    && !replaces_dummy_procedure(subrout_sym) ) {
+                    && !is_struct_method_declaration(x.m_name) ) {
+                cast_descriptor_actual_to_data_pointer(xx);
                 not_to_be_erased.insert(subrout_sym);
                 return ;
             }
+            // A call through a procedure pointer, a dummy procedure or an
+            // interface body uses the descriptor ABI.
             if( v.proc2newproc.find(subrout_sym) == v.proc2newproc.end() ) {
-                update_args_for_pass_arr_by_data_funcs_passed_as_callback(x);
+                cast_descriptor_actual_to_data_pointer(xx);
                 return;
             }
 
@@ -1745,6 +1506,7 @@ class EditProcedureCallsVisitor : public ASR::ASRPassBaseWalkVisitor<EditProcedu
             // are available, the vtable would be inconsistent between units
             // that define vs. merely use the type.
             if (is_struct_method_declaration(x.m_name)) {
+                cast_descriptor_actual_to_data_pointer(xx);
                 not_to_be_erased.insert(subrout_sym);
                 return;
             }
@@ -1798,41 +1560,21 @@ class EditProcedureCallsVisitor : public ASR::ASRPassBaseWalkVisitor<EditProcedu
                     }
                 }
                 if( existing_sym == nullptr ) {
-                    char* new_func_sym_name_c = s2c(al, new_func_sym_name);
-                    if ( ASR::is_a<ASR::Variable_t>(*ASRUtils::symbol_get_past_external(func_ext_sym->m_external)) &&
-                         ASR::down_cast<ASR::Variable_t>(ASRUtils::symbol_get_past_external(func_ext_sym->m_external))->m_type_declaration ) {
-                        ASR::Variable_t* var = ASR::down_cast<ASR::Variable_t>(ASRUtils::symbol_get_past_external(func_ext_sym->m_external));
-                        ASR::symbol_t* type_dec_sym = current_scope->resolve_symbol(ASRUtils::symbol_name(var->m_type_declaration));
-                        std::string module_name = func_ext_sym->m_module_name;
-
-                        if ( type_dec_sym && ASR::is_a<ASR::ExternalSymbol_t>(*type_dec_sym) ) {
-                            module_name = ASR::down_cast<ASR::ExternalSymbol_t>(type_dec_sym)->m_module_name;
-                        }
-                        new_func_sym_ = ASR::down_cast<ASR::symbol_t>(
-                            ASR::make_ExternalSymbol_t(al, x.m_name->base.loc, func_ext_sym->m_parent_symtab,
-                                new_func_sym_name_c, new_func_sym, s2c(al, module_name),
-                                func_ext_sym->m_scope_names, func_ext_sym->n_scope_names,
-                                ASRUtils::symbol_name(new_func_sym),
-                                func_ext_sym->m_access));
-                    } else {
-                        new_func_sym_ = ASR::down_cast<ASR::symbol_t>(
-                            ASR::make_ExternalSymbol_t(al, x.m_name->base.loc, func_ext_sym->m_parent_symtab,
-                                new_func_sym_name_c, new_func_sym, func_ext_sym->m_module_name,
-                                func_ext_sym->m_scope_names, func_ext_sym->n_scope_names,
-                                ASRUtils::symbol_name(new_func_sym),
-                                func_ext_sym->m_access));
-                    }
-
+                    new_func_sym_ = ASR::down_cast<ASR::symbol_t>(
+                        ASR::make_ExternalSymbol_t(al, x.m_name->base.loc, func_ext_sym->m_parent_symtab,
+                            s2c(al, new_func_sym_name), new_func_sym, func_ext_sym->m_module_name,
+                            func_ext_sym->m_scope_names, func_ext_sym->n_scope_names,
+                            ASRUtils::symbol_name(new_func_sym),
+                            func_ext_sym->m_access));
                     func_ext_sym->m_parent_symtab->add_symbol(new_func_sym_name, new_func_sym_);
                 }
             }
-            if(!ASR::is_a<ASR::Variable_t>(*x.m_name) && !is_struct_method_declaration(x.m_name)){
-                xx.m_name = new_func_sym_;
-                xx.m_original_name = new_func_sym_;
-            } else if(v.proc2newproc.find(x.m_name) != v.proc2newproc.end()){
-                xx.m_name = resolve_new_proc(x.m_name);
-                xx.m_original_name = resolve_new_proc(x.m_name);
-            }
+            xx.m_name = new_func_sym_;
+            // m_name is the specialised callee: one integer extent follows
+            // each assumed-shape dummy. m_original_name stays the procedure
+            // the user wrote. Its dummy list is the Fortran signature the
+            // runtime size check names and numbers.
+            xx.m_original_name = subrout_sym;
             xx.m_args = new_args.p;
             xx.n_args = new_args.size();
         }
@@ -1943,114 +1685,8 @@ class EditProcedureCallsVisitor : public ASR::ASRPassBaseWalkVisitor<EditProcedu
             visit_Call(x);
         }
 
-        void visit_Variable(const ASR::Variable_t &x) {
-            if (v.proc2newproc.find((ASR::symbol_t*) &x) != v.proc2newproc.end()){
-                return;
-            }
-            // Case: procedure(cb) :: call_back (Here call_back is variable of type cb which is a function)
-            ASR::symbol_t* type_dec = x.m_type_declaration;
-            if (v.proc2newproc.find(ASRUtils::symbol_get_past_external(type_dec)) != v.proc2newproc.end() &&
-                    v.proc2newproc.find(type_dec) == v.proc2newproc.end()){
-                ASR::symbol_t* new_func = resolve_new_proc(ASRUtils::symbol_get_past_external(type_dec));
-                ASR::ExternalSymbol_t* x_sym_ext = ASR::down_cast<ASR::ExternalSymbol_t>(type_dec);
-                std::string new_func_sym_name = x_sym_ext->m_parent_symtab->get_unique_name(ASRUtils::symbol_name(
-                    ASRUtils::symbol_get_past_external(type_dec)));
-                ASR::symbol_t* new_func_sym_ = ASR::down_cast<ASR::symbol_t>(
-                    ASR::make_ExternalSymbol_t(v.al, type_dec->base.loc, x_sym_ext->m_parent_symtab,
-                        s2c(v.al, new_func_sym_name), new_func, x_sym_ext->m_module_name,
-                        x_sym_ext->m_scope_names, x_sym_ext->n_scope_names, ASRUtils::symbol_name(new_func),
-                        x_sym_ext->m_access));
-                v.proc2newproc[type_dec] = {new_func_sym_, {}};
-                x_sym_ext->m_parent_symtab->add_symbol(new_func_sym_name, new_func_sym_);
-            }
-            if(type_dec && v.proc2newproc.find(type_dec) != v.proc2newproc.end() &&
-                ASR::is_a<ASR::Function_t>(*ASRUtils::symbol_get_past_external(type_dec))){
-                ASR::symbol_t* new_sym = resolve_new_proc(type_dec);
-                if ( new_sym == nullptr ) {
-                    return;
-                }
-                ASR::expr_t* sym_val = x.m_symbolic_value;
-                ASR::expr_t* m_val = x.m_value;
-                ASR::Function_t * subrout = ASR::down_cast<ASR::Function_t>(ASRUtils::symbol_get_past_external(new_sym));
-                if (x.m_symbolic_value && ASR::is_a<ASR::PointerNullConstant_t>(*x.m_symbolic_value)) {
-                    ASR::PointerNullConstant_t* pnc = ASR::down_cast<ASR::PointerNullConstant_t>(x.m_symbolic_value);
-                    pnc->m_type = subrout->m_function_signature;
-                    sym_val = (ASR::expr_t*) pnc;
-                }
-                if (x.m_value && ASR::is_a<ASR::PointerNullConstant_t>(*x.m_value)) {
-                    ASR::PointerNullConstant_t* pnc = ASR::down_cast<ASR::PointerNullConstant_t>(x.m_value);
-                    pnc->m_type = subrout->m_function_signature;
-                    m_val = (ASR::expr_t*) pnc;
-                }
-                std::string new_sym_name = x.m_parent_symtab->get_unique_name(x.m_name);
-                ASR::ttype_t* new_var_type = subrout->m_function_signature;
-                // A member of a host frame (see nested_vars) refers to a
-                // procedure variable of the host
-                bool reference = ASRUtils::is_reference(x.m_type);
-                ASR::ttype_t* var_type = reference
-                    ? ASR::down_cast<ASR::Reference_t>(x.m_type)->m_type : x.m_type;
-                if (ASR::is_a<ASR::Pointer_t>(*var_type)) {
-                    new_var_type = ASRUtils::TYPE(ASR::make_Pointer_t(v.al, x.base.base.loc, new_var_type));
-                }
-                if (reference) {
-                    new_var_type = ASRUtils::TYPE(ASR::make_Reference_t(v.al,
-                        x.base.base.loc, new_var_type));
-                }
-                ASR::symbol_t* new_func_sym_ = ASR::down_cast<ASR::symbol_t>(
-                    ASRUtils::make_Variable_t_util(v.al, x.base.base.loc, x.m_parent_symtab, s2c(v.al, new_sym_name),
-                        x.m_dependencies, x.n_dependencies, x.m_intent,
-                        sym_val, m_val, x.m_storage, new_var_type,
-                        new_sym, x.m_abi, x.m_access, x.m_presence, x.m_value_attr,
-                        x.m_target_attr, x.m_contiguous_attr, x.m_bindc_name,
-                        x.m_is_volatile, x.m_is_asynchronous, x.m_is_protected, x.m_pass_attr, x.m_self_argument));
-                v.proc2newproc[(ASR::symbol_t *) &x] = {new_func_sym_, {}};
-                x.m_parent_symtab->add_symbol(new_sym_name, new_func_sym_);
-                not_to_be_erased.insert(new_func_sym_);
-            }
-            ASR::ASRPassBaseWalkVisitor<EditProcedureCallsVisitor>::visit_Variable(x);
-        }
-
-        void visit_StructInstanceMember(const ASR::StructInstanceMember_t &x) {
-            //Case: prob % calfun => temp_calfun (where calfun is procedure variable)
-            ASR::ASRPassBaseWalkVisitor<EditProcedureCallsVisitor>::visit_StructInstanceMember(x);
-            if (v.proc2newproc.find(ASRUtils::symbol_get_past_external(x.m_m)) != v.proc2newproc.end()) {
-                ASR::symbol_t* new_func_sym_ = x.m_m;
-                if (ASR::is_a<ASR::ExternalSymbol_t>(*x.m_m)) {
-                    ASR::symbol_t* new_func = v.proc2newproc[ASRUtils::symbol_get_past_external(x.m_m)].first;
-                    ASR::ExternalSymbol_t* x_sym_ext = ASR::down_cast<ASR::ExternalSymbol_t>(x.m_m);
-                    // Use current_scope when the ExternalSymbol's parent
-                    // symtab differs (e.g. in duplicated functions where
-                    // m_m was not remapped by EditProcedureVisitor).
-                    SymbolTable* target_scope = x_sym_ext->m_parent_symtab;
-                    if (target_scope->get_counter() != current_scope->get_counter()) {
-                        target_scope = current_scope;
-                    }
-                    std::string new_func_sym_name = target_scope->get_unique_name(ASRUtils::symbol_name(x.m_m));
-                    new_func_sym_ = ASR::down_cast<ASR::symbol_t>(
-                        ASR::make_ExternalSymbol_t(v.al, x.m_m->base.loc, target_scope,
-                            s2c(v.al, new_func_sym_name), new_func, x_sym_ext->m_module_name,
-                            x_sym_ext->m_scope_names, x_sym_ext->n_scope_names, ASRUtils::symbol_name(new_func),
-                            x_sym_ext->m_access));
-                    v.proc2newproc[x.m_m] = {new_func_sym_, {}};
-                    target_scope->add_symbol(new_func_sym_name, new_func_sym_);
-                } else if (ASR::is_a<ASR::Variable_t>(*x.m_m)) {
-                    new_func_sym_ = v.proc2newproc[x.m_m].first;
-                }
-                ASR::StructInstanceMember_t& sim = const_cast<ASR::StructInstanceMember_t&>(x);
-                sim.m_m = new_func_sym_;
-                sim.m_type = ASRUtils::symbol_type(new_func_sym_);
-                // A member of Reference type designates the variable it
-                // refers to
-                if (ASRUtils::is_reference(sim.m_type)) {
-                    sim.m_type = ASR::down_cast<ASR::Reference_t>(sim.m_type)->m_type;
-                }
-            }
-        }
-
         void visit_Struct(const ASR::Struct_t &x) {
-            //just to update names of changed symbols of Struct
             ASR::ASRPassBaseWalkVisitor<EditProcedureCallsVisitor>::visit_Struct(x);
-            ASR::Struct_t& ss = const_cast<ASR::Struct_t&>(x);
             // FINAL procedures are referenced by the type, rather than by
             // an explicit call. Keep their original descriptor interface for
             // finalization; a data-only specialization cannot replace it.
@@ -2062,47 +1698,38 @@ class EditProcedureCallsVisitor : public ASR::ASRPassBaseWalkVisitor<EditProcedu
                         ASRUtils::symbol_get_past_external(final_sym));
                 }
             }
-            for (size_t i = 0; i < x.n_members; i++) {
-                ASR::symbol_t* old_sym = x.m_symtab->get_symbol(x.m_members[i]);
-                if (v.proc2newproc.find(old_sym) != v.proc2newproc.end()) {
-                    ss.m_members[i] = ASRUtils::symbol_name(v.proc2newproc[old_sym].first);
-                }
-            }
         }
 
+        // A procedure named as a value (an actual argument, a pointer target
+        // or c_funloc) is called through its descriptor entry, so keep it.
         void visit_Var(const ASR::Var_t &x) {
-            if (v.proc2newproc.find(x.m_v) != v.proc2newproc.end()){
-                ASR::symbol_t* new_sym = v.proc2newproc[x.m_v].first;
-                ASR::Var_t& vv = const_cast<ASR::Var_t&>(x);
-                vv.m_v = new_sym;
-                return;
+            keep(x.m_v);
+        }
+
+        // A procedure whose interface a procedure pointer or a dummy procedure
+        // takes (`procedure(f)`) declares the type of that entity.
+        void visit_Variable(const ASR::Variable_t &x) {
+            if (x.m_type_declaration) {
+                keep(x.m_type_declaration);
             }
-            if (ASR::is_a<ASR::ExternalSymbol_t>(*x.m_v) &&
-                v.proc2newproc.find(ASRUtils::symbol_get_past_external(x.m_v)) != v.proc2newproc.end()) {
-                ASR::symbol_t* new_func_sym_ = x.m_v;
-                ASR::symbol_t* new_func = v.proc2newproc[ASRUtils::symbol_get_past_external(x.m_v)].first;
-                ASR::ExternalSymbol_t* x_sym_ext = ASR::down_cast<ASR::ExternalSymbol_t>(x.m_v);
-                std::string new_func_sym_name = x_sym_ext->m_parent_symtab->get_unique_name(ASRUtils::symbol_name(x.m_v));
-                new_func_sym_ = ASR::down_cast<ASR::symbol_t>(
-                    ASR::make_ExternalSymbol_t(v.al, x.m_v->base.loc, x_sym_ext->m_parent_symtab,
-                        s2c(v.al, new_func_sym_name), new_func, x_sym_ext->m_module_name,
-                        x_sym_ext->m_scope_names, x_sym_ext->n_scope_names, ASRUtils::symbol_name(new_func),
-                        x_sym_ext->m_access));
-                v.proc2newproc[x.m_v] = {new_func_sym_, {}};
-                x_sym_ext->m_parent_symtab->add_symbol(new_func_sym_name, new_func_sym_);
-                ASR::Var_t& vv = const_cast<ASR::Var_t&>(x);
-                vv.m_v = new_func_sym_;
+            ASR::ASRPassBaseWalkVisitor<EditProcedureCallsVisitor>::visit_Variable(x);
+        }
+
+        void keep(ASR::symbol_t* sym) {
+            sym = ASRUtils::symbol_get_past_external(sym);
+            if (v.proc2newproc.find(sym) != v.proc2newproc.end()) {
+                not_to_be_erased.insert(sym);
             }
         }
 };
 
 /*
 Since the above visitors have replaced procedure and calls to those procedures
-with arrays as arguments, we don't need the original ones anymore. So we remove
-them from the ASR. The reason to do this is that some backends like WASM don't
-have support for accepting and returning arrays via array descriptors. Therefore,
-they cannot generate code for such functions. To avoid backends like WASM from failing
-we remove those functions by implementing and calling the following visitor.
+with arrays as arguments, backends must not compile the descriptor originals:
+WASM cannot accept or return arrays via descriptors. The original stays in
+its symbol table as an abstract interface. A call's m_original_name points at
+it, and ASR text resolves a symbol by the name in that table. Backends skip
+an abstract interface and emit the specialised procedure only.
 */
 class RemoveArrayByDescriptorProceduresVisitor : public PassUtils::PassVisitor<RemoveArrayByDescriptorProceduresVisitor>
 {
@@ -2157,6 +1784,88 @@ class RemoveArrayByDescriptorProceduresVisitor : public PassUtils::PassVisitor<R
             return false;
         }
 
+        // Other object files can link only to a public external procedure with a body.
+        static bool is_linkable_external_procedure(SymbolTable* scope,
+                ASR::symbol_t* sym) {
+            if (!ASRUtils::is_tu_scope(scope) || !ASR::is_a<ASR::Function_t>(*sym)) {
+                return false;
+            }
+            ASR::Function_t* fn = ASR::down_cast<ASR::Function_t>(sym);
+            if (fn->m_access == ASR::accessType::Private) {
+                return false;
+            }
+            if (ASRUtils::get_FunctionType(fn)->m_deftype
+                    != ASR::deftypeType::Implementation) {
+                return false;
+            }
+            // Compiler-made helpers are not part of the link interface.
+            return fn->m_start_name != nullptr
+                || !ASRUtils::is_compiler_generated_name(fn->m_name);
+        }
+
+        // `sym` as reached by walking from a component up to `old_proc`,
+        // looked up along the same names in `new_proc`.
+        static ASR::symbol_t* corresponding_symbol(ASR::symbol_t* sym,
+                ASR::symbol_t* old_proc, ASR::symbol_t* new_proc) {
+            std::vector<std::string> path;
+            ASR::symbol_t* s = sym;
+            while (s != nullptr && s != old_proc) {
+                path.push_back(ASRUtils::symbol_name(s));
+                s = ASRUtils::get_asr_owner(s);
+            }
+            if (s != old_proc) {
+                return nullptr;
+            }
+            SymbolTable* scope = ASRUtils::symbol_symtab(new_proc);
+            for (size_t i = path.size(); i > 0; i--) {
+                if (scope == nullptr) {
+                    return nullptr;
+                }
+                ASR::symbol_t* resolved = scope->get_symbol(path[i - 1]);
+                if (resolved == nullptr) {
+                    return nullptr;
+                }
+                if (i == 1) {
+                    return resolved;
+                }
+                scope = ASRUtils::symbol_symtab(resolved);
+            }
+            return nullptr;
+        }
+
+        // A component of a procedure-local derived type is named from the
+        // enclosing module, with a scope path through the procedure. The
+        // specialised procedure has its own copy of the type. Once the
+        // original procedure is removed, that module symbol has to name
+        // the copy.
+        void retarget_local_type_members(SymbolTable* scope,
+                ASR::symbol_t* old_proc, ASR::symbol_t* new_proc) {
+            for (SymbolTable* s = scope; s != nullptr; s = s->parent) {
+                for (auto& item : s->get_scope()) {
+                    if (!ASR::is_a<ASR::ExternalSymbol_t>(*item.second)) {
+                        continue;
+                    }
+                    ASR::ExternalSymbol_t* e = ASR::down_cast<ASR::ExternalSymbol_t>(
+                        item.second);
+                    if (e->m_external == nullptr) {
+                        continue;
+                    }
+                    ASR::symbol_t* target = ASRUtils::symbol_get_past_external(
+                        e->m_external);
+                    ASR::symbol_t* owner = ASRUtils::get_asr_owner(target);
+                    if (owner == nullptr || !ASR::is_a<ASR::Struct_t>(*owner)) {
+                        continue;
+                    }
+                    ASR::symbol_t* repl = corresponding_symbol(target, old_proc, new_proc);
+                    if (repl == nullptr) {
+                        continue;
+                    }
+                    e->m_external = repl;
+                    ASRUtils::set_struct_member_owner_path(al, e);
+                }
+            }
+        }
+
     public:
 
         RemoveArrayByDescriptorProceduresVisitor(Allocator& al_, PassArrayByDataProcedureVisitor& v_,
@@ -2207,64 +1916,41 @@ class RemoveArrayByDescriptorProceduresVisitor : public PassUtils::PassVisitor<R
                     if (not_to_be_erased.find(item.second) != not_to_be_erased.end()) {
                         continue;
                     }
-                    if (skip_removal && keep_for_a_later_unit(
+                    if ((skip_removal && keep_for_a_later_unit(
+                            current_scope, item.second))
+                            || is_linkable_external_procedure(
                             current_scope, item.second)) {
-                        // Separate compilation or an interactive cell: another
-                        // unit or a later cell can link to this user-written
-                        // module or top-level procedure, so its descriptor
-                        // original has to stay.
                         continue;
                     }
-                    // If this function is in a submodule, check if the parent
-                    // module's counterpart is protected (referenced by an SMD).
-                    // The submodule provides the body for the parent module's
-                    // interface function, so it must not be erased either.
+                    // The implementation of a separate module procedure in a
+                    // submodule is the entry that its interface names, so it
+                    // is never removed: callers outside the submodule reach
+                    // it through that interface.
                     bool protect = false;
                     ASR::asr_t* owner = current_scope->asr_owner;
                     if (ASR::is_a<ASR::symbol_t>(*owner)) {
                         ASR::symbol_t* owner_sym = ASR::down_cast<ASR::symbol_t>(owner);
                         if (ASR::is_a<ASR::Module_t>(*owner_sym)) {
                             ASR::Module_t* mod = ASR::down_cast<ASR::Module_t>(owner_sym);
-                            if (mod->m_parent_module && std::strlen(mod->m_parent_module) > 0) {
-                                ASR::symbol_t* parent_mod_sym =
-                                    current_scope->parent->resolve_symbol(mod->m_parent_module);
-                                if (parent_mod_sym && ASR::is_a<ASR::Module_t>(*parent_mod_sym)) {
-                                    ASR::Module_t* parent_mod = ASR::down_cast<ASR::Module_t>(parent_mod_sym);
-                                    ASR::symbol_t* parent_func =
-                                        parent_mod->m_symtab->resolve_symbol(item.first);
-                                    if (parent_func &&
-                                            not_to_be_erased.find(parent_func) != not_to_be_erased.end()) {
-                                        protect = true;
-                                    }
-                                    // Also check if any Struct in the parent
-                                    // module has an SMD referencing this
-                                    // function. When compiling a submodule,
-                                    // the Struct is only reachable through
-                                    // ExternalSymbols so
-                                    // visit_StructMethodDeclaration may not
-                                    // have been called.
-                                    if (!protect && parent_func) {
-                                        for (auto &sym_item : parent_mod->m_symtab->get_scope()) {
-                                            if (!ASR::is_a<ASR::Struct_t>(*sym_item.second)) continue;
-                                            ASR::Struct_t* st = ASR::down_cast<ASR::Struct_t>(sym_item.second);
-                                            for (auto &st_item : st->m_symtab->get_scope()) {
-                                                if (!ASR::is_a<ASR::StructMethodDeclaration_t>(*st_item.second)) continue;
-                                                ASR::StructMethodDeclaration_t* smd =
-                                                    ASR::down_cast<ASR::StructMethodDeclaration_t>(st_item.second);
-                                                if (ASRUtils::symbol_get_past_external(smd->m_proc) == parent_func) {
-                                                    protect = true;
-                                                    break;
-                                                }
-                                            }
-                                            if (protect) break;
-                                        }
-                                    }
-                                }
-                            }
+                            protect = declared_module_interface(current_scope->parent,
+                                mod->m_parent_module, item.first) != nullptr;
                         }
                     }
                     if (!protect) {
-                        current_scope->erase_symbol(item.first);
+                        auto it = v.proc2newproc.find(item.second);
+                        if (it != v.proc2newproc.end()) {
+                            retarget_local_type_members(current_scope,
+                                item.second, it->second.first);
+                        }
+                        // `item.second` is the procedure. A scope that only
+                        // has an ExternalSymbol of that name still drops
+                        // that symbol, as before. The procedure itself stays,
+                        // as an abstract interface, in the scope that owns it.
+                        if (current_scope->get_symbol(item.first) == item.second) {
+                            retain_fortran_signature(item.second);
+                        } else {
+                            current_scope->erase_symbol(item.first);
+                        }
                     }
                 }
             }
@@ -2311,6 +1997,36 @@ class RemoveArrayByDescriptorProceduresVisitor : public PassUtils::PassVisitor<R
             visit_Unit(x);
         }
 
+        // Keep the Fortran dummy list under the name the user wrote, without
+        // a body. m_original_name refers to this symbol by that name.
+        void retain_fortran_signature(ASR::symbol_t *sym) {
+            if (sym == nullptr || !ASR::is_a<ASR::Function_t>(*sym)) {
+                return;
+            }
+            ASR::Function_t *fn = ASR::down_cast<ASR::Function_t>(sym);
+            if (ASRUtils::is_abstract_interface(*fn)) {
+                return;
+            }
+            ASR::FunctionType_t *ftype = ASRUtils::get_FunctionType(fn);
+            fn->m_function_signature = ASRUtils::TYPE(
+                ASRUtils::make_FunctionType_t_util(
+                    al, ftype->base.base.loc, fn->m_args, fn->n_args,
+                    fn->m_return_var, ftype->m_abi,
+                    ASR::deftypeType::Interface, ftype->m_bindc_name,
+                    ftype->m_elemental, ftype->m_pure, ftype->m_module,
+                    ftype->m_inline, ftype->m_static, ftype->m_restrictions,
+                    ftype->n_restrictions, ftype->m_is_restriction,
+                    fn->m_symtab->parent, ftype->m_exec_space));
+            if (fn->m_interface_body == nullptr) {
+                fn->m_interface_body = al.make_new<ASR::interface_body_t>();
+                fn->m_interface_body->loc = fn->base.base.loc;
+            }
+            fn->m_interface_body->m_abstract = true;
+            fn->m_body = nullptr;
+            fn->n_body = 0;
+            fn->m_gpu = nullptr;
+        }
+
         // Note: We intentionally do NOT update m_proc to the ____N version.
         // The vtable is linkonce_odr and must reference the original
         // (descriptor-based) functions so it stays identical across all
@@ -2327,162 +2043,6 @@ class RemoveArrayByDescriptorProceduresVisitor : public PassUtils::PassVisitor<R
         }
 };
 
-/*
-    When pass_array_by_data transforms a callback interface (e.g. `cb`) but the
-    actual function passed through it (e.g. `f`) cannot be transformed (its body
-    contains reshape), the procedure variable's type would be updated to the
-    transformed interface while the actual function keeps its original signature.
-    This causes an LLVM IR type mismatch at the call site.
-
-    This visitor detects such mismatches after PassArrayByDataProcedureVisitor
-    has populated proc2newproc, and removes the offending interface entries
-    before EditProcedureVisitor updates type declarations.
- */
-class CallbackMismatchCleanup : public ASR::BaseWalkVisitor<CallbackMismatchCleanup> {
-public:
-    PassArrayByDataProcedureVisitor& v;
-    std::set<ASR::symbol_t*> to_remove;
-    std::map<ASR::symbol_t*, std::set<ASR::symbol_t*>> iface_to_assigned;
-
-    CallbackMismatchCleanup(PassArrayByDataProcedureVisitor& v_) : v(v_) {}
-
-    void check_callback_args(ASR::symbol_t* callee_name,
-                             ASR::call_arg_t* args, size_t n_args) {
-        ASR::symbol_t* callee_sym = ASRUtils::symbol_get_past_external(callee_name);
-        if (!ASR::is_a<ASR::Function_t>(*callee_sym)) return;
-        ASR::Function_t* callee = ASR::down_cast<ASR::Function_t>(callee_sym);
-
-        for (size_t i = 0; i < n_args && i < callee->n_args; i++) {
-            if (!args[i].m_value) continue;
-            if (!ASR::is_a<ASR::Var_t>(*args[i].m_value)) continue;
-
-            ASR::symbol_t* arg_sym = ASR::down_cast<ASR::Var_t>(
-                args[i].m_value)->m_v;
-            ASR::symbol_t* arg_resolved = ASRUtils::symbol_get_past_external(
-                arg_sym);
-
-            // Is the argument a function being passed as a callback?
-            if (!ASR::is_a<ASR::Function_t>(*arg_resolved)) continue;
-            // Was this function NOT transformed?
-            if (v.proc2newproc.find(arg_resolved) != v.proc2newproc.end()) continue;
-
-            // Get the corresponding parameter's type_declaration (the interface)
-            if (!ASR::is_a<ASR::Var_t>(*callee->m_args[i])) continue;
-            ASR::symbol_t* param_sym = ASR::down_cast<ASR::Var_t>(
-                callee->m_args[i])->m_v;
-            if (!ASR::is_a<ASR::Variable_t>(*param_sym)) continue;
-            ASR::Variable_t* param = ASR::down_cast<ASR::Variable_t>(param_sym);
-            if (!param->m_type_declaration) continue;
-
-            ASR::symbol_t* type_decl = ASRUtils::symbol_get_past_external(
-                param->m_type_declaration);
-
-            // If the interface WAS transformed → mismatch
-            if (v.proc2newproc.find(type_decl) != v.proc2newproc.end()) {
-                to_remove.insert(type_decl);
-            }
-        }
-    }
-    static ASR::symbol_t* get_slot_iface(ASR::expr_t* target) {
-        ASR::symbol_t* slot_var = nullptr;
-        if (ASR::is_a<ASR::StructInstanceMember_t>(*target)) {
-            slot_var = ASR::down_cast<ASR::StructInstanceMember_t>(target)->m_m;
-        } else if (ASR::is_a<ASR::Var_t>(*target)) {
-            slot_var = ASR::down_cast<ASR::Var_t>(target)->m_v;
-        } else {
-            return nullptr;
-        }
-        ASR::symbol_t* resolved = ASRUtils::symbol_get_past_external(slot_var);
-        if (!resolved || !ASR::is_a<ASR::Variable_t>(*resolved)) return nullptr;
-        ASR::Variable_t* var = ASR::down_cast<ASR::Variable_t>(resolved);
-        if (!var->m_type_declaration) return nullptr;
-        ASR::symbol_t* iface = ASRUtils::symbol_get_past_external(
-            var->m_type_declaration);
-        if (!iface || !ASR::is_a<ASR::Function_t>(*iface)) return nullptr;
-        return iface;
-    }
-
-    static ASR::symbol_t* get_rhs_function(ASR::expr_t* value) {
-        if (!value || !ASR::is_a<ASR::Var_t>(*value)) return nullptr;
-        ASR::symbol_t* sym = ASR::down_cast<ASR::Var_t>(value)->m_v;
-        ASR::symbol_t* resolved = ASRUtils::symbol_get_past_external(sym);
-        if (!resolved || !ASR::is_a<ASR::Function_t>(*resolved)) return nullptr;
-        return resolved;
-    }
-
-    void record_assignment(ASR::expr_t* target, ASR::expr_t* value) {
-        ASR::symbol_t* iface = get_slot_iface(target);
-        ASR::symbol_t* fn = get_rhs_function(value);
-        if (iface && fn) {
-            iface_to_assigned[iface].insert(fn);
-        }
-    }
-
-    void visit_Associate(const ASR::Associate_t& x) {
-        record_assignment(x.m_target, x.m_value);
-        BaseWalkVisitor::visit_Associate(x);
-    }
-
-    void visit_Variable(const ASR::Variable_t& x) {
-        // Capture default initialisation `procedure(iface), pointer :: p => f`.
-        if (x.m_type_declaration && x.m_symbolic_value) {
-            ASR::symbol_t* iface = ASRUtils::symbol_get_past_external(
-                x.m_type_declaration);
-            if (iface && ASR::is_a<ASR::Function_t>(*iface)) {
-                ASR::symbol_t* fn = get_rhs_function(x.m_symbolic_value);
-                if (fn) {
-                    iface_to_assigned[iface].insert(fn);
-                }
-            }
-        }
-        BaseWalkVisitor::visit_Variable(x);
-    }
-
-    void visit_SubroutineCall(const ASR::SubroutineCall_t& x) {
-        check_callback_args(x.m_name, x.m_args, x.n_args);
-        BaseWalkVisitor::visit_SubroutineCall(x);
-    }
-
-    void visit_FunctionCall(const ASR::FunctionCall_t& x) {
-        check_callback_args(x.m_name, x.m_args, x.n_args);
-        BaseWalkVisitor::visit_FunctionCall(x);
-    }
-
-    void resolve_pointer_assignment_groups() {
-        for (auto& kv : iface_to_assigned) {
-            ASR::symbol_t* iface = kv.first;
-            bool any_untransformable = false;
-            for (ASR::symbol_t* fn : kv.second) {
-                if (v.proc2newproc.find(fn) == v.proc2newproc.end()) {
-                    any_untransformable = true;
-                    break;
-                }
-            }
-            if (!any_untransformable) continue;
-            if (v.proc2newproc.find(iface) != v.proc2newproc.end()) {
-                to_remove.insert(iface);
-            }
-            for (ASR::symbol_t* fn : kv.second) {
-                if (v.proc2newproc.find(fn) != v.proc2newproc.end()) {
-                    to_remove.insert(fn);
-                }
-            }
-        }
-    }
-
-    void apply() {
-        resolve_pointer_assignment_groups();
-        for (ASR::symbol_t* sym : to_remove) {
-            ASR::Function_t* new_func = ASR::down_cast<ASR::Function_t>(
-                v.proc2newproc[sym].first);
-            SymbolTable* scope = new_func->m_symtab->parent;
-            scope->erase_symbol(std::string(new_func->m_name));
-            v.newprocs.erase(v.proc2newproc[sym].first);
-            v.proc2newproc.erase(sym);
-        }
-    }
-};
-
 void pass_array_by_data(Allocator &al, ASR::TranslationUnit_t &unit,
                         const LCompilers::PassOptions& pass_options) {
     PassArrayByDataProcedureVisitor v(al, pass_options);
@@ -2492,19 +2052,18 @@ void pass_array_by_data(Allocator &al, ASR::TranslationUnit_t &unit,
         v.device_descriptor_dummies = std::move(d.kept);
     }
     v.visit_TranslationUnit(unit);
-    CallbackMismatchCleanup cleanup(v);
-    cleanup.visit_TranslationUnit(unit);
-    cleanup.apply();
     EditProcedureVisitor e(v);
     e.visit_TranslationUnit(unit);
     std::set<ASR::symbol_t*> not_to_be_erased;
     EditProcedureCallsVisitor u(al, v, not_to_be_erased, pass_options);
     u.visit_TranslationUnit(unit);
     /*
-        RemoveArrayByDescriptorProceduresVisitor removes original (descriptor-
-        based) procedures that have been replaced by ____N versions, unless
-        skip_removal is set (separate-compilation mode, where other compilation
-        units may still reference the originals).
+        RemoveArrayByDescriptorProceduresVisitor turns original (descriptor-
+        based) procedures that have been replaced by ____N versions into
+        abstract interfaces. The name stays resolvable for m_original_name.
+        It keeps public external procedures with a body, which other object files link
+        to by name, and with skip_removal set (separate-compilation mode) also
+        module procedures, which other compilation units may still reference.
 
         Note: StructMethodDeclaration.m_proc is intentionally NOT updated to
         point to the ____N version.  The vtable uses linkonce_odr linkage and

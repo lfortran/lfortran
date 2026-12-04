@@ -1,0 +1,5 @@
+C preprocessor error: missing binary operator before token 'print'
+  --> tests/errors/cpp_err15.f90:10:7
+   |
+10 | #if 1 print *, "leaked"
+   |       ^^^^^ 

@@ -1,0 +1,13 @@
+{
+    "basename": "gpu_cuda_kernel-gpu_lanes_scattered_02-163292c",
+    "cmd": "lfortran --no-color --gpu=cuda --show-gpu-kernel-source {infile}",
+    "infile": "tests/../integration_tests/gpu_lanes_scattered_02.f90",
+    "infile_hash": "eca54555d50def8547147ac47432ae624785c66d59b292daaf3eeef0",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": "gpu_cuda_kernel-gpu_lanes_scattered_02-163292c.stdout",
+    "stdout_hash": "f38dae17c36377f27d40c3cd6960949b012c8650e763c2a5312d8410",
+    "stderr": null,
+    "stderr_hash": null,
+    "returncode": 0
+}

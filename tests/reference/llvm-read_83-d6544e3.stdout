@@ -282,7 +282,7 @@ define i32 @main(i32 %0, i8** %1) {
   %9 = alloca i32, align 4
   %10 = alloca i32, align 4
   %11 = alloca i32, align 4
-  %call_arg_value2 = alloca i64, align 8
+  %call_arg_value5 = alloca i64, align 8
   %12 = call i8* @_lfortran_get_default_allocator()
   %call_arg_value1 = alloca i64, align 8
   %call_arg_value = alloca i32, align 4
@@ -305,114 +305,126 @@ define i32 @main(i32 %0, i8** %1) {
   %19 = load i64, i64* %call_arg_value1, align 8
   call void @_lcompilers_get_command_argument_(i32* %call_arg_value, i8* %18, i64 %19)
   %20 = getelementptr %string_descriptor, %string_descriptor* %__libasr__created__var__0_return_slot, i32 0, i32 0
-  %21 = getelementptr %string_descriptor, %string_descriptor* %__libasr__created__var__0_return_slot, i32 0, i32 1
-  %22 = load i8*, i8** %20, align 8
-  call void @_lfortran_free_alloc(i8* %12, i8* %22)
-  store i8* null, i8** %20, align 8
-  store i64 0, i64* %21, align 8
-  %23 = getelementptr %string_descriptor, %string_descriptor* %empty_read, i32 0, i32 0
-  %24 = load i8*, i8** %23, align 8
-  store i64 32, i64* %call_arg_value1, align 8
-  %25 = load i64, i64* %call_arg_value1, align 8
-  %26 = call i32 @_lcompilers_len_trim_str(i8* %24, i64 %25)
-  %27 = getelementptr %string_descriptor, %string_descriptor* %__libasr__created__var__0_return_slot, i32 0, i32 0
-  %28 = load i8*, i8** %27, align 8
-  %29 = icmp ne i8* %28, null
-  br i1 %29, label %then, label %else
+  %21 = load i8*, i8** %20, align 8
+  %22 = icmp ne i8* %21, null
+  br i1 %22, label %then, label %else
 
 then:                                             ; preds = %.entry
-  call void (i8*, ...) @_lcompilers_print_error(i8* getelementptr inbounds ([51 x i8], [51 x i8]* @__Wrong_allocation, i32 0, i32 0))
-  call void @exit(i32 1)
+  %23 = getelementptr %string_descriptor, %string_descriptor* %__libasr__created__var__0_return_slot, i32 0, i32 0
+  %24 = getelementptr %string_descriptor, %string_descriptor* %__libasr__created__var__0_return_slot, i32 0, i32 1
+  %25 = load i8*, i8** %23, align 8
+  call void @_lfortran_free_alloc(i8* %12, i8* %25)
+  store i8* null, i8** %23, align 8
+  store i64 0, i64* %24, align 8
   br label %ifcont
 
 else:                                             ; preds = %.entry
   br label %ifcont
 
 ifcont:                                           ; preds = %else, %then
-  %30 = getelementptr %string_descriptor, %string_descriptor* %__libasr__created__var__0_return_slot, i32 0, i32 0
-  %31 = sext i32 %26 to i64
-  %32 = call i8* @_lfortran_get_default_allocator()
-  %33 = call i8* @_lfortran_string_malloc_alloc(i8* %32, i64 %31)
-  store i8* %33, i8** %30, align 8
-  %34 = getelementptr %string_descriptor, %string_descriptor* %__libasr__created__var__0_return_slot, i32 0, i32 1
-  %35 = sext i32 %26 to i64
-  store i64 %35, i64* %34, align 8
-  %36 = getelementptr %string_descriptor, %string_descriptor* %empty_read, i32 0, i32 0
-  %37 = load i8*, i8** %36, align 8
-  %38 = getelementptr %string_descriptor, %string_descriptor* %__libasr__created__var__0_return_slot, i32 0, i32 0
-  %39 = load i8*, i8** %38, align 8
+  %26 = getelementptr %string_descriptor, %string_descriptor* %empty_read, i32 0, i32 0
+  %27 = load i8*, i8** %26, align 8
   store i64 32, i64* %call_arg_value1, align 8
-  %40 = load i64, i64* %call_arg_value1, align 8
-  %41 = getelementptr %string_descriptor, %string_descriptor* %__libasr__created__var__0_return_slot, i32 0, i32 1
-  %42 = load i64, i64* %41, align 8
-  store i64 %42, i64* %call_arg_value2, align 8
-  %43 = load i64, i64* %call_arg_value2, align 8
-  call void @_lcompilers_trim_str(i8* %37, i8* %39, i64 %40, i64 %43)
-  %44 = getelementptr %string_descriptor, %string_descriptor* %__libasr__created__var__0_return_slot, i32 0, i32 0
-  %45 = load i8*, i8** %44, align 8
-  %46 = getelementptr %string_descriptor, %string_descriptor* %__libasr__created__var__0_return_slot, i32 0, i32 1
-  %47 = load i64, i64* %46, align 8
-  %48 = load i8*, i8** getelementptr inbounds (%string_descriptor, %string_descriptor* @string_const.2, i32 0, i32 0), align 8
-  %49 = call i32 @str_compare(i8* %45, i64 %47, i8* %48, i64 12)
-  %50 = icmp eq i32 %49, 0
-  br i1 %50, label %then3, label %else4
+  %28 = load i64, i64* %call_arg_value1, align 8
+  %29 = call i32 @_lcompilers_len_trim_str(i8* %27, i64 %28)
+  %30 = getelementptr %string_descriptor, %string_descriptor* %__libasr__created__var__0_return_slot, i32 0, i32 0
+  %31 = load i8*, i8** %30, align 8
+  %32 = icmp ne i8* %31, null
+  br i1 %32, label %then2, label %else3
 
-then3:                                            ; preds = %ifcont
-  %51 = load i8*, i8** getelementptr inbounds (%string_descriptor, %string_descriptor* @string_const.4, i32 0, i32 0), align 8
-  call void @_lfortran_printf(i8* getelementptr inbounds ([5 x i8], [5 x i8]* @1, i32 0, i32 0), i8* %51, i32 58, i32 1, i8* getelementptr inbounds ([2 x i8], [2 x i8]* @0, i32 0, i32 0), i32 1)
+then2:                                            ; preds = %ifcont
+  call void (i8*, ...) @_lcompilers_print_error(i8* getelementptr inbounds ([51 x i8], [51 x i8]* @__Wrong_allocation, i32 0, i32 0))
+  call void @exit(i32 1)
+  br label %ifcont4
+
+else3:                                            ; preds = %ifcont
+  br label %ifcont4
+
+ifcont4:                                          ; preds = %else3, %then2
+  %33 = getelementptr %string_descriptor, %string_descriptor* %__libasr__created__var__0_return_slot, i32 0, i32 0
+  %34 = sext i32 %29 to i64
+  %35 = call i8* @_lfortran_get_default_allocator()
+  %36 = call i8* @_lfortran_string_malloc_alloc(i8* %35, i64 %34)
+  store i8* %36, i8** %33, align 8
+  %37 = getelementptr %string_descriptor, %string_descriptor* %__libasr__created__var__0_return_slot, i32 0, i32 1
+  %38 = sext i32 %29 to i64
+  store i64 %38, i64* %37, align 8
+  %39 = getelementptr %string_descriptor, %string_descriptor* %empty_read, i32 0, i32 0
+  %40 = load i8*, i8** %39, align 8
+  %41 = getelementptr %string_descriptor, %string_descriptor* %__libasr__created__var__0_return_slot, i32 0, i32 0
+  %42 = load i8*, i8** %41, align 8
+  store i64 32, i64* %call_arg_value1, align 8
+  %43 = load i64, i64* %call_arg_value1, align 8
+  %44 = getelementptr %string_descriptor, %string_descriptor* %__libasr__created__var__0_return_slot, i32 0, i32 1
+  %45 = load i64, i64* %44, align 8
+  store i64 %45, i64* %call_arg_value5, align 8
+  %46 = load i64, i64* %call_arg_value5, align 8
+  call void @_lcompilers_trim_str(i8* %40, i8* %42, i64 %43, i64 %46)
+  %47 = getelementptr %string_descriptor, %string_descriptor* %__libasr__created__var__0_return_slot, i32 0, i32 0
+  %48 = load i8*, i8** %47, align 8
+  %49 = getelementptr %string_descriptor, %string_descriptor* %__libasr__created__var__0_return_slot, i32 0, i32 1
+  %50 = load i64, i64* %49, align 8
+  %51 = load i8*, i8** getelementptr inbounds (%string_descriptor, %string_descriptor* @string_const.2, i32 0, i32 0), align 8
+  %52 = call i32 @str_compare(i8* %48, i64 %50, i8* %51, i64 12)
+  %53 = icmp eq i32 %52, 0
+  br i1 %53, label %then6, label %else7
+
+then6:                                            ; preds = %ifcont4
+  %54 = load i8*, i8** getelementptr inbounds (%string_descriptor, %string_descriptor* @string_const.4, i32 0, i32 0), align 8
+  call void @_lfortran_printf(i8* getelementptr inbounds ([5 x i8], [5 x i8]* @1, i32 0, i32 0), i8* %54, i32 58, i32 1, i8* getelementptr inbounds ([2 x i8], [2 x i8]* @0, i32 0, i32 0), i32 1)
   store i32 0, i32* %11, align 4
   call void @_lfortran_empty_read(i32 -2, i32* %11, i32 1)
-  %52 = load i8*, i8** getelementptr inbounds (%string_descriptor, %string_descriptor* @string_const.6, i32 0, i32 0), align 8
-  call void @_lfortran_printf(i8* getelementptr inbounds ([5 x i8], [5 x i8]* @4, i32 0, i32 0), i8* %52, i32 92, i32 1, i8* getelementptr inbounds ([2 x i8], [2 x i8]* @3, i32 0, i32 0), i32 1)
+  %55 = load i8*, i8** getelementptr inbounds (%string_descriptor, %string_descriptor* @string_const.6, i32 0, i32 0), align 8
+  call void @_lfortran_printf(i8* getelementptr inbounds ([5 x i8], [5 x i8]* @4, i32 0, i32 0), i8* %55, i32 92, i32 1, i8* getelementptr inbounds ([2 x i8], [2 x i8]* @3, i32 0, i32 0), i32 1)
   store i32 0, i32* %9, align 4
   call void @_lfortran_connect_unit_for_read(i32 -2, i32 0, i32* null)
   call void @_lfortran_empty_read(i32 -2, i32* %9, i32 1)
-  %53 = load i8*, i8** getelementptr inbounds (%string_descriptor, %string_descriptor* @string_const.8, i32 0, i32 0), align 8
-  call void @_lfortran_printf(i8* getelementptr inbounds ([5 x i8], [5 x i8]* @7, i32 0, i32 0), i8* %53, i32 78, i32 1, i8* getelementptr inbounds ([2 x i8], [2 x i8]* @6, i32 0, i32 0), i32 1)
+  %56 = load i8*, i8** getelementptr inbounds (%string_descriptor, %string_descriptor* @string_const.8, i32 0, i32 0), align 8
+  call void @_lfortran_printf(i8* getelementptr inbounds ([5 x i8], [5 x i8]* @7, i32 0, i32 0), i8* %56, i32 78, i32 1, i8* getelementptr inbounds ([2 x i8], [2 x i8]* @6, i32 0, i32 0), i32 1)
   store i32 0, i32* %7, align 4
   call void @_lfortran_empty_read(i32 -2, i32* %7, i32 1)
-  %54 = load i8*, i8** getelementptr inbounds (%string_descriptor, %string_descriptor* @string_const.10, i32 0, i32 0), align 8
-  call void @_lfortran_printf(i8* getelementptr inbounds ([5 x i8], [5 x i8]* @10, i32 0, i32 0), i8* %54, i32 77, i32 1, i8* getelementptr inbounds ([2 x i8], [2 x i8]* @9, i32 0, i32 0), i32 1)
+  %57 = load i8*, i8** getelementptr inbounds (%string_descriptor, %string_descriptor* @string_const.10, i32 0, i32 0), align 8
+  call void @_lfortran_printf(i8* getelementptr inbounds ([5 x i8], [5 x i8]* @10, i32 0, i32 0), i8* %57, i32 77, i32 1, i8* getelementptr inbounds ([2 x i8], [2 x i8]* @9, i32 0, i32 0), i32 1)
   br label %goto_target
 
-goto_target:                                      ; preds = %then3
+goto_target:                                      ; preds = %then6
   store i32 0, i32* %5, align 4
   call void @_lfortran_empty_read(i32 -2, i32* %5, i32 1)
-  %55 = load i8*, i8** getelementptr inbounds (%string_descriptor, %string_descriptor* @string_const.12, i32 0, i32 0), align 8
-  call void @_lfortran_printf(i8* getelementptr inbounds ([5 x i8], [5 x i8]* @13, i32 0, i32 0), i8* %55, i32 93, i32 1, i8* getelementptr inbounds ([2 x i8], [2 x i8]* @12, i32 0, i32 0), i32 1)
+  %58 = load i8*, i8** getelementptr inbounds (%string_descriptor, %string_descriptor* @string_const.12, i32 0, i32 0), align 8
+  call void @_lfortran_printf(i8* getelementptr inbounds ([5 x i8], [5 x i8]* @13, i32 0, i32 0), i8* %58, i32 93, i32 1, i8* getelementptr inbounds ([2 x i8], [2 x i8]* @12, i32 0, i32 0), i32 1)
   store i32 5, i32* %unit_num, align 4
-  %56 = load i32, i32* %unit_num, align 4
-  %57 = icmp eq i32 %56, 5
-  %58 = select i1 %57, i32 -2, i32 %56
+  %59 = load i32, i32* %unit_num, align 4
+  %60 = icmp eq i32 %59, 5
+  %61 = select i1 %60, i32 -2, i32 %59
   store i32 0, i32* %3, align 4
-  call void @_lfortran_connect_unit_for_read(i32 %58, i32 0, i32* null)
-  call void @_lfortran_empty_read(i32 %58, i32* %3, i32 1)
-  %59 = load i8*, i8** getelementptr inbounds (%string_descriptor, %string_descriptor* @string_const.14, i32 0, i32 0), align 8
-  call void @_lfortran_printf(i8* getelementptr inbounds ([5 x i8], [5 x i8]* @16, i32 0, i32 0), i8* %59, i32 77, i32 1, i8* getelementptr inbounds ([2 x i8], [2 x i8]* @15, i32 0, i32 0), i32 1)
-  br label %ifcont5
+  call void @_lfortran_connect_unit_for_read(i32 %61, i32 0, i32* null)
+  call void @_lfortran_empty_read(i32 %61, i32* %3, i32 1)
+  %62 = load i8*, i8** getelementptr inbounds (%string_descriptor, %string_descriptor* @string_const.14, i32 0, i32 0), align 8
+  call void @_lfortran_printf(i8* getelementptr inbounds ([5 x i8], [5 x i8]* @16, i32 0, i32 0), i8* %62, i32 77, i32 1, i8* getelementptr inbounds ([2 x i8], [2 x i8]* @15, i32 0, i32 0), i32 1)
+  br label %ifcont8
 
-else4:                                            ; preds = %ifcont
-  br label %ifcont5
+else7:                                            ; preds = %ifcont4
+  br label %ifcont8
 
-ifcont5:                                          ; preds = %else4, %goto_target
+ifcont8:                                          ; preds = %else7, %goto_target
   br label %return
 
-return:                                           ; preds = %ifcont5
+return:                                           ; preds = %ifcont8
   br label %FINALIZE_SYMTABLE_read_83
 
 FINALIZE_SYMTABLE_read_83:                        ; preds = %return
   br label %Finalize_Variable___libasr__created__var__0_return_slot
 
 Finalize_Variable___libasr__created__var__0_return_slot: ; preds = %FINALIZE_SYMTABLE_read_83
-  %60 = getelementptr %string_descriptor, %string_descriptor* %__libasr__created__var__0_return_slot, i32 0, i32 0
-  %61 = load i8*, i8** %60, align 8
-  call void @_lfortran_free_alloc(i8* %12, i8* %61)
+  %63 = getelementptr %string_descriptor, %string_descriptor* %__libasr__created__var__0_return_slot, i32 0, i32 0
+  %64 = load i8*, i8** %63, align 8
+  call void @_lfortran_free_alloc(i8* %12, i8* %64)
   br label %Finalize_Variable_empty_read
 
 Finalize_Variable_empty_read:                     ; preds = %Finalize_Variable___libasr__created__var__0_return_slot
-  %62 = getelementptr %string_descriptor, %string_descriptor* %empty_read, i32 0, i32 0
-  %63 = load i8*, i8** %62, align 8
-  call void @_lfortran_free_alloc(i8* %12, i8* %63)
+  %65 = getelementptr %string_descriptor, %string_descriptor* %empty_read, i32 0, i32 0
+  %66 = load i8*, i8** %65, align 8
+  call void @_lfortran_free_alloc(i8* %12, i8* %66)
   call void @_lfortran_internal_alloc_finalize()
   ret i32 0
 }

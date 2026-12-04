@@ -92,12 +92,13 @@ ASR::String_t* string_of(ASR::ttype_t *t) {
 }
 
 // A copy of the type `t` of a dummy, with the same array physical type.
+// The copy is not interned: its length is set by the caller.
 ASR::ttype_t* duplicate_dummy_type(Allocator &al, ASR::ttype_t *t) {
     if (ASR::is_a<ASR::Array_t>(*t)) {
-        return ASRUtils::duplicate_type(al, t, nullptr,
+        return ASRUtils::duplicate_type_mutable(al, t, nullptr,
             down_cast<ASR::Array_t>(t)->m_physical_type, true);
     }
-    return ASRUtils::duplicate_type(al, t);
+    return ASRUtils::duplicate_type_mutable(al, t);
 }
 
 // Gives each character dummy of `fn` that is passed with a hidden length its
@@ -235,20 +236,28 @@ public:
         ASR::ASRPassBaseWalkVisitor<UpdateProcedureTypes>::visit_Variable(x);
         ASR::symbol_t *decl = transformed_procedure(x.m_type_declaration,
             transformed);
+        // A member of a host frame (see nested_vars) is a Reference to the
+        // procedure entity of the host, so it takes the same new type.
+        bool reference = ASRUtils::is_reference(x.m_type);
+        ASR::ttype_t *type = reference
+            ? down_cast<ASR::Reference_t>(x.m_type)->m_type : x.m_type;
         if (decl == nullptr || !is_a<ASR::FunctionType_t>(
-                *ASRUtils::type_get_past_pointer(x.m_type))) {
+                *ASRUtils::type_get_past_pointer(type))) {
             return;
         }
         ASR::Variable_t &xx = const_cast<ASR::Variable_t&>(x);
         ASR::ttype_t *signature = ASRUtils::import_procedure_type(al,
             down_cast<ASR::Function_t>(decl)->m_function_signature,
             xx.m_parent_symtab);
-        if (ASRUtils::is_pointer(xx.m_type)) {
-            xx.m_type = ASRUtils::TYPE(ASR::make_Pointer_t(al,
+        if (ASRUtils::is_pointer(type)) {
+            signature = ASRUtils::TYPE(ASR::make_Pointer_t(al,
                 xx.base.base.loc, signature));
-        } else {
-            xx.m_type = signature;
         }
+        if (reference) {
+            signature = ASRUtils::TYPE(ASR::make_Reference_t(al,
+                xx.base.base.loc, signature));
+        }
+        xx.m_type = signature;
         retyped.insert(&xx.base);
     }
 
@@ -285,6 +294,22 @@ public:
         if (to == nullptr) return;
         const_cast<ASR::FunctionPointerCast_t&>(x).m_type =
             down_cast<ASR::Function_t>(to)->m_function_signature;
+    }
+
+    // A null procedure pointer built around the pointer it disassociates
+    // takes that pointer's type, which the visits above may have changed.
+    void visit_PointerNullConstant(const ASR::PointerNullConstant_t &x) {
+        ASR::ASRPassBaseWalkVisitor<UpdateProcedureTypes>::visit_PointerNullConstant(x);
+        if (x.m_var_expr == nullptr || !is_a<ASR::FunctionType_t>(
+                *ASRUtils::type_get_past_pointer(x.m_type))) {
+            return;
+        }
+        ASR::ttype_t *var_type = ASRUtils::expr_type(x.m_var_expr);
+        if (ASRUtils::is_pointer(var_type) == ASRUtils::is_pointer(x.m_type) &&
+                is_a<ASR::FunctionType_t>(
+                    *ASRUtils::type_get_past_pointer(var_type))) {
+            const_cast<ASR::PointerNullConstant_t&>(x).m_type = var_type;
+        }
     }
 
     void visit_Function(const ASR::Function_t &x) {

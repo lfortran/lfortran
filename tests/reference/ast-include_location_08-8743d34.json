@@ -1,0 +1,13 @@
+{
+    "basename": "ast-include_location_08-8743d34",
+    "cmd": "lfortran --show-ast --no-color {infile} -o {outfile}",
+    "infile": "tests/errors/include_location_08.f90",
+    "infile_hash": "ee10d57e77e87c507dc5ac4ace327659124acb9da9491d739f2fc360",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "ast-include_location_08-8743d34.stderr",
+    "stderr_hash": "5324d95141a45ecd5d1d6b6dfd2fd540b559c5ae0ade6b9f036d5263",
+    "returncode": 2
+}

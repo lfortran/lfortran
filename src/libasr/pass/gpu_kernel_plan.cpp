@@ -1496,9 +1496,10 @@ bool gpu_create_kernel_layout(Allocator &al, ASR::Function_t &kernel,
         for (auto &component : gpu_decomposed_components(st)) {
             ASR::expr_t *data = parameter(
                 GpuNames::member_data(var->m_name, component.name()));
+            // The bounds are set below.
             auto *array = ASR::down_cast<ASR::Array_t>(
                 ASRUtils::type_get_past_allocatable_pointer(
-                    ASRUtils::expr_type(data)));
+                    ASRUtils::own_type(al, ASRUtils::EXPR2VAR(data))));
             LCOMPILERS_ASSERT(array->n_dims == component.rank);
             for (size_t d = 0; d < component.rank; d++) {
                 array->m_dims[d].m_start = parameter(
@@ -1633,6 +1634,7 @@ bool gpu_create_kernel_layout(Allocator &al, ASR::Function_t &kernel,
     layout->m_device_functions = device_functions.p;
     layout->n_device_functions = device_functions.n;
     layout->m_lanes = nullptr;
+    layout->m_lanes_max = 0;
     kernel.m_gpu = layout;
     return true;
 }

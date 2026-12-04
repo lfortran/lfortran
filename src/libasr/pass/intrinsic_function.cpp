@@ -166,7 +166,7 @@ class ReplaceIntrinsicFunctions: public ASR::BaseExprReplacer<ReplaceIntrinsicFu
                 // every dimension, so the implementation takes them as
                 // assumed-shape dummies. An allocatable or pointer dummy would
                 // keep the lower bounds of the actual argument instead.
-                arg_type = ASRUtils::ArrIntrinsic::assumed_length_if_deferred(al,
+                arg_type = ASRUtils::ArrIntrinsic::assumed_length_if_not_constant(al,
                     ASRUtils::type_get_past_allocatable_pointer(arg_type));
             }
             arg_types.push_back(al, arg_type);
@@ -201,23 +201,55 @@ class ReplaceIntrinsicFunctionsVisitor : public ASR::CallReplacerOnExpressionsVi
     public:
         bool in_debugcheck = false;
         bool in_ttype = false;
+        bool skip_bodies_defined_elsewhere;
 
         ReplaceIntrinsicFunctionsVisitor(Allocator& al_, SymbolTable* global_scope_,
             std::map<ASR::symbol_t*, ASRUtils::IntrinsicArrayFunctions>& func2intrinsicid_,
-            int index_kind_) :
+            int index_kind_, bool skip_bodies_defined_elsewhere_) :
             replacer(al_, global_scope_, func2intrinsicid_, in_debugcheck, in_ttype,
-                index_kind_) {}
+                index_kind_),
+            skip_bodies_defined_elsewhere(skip_bodies_defined_elsewhere_) {}
 
         void visit_Template(const ASR::Template_t& /*x*/) {
             // Intrinsic implementations require concrete specialization types.
         }
 
         void visit_Function(const ASR::Function_t& x) {
+            if (skip_bodies_defined_elsewhere
+                    && ASRUtils::is_defined_elsewhere(x)) {
+                visit_interface(x);
+                return;
+            }
             bool saved = replacer.in_device;
             replacer.in_device = ASRUtils::is_device_only_function(x);
             ASR::CallReplacerOnExpressionsVisitor<
                 ReplaceIntrinsicFunctionsVisitor>::visit_Function(x);
             replacer.in_device = saved;
+        }
+
+        // Of a procedure defined elsewhere, only what a caller here can read
+        // is lowered: the declarations of its dummy arguments and result, and
+        // its signature. Its body and locals are compiled, with the
+        // intrinsics they call, in the translation unit that defines it.
+        void visit_interface(const ASR::Function_t& x) {
+            SymbolTable* current_scope_copy = current_scope;
+            current_scope = x.m_symtab;
+            for (size_t i = 0; i < x.n_args; i++) {
+                visit_dummy(x.m_args[i]);
+            }
+            if (x.m_return_var) {
+                visit_dummy(x.m_return_var);
+            }
+            visit_ttype(*x.m_function_signature);
+            current_scope = current_scope_copy;
+        }
+
+        void visit_dummy(ASR::expr_t* dummy) {
+            if (dummy == nullptr || !ASR::is_a<ASR::Var_t>(*dummy)) return;
+            ASR::symbol_t* sym = ASR::down_cast<ASR::Var_t>(dummy)->m_v;
+            if (ASRUtils::symbol_parent_symtab(sym) == current_scope) {
+                visit_symbol(*sym);
+            }
         }
 
         // Don't replace inside DebugCheckArrayBounds, the arguments for elemental functions might be arrays
@@ -487,9 +519,11 @@ class ReplaceFunctionCallReturningArrayVisitor : public ASR::CallReplacerOnExpre
 
 void pass_replace_intrinsic_function(Allocator &al, ASR::TranslationUnit_t &unit,
                             const LCompilers::PassOptions& pass_options) {
+    set_active_c_long_double_kind(pass_options.c_long_double_kind);
     int index_kind = pass_options.descriptor_index_64 ? 8 : 4;
     std::map<ASR::symbol_t*, ASRUtils::IntrinsicArrayFunctions> func2intrinsicid;
-    ReplaceIntrinsicFunctionsVisitor v(al, unit.m_symtab, func2intrinsicid, index_kind);
+    ReplaceIntrinsicFunctionsVisitor v(al, unit.m_symtab, func2intrinsicid, index_kind,
+        pass_options.skip_bodies_defined_elsewhere);
     PassUtils::make_new_tu_functions_private(unit, [&]() {
         v.visit_TranslationUnit(unit);
     });
@@ -500,6 +534,8 @@ void pass_replace_intrinsic_function(Allocator &al, ASR::TranslationUnit_t &unit
     w.visit_TranslationUnit(unit);
     ASRVerifyOptions verify_options;
     verify_options.intrinsic_function = true;
+    verify_options.skip_bodies_defined_elsewhere =
+        pass_options.skip_bodies_defined_elsewhere;
     PassUtils::verify_pass_invariant(unit, pass_options, verify_options,
         "intrinsic_function");
 }

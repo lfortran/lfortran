@@ -1,0 +1,5 @@
+C preprocessor error: no macro name given in #ifdef directive
+ --> tests/errors/cpp_err25.f90:3:7
+  |
+3 | #ifdef
+  |       ^ 

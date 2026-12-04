@@ -114,6 +114,7 @@
                                     ()
                                     ()
                                     []
+                                    ()
                                 ),
                             ~unlimited_polymorphic_type:
                                 (Struct
@@ -141,11 +142,13 @@
                                     ()
                                     ()
                                     []
+                                    ()
                                 )
                         })
                     fortuno_types
                     ()
                     []
+                    .false.
                     .false.
                     .false.
                     .false.

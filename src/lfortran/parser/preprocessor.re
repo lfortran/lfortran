@@ -1,7 +1,11 @@
 #include <algorithm>
 #include <cctype>
+#include <charconv>
 #include <iostream>
+#include <iterator>
+#include <limits>
 #include <map>
+#include <set>
 
 #include <lfortran/parser/preprocessor.h>
 #include <libasr/assert.h>
@@ -11,6 +15,33 @@
 namespace LCompilers::LFortran {
 
 namespace {
+
+void append_string_tokens(CPPStringTokens *output,
+        const CPPStringTokens &input, size_t offset) {
+    if (output) {
+        for (const auto &token : input) {
+            output->emplace(offset + token.first, token.second);
+        }
+    }
+}
+
+bool consume_expanded_string(std::string &text, unsigned char *string_start,
+        unsigned char *&cur, const CPPStringTokens *input,
+        CPPStringTokens *output) {
+    if (!input) return false;
+    auto token = input->find(cur - string_start);
+    if (token == input->end()) return false;
+    if (output) output->emplace(text.size(), token->second);
+    text.append(reinterpret_cast<char *>(cur), token->second);
+    cur += token->second;
+    return true;
+}
+
+// The size of the UTF-8 byte order mark (EF BB BF) that starts `text`, or 0
+// when `text` does not start with one
+size_t utf8_bom_size(const std::string &text) {
+    return text.compare(0, 3, "\xEF\xBB\xBF") == 0 ? 3 : 0;
+}
 
 std::tm get_local_tm(std::time_t when) {
     std::tm tm;
@@ -36,6 +67,102 @@ std::string format_time(const std::tm &tm) {
     std::snprintf(buffer, sizeof(buffer), "%02d:%02d:%02d",
         tm.tm_hour, tm.tm_min, tm.tm_sec);
     return std::string(buffer);
+}
+
+bool parse_line_filename(const char *&cur, const char *end, std::string &filename) {
+    cur++;
+    filename.clear();
+    while (cur != end && *cur != '"') {
+        char ch = *cur++;
+        if (ch == '\\') {
+            if (cur == end) return false;
+            ch = *cur++;
+            if (ch >= '0' && ch <= '7') {
+                unsigned int value = ch - '0';
+                for (int i = 1; i < 3 && cur != end && *cur >= '0' && *cur <= '7'; i++) {
+                    value = 8 * value + (*cur++ - '0');
+                }
+                ch = static_cast<char>(value);
+            } else if (ch == 'x' || ch == 'u' || ch == 'U') {
+                const char *escape_end = end;
+                if (ch != 'x') {
+                    int digits = ch == 'u' ? 4 : 8;
+                    if (end - cur < digits) return false;
+                    escape_end = cur + digits;
+                }
+                uint32_t value;
+                auto number = std::from_chars(cur, escape_end, value, 16);
+                if (number.ec != std::errc()
+                    || (ch != 'x' && number.ptr != escape_end)) return false;
+                cur = number.ptr;
+                if (ch == 'x') {
+                    ch = static_cast<char>(value);
+                } else {
+                    if (value > 0x10ffff || (value >= 0xd800 && value <= 0xdfff)) return false;
+                    utf8_encode_codepoint(filename, value);
+                    continue;
+                }
+            } else {
+                switch (ch) {
+                    case 'a': ch = '\a'; break;
+                    case 'b': ch = '\b'; break;
+                    case 'f': ch = '\f'; break;
+                    case 'n': ch = '\n'; break;
+                    case 'r': ch = '\r'; break;
+                    case 't': ch = '\t'; break;
+                    case 'v': ch = '\v'; break;
+                }
+            }
+        }
+        filename += ch;
+    }
+    if (cur == end) return false;
+    cur++;
+    // Like GNU CPP, logical filenames end at the first decoded NUL.
+    filename.erase(std::find(filename.begin(), filename.end(), '\0'), filename.end());
+    return true;
+}
+
+std::string quote_line_filename(const std::string &filename) {
+    std::string quoted = "\"";
+    for (char ch : filename) {
+        if (ch == '\n') {
+            quoted += "\\n";
+        } else {
+            if (ch == '\\' || ch == '"') quoted += '\\';
+            quoted += ch;
+        }
+    }
+    return quoted + "\"";
+}
+
+bool parse_line_control(const std::string &text, bool marker,
+        uint32_t &line, std::string &filename) {
+    const char *cur = text.data(), *end = cur + text.size();
+    auto skip_space = [&]() {
+        while (cur != end && std::isspace(static_cast<unsigned char>(*cur))) cur++;
+    };
+    skip_space();
+    auto number = std::from_chars(cur, end, line);
+    if (number.ec != std::errc()) return false;
+    cur = number.ptr;
+    if (cur != end && *cur != '"' && !std::isspace(static_cast<unsigned char>(*cur))) return false;
+    skip_space();
+    std::string new_filename = filename;
+    bool has_filename = cur != end && *cur == '"';
+    if (has_filename) {
+        if (!parse_line_filename(cur, end, new_filename)) return false;
+        skip_space();
+    }
+    if (cur != end && (!marker || !has_filename)) return false;
+    while (cur != end) {
+        if (!std::isdigit(static_cast<unsigned char>(*cur))) return false;
+        while (cur != end && std::isdigit(static_cast<unsigned char>(*cur))) cur++;
+        if (cur != end && !std::isspace(static_cast<unsigned char>(*cur))) return false;
+        skip_space();
+    }
+    filename = new_filename;
+    return true;
 }
 
 } // namespace
@@ -70,6 +197,8 @@ CPreprocessor::CPreprocessor(CompilerOptions &compiler_options)
     macro_definitions["__LFORTRAN_MINOR__"] = md;
     md.expansion = std::to_string(LFORTRAN_PATCHLEVEL);
     macro_definitions["__LFORTRAN_PATCHLEVEL__"] = md;
+    md.expansion = "8";  // PRIF revision 0.8: https://doi.org/10.25344/S4Z88F
+    macro_definitions["__LFORTRAN_PRIF_REV__"] = md;
     if (compiler_options.platform == Platform::Windows) {
         md.expansion = "1";
         macro_definitions["_WIN32"] = md;
@@ -147,22 +276,56 @@ std::string CPreprocessor::token(unsigned char *tok, unsigned char* cur) const
     return std::string((char *)tok, cur - tok);
 }
 
-// Parse a macro declaration argument, e.g. in:
-// f(a,b, c,  d  )
-std::string parse_argument(unsigned char *string_start, unsigned char *old_cur, unsigned char *&cur) {
-    std::string arg;
-    while (*cur == ' ' && *cur != '\0') cur++;
-    while (*cur != ')' && *cur != ',' && *cur != ' ') {
-        if (*cur == '\0') {
-            Location loc;
-            loc.first = source_offset(old_cur - string_start);
-            loc.last = loc.first;
-            throw PreprocessorError("Argument list is not closed with ')'", loc);
+// Skips the blanks (`whitespace`) at `cur`
+void skip_blanks(unsigned char *&cur) {
+    while (*cur == ' ' || *cur == '\t' || *cur == '\v' || *cur == '\r') cur++;
+}
+
+// Skips the blanks and /* */ comments (`directive_space`) at `cur`
+void skip_directive_space(unsigned char *&cur) {
+    for (;;) {
+        if (*cur == ' ' || *cur == '\t' || *cur == '\v' || *cur == '\r') {
+            cur++;
+        } else if (cur[0] == '/' && cur[1] == '*') {
+            cur += 2;
+            while (*cur != '\0' && !(cur[0] == '*' && cur[1] == '/')) cur++;
+            if (*cur != '\0') cur += 2;
+        } else {
+            return;
         }
-        arg += *cur;
-        cur++;
     }
-    while (*cur == ' ' && *cur != '\0') cur++;
+}
+
+// Returns the end of the identifier that starts at `name`, or `name` if
+// none starts there
+unsigned char *identifier_end(unsigned char *name) {
+    if (!(std::isalpha(*name) || *name == '_')) return name;
+    while (std::isalnum(*name) || *name == '_') name++;
+    return name;
+}
+
+// Reports the missing or invalid macro name at `name` (after the blanks and
+// comments) of an #ifdef, #ifndef, #elifdef or #elifndef `directive`
+[[noreturn]] void macro_name_error(unsigned char *string_start,
+        unsigned char *name, const std::string &directive) {
+    Location loc;
+    loc.first = source_offset(name - string_start);
+    loc.last = loc.first;
+    if (*name == '\n' || *name == '\0') {
+        throw PreprocessorError("no macro name given in #" + directive
+            + " directive", loc);
+    }
+    throw PreprocessorError("macro names must be identifiers", loc);
+}
+
+// Parse a macro declaration argument, e.g. in:
+// f(a,b, c,  d /* e */ )
+std::string parse_argument(unsigned char *string_start, unsigned char *old_cur, unsigned char *&cur) {
+    skip_directive_space(cur);
+    unsigned char *start = cur;
+    while (std::isalnum(*cur) || *cur == '_') cur++;
+    std::string arg((char *)start, cur - start);
+    skip_directive_space(cur);
     if (*cur == '\0') {
         Location loc;
         loc.first = source_offset(old_cur - string_start);
@@ -172,14 +335,16 @@ std::string parse_argument(unsigned char *string_start, unsigned char *old_cur, 
     return arg;
 }
 
-void consume_string_literal(std::string &arg, unsigned char *&cur) {
+void consume_string_literal(std::string &arg, unsigned char *&cur,
+        unsigned char *string_start, const CPPStringTokens *string_tokens) {
     unsigned char quote = *cur;
     arg += *cur;
     cur++;
     while (*cur != '\0') {
         arg += *cur;
         if (*cur == quote) {
-            if (*(cur + 1) == quote) {
+            if (*(cur + 1) == quote && !(string_tokens
+                    && string_tokens->count(cur + 1 - string_start))) {
                 // escaped quote (doubled): consume the second one too
                 cur++;
                 arg += *cur;
@@ -192,7 +357,46 @@ void consume_string_literal(std::string &arg, unsigned char *&cur) {
     }
 }
 
-std::string match_parentheses(unsigned char *string_start, unsigned char *&cur) {
+// Line-control operands use C quoting and comment separators, including
+// while expanding macros. Ordinary Fortran text keeps its own quoting rules.
+bool consume_line_control_token(std::string &text,
+        unsigned char *string_start, unsigned char *&cur) {
+    unsigned char *start = cur;
+    if (*cur == '"' || *cur == '\'') {
+        unsigned char quote = *cur++;
+        while (*cur != quote) {
+            if (*cur == '\0' || *cur == '\n') {
+                Location loc;
+                loc.first = source_offset(start - string_start);
+                loc.last = loc.first;
+                throw PreprocessorError("unterminated string literal in line control", loc);
+            }
+            if (*cur == '\\' && cur[1] != '\0' && cur[1] != '\n') cur++;
+            cur++;
+        }
+        cur++;
+        text.append(reinterpret_cast<char *>(start), cur - start);
+        return true;
+    }
+    if (*cur == '/' && cur[1] == '*') {
+        cur += 2;
+        while (*cur != '\0' && !(*cur == '*' && cur[1] == '/')) cur++;
+        if (*cur == '\0') {
+            Location loc;
+            loc.first = source_offset(start - string_start);
+            loc.last = loc.first;
+            throw PreprocessorError("unterminated comment in line control", loc);
+        }
+        cur += 2;
+        text += ' ';
+        return true;
+    }
+    return false;
+}
+
+std::string match_parentheses(unsigned char *string_start, unsigned char *&cur,
+        CPPTokenMode token_mode, const CPPStringTokens *input_tokens,
+        CPPStringTokens *argument_tokens) {
     LCOMPILERS_ASSERT(*cur == '(')
     unsigned char *old_cur = cur;
     std::string arg;
@@ -205,11 +409,22 @@ std::string match_parentheses(unsigned char *string_start, unsigned char *&cur) 
             loc.last = loc.first;
             throw PreprocessorError("unmatched parentheses", loc);
         }
+        if (consume_expanded_string(arg, string_start, cur,
+                input_tokens, argument_tokens)) continue;
+        if (token_mode == CPPTokenMode::LineControl
+                && consume_line_control_token(arg, string_start, cur)) continue;
         if (*cur == '(') {
-            arg += match_parentheses(string_start, cur);
+            CPPStringTokens nested_tokens;
+            std::string nested = match_parentheses(string_start, cur, token_mode,
+                input_tokens, &nested_tokens);
+            append_string_tokens(argument_tokens, nested_tokens, arg.size());
+            arg += nested;
             LCOMPILERS_ASSERT(*cur == ')')
         } else if (*cur == '"' || *cur == '\'') {
-            consume_string_literal(arg, cur);
+            consume_string_literal(arg, cur, string_start, input_tokens);
+            // An unterminated literal ends at the end of the input,
+            // which the check at the top of the loop reports
+            if (*cur == '\0') continue;
         } else {
             arg += *cur;
         }
@@ -221,7 +436,9 @@ std::string match_parentheses(unsigned char *string_start, unsigned char *&cur) 
 
 // Parse a macro call argument, e.g. in:
 // ASSERT(fn(3, 5))
-std::string parse_argument2(unsigned char *string_start, unsigned char *old_cur, unsigned char *&cur) {
+std::string parse_argument2(unsigned char *string_start, unsigned char *old_cur,
+        unsigned char *&cur, CPPTokenMode token_mode,
+        const CPPStringTokens *input_tokens, CPPStringTokens *argument_tokens) {
     std::string arg;
     while (*cur != ')' && *cur != ',') {
         if (*cur == '\0') {
@@ -230,11 +447,22 @@ std::string parse_argument2(unsigned char *string_start, unsigned char *old_cur,
             loc.last = loc.first;
             throw PreprocessorError("Argument list is not closed with ')'", loc);
         }
+        if (consume_expanded_string(arg, string_start, cur,
+                input_tokens, argument_tokens)) continue;
+        if (token_mode == CPPTokenMode::LineControl
+                && consume_line_control_token(arg, string_start, cur)) continue;
         if (*cur == '(') {
-            arg += match_parentheses(string_start, cur);
+            CPPStringTokens nested_tokens;
+            std::string nested = match_parentheses(string_start, cur, token_mode,
+                input_tokens, &nested_tokens);
+            append_string_tokens(argument_tokens, nested_tokens, arg.size());
+            arg += nested;
             LCOMPILERS_ASSERT(*cur == ')')
         } else if (*cur == '"' || *cur == '\'') {
-            consume_string_literal(arg, cur);
+            consume_string_literal(arg, cur, string_start, input_tokens);
+            // An unterminated literal ends at the end of the input,
+            // which the check at the top of the loop reports
+            if (*cur == '\0') continue;
         } else {
             arg += *cur;
         }
@@ -243,20 +471,131 @@ std::string parse_argument2(unsigned char *string_start, unsigned char *old_cur,
     return arg;
 }
 
-std::vector<std::string> parse_arguments(unsigned char *string_start, unsigned char *&cur, bool skip_spaces) {
+std::vector<std::string> parse_arguments(unsigned char *string_start,
+        unsigned char *&cur, bool skip_spaces,
+        CPPTokenMode token_mode=CPPTokenMode::Fortran,
+        const CPPStringTokens *input_tokens=nullptr,
+        std::vector<CPPStringTokens> *argument_tokens=nullptr) {
     std::vector<std::string> args;
     LCOMPILERS_ASSERT(*cur == '(');
     unsigned char *old_cur = cur;
     cur++;
-    while (*cur != ')') {
+    // Every comma separates two arguments, each of which may be empty, so
+    // `M()` has one (empty) argument and `M(a,)` has two.
+    for (;;) {
+        CPPStringTokens tokens;
         if (skip_spaces) {
             args.push_back(parse_argument(string_start, old_cur, cur));
         } else {
-            args.push_back(parse_argument2(string_start, old_cur, cur));
+            args.push_back(parse_argument2(string_start, old_cur, cur, token_mode,
+                input_tokens, &tokens));
         }
-        if (*cur == ',') cur++;
+        if (argument_tokens) argument_tokens->push_back(std::move(tokens));
+        if (*cur != ',') break;
+        cur++;
     }
     return args;
+}
+
+// Skips the text of a macro call argument list from `cur`, inside `depth`
+// unmatched `(`, as `parse_arguments` reads it. Returns true with `cur` at
+// the `)` that closes the list, or false with `cur` at the end of the input
+// and `depth` set to the number of `(` still unmatched there.
+bool skip_argument_list(unsigned char *string_start, unsigned char *&cur,
+        size_t &depth, CPPTokenMode token_mode,
+        const CPPStringTokens *input_tokens, const Location &loc) {
+    std::string text;
+    for (;;) {
+        text.clear();
+        if (*cur == '\0') return false;
+        if (consume_expanded_string(text, string_start, cur,
+                input_tokens, nullptr)) continue;
+        if (token_mode == CPPTokenMode::LineControl
+                && consume_line_control_token(text, string_start, cur)) continue;
+        if (*cur == '"' || *cur == '\'') {
+            consume_string_literal(text, cur, string_start, input_tokens);
+            if (*cur == '\0') {
+                throw PreprocessorError("Argument list is not closed with ')'", loc);
+            }
+        } else if (*cur == '(') {
+            depth++;
+        } else if (*cur == ')') {
+            if (--depth == 0) return true;
+        }
+        cur++;
+    }
+}
+
+// Replaces each newline in the free-form macro call argument `arg` by a
+// blank, as a newline in an argument list is white space (C11 6.10.3p10):
+// copied into the replacement, it would split the Fortran statement. A
+// newline that ends a line with a trailing `&` continuation or a `!`
+// comment, or that is in a character literal, belongs to the Fortran source
+// and is kept. So is a newline that ends or precedes a directive line, so
+// that the directive stays on its own line.
+void join_argument_lines(std::string &arg) {
+    char quote = 0;
+    // The argument starts after `(` or `,`, not at the start of a line
+    bool line_start = false, directive = false;
+    bool comment = false, fortran_line_end = false;
+    for (size_t i = 0; i < arg.size(); i++) {
+        char c = arg[i];
+        if (c == '\n') {
+            size_t next = i + 1;
+            while (next < arg.size() && (arg[next] == ' ' || arg[next] == '\t')) {
+                next++;
+            }
+            bool before_directive = next < arg.size() && arg[next] == '#';
+            if (quote == 0 && !fortran_line_end && !directive && !before_directive) {
+                if (i > 0 && arg[i - 1] == '\r') arg[i - 1] = ' ';
+                arg[i] = ' ';
+            }
+            line_start = true;
+            directive = false;
+            comment = false;
+            fortran_line_end = false;
+        } else if (comment || directive || c == ' ' || c == '\t' || c == '\r') {
+            continue;
+        } else if (quote != 0) {
+            // A doubled quote closes and reopens the literal
+            if (c == quote) quote = 0;
+        } else {
+            directive = line_start && c == '#';
+            // Only a `&` that is the last token of the line continues it
+            fortran_line_end = c == '&' || c == '!';
+            comment = c == '!';
+            if (c == '"' || c == '\'') quote = c;
+        }
+        if (c != '\n') line_start = false;
+    }
+}
+
+// Reports a call of the function-like macro `macro_name` with `n_args`
+// arguments if it has a different number `n_params` of parameters.
+void check_macro_argument_count(const std::string &macro_name,
+        size_t n_params, size_t n_args, const Location &loc) {
+    if (n_args != n_params) {
+        auto arguments = [](size_t n) {
+            return std::to_string(n) + (n == 1 ? " argument" : " arguments");
+        };
+        throw PreprocessorError("macro '" + macro_name + "' requires "
+            + arguments(n_params) + ", but " + std::to_string(n_args)
+            + " given", loc);
+    }
+}
+
+// Match the arguments of a function-like macro call to the macro parameters.
+// The single empty argument of `M()` means no arguments if `M` has no
+// parameters.
+void check_macro_arguments(const std::string &macro_name,
+        const std::vector<std::string> &params, std::vector<std::string> &args,
+        std::vector<CPPStringTokens> *argument_tokens, const Location &loc) {
+    if (params.empty() && args.size() == 1
+            && args[0].find_first_not_of(" \t\r\n") == std::string::npos) {
+        args.clear();
+        if (argument_tokens) argument_tokens->clear();
+    }
+    check_macro_argument_count(macro_name, params.size(), args.size(), loc);
 }
 
 void interval_end(LocationManager &lm, size_t output_len,
@@ -303,13 +642,36 @@ struct ConditionalDirective {
     // ConditionalDirective's enabled branch has been executed, now we just need to process
     // and skip all `elif` and `else`.
     bool enabled_branch_executed=false;
+    // The conditional directive's #else has been seen, so it can only be
+    // followed by #endif
+    bool else_seen=false;
     DirectiveType type;
     Location loc;
 };
 
+// A directive `#<directive_name>` from `first` to `last` that follows the
+// #else of the conditional directive `directive`: #else must be the last
+// group of a conditional (C11 6.10.1), whether or not it is skipped
+[[noreturn]] void after_else_error(const ConditionalDirective &directive,
+        const std::string &directive_name, uint32_t first, uint32_t last) {
+    Location loc;
+    loc.first = first;
+    loc.last = last;
+    throw PreprocessorError(diag::Diagnostic(
+        "#" + directive_name + " after #else", diag::Level::Error,
+        diag::Stage::CPreprocessor, {
+            diag::Label("", {loc}),
+            diag::Label("the conditional began here", {directive.loc}, false)
+        }));
+}
+
 namespace {
 
-int parse_bexpr(unsigned char *string_start, unsigned char *&cur, const cpp_symtab &macro_definitions);
+bool evaluate_expression(unsigned char *string_start, unsigned char *&cur,
+    const cpp_symtab &macro_definitions, const std::string &directive);
+
+unsigned char *directive_end(unsigned char *string_start, unsigned char *rest,
+    unsigned char *&cur, std::string *text=nullptr);
 
 }
 
@@ -401,16 +763,65 @@ void unsplice_location(Location &loc, const SpliceMap &splices) {
     loc.last = last < first ? loc.first : splices.map(last);
 }
 
+// Locate the diagnostics from index `first` on, raised while preprocessing
+// the text `text` of the file `filename` read by `#include`, in that file.
+// The location manager only knows the file that includes it, so the
+// positions in `text` cannot be left for it to resolve.
+void locate_in_include(diag::Diagnostics &diagnostics, size_t first,
+        const std::string &text, const std::string &filename) {
+    std::vector<uint32_t> newlines;
+    for (uint32_t pos = 0; pos < text.size(); pos++) {
+        if (text[pos] == '\n') newlines.push_back(pos);
+    }
+    for (size_t i = first; i < diagnostics.diagnostics.size(); i++) {
+        for (auto &label : diagnostics.diagnostics[i].labels) {
+            for (auto &span : label.spans) {
+                // Already located in a file included by this one
+                if (span.located) continue;
+                LocationManager::file_pos_to_linecol(newlines, span.loc.first,
+                    span.first_line, span.first_column);
+                LocationManager::file_pos_to_linecol(newlines, span.loc.last,
+                    span.last_line, span.last_column);
+                if (span.last_line < span.first_line
+                        || (span.last_line == span.first_line
+                            && span.last_column < span.first_column)) {
+                    span.last_line = span.first_line;
+                    span.last_column = span.first_column;
+                }
+                span.filename = filename;
+                span.located = true;
+            }
+        }
+    }
+}
+
+// The location manager for the nested run that expands a macro (or the
+// operands of `#line`) at the line `current_line` of the file that `lm`
+// describes. A nested run only reads the file name and the current line of
+// it, and its locations are discarded, so `lm` is not copied: its intervals
+// and newlines grow with the input, which would make preprocessing quadratic.
+LocationManager nested_location_manager(const LocationManager &lm,
+        uint32_t current_line) {
+    LocationManager lm_tmp;
+    lm_tmp.files.emplace_back();
+    lm_tmp.files.back().in_filename = lm.files.back().in_filename;
+    lm_tmp.files.back().current_line = current_line;
+    return lm_tmp;
+}
+
 }
 
 Result<std::string> CPreprocessor::run(const std::string &input, LocationManager &lm,
         cpp_symtab &macro_definitions, diag::Diagnostics &diagnostics,
-        bool macro_expansion) const {
+        bool macro_expansion, const std::string *logical_filename,
+        CPPTokenMode token_mode) const {
+    const std::string &filename = logical_filename
+        ? *logical_filename : lm.files.back().in_filename;
     std::string spliced;
     SpliceMap splices;
     if (macro_expansion || !splice_lines(input, spliced, splices)) {
         return run_spliced(input, lm, macro_definitions, diagnostics,
-            macro_expansion, nullptr);
+            macro_expansion, nullptr, filename, token_mode);
     }
     size_t n_newlines0 = lm.files.back().in_newlines0.size();
     size_t n_newlines = lm.files.back().in_newlines.size();
@@ -418,7 +829,7 @@ Result<std::string> CPreprocessor::run(const std::string &input, LocationManager
     size_t n_intervals = lm.files.back().in_size0.size();
     size_t n_diagnostics = diagnostics.diagnostics.size();
     Result<std::string> res = run_spliced(spliced, lm, macro_definitions,
-        diagnostics, macro_expansion, &splices.newlines);
+        diagnostics, macro_expansion, &splices.newlines, filename, token_mode);
     for (size_t i = n_diagnostics; i < diagnostics.diagnostics.size(); i++) {
         for (auto &label : diagnostics.diagnostics[i].labels) {
             for (auto &span : label.spans) {
@@ -492,29 +903,125 @@ Result<std::string> CPreprocessor::run(const std::string &input, LocationManager
 Result<std::string> CPreprocessor::run_spliced(const std::string &input,
         LocationManager &lm, cpp_symtab &macro_definitions,
         diag::Diagnostics &diagnostics, bool macro_expansion,
-        const std::vector<uint32_t> *newlines) const {
+        const std::vector<uint32_t> *newlines,
+        const std::string &filename, CPPTokenMode token_mode,
+        CPPStringTokens *string_tokens,
+        const std::set<std::string> *hideset, size_t *open_name) const {
     LCOMPILERS_ASSERT(input[input.size()] == '\0');
+    size_t trailing_open_name = std::string::npos;
     bool fixed_form_comments = compiler_options.fixed_form && !macro_expansion;
     unsigned char *string_start=(unsigned char*)(&input[0]);
     unsigned char *cur = string_start;
     std::string output;
+    CPPStringTokens input_string_tokens;
+    if (string_tokens) input_string_tokens.swap(*string_tokens);
     lm.files.back().preprocessor = true;
-    if (newlines) {
-        lm.files.back().in_newlines0.insert(lm.files.back().in_newlines0.end(),
-            newlines->begin(), newlines->end());
-    } else {
-        lm.get_newlines(input, lm.files.back().in_newlines0);
+    bool source_fragment = macro_expansion && newlines != nullptr;
+    std::vector<uint32_t> input_newlines;
+    if (!newlines) {
+        lm.get_newlines(input, input_newlines);
+        newlines = &input_newlines;
     }
+    lm.files.back().in_newlines0.insert(lm.files.back().in_newlines0.end(),
+        newlines->begin(), newlines->end());
     lm.files.back().out_start0.push_back(0);
     lm.files.back().in_start0.push_back(0);
     std::vector<ConditionalDirective> ConditionalDirective_stack;
     bool branch_enabled = true;
-    macro_definitions["__FILE__"].expansion = "\"" + lm.files.back().in_filename + "\"";
+    // Logical locations affect builtins, not physical diagnostic mappings or
+    // the directory used to look up include files.
+    std::string logical_filename = filename;
+    // Like cpp, a quoted #include is searched first in the directory of the
+    // file that contains the directive.
+    std::string current_dir = parent_path(filename);
+    int64_t line_offset = source_fragment
+        ? static_cast<int64_t>(lm.files.back().current_line) - 1 : 0;
+    auto physical_line_at = [&](unsigned char *pos) {
+        // Consecutive splices can put several newline markers at one offset.
+        return static_cast<uint32_t>(std::lower_bound(newlines->begin(),
+            newlines->end(), source_offset(pos - string_start)) - newlines->begin() + 1);
+    };
+    auto logical_line_at = [&](unsigned char *pos) {
+        return macro_expansion && !source_fragment ? lm.files.back().current_line
+            : static_cast<uint32_t>(physical_line_at(pos) + line_offset);
+    };
+    // The files read by `#include`, see `FileLocations::cpp_includes`
+    std::vector<uint32_t> include_starts;
+    std::vector<LocationManager::FileLocations> includes;
+    // Leaves `lm` mapping `input` 1:1, as after an error raised in this run
+    auto fail = [&]() -> Result<std::string> {
+        lm.init_simple(input);
+        lm.files.back().preprocessor = false;
+        return Error();
+    };
+    // Outputs the input from `p` to the end unreplaced, as part of an
+    // argument list left open by the input: the names hidden here stay
+    // opaque when the arguments are replaced (C11 6.10.3.4p2)
+    auto append_unreplaced = [&](unsigned char *p) {
+        while (*p != '\0') {
+            if (consume_expanded_string(output, string_start, p,
+                    &input_string_tokens, string_tokens)) continue;
+            if (*p == '"' || *p == '\'') {
+                consume_string_literal(output, p, string_start,
+                    &input_string_tokens);
+                if (*p != '\0') p++;
+            } else if (std::isalnum(*p) || *p == '_') {
+                unsigned char *start = p;
+                while (std::isalnum(*p) || *p == '_') p++;
+                std::string t = token(start, p);
+                if (hideset && hideset->count(t) > 0 && string_tokens
+                        && !std::isdigit(*start)) {
+                    string_tokens->emplace(output.size(), t.size());
+                }
+                output.append(t);
+            } else {
+                output += *p++;
+            }
+        }
+        return p;
+    };
+    // A UTF-8 byte order mark (EF BB BF) at the start of a file is skipped
+    // by the tokenizers, so the first line starts after it
+    unsigned char *first_line_start = string_start;
+    if (!macro_expansion) first_line_start += utf8_bom_size(input);
+    // A preprocessing directive starts a line: only blanks may come before
+    // its `#`
+    auto at_line_start = [&](unsigned char *p) {
+        while (p > first_line_start && (p[-1] == ' ' || p[-1] == '\t'
+                || p[-1] == '\v' || p[-1] == '\f')) p--;
+        return p == first_line_start || p[-1] == '\n';
+    };
     try {
     for (;;) {
         unsigned char *tok = cur;
         unsigned char *mar;
-        unsigned char *t1, *t2, *t3, *t4;
+        unsigned char *t1, *t2, *t3, *t4, *t5;
+        std::string literal;
+        if (consume_expanded_string(literal, string_start, cur,
+                &input_string_tokens, nullptr)) {
+            if (!branch_enabled) continue;
+            if (string_tokens) string_tokens->emplace(output.size(), literal.size());
+            output.append(literal);
+            continue;
+        }
+        if (token_mode == CPPTokenMode::LineControl) {
+            std::string text;
+            if (consume_line_control_token(text, string_start, cur)) {
+                interval_end_type_0(lm, output.size(), tok - string_start);
+                output.append(text);
+                interval_end(lm, output.size(), cur - string_start, cur - tok, 1);
+                continue;
+            }
+        }
+        if (!input_string_tokens.empty() && (*cur == '"' || *cur == '\'')) {
+            // A generated C token next to a Fortran literal is not a doubled
+            // Fortran quote; retain the boundary during argument rescanning.
+            consume_string_literal(literal, cur, string_start, &input_string_tokens);
+            if (*cur != '\0') cur++;
+            if (!branch_enabled) continue;
+            output.append(literal);
+            continue;
+        }
         if (fixed_form_comments && (cur == string_start || cur[-1] == '\n')
                 && (*cur == 'c' || *cur == 'C' || *cur == '*')) {
             // Fixed-form comment line: copy it verbatim, so that quotes in
@@ -525,7 +1032,14 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
             output.append(token(tok, cur));
             continue;
         }
-        /*!stags:re2c format = 'unsigned char *@@;\n'; */
+        if (*cur == '#' && !at_line_start(cur)) {
+            // A `#` after other text on its line is ordinary text
+            cur++;
+            if (!branch_enabled) continue;
+            output += '#';
+            continue;
+        }
+        /*!stags:re2c format = 'unsigned char *@@ = nullptr;\n'; */
         /*!re2c
             re2c:define:YYCURSOR = cur;
             re2c:define:YYMARKER = mar;
@@ -536,10 +1050,16 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
             end = "\x00";
             newline = "\n";
             single_line_comment = "//" [^\n\x00]*;
-            multi_line_comment = "/*" ([^*\x00] | "*"[^/\x00])* "*/";
-            unterminated_multi_line_comment = "/*" ([^*\x00] | "*"[^/\x00])* "\x00";
+            multi_line_comment = "/*" ([^*\x00] | "*"+[^*/\x00])* "*"+"/";
+            unterminated_multi_line_comment = "/*" ([^*\x00] | "*"+[^*/\x00])* "*"* "\x00";
             comment = (single_line_comment | multi_line_comment);
             whitespace = [ \t\v\r]+;
+            // The rest of a physical directive line after a keyword or a
+            // name: empty or starting with a character that cannot continue
+            // the name. `directive_end()` finds where the directive ends.
+            directive_rest = ([^a-zA-Z0-9_\n\x00] [^\n\x00]*)?;
+            // A comment separates the parts of a directive like a blank
+            directive_space = whitespace | multi_line_comment;
             digit = [0-9];
             digits = digit+;
             int_oct = "0"[oO]([0-7] | "_" [0-7])+;
@@ -564,7 +1084,6 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
             }
 
             unterminated_multi_line_comment {
-                if (!branch_enabled) continue;
                 Location loc;
                 loc.first = source_offset(tok - string_start);
                 loc.last = loc.first;
@@ -583,11 +1102,74 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 output.append("\n");
                 continue;
             }
-            "#" whitespace? "define" whitespace @t1 name @t2 (whitespace? | whitespace @t3 [^\n\x00]* @t4 ) newline  {
+            line_control_space = [ \t\v\f\r] | multi_line_comment;
+            "#" line_control_space* @t1 ("line" line_control_space | digits) {
+                if (!branch_enabled) {
+                    directive_end(string_start, cur, cur);
+                    continue;
+                }
+                bool marker = std::isdigit(*t1);
+                cur = marker ? t1 : t1 + 4;
+                unsigned char *control_start = cur;
+                std::string control;
+                while (*cur != '\n' && *cur != '\0') {
+                    if (!consume_line_control_token(control, string_start, cur)) {
+                        control += *cur++;
+                    }
+                }
+                unsigned char *control_end = cur;
+                if (*cur == '\n') cur++;
+                std::string expanded = control;
+                if (!marker) {
+                    // Keep original operand offsets until expansion; removing
+                    // comments here would lose builtin locations after them.
+                    std::vector<uint32_t> control_newlines;
+                    uint32_t start = source_offset(control_start - string_start);
+                    uint32_t end = source_offset(control_end - string_start);
+                    for (auto it = std::lower_bound(newlines->begin(), newlines->end(), start);
+                            it != newlines->end() && *it < end; ++it) {
+                        control_newlines.push_back(*it - start);
+                    }
+                    LocationManager lm_tmp = nested_location_manager(lm,
+                        logical_line_at(control_start));
+                    Result<std::string> res = run_spliced(token(control_start, control_end),
+                        lm_tmp, macro_definitions, diagnostics, true,
+                        &control_newlines, logical_filename,
+                        CPPTokenMode::LineControl);
+                    if (!res.ok) return fail();
+                    expanded = res.result;
+                }
+                uint32_t line;
+                std::string next_filename = logical_filename;
+                if (parse_line_control(expanded, marker, line, next_filename)) {
+                    line_offset = static_cast<int64_t>(line) - physical_line_at(cur);
+                    logical_filename = next_filename;
+                }
+                std::string directive = (marker ? "# " : "#line") + expanded + "\n";
+                if (directive == token(tok, cur)) {
+                    output.append(directive);
+                } else {
+                    interval_end_type_0(lm, output.size(), tok - string_start);
+                    output.append(directive);
+                    interval_end(lm, output.size(), cur - string_start,
+                        cur - tok, 1);
+                }
+                continue;
+            }
+            // As in cpp, the body of an object-like macro starts after the
+            // blanks that follow the name, or right after the name at a
+            // character that cannot continue it and is not "(": `#define
+            // X+1` defines X as `+1`, `#define X=1` as `=1`. A comment
+            // there (`#define X/**/2`) stays in the body, and macro
+            // expansion removes it.
+            "#" directive_space* "define" directive_space+ @t1 name @t2 (whitespace? | whitespace @t3 [^\n\x00]* | @t5 [^a-zA-Z0-9_( \t\v\r\n\x00] [^\n\x00]* ) newline  {
+                if (t5 != nullptr) t3 = t5;
+                if (t3 != nullptr) {
+                    t4 = directive_end(string_start, t3, cur);
+                }
                 if (!branch_enabled) continue;
                 std::string macro_name = token(t1, t2), macro_subs;
                 if (t3 != nullptr) {
-                    LCOMPILERS_ASSERT(t4 != nullptr);
                     macro_subs = token(t3, t4);
                 }
                 CPPMacro fn;
@@ -597,18 +1179,8 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 interval_end_type_0(lm, output.size(), cur-string_start);
                 continue;
             }
-            "#" whitespace? "define" whitespace @t1 name @t2 @t3 "=" [^\n\x00]* @t4 newline  {
-                if (!branch_enabled) continue;
-                std::string macro_name = token(t1, t2),
-                        macro_subs = token(t3, t4);
-                CPPMacro fn;
-                fn.expansion = macro_subs;
-                macro_definitions[macro_name] = fn;
-
-                interval_end_type_0(lm, output.size(), cur-string_start);
-                continue;
-            }
-            "#" whitespace? "define" whitespace @t1 name @t2 '(' whitespace? ')' whitespace? @t3 [^\n\x00]* @t4 newline  {
+            "#" directive_space* "define" directive_space+ @t1 name @t2 '(' directive_space* ')' whitespace? @t3 [^\n\x00]* @t4 newline  {
+                t4 = directive_end(string_start, t3, cur);
                 if (!branch_enabled) continue;
                 std::string macro_name = token(t1, t2),
                         macro_subs = token(t3, t4);
@@ -620,7 +1192,8 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 interval_end_type_0(lm, output.size(), cur-string_start);
                 continue;
             }
-            "#" whitespace? "define" whitespace @t1 name @t2 '(' whitespace? name whitespace? (',' whitespace? name whitespace?)* ')' whitespace? @t3 [^\n\x00]* @t4 newline  {
+            "#" directive_space* "define" directive_space+ @t1 name @t2 '(' directive_space* name directive_space* (',' directive_space* name directive_space*)* ')' whitespace? @t3 [^\n\x00]* @t4 newline  {
+                t4 = directive_end(string_start, t3, cur);
                 if (!branch_enabled) continue;
                 std::string macro_name = token(t1, t2),
                         macro_subs = token(t3, t4);
@@ -634,7 +1207,8 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 interval_end_type_0(lm, output.size(), cur-string_start);
                 continue;
             }
-            "#" whitespace? "undef" whitespace @t1 name @t2 whitespace? newline  {
+            "#" directive_space* "undef" directive_space+ @t1 name @t2 directive_rest newline  {
+                directive_end(string_start, t2, cur);
                 if (!branch_enabled) continue;
                 std::string macro_name = token(t1, t2);
                 auto search = macro_definitions.find(macro_name);
@@ -645,7 +1219,8 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 interval_end_type_0(lm, output.size(), cur-string_start);
                 continue;
             }
-            "#" whitespace? "ifdef" whitespace @t1 name @t2 [^\n\x00]* newline {
+            "#" directive_space* "ifdef" directive_space+ @t1 name @t2 [^\n\x00]* newline {
+                directive_end(string_start, t2, cur);
                 ConditionalDirective ifdef;
                 ifdef.active = branch_enabled;
                 ifdef.type = DirectiveType::Ifdef;
@@ -671,7 +1246,8 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 interval_end_type_0(lm, output.size(), cur-string_start);
                 continue;
             }
-            "#" whitespace? "ifndef" whitespace @t1 name @t2 [^\n\x00]* newline {
+            "#" directive_space* "ifndef" directive_space+ @t1 name @t2 [^\n\x00]* newline {
+                directive_end(string_start, t2, cur);
                 ConditionalDirective ifndef;
                 ifndef.active = branch_enabled;
                 ifndef.type = DirectiveType::Ifndef;
@@ -697,7 +1273,29 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 interval_end_type_0(lm, output.size(), cur-string_start);
                 continue;
             }
-            "#" whitespace? "if" whitespace? @t1 [^\n\x00]* @t2 newline {
+            // An #ifdef or #ifndef not followed by a name is an error, but
+            // in a skipped group it still opens a group (C11 6.10.1p6)
+            "#" directive_space* @t2 ("ifdef" | "ifndef") @t1 directive_rest newline {
+                directive_end(string_start, t1, cur);
+                std::string directive_name = token(t2, t1);
+                if (branch_enabled) {
+                    unsigned char *name = t1;
+                    skip_directive_space(name);
+                    macro_name_error(string_start, name, directive_name);
+                }
+                ConditionalDirective directive;
+                directive.active = false;
+                directive.branch_enabled = false;
+                directive.type = directive_name == "ifdef"
+                    ? DirectiveType::Ifdef : DirectiveType::Ifndef;
+                Location loc;
+                loc.first = source_offset(tok - string_start);
+                loc.last = loc.first;
+                directive.loc = loc;
+                ConditionalDirective_stack.push_back(directive);
+                continue;
+            }
+            "#" directive_space* "if" @t1 directive_rest newline {
                 ConditionalDirective if_directive;
                 if_directive.active = branch_enabled;
                 if_directive.type = DirectiveType::If;
@@ -706,8 +1304,12 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 loc.last = loc.first;
                 if_directive.loc = loc;
                 if (if_directive.active) {
-                    bool test_true = parse_bexpr(string_start, t1, macro_definitions) > 0;
-                    cur = t1;
+                    // A comment in the expression can continue on the
+                    // following lines, which the directive then includes
+                    unsigned char *expression_end = t1;
+                    bool test_true = evaluate_expression(string_start,
+                        expression_end, macro_definitions, "#if");
+                    if (expression_end > cur) cur = expression_end;
                     if (test_true) {
                         if_directive.branch_enabled = true;
                         if_directive.enabled_branch_executed = true;
@@ -716,6 +1318,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                     }
                     branch_enabled = if_directive.branch_enabled;
                 } else {
+                    directive_end(string_start, t1, cur);
                     if_directive.branch_enabled = false;
                 }
                 ConditionalDirective_stack.push_back(if_directive);
@@ -724,13 +1327,20 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 interval_end_type_0(lm, output.size(), cur-string_start);
                 continue;
             }
-            "#" whitespace? "else" whitespace? comment? newline  {
+            "#" directive_space* "else" @t1 directive_rest newline  {
+                directive_end(string_start, t1, cur);
                 if (ConditionalDirective_stack.size() == 0) {
                     Location loc;
                     loc.first = source_offset(cur - string_start);
                     loc.last = loc.first;
                     throw PreprocessorError("#else encountered outside of #ifdef or #ifndef", loc);
                 }
+                if (ConditionalDirective_stack.back().else_seen) {
+                    after_else_error(ConditionalDirective_stack.back(), "else",
+                        source_offset(tok - string_start),
+                        source_offset(t1 - string_start) - 1);
+                }
+                ConditionalDirective_stack.back().else_seen = true;
                 ConditionalDirective ifdef = ConditionalDirective_stack[ConditionalDirective_stack.size()-1];
                 if (ifdef.active) {
                     if (!ifdef.branch_enabled && !ifdef.enabled_branch_executed) {
@@ -748,18 +1358,43 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 interval_end_type_0(lm, output.size(), cur-string_start);
                 continue;
             }
-            "#" whitespace? "elif" whitespace? @t1 [^\n\x00]* @t2 newline  {
+            // #elifdef NAME and #elifndef NAME (C23) are #elif defined(NAME)
+            // and #elif !defined(NAME)
+            "#" directive_space* @t2 ("elif" | "elifdef" | "elifndef") @t1 directive_rest newline  {
+                std::string directive_name = token(t2, t1);
                 if (ConditionalDirective_stack.size() == 0) {
                     Location loc;
                     loc.first = source_offset(cur - string_start);
                     loc.last = loc.first;
-                    throw PreprocessorError("#elif encountered outside of #ifdef or #ifndef", loc);
+                    throw PreprocessorError("#" + directive_name + " encountered outside of #ifdef or #ifndef", loc);
                 }
                 ConditionalDirective ifdef = ConditionalDirective_stack[ConditionalDirective_stack.size()-1];
+                if (ifdef.else_seen) {
+                    after_else_error(ifdef, directive_name,
+                        source_offset(tok - string_start),
+                        source_offset(t1 - string_start) - 1);
+                }
                 if (ifdef.active) {
                     if (!ifdef.branch_enabled && !ifdef.enabled_branch_executed) {
-                        bool test_true = parse_bexpr(string_start, t1, macro_definitions) > 0;
-                        cur = t1;
+                        bool test_true;
+                        if (directive_name == "elif") {
+                            unsigned char *expression_end = t1;
+                            test_true = evaluate_expression(string_start,
+                                expression_end, macro_definitions, "#elif");
+                            if (expression_end > cur) cur = expression_end;
+                        } else {
+                            unsigned char *name = t1;
+                            skip_directive_space(name);
+                            unsigned char *name_end = identifier_end(name);
+                            if (name_end == name) {
+                                directive_end(string_start, t1, cur);
+                                macro_name_error(string_start, name, directive_name);
+                            }
+                            directive_end(string_start, name_end, cur);
+                            bool defined = macro_definitions.find(token(name, name_end))
+                                != macro_definitions.end();
+                            test_true = defined == (directive_name == "elifdef");
+                        }
                         if (test_true) {
                             ifdef.branch_enabled = true;
                             ifdef.enabled_branch_executed = true;
@@ -767,18 +1402,21 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                             ifdef.branch_enabled = false;
                         }
                     } else {
+                        directive_end(string_start, t1, cur);
                         ifdef.branch_enabled = false;
                     }
                     branch_enabled = ifdef.branch_enabled;
                     ConditionalDirective_stack[ConditionalDirective_stack.size()-1] = ifdef;
                 } else {
+                    directive_end(string_start, t1, cur);
                     continue;
                 }
 
                 interval_end_type_0(lm, output.size(), cur-string_start);
                 continue;
             }
-            "#" whitespace? "endif" whitespace? comment? newline  {
+            "#" directive_space* "endif" @t1 directive_rest newline  {
+                directive_end(string_start, t1, cur);
                 if (ConditionalDirective_stack.size() == 0) {
                     Location loc;
                     loc.first = source_offset(cur - string_start);
@@ -796,9 +1434,11 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 interval_end_type_0(lm, output.size(), cur-string_start);
                 continue;
             }
-            "#" whitespace? "warning" [ \t\v\r]* @t1 [^\n\x00]* @t2 newline {
+            "#" directive_space* "warning" @t1 directive_rest newline {
+                skip_blanks(t1);
+                std::string msg;
+                directive_end(string_start, t1, cur, &msg);
                 if (!branch_enabled) continue;
-                std::string msg = token(t1, t2);
                 Location loc;
                 loc.first = source_offset(tok - string_start);
                 loc.last = source_offset((cur > string_start ? cur - 1 : cur) - string_start);
@@ -809,9 +1449,11 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 interval_end_type_0(lm, output.size(), cur-string_start);
                 continue;
             }
-            "#" whitespace? "error" [ \t\v\r]* @t1 [^\n\x00]* @t2 newline {
+            "#" directive_space* "error" @t1 directive_rest newline {
+                skip_blanks(t1);
+                std::string msg;
+                directive_end(string_start, t1, cur, &msg);
                 if (!branch_enabled) continue;
-                std::string msg = token(t1, t2);
                 Location loc;
                 loc.first = source_offset(tok - string_start);
                 loc.last = source_offset((cur > string_start ? cur - 1 : cur) - string_start);
@@ -820,11 +1462,16 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                     diag::Stage::CPreprocessor,
                     { diag::Label("", {loc}) }));
             }
-            "#" whitespace? "include" whitespace ["<] @t1 [^">\x00]* @t2 [">] [^\n\x00]* newline {
+            "#" directive_space* "include" directive_space* ["<] @t1 [^">\x00]* @t2 [">] [^\n\x00]* newline {
+                directive_end(string_start, t2 + 1, cur);
                 if (!branch_enabled) continue;
                 std::string filename = token(t1, t2);
                 std::vector<std::filesystem::path> include_dirs;
-                include_dirs.push_back(parent_path(lm.files.back().in_filename));
+                std::string main_dir = parent_path(lm.files.back().in_filename);
+                if (t1[-1] == '"' && current_dir != main_dir) {
+                    include_dirs.push_back(current_dir);
+                }
+                include_dirs.push_back(main_dir);
                 include_dirs.insert(include_dirs.end(),
                                     compiler_options.po.include_dirs.begin(),
                                     compiler_options.po.include_dirs.end());
@@ -849,16 +1496,32 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                     loc.last = source_offset(t2-1 - string_start);
                     throw PreprocessorError("Include file '" + filename + "' not found. If an include path is available, please use the `-I` option to specify it.", loc);
                 }
+                // A byte order mark that starts the included file is not
+                // part of its text, which goes into the middle of the output
+                include.erase(0, utf8_bom_size(include));
 
-                LocationManager lm_tmp = lm; // Make a copy
+                // The included file gets locations of its own. While it is
+                // preprocessed it keeps the name of the file being compiled,
+                // in whose directory the files it includes are searched too.
+                LocationManager lm_tmp;
+                lm_tmp.files.emplace_back();
+                lm_tmp.files.back().in_filename = lm.files.back().in_filename;
                 if (include.size() == 0 || include[include.size()-1] != '\n') {
                     include.append("\n");
                 }
-                Result<std::string> res = run(include, lm_tmp, macro_definitions, diagnostics);
+                size_t n_diagnostics = diagnostics.diagnostics.size();
+                Result<std::string> res = run(include, lm_tmp, macro_definitions,
+                    diagnostics, false, &filename);
+                locate_in_include(diagnostics, n_diagnostics, include, filename);
                 if (res.ok) {
                     include = res.result;
                 } else {
-                    return res.error;
+                    return fail();
+                }
+                if (!include.empty()) {
+                    lm_tmp.files.back().in_filename = filename;
+                    include_starts.push_back(source_offset(output.size()));
+                    includes.push_back(std::move(lm_tmp.files.back()));
                 }
 
                 // Prepare the start of the interval
@@ -875,15 +1538,56 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
             name {
                 if (!branch_enabled) continue;
                 std::string t = token(tok, cur);
+                if (hideset && hideset->count(t) > 0) {
+                    // The name of a macro found while its own replacement
+                    // is rescanned is not replaced, not even when the text
+                    // is rescanned again (C11 6.10.3.4p2): keep it opaque
+                    if (string_tokens) string_tokens->emplace(output.size(), t.size());
+                    output.append(t);
+                    continue;
+                }
                 if (macro_definitions.find(t) != macro_definitions.end()) {
+                    // Skips the blanks (and comments in line controls)
+                    // between a function-like macro name and its `(`. The
+                    // `(` may start a following line, as a newline is white
+                    // space there (C11 6.10.3p10), but not a directive line
+                    // that intervenes, whose `#` ends the search.
+                    auto skip_to_arguments = [&](unsigned char *p) {
+                        for (;;) {
+                            while (*p == ' ' || *p == '\t' || *p == '\r'
+                                    || *p == '\n'
+                                    || (token_mode == CPPTokenMode::LineControl
+                                        && std::isspace(*p))) p++;
+                            if (token_mode != CPPTokenMode::LineControl
+                                    || *p != '/' || p[1] != '*') break;
+                            std::string comment;
+                            consume_line_control_token(comment, string_start, p);
+                        }
+                        return p;
+                    };
                     // Per C standard §6.10.3: a function-like macro name
                     // not followed by ( is not treated as a macro invocation
                     if (macro_definitions[t].function_like) {
-                        unsigned char *saved_cur = cur;
-                        while (*cur == ' ' || *cur == '\t') cur++;
-                        if (*cur != '(') {
-                            cur = saved_cur;
+                        unsigned char *next = skip_to_arguments(cur);
+                        if (*next != '(') {
+                            // At the end of a replacement, the `(` may
+                            // still follow the invocation being replaced
+                            if (*next == '\0') trailing_open_name = output.size();
                             output.append(t);
+                            continue;
+                        }
+                        // At the end of a replacement, the argument list
+                        // may still be closed by the text that follows the
+                        // invocation being replaced
+                        size_t depth = 0;
+                        Location loc;
+                        loc.first = source_offset(next - string_start);
+                        loc.last = loc.first;
+                        if (open_name && !skip_argument_list(string_start, next,
+                                depth, token_mode, &input_string_tokens, loc)) {
+                            trailing_open_name = output.size();
+                            output.append(t);
+                            cur = append_unreplaced(cur);
                             continue;
                         }
                     }
@@ -891,90 +1595,216 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                     // Prepare the start of the interval
                     interval_end_type_0(lm, output.size(), tok-string_start);
 
-                    // Expand the macro once
-                    std::string expansion;
-                    if (macro_definitions[t].function_like) {
-                        while (*cur == ' ' || *cur == '\t') cur++;
-                        std::vector<std::string> args;
-                        args = parse_arguments(string_start, cur, false);
-                        if (*cur != ')') {
-                            Location loc;
-                            loc.first = source_offset(cur - string_start);
-                            loc.last = loc.first;
-                            throw PreprocessorError("expected ')'", loc);
-                        }
-                        cur++;
-                        std::vector<std::string> expanded_args = args;
-                        for (size_t i = 0; i < args.size(); i++) {
-                            LocationManager lm_tmp = lm;
-                            uint32_t pos = source_offset(cur - string_start);
-                            uint32_t line, col;
-                            std::string filename;
-                            lm.pos_to_linecol(pos, line, col, filename);
-                            lm_tmp.files.back().current_line = line;
-                            Result<std::string> res = run(expanded_args[i], lm_tmp, macro_definitions, diagnostics, true);
-                            if (res.ok) {
-                                expanded_args[i] = res.result;
+                    size_t name_size = t.size();
+                    Location name_loc;
+                    name_loc.first = source_offset(tok - string_start);
+                    name_loc.last = source_offset(tok - string_start + t.size() - 1);
+                    uint32_t macro_line = logical_line_at(tok);
+                    // The argument list, from `(` to `)`, of an invocation
+                    // that a replacement left open, completed with the text
+                    // before `cur`
+                    std::string open_args;
+                    CPPStringTokens open_args_tokens;
+                    for (;;) {
+                        // Expand the macro once
+                        std::string expansion;
+                        CPPStringTokens expansion_tokens;
+                        if (macro_definitions[t].function_like) {
+                            std::vector<std::string> args;
+                            std::vector<CPPStringTokens> argument_tokens;
+                            if (open_args.empty()) {
+                                cur = skip_to_arguments(cur);
+                                args = parse_arguments(string_start, cur, false, token_mode,
+                                    &input_string_tokens, &argument_tokens);
+                                if (*cur != ')') {
+                                    Location loc;
+                                    loc.first = source_offset(cur - string_start);
+                                    loc.last = loc.first;
+                                    throw PreprocessorError("expected ')'", loc);
+                                }
+                                macro_line = logical_line_at(cur);
+                                cur++;
                             } else {
-                                return res.error;
+                                unsigned char *args_start = (unsigned char *)&open_args[0];
+                                unsigned char *args_cur = args_start;
+                                args = parse_arguments(args_start, args_cur, false, token_mode,
+                                    &open_args_tokens, &argument_tokens);
+                                LCOMPILERS_ASSERT(args_cur + 1 == args_start + open_args.size())
+                                open_args.clear();
+                                open_args_tokens.clear();
                             }
-                        }
-                        expansion = function_like_macro_expansion(
-                            macro_definitions[t].args,
-                            macro_definitions[t].expansion,
-                            args,
-                            expanded_args);
-                    } else {
-                        if (t == "__LINE__") {
-                            uint32_t line;
-                            if (lm.files.back().current_line == 0) {
-                                uint32_t pos = source_offset(cur-string_start);
-                                uint32_t col;
-                                std::string filename;
-                                lm.pos_to_linecol(pos, line, col, filename);
-                            } else {
-                                line = lm.files.back().current_line;
+                            check_macro_arguments(t, macro_definitions[t].args, args,
+                                &argument_tokens, name_loc);
+                            // The arguments are replaced before substitution,
+                            // keeping `args` and `argument_tokens` unexpanded
+                            // for the operands of `#` and `##`
+                            std::vector<std::string> expanded_args = args;
+                            std::vector<CPPStringTokens> expanded_tokens = argument_tokens;
+                            for (size_t i = 0; i < args.size(); i++) {
+                                LocationManager lm_tmp = nested_location_manager(lm,
+                                    macro_line);
+                                Result<std::string> res = run_spliced(expanded_args[i], lm_tmp,
+                                    macro_definitions, diagnostics, true, nullptr, logical_filename,
+                                    token_mode, &expanded_tokens[i], hideset);
+                                if (res.ok) {
+                                    expanded_args[i] = res.result;
+                                } else {
+                                    return fail();
+                                }
+                                // Join the lines once the directives in the
+                                // argument have been processed
+                                if (!compiler_options.fixed_form) {
+                                    join_argument_lines(expanded_args[i]);
+                                    join_argument_lines(args[i]);
+                                }
                             }
-                            expansion = std::to_string(line);
+                            expansion = function_like_macro_expansion(
+                                macro_definitions[t].args,
+                                macro_definitions[t].expansion,
+                                args,
+                                expanded_args, token_mode, &argument_tokens,
+                                &expanded_tokens, &expansion_tokens);
                         } else {
-                            expansion = macro_definitions[t].expansion;
+                            if (t == "__LINE__") {
+                                expansion = std::to_string(macro_line);
+                            } else if (t == "__FILE__") {
+                                expansion = quote_line_filename(logical_filename);
+                                expansion_tokens.emplace(0, expansion.size());
+                            } else if (macro_definitions[t].expansion.find("##")
+                                    != std::string::npos) {
+                                // `##` also pastes in an object-like macro
+                                std::vector<std::string> no_args;
+                                expansion = function_like_macro_expansion(no_args,
+                                    macro_definitions[t].expansion, no_args, no_args,
+                                    token_mode, nullptr, nullptr, &expansion_tokens);
+                            } else {
+                                expansion = macro_definitions[t].expansion;
+                            }
                         }
-                    }
 
-                    // Recursively expand the expansion
-                    std::string expansion2;
-                    int i = 0;
-                    while (expansion2 != expansion) {
-                        expansion2 = expansion;
-                        LocationManager lm_tmp = lm; // Make a copy
-
-                        uint32_t pos = source_offset(cur-string_start);
-                        uint32_t line, col;
-                        std::string filename;
-                        lm.pos_to_linecol(pos, line, col, filename);
-                        lm_tmp.files.back().current_line = line;
-
-                        Result<std::string> res = run(expansion2, lm_tmp, macro_definitions, diagnostics, true);
+                        // Rescan the expansion, in which `t` is not replaced
+                        // again
+                        std::set<std::string> expansion_hideset;
+                        if (hideset) expansion_hideset = *hideset;
+                        expansion_hideset.insert(t);
+                        size_t open = std::string::npos;
+                        LocationManager lm_tmp = nested_location_manager(lm,
+                            macro_line);
+                        Result<std::string> res = run_spliced(expansion, lm_tmp,
+                            macro_definitions, diagnostics, true, nullptr, logical_filename,
+                            token_mode, &expansion_tokens, &expansion_hideset, &open);
                         if (res.ok) {
                             expansion = res.result;
                         } else {
-                            return res.error;
+                            return fail();
                         }
-                        i++;
-                        if (i == 40) {
-                            Location loc;
-                            loc.first = source_offset(cur - string_start);
-                            loc.last = loc.first;
-                            throw PreprocessorError("maximum recursion limit reached", loc);
-                        }
-                    }
 
-                    // Output the final recursively expanded macro
-                    output.append(expansion);
+                        // Output the rescanned expansion. A function-like
+                        // macro name that ends it is rescanned together with
+                        // the rest of the text (C11 6.10.3.4p1), so it takes
+                        // the arguments that follow the invocation, as in
+                        // `h(5)` with `#define h g` and `#define g(a) a+1`.
+                        // Likewise, an argument list that it leaves open is
+                        // completed by that text, as in `neg_open 5)` with
+                        // `#define neg_open neg(`.
+                        if (open == std::string::npos) {
+                            append_string_tokens(string_tokens, expansion_tokens,
+                                output.size());
+                            output.append(expansion);
+                            break;
+                        }
+                        size_t name_end = open;
+                        while (name_end < expansion.size()
+                                && (std::isalnum(static_cast<unsigned char>(expansion[name_end]))
+                                    || expansion[name_end] == '_')) name_end++;
+                        size_t args_pos = expansion.find('(', name_end);
+                        unsigned char *next = skip_to_arguments(cur);
+                        if (args_pos == std::string::npos && *next != '(') {
+                            if (*next == '\0') trailing_open_name = output.size() + open;
+                            append_string_tokens(string_tokens, expansion_tokens,
+                                output.size());
+                            output.append(expansion);
+                            break;
+                        }
+                        // An argument list still open at the end of this
+                        // replacement is completed by the text that follows
+                        // the invocation being replaced
+                        auto leave_open = [&]() {
+                            trailing_open_name = output.size() + open;
+                            append_string_tokens(string_tokens, expansion_tokens,
+                                output.size());
+                            output.append(expansion);
+                            cur = append_unreplaced(cur);
+                        };
+                        if (args_pos != std::string::npos) {
+                            unsigned char *expansion_start = (unsigned char *)&expansion[0];
+                            unsigned char *p = expansion_start + args_pos;
+                            // The `(` still unmatched at the end of the
+                            // expansion, then the text that closes them
+                            size_t depth = 0;
+                            skip_argument_list(expansion_start, p, depth,
+                                token_mode, &expansion_tokens, name_loc);
+                            LCOMPILERS_ASSERT(*p == '\0' && depth > 0)
+                            p = cur;
+                            if (!skip_argument_list(string_start, p, depth, token_mode,
+                                    &input_string_tokens, name_loc)) {
+                                if (!open_name) {
+                                    throw PreprocessorError(
+                                        "Argument list is not closed with ')'", name_loc);
+                                }
+                                leave_open();
+                                break;
+                            }
+                            for (const auto &token : expansion_tokens) {
+                                if (token.first >= args_pos) {
+                                    open_args_tokens.emplace(token.first - args_pos,
+                                        token.second);
+                                }
+                            }
+                            open_args = expansion.substr(args_pos);
+                            size_t source_pos = cur - string_start;
+                            for (auto token = input_string_tokens.lower_bound(source_pos);
+                                    token != input_string_tokens.end()
+                                    && token->first < source_offset(p - string_start);
+                                    ++token) {
+                                open_args_tokens.emplace(
+                                    open_args.size() + token->first - source_pos,
+                                    token->second);
+                            }
+                            open_args.append((char *)cur, p + 1 - cur);
+                            macro_line = logical_line_at(p);
+                            cur = p + 1;
+                        } else {
+                            name_loc.first = source_offset(next - string_start);
+                            name_loc.last = name_loc.first;
+                            // The argument list starts in the text here, as
+                            // in `g(~` with `#define g f` and `#define f(a)`
+                            unsigned char *p = next;
+                            size_t depth = 0;
+                            if (open_name && !skip_argument_list(string_start, p,
+                                    depth, token_mode, &input_string_tokens, name_loc)) {
+                                leave_open();
+                                break;
+                            }
+                        }
+                        for (const auto &token : expansion_tokens) {
+                            if (token.first >= open) break;
+                            if (string_tokens) {
+                                string_tokens->emplace(output.size() + token.first,
+                                    token.second);
+                            }
+                        }
+                        output.append(expansion, 0, open);
+                        // Like the `)` that ends the invocation, the name is
+                        // hidden only by the macros that hide the text here
+                        // (Prosser's algorithm), so `t` may be replaced again
+                        t = expansion.substr(open, name_end - open);
+                        LCOMPILERS_ASSERT(macro_definitions[t].function_like);
+                    }
 
                     // Prepare the end of the interval
                     interval_end(lm, output.size(), cur-string_start,
-                        t.size(), 1);
+                        name_size, 1);
                 } else {
                     output.append(t);
                 }
@@ -991,12 +1821,14 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 continue;
             }
             "/*" {
-                if (!branch_enabled) continue;
+                // Skip the whole comment, also in a skipped group, so that a
+                // directive on a line inside it is not processed
                 cur++;
                 while (!(*cur == '/' && *(cur - 1) == '*')) {
                     cur++;
                 }
                 cur++;
+                if (!branch_enabled) continue;
                 interval_end_type_0(lm, output.size(), cur-string_start);
                 continue;
             }
@@ -1004,9 +1836,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
     }
     } catch (const LFortran::PreprocessorError &e) {
         diagnostics.add(e.d);
-        lm.init_simple(input);
-        lm.files.back().preprocessor = false;
-        return Error();
+        return fail();
     }
     lm.files.back().out_start0.push_back(source_offset(output.size()));
     lm.files.back().in_start0.push_back(source_offset(input.size()));
@@ -1015,6 +1845,9 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
     lm.files.back().in_size0.push_back(
         lm.files.back().out_start0[N+1] - lm.files.back().out_start0[N]);
     lm.files.back().interval_type0.push_back(0);
+    lm.files.back().cpp_include_starts = std::move(include_starts);
+    lm.files.back().cpp_includes = std::move(includes);
+    if (open_name) *open_name = trailing_open_name;
 
     // Uncomment for debugging
     /*
@@ -1075,18 +1908,70 @@ std::string stringize_macro_argument(const std::string &arg)
 
 }
 
+/*
+The replacement list `expansion` with its parameters `def_args` replaced by
+the arguments `call_args` (C11 6.10.3.1-3). A parameter is replaced by its
+macro-replaced argument from `expanded_args`, except that the operand of `#`
+is stringized and the operands of `##` are pasted unreplaced, without the
+blanks around the argument. An empty operand of `##` is a placemarker
+(C11 6.10.3.3p2-3): the other operand is kept unchanged. `argument_tokens`
+and `expanded_tokens` hold the opaque spans of `call_args` and
+`expanded_args`; those of the output are written to `string_tokens`, except
+that the two pasted tokens become one new token, which is not opaque.
+*/
 std::string function_like_macro_expansion(
             std::vector<std::string> &def_args,
             std::string &expansion,
             std::vector<std::string> &call_args,
-            std::vector<std::string> &expanded_args) {
+            std::vector<std::string> &expanded_args, CPPTokenMode token_mode,
+            const std::vector<CPPStringTokens> *argument_tokens,
+            const std::vector<CPPStringTokens> *expanded_tokens,
+            CPPStringTokens *string_tokens) {
     LCOMPILERS_ASSERT(expansion[expansion.size()] == '\0');
     unsigned char *string_start=(unsigned char*)(&expansion[0]);
     unsigned char *cur = string_start;
     std::string output;
+    // Whether the next operand follows `##`, and whether the last operand
+    // output is a placemarker
+    bool paste = false;
+    bool placemarker = false;
+    // Outputs the operand `text[first:last]` with its opaque `spans`
+    auto append_operand = [&](const std::string &text, size_t first,
+            size_t last, const CPPStringTokens *spans) {
+        bool empty = first == last;
+        bool join = paste && !placemarker && !empty;
+        if (join && string_tokens && !string_tokens->empty()) {
+            auto left = std::prev(string_tokens->end());
+            if (left->first + left->second == output.size()) {
+                string_tokens->erase(left);
+            }
+        }
+        if (spans && string_tokens) {
+            for (const auto &span : *spans) {
+                if (span.first < first || span.first >= last
+                        || (join && span.first == first)) continue;
+                string_tokens->emplace(output.size() + span.first - first,
+                    span.second);
+            }
+        }
+        output.append(text, first, last - first);
+        placemarker = paste ? placemarker && empty : empty;
+        paste = false;
+    };
+    auto is_blank = [](unsigned char c) { return std::isspace(c) != 0; };
     for (;;) {
         unsigned char *tok = cur;
         unsigned char *mar;
+        std::string control_token;
+        if (token_mode == CPPTokenMode::LineControl
+                && consume_line_control_token(control_token, string_start, cur)) {
+            if (control_token == " ") {
+                output.append(control_token);
+            } else {
+                append_operand(control_token, 0, control_token.size(), nullptr);
+            }
+            continue;
+        }
         /*!re2c
             re2c:define:YYCURSOR = cur;
             re2c:define:YYMARKER = mar;
@@ -1094,28 +1979,38 @@ std::string function_like_macro_expansion(
             re2c:define:YYCTYPE = "unsigned char";
 
             "##" {
-                while (!output.empty() && (output.back() == ' ' || output.back() == '\t')) {
-                    output.pop_back();
+                if (!placemarker) {
+                    while (!output.empty() && (output.back() == ' ' || output.back() == '\t')) {
+                        output.pop_back();
+                    }
                 }
+                paste = true;
                 while (*cur == ' ' || *cur == '\t') {
                     cur++;
                 }
                 continue;
             }
-            "#" name {
-                std::string t = token(tok + 1, cur);
+            "#" [ \t]* name {
+                unsigned char *param = tok + 1;
+                while (*param == ' ' || *param == '\t') param++;
+                std::string t = token(param, cur);
                 auto search = std::find(def_args.begin(), def_args.end(), t);
                 if (search != def_args.end()) {
                     size_t i = std::distance(def_args.begin(), search);
-                    output.append(stringize_macro_argument(call_args[i]));
+                    t = stringize_macro_argument(call_args[i]);
                 } else {
-                    output.append("#");
-                    output.append(t);
+                    t = token(tok, cur);
                 }
+                append_operand(t, 0, t.size(), nullptr);
+                continue;
+            }
+            [ \t] {
+                output.append(token(tok, cur));
                 continue;
             }
             * {
-                output.append(token(tok, cur));
+                std::string t = token(tok, cur);
+                append_operand(t, 0, t.size(), nullptr);
                 continue;
             }
             end {
@@ -1124,20 +2019,34 @@ std::string function_like_macro_expansion(
             name {
                 std::string t = token(tok, cur);
                 auto search = std::find(def_args.begin(), def_args.end(), t);
-                if (search != def_args.end()) {
-                    size_t i = std::distance(def_args.begin(), search);
-                    output.append(expanded_args[i]);
+                if (search == def_args.end()) {
+                    append_operand(t, 0, t.size(), nullptr);
+                    continue;
+                }
+                size_t i = std::distance(def_args.begin(), search);
+                unsigned char *next = cur;
+                while (*next == ' ' || *next == '\t') next++;
+                if (paste || (next[0] == '#' && next[1] == '#')) {
+                    const std::string &arg = call_args[i];
+                    size_t first = 0, last = arg.size();
+                    while (first < last && is_blank(arg[first])) first++;
+                    while (last > first && is_blank(arg[last - 1])) last--;
+                    append_operand(arg, first, last,
+                        argument_tokens ? &(*argument_tokens)[i] : nullptr);
                 } else {
-                    output.append(t);
+                    append_operand(expanded_args[i], 0, expanded_args[i].size(),
+                        expanded_tokens ? &(*expanded_tokens)[i] : nullptr);
                 }
                 continue;
             }
             '"' ('""'|[^"\x00])* '"' {
-                output.append(token(tok, cur));
+                std::string t = token(tok, cur);
+                append_operand(t, 0, t.size(), nullptr);
                 continue;
             }
             "'" ("''"|[^'\x00])* "'" {
-                output.append(token(tok, cur));
+                std::string t = token(tok, cur);
+                append_operand(t, 0, t.size(), nullptr);
                 continue;
             }
         */
@@ -1149,7 +2058,8 @@ enum CPPTokenType {
     TK_EOF, TK_NAME, TK_INTEGER, TK_STRING, TK_AND, TK_OR, TK_NEG,
     TK_LPAREN, TK_RPAREN, TK_LT, TK_GT, TK_LTE, TK_GTE, TK_NE, TK_EQ,
     TK_PLUS, TK_MINUS, TK_MUL, TK_DIV, TK_PERCENT, TK_LSHIFT, TK_RSHIFT,
-    TK_BITAND, TK_BITOR, TK_BITXOR
+    TK_BITAND, TK_BITOR, TK_BITXOR, TK_BITNOT, TK_QUESTION, TK_COLON,
+    TK_COMMA, TK_HASH, TK_HASHHASH, TK_OTHER
 };
 
 std::string token_type_to_string(CPPTokenType type) {
@@ -1179,14 +2089,25 @@ std::string token_type_to_string(CPPTokenType type) {
         case (TK_BITAND)  : return "&";
         case (TK_BITOR)   : return "|";
         case (TK_BITXOR)  : return "^";
+        case (TK_BITNOT)  : return "~";
+        case (TK_QUESTION): return "?";
+        case (TK_COLON)   : return ":";
+        case (TK_COMMA)   : return ",";
+        case (TK_HASH)    : return "#";
+        case (TK_HASHHASH): return "##";
+        case (TK_OTHER)   : return "other";
     }
     return "";
 }
 
-void get_next_token(unsigned char *string_start, unsigned char *&cur, CPPTokenType &type, std::string &str) {
-    std::string output;
+/*
+Scans the next token of an #if expression starting at `cur`; `tok` is set to
+its first character. A character that does not start a token is returned as
+TK_OTHER, so that it is reported only if the expression parser reaches it.
+*/
+void get_next_token(unsigned char *&cur, unsigned char *&tok, CPPTokenType &type) {
     for (;;) {
-        unsigned char *tok = cur;
+        tok = cur;
         unsigned char *mar;
         /*!re2c
             re2c:define:YYCURSOR = cur;
@@ -1194,18 +2115,15 @@ void get_next_token(unsigned char *string_start, unsigned char *&cur, CPPTokenTy
             re2c:yyfill:enable = 0;
             re2c:define:YYCTYPE = "unsigned char";
 
-            * {
-                std::string t = token(tok, cur);
-                Location loc;
-                loc.first = source_offset(tok - string_start);
-                loc.last = source_offset(cur-1 - string_start);
-                throw PreprocessorError("Unknown token '" + t + "'", loc);
-            }
+            long_suffix = [lL] | "ll" | "LL";
+            int_suffix = [uU] long_suffix? | long_suffix [uU]?;
+
+            * { type = CPPTokenType::TK_OTHER; return; }
             end { type = CPPTokenType::TK_EOF; return; }
             newline { type = CPPTokenType::TK_EOF; return; }
             whitespace { continue; }
             "//" [^\n\x00]* { continue; }
-            "/*" ([^*\x00] | "*"[^/\x00])* "*/" { continue; }
+            multi_line_comment { continue; }
             "+" { type = CPPTokenType::TK_PLUS; return; }
             "-" { type = CPPTokenType::TK_MINUS; return; }
             "*" { type = CPPTokenType::TK_MUL; return; }
@@ -1216,6 +2134,14 @@ void get_next_token(unsigned char *string_start, unsigned char *&cur, CPPTokenTy
             "&" { type = CPPTokenType::TK_BITAND; return; }
             "|" { type = CPPTokenType::TK_BITOR; return; }
             "^" { type = CPPTokenType::TK_BITXOR; return; }
+            "~" { type = CPPTokenType::TK_BITNOT; return; }
+            "?" { type = CPPTokenType::TK_QUESTION; return; }
+            ":" { type = CPPTokenType::TK_COLON; return; }
+            "," { type = CPPTokenType::TK_COMMA; return; }
+            "#" { type = CPPTokenType::TK_HASH; return; }
+            "##" { type = CPPTokenType::TK_HASHHASH; return; }
+            ["] [^"\n\x00]* ["] { type = CPPTokenType::TK_STRING; return; }
+            ['] [^'\n\x00]* ['] { type = CPPTokenType::TK_STRING; return; }
             "&&" { type = CPPTokenType::TK_AND; return; }
             "||" { type = CPPTokenType::TK_OR; return; }
             "!" { type = CPPTokenType::TK_NEG; return; }
@@ -1228,27 +2154,11 @@ void get_next_token(unsigned char *string_start, unsigned char *&cur, CPPTokenTy
             "/=" { type = CPPTokenType::TK_NE; return; }
             "!=" { type = CPPTokenType::TK_NE; return; }
             "==" { type = CPPTokenType::TK_EQ; return; }
-            int {
-                str = token(tok, cur);
+            int int_suffix? {
                 type = CPPTokenType::TK_INTEGER;
-                if (str.size() > 2 && isalpha(str[1])) {
-                    char ch = str[1];
-                    str = str.substr(2);
-                    if (ch == 'x' || ch == 'X') {
-                        int64_t hex_int = std::stoll(str, nullptr, 16);
-                        str = std::to_string(hex_int);
-                    } else if (ch == 'o' || ch == 'O') {
-                        int64_t oct_int = std::stoll(str, nullptr, 8);
-                        str = std::to_string(oct_int);
-                    } else {
-                        int64_t bin_int = std::stoll(str, nullptr, 2);
-                        str = std::to_string(bin_int);
-                    }
-                }
                 return;
             }
             name {
-                str = token(tok, cur);
                 type = CPPTokenType::TK_NAME;
                 return;
             }
@@ -1258,305 +2168,699 @@ void get_next_token(unsigned char *string_start, unsigned char *&cur, CPPTokenTy
 
 namespace {
 
-void accept(unsigned char *string_start, unsigned char *&cur, CPPTokenType type_expected) {
+/*
+A token of an #if expression. Tokens produced by a macro replacement are
+located at the macro invocation in the directive.
+*/
+struct CPPExprToken {
     CPPTokenType type;
-    std::string str;
-    unsigned char *old_cur = cur;
-    get_next_token(string_start, cur, type, str);
-    if (type != type_expected) {
-        Location loc;
-        loc.first = source_offset(old_cur - string_start);
-        loc.last = source_offset(cur - string_start);
-        throw PreprocessorError("Unexpected token '" + token_type_to_string(type) + "', expected '" + token_type_to_string(type_expected) + "'", loc);
+    std::string spelling;
+    Location loc;
+    // Start of the whitespace that precedes the token in the directive
+    uint32_t ws_first;
+    // The innermost macro whose replacement produced the token ("" if the
+    // token is from the directive itself)
+    std::string macro;
+    // The macros that must not replace the token: the macros whose
+    // replacement produced it (C11 6.10.3.4p2, a name in its own
+    // replacement is "painted blue")
+    std::set<std::string> hideset;
+};
+
+// Location to report for an unexpected token: from the whitespace that
+// precedes it to its end, or the macro invocation that produced it
+Location unexpected_loc(const CPPExprToken &t) {
+    if (!t.macro.empty()) return t.loc;
+    Location loc;
+    loc.first = t.ws_first;
+    loc.last = t.loc.last + 1;
+    return loc;
+}
+
+/*
+Splits the rest of the line starting at `cur` into tokens, terminated by a
+TK_EOF token. A comment can continue on the following lines. `cur` is left
+past the newline that ends the tokens, or at the end of the input.
+*/
+std::vector<CPPExprToken> lex_expression(unsigned char *string_start, unsigned char *&cur) {
+    std::vector<CPPExprToken> tokens;
+    for (;;) {
+        CPPExprToken t;
+        unsigned char *ws = cur;
+        unsigned char *tok;
+        get_next_token(cur, tok, t.type);
+        t.spelling = token(tok, cur);
+        t.ws_first = source_offset(ws - string_start);
+        t.loc.first = source_offset(tok - string_start);
+        t.loc.last = t.type == CPPTokenType::TK_EOF ? t.loc.first
+            : source_offset(cur - 1 - string_start);
+        tokens.push_back(t);
+        if (t.type == CPPTokenType::TK_EOF) {
+            if (*tok == '\0') cur = tok;
+            return tokens;
+        }
     }
 }
 
-std::string accept_name(unsigned char *string_start, unsigned char *&cur) {
-    CPPTokenType type;
-    std::string str;
-    unsigned char *old_cur = cur;
-    get_next_token(string_start, cur, type, str);
-    if (type != CPPTokenType::TK_NAME) {
-        Location loc;
-        loc.first = source_offset(old_cur - string_start);
-        loc.last = source_offset(cur - string_start);
-        throw PreprocessorError("Unexpected token '" + token_type_to_string(type) + "', expected '" + token_type_to_string(TK_NAME) + "'", loc);
+/*
+Finds the end of a directive whose rest starts at `rest`: a C comment can
+continue on the following lines, which the directive then includes. As in
+gfortran's traditional cpp, a quote starts a literal that ends at the
+matching quote or at the end of the line (so a comment opener in it does
+not start a comment); a backslash escapes the next character, so an escaped
+quote does not end the literal. "//" (Fortran concatenation) is not a
+comment. `cur` is left past the newline that ends the directive, or at the
+end of the input, and the end of the rest (that newline) is returned. A
+comment that does not end is reported, also in a skipped group (as gfortran
+does). If `text` is given, the rest is appended to it, with each comment and
+the blanks around it replaced by one blank and without trailing blanks.
+*/
+unsigned char *directive_end(unsigned char *string_start, unsigned char *rest,
+        unsigned char *&cur, std::string *text) {
+    auto finish = [&](unsigned char *rest_end) {
+        if (text) text->erase(text->find_last_not_of(" \t\v\r") + 1);
+        return rest_end;
+    };
+    cur = rest;
+    for (;;) {
+        unsigned char *tok = cur;
+        unsigned char *mar;
+        (void)mar;
+        /*!re2c
+            re2c:define:YYCURSOR = cur;
+            re2c:define:YYMARKER = mar;
+            re2c:yyfill:enable = 0;
+            re2c:define:YYCTYPE = "unsigned char";
+
+            * { if (text) text->append(token(tok, cur)); continue; }
+            end { cur = tok; return finish(cur); }
+            newline { return finish(tok); }
+            ["] ([^"\\\n\x00] | "\\" [^\n\x00])* ["]? {
+                if (text) text->append(token(tok, cur));
+                continue;
+            }
+            ['] ([^'\\\n\x00] | "\\" [^\n\x00])* [']? {
+                if (text) text->append(token(tok, cur));
+                continue;
+            }
+            (whitespace? multi_line_comment)+ whitespace? {
+                if (text) *text += ' ';
+                continue;
+            }
+            unterminated_multi_line_comment {
+                Location loc;
+                loc.first = source_offset(tok - string_start);
+                loc.last = loc.first;
+                throw PreprocessorError("Unterminated comment", loc);
+            }
+        */
     }
-    return str;
 }
 
-int parse_term(unsigned char *string_star, unsigned char *&cur, const cpp_symtab &macro_definitions);
-int parse_factor(unsigned char *string_start, unsigned char *&cur, const cpp_symtab &macro_definitions);
-int parse_bfactor(unsigned char *string_start, unsigned char *&cur, const cpp_symtab &macro_definitions);
+std::vector<CPPExprToken> lex_macro_body(const std::string &body) {
+    std::string text = body;
+    unsigned char *start = (unsigned char*)(&text[0]);
+    unsigned char *cur = start;
+    return lex_expression(start, cur);
+}
+
+std::vector<CPPExprToken> expand_expression(std::vector<CPPExprToken> tokens,
+        const cpp_symtab &macro_definitions);
+
+/*
+Collects the arguments of the invocation of the function-like macro `m`
+whose "(" is `tokens[lparen]`. Returns the index one past its ")".
+*/
+size_t collect_macro_arguments(const std::vector<CPPExprToken> &tokens,
+        size_t lparen, const std::string &name, const CPPMacro &m,
+        std::vector<std::vector<CPPExprToken>> &args) {
+    size_t k = lparen + 1;
+    int depth = 0;
+    args.emplace_back();
+    for (;; k++) {
+        const CPPExprToken &t = tokens[k];
+        if (t.type == CPPTokenType::TK_EOF) {
+            throw PreprocessorError("Argument list is not closed with ')'",
+                tokens[lparen].loc);
+        } else if (t.type == CPPTokenType::TK_LPAREN) {
+            depth++;
+        } else if (t.type == CPPTokenType::TK_RPAREN) {
+            if (depth == 0) break;
+            depth--;
+        } else if (t.type == CPPTokenType::TK_COMMA && depth == 0) {
+            args.emplace_back();
+            continue;
+        }
+        args.back().push_back(t);
+    }
+    if (m.args.empty() && args.size() == 1 && args[0].empty()) {
+        args.clear();
+    }
+    check_macro_argument_count(name, m.args.size(), args.size(),
+        tokens[lparen - 1].loc);
+    return k + 1;
+}
+
+/*
+The replacement list of the function-like macro `m` with its parameters
+replaced by the arguments `args` (C11 6.10.3.1, 6.10.3.3): an argument is
+fully macro-replaced first, unless it is an operand of "##".
+
+An operand of "##" that has no tokens (an empty argument) is a placemarker
+(C11 6.10.3.3p2-3): the other operand is kept unchanged, and two
+placemarkers give a placemarker.
+*/
+std::vector<CPPExprToken> substitute_macro_arguments(const CPPMacro &m,
+        const std::vector<std::vector<CPPExprToken>> &args,
+        const cpp_symtab &macro_definitions) {
+    std::vector<CPPExprToken> body = lex_macro_body(m.expansion);
+    std::vector<CPPExprToken> output;
+    // Whether the previous token is "##", and whether the operand before
+    // it has no tokens (a placemarker)
+    bool paste = false;
+    bool left_empty = false;
+    for (size_t k = 0; body[k].type != CPPTokenType::TK_EOF; k++) {
+        const CPPExprToken &t = body[k];
+        if (t.type == CPPTokenType::TK_HASHHASH && k > 0) {
+            paste = true;
+            continue;
+        }
+        std::vector<CPPExprToken> part;
+        auto param = std::find(m.args.begin(), m.args.end(), t.spelling);
+        if (t.type == CPPTokenType::TK_NAME && param != m.args.end()) {
+            const std::vector<CPPExprToken> &arg
+                = args[std::distance(m.args.begin(), param)];
+            part = arg;
+            if (!paste && body[k + 1].type != CPPTokenType::TK_HASHHASH) {
+                part.push_back(body.back());
+                part = expand_expression(part, macro_definitions);
+                part.pop_back();
+            }
+        } else {
+            part.push_back(t);
+        }
+        bool right_empty = part.empty();
+        if (paste && !left_empty && !right_empty) {
+            std::vector<CPPExprToken> pasted = lex_macro_body(
+                output.back().spelling + part.front().spelling);
+            pasted.pop_back();
+            output.pop_back();
+            output.insert(output.end(), pasted.begin(), pasted.end());
+            part.erase(part.begin());
+        }
+        left_empty = paste ? left_empty && right_empty : right_empty;
+        paste = false;
+        output.insert(output.end(), part.begin(), part.end());
+    }
+    return output;
+}
+
+/*
+Replaces the macros in `tokens` (terminated by TK_EOF) as in the text of the
+program (C11 6.10.1p4): the replacement of a macro is rescanned together with
+the tokens that follow it (C11 6.10.3.4). The operand of `defined` is not
+replaced. The remaining identifiers are left for the parser.
+
+The name of a macro found during the rescan of its own replacement is not
+replaced (C11 6.10.3.4p2). Each token carries the set of such macros (its
+"hide set", as in Prosser's algorithm), so that a self-referential macro
+ends up as an identifier instead of being replaced forever.
+*/
+std::vector<CPPExprToken> expand_expression(std::vector<CPPExprToken> tokens,
+        const cpp_symtab &macro_definitions) {
+    std::vector<CPPExprToken> output;
+    size_t i = 0;
+    while (i < tokens.size()) {
+        const CPPExprToken t = tokens[i];
+        if (t.type != CPPTokenType::TK_NAME) {
+            output.push_back(t);
+            i++;
+            continue;
+        }
+        if (t.spelling == "defined") {
+            size_t n = 1;
+            if (tokens[i + 1].type == CPPTokenType::TK_NAME) {
+                n = 2;
+            } else if (tokens[i + 1].type == CPPTokenType::TK_LPAREN
+                    && tokens[i + 2].type == CPPTokenType::TK_NAME) {
+                n = 3;
+            }
+            output.insert(output.end(), tokens.begin() + i, tokens.begin() + i + n);
+            i += n;
+            continue;
+        }
+        auto search = macro_definitions.find(t.spelling);
+        if (search == macro_definitions.end() || t.hideset.count(t.spelling) > 0
+                || (search->second.function_like
+                    && tokens[i + 1].type != CPPTokenType::TK_LPAREN)) {
+            output.push_back(t);
+            i++;
+            continue;
+        }
+        const CPPMacro &m = search->second;
+        size_t end = i + 1;
+        std::vector<CPPExprToken> replacement;
+        std::set<std::string> hideset = t.hideset;
+        if (m.function_like) {
+            std::vector<std::vector<CPPExprToken>> args;
+            end = collect_macro_arguments(tokens, i + 1, t.spelling, m, args);
+            replacement = substitute_macro_arguments(m, args, macro_definitions);
+            // The macros hiding both the name and the closing ")"
+            const std::set<std::string> &rparen_hideset = tokens[end - 1].hideset;
+            for (auto it = hideset.begin(); it != hideset.end();) {
+                if (rparen_hideset.count(*it) == 0) {
+                    it = hideset.erase(it);
+                } else {
+                    ++it;
+                }
+            }
+        } else {
+            replacement = lex_macro_body(m.expansion);
+            replacement.pop_back();
+        }
+        hideset.insert(t.spelling);
+        for (auto &r : replacement) {
+            r.loc = t.loc;
+            r.ws_first = t.loc.first;
+            if (r.macro.empty()) r.macro = t.spelling;
+            r.hideset.insert(hideset.begin(), hideset.end());
+        }
+        tokens.erase(tokens.begin() + i, tokens.begin() + end);
+        tokens.insert(tokens.begin() + i, replacement.begin(), replacement.end());
+    }
+    return output;
+}
+
+/*
+Returns the token at `pos` and moves past it, but never past TK_EOF.
+*/
+const CPPExprToken &next_token(const std::vector<CPPExprToken> &tokens, size_t &pos) {
+    const CPPExprToken &t = tokens[pos];
+    if (t.type == CPPTokenType::TK_OTHER) {
+        throw PreprocessorError("Unknown token '" + t.spelling + "'", t.loc);
+    }
+    if (t.type != CPPTokenType::TK_EOF) pos++;
+    return t;
+}
+
+void accept(const std::vector<CPPExprToken> &tokens, size_t &pos, CPPTokenType type_expected) {
+    const CPPExprToken &t = next_token(tokens, pos);
+    if (t.type != type_expected) {
+        throw PreprocessorError("Unexpected token '" + token_type_to_string(t.type) + "', expected '" + token_type_to_string(type_expected) + "'", unexpected_loc(t));
+    }
+}
+
+std::string accept_name(const std::vector<CPPExprToken> &tokens, size_t &pos) {
+    const CPPExprToken &t = next_token(tokens, pos);
+    if (t.type != CPPTokenType::TK_NAME) {
+        throw PreprocessorError("Unexpected token '" + token_type_to_string(t.type) + "', expected '" + token_type_to_string(TK_NAME) + "'", unexpected_loc(t));
+    }
+    return t.spelling;
+}
+
+/*
+The value of an #if expression or operand: an intmax_t, or a uintmax_t if
+`is_unsigned` (C11 6.10.1p4). `bits` holds the two's complement bits of
+either, so the arithmetic is done in uintmax_t, where an overflow wraps
+around as in cpp instead of being undefined behavior.
+*/
+struct CPPValue {
+    uintmax_t bits;
+    bool is_unsigned;
+
+    intmax_t as_signed() const { return static_cast<intmax_t>(bits); }
+    bool is_negative() const { return !is_unsigned && as_signed() < 0; }
+};
+
+CPPValue signed_value(intmax_t value) {
+    return {static_cast<uintmax_t>(value), false};
+}
+
+CPPValue parse_bexpr(const std::vector<CPPExprToken> &tokens, size_t &pos, const cpp_symtab &macro_definitions, bool evaluate);
+CPPValue parse_factor(const std::vector<CPPExprToken> &tokens, size_t &pos, const cpp_symtab &macro_definitions, bool evaluate);
+
+/*
+The binary operators of an #if expression, from the loosest to the tightest
+binding (C11 6.5). All of them are left-associative. Returns 0 for a token
+that is not a binary operator.
+*/
+int binary_op_precedence(CPPTokenType type) {
+    switch (type) {
+        case (TK_OR)      : return 1;
+        case (TK_AND)     : return 2;
+        case (TK_BITOR)   : return 3;
+        case (TK_BITXOR)  : return 4;
+        case (TK_BITAND)  : return 5;
+        case (TK_EQ)      :
+        case (TK_NE)      : return 6;
+        case (TK_LT)      :
+        case (TK_GT)      :
+        case (TK_LTE)     :
+        case (TK_GTE)     : return 7;
+        case (TK_LSHIFT)  :
+        case (TK_RSHIFT)  : return 8;
+        case (TK_PLUS)    :
+        case (TK_MINUS)   : return 9;
+        case (TK_MUL)     :
+        case (TK_DIV)     :
+        case (TK_PERCENT) : return 10;
+        default           : return 0;
+    }
+}
+
+constexpr uintmax_t intmax_bits = std::numeric_limits<uintmax_t>::digits;
+
+/*
+Shifts `value` left (`left`) or right by `count` bits as cpp does: a negative
+count shifts the other way, a shift by the width of intmax_t or more gives 0
+(or -1 for a negative value shifted right), and a right shift of a negative
+value fills it with ones. A left shift wraps around.
+*/
+uintmax_t shift(const CPPValue &value, const CPPValue &count, bool left) {
+    uintmax_t n = count.bits;
+    if (count.is_negative()) {
+        left = !left;
+        n = 0 - n;
+    }
+    if (n >= intmax_bits) {
+        return !left && value.is_negative() ? ~uintmax_t(0) : 0;
+    }
+    if (left) return value.bits << n;
+    return value.is_negative() ? ~(~value.bits >> n) : value.bits >> n;
+}
+
+/*
+Whether the result of a binary operator is unsigned: by the usual arithmetic
+conversions (C11 6.3.1.8) if either operand is, except that a shift has the
+type of its left operand and the logical, equality and relational operators
+give a signed int.
+*/
+bool binary_op_is_unsigned(CPPTokenType type, const CPPValue &lhs, const CPPValue &rhs) {
+    switch (type) {
+        case (TK_OR)      :
+        case (TK_AND)     :
+        case (TK_EQ)      :
+        case (TK_NE)      :
+        case (TK_LT)      :
+        case (TK_GT)      :
+        case (TK_LTE)     :
+        case (TK_GTE)     : return false;
+        case (TK_LSHIFT)  :
+        case (TK_RSHIFT)  : return lhs.is_unsigned;
+        default           : return lhs.is_unsigned || rhs.is_unsigned;
+    }
+}
+
+/*
+Applies the binary operator `op` in intmax_t, or in uintmax_t if an operand
+is unsigned (C11 6.10.1p4). A division by zero is an error; dividing the
+most negative intmax_t by -1 wraps around, as in cpp.
+*/
+CPPValue apply_binary_op(const CPPExprToken &op, const CPPValue &lhs, const CPPValue &rhs) {
+    CPPTokenType type = op.type;
+    if ((type == CPPTokenType::TK_DIV || type == CPPTokenType::TK_PERCENT)
+            && rhs.bits == 0) {
+        throw PreprocessorError("division by zero in #if", op.loc);
+    }
+    bool is_unsigned = binary_op_is_unsigned(type, lhs, rhs);
+    bool compare_unsigned = lhs.is_unsigned || rhs.is_unsigned;
+    uintmax_t a = lhs.bits, b = rhs.bits;
+    intmax_t sa = lhs.as_signed(), sb = rhs.as_signed();
+    uintmax_t bits;
+    switch (type) {
+        case (TK_OR)      : bits = a || b; break;
+        case (TK_AND)     : bits = a && b; break;
+        case (TK_BITOR)   : bits = a | b; break;
+        case (TK_BITXOR)  : bits = a ^ b; break;
+        case (TK_BITAND)  : bits = a & b; break;
+        case (TK_EQ)      : bits = a == b; break;
+        case (TK_NE)      : bits = a != b; break;
+        case (TK_LT)      : bits = compare_unsigned ? a < b : sa < sb; break;
+        case (TK_GT)      : bits = compare_unsigned ? a > b : sa > sb; break;
+        case (TK_LTE)     : bits = compare_unsigned ? a <= b : sa <= sb; break;
+        case (TK_GTE)     : bits = compare_unsigned ? a >= b : sa >= sb; break;
+        case (TK_LSHIFT)  : bits = shift(lhs, rhs, true); break;
+        case (TK_RSHIFT)  : bits = shift(lhs, rhs, false); break;
+        case (TK_PLUS)    : bits = a + b; break;
+        case (TK_MINUS)   : bits = a - b; break;
+        case (TK_MUL)     : bits = a * b; break;
+        case (TK_DIV)     : {
+            bits = is_unsigned ? a / b : sb == -1 ? 0 - a : sa / sb;
+            break;
+        }
+        case (TK_PERCENT) : {
+            bits = is_unsigned ? a % b : sb == -1 ? 0 : sa % sb;
+            break;
+        }
+        default           : {
+            LCOMPILERS_ASSERT(false);
+            bits = 0;
+        }
+    }
+    return {bits, is_unsigned};
+}
+
+/*
+binary(p)
+    = factor (op binary(precedence(op) + 1))*
+      where each op has precedence(op) >= p
+
+Precedence climbing: parses the longest expression whose binary operators
+all bind at least as tightly as `min_precedence`, leaving `cur` at the first
+token that is not part of it.
+
+An operand that is not evaluated (`evaluate` is false) is only parsed: its
+operators are not applied and its value is not used, but its signedness is
+still determined. The right operand of `&&` and
+`||` is not evaluated when the left one decides the result (C11 6.5.13,
+6.5.14).
+*/
+CPPValue parse_binary(const std::vector<CPPExprToken> &tokens, size_t &pos, const cpp_symtab &macro_definitions, int min_precedence, bool evaluate) {
+    CPPValue lhs = parse_factor(tokens, pos, macro_definitions, evaluate);
+    for (;;) {
+        size_t old_pos = pos;
+        const CPPExprToken &op = next_token(tokens, pos);
+        CPPTokenType type = op.type;
+        int precedence = binary_op_precedence(type);
+        if (precedence == 0 || precedence < min_precedence) {
+            pos = old_pos; // Revert the last token, as we will not consume it
+            return lhs;
+        }
+        bool evaluate_rhs = evaluate;
+        if (type == CPPTokenType::TK_AND) {
+            evaluate_rhs = evaluate && lhs.bits != 0;
+        } else if (type == CPPTokenType::TK_OR) {
+            evaluate_rhs = evaluate && lhs.bits == 0;
+        }
+        CPPValue rhs = parse_binary(tokens, pos, macro_definitions, precedence + 1, evaluate_rhs);
+        lhs = evaluate ? apply_binary_op(op, lhs, rhs)
+            : CPPValue{0, binary_op_is_unsigned(type, lhs, rhs)};
+    }
+}
+
+/*
+conditional
+    = binary(1) ("?" b-expr ":" conditional)?
+
+Right-associative; only the selected operand is evaluated (C11 6.5.15). The
+result is unsigned if either the second or the third operand is.
+*/
+CPPValue parse_conditional(const std::vector<CPPExprToken> &tokens, size_t &pos, const cpp_symtab &macro_definitions, bool evaluate) {
+    CPPValue condition = parse_binary(tokens, pos, macro_definitions, 1, evaluate);
+    size_t old_pos = pos;
+    if (next_token(tokens, pos).type != CPPTokenType::TK_QUESTION) {
+        pos = old_pos; // Revert the last token, as we will not consume it
+        return condition;
+    }
+    CPPValue if_true = parse_bexpr(tokens, pos, macro_definitions, evaluate && condition.bits != 0);
+    accept(tokens, pos, CPPTokenType::TK_COLON);
+    CPPValue if_false = parse_conditional(tokens, pos, macro_definitions, evaluate && condition.bits == 0);
+    return {condition.bits != 0 ? if_true.bits : if_false.bits,
+        if_true.is_unsigned || if_false.is_unsigned};
+}
 
 /*
 b-expr
-    = b-factor (("&&"|"||") b-factor)*
-*/
-int parse_bexpr(unsigned char *string_start, unsigned char *&cur, const cpp_symtab &macro_definitions) {
-    int tmp = parse_bfactor(string_start, cur, macro_definitions);
+    = conditional ("," conditional)*
 
-    CPPTokenType type;
-    std::string str;
-    unsigned char *old_cur = cur;
-    get_next_token(string_start, cur, type, str);
-    while (type == CPPTokenType::TK_AND || type == CPPTokenType::TK_OR || type == CPPTokenType::TK_BITOR
-        || type == CPPTokenType::TK_BITAND || type == CPPTokenType::TK_BITXOR) {
-        bool factor = parse_bfactor(string_start, cur, macro_definitions) > 0;
-        if (type == CPPTokenType::TK_AND) {
-            tmp = (int)( (tmp > 0) && factor );
-        } else if (type == CPPTokenType::TK_BITOR) {
-            tmp = (int)( (tmp > 0) | factor );
-        } else if (type == CPPTokenType::TK_BITAND) {
-            tmp = (int)( (tmp > 0) & factor );
-        } else if (type == CPPTokenType::TK_BITXOR) {
-            tmp = (int)( (tmp > 0) ^ factor );
-        } else {
-            tmp = (int)( (tmp > 0) || factor );
+The value of the comma operator is its right operand (C11 6.5.17).
+*/
+CPPValue parse_bexpr(const std::vector<CPPExprToken> &tokens, size_t &pos, const cpp_symtab &macro_definitions, bool evaluate) {
+    CPPValue value = parse_conditional(tokens, pos, macro_definitions, evaluate);
+    for (;;) {
+        size_t old_pos = pos;
+        if (next_token(tokens, pos).type != CPPTokenType::TK_COMMA) {
+            pos = old_pos; // Revert the last token, as we will not consume it
+            return value;
         }
-        old_cur = cur;
-        get_next_token(string_start, cur, type, str);
+        value = parse_conditional(tokens, pos, macro_definitions, evaluate);
     }
-    cur = old_cur; // Revert the last token, as we will not consume it
-    return tmp;
 }
 
 /*
-expr
-    = term ((+,-) term)*
+Returns the value of the integer constant `t` (C11 6.4.4.1): decimal, octal
+(a leading `0`), or hexadecimal (`0x`), binary (`0b`) or octal (`0o`) with
+optional `_` digit separators, followed by an optional suffix (`u`, `l`,
+`ll`, ...). It is unsigned if it has a `u` suffix or does not fit in
+intmax_t (as in cpp).
 */
-int parse_expr(unsigned char *string_start, unsigned char *&cur, const cpp_symtab &macro_definitions) {
-    int tmp;
-    tmp = parse_term(string_start, cur, macro_definitions);
-
-    CPPTokenType type;
-    std::string str;
-    unsigned char *old_cur = cur;
-    get_next_token(string_start, cur, type, str);
-    while (type == CPPTokenType::TK_PLUS || type == CPPTokenType::TK_MINUS) {
-        int term = parse_term(string_start, cur, macro_definitions);
-        if (type == CPPTokenType::TK_PLUS) {
-            tmp = tmp + term;
-        } else {
-            tmp = tmp - term;
-        }
-        old_cur = cur;
-        get_next_token(string_start, cur, type, str);
+CPPValue integer_constant_value(const CPPExprToken &t) {
+    const std::string &s = t.spelling;
+    size_t i = 0;
+    unsigned base = 10;
+    char prefix = s.size() > 2 && s[0] == '0' ? tolower(s[1]) : 0;
+    if (prefix == 'x' || prefix == 'o' || prefix == 'b') {
+        base = prefix == 'x' ? 16 : prefix == 'o' ? 8 : 2;
+        i = 2;
+    } else if (s[0] == '0') {
+        base = 8;
     }
-    cur = old_cur; // Revert the last token, as we will not consume it
-    return tmp;
+    uintmax_t value = 0;
+    for (; i < s.size() && (isxdigit(s[i]) || s[i] == '_'); i++) {
+        if (s[i] == '_') continue;
+        unsigned digit = isdigit(s[i]) ? s[i] - '0' : tolower(s[i]) - 'a' + 10;
+        if (digit >= base) {
+            throw PreprocessorError(std::string("invalid digit '") + s[i]
+                + "' in octal constant", t.loc);
+        }
+        if (value > (std::numeric_limits<uintmax_t>::max() - digit) / base) {
+            throw PreprocessorError(
+                "integer constant is too large for its type", t.loc);
+        }
+        value = value * base + digit;
+    }
+    bool is_unsigned = value > static_cast<uintmax_t>(std::numeric_limits<intmax_t>::max())
+        || s.find_first_of("uU", i) != std::string::npos;
+    return {value, is_unsigned};
 }
 
 /*
-term
-    = factor ((*,/,%,<<,>>,&,|) factor)*
+Reports the token `t`, found at `tokens[start]` where an operand was
+expected, with GCC's messages.
 */
-int parse_term(unsigned char *string_start, unsigned char *&cur, const cpp_symtab &macro_definitions) {
-    int tmp;
-    tmp = parse_factor(string_start, cur, macro_definitions);
-
-    CPPTokenType type;
-    std::string str;
-    unsigned char *old_cur = cur;
-    get_next_token(string_start, cur, type, str);
-    while (type == CPPTokenType::TK_MUL ||
-           type == CPPTokenType::TK_DIV ||
-           type == CPPTokenType::TK_PERCENT ||
-           type == CPPTokenType::TK_LSHIFT ||
-           type == CPPTokenType::TK_RSHIFT ||
-           type == CPPTokenType::TK_BITAND ||
-           type == CPPTokenType::TK_BITOR ||
-           type == CPPTokenType::TK_BITXOR) {
-        int term = parse_factor(string_start, cur, macro_definitions);
-        if (type == CPPTokenType::TK_MUL) {
-            tmp = tmp * term;
-        } else if (type == CPPTokenType::TK_DIV) {
-            tmp = tmp / term;
-        } else if (type == CPPTokenType::TK_PERCENT) {
-            tmp = tmp % term;
-        } else if (type == CPPTokenType::TK_LSHIFT) {
-            tmp = tmp << term;
-        } else if (type == CPPTokenType::TK_RSHIFT) {
-            tmp = tmp >> term;
-        } else if (type == CPPTokenType::TK_BITAND) {
-            tmp = tmp & term;
-        } else if (type == CPPTokenType::TK_BITOR) {
-            tmp = tmp | term;
-        } else if (type == CPPTokenType::TK_BITXOR) {
-            tmp = tmp ^ term;
-        } else {
-            Location loc;
-            loc.first = source_offset(old_cur - string_start);
-            loc.last = source_offset(cur - string_start);
-            throw PreprocessorError("Unknown operator '" + token_type_to_string(type) + "'", loc);
-        }
-        old_cur = cur;
-        get_next_token(string_start, cur, type, str);
+[[noreturn]] void missing_operand_error(const std::vector<CPPExprToken> &tokens,
+        size_t start, const CPPExprToken &t, const Location &loc) {
+    bool is_operator = binary_op_precedence(t.type) > 0
+        || t.type == CPPTokenType::TK_QUESTION
+        || t.type == CPPTokenType::TK_COLON
+        || t.type == CPPTokenType::TK_COMMA;
+    if (t.type != CPPTokenType::TK_EOF && t.type != CPPTokenType::TK_RPAREN
+            && !is_operator) {
+        throw PreprocessorError("token '" + t.spelling
+            + "' is not valid in preprocessor expressions", loc);
     }
-    cur = old_cur; // Revert the last token, as we will not consume it
-    return tmp;
+    if (start == 0 || tokens[start - 1].type == CPPTokenType::TK_LPAREN) {
+        if (t.type == CPPTokenType::TK_RPAREN) {
+            throw PreprocessorError(start == 0 ? "missing '(' in expression"
+                : "missing expression between '(' and ')'", loc);
+        } else if (t.type == CPPTokenType::TK_EOF) {
+            throw PreprocessorError("missing ')' in expression", loc);
+        }
+        throw PreprocessorError("operator '" + t.spelling
+            + "' has no left operand", loc);
+    }
+    throw PreprocessorError("operator '" + tokens[start - 1].spelling
+        + "' has no right operand", loc);
 }
 
 /*
 factor
     = TK_INTEGER
+    | "defined(" TK_NAME ")"
+    | "defined" TK_NAME
     | TK_NAME
-    | (-,+) factor
+    | (-,+,!,~) factor
     | "(" b-expr ")"
+
+Macros have already been replaced, so a name is an identifier that is not a
+macro and evaluates to 0.
 */
-int parse_factor(unsigned char *string_start, unsigned char *&cur, const cpp_symtab &macro_definitions) {
-    CPPTokenType type;
-    std::string str;
-    unsigned char *old_cur = cur;
-    get_next_token(string_start, cur, type, str);
-    if (type == CPPTokenType::TK_NAME) {
-        if (macro_definitions.find(str) != macro_definitions.end()) {
-            std::string v;
-            if (macro_definitions.at(str).function_like) {
-                unsigned char *saved_cur = cur;
-                while (*cur == ' ' || *cur == '\t') cur++;
-                if (*cur != '(') {
-                    cur = saved_cur;
-                    return 0;
-                }
-                std::vector<std::string> args;
-                args = parse_arguments(string_start, cur, false);
-                if (*cur != ')') {
-                    Location loc;
-                    loc.first = source_offset(cur - string_start);
-                    loc.last = loc.first;
-                    throw PreprocessorError("expected ')'", loc);
-                }
-                cur++;
-                std::vector<std::string> margs = macro_definitions.at(str).args;
-                std::string mexpansion = macro_definitions.at(str).expansion;
-                v = function_like_macro_expansion(
-                    margs,
-                    mexpansion,
-                    args,
-                    args);
-            } else {
-                v = macro_definitions.at(str).expansion;
-            }
-            unsigned char *cur2 = (unsigned char*)(&v[0]);
-            int i = parse_expr(string_start, cur2, macro_definitions);
-            return i;
+CPPValue parse_factor(const std::vector<CPPExprToken> &tokens, size_t &pos, const cpp_symtab &macro_definitions, bool evaluate) {
+    size_t start = pos;
+    const CPPExprToken &t = next_token(tokens, pos);
+    if (t.type == CPPTokenType::TK_NAME && t.spelling == "defined") {
+        std::string macro_name;
+        const CPPExprToken &operand = next_token(tokens, pos);
+        if (operand.type == CPPTokenType::TK_LPAREN) {
+            macro_name = accept_name(tokens, pos);
+            accept(tokens, pos, CPPTokenType::TK_RPAREN);
+        } else if (operand.type == CPPTokenType::TK_NAME) {
+            macro_name = operand.spelling;
         } else {
-            // If the variable/macro is not defined, we evaluate it as 0
-            return 0;
+            Location loc;
+            loc.first = t.macro.empty() ? t.ws_first : t.loc.first;
+            loc.last = loc.first;
+            throw PreprocessorError("Unexpected token "
+                + token_type_to_string(operand.type)
+                + ", expected '(' or 'name'", loc);
         }
-    } else if (type == CPPTokenType::TK_INTEGER) {
-        int i = std::stoi(str);
-        return i;
-    } else if (type == CPPTokenType::TK_MINUS) {
-        int result = parse_factor(string_start, cur, macro_definitions);
-        return -result;
-    } else if (type == CPPTokenType::TK_PLUS) {
-        int result = parse_factor(string_start, cur, macro_definitions);
-        return +result;
-    } else if (type == CPPTokenType::TK_LPAREN) {
-        int result = parse_bexpr(string_start, cur, macro_definitions);
-        accept(string_start, cur, CPPTokenType::TK_RPAREN);
+        return signed_value(macro_definitions.find(macro_name) != macro_definitions.end());
+    } else if (t.type == CPPTokenType::TK_NAME) {
+        return signed_value(0);
+    } else if (t.type == CPPTokenType::TK_INTEGER) {
+        return integer_constant_value(t);
+    } else if (t.type == CPPTokenType::TK_MINUS) {
+        CPPValue result = parse_factor(tokens, pos, macro_definitions, evaluate);
+        return {0 - result.bits, result.is_unsigned};
+    } else if (t.type == CPPTokenType::TK_PLUS) {
+        return parse_factor(tokens, pos, macro_definitions, evaluate);
+    } else if (t.type == CPPTokenType::TK_NEG) {
+        CPPValue result = parse_factor(tokens, pos, macro_definitions, evaluate);
+        return signed_value(result.bits == 0);
+    } else if (t.type == CPPTokenType::TK_BITNOT) {
+        CPPValue result = parse_factor(tokens, pos, macro_definitions, evaluate);
+        return {~result.bits, result.is_unsigned};
+    } else if (t.type == CPPTokenType::TK_LPAREN) {
+        CPPValue result = parse_bexpr(tokens, pos, macro_definitions, evaluate);
+        accept(tokens, pos, CPPTokenType::TK_RPAREN);
         return result;
 
     // This is the only place where we can get unexpected tokens. Let us
     // handle them here:
-    } else if (type == CPPTokenType::TK_EOF) {
-        // EOF means the expression is not complete
+    } else if (t.type == CPPTokenType::TK_EOF) {
+        // EOF means the expression is not complete. If it ends with a macro
+        // replacement, report the macro.
         Location loc;
-        loc.first = source_offset(old_cur - string_start);
+        loc.first = t.ws_first;
         loc.last = loc.first;
-        throw PreprocessorError("factor(): The expression is not complete, expecting integer, name, +, - or (", loc);
+        if (pos > 0 && !tokens[pos - 1].macro.empty()) {
+            loc = tokens[pos - 1].loc;
+        }
+        missing_operand_error(tokens, start, t, loc);
     } else {
+        missing_operand_error(tokens, start, t, unexpected_loc(t));
+    }
+}
+
+/*
+Evaluates the controlling expression of #if or #elif that starts at `cur`
+and extends to the end of the line, which must contain nothing else. Returns
+whether it is true (nonzero). `cur` is left past the end of the line, which
+is a following line if a comment continues there. `directive` ("#if" or
+"#elif") is used in the error for an empty expression.
+*/
+bool evaluate_expression(unsigned char *string_start, unsigned char *&cur,
+        const cpp_symtab &macro_definitions, const std::string &directive) {
+    std::vector<CPPExprToken> tokens = expand_expression(
+        lex_expression(string_start, cur), macro_definitions);
+    if (tokens[0].type == CPPTokenType::TK_EOF) {
         Location loc;
-        loc.first = source_offset(old_cur - string_start);
-        loc.last = source_offset(cur - string_start);
-        throw PreprocessorError("Unexpected token '" + token_type_to_string(type) + "' in factor()", loc);
+        loc.first = tokens[0].ws_first;
+        loc.last = loc.first;
+        throw PreprocessorError(directive + " with no expression", loc);
     }
-}
-
-/*
-relation
-    = expr
-    | expr (<,>,>=,<=,/=,!=,==) expr
-*/
-int parse_relation(unsigned char *string_start, unsigned char *&cur, const cpp_symtab &macro_definitions) {
-    int lhs;
-    lhs = parse_expr(string_start, cur, macro_definitions);
-    unsigned char *old_cur = cur;
-
-    CPPTokenType type;
-    std::string str;
-    get_next_token(string_start, cur, type, str);
-    if (type >= CPPTokenType::TK_LT && type <= CPPTokenType::TK_EQ) {
-        int rhs = parse_expr(string_start, cur, macro_definitions);
-        if (type == CPPTokenType::TK_LT) {
-            return lhs < rhs;
-        } else if (type == CPPTokenType::TK_GT) {
-            return lhs > rhs;
-        } else if (type == CPPTokenType::TK_LTE) {
-            return lhs <= rhs;
-        } else if (type == CPPTokenType::TK_GTE) {
-            return lhs >= rhs;
-        } else if (type == CPPTokenType::TK_NE) {
-            return lhs != rhs;
-        } else if (type == CPPTokenType::TK_EQ) {
-            return lhs == rhs;
-        } else {
-            Location loc;
-            loc.first = source_offset(cur - string_start);
-            loc.last = loc.first;
-            throw PreprocessorError("Unknown operator '" + token_type_to_string(type) + "' in if", loc);
-        }
-    } else {
-        cur = old_cur; // Revert the last token, as we will not consume it
-        return lhs;
+    size_t pos = 0;
+    CPPValue value = parse_bexpr(tokens, pos, macro_definitions, true);
+    const CPPExprToken &t = next_token(tokens, pos);
+    if (t.type == CPPTokenType::TK_RPAREN) {
+        throw PreprocessorError("missing '(' in expression", t.loc);
+    } else if (t.type == CPPTokenType::TK_COLON) {
+        throw PreprocessorError("':' without preceding '?'", t.loc);
+    } else if (t.type != CPPTokenType::TK_EOF) {
+        throw PreprocessorError("missing binary operator before token '"
+            + t.spelling + "'", t.loc);
     }
-}
-
-/*
-b-factor
-    = "defined(" TK_NAME ")"
-    | "defined" TK_NAME
-    | "!" b-factor
-    | relation
-*/
-int parse_bfactor(unsigned char *string_start, unsigned char *&cur, const cpp_symtab &macro_definitions) {
-    CPPTokenType type;
-    std::string str;
-    unsigned char *old_cur = cur;
-    get_next_token(string_start, cur, type, str);
-    if (type == CPPTokenType::TK_NAME && str == "defined") {
-        std::string macro_name;
-        get_next_token(string_start, cur, type, str);
-        if (type == CPPTokenType::TK_LPAREN) {
-            macro_name = accept_name(string_start, cur);
-            accept(string_start, cur, CPPTokenType::TK_RPAREN);
-        } else if (type == CPPTokenType::TK_NAME) {
-            macro_name = str;
-        } else {
-            Location loc;
-            loc.first = source_offset(old_cur - string_start);
-            loc.last = loc.first;
-            throw PreprocessorError("Unexpected token "
-                + token_type_to_string(type)
-                + ", expected '(' or 'name'", loc);
-        }
-        if (macro_definitions.find(macro_name) != macro_definitions.end()) {
-            return true;
-        } else {
-            return false;
-        }
-    } else if (type == CPPTokenType::TK_NEG) {
-        bool bresult = parse_bfactor(string_start, cur, macro_definitions) > 0;
-        bresult = !bresult; // Apply "!"
-        return (int) bresult;
-    } else {
-        // For everything else we commit to relation and handle any potential errors there:
-        cur = old_cur; // Restore the token
-        int result = parse_relation(string_start, cur, macro_definitions);
-        return result;
-    }
+    return value.bits != 0;
 }
 
 }

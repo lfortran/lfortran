@@ -1,0 +1,5 @@
+C preprocessor error: missing binary operator before token '1'
+ --> tests/errors/cpp_err20.f90:4:5
+  |
+4 | #if g(, 1) == 101
+  |     ^ 

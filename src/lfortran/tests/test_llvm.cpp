@@ -1,6 +1,7 @@
 #include <tests/doctest.h>
 
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <iostream>
 #include <sstream>
@@ -18,6 +19,12 @@
 #ifndef _WIN32
 #include <pthread.h>
 #include <sys/resource.h>
+#include <unistd.h>
+#endif
+#include <libasr/codegen/KaleidoscopeJIT.h>
+#if defined(__linux__)
+#include <sys/mman.h>
+#include <unistd.h>
 #endif
 #endif
 #include <lfortran/parser/source_offset.h>
@@ -28,6 +35,7 @@
 #include <lfortran/parser/parser.h>
 #include <lfortran/semantics/ast_to_asr.h>
 #include <libasr/codegen/asr_to_llvm.h>
+#include <libasr/codegen/llvm_reductions.h>
 #include <libasr/codegen/llvm_rsqrt.h>
 #include <lfortran/pickle.h>
 #include <libasr/pickle.h>
@@ -50,8 +58,15 @@
 #include <llvm/IR/Module.h>
 #include <llvm/IR/Operator.h>
 #include <llvm/IR/Verifier.h>
+#include <llvm/Support/CommandLine.h>
 #include <llvm/Support/raw_ostream.h>
 #include <llvm/Target/TargetMachine.h>
+#include <llvm/Target/TargetOptions.h>
+#if LLVM_VERSION_MAJOR >= 14
+#include <llvm/MC/TargetRegistry.h>
+#else
+#include <llvm/Support/TargetRegistry.h>
+#endif
 #if LLVM_VERSION_MAJOR >= 17
 #include <llvm/TargetParser/Triple.h>
 #else
@@ -66,11 +81,117 @@ using LCompilers::CompilerOptions;
 // FortranEvaluator tests below are WASM-compatible via WasmLFortranExecutor dispatch.
 #ifndef __EMSCRIPTEN__
 
+TEST_CASE("JIT code sections share one reservation") {
+    llvm::orc::ContiguousSectionMemoryManager memory;
+#if LLVM_VERSION_MAJOR >= 16
+    const llvm::Align alignment(64);
+#else
+    const uint32_t alignment = 64;
+#endif
+    memory.reserveAllocationSpace(65536 + 128, alignment,
+        131072, alignment, 0, alignment);
+    uint8_t *first = memory.allocateCodeSection(33, 32, 0, ".text.first");
+    REQUIRE(first != nullptr);
+    REQUIRE(memory.allocateDataSection(131072, 64, 1, ".rodata", true)
+        != nullptr);
+    uint8_t *second = memory.allocateCodeSection(65536, 64, 2, ".text.second");
+    REQUIRE(second != nullptr);
+    uint8_t *third = memory.allocateCodeSection(8, 16, 3, ".text.third");
+    REQUIRE(third != nullptr);
+    CHECK(second == first + 64);
+    CHECK(third == second + 65536);
+    CHECK(reinterpret_cast<uintptr_t>(second) % 64 == 0);
+    std::string error;
+    INFO(error);
+    CHECK_FALSE(memory.finalizeMemory(&error));
+}
+
+TEST_CASE("JIT code that overflows its reservation is mapped separately") {
+    llvm::orc::ContiguousSectionMemoryManager memory;
+#if LLVM_VERSION_MAJOR >= 16
+    const llvm::Align alignment(16);
+#else
+    const uint32_t alignment = 16;
+#endif
+    memory.reserveAllocationSpace(64, alignment, 0, alignment, 0, alignment);
+    uint8_t *first = memory.allocateCodeSection(40, 16, 0, ".text.first");
+    REQUIRE(first != nullptr);
+    // Aligned to 48, 32 more bytes would end 16 bytes past the reservation.
+    uint8_t *second = memory.allocateCodeSection(32, 16, 1, ".text.second");
+    REQUIRE(second != nullptr);
+    CHECK((second + 32 <= first || second >= first + 64));
+    // The reservation keeps its offset, so a section that fits still uses it.
+    uint8_t *third = memory.allocateCodeSection(16, 16, 2, ".text.third");
+    CHECK(third == first + 48);
+    std::string error;
+    INFO(error);
+    CHECK_FALSE(memory.finalizeMemory(&error));
+}
+
+#if defined(__linux__)
+// A COMDAT function gets its own ELF code section, as do the procedures of an
+// intrinsic module. The GNU unwinder registers the whole min/max PC range of
+// an object's .eh_frame, so the object's code sections must stay together:
+// another object's code placed between them corrupts libgcc's frame registry.
+TEST_CASE("JIT object code stays in one reservation") {
+    auto stores = [](int count) {
+        std::string body;
+        for (int i = 0; i < count; i++) {
+            body += "    store volatile i64 " + std::to_string(i)
+                + ", i64* @sink\n";
+        }
+        return body;
+    };
+    // The first code section takes several pages; the second does not fit
+    // in what is left of them.
+    const std::string main_body = stores(4096), side_body = stores(1024);
+    const size_t page = sysconf(_SC_PAGESIZE);
+    const size_t hole = 8 * page, spacer = 1 << 20;
+    for (int i = 0; i < 8; i++) {
+        CAPTURE(i);
+        // Leave a free hole above a 1 MiB spacer. A code section that is
+        // mapped on its own may land in the hole, far from the first one.
+        char *region = static_cast<char *>(mmap(nullptr, spacer + hole + page,
+            PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
+        REQUIRE(region != MAP_FAILED);
+        REQUIRE(munmap(region + spacer, hole) == 0);
+        {
+            const std::string n = std::to_string(i);
+            LCompilers::LLVMEvaluator e;
+            e.add_module("@sink = global i64 0\n"
+                "$side" + n + " = comdat any\n"
+                "define void @main" + n + "() {\n" + main_body
+                + "    ret void\n}\n"
+                "define i64 @side" + n + "() comdat {\n" + side_body
+                + "    ret i64 " + n + "\n}\n");
+            const intptr_t main_code = e.get_symbol_address("main" + n);
+            const intptr_t side_code = e.get_symbol_address("side" + n);
+            const intptr_t distance = side_code > main_code
+                ? side_code - main_code : main_code - side_code;
+            CHECK(distance < 256 * 1024);
+            CHECK(e.execfn<int64_t>("side" + n) == i);
+        }
+        munmap(region, spacer);
+        munmap(region + spacer + hole, page);
+    }
+}
+#endif
+
 TEST_CASE("LLVM target configuration") {
     CompilerOptions default_options;
     LCompilers::LLVMTargetConfig default_config
         = LCompilers::resolve_llvm_target_config(default_options);
-    CHECK(default_config.cpu == "generic");
+    // LLVM 7-9 give real(16) arguments a register class only when the x86-64
+    // subtarget has MMX, so the default CPU is the x86-64 baseline rather
+    // than "generic" (see resolve_llvm_target_config in evaluator.cpp).
+    std::string default_cpu = "generic";
+#if LLVM_VERSION_MAJOR < 10
+    if (llvm::Triple(default_config.triple).getArch()
+            == llvm::Triple::x86_64) {
+        default_cpu = "x86-64";
+    }
+#endif
+    CHECK(default_config.cpu == default_cpu);
     CHECK(!default_config.emit_cpu_attribute);
     CHECK(default_config.features.empty());
 
@@ -81,6 +202,27 @@ TEST_CASE("LLVM target configuration") {
     CHECK(fast_config.host_target);
     CHECK(fast_config.emit_cpu_attribute);
     CHECK(!fast_config.cpu.empty());
+
+#ifdef __APPLE__
+    // A deployment-target rewrite changes darwin to macosx. --fast still
+    // targets this machine, so native CPU selection must keep working.
+    const char *saved_deployment = std::getenv("MACOSX_DEPLOYMENT_TARGET");
+    std::string saved_deployment_value = saved_deployment
+        ? saved_deployment : "";
+    setenv("MACOSX_DEPLOYMENT_TARGET", "11.0", 1);
+    CompilerOptions deployed_options;
+    deployed_options.po.fast = true;
+    LCompilers::LLVMTargetConfig deployed_config
+        = LCompilers::resolve_llvm_target_config(deployed_options);
+    CHECK(deployed_config.host_target);
+    CHECK(deployed_config.triple.find("macosx11.0.0") != std::string::npos);
+    CHECK(!deployed_config.cpu.empty());
+    if (saved_deployment) {
+        setenv("MACOSX_DEPLOYMENT_TARGET", saved_deployment_value.c_str(), 1);
+    } else {
+        unsetenv("MACOSX_DEPLOYMENT_TARGET");
+    }
+#endif
 
     CompilerOptions generic_options;
     generic_options.po.fast = true;
@@ -95,7 +237,7 @@ TEST_CASE("LLVM target configuration") {
     tune_options.mtune = "generic";
     LCompilers::LLVMTargetConfig tune_config
         = LCompilers::resolve_llvm_target_config(tune_options);
-    CHECK(tune_config.cpu == "generic");
+    CHECK(tune_config.cpu == default_cpu);
     CHECK(tune_config.tune_cpu == "generic");
     CHECK(!tune_config.emit_cpu_attribute);
 
@@ -1570,6 +1712,133 @@ end module
     CHECK(noalias_parameters(source, false, procedures).empty());
 }
 
+static void enable_fast_safe(CompilerOptions &co) {
+    co.po.fast_safe = true;
+    co.po.bounds_checking = true;
+}
+
+TEST_CASE("LLVM --fast-safe keeps checks and drops unsound facts") {
+    std::string source = R"(module fast_safe_m
+implicit none
+contains
+integer function combine(a, b, c) result(r)
+    integer, intent(in) :: a, b, c
+    r = a*b + c - a
+end function
+subroutine store(y, n)
+    integer, intent(in) :: n
+    integer, intent(inout) :: y(n)
+    y(n + 1) = 1
+end subroutine
+end module
+)";
+    auto count_i32_ops = [](llvm::Function &fn, size_t &ops, size_t &nsw) {
+        ops = 0;
+        nsw = 0;
+        for (llvm::BasicBlock &block: fn) {
+            for (llvm::Instruction &inst: block) {
+                auto *op = llvm::dyn_cast<llvm::BinaryOperator>(&inst);
+                if (!op || !op->getType()->isIntegerTy(32)) continue;
+                unsigned opcode = op->getOpcode();
+                if (opcode != llvm::Instruction::Add &&
+                        opcode != llvm::Instruction::Sub &&
+                        opcode != llvm::Instruction::Mul) continue;
+                ops++;
+                if (op->hasNoSignedWrap()) nsw++;
+            }
+        }
+    };
+    auto count_bounds_checks = [](llvm::Function &fn) {
+        size_t checks = 0;
+        for (llvm::BasicBlock &block: fn) {
+            for (llvm::Instruction &inst: block) {
+                auto *call = llvm::dyn_cast<llvm::CallInst>(&inst);
+                if (!call || !call->getCalledFunction()) continue;
+                if (call->getCalledFunction()->getName() ==
+                        "_lcompilers_runtime_error_exit") {
+                    checks++;
+                }
+            }
+        }
+        return checks;
+    };
+
+    inspect_definitions(source, true,
+        {{"combine", "_m_combine"}, {"store", "_m_store"}},
+        [&](const std::string &procedure, llvm::Function &fn) {
+            if (procedure == "combine") {
+                size_t ops = 0, nsw = 0;
+                count_i32_ops(fn, ops, nsw);
+                CHECK(ops == 3);
+                CHECK(nsw == 3);
+                CHECK(fn.hasFnAttribute("no-nans-fp-math"));
+                size_t noalias = 0;
+                for (llvm::Argument &arg: fn.args()) {
+                    if (arg.hasNoAliasAttr()) noalias++;
+                }
+                CHECK(noalias == 3);
+            } else {
+                CHECK(count_bounds_checks(fn) == 0);
+            }
+        });
+    inspect_definitions(source, true,
+        {{"combine", "_m_combine"}, {"store", "_m_store"}},
+        [&](const std::string &procedure, llvm::Function &fn) {
+            if (procedure == "combine") {
+                size_t ops = 0, nsw = 0;
+                count_i32_ops(fn, ops, nsw);
+                CHECK(ops == 3);
+                CHECK(nsw == 0);
+                CHECK(!fn.hasFnAttribute("no-nans-fp-math"));
+                CHECK(!fn.hasFnAttribute("no-infs-fp-math"));
+                for (llvm::Argument &arg: fn.args()) {
+                    CHECK(!arg.hasNoAliasAttr());
+                }
+            } else {
+                CHECK(count_bounds_checks(fn) > 0);
+            }
+        }, false, false, false, enable_fast_safe);
+}
+
+TEST_CASE("LLVM loops are not runtime unrolled under --fast-safe") {
+    std::string source = R"(module runtime_unroll_safe_m
+implicit none
+contains
+subroutine window(x, y, i0, i1)
+    real, intent(in) :: x(:,:)
+    real, intent(inout) :: y(:,:)
+    integer, intent(in) :: i0, i1
+    integer :: j
+    do j = 1, size(y, 2)
+        y(:, j) = y(:, j) + x(i0:i1, j)
+    end do
+end subroutine
+end module
+)";
+    inspect_definitions(source, true,
+        {{"window", "_window_real_______0_real_______1"}},
+        [&](const std::string &, llvm::Function &fn) {
+            size_t latches = 0, rolled = 0;
+            for (llvm::BasicBlock &block: fn) {
+                llvm::MDNode *loop = block.getTerminator()->getMetadata(
+                    llvm::LLVMContext::MD_loop);
+                if (!loop) continue;
+                latches++;
+                for (const llvm::MDOperand &op: loop->operands()) {
+                    auto *node = llvm::dyn_cast_or_null<llvm::MDNode>(op.get());
+                    if (!node || node->getNumOperands() == 0) continue;
+                    auto *name = llvm::dyn_cast<llvm::MDString>(node->getOperand(0));
+                    if (name && name->getString() ==
+                            "llvm.loop.unroll.runtime.disable") {
+                        rolled++;
+                    }
+                }
+            }
+            CHECK(rolled == latches);
+            CHECK(latches == 2);
+        }, false, false, false, enable_fast_safe);
+}
+
 TEST_CASE("LLVM signed integer arithmetic is nsw under --fast") {
     std::string source = R"(module integer_nsw_m
 implicit none
@@ -1646,6 +1915,404 @@ end module
     }
 }
 
+// The number of loop latches of `fn` marked
+// llvm.loop.unroll.runtime.disable; `latches` is set to the number of
+// latches with loop metadata.
+static size_t runtime_unroll_disabled_latches(llvm::Function &fn,
+        size_t &latches) {
+    size_t rolled = 0;
+    latches = 0;
+    for (llvm::BasicBlock &block: fn) {
+        llvm::MDNode *loop = block.getTerminator()->getMetadata(
+            llvm::LLVMContext::MD_loop);
+        if (!loop) continue;
+        latches++;
+        for (const llvm::MDOperand &op: loop->operands()) {
+            auto *node = llvm::dyn_cast_or_null<llvm::MDNode>(op.get());
+            if (!node || node->getNumOperands() == 0) continue;
+            auto *name = llvm::dyn_cast<llvm::MDString>(node->getOperand(0));
+            if (name && name->getString() ==
+                    "llvm.loop.unroll.runtime.disable") {
+                rolled++;
+            }
+        }
+    }
+    return rolled;
+}
+
+TEST_CASE("LLVM loops storing through an index array runtime unroll under --fast") {
+    std::string source = R"(module scatter_unroll_m
+implicit none
+contains
+subroutine scatter(a, b, c)
+    complex(8), intent(in) :: a(:)
+    integer, intent(in) :: b(:)
+    complex(8), intent(inout) :: c(:)
+    integer :: i
+    do i = 1, size(a)
+        c(b(i)) = a(i)
+    end do
+end subroutine
+subroutine scatter_concurrent(a, b, c)
+    real, intent(in) :: a(:)
+    integer, intent(in) :: b(:)
+    real, intent(inout) :: c(:)
+    integer :: i
+    do concurrent (i = 1:size(a))
+        c(b(i)) = a(i)
+    end do
+end subroutine
+subroutine scatter_section(a, b, c)
+    real, intent(in) :: a(:)
+    integer, intent(in) :: b(:)
+    real, intent(inout) :: c(:)
+    c(b) = a
+end subroutine
+subroutine gather(a, b, c)
+    real, intent(in) :: a(:)
+    integer, intent(in) :: b(:)
+    real, intent(inout) :: c(:)
+    integer :: i
+    do i = 1, size(c)
+        c(i) = a(b(i))
+    end do
+end subroutine
+subroutine column(a, offset, c, k)
+    real, intent(in) :: a(:)
+    integer, intent(in) :: offset(:), k
+    real, intent(inout) :: c(:)
+    integer :: i
+    do i = 1, size(a)
+        c(offset(k) + i) = a(i)
+    end do
+end subroutine
+subroutine nested(a, b, c)
+    real, intent(in) :: a(:,:)
+    integer, intent(in) :: b(:)
+    real, intent(inout) :: c(:,:)
+    integer :: i, j
+    do j = 1, size(a, 2)
+        do i = 1, size(a, 1)
+            c(b(i), j) = a(i, j)
+        end do
+    end do
+end subroutine
+end module
+)";
+    // The number of loops of each procedure that stay rolled under --fast.
+    // A loop whose store goes through an element of an index array taken at
+    // its DO variable keeps runtime unrolling; a gather, a subscript from an
+    // index array taken outside the loop, and a loop containing another loop
+    // stay rolled.
+    std::map<std::string, size_t> rolled_loops = {
+        {"scatter", 0}, {"scatter_concurrent", 0}, {"scatter_section", 0},
+        {"gather", 1}, {"column", 1}, {"nested", 1}};
+    for (bool fast: {false, true}) {
+        inspect_definitions(source, fast, {
+                {"scatter", "_scatter_complex____0_integer____1_complex____2"},
+                {"scatter_concurrent",
+                    "_scatter_concurrent_real____0_integer____1_real____2"},
+                {"scatter_section",
+                    "_scatter_section_real____0_integer____1_real____2"},
+                {"gather", "_gather_real____0_integer____1_real____2"},
+                {"column", "_column_real____0_integer____1_real____2"},
+                {"nested", "_nested_real_______0_integer____1_real_______2"}},
+            [&](const std::string &procedure, llvm::Function &fn) {
+                size_t latches = 0;
+                size_t rolled = runtime_unroll_disabled_latches(fn, latches);
+                CAPTURE(procedure);
+                CAPTURE(fast);
+                CHECK(rolled == latches);
+                CHECK(rolled == (fast ? rolled_loops[procedure] : 0u));
+            });
+    }
+}
+
+TEST_CASE("LLVM index array stores in loop nests and constructs under --fast") {
+    std::string source = R"(module scatter_unroll_more_m
+implicit none
+type :: point
+    real :: x, y
+end type
+contains
+subroutine sparse_rows(rowptr, col, v, x, y)
+    integer, intent(in) :: rowptr(:), col(:)
+    real, intent(in) :: v(:), x(:)
+    real, intent(inout) :: y(:)
+    integer :: i, k
+    do i = 1, size(x)
+        do k = rowptr(i), rowptr(i + 1) - 1
+            y(col(k)) = y(col(k)) + v(k)*x(i)
+        end do
+    end do
+end subroutine
+subroutine scatter_while(a, b, c, m)
+    real, intent(in) :: a(:)
+    integer, intent(in) :: b(:)
+    real, intent(inout) :: c(:)
+    integer, intent(inout) :: m
+    integer :: i
+    do i = 1, size(a)
+        c(b(i)) = a(i)
+        do while (m > 0)
+            m = m - 1
+        end do
+    end do
+end subroutine
+subroutine scatter_nested_concurrent(a, b, c, d)
+    real, intent(in) :: a(:)
+    integer, intent(in) :: b(:)
+    real, intent(inout) :: c(:), d(:)
+    integer :: i, j
+    do i = 1, size(a)
+        c(b(i)) = a(i)
+        do concurrent (j = 1:size(d))
+            d(j) = d(j) + a(i)
+        end do
+    end do
+end subroutine
+subroutine scatter_if(a, b, c)
+    real, intent(in) :: a(:)
+    integer, intent(in) :: b(:)
+    real, intent(inout) :: c(:)
+    integer :: i
+    do i = 1, size(a)
+        if (b(i) > 0) then
+            c(b(i)) = a(i)
+        end if
+    end do
+end subroutine
+subroutine scatter_block(a, b, c)
+    real, intent(in) :: a(:)
+    integer, intent(in) :: b(:)
+    real, intent(inout) :: c(:)
+    integer :: i
+    do i = 1, size(a)
+        block
+            real :: t
+            t = 2*a(i)
+            c(b(i)) = t
+        end block
+    end do
+end subroutine
+subroutine scatter_associate(a, b, c)
+    real, intent(in) :: a(:)
+    integer, intent(in) :: b(:)
+    real, intent(inout) :: c(:)
+    integer :: i
+    do i = 1, size(a)
+        associate (t => 2*a(i))
+            c(b(i)) = t
+        end associate
+    end do
+end subroutine
+subroutine loop_in_block(a, b, c, d)
+    real, intent(in) :: a(:)
+    integer, intent(in) :: b(:)
+    real, intent(inout) :: c(:), d(:)
+    integer :: i
+    do i = 1, size(a)
+        c(b(i)) = a(i)
+        block
+            integer :: j
+            do j = 1, size(d)
+                d(j) = d(j) + a(i)
+            end do
+        end block
+    end do
+end subroutine
+subroutine scatter_component(a, b, c)
+    real, intent(in) :: a(:)
+    integer, intent(in) :: b(:)
+    type(point), intent(inout) :: c(:)
+    integer :: i
+    do i = 1, size(a)
+        c(b(i))%x = a(i)
+    end do
+end subroutine
+end module
+)";
+    // The number of loops of each procedure that stay rolled under --fast.
+    // A loop over one row of a sparse matrix, whose bounds reference the DO
+    // variable of the enclosing loop, stays rolled, as does a loop
+    // containing a DO WHILE, a DO CONCURRENT or, inside a BLOCK, a DO loop.
+    // A store through an index array under an IF, in a BLOCK or ASSOCIATE,
+    // or to a component of the element keeps runtime unrolling.
+    std::map<std::string, size_t> rolled_loops = {
+        {"sparse_rows", 2}, {"scatter_while", 2},
+        {"scatter_nested_concurrent", 2}, {"scatter_if", 0},
+        {"scatter_block", 0}, {"scatter_associate", 0},
+        {"loop_in_block", 2}, {"scatter_component", 0}};
+    for (bool fast: {false, true}) {
+        inspect_definitions(source, fast, {
+                {"sparse_rows", "_sparse_rows_integer____0_integer____1"
+                    "_real____2_real____3_real____4"},
+                {"scatter_while",
+                    "_scatter_while_real____0_integer____1_real____2"},
+                {"scatter_nested_concurrent", "_scatter_nested_concurrent"
+                    "_real____0_integer____1_real____2_real____3"},
+                {"scatter_if", "_scatter_if_real____0_integer____1_real____2"},
+                {"scatter_block",
+                    "_scatter_block_real____0_integer____1_real____2"},
+                {"scatter_associate",
+                    "_scatter_associate_real____0_integer____1_real____2"},
+                {"loop_in_block", "_loop_in_block_real____0_integer____1"
+                    "_real____2_real____3"},
+                {"scatter_component",
+                    "_scatter_component_real____0_integer____1_point____2"}},
+            [&](const std::string &procedure, llvm::Function &fn) {
+                size_t latches = 0;
+                size_t rolled = runtime_unroll_disabled_latches(fn, latches);
+                CAPTURE(procedure);
+                CAPTURE(fast);
+                CHECK(rolled == latches);
+                CHECK(rolled == (fast ? rolled_loops[procedure] : 0u));
+            });
+    }
+}
+
+TEST_CASE("LLVM index array stores with varying loop bounds under --fast") {
+    std::string source = R"(module scatter_unroll_extra_m
+implicit none
+contains
+subroutine sparse_rows_bounds(rowptr, col, v, x, y)
+    integer, intent(in) :: rowptr(:), col(:)
+    real, intent(in) :: v(:), x(:)
+    real, intent(inout) :: y(:)
+    integer :: i, k, lo, hi
+    do i = 1, size(x)
+        lo = rowptr(i)
+        hi = rowptr(i + 1) - 1
+        do k = lo, hi
+            y(col(k)) = y(col(k)) + v(k)*x(i)
+        end do
+    end do
+end subroutine
+subroutine sparse_rows_concurrent(rowptr, col, v, x, y)
+    integer, intent(in) :: rowptr(:), col(:)
+    real, intent(in) :: v(:), x(:)
+    real, intent(inout) :: y(:)
+    integer :: i, k
+    do concurrent (i = 1:size(x))
+        do k = rowptr(i), rowptr(i + 1) - 1
+            y(col(k)) = v(k)*x(i)
+        end do
+    end do
+end subroutine
+subroutine sparse_rows_nested_concurrent(rowptr, col, v, x, y)
+    integer, intent(in) :: rowptr(:), col(:)
+    real, intent(in) :: v(:), x(:)
+    real, intent(inout) :: y(:)
+    integer :: i, j, k
+    do concurrent (i = 1:1)
+        do concurrent (j = 1:size(x))
+            do k = rowptr(j), rowptr(j + 1) - 1
+                y(col(k)) = v(k)*x(j)
+            end do
+        end do
+    end do
+end subroutine
+subroutine scatter_nested_concurrent_heads(a, b, c)
+    real, intent(in) :: a(:,:)
+    integer, intent(in) :: b(:)
+    real, intent(inout) :: c(:,:)
+    integer :: i, j
+    do concurrent (i = 1:size(a, 2))
+        do concurrent (j = 1:size(a, 1))
+            c(b(j), i) = a(j, i)
+        end do
+    end do
+end subroutine
+subroutine sparse_rows_while(rowptr, col, v, x, y, n)
+    integer, intent(in) :: rowptr(:), col(:), n
+    real, intent(in) :: v(:), x(:)
+    real, intent(inout) :: y(:)
+    integer :: i, k, lo, hi
+    i = 0
+    do while (i < n)
+        i = i + 1
+        lo = rowptr(i)
+        hi = rowptr(i + 1) - 1
+        do k = lo, hi
+            y(col(k)) = y(col(k)) + v(k)*x(i)
+        end do
+    end do
+end subroutine
+subroutine sparse_rows_block(rowptr, col, v, x, y)
+    integer, intent(in) :: rowptr(:), col(:)
+    real, intent(in) :: v(:), x(:)
+    real, intent(inout) :: y(:)
+    integer :: i, k
+    do i = 1, size(x)
+        block
+            integer :: lo, hi
+            lo = rowptr(i)
+            hi = rowptr(i + 1) - 1
+            do k = lo, hi
+                y(col(k)) = y(col(k)) + v(k)*x(i)
+            end do
+        end block
+    end do
+end subroutine
+subroutine scatter_select(a, b, c, s)
+    real, intent(in) :: a(:)
+    integer, intent(in) :: b(:)
+    real, intent(inout) :: c(:)
+    class(*), intent(in) :: s
+    integer :: i
+    do i = 1, size(a)
+        select type (s)
+        type is (integer)
+            c(b(i)) = a(i) + s
+        class default
+            c(b(i)) = a(i)
+        end select
+    end do
+end subroutine
+end module
+)";
+    // The number of loops of each procedure that stay rolled under --fast.
+    // A sparse row loop stays rolled when its bounds are copied to scalars
+    // in the enclosing DO loop, DO WHILE loop or a BLOCK in it first, inside
+    // a DO CONCURRENT (which reaches the backend as DO loops), and inside a
+    // DO CONCURRENT nested in another (which reaches it as is). A store
+    // through an index array in the inner DO CONCURRENT, or under SELECT
+    // TYPE, keeps runtime unrolling.
+    std::map<std::string, size_t> rolled_loops = {
+        {"sparse_rows_bounds", 2}, {"sparse_rows_concurrent", 2},
+        {"sparse_rows_nested_concurrent", 3},
+        {"scatter_nested_concurrent_heads", 1},
+        {"sparse_rows_while", 2}, {"sparse_rows_block", 2},
+        {"scatter_select", 0}};
+    for (bool fast: {false, true}) {
+        inspect_definitions(source, fast, {
+                {"sparse_rows_bounds", "_sparse_rows_bounds_integer____0"
+                    "_integer____1_real____2_real____3_real____4"},
+                {"sparse_rows_concurrent", "_sparse_rows_concurrent"
+                    "_integer____0_integer____1_real____2_real____3_real____4"},
+                {"sparse_rows_nested_concurrent",
+                    "_sparse_rows_nested_concurrent_integer____0"
+                    "_integer____1_real____2_real____3_real____4"},
+                {"scatter_nested_concurrent_heads",
+                    "_scatter_nested_concurrent_heads_real_______0"
+                    "_integer____1_real_______2"},
+                {"sparse_rows_while", "_sparse_rows_while_integer____0"
+                    "_integer____1_real____2_real____3_real____4"},
+                {"sparse_rows_block", "_sparse_rows_block_integer____0"
+                    "_integer____1_real____2_real____3_real____4"},
+                {"scatter_select",
+                    "_scatter_select_real____0_integer____1_real____2"}},
+            [&](const std::string &procedure, llvm::Function &fn) {
+                size_t latches = 0;
+                size_t rolled = runtime_unroll_disabled_latches(fn, latches);
+                CAPTURE(procedure);
+                CAPTURE(fast);
+                CHECK(rolled == latches);
+                CHECK(rolled == (fast ? rolled_loops[procedure] : 0u));
+            });
+    }
+}
+
 TEST_CASE("LLVM straight-line code is SLP vectorized under --fast") {
     // Four independent additions of adjacent elements: only the SLP
     // vectorizer can combine them, as there is no loop to vectorize.
@@ -1679,6 +2346,73 @@ end module
             CHECK(scalar_adds == 0);
         }, false, true);
 }
+
+#if defined(HAVE_TARGET_X86) && LLVM_VERSION_MAJOR >= 16
+TEST_CASE("LLVM SLP vectors are at most 256 bits on x86 CPUs that prefer 512") {
+    // Zen 4 prefers 512-bit vectors: the loop vectorizer uses them, the SLP
+    // vectorizer combines the eight adjacent additions in two 256-bit ones.
+    CompilerOptions co;
+    co.po.fast = true;
+    co.target = "x86_64-unknown-linux-gnu";
+    co.mcpu = "znver4";
+    LCompilers::LLVMEvaluator e(co);
+    std::string source = R"""(
+define void @add8(ptr noalias %a, ptr noalias %b, ptr noalias %c) {
+)""";
+    for (int i = 0; i < 8; i++) {
+        std::string n = std::to_string(i);
+        source += "  %pa" + n + " = getelementptr double, ptr %a, i64 " + n + "\n"
+            + "  %pb" + n + " = getelementptr double, ptr %b, i64 " + n + "\n"
+            + "  %pc" + n + " = getelementptr double, ptr %c, i64 " + n + "\n"
+            + "  %a" + n + " = load double, ptr %pa" + n + "\n"
+            + "  %b" + n + " = load double, ptr %pb" + n + "\n"
+            + "  %s" + n + " = fadd fast double %a" + n + ", %b" + n + "\n"
+            + "  store double %s" + n + ", ptr %pc" + n + "\n";
+    }
+    source += R"""(  ret void
+}
+
+define void @axpy(ptr noalias %x, ptr noalias %y, i64 %n) {
+entry:
+  br label %loop
+loop:
+  %i = phi i64 [ 0, %entry ], [ %i1, %loop ]
+  %px = getelementptr double, ptr %x, i64 %i
+  %py = getelementptr double, ptr %y, i64 %i
+  %vx = load double, ptr %px
+  %vy = load double, ptr %py
+  %m = fmul fast double %vx, 2.0
+  %s = fadd fast double %vy, %m
+  store double %s, ptr %py
+  %i1 = add nuw nsw i64 %i, 1
+  %done = icmp eq i64 %i1, %n
+  br i1 %done, label %exit, label %loop
+exit:
+  ret void
+}
+)""";
+    std::unique_ptr<LCompilers::LLVMModule> m = e.parse_module2(source, "");
+    e.opt(*m->m_m);
+    auto widest_fadd = [&](const std::string &name) {
+        unsigned lanes = 0;
+        for (llvm::BasicBlock &block: *m->m_m->getFunction(name)) {
+            for (llvm::Instruction &inst: block) {
+                if (inst.getOpcode() != llvm::Instruction::FAdd) continue;
+                if (auto *v = llvm::dyn_cast<llvm::FixedVectorType>(
+                        inst.getType())) {
+                    lanes = std::max(lanes, (unsigned)v->getNumElements());
+                }
+            }
+        }
+        return lanes;
+    };
+    CHECK(widest_fadd("add8") == 4);
+    CHECK(widest_fadd("axpy") == 8);
+    // The limit lasts only while the module is optimized.
+    CHECK(llvm::cl::getRegisteredOptions()["slp-max-reg-size"]
+        ->getNumOccurrences() == 0);
+}
+#endif
 
 TEST_CASE("LLVM TBAA metadata under --fast") {
     std::string source = R"(module tbaa_ir_m
@@ -1726,6 +2460,8 @@ end module
     std::string expected =
         // Elements of self%out and self%w.
         "forward:load float:allocated component; "
+        // Elements of x, which is passed by its data pointer.
+        "forward:load float:data; "
         // Offsets, lower bounds and strides of the descriptors.
         "forward:load i64:descriptor; "
         // The class wrapper (self), the descriptor pointers of the
@@ -1733,8 +2469,10 @@ end module
         "forward:load pointer:descriptor; "
         "forward:store float:allocated component; "
         // TRANSFER reinterprets each element through an untagged scalar;
-        // only the integer elements of the local fixed-size temporary that
-        // holds its result are tagged.
+        // only the elements of the explicit-shape dummy argument x and the
+        // integer elements of the local fixed-size temporary that holds its
+        // result are tagged.
+        "pun:load float:data; "
         "pun:load i32:data; "
         "pun:store i32:data; ";
     CHECK(tbaa_accesses(source, true, procedures) == expected);
@@ -2803,6 +3541,51 @@ TEST_CASE("c_long_double is the kind of C long double of the target") {
         CHECK(r.ok);
         CHECK(r.result.type == FortranEvaluator::EvalResult::integer4);
         CHECK(r.result.i32 == (kind == 8 ? 8 : -1));
+    }
+}
+
+TEST_CASE("iso_c_binding pointer-sized kinds of the target") {
+    const std::vector<std::pair<std::string, int>> triples = {
+        {"x86_64-unknown-linux-gnu", 8},
+        {"x86_64-linux-gnux32", 4},
+        {"i686-pc-linux-gnu", 4},
+        {"aarch64-apple-darwin", 8},
+        {"arm64_32-apple-watchos", 4},
+        {"armv7-unknown-linux-gnueabihf", 4},
+        {"thumbv7em-none-eabi", 4},
+        {"x86_64-pc-windows-msvc", 8},
+        {"riscv32-unknown-elf", 4},
+        {"riscv64-unknown-linux-gnu", 8},
+        {"wasm32-unknown-emscripten", 4},
+        {"wasm32-wasi", 4},
+        {"wasm64-unknown-unknown", 8},
+    };
+    for (auto &t : triples) {
+        INFO(t.first);
+        CHECK(LCompilers::get_c_pointer_kind(t.first) == t.second);
+    }
+
+    // The intrinsic module gives the sizes of the target it is used for; on
+    // a 32-bit target `long` is as wide as a pointer
+    for (int kind : {4, 8}) {
+        CompilerOptions cu;
+        cu.interactive = true;
+        cu.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
+        cu.po.c_pointer_kind = kind;
+        FortranEvaluator e(cu);
+        LCompilers::Result<FortranEvaluator::EvalResult>
+        r = e.evaluate2("use iso_c_binding, only: c_size_t, c_intptr_t, c_ptrdiff_t, c_long");
+        CHECK(r.ok);
+        for (const char *name : {"c_size_t", "c_intptr_t", "c_ptrdiff_t"}) {
+            INFO(name);
+            r = e.evaluate2(name);
+            CHECK(r.ok);
+            CHECK(r.result.type == FortranEvaluator::EvalResult::integer4);
+            CHECK(r.result.i32 == kind);
+        }
+        r = e.evaluate2("c_long");
+        CHECK(r.ok);
+        CHECK(r.result.i32 == kind);
     }
 }
 
@@ -4864,6 +5647,94 @@ end subroutine
     CHECK(r.result.f64 == 12.0);
 }
 
+// The type of a procedure of an earlier cell can call a procedure of that
+// cell: the getter through which the bound of a function result reads a
+// use-associated variable. A later cell copies that call into the type of
+// its own call of the procedure, so it must name the getter of the scope
+// later cells see.
+TEST_CASE("FortranEvaluator earlier cell's function with a getter in its result bound") {
+    CompilerOptions cu;
+    cu.interactive = true;
+    cu.po.runtime_library_dir = LCompilers::LFortran::get_runtime_library_dir();
+    FortranEvaluator e(cu);
+    REQUIRE(e.evaluate2("module mrepl4; integer :: n = 3; end module").ok);
+    REQUIRE(e.evaluate2("function ff() result(r); use mrepl4, only: n; "
+        "real :: r(n); r = 1; end function").ok);
+    LCompilers::Result<FortranEvaluator::EvalResult> r = e.evaluate2("sum(ff())");
+    REQUIRE(r.ok);
+    CHECK(r.result.type == FortranEvaluator::EvalResult::real4);
+    CHECK(r.result.f32 == 3);
+    r = e.evaluate2("size(ff())");
+    REQUIRE(r.ok);
+    CHECK(r.result.i32 == 3);
+}
+
+// A procedure calling an earlier cell's function whose result bound reads a
+// use-associated variable through a getter of that cell depends on the
+// getter, which the type of the call names.
+TEST_CASE("FortranEvaluator later procedure calling a function with a getter in its result bound") {
+    CompilerOptions cu;
+    cu.interactive = true;
+    cu.po.runtime_library_dir = LCompilers::LFortran::get_runtime_library_dir();
+    FortranEvaluator e(cu);
+    REQUIRE(e.evaluate2("module mrepl6; integer :: n = 3; end module").ok);
+    REQUIRE(e.evaluate2("function ff6() result(r); use mrepl6, only: n; "
+        "real :: r(n); r = 1; end function").ok);
+    REQUIRE(e.evaluate2("function gg6() result(s); real :: s; "
+        "s = sum(ff6()); end function").ok);
+    LCompilers::Result<FortranEvaluator::EvalResult> r = e.evaluate2("gg6()");
+    REQUIRE(r.ok);
+    CHECK(r.result.type == FortranEvaluator::EvalResult::real4);
+    CHECK(r.result.f32 == 3);
+    REQUIRE(e.evaluate2("subroutine ss6(s); real, intent(out) :: s; "
+        "s = 2 * sum(ff6()); end subroutine").ok);
+    REQUIRE(e.evaluate2("real :: s6").ok);
+    REQUIRE(e.evaluate2("call ss6(s6)").ok);
+    r = e.evaluate2("s6");
+    REQUIRE(r.ok);
+    CHECK(r.result.f32 == 6);
+}
+
+// The bound of an earlier cell's function result can only be evaluated
+// through a helper function, which the cell calling the function creates.
+TEST_CASE("FortranEvaluator earlier cell's function with a result bound needing a helper") {
+    CompilerOptions cu;
+    cu.interactive = true;
+    cu.po.runtime_library_dir = LCompilers::LFortran::get_runtime_library_dir();
+    FortranEvaluator e(cu);
+    REQUIRE(e.evaluate2("function fc(a) result(r); integer, intent(in) :: a(:); "
+        "integer :: r(maxval(shape(a))); r = a + 1; end function").ok);
+    LCompilers::Result<FortranEvaluator::EvalResult> r
+        = e.evaluate2("sum(fc([1, 2, 3]))");
+    REQUIRE(r.ok);
+    CHECK(r.result.i32 == 9);
+    r = e.evaluate2("sum(fc([1, 2, 3, 4]))");
+    REQUIRE(r.ok);
+    CHECK(r.result.i32 == 14);
+
+    REQUIRE(e.evaluate2("module mfc; contains; function gc(a) result(r); "
+        "integer, intent(in) :: a(:); integer :: r(maxval(shape(a))); "
+        "r = 2 * a; end function; end module").ok);
+    REQUIRE(e.evaluate2("use mfc").ok);
+    REQUIRE(e.evaluate2("integer :: x(3)").ok);
+    REQUIRE(e.evaluate2("x = gc([1, 2, 3])").ok);
+    r = e.evaluate2("sum(x)");
+    REQUIRE(r.ok);
+    CHECK(r.result.i32 == 12);
+
+    // A type-bound call names the binding of the function.
+    REQUIRE(e.evaluate2("module mtc; type :: tc; contains; "
+        "procedure, nopass :: f => hc; end type; contains; "
+        "function hc(a) result(r); integer, intent(in) :: a(:); "
+        "integer :: r(maxval(shape(a))); r = a + 1; end function; "
+        "end module").ok);
+    REQUIRE(e.evaluate2("use mtc").ok);
+    REQUIRE(e.evaluate2("type(tc) :: y").ok);
+    r = e.evaluate2("sum(y%f([1, 2, 3]))");
+    REQUIRE(r.ok);
+    CHECK(r.result.i32 == 9);
+}
+
 TEST_CASE("FortranEvaluator interface body to an earlier cell's function as actual argument") {
     CompilerOptions cu;
     cu.interactive = true;
@@ -5130,6 +6001,167 @@ end function
     CHECK(r.result.i32 == 7);
 }
 
+// Evaluates a cell that must be rejected and returns its rendered messages.
+static std::string rejected_cell_message(FortranEvaluator &e, CompilerOptions cu,
+        const std::string &code) {
+    LCompilers::LocationManager lm;
+    LCompilers::PassManager lpm;
+    lpm.use_default_passes();
+    lpm.skip_llvm_backend_passes();
+    LCompilers::diag::Diagnostics d;
+    LCompilers::Result<FortranEvaluator::EvalResult> r
+        = e.evaluate(code, false, lm, lpm, d);
+    CHECK(!r.ok);
+    cu.use_colors = false;
+    return d.render(lm, cu);
+}
+
+TEST_CASE("FortranEvaluator implicit interface reference to an undefined procedure in a cell") {
+    CompilerOptions cu;
+    cu.interactive = true;
+    cu.implicit_interface = true;
+    cu.po.runtime_library_dir = LCompilers::LFortran::get_runtime_library_dir();
+    FortranEvaluator e(cu);
+    REQUIRE(e.evaluate2("integer :: z0").ok);
+    // The statements of a cell run at once, so a procedure they reference
+    // has to be defined already; it cannot get an implicit interface.
+    for (const char *cell : {"call c()", "c()", "print *, c()", "z0 = c(1)",
+            "integer :: n = c()"}) {
+        INFO(cell);
+        std::string message = rejected_cell_message(e, cu, cell);
+        CHECK(message.find("Function 'c' not found") != std::string::npos);
+    }
+    // An EXTERNAL declaration in an earlier cell does not define `q` either.
+    REQUIRE(e.evaluate2("external q").ok);
+    std::string message = rejected_cell_message(e, cu, "call q()");
+    CHECK(message.find("Function 'q' not found") != std::string::npos);
+    // The specification part of a procedure defined in a cell is not the
+    // cell's top-level scope, so it keeps the specification function
+    // diagnostic.
+    message = rejected_cell_message(e, cu, R"(subroutine s13(n)
+integer, intent(in) :: n
+real :: w(nf(n))
+w = 1
+end subroutine
+)");
+    CHECK(message.find("so it is not a specification function")
+        != std::string::npos);
+    CHECK(message.find("not found") == std::string::npos);
+    LCompilers::Result<FortranEvaluator::EvalResult> r = e.evaluate2("z0 + 2");
+    REQUIRE(r.ok);
+    CHECK(r.result.i32 == 2);
+}
+
+TEST_CASE("FortranEvaluator implicit interface reference in a cell BLOCK") {
+    CompilerOptions cu;
+    cu.interactive = true;
+    cu.implicit_interface = true;
+    cu.po.runtime_library_dir = LCompilers::LFortran::get_runtime_library_dir();
+    FortranEvaluator e(cu);
+    REQUIRE(e.evaluate2(R"(subroutine s(x) bind(c, name="csub")
+integer, intent(out) :: x
+x = 42
+end subroutine
+)").ok);
+    REQUIRE(e.evaluate2("integer :: z0").ok);
+#ifndef __EMSCRIPTEN__
+    // In the WASM build this cell does not load ("function index ... is out
+    // of bounds", #17138): the implicit-interface call of `csub` goes
+    // through a procedure pointer.
+    // Inside a BLOCK, `csub` gets an implicit interface; the JIT linker
+    // resolves it to the subroutine of the first cell.
+    REQUIRE(e.evaluate2(R"(block
+call csub(z0)
+end block
+)").ok);
+    LCompilers::Result<FortranEvaluator::EvalResult> r = e.evaluate2("z0");
+    REQUIRE(r.ok);
+    CHECK(r.result.i32 == 42);
+#endif
+}
+
+// This cell is rejected only by ASR verification, which runs only in
+// assertion builds; semantics does not diagnose it yet (#13804).
+#if defined(WITH_LFORTRAN_ASSERT)
+TEST_CASE("FortranEvaluator call of a procedure whose cell was rejected") {
+    CompilerOptions cu;
+    cu.interactive = true;
+    cu.implicit_interface = true;
+    cu.po.runtime_library_dir = LCompilers::LFortran::get_runtime_library_dir();
+    FortranEvaluator e(cu);
+    REQUIRE(e.evaluate2("integer :: z0").ok);
+    REQUIRE(e.evaluate2(R"(integer function fn()
+fn = 1
+end function
+)").ok);
+    // `fn` is a function, so it cannot be called as a subroutine.
+    rejected_cell_message(e, cu, R"(subroutine c()
+call fn()
+end subroutine
+)");
+    // `c` was never defined, so it cannot be called.
+    std::string message = rejected_cell_message(e, cu, "call c()");
+    CHECK(message.find("Function 'c' not found") != std::string::npos);
+    // The session stays usable.
+    LCompilers::Result<FortranEvaluator::EvalResult> r = e.evaluate2("fn()");
+    REQUIRE(r.ok);
+    CHECK(r.result.i32 == 1);
+}
+#endif
+
+TEST_CASE("FortranEvaluator reference to a procedure whose cell had a semantic error") {
+    CompilerOptions cu;
+    cu.interactive = true;
+    cu.implicit_interface = true;
+    cu.po.runtime_library_dir = LCompilers::LFortran::get_runtime_library_dir();
+    FortranEvaluator e(cu);
+    REQUIRE(e.evaluate2("integer :: z0").ok);
+    REQUIRE(e.evaluate2(R"(integer function fn()
+fn = 1
+end function
+integer function ifn()
+ifn = 5
+end function
+)").ok);
+    SUBCASE("subroutine") {
+        REQUIRE(e.evaluate2(R"(subroutine app(f)
+external f
+call f()
+end subroutine
+)").ok);
+        std::string message = rejected_cell_message(e, cu, R"(subroutine c()
+call app(qq)
+end subroutine
+)");
+        CHECK(message.find("Variable 'qq' is not declared") != std::string::npos);
+        message = rejected_cell_message(e, cu, "call c()");
+        CHECK(message.find("Function 'c' not found") != std::string::npos);
+    }
+    SUBCASE("function with ENTRY") {
+        REQUIRE(e.evaluate2(R"(integer function app(f)
+integer, external :: f
+app = f() + 1
+end function
+)").ok);
+        std::string message = rejected_cell_message(e, cu, R"(integer function c()
+c = app(qq) + 400
+return
+entry c2()
+c2 = 410
+end function
+)");
+        CHECK(message.find("Variable 'qq' is not declared") != std::string::npos);
+        message = rejected_cell_message(e, cu, "c()");
+        CHECK(message.find("Function 'c' not found") != std::string::npos);
+        LCompilers::Result<FortranEvaluator::EvalResult> r = e.evaluate2("app(ifn)");
+        REQUIRE(r.ok);
+        CHECK(r.result.i32 == 6);
+    }
+    LCompilers::Result<FortranEvaluator::EvalResult> r = e.evaluate2("fn()");
+    REQUIRE(r.ok);
+    CHECK(r.result.i32 == 1);
+}
+
 TEST_CASE("FortranEvaluator interface body used by a contained procedure") {
     CompilerOptions cu;
     cu.interactive = true;
@@ -5160,6 +6192,40 @@ end function
     r = e.evaluate2("c()");
     REQUIRE(r.ok);
     CHECK(r.result.i32 == 6);
+}
+
+TEST_CASE("FortranEvaluator global procedure pointer declaration") {
+    CompilerOptions cu;
+    cu.interactive = true;
+    cu.po.runtime_library_dir = LCompilers::LFortran::get_runtime_library_dir();
+    FortranEvaluator e(cu);
+    REQUIRE(e.evaluate2(R"(integer function f()
+f = 1
+end function
+)").ok);
+    // A procedure pointer declared at the top level of a cell lives in the
+    // translation unit itself (#16337).
+    REQUIRE(e.evaluate2("procedure(f), pointer :: p").ok);
+    // The same declaration in the cell that uses the module of its interface.
+    REQUIRE(e.evaluate2(R"(module pointer_baseline
+contains
+integer function g() bind(c)
+g = 2
+end function
+end module
+use pointer_baseline
+procedure(g), pointer :: q
+)").ok);
+#ifndef __EMSCRIPTEN__
+    // Procedure pointers do not work in the WASM interactive executor yet
+    // (#17138).
+    REQUIRE(e.evaluate2("p => f").ok);
+    REQUIRE(e.evaluate2("q => g").ok);
+    LCompilers::Result<FortranEvaluator::EvalResult> r
+        = e.evaluate2("p() + 10 * q()");
+    REQUIRE(r.ok);
+    CHECK(r.result.i32 == 21);
+#endif
 }
 
 TEST_CASE("FortranEvaluator interface body in a module used by another module") {
@@ -5195,14 +6261,6 @@ end module
     CHECK(r.result.i32 == 7);
 }
 
-// The evaluator's message for a symbol the JIT cannot resolve; LLVM 7
-// reports it from findSymbol()/getAddress(), newer LLVM from lookup().
-static bool is_jit_symbol_lookup_failure(const std::string &msg) {
-    return msg.find("lookup() failed to find the symbol") != std::string::npos
-        || msg.find("findSymbol() failed to find the symbol") != std::string::npos
-        || msg.find("getAddress() failed for symbol") != std::string::npos;
-}
-
 TEST_CASE("FortranEvaluator interface body in a generic interface block") {
     CompilerOptions cu;
     cu.interactive = true;
@@ -5216,26 +6274,28 @@ end function
     // The generic interface refers to the interface body, so it stays and
     // the cell compiles; as without an earlier `fn`, a call of `c` then
     // does not link.
-    LCompilers::Result<FortranEvaluator::EvalResult> r = e.evaluate2(R"(integer function c()
+    REQUIRE(e.evaluate2(R"(integer function c()
 interface gen
 integer function fn()
 end function
 end interface
 c = gen()
 end function
-)");
-    CHECK(r.ok);
-    // The unresolved `fn` makes the JIT lookup of the cell fail.
-    bool linked = false;
-    try {
-        r = e.evaluate2("c()");
-        linked = r.ok;
-    } catch (const LCompilers::LCompilersException &ex) {
-        std::string msg = ex.msg();
-        CAPTURE(msg);
-        CHECK(is_jit_symbol_lookup_failure(msg));
-    }
-    CHECK(!linked);
+)").ok);
+#ifndef __EMSCRIPTEN__
+    // In the WASM build an unresolved symbol is instead a JavaScript
+    // "Dynamic linking error" that aborts the process.
+    LCompilers::LocationManager lm;
+    LCompilers::PassManager lpm;
+    lpm.use_default_passes();
+    LCompilers::diag::Diagnostics d;
+    LCompilers::Result<FortranEvaluator::EvalResult> r
+        = e.evaluate("c()", false, lm, lpm, d);
+    CHECK(!r.ok);
+    cu.use_colors = false;
+    CHECK(d.render(lm, cu).find("undefined reference to 'fn'")
+        != std::string::npos);
+#endif
 }
 
 TEST_CASE("FortranEvaluator abstract interface named as an earlier cell's function") {
@@ -5310,6 +6370,10 @@ end function
     r = e.evaluate2("c_typed()");
     REQUIRE(r.ok);
     CHECK(r.result.f32 == 1.0f);
+#ifndef __EMSCRIPTEN__
+    // In the WASM build the side module of this cell, which calls an
+    // undefined `fn`, does not load ("function index ... is out of bounds",
+    // like #17138).
     // `fn` has the implicit type real, so the external procedure it
     // declares is not the earlier cell's integer `fn`: as without that
     // `fn`, a call of `c` does not link.
@@ -5318,17 +6382,16 @@ external fn
 c = fn() / 2
 end function
 )").ok);
-    // The unresolved `fn` makes the JIT lookup of the cell fail.
-    bool linked = false;
-    try {
-        r = e.evaluate2("c()");
-        linked = r.ok;
-    } catch (const LCompilers::LCompilersException &ex) {
-        std::string msg = ex.msg();
-        CAPTURE(msg);
-        CHECK(is_jit_symbol_lookup_failure(msg));
-    }
-    CHECK(!linked);
+    LCompilers::LocationManager lm;
+    LCompilers::PassManager lpm;
+    lpm.use_default_passes();
+    LCompilers::diag::Diagnostics d;
+    r = e.evaluate("c()", false, lm, lpm, d);
+    CHECK(!r.ok);
+    cu.use_colors = false;
+    CHECK(d.render(lm, cu).find("undefined reference to 'fn'")
+        != std::string::npos);
+#endif
 }
 
 TEST_CASE("FortranEvaluator interface body of an earlier cell's procedure in scoping units") {
@@ -5346,6 +6409,10 @@ integer, intent(out) :: x
 x = 9
 end subroutine
 )").ok);
+#ifndef __EMSCRIPTEN__
+    // Procedure pointers do not work in the WASM interactive executor yet
+    // (#17138): the side module of a cell that takes a procedure's address is
+    // rejected with "function index ... is out of bounds".
     // A procedure pointer declared with the interface, a subroutine
     // referenced by CALL, a dummy procedure named like an earlier cell's
     // procedure, and a contained procedure that uses its host's interface.
@@ -5388,6 +6455,7 @@ end function
     r = e.evaluate2("app(d)");
     REQUIRE(r.ok);
     CHECK(r.result.i32 == 107);
+#endif
     // A module procedure and a BLOCK construct.
     REQUIRE(e.evaluate2(R"(module m_cell_iface
 contains
@@ -5411,9 +6479,9 @@ end function
 end module
 )").ok);
     REQUIRE(e.evaluate2("use m_cell_iface").ok);
-    r = e.evaluate2("h()");
-    REQUIRE(r.ok);
-    CHECK(r.result.i32 == 60);
+    LCompilers::Result<FortranEvaluator::EvalResult> rh = e.evaluate2("h()");
+    REQUIRE(rh.ok);
+    CHECK(rh.result.i32 == 60);
 }
 
 TEST_CASE("FortranEvaluator old and new module side by side") {
@@ -5842,6 +6910,151 @@ end module
     CHECK(e.evaluate2(cell).ok);
 }
 
+TEST_CASE("FortranEvaluator a cell declaring an enum") {
+    CompilerOptions cu;
+    cu.interactive = true;
+    cu.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
+    FortranEvaluator e(cu);
+    const char *cell = R"(module m_enum
+implicit none
+enum, bind(c)
+    enumerator :: a = 1, b
+end enum
+end module
+)";
+    LCompilers::Result<FortranEvaluator::EvalResult> r = e.evaluate2(cell);
+    CHECK(r.ok);
+    r = e.evaluate2(cell);
+    CHECK(r.ok);
+    r = e.evaluate2("use m_enum");
+    CHECK(r.ok);
+    r = e.evaluate2("a + 10*b");
+    CHECK(r.ok);
+    CHECK(r.result.type == FortranEvaluator::EvalResult::integer4);
+    CHECK(r.result.i32 == 21);
+    // An enumeration declared by the cell itself
+    r = e.evaluate2(R"(enum, bind(c)
+    enumerator :: c, d
+end enum
+)");
+    CHECK(r.ok);
+    r = e.evaluate2("c + 10*d");
+    CHECK(r.ok);
+    CHECK(r.result.type == FortranEvaluator::EvalResult::integer4);
+    CHECK(r.result.i32 == 10);
+}
+
+TEST_CASE("FortranEvaluator copied enumerator imports name the copied enum") {
+    using namespace LCompilers;
+    CompilerOptions cu;
+    cu.interactive = true;
+    cu.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
+    FortranEvaluator e(cu);
+    LocationManager lm;
+    diag::Diagnostics diagnostics;
+    // The enumerators are imported, as ExternalSymbols naming the enumeration
+    // rather than a module, into the scope holding the enumeration and into
+    // a cell using the module that holds it. Their copies in the snapshot a
+    // cell hands to the next one must name the copied enumeration's members,
+    // not the original ones the ASR passes are given.
+    auto enum_of = [](SymbolTable *scope) -> ASR::Enum_t* {
+        for (auto &item : scope->get_scope()) {
+            if (ASR::is_a<ASR::Enum_t>(*item.second)) {
+                return ASR::down_cast<ASR::Enum_t>(item.second);
+            }
+        }
+        return nullptr;
+    };
+    auto import_of = [](SymbolTable *scope, const char *name)
+            -> ASR::ExternalSymbol_t* {
+        ASR::symbol_t *s = scope->get_symbol(name);
+        REQUIRE(s != nullptr);
+        REQUIRE(ASR::is_a<ASR::ExternalSymbol_t>(*s));
+        return ASR::down_cast<ASR::ExternalSymbol_t>(s);
+    };
+    auto module_of = [](SymbolTable *scope) -> ASR::Module_t* {
+        ASR::symbol_t *s = scope->get_symbol("m_enum");
+        REQUIRE(s != nullptr);
+        REQUIRE(ASR::is_a<ASR::Module_t>(*s));
+        return ASR::down_cast<ASR::Module_t>(s);
+    };
+    // An enumeration in a module
+    auto r = e.get_asr2(R"(module m_enum
+implicit none
+enum, bind(c)
+    enumerator :: a = 1, b
+end enum
+end module
+)", lm, diagnostics);
+    REQUIRE(r.ok);
+    // A cell using the module
+    r = e.get_asr2("use m_enum", lm, diagnostics);
+    REQUIRE(r.ok);
+    // An enumeration declared by the cell itself
+    r = e.get_asr2(R"(enum, bind(c)
+    enumerator :: c, d
+end enum
+)", lm, diagnostics);
+    REQUIRE(r.ok);
+    r = e.get_asr2("integer :: unused", lm, diagnostics);
+    REQUIRE(r.ok);
+    // The snapshot of the three earlier cells, newest first
+    SymbolTable *enum_cell = r.result->m_symtab->parent;
+    SymbolTable *use_cell = enum_cell->parent;
+    SymbolTable *module_cell = use_cell->parent;
+
+    ASR::Module_t *m = module_of(module_cell);
+    ASR::Enum_t *m_enum = enum_of(m->m_symtab);
+    REQUIRE(m_enum != nullptr);
+    CHECK(import_of(m->m_symtab, "a")->m_external
+        == m_enum->m_symtab->get_symbol("a"));
+    CHECK(import_of(m->m_symtab, "b")->m_external
+        == m_enum->m_symtab->get_symbol("b"));
+    CHECK(import_of(use_cell, "a")->m_external
+        == m_enum->m_symtab->get_symbol("a"));
+    CHECK(import_of(use_cell, "b")->m_external
+        == m_enum->m_symtab->get_symbol("b"));
+
+    ASR::Enum_t *cell_enum = enum_of(enum_cell);
+    REQUIRE(cell_enum != nullptr);
+    CHECK(import_of(enum_cell, "c")->m_external
+        == cell_enum->m_symtab->get_symbol("c"));
+    CHECK(import_of(enum_cell, "d")->m_external
+        == cell_enum->m_symtab->get_symbol("d"));
+}
+
+TEST_CASE("FortranEvaluator a cell declaring a union") {
+    CompilerOptions cu;
+    cu.interactive = true;
+    cu.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
+    FortranEvaluator e(cu);
+    const char *cell = R"(module m_union
+implicit none
+_lfortran_union_type :: u_t
+    integer :: x
+    real :: r
+end _lfortran_union_type
+end module
+)";
+    LCompilers::Result<FortranEvaluator::EvalResult> r = e.evaluate2(cell);
+    CHECK(r.ok);
+    r = e.evaluate2(cell);
+    CHECK(r.ok);
+    // A later cell declares an entity of the copied union type
+    r = e.evaluate2(R"(integer function f()
+use m_union
+type(u_t) :: u
+u%x = 7
+f = u%x
+end function
+)");
+    CHECK(r.ok);
+    r = e.evaluate2("f()");
+    CHECK(r.ok);
+    CHECK(r.result.type == FortranEvaluator::EvalResult::integer4);
+    CHECK(r.result.i32 == 7);
+}
+
 TEST_CASE("FortranEvaluator re-run a cell declaring an operator") {
     CompilerOptions cu;
     cu.interactive = true;
@@ -6171,6 +7384,37 @@ TEST_CASE("FortranEvaluator derived type array implied do initializer") {
     CHECK(r.result.i32 == 6);
 }
 
+TEST_CASE("FortranEvaluator a module's bind(c) globals across cells") {
+    CompilerOptions cu;
+    cu.interactive = true;
+    cu.po.runtime_library_dir = LCompilers::LFortran::get_runtime_library_dir();
+    FortranEvaluator e(cu);
+    // A bind(c) global keeps its abi when a later cell marks the earlier
+    // cells external, so it has to be declared there, not defined again.
+    LCompilers::Result<FortranEvaluator::EvalResult> r = e.evaluate2(R"(module zb
+implicit none
+type, bind(c) :: tc
+integer :: z = 7
+end type
+integer, bind(c) :: gi = 7
+type(tc), bind(c) :: gx
+end module
+)");
+    CHECK(r.ok);
+    CHECK(e.evaluate2("use zb\n").ok);
+    r = e.evaluate2("gi\n");
+    CHECK(r.ok);
+    CHECK(r.result.i32 == 7);
+    CHECK(e.evaluate2("gi = 8\n").ok);
+    CHECK(e.evaluate2("gx%z = 9\n").ok);
+    r = e.evaluate2("gi\n");
+    CHECK(r.ok);
+    CHECK(r.result.i32 == 8);
+    r = e.evaluate2("gx%z\n");
+    CHECK(r.ok);
+    CHECK(r.result.i32 == 9);
+}
+
 TEST_CASE("FortranEvaluator the calls the kernel makes") {
     CompilerOptions cu;
     cu.interactive = true;
@@ -6398,6 +7642,375 @@ TEST_CASE("FortranEvaluator execute: results and cells") {
     CHECK(cell.diagnostics.find("warning: Different kinds of args in max0")
         != std::string::npos);
 }
+
+#ifndef __EMSCRIPTEN__
+// The WASM build does not look for undefined references, and a call that
+// needs one aborts the process, so these are native only.
+TEST_CASE("FortranEvaluator execute: undefined procedure") {
+    // A procedure that is never defined is a user error, like an undefined
+    // reference at link time. A cell that only defines procedures may refer
+    // to one that a later cell defines, so it is found when a cell is to run
+    // code that needs it. That cell then leaves no trace, and the session
+    // continues (#17046).
+    CompilerOptions cu = execute_options();
+    FortranEvaluator e(cu);
+    auto cell = e.execute(R"(integer function c()
+interface
+    integer function nothere()
+    end function
+end interface
+c = nothere()
+end function
+)");
+    REQUIRE(cell.ok);
+    // Calling it is an ordinary error, every time.
+    for (int i = 0; i < 2; i++) {
+        cell = e.execute("c()");
+        CHECK(!cell.ok);
+        CHECK(!cell.internal_error);
+        CHECK(cell.error_name == "CompilerError");
+        CHECK(cell.error_value.find("undefined reference to 'nothere'")
+            != std::string::npos);
+        CHECK(cell.error_traceback.empty());
+    }
+    // A cell that does not need the procedure still runs.
+    cell = e.execute("40 + 2");
+    REQUIRE(cell.ok);
+    CHECK(cell.value.text() == "42");
+    // A procedure defined in the same cell is linked with it, so calling
+    // it is the same error; one defined in another cell is not affected.
+    REQUIRE(e.execute(R"(integer function c2()
+interface
+    integer function nothere()
+    end function
+end interface
+c2 = nothere()
+end function
+integer function good()
+good = 7
+end function
+)").ok);
+    REQUIRE(e.execute(R"(integer function other()
+other = 5
+end function
+)").ok);
+    for (int i = 0; i < 2; i++) {
+        cell = e.execute("good()");
+        CHECK(!cell.ok);
+        CHECK(!cell.internal_error);
+        CHECK(cell.error_value.find("undefined reference to 'nothere'")
+            != std::string::npos);
+        cell = e.execute("other()");
+        REQUIRE(cell.ok);
+        CHECK(cell.value.text() == "5");
+    }
+    // The procedure can be defined again, correctly.
+    REQUIRE(e.execute(R"(integer function c()
+c = 9
+end function
+)").ok);
+    cell = e.execute("c() + other()");
+    REQUIRE(cell.ok);
+    CHECK(cell.value.text() == "14");
+    // When the cell that defines the caller also runs it, nothing of it
+    // runs and nothing of it is defined.
+    std::string output;
+    FortranEvaluator::CellIO io;
+    io.output = [&](int, const std::string &text) { output += text; };
+    cell = e.execute(R"(subroutine s_17046()
+interface
+    subroutine nothere2()
+    end subroutine
+end interface
+call nothere2()
+end subroutine
+print *, "not printed"
+call s_17046()
+)", false, io);
+    CHECK(!cell.ok);
+    CHECK(!cell.internal_error);
+    CHECK(cell.error_value.find("undefined reference to 'nothere2'")
+        != std::string::npos);
+    CHECK(output.find("not printed") == std::string::npos);
+    cell = e.execute("call s_17046()");
+    CHECK(!cell.ok);
+    CHECK(!cell.internal_error);
+    CHECK(cell.error_value.find("'s_17046' not found") != std::string::npos);
+    // The next cell takes the rejected cell's place, so its procedure gets
+    // the same mangled name, which must not count as already defined.
+    REQUIRE(e.execute(R"(subroutine s_17046()
+print *, "s_17046 defined"
+end subroutine
+)").ok);
+    output.clear();
+    cell = e.execute("call s_17046()", false, io);
+    REQUIRE(cell.ok);
+    CHECK(output.find("s_17046 defined") != std::string::npos);
+    cell = e.execute("6 * 7");
+    REQUIRE(cell.ok);
+    CHECK(cell.value.text() == "42");
+}
+
+TEST_CASE("FortranEvaluator execute: bind(C) procedure defined after its caller") {
+    // A bind(C) name is not specific to a cell, so a procedure that a later
+    // cell defines with it satisfies an earlier caller.
+    CompilerOptions cu = execute_options();
+    FortranEvaluator e(cu);
+    std::string output;
+    FortranEvaluator::CellIO io;
+    io.output = [&](int, const std::string &text) { output += text; };
+    REQUIRE(e.execute(R"(subroutine a()
+interface
+subroutine b() bind(C, name="bfun")
+end subroutine
+end interface
+call b()
+end subroutine
+)").ok);
+    REQUIRE(e.execute(R"(subroutine b() bind(C, name="bfun")
+print *, "in b"
+end subroutine
+)").ok);
+    auto cell = e.execute("call a()", false, io);
+    REQUIRE(cell.ok);
+    CHECK(output.find("in b") != std::string::npos);
+
+    output.clear();
+    REQUIRE(e.execute(R"(subroutine a2()
+interface
+integer(4) function g(x) bind(C, name="gfun")
+integer(4), value :: x
+end function
+end interface
+print *, g(3)
+end subroutine
+)").ok);
+    REQUIRE(e.execute(R"(integer(4) function g(x) bind(C, name="gfun")
+integer(4), value :: x
+g = 2*x
+end function
+)").ok);
+    cell = e.execute("call a2()", false, io);
+    REQUIRE(cell.ok);
+    CHECK(output.find("6") != std::string::npos);
+}
+
+TEST_CASE("FortranEvaluator execute: bind(C) procedure defined after a failed call") {
+    // Calling a procedure whose bind(C) callee is not defined yet is an
+    // ordinary error that leaves the session as it was: once the callee is
+    // defined, the call works (#17046).
+    CompilerOptions cu = execute_options();
+    FortranEvaluator e(cu);
+    std::string output;
+    FortranEvaluator::CellIO io;
+    io.output = [&](int, const std::string &text) { output += text; };
+    REQUIRE(e.execute(R"(subroutine a()
+interface
+subroutine b() bind(C, name="bfun_17046")
+end subroutine
+end interface
+call b()
+end subroutine
+integer function sibling()
+sibling = 3
+end function
+)").ok);
+    for (int i = 0; i < 2; i++) {
+        auto cell = e.execute("call a()", false, io);
+        CHECK(!cell.ok);
+        CHECK(!cell.internal_error);
+        CHECK(cell.error_value.find("undefined reference to 'bfun_17046'")
+            != std::string::npos);
+        cell = e.execute("sibling()");
+        CHECK(!cell.ok);
+        CHECK(!cell.internal_error);
+        CHECK(cell.error_value.find("undefined reference to 'bfun_17046'")
+            != std::string::npos);
+    }
+    CHECK(output.empty());
+    REQUIRE(e.execute(R"(subroutine b() bind(C, name="bfun_17046")
+print *, "in b"
+end subroutine
+)").ok);
+    auto cell = e.execute("call a()", false, io);
+    REQUIRE(cell.ok);
+    CHECK(output.find("in b") != std::string::npos);
+    cell = e.execute("sibling()");
+    REQUIRE(cell.ok);
+    CHECK(cell.value.text() == "3");
+}
+
+TEST_CASE("FortranEvaluator execute: common block and a deferred bind(C) callee") {
+    // Every later cell declares the common block of the waiting procedure
+    // without using it, so it does not need that procedure's callee (#17046).
+    CompilerOptions cu = execute_options();
+    FortranEvaluator e(cu);
+    std::string output;
+    FortranEvaluator::CellIO io;
+    io.output = [&](int, const std::string &text) { output += text; };
+    REQUIRE(e.execute(R"(subroutine a()
+real :: x
+common /blk/ x
+interface
+subroutine b() bind(C, name="cfun_17046")
+end subroutine
+end interface
+x = 1
+call b()
+end subroutine
+)").ok);
+    auto cell = e.execute("40+2");
+    REQUIRE_MESSAGE(cell.ok, cell.error_text());
+    CHECK(cell.value.text() == "42");
+    REQUIRE(e.execute("integer :: k").ok);
+    REQUIRE(e.execute("k = 5").ok);
+    cell = e.execute("k");
+    REQUIRE_MESSAGE(cell.ok, cell.error_text());
+    CHECK(cell.value.text() == "5");
+    cell = e.execute(R"(subroutine b() bind(C, name="cfun_17046")
+print *, "in b"
+end subroutine
+call a()
+)", false, io);
+    REQUIRE_MESSAGE(cell.ok, cell.error_text());
+    CHECK(output.find("in b") != std::string::npos);
+}
+
+TEST_CASE("FortranEvaluator execute: redefined broken bind(C) procedure") {
+    // The JIT keeps the first definition of a bind(C) procedure, so a cell
+    // that defines it again and calls it needs the first one (#17046).
+    CompilerOptions cu = execute_options();
+    FortranEvaluator e(cu);
+    REQUIRE(e.execute(R"(subroutine b() bind(C, name="rfun_17046")
+interface
+subroutine nothere_17046()
+end subroutine
+end interface
+call nothere_17046()
+end subroutine
+)").ok);
+    for (int i = 0; i < 2; i++) {
+        auto cell = e.execute(R"(subroutine b() bind(C, name="rfun_17046")
+print *, "fixed"
+end subroutine
+call b()
+)");
+        CHECK(!cell.ok);
+        CHECK(!cell.internal_error);
+        CHECK(cell.error_value.find("undefined reference to 'nothere_17046'")
+            != std::string::npos);
+    }
+    auto cell = e.execute("40+2");
+    REQUIRE_MESSAGE(cell.ok, cell.error_text());
+    CHECK(cell.value.text() == "42");
+}
+
+TEST_CASE("FortranEvaluator execute: type info shared with a broken procedure") {
+    // The type information that select type uses is defined in every cell
+    // that needs it, and the JIT keeps the first definition, so a procedure
+    // of a later cell needs the module of the broken one (#17046).
+    CompilerOptions cu = execute_options();
+    FortranEvaluator e(cu);
+    REQUIRE(e.execute(R"(subroutine s(x)
+class(*), intent(in) :: x
+interface
+subroutine nothere_17046()
+end subroutine
+end interface
+select type (x)
+type is (integer)
+print *, x
+end select
+call nothere_17046()
+end subroutine
+)").ok);
+    REQUIRE(e.execute(R"(subroutine t(y)
+class(*), intent(in) :: y
+select type (y)
+type is (integer)
+print *, y + 1
+end select
+end subroutine
+)").ok);
+    for (int i = 0; i < 2; i++) {
+        auto cell = e.execute("call t(5)");
+        CHECK(!cell.ok);
+        CHECK(!cell.internal_error);
+        CHECK(cell.error_value.find("undefined reference to 'nothere_17046'")
+            != std::string::npos);
+    }
+    auto cell = e.execute("40+2");
+    REQUIRE_MESSAGE(cell.ok, cell.error_text());
+    CHECK(cell.value.text() == "42");
+}
+
+TEST_CASE("FortranEvaluator execute: earlier procedures after a rejected cell") {
+    // The passes of a rejected cell rewrite the earlier cells' procedures in
+    // place, so the session goes back to the copy of them taken before: an
+    // optional argument may still be omitted, and a function returning a
+    // deferred-length character is still a function (#17046).
+    CompilerOptions cu = execute_options();
+    FortranEvaluator e(cu);
+    std::string output;
+    FortranEvaluator::CellIO io;
+    io.output = [&](int, const std::string &text) { output += text; };
+    REQUIRE(e.execute(R"(subroutine opt(a, b)
+integer, intent(in) :: a
+integer, intent(in), optional :: b
+if (present(b)) then
+    print *, "ab", a, b
+else
+    print *, "a", a
+end if
+end subroutine
+)").ok);
+    REQUIRE(e.execute(R"(subroutine w()
+interface
+subroutine nothere_17046()
+end subroutine
+end interface
+call nothere_17046()
+end subroutine
+)").ok);
+    auto cell = e.execute("call w()");
+    CHECK(!cell.ok);
+    CHECK(!cell.internal_error);
+    CHECK(cell.error_value.find("undefined reference to 'nothere_17046'")
+        != std::string::npos);
+    cell = e.execute("call opt(2)", false, io);
+    REQUIRE_MESSAGE(cell.ok, cell.error_text());
+    cell = e.execute("call opt(3, 4)", false, io);
+    REQUIRE_MESSAGE(cell.ok, cell.error_text());
+    CHECK(output.find("a 2") != std::string::npos);
+    CHECK(output.find("ab 3 4") != std::string::npos);
+
+    output.clear();
+    REQUIRE(e.execute(R"(function cf() result(r)
+character(len=:), allocatable :: r
+interface
+subroutine bl() bind(C, name="dfun_17046")
+end subroutine
+end interface
+call bl()
+r = "cf"
+end function
+)").ok);
+    cell = e.execute("print *, cf()", false, io);
+    CHECK(!cell.ok);
+    CHECK(!cell.internal_error);
+    CHECK(cell.error_value.find("undefined reference to 'dfun_17046'")
+        != std::string::npos);
+    REQUIRE(e.execute(R"(subroutine b() bind(C, name="dfun_17046")
+print *, "in b"
+end subroutine
+)").ok);
+    cell = e.execute("print *, cf()", false, io);
+    REQUIRE_MESSAGE(cell.ok, cell.error_text());
+    CHECK(output.find("in b") != std::string::npos);
+    CHECK(output.find("cf") != std::string::npos);
+}
+
+#endif // __EMSCRIPTEN__
 
 TEST_CASE("FortranEvaluator execute: formatted print of an array section") {
     // The items of an array section share one format, as in a compiled
@@ -6713,6 +8326,96 @@ static void run_cell(FortranEvaluator &e, const std::string &code,
     REQUIRE_MESSAGE(cell.ok, cell.error_text());
 }
 
+// These hang on Windows, as does any call of an earlier cell's procedure that
+// takes a polymorphic argument, see
+// https://github.com/lfortran/lfortran/issues/12494.
+#ifndef _WIN32
+// The module of a type with defined output, and the code that writes a value
+// of that type with it, in separate cells (#17915).
+TEST_CASE("FortranEvaluator execute: defined output in a later cell") {
+    CompilerOptions cu = execute_options();
+    FortranEvaluator e(cu);
+    std::string output;
+    FortranEvaluator::CellIO io;
+    io.output = [&](int, const std::string &text) { output += text; };
+    run_cell(e, R"(module dm_17915
+implicit none
+type :: shown
+    integer :: n
+contains
+    procedure :: show
+    generic :: write(formatted) => show
+end type
+contains
+subroutine show(dtv, unit, iotype, v_list, iostat, iomsg)
+    class(shown), intent(in) :: dtv
+    integer, intent(in) :: unit
+    character(*), intent(in) :: iotype
+    integer, intent(in) :: v_list(:)
+    integer, intent(out) :: iostat
+    character(*), intent(inout) :: iomsg
+    write(unit, '(a,i0)', iostat=iostat) 'n=', dtv%n
+end subroutine
+end module
+)", io);
+    run_cell(e, "use dm_17915\nprint '(dt)', shown(3)", io);
+    CHECK(output == "n=3\n");
+    output.clear();
+    run_cell(e, "type(shown) :: x", io);
+    run_cell(e, "x%n = 4\nwrite(*, '(dt)') x", io);
+    CHECK(output == "n=4\n");
+}
+
+// A module procedure, and an external subroutine of a later cell, that write a
+// value with defined output, called from later cells (#17916).
+TEST_CASE("FortranEvaluator execute: module procedure with defined output") {
+    CompilerOptions cu = execute_options();
+    FortranEvaluator e(cu);
+    std::string output;
+    FortranEvaluator::CellIO io;
+    io.output = [&](int, const std::string &text) { output += text; };
+    run_cell(e, R"(module dm_17916
+implicit none
+type :: shown
+    integer :: n
+contains
+    procedure :: show
+    generic :: write(formatted) => show
+end type
+contains
+subroutine show(dtv, unit, iotype, v_list, iostat, iomsg)
+    class(shown), intent(in) :: dtv
+    integer, intent(in) :: unit
+    character(*), intent(in) :: iotype
+    integer, intent(in) :: v_list(:)
+    integer, intent(out) :: iostat
+    character(*), intent(inout) :: iomsg
+    write(unit, '(a,i0)', iostat=iostat) 'n=', dtv%n
+end subroutine
+subroutine p(n)
+integer, intent(in) :: n
+print '(dt)', shown(n)
+end subroutine
+end module
+)", io);
+    run_cell(e, "use dm_17916", io);
+    run_cell(e, "call p(3)", io);
+    CHECK(output == "n=3\n");
+    output.clear();
+    run_cell(e, "call p(5)", io);
+    CHECK(output == "n=5\n");
+    output.clear();
+    run_cell(e, R"(subroutine q(y)
+use dm_17916
+type(shown), intent(in) :: y
+print '(dt)', y
+end subroutine
+)", io);
+    run_cell(e, "call q(shown(7))", io);
+    CHECK(output == "n=7\n");
+}
+#endif
+
 #ifndef _WIN32
 // The cell runs on a thread of its own while the caller passes its output on.
 // That thread must have the stack the cell had on the main thread, not the
@@ -6725,7 +8428,13 @@ TEST_CASE("FortranEvaluator execute: a streaming cell keeps the main thread's st
         MESSAGE("RLIMIT_STACK is below 8 MiB; skipping");
         return;
     }
+// pthread_getattr_default_np and pthread_setattr_default_np were added in
+// glibc 2.18. The conda-forge linux build compiles against the glibc 2.17
+// sysroot, whose pthread.h does not declare them. Keep the __GLIBC__ test
+// outside the version check: Clang rejects an undefined function-like macro
+// in #if, so macOS must not expand __GLIBC_PREREQ.
 #ifdef __GLIBC__
+#if __GLIBC_PREREQ(2, 18)
     struct DefaultStack {
         pthread_attr_t saved;
         DefaultStack() {
@@ -6741,6 +8450,7 @@ TEST_CASE("FortranEvaluator execute: a streaming cell keeps the main thread's st
             pthread_attr_destroy(&saved);
         }
     } default_stack;
+#endif
 #endif
     CompilerOptions cu = execute_options();
     FortranEvaluator e(cu);
@@ -6763,6 +8473,442 @@ end function
     CHECK(output == "100000\n");
 }
 #endif
+
+namespace {
+// Runs `code`, which writes "@" once it is about to wait or loop forever,
+// and interrupts it then. The marker, not a delay, decides when, so the
+// test does not depend on the machine's speed.
+FortranEvaluator::CellResult interrupt_at_marker(FortranEvaluator &e,
+        const std::string &code, std::string &output) {
+    FortranEvaluator::CellIO io;
+    io.output = [&](int, const std::string &text) { output += text; };
+    io.interrupt_requested = [&]() {
+        return output.find('@') != std::string::npos;
+    };
+    return e.execute(code, false, io);
+}
+
+std::string cell_value(FortranEvaluator &e, const std::string &code) {
+    auto cell = e.execute(code, false, {});
+    CAPTURE(code);
+    REQUIRE_MESSAGE(cell.ok, cell.error_text());
+    return cell.value.text();
+}
+
+std::string cell_output(FortranEvaluator &e, const std::string &code) {
+    std::string output;
+    FortranEvaluator::CellIO io;
+    io.output = [&](int, const std::string &text) { output += text; };
+    auto cell = e.execute(code, false, io);
+    CAPTURE(code);
+    REQUIRE_MESSAGE(cell.ok, cell.error_text());
+    return output;
+}
+
+// Whether this process is the foreground job of a terminal.
+bool foreground_terminal() {
+#ifdef _WIN32
+    return false;
+#else
+    for (int fd = 0; fd <= 2; fd++) {
+        if (isatty(fd) && tcgetpgrp(fd) == getpgrp()) return true;
+    }
+    return false;
+#endif
+}
+
+void check_interrupted(const FortranEvaluator::CellResult &cell) {
+    CHECK(!cell.ok);
+    CHECK(cell.interrupted);
+    CHECK(cell.error_name == "KeyboardInterrupt");
+    CHECK(cell.error_text() == "cell execution interrupted\n");
+}
+}
+
+TEST_CASE("FortranEvaluator interrupt: running cells stop and the session stays usable") {
+    if (!FortranEvaluator::interrupt_supported()) return;
+    CompilerOptions cu = execute_options();
+    cu.po.realloc_lhs_arrays = true;
+    FortranEvaluator e(cu);
+    run_cell(e, R"(
+module interrupt_m
+implicit none
+type :: point
+    real(8) :: x, y
+    integer, allocatable :: tags(:)
+end type
+integer :: counter = 0
+real(8), allocatable :: data(:)
+type(point) :: p
+contains
+recursive integer function fib(n) result(r)
+    integer, intent(in) :: n
+    if (n < 2) then
+        r = n
+    else
+        r = fib(n - 1) + fib(n - 2)
+    end if
+end function
+subroutine bump()
+    counter = counter + 1
+end subroutine
+end module
+)");
+    run_cell(e, "use interrupt_m");
+    run_cell(e, "data = [1, 2, 3, 4, 5]; p%x = 1; p%y = 2; p%tags = [7, 8]");
+    run_cell(e, "integer :: i, j, k; integer(8) :: s; real(8) :: x; "
+        "character(len=64) :: buf; character(len=:), allocatable :: str; "
+        "integer, allocatable :: a(:)");
+    const std::vector<std::string> cells = {
+        // Counted, nested
+        "print *, '@'\ns = 0\ndo i = 1, huge(i)\n  do j = 1, huge(j)\n"
+            "    s = s + i*j\n  end do\nend do",
+        "print *, '@'\nk = 0\ndo while (k >= 0)\n  k = mod(k + 1, 1000)\nend do",
+        "print *, '@'\nk = 0\ndo\n  k = mod(k + 7, 13)\n  if (k < 0) exit\nend do",
+        "subroutine spin(k)\ninteger :: k\n10 k = mod(k + 1, 97)\n"
+            "if (k >= 0) goto 10\nend subroutine\nprint *, '@'\nk = 0\ncall spin(k)",
+        "print *, '@'\ndo\n  k = fib(25)\nend do",
+        // No loop: only the poll on entry to fib can stop this.
+        "print *, '@'\nk = fib(50)",
+        // Mostly in the runtime
+        "print *, '@'\ndo i = 1, huge(i)\n  write(buf, '(i0,1x,f12.5)') i, real(i, 8) / 3\n"
+            "  read(buf, *) k, x\nend do",
+        "subroutine scribble()\ninteger :: u, i\nopen(newunit=u, status='scratch')\n"
+            "print *, '@'\ndo i = 1, huge(i)\n  write(u, *) i, 'line'\n"
+            "  if (mod(i, 1000) == 0) rewind(u)\nend do\nend subroutine\ncall scribble()",
+        // A poll stops between statements, so the assignment has finished.
+        // The session-level cases are in the test below; these use locals.
+        "subroutine churn()\ninteger, allocatable :: b(:)\nprint *, '@'\ndo\n"
+            "  allocate(b(1000))\n  b = 1\n  deallocate(b)\n  b = [1, 2, 3]\n"
+            "  b = [b, b, b]\n  deallocate(b)\nend do\nend subroutine\ncall churn()",
+        "subroutine strings()\ncharacter(len=:), allocatable :: t\nprint *, '@'\ndo\n"
+            "  t = 'hello'\n  t = trim(adjustl('  ' // t // ' world')) // repeat('x', 10)\n"
+            "end do\nend subroutine\ncall strings()",
+        "print *, '@'\nx = 0.5d0\ndo\n  x = sin(x) + sqrt(abs(x)) + exp(-x) + log(1 + abs(x))\n"
+            "  x = mod(x, 10.0d0)\nend do",
+        "print *, '@'\ndo\n  call bump()\nend do",
+        "subroutine tags()\ntype(point) :: q\nq%tags = [7]\nprint *, '@'\ndo\n"
+            "  q%tags = [q%tags, 1]\n  if (size(q%tags) > 100) q%tags = [7, 8]\nend do\n"
+            "end subroutine\ncall tags()",
+        // Runtime waits stop at once: nothing after them runs.
+        "print *, '@'\ncall sleep(100)\nprint *, 'after'",
+        "print *, '@'\ncall execute_command_line('sleep 100')\nprint *, 'after'",
+    };
+    for (size_t n = 0; n < cells.size(); n++) {
+        CAPTURE(cells[n]);
+        if (cells[n].find("execute_command_line") != std::string::npos
+                && foreground_terminal()) {
+            // The command runs as with system(), which the terminal's
+            // Ctrl-C interrupts, not this test.
+            continue;
+        }
+        std::string output;
+        check_interrupted(interrupt_at_marker(e, cells[n], output));
+        CHECK(output.find("after") == std::string::npos);
+        // Earlier procedures, variables, allocatables and derived types
+        CHECK(cell_value(e, "fib(10)") == "55");
+        CHECK(cell_value(e, "sum(data)") == "15.0");
+        CHECK(cell_value(e, "p%x + p%y") == "3.0");
+        CHECK(cell_value(e, "p%tags(1)") == "7");
+        CHECK(cell_output(e, "print '(i0)', fib(12)") == "144\n");
+        run_cell(e, "a = [1, 2, 3]; str = 'abc' // 'def'");
+        CHECK(cell_value(e, "sum(a) + len(str)") == "12");
+        // New declarations
+        std::string name = "later_" + std::to_string(n);
+        run_cell(e, "integer :: " + name + " = 3");
+        CHECK(cell_value(e, name + " * 2") == "6");
+    }
+}
+
+static std::string dtio_program(const std::string &name, bool loop) {
+    return "module " + name + R"(_m
+implicit none
+type :: shown
+    integer :: n
+contains
+    procedure :: show
+    generic :: write(formatted) => show
+end type
+contains
+subroutine show(dtv, unit, iotype, v_list, iostat, iomsg)
+    class(shown), intent(in) :: dtv
+    integer, intent(in) :: unit
+    character(*), intent(in) :: iotype
+    integer, intent(in) :: v_list(:)
+    integer, intent(out) :: iostat
+    character(*), intent(inout) :: iomsg
+    write(unit, '(a,i0)', iostat=iostat) 'n=', dtv%n
+end subroutine
+end module
+program )" + name + "\nuse " + name + R"(_m
+implicit none
+)" + (loop
+    ? "print *, '@'\ndo\n  print '(dt)', shown(3)\nend do\n"
+    : "print '(dt)', shown(3)\n") + R"(print '(a)', 'next'
+end program
+)";
+}
+
+// The defined-output procedure runs inside the PRINT, so a poll in it is
+// deferred. The caller's loop stops between prints, and the statement after
+// the loop does not run.
+TEST_CASE("FortranEvaluator interrupt: in a defined output procedure") {
+    if (!FortranEvaluator::interrupt_supported()) return;
+    CompilerOptions cu = execute_options();
+    FortranEvaluator e(cu);
+    std::string output;
+    check_interrupted(interrupt_at_marker(e, dtio_program("dtio_a", true), output));
+    CHECK(output.find("next") == std::string::npos);
+    CHECK(cell_output(e, "print '(a)', 'one'\nprint '(a)', 'two'") == "one\ntwo\n");
+    CHECK(cell_output(e, dtio_program("dtio_b", false)) == "n=3\nnext\n");
+}
+
+// A poll stops between statements. The next cell can use what the
+// interrupted cell was assigning, including to deallocate it.
+TEST_CASE("FortranEvaluator interrupt: session allocatables stay usable") {
+    if (!FortranEvaluator::interrupt_supported()) return;
+    CompilerOptions cu = execute_options();
+    cu.po.realloc_lhs_arrays = true;
+    FortranEvaluator e(cu);
+    run_cell(e, R"(
+module session_hold
+implicit none
+type :: box
+    integer, allocatable :: c(:)
+end type
+type(box) :: x, y
+integer, allocatable :: v(:), a(:), b(:)
+integer :: i
+contains
+recursive integer function fib(n) result(r)
+    integer, intent(in) :: n
+    if (n < 2) then
+        r = n
+    else
+        r = fib(n - 1) + fib(n - 2)
+    end if
+end function
+subroutine spin(k)
+    integer :: k
+10  k = mod(k + 1, 97)
+    if (k >= 0) goto 10
+end subroutine
+end module
+)");
+    run_cell(e, "use session_hold");
+    const std::vector<std::pair<std::string, std::string>> cases = {
+        {"print *, '@'\ndo i = 1, huge(i)\nend do",
+            "i = 4\nif (i /= 4) error stop"},
+        {"print *, '@'\ndo while (.true.)\nend do",
+            "i = 5\nif (i /= 5) error stop"},
+        {"print *, '@'\ndo\nif (.false.) exit\nend do",
+            "i = 6\nif (i /= 6) error stop"},
+        {"print *, '@'\ncall spin(i)",
+            "if (fib(10) /= 55) error stop"},
+        {"print *, '@'\ni = fib(50)",
+            "if (fib(10) /= 55) error stop"},
+        {"print *, '@'\ndo\n  allocate(v(4))\n  v = [1, 2, 3, 4]\n"
+            "  deallocate(v)\nend do",
+            "if (allocated(v)) deallocate(v)\nallocate(v(3))\nv = [1, 2, 3]\n"
+            "if (sum(v) /= 6) error stop\ndeallocate(v)"},
+        {"allocate(a(2))\na = [1, 2]\nprint *, '@'\ndo\n"
+            "  call move_alloc(a, b)\n  call move_alloc(b, a)\nend do",
+            "if (allocated(a)) deallocate(a)\nif (allocated(b)) deallocate(b)\n"
+            "allocate(a(2), b(2))\na = [3, 4]\nb = [5, 6]\n"
+            "if (sum(a) + sum(b) /= 18) error stop\ndeallocate(a, b)"},
+        {"y%c = [1, 2, 3]\nprint *, '@'\ndo\n  x = y\nend do",
+            "x = y\nif (sum(x%c) /= 6) error stop"},
+        {"allocate(v(0))\nprint *, '@'\ndo i = 1, huge(i)\n  v = [v, i]\nend do",
+            "if (allocated(v)) deallocate(v)\nallocate(v(3))\nv = [4, 5, 6]\n"
+            "if (sum(v) /= 15) error stop\ndeallocate(v)"},
+    };
+    for (const auto &item : cases) {
+        CAPTURE(item.first);
+        std::string output;
+        check_interrupted(interrupt_at_marker(e, item.first, output));
+        run_cell(e, item.second);
+    }
+}
+
+TEST_CASE("FortranEvaluator interrupt: a READ waiting for input stops") {
+    if (!FortranEvaluator::interrupt_supported()) return;
+    CompilerOptions cu = execute_options();
+    FortranEvaluator e(cu);
+    run_cell(e, "integer :: n = 5, m = 6");
+    for (const std::string code : {"read *, n\nprint *, 'after'",
+            "read *, n, m\nprint *, 'after'"}) {
+        CAPTURE(code);
+        std::string output;
+        FortranEvaluator::CellIO io;
+        io.output = [&](int, const std::string &text) { output += text; };
+        int asked = 0;
+        // The first record of `n, m` has only one value, so the second wait
+        // comes after the READ has stored n.
+        io.input = [&](std::string &record) {
+            if (asked++ == 0 && code.find(", m") != std::string::npos) {
+                record = "7";
+                return 0;
+            }
+            return 1;
+        };
+        io.interrupt_requested = [&]() { return asked > 0
+            && (asked > 1 || code.find(", m") == std::string::npos); };
+        check_interrupted(e.execute(code, false, io));
+        CHECK(output.find("after") == std::string::npos);
+    }
+    CHECK(cell_value(e, "m") == "6");
+    InputRecords input{{"42"}};
+    run_cell(e, "read *, n", input.io());
+    CHECK(cell_value(e, "n") == "42");
+}
+
+TEST_CASE("FortranEvaluator interrupt: a request belongs to its cell") {
+    if (!FortranEvaluator::interrupt_supported()) return;
+    CompilerOptions cu = execute_options();
+    FortranEvaluator e(cu);
+    run_cell(e, "integer :: n = 1");
+    // Requested before its code runs: the cell does not run it.
+    FortranEvaluator::CellIO io;
+    io.interrupt_requested = []() { return true; };
+    check_interrupted(e.execute("n = 2", false, io));
+    // A cell that only declares or inspects has nothing to stop.
+    CHECK(e.execute("%%showast\nn = 3", false, io).ok);
+    // The next cells run.
+    CHECK(cell_value(e, "n") == "1");
+    io.interrupt_requested = []() { return false; };
+    run_cell(e, "n = 4", io);
+    CHECK(cell_value(e, "n") == "4");
+}
+
+// A runtime error ends only its cell, also inside a defined assignment, where
+// an interrupt waits for the call to end. Its message goes to the cell's
+// stderr. What ran before it stays done, and the later cells run and can be
+// interrupted (#14803).
+TEST_CASE("FortranEvaluator: a runtime error ends only its cell") {
+    if (!FortranEvaluator::interrupt_supported()) return;
+    CompilerOptions cu = execute_options();
+    FortranEvaluator e(cu);
+    run_cell(e, R"(module runtime_error_m
+implicit none
+type :: box
+    integer :: v = 0
+end type
+interface assignment(=)
+    module procedure assign_box
+end interface
+contains
+subroutine assign_box(lhs, rhs)
+    type(box), intent(inout) :: lhs
+    integer, intent(in) :: rhs
+    integer, allocatable :: w(:)
+    allocate(w(rhs))
+    if (rhs > 1) allocate(w(rhs))
+    lhs%v = rhs
+end subroutine
+end module
+)");
+    run_cell(e, "use runtime_error_m");
+    run_cell(e, "type(box) :: b\ninteger :: n = 0");
+    std::string out, err;
+    FortranEvaluator::CellIO io;
+    io.output = [&](int stream, const std::string &text) {
+        (stream == 2 ? err : out) += text;
+    };
+    auto cell = e.execute("n = 1\nb = 1\nprint *, 'ran'\nb = 2\nn = 3", false, io);
+    CHECK(!cell.ok);
+    CHECK(!cell.interrupted);
+    CHECK(cell.error_name == "RuntimeError");
+    CHECK(cell.error_text().empty());
+    CHECK(out.find("ran") != std::string::npos);
+    CHECK(err.find("already allocated") != std::string::npos);
+    // The error quotes the line of the cell it is in.
+    CHECK(err.find("--> <cell 1>:15:") != std::string::npos);
+    CHECK(err.find("15 |     if (rhs > 1) allocate(w(rhs))") != std::string::npos);
+    CHECK(cell_value(e, "n") == "1");
+    CHECK(cell_value(e, "b%v") == "1");
+    std::string output;
+    check_interrupted(interrupt_at_marker(e,
+        "print *, '@'\ndo\n  n = mod(n + 1, 7)\nend do", output));
+    run_cell(e, "b = 1");
+    CHECK(cell_value(e, "b%v") == "1");
+}
+
+TEST_CASE("FortranEvaluator: --fast-safe reports an out-of-bounds index") {
+    if (!FortranEvaluator::interrupt_supported()) return;
+    CompilerOptions cu = execute_options();
+    cu.po.fast = true;
+    cu.po.fast_safe = true;
+    FortranEvaluator e(cu);
+    std::string out, err;
+    FortranEvaluator::CellIO io;
+    io.output = [&](int stream, const std::string &text) {
+        (stream == 2 ? err : out) += text;
+    };
+    // The read of `a` keeps the out-of-bounds store live. A store into an
+    // unused local is removed before the bounds check is emitted.
+    // The interactive runtime does not set the process arguments, so
+    // command_argument_count() is -1. Adding 4 then selects a(3), which is
+    // in range, and the check correctly allows it. abs() makes the index
+    // at least 4 for every argument count, including that -1.
+    auto cell = e.execute(
+        "integer :: a(3)\n"
+        "a(abs(command_argument_count()) + 4) = 1\n"
+        "print *, a(1)\n",
+        false, io);
+    INFO(out);
+    INFO(err);
+    CHECK(!cell.ok);
+    CHECK(cell.error_name == "RuntimeError");
+    CHECK(err.find("index out of bounds") != std::string::npos);
+}
+
+TEST_CASE("FortranEvaluator interrupt: at arbitrary times") {
+    if (!FortranEvaluator::interrupt_supported()) return;
+    CompilerOptions cu = execute_options();
+    cu.po.realloc_lhs_arrays = true;
+    FortranEvaluator e(cu);
+    run_cell(e, R"(
+module interrupt_random
+implicit none
+integer :: total = 0
+contains
+! A poll stops between iterations, after each assignment has finished.
+subroutine work(n)
+    integer, intent(in) :: n
+    integer :: i
+    character(len=32) :: b
+    character(len=:), allocatable :: text
+    integer, allocatable :: v(:)
+    allocate(v(0))
+    do i = 1, n
+        v = [v, i]
+        if (size(v) > 50) v = [integer ::]
+        write(b, '(i0)') i
+        text = trim(b) // '-' // trim(b)
+        if (len(text) > 30) text = ''
+        total = total + 1
+    end do
+    if (size(v) > 51 .or. len(text) > 30) error stop
+end subroutine
+end module
+)");
+    run_cell(e, "use interrupt_random");
+    // When each one stops depends on timing. The session must survive every
+    // outcome, and the next cell can call the same procedure again.
+    for (int i = 0; i < 30; i++) {
+        auto start = std::chrono::steady_clock::now();
+        auto delay = std::chrono::microseconds(i * 700);
+        FortranEvaluator::CellIO io;
+        io.output = [](int, const std::string &) {};
+        io.interrupt_requested = [&]() {
+            return std::chrono::steady_clock::now() - start > delay;
+        };
+        auto cell = e.execute("call work(200000)", false, io);
+        if (!cell.ok) check_interrupted(cell);
+        run_cell(e, "call work(10)");
+        CHECK(cell_value(e, "total > 0") == "True");
+    }
+}
 
 static void check_input(const std::string &code,
         std::vector<std::string> records, int expected_calls = -1) {
@@ -7013,6 +9159,27 @@ call deallocate(n)
     r = e2.evaluate2("n");
     REQUIRE(r.ok);
     CHECK(r.result.i32 == 8);
+}
+
+// The notebook cell from issue 13452. A bare open, write, read or close is
+// that statement, so a file round trip runs across cells of one session.
+TEST_CASE("FortranEvaluator file I/O in an interactive cell") {
+    CompilerOptions cu;
+    cu.interactive = true;
+    // open and read need the runtime module modfiles.
+    cu.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
+    FortranEvaluator e(cu);
+    REQUIRE(e.evaluate2("integer :: u, v").ok);
+    REQUIRE(e.evaluate2("open(newunit=u, file=\"iostmt_cell.dat\", status=\"replace\")").ok);
+    REQUIRE(e.evaluate2("write(u, *) 42").ok);
+    REQUIRE(e.evaluate2("close(u)").ok);
+    REQUIRE(e.evaluate2("open(newunit=u, file=\"iostmt_cell.dat\", status=\"old\")").ok);
+    REQUIRE(e.evaluate2("read(u, *) v").ok);
+    REQUIRE(e.evaluate2("close(u, status=\"delete\")").ok);
+    LCompilers::Result<FortranEvaluator::EvalResult> r = e.evaluate2("v");
+    REQUIRE(r.ok);
+    CHECK(r.result.type == FortranEvaluator::EvalResult::integer4);
+    CHECK(r.result.i32 == 42);
 }
 
 TEST_CASE("FortranEvaluator allocate source mold and type parameter") {
@@ -7807,6 +9974,61 @@ TEST_CASE("FortranEvaluator module character variables across cells") {
     CHECK(r.result.str == "modq1");
 }
 
+TEST_CASE("FortranEvaluator array initializer of a different shape") {
+    // `integer :: xi(3) = [1, 2]` is rejected in semantics, not in codegen,
+    // and leaves the session usable.
+    CompilerOptions cu;
+    cu.interactive = true;
+    cu.po.runtime_library_dir = LCompilers::LFortran::get_runtime_library_dir();
+    FortranEvaluator e(cu);
+    LCompilers::LocationManager lm;
+    LCompilers::PassManager lpm;
+    lpm.use_default_passes();
+    LCompilers::diag::Diagnostics d;
+    LCompilers::Result<FortranEvaluator::EvalResult> r
+        = e.evaluate("integer :: xi_16971(3) = [1, 2]", false, lm, lpm, d);
+    CHECK(!r.ok);
+    REQUIRE(d.diagnostics.size() >= 1);
+    CHECK(d.diagnostics[0].stage == LCompilers::diag::Stage::Semantic);
+    CHECK(d.diagnostics[0].message
+        == "different shape for array initialization on dimension 1 (3 and 2)");
+    REQUIRE(e.evaluate2("integer :: yi_16971(3) = [1, 2, 3]").ok);
+    r = e.evaluate2("sum(yi_16971)");
+    REQUIRE(r.ok);
+    CHECK(r.result.type == FortranEvaluator::EvalResult::integer4);
+    CHECK(r.result.i32 == 6);
+}
+
+// A global declared in a cell with the TYPE(intrinsic-type-spec) form keeps
+// its initializer in later cells, as one declared with `integer` does
+// (#16972, #16973).
+TEST_CASE("FortranEvaluator type(intrinsic-type-spec) global initializer") {
+    CompilerOptions cu;
+    cu.interactive = true;
+    cu.po.runtime_library_dir = LCompilers::LFortran::get_runtime_library_dir();
+    FortranEvaluator e(cu);
+
+    LCompilers::Result<FortranEvaluator::EvalResult>
+    r = e.evaluate2("type(integer) :: sc_16972 = 5");
+    REQUIRE(r.ok);
+    r = e.evaluate2("sc_16972");
+    REQUIRE(r.ok);
+    CHECK(r.result.type == FortranEvaluator::EvalResult::integer4);
+    CHECK(r.result.i32 == 5);
+    r = e.evaluate2("type(integer) :: tj_16972(2) = 5");
+    REQUIRE(r.ok);
+    r = e.evaluate2("tj_16972(1) + 10 * tj_16972(2)");
+    REQUIRE(r.ok);
+    CHECK(r.result.type == FortranEvaluator::EvalResult::integer4);
+    CHECK(r.result.i32 == 55);
+    r = e.evaluate2("type(integer) :: ti_16973(3) = [1, 2, 3]");
+    REQUIRE(r.ok);
+    r = e.evaluate2("ti_16973(1) + 10 * ti_16973(2) + 100 * ti_16973(3)");
+    REQUIRE(r.ok);
+    CHECK(r.result.type == FortranEvaluator::EvalResult::integer4);
+    CHECK(r.result.i32 == 321);
+}
+
 // The parent component of an extended type (#13073), named after the parent
 // type, written and read in one cell and across cells.
 TEST_CASE("FortranEvaluator parent component reference") {
@@ -7839,4 +10061,1401 @@ pp_13073 = q_13073%point_13073
     REQUIRE(r.ok);
     CHECK(r.result.type == FortranEvaluator::EvalResult::integer4);
     CHECK(r.result.i32 == 13);
+}
+
+// Each cell's module defines its own internal finalizer functions, under the
+// same names as those of earlier cells (#14395).
+TEST_CASE("FortranEvaluator finalizers in several cells") {
+    CompilerOptions cu;
+    cu.interactive = true;
+    cu.po.runtime_library_dir = LCompilers::LFortran::get_runtime_library_dir();
+    FortranEvaluator e(cu);
+    // Allocatable array temporaries.
+    LCompilers::Result<FortranEvaluator::EvalResult> r = e.evaluate2("integer :: i");
+    REQUIRE(r.ok);
+    REQUIRE(e.evaluate2("print \"(i0)\", (i, i = 1, 3)").ok);
+    REQUIRE(e.evaluate2("print \"(i0)\", (i, i = 1, 5)").ok);
+    REQUIRE(e.evaluate2("real(8) :: a(3, 0:2), b(3, 0:2)\na = 1\nb = 2").ok);
+    r = e.evaluate2("norm2(a(:, 0) - b(:, 0))");
+    REQUIRE(r.ok);
+    CHECK(std::abs(r.result.f64 - std::sqrt(3.0)) < 1e-14);
+    r = e.evaluate2("norm2(a(:, 1) - b(:, 1))");
+    REQUIRE(r.ok);
+    CHECK(std::abs(r.result.f64 - std::sqrt(3.0)) < 1e-14);
+    REQUIRE(e.evaluate2("real(8) :: c\nc = norm2(a(:, 2) - b(:, 2))").ok);
+    r = e.evaluate2("c");
+    REQUIRE(r.ok);
+    CHECK(std::abs(r.result.f64 - std::sqrt(3.0)) < 1e-14);
+    REQUIRE(e.evaluate2("real(8) :: d(0:2)").ok);
+    REQUIRE(e.evaluate2("d = sqrt(sum((a - b)**2, dim=1))").ok);
+    r = e.evaluate2("sum(d)");
+    REQUIRE(r.ok);
+    CHECK(std::abs(r.result.f64 - 3 * std::sqrt(3.0)) < 1e-14);
+
+    // The finalizer of a type with an allocatable component.
+    REQUIRE(e.evaluate2(R"(type :: t_14395
+    integer, allocatable :: x(:)
+end type
+type(t_14395), allocatable :: q
+)").ok);
+    for (int k = 0; k < 2; k++) {
+        REQUIRE(e.evaluate2("allocate(q)\nallocate(q%x(3))\n"
+            "q%x = [1, 2, 3]").ok);
+        r = e.evaluate2("sum(q%x)");
+        REQUIRE(r.ok);
+        CHECK(r.result.i32 == 6);
+        REQUIRE(e.evaluate2("if (allocated(q)) deallocate(q)").ok);
+        r = e.evaluate2("allocated(q)");
+        REQUIRE(r.ok);
+        CHECK(r.result.b == false);
+    }
+}
+
+// Class pointers across cells hang on Windows, as in the tests of
+// https://github.com/lfortran/lfortran/pull/14350 above.
+#if !defined(_WIN32)
+TEST_CASE("FortranEvaluator finalizers of class pointers in several cells") {
+    CompilerOptions cu;
+    cu.interactive = true;
+    cu.po.runtime_library_dir = LCompilers::LFortran::get_runtime_library_dir();
+    FortranEvaluator e(cu);
+    LCompilers::Result<FortranEvaluator::EvalResult>
+    r = e.evaluate2(R"(module m_14395
+implicit none
+type :: s
+    integer :: i = 0
+end type
+class(s), pointer :: p => null()
+end module
+)");
+    REQUIRE(r.ok);
+    REQUIRE(e.evaluate2("use m_14395").ok);
+    // A top-level `deallocate(p)` is taken for a function call (#13455).
+    REQUIRE(e.evaluate2("if (associated(p)) deallocate(p)").ok);
+    REQUIRE(e.evaluate2("if (associated(p)) deallocate(p)").ok);
+    r = e.evaluate2("associated(p)");
+    REQUIRE(r.ok);
+    CHECK(r.result.b == false);
+
+    REQUIRE(e.evaluate2(R"(type :: t_14395
+    integer, allocatable :: x(:)
+end type
+class(t_14395), pointer :: q => null()
+)").ok);
+    for (int k = 0; k < 2; k++) {
+        REQUIRE(e.evaluate2("if (.not. associated(q)) allocate(q)\n"
+            "allocate(q%x(3))\nq%x = [1, 2, 3]").ok);
+        r = e.evaluate2("sum(q%x)");
+        REQUIRE(r.ok);
+        CHECK(r.result.i32 == 6);
+        REQUIRE(e.evaluate2("if (associated(q)) deallocate(q)").ok);
+        r = e.evaluate2("associated(q)");
+        REQUIRE(r.ok);
+        CHECK(r.result.b == false);
+    }
+}
+#endif
+
+#ifndef __EMSCRIPTEN__
+namespace {
+
+// A fast three-term sum of squares of four vectors, written the way the SLP
+// vectorizer writes it: three shuffle chains gather one component of the four
+// vectors and the squares are added. The horizontal reduction pass rewrites
+// this as two horizontal adds, two shuffles and one add.
+const std::string reductions_sum_ir = R"""(
+define double @reductions_sum() #0 {
+entry:
+  %v0 = fsub fast <4 x double> <double 1.0, double 2.0, double 3.0, double 0.0>, zeroinitializer
+  %v1 = fsub fast <4 x double> <double 2.0, double 3.0, double 4.0, double 0.0>, zeroinitializer
+  %v2 = fsub fast <4 x double> <double 3.0, double 4.0, double 5.0, double 0.0>, zeroinitializer
+  %v3 = fsub fast <4 x double> <double 4.0, double 5.0, double 6.0, double 0.0>, zeroinitializer
+  %g0a = shufflevector <4 x double> %v0, <4 x double> %v1, <4 x i32> <i32 0, i32 4, i32 undef, i32 undef>
+  %g0b = shufflevector <4 x double> %g0a, <4 x double> %v2, <4 x i32> <i32 0, i32 1, i32 4, i32 undef>
+  %g0c = shufflevector <4 x double> %g0b, <4 x double> %v3, <4 x i32> <i32 0, i32 1, i32 2, i32 4>
+  %s0 = fmul fast <4 x double> %g0c, %g0c
+  %g1a = shufflevector <4 x double> %v0, <4 x double> %v1, <4 x i32> <i32 1, i32 5, i32 undef, i32 undef>
+  %g1b = shufflevector <4 x double> %g1a, <4 x double> %v2, <4 x i32> <i32 0, i32 1, i32 5, i32 undef>
+  %g1c = shufflevector <4 x double> %g1b, <4 x double> %v3, <4 x i32> <i32 0, i32 1, i32 2, i32 5>
+  %s1 = fmul fast <4 x double> %g1c, %g1c
+  %g2a = shufflevector <4 x double> %v0, <4 x double> %v1, <4 x i32> <i32 2, i32 6, i32 undef, i32 undef>
+  %g2b = shufflevector <4 x double> %g2a, <4 x double> %v2, <4 x i32> <i32 0, i32 1, i32 6, i32 undef>
+  %g2c = shufflevector <4 x double> %g2b, <4 x double> %v3, <4 x i32> <i32 0, i32 1, i32 2, i32 6>
+  %s2 = fmul fast <4 x double> %g2c, %g2c
+  %t0 = fadd fast <4 x double> %s0, %s1
+  %t1 = fadd fast <4 x double> %t0, %s2
+  %r = extractelement <4 x double> %t1, i32 0
+  ret double %r
+}
+attributes #0 = { "target-features"="+avx" }
+)""";
+
+// A call to an intrinsic whose name contains `name`.
+bool calls_intrinsic_like(llvm::Function &f, const std::string &name) {
+    for (llvm::BasicBlock &bb : f) {
+        for (llvm::Instruction &i : bb) {
+            auto *call = llvm::dyn_cast<llvm::CallInst>(&i);
+            if (!call) {
+                continue;
+            }
+            llvm::Function *callee = call->getCalledFunction();
+            if (callee && std::string(callee->getName()).find(name)
+                    != std::string::npos) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+// A target machine for `triple` with the baseline `cpu` and no extra
+// features, so the function attributes decide the subtarget. Null if LLVM
+// was built without that target.
+std::unique_ptr<llvm::TargetMachine> reductions_target_machine(
+        const std::string &triple, const std::string &cpu) {
+    LCompilers::LLVMEvaluator e; // Registers the targets LFortran supports.
+    std::string error;
+#if LLVM_VERSION_MAJOR >= 21
+    const llvm::Target *target = llvm::TargetRegistry::lookupTarget(
+        llvm::Triple(triple), error);
+#else
+    const llvm::Target *target = llvm::TargetRegistry::lookupTarget(
+        triple, error);
+#endif
+    if (!target) {
+        return nullptr;
+    }
+    llvm::TargetOptions options;
+    return std::unique_ptr<llvm::TargetMachine>(target->createTargetMachine(
+#if LLVM_VERSION_MAJOR >= 21
+        llvm::Triple(triple),
+#else
+        triple,
+#endif
+        cpu, "", options, llvm::Reloc::PIC_));
+}
+
+// Whether the pass rewrites `reductions_sum` in `ir` for `tm`. Checks that
+// the result is valid IR and calls the horizontal add exactly when rewritten.
+bool reductions_rewrite(const std::string &ir, const llvm::TargetMachine &tm) {
+    LCompilers::LLVMEvaluator e;
+    std::unique_ptr<llvm::Module> m = e.parse_module(ir, "");
+    llvm::Function &f = *m->getFunction("reductions_sum");
+    bool changed = LCompilers::recombine_horizontal_reductions(f, tm);
+    std::string err;
+    llvm::raw_string_ostream os(err);
+    CHECK(!llvm::verifyFunction(f, &os));
+    CHECK(calls_intrinsic_like(f, "hadd") == changed);
+    return changed;
+}
+
+#if LLVM_VERSION_MAJOR >= 11
+// The same sum of squares in a loop. BASES defines the four vectors %v0 to
+// %v3 from the loop-carried vector %x and the loaded vectors %la and %lb,
+// and UPDATE defines %x.next. The pass clears the fourth component unless it
+// can prove that it is zero in all four vectors.
+const std::string reductions_loop_ir = R"""(
+define double @reductions_sum(<4 x double>* %p, i32 %n) #0 {
+entry:
+  %la = load <4 x double>, <4 x double>* %p
+  %q = getelementptr <4 x double>, <4 x double>* %p, i64 1
+  %lb = load <4 x double>, <4 x double>* %q
+  br label %loop
+
+loop:
+  %x = phi <4 x double> [ <double 1.0, double 2.0, double 3.0, double 0.0>, %entry ], [ %x.next, %loop ]
+  %i = phi i32 [ 0, %entry ], [ %i.next, %loop ]
+BASES
+  %g0a = shufflevector <4 x double> %v0, <4 x double> %v1, <4 x i32> <i32 0, i32 4, i32 undef, i32 undef>
+  %g0b = shufflevector <4 x double> %g0a, <4 x double> %v2, <4 x i32> <i32 0, i32 1, i32 4, i32 undef>
+  %g0c = shufflevector <4 x double> %g0b, <4 x double> %v3, <4 x i32> <i32 0, i32 1, i32 2, i32 4>
+  %s0 = fmul fast <4 x double> %g0c, %g0c
+  %g1a = shufflevector <4 x double> %v0, <4 x double> %v1, <4 x i32> <i32 1, i32 5, i32 undef, i32 undef>
+  %g1b = shufflevector <4 x double> %g1a, <4 x double> %v2, <4 x i32> <i32 0, i32 1, i32 5, i32 undef>
+  %g1c = shufflevector <4 x double> %g1b, <4 x double> %v3, <4 x i32> <i32 0, i32 1, i32 2, i32 5>
+  %s1 = fmul fast <4 x double> %g1c, %g1c
+  %g2a = shufflevector <4 x double> %v0, <4 x double> %v1, <4 x i32> <i32 2, i32 6, i32 undef, i32 undef>
+  %g2b = shufflevector <4 x double> %g2a, <4 x double> %v2, <4 x i32> <i32 0, i32 1, i32 6, i32 undef>
+  %g2c = shufflevector <4 x double> %g2b, <4 x double> %v3, <4 x i32> <i32 0, i32 1, i32 2, i32 6>
+  %s2 = fmul fast <4 x double> %g2c, %g2c
+  %t0 = fadd fast <4 x double> %s0, %s1
+  %t1 = fadd fast <4 x double> %t0, %s2
+UPDATE
+  %i.next = add i32 %i, 1
+  %c = icmp slt i32 %i.next, %n
+  br i1 %c, label %loop, label %exit
+
+exit:
+  %r = extractelement <4 x double> %t1, i32 0
+  ret double %r
+}
+attributes #0 = { "target-features"="+avx" }
+)""";
+
+// The clear of lane 3: shuffle lanes 0, 1 and 2 from the square and lane 3
+// from a constant zero vector. A bitwise and would leave a poison lane
+// poison, and vhaddpd would then read it.
+bool clears_lane3(const llvm::Instruction &i) {
+    auto *shuffle = llvm::dyn_cast<llvm::ShuffleVectorInst>(&i);
+    if (!shuffle) {
+        return false;
+    }
+    llvm::ArrayRef<int> mask = shuffle->getShuffleMask();
+    if (mask.size() != 4 || mask[0] != 0 || mask[1] != 1 || mask[2] != 2
+            || mask[3] != 4) {
+        return false;
+    }
+    auto *zero = llvm::dyn_cast<llvm::Constant>(shuffle->getOperand(1));
+    return zero && zero->isNullValue();
+}
+
+// Whether the pass rewrites `reductions_loop_ir` with the given bases and
+// update for `tm`, and replaces the fourth component with a constant zero.
+bool reductions_loop_masks(const std::string &bases,
+        const std::string &update, const llvm::TargetMachine &tm) {
+    std::string ir = reductions_loop_ir;
+    ir.replace(ir.find("BASES"), 5, bases);
+    ir.replace(ir.find("UPDATE"), 6, update);
+    LCompilers::LLVMEvaluator e;
+    std::unique_ptr<llvm::Module> m = e.parse_module(ir, "");
+    llvm::Function &f = *m->getFunction("reductions_sum");
+    REQUIRE(LCompilers::recombine_horizontal_reductions(f, tm));
+    std::string err;
+    llvm::raw_string_ostream os(err);
+    CHECK(!llvm::verifyFunction(f, &os));
+    bool masked = false;
+    for (llvm::BasicBlock &bb : f) {
+        for (llvm::Instruction &i : bb) {
+            masked = masked || clears_lane3(i);
+        }
+    }
+    return masked;
+}
+
+// The same square added twice, with no pure three-term subtree:
+// (s0+s1)+(s0+s2) is 2*s0+s1+s2. Lane 0 is 2*1^2+2^2+3^2 = 15.
+// A shared value is not a tree, so the pass must leave it unchanged.
+const std::string reductions_diamond_ir = R"""(
+define double @reductions_sum() #0 {
+entry:
+  %v0 = fsub fast <4 x double> <double 1.0, double 2.0, double 3.0, double 0.0>, zeroinitializer
+  %v1 = fsub fast <4 x double> <double 2.0, double 3.0, double 4.0, double 0.0>, zeroinitializer
+  %v2 = fsub fast <4 x double> <double 3.0, double 4.0, double 5.0, double 0.0>, zeroinitializer
+  %v3 = fsub fast <4 x double> <double 4.0, double 5.0, double 6.0, double 0.0>, zeroinitializer
+  %g0a = shufflevector <4 x double> %v0, <4 x double> %v1, <4 x i32> <i32 0, i32 4, i32 undef, i32 undef>
+  %g0b = shufflevector <4 x double> %g0a, <4 x double> %v2, <4 x i32> <i32 0, i32 1, i32 4, i32 undef>
+  %g0c = shufflevector <4 x double> %g0b, <4 x double> %v3, <4 x i32> <i32 0, i32 1, i32 2, i32 4>
+  %s0 = fmul fast <4 x double> %g0c, %g0c
+  %g1a = shufflevector <4 x double> %v0, <4 x double> %v1, <4 x i32> <i32 1, i32 5, i32 undef, i32 undef>
+  %g1b = shufflevector <4 x double> %g1a, <4 x double> %v2, <4 x i32> <i32 0, i32 1, i32 5, i32 undef>
+  %g1c = shufflevector <4 x double> %g1b, <4 x double> %v3, <4 x i32> <i32 0, i32 1, i32 2, i32 5>
+  %s1 = fmul fast <4 x double> %g1c, %g1c
+  %g2a = shufflevector <4 x double> %v0, <4 x double> %v1, <4 x i32> <i32 2, i32 6, i32 undef, i32 undef>
+  %g2b = shufflevector <4 x double> %g2a, <4 x double> %v2, <4 x i32> <i32 0, i32 1, i32 6, i32 undef>
+  %g2c = shufflevector <4 x double> %g2b, <4 x double> %v3, <4 x i32> <i32 0, i32 1, i32 2, i32 6>
+  %s2 = fmul fast <4 x double> %g2c, %g2c
+  %s01 = fadd fast <4 x double> %s0, %s1
+  %s02 = fadd fast <4 x double> %s0, %s2
+  %t2 = fadd fast <4 x double> %s01, %s02
+  %r = extractelement <4 x double> %t2, i32 0
+  ret double %r
+}
+attributes #0 = { "target-features"="+avx" }
+)""";
+
+// Same gathers, with a nonzero lane 3. The result is
+// 1*v0 + 2*v1 + 4*v2 + 8*v3 of the three-component sums: 888.
+// Counting lane 3 as well would be 1581. The freeze keeps the rewritten
+// vectors from folding to constants, so the clear of lane 3 stays visible.
+const std::string reductions_lanes_ir = R"""(
+define double @reductions_lanes() #0 {
+entry:
+  %z = freeze <4 x double> zeroinitializer
+  %v0 = fsub fast <4 x double> <double 1.0, double 2.0, double 3.0, double 9.0>, %z
+  %v1 = fsub fast <4 x double> <double 2.0, double 3.0, double 4.0, double 8.0>, %z
+  %v2 = fsub fast <4 x double> <double 3.0, double 4.0, double 5.0, double 7.0>, %z
+  %v3 = fsub fast <4 x double> <double 4.0, double 5.0, double 6.0, double 6.0>, %z
+  %g0a = shufflevector <4 x double> %v0, <4 x double> %v1, <4 x i32> <i32 0, i32 4, i32 undef, i32 undef>
+  %g0b = shufflevector <4 x double> %g0a, <4 x double> %v2, <4 x i32> <i32 0, i32 1, i32 4, i32 undef>
+  %g0c = shufflevector <4 x double> %g0b, <4 x double> %v3, <4 x i32> <i32 0, i32 1, i32 2, i32 4>
+  %s0 = fmul fast <4 x double> %g0c, %g0c
+  %g1a = shufflevector <4 x double> %v0, <4 x double> %v1, <4 x i32> <i32 1, i32 5, i32 undef, i32 undef>
+  %g1b = shufflevector <4 x double> %g1a, <4 x double> %v2, <4 x i32> <i32 0, i32 1, i32 5, i32 undef>
+  %g1c = shufflevector <4 x double> %g1b, <4 x double> %v3, <4 x i32> <i32 0, i32 1, i32 2, i32 5>
+  %s1 = fmul fast <4 x double> %g1c, %g1c
+  %g2a = shufflevector <4 x double> %v0, <4 x double> %v1, <4 x i32> <i32 2, i32 6, i32 undef, i32 undef>
+  %g2b = shufflevector <4 x double> %g2a, <4 x double> %v2, <4 x i32> <i32 0, i32 1, i32 6, i32 undef>
+  %g2c = shufflevector <4 x double> %g2b, <4 x double> %v3, <4 x i32> <i32 0, i32 1, i32 2, i32 6>
+  %s2 = fmul fast <4 x double> %g2c, %g2c
+  %t0 = fadd fast <4 x double> %s0, %s1
+  %t1 = fadd fast <4 x double> %t0, %s2
+  %e0 = extractelement <4 x double> %t1, i32 0
+  %e1 = extractelement <4 x double> %t1, i32 1
+  %e2 = extractelement <4 x double> %t1, i32 2
+  %e3 = extractelement <4 x double> %t1, i32 3
+  %w1 = fmul double %e1, 2.0
+  %w2 = fmul double %e2, 4.0
+  %w3 = fmul double %e3, 8.0
+  %a = fadd double %e0, %w1
+  %b = fadd double %w2, %w3
+  %r = fadd double %a, %b
+  ret double %r
+}
+attributes #0 = { "target-features"="+avx" }
+)""";
+
+// Lane 3 starts at 0 and is multiplied by +Inf. The gathers never read it,
+// so lane 0 of the last iteration is the first vector's 0^2+1^2+2^2 = 5.
+// Folding the Inf into vhaddpd would make that lane NaN.
+const std::string reductions_inf_ir = R"""(
+define double @reductions_inf() #0 {
+entry:
+  br label %loop
+
+loop:
+  %x = phi <4 x double> [ <double 1.0, double 2.0, double 3.0, double 0.0>, %entry ], [ %x.next, %loop ]
+  %i = phi i32 [ 0, %entry ], [ %i.next, %loop ]
+  %v0 = fsub fast <4 x double> %x, <double 1.0, double 1.0, double 1.0, double 0.0>
+  %v1 = fsub fast <4 x double> %x, <double 2.0, double 1.0, double 1.0, double 0.0>
+  %v2 = fsub fast <4 x double> %x, <double 3.0, double 1.0, double 1.0, double 0.0>
+  %v3 = fsub fast <4 x double> %x, <double 4.0, double 1.0, double 1.0, double 0.0>
+  %g0a = shufflevector <4 x double> %v0, <4 x double> %v1, <4 x i32> <i32 0, i32 4, i32 undef, i32 undef>
+  %g0b = shufflevector <4 x double> %g0a, <4 x double> %v2, <4 x i32> <i32 0, i32 1, i32 4, i32 undef>
+  %g0c = shufflevector <4 x double> %g0b, <4 x double> %v3, <4 x i32> <i32 0, i32 1, i32 2, i32 4>
+  %s0 = fmul fast <4 x double> %g0c, %g0c
+  %g1a = shufflevector <4 x double> %v0, <4 x double> %v1, <4 x i32> <i32 1, i32 5, i32 undef, i32 undef>
+  %g1b = shufflevector <4 x double> %g1a, <4 x double> %v2, <4 x i32> <i32 0, i32 1, i32 5, i32 undef>
+  %g1c = shufflevector <4 x double> %g1b, <4 x double> %v3, <4 x i32> <i32 0, i32 1, i32 2, i32 5>
+  %s1 = fmul fast <4 x double> %g1c, %g1c
+  %g2a = shufflevector <4 x double> %v0, <4 x double> %v1, <4 x i32> <i32 2, i32 6, i32 undef, i32 undef>
+  %g2b = shufflevector <4 x double> %g2a, <4 x double> %v2, <4 x i32> <i32 0, i32 1, i32 6, i32 undef>
+  %g2c = shufflevector <4 x double> %g2b, <4 x double> %v3, <4 x i32> <i32 0, i32 1, i32 2, i32 6>
+  %s2 = fmul fast <4 x double> %g2c, %g2c
+  %t0 = fadd fast <4 x double> %s0, %s1
+  %t1 = fadd fast <4 x double> %t0, %s2
+  %d = fmul fast <4 x double> <double 0.0, double 0.0, double 0.0, double 0x7FF0000000000000>, %v0
+  %x.next = fadd fast <4 x double> %x, %d
+  %i.next = add i32 %i, 1
+  %c = icmp slt i32 %i.next, 2
+  br i1 %c, label %loop, label %exit
+
+exit:
+  %r = extractelement <4 x double> %t1, i32 0
+  ret double %r
+}
+attributes #0 = { "target-features"="+avx" }
+)""";
+
+std::string reductions_replace(std::string ir, const std::string &from,
+        const std::string &to) {
+    size_t pos = 0;
+    while ((pos = ir.find(from, pos)) != std::string::npos) {
+        ir.replace(pos, from.size(), to);
+        pos += to.size();
+    }
+    return ir;
+}
+
+#endif
+
+} // namespace
+
+TEST_CASE("LLVM horizontal reductions of four vector squares") {
+    std::unique_ptr<llvm::TargetMachine> x86
+        = reductions_target_machine("x86_64-unknown-linux-gnu", "x86-64");
+    if (x86) {
+#if LLVM_VERSION_MAJOR < 11
+        // The pass needs LLVM 11 or later; before that it leaves the
+        // function as it is.
+        CHECK(!reductions_rewrite(reductions_sum_ir, *x86));
+#else
+        // The pass replaces the shuffle transpose with horizontal adds.
+        CHECK(reductions_rewrite(reductions_sum_ir, *x86));
+        // A CPU with AVX enables it without a target-features attribute,
+        // which is how `--mcpu` and `--fast` describe the host CPU.
+        CHECK(reductions_rewrite(reductions_replace(reductions_sum_ir,
+            "\"target-features\"=\"+avx\"", "\"target-cpu\"=\"haswell\""),
+            *x86));
+        // Without AVX there is no horizontal add to build.
+        CHECK(!reductions_rewrite(reductions_replace(reductions_sum_ir,
+            "+avx", "+sse2"), *x86));
+        CHECK(!reductions_rewrite(reductions_replace(reductions_sum_ir,
+            "\"target-features\"=\"+avx\"", "\"target-cpu\"=\"x86-64\""),
+            *x86));
+        // Without fast math the shuffle chain is not rewritten.
+        CHECK(!reductions_rewrite(reductions_replace(reductions_sum_ir,
+            " fast ", " "), *x86));
+        // A term added twice is not a tree. Rewriting it as one sum would
+        // drop the repeated factor.
+        CHECK(!reductions_rewrite(reductions_diamond_ir, *x86));
+        // A fourth component that is zero on entry stays zero when the
+        // update multiplies it by itself or by a finite constant. A loaded
+        // value may be an infinity there, as may a constant one, and 0*Inf
+        // is NaN.
+        const std::string differences =
+            "  %v0 = fsub fast <4 x double> %x, <double 1.0, double 1.0, double 1.0, double 0.0>\n"
+            "  %v1 = fsub fast <4 x double> %x, <double 2.0, double 1.0, double 1.0, double 0.0>\n"
+            "  %v2 = fsub fast <4 x double> %x, <double 3.0, double 1.0, double 1.0, double 0.0>\n"
+            "  %v3 = fsub fast <4 x double> %x, <double 4.0, double 1.0, double 1.0, double 0.0>\n";
+        CHECK(!reductions_loop_masks(differences,
+            "  %d = fmul fast <4 x double> %v0, %v0\n"
+            "  %x.next = fadd fast <4 x double> %x, %d\n", *x86));
+        CHECK(reductions_loop_masks(differences,
+            "  %d = fmul fast <4 x double> %la, %v0\n"
+            "  %x.next = fadd fast <4 x double> %x, %d\n", *x86));
+        CHECK(!reductions_loop_masks(differences,
+            "  %d = fmul fast <4 x double> %v0, <double 1.0, double 1.0, double 1.0, double 2.0>\n"
+            "  %x.next = fadd fast <4 x double> %x, %d\n", *x86));
+        CHECK(reductions_loop_masks(differences,
+            "  %d = fmul fast <4 x double> <double 1.0, double 1.0, double 1.0, double 0.0>, %la\n"
+            "  %x.next = fadd fast <4 x double> %x, %d\n", *x86));
+        CHECK(reductions_loop_masks(differences,
+            "  %d = fmul fast <4 x double> <double 0.0, double 0.0, double 0.0, double 0x7FF0000000000000>, %v0\n"
+            "  %x.next = fadd fast <4 x double> %x, %d\n", *x86));
+        // Adding a loaded vector can make it nonzero after the first
+        // iteration.
+        CHECK(reductions_loop_masks(differences,
+            "  %x.next = fadd fast <4 x double> %x, %la\n", *x86));
+        // A product of two vectors whose fourth components are unknown.
+        CHECK(reductions_loop_masks(
+            "  %v0 = fmul fast <4 x double> %la, %lb\n"
+            "  %v1 = fmul fast <4 x double> %lb, %la\n"
+            "  %v2 = fmul fast <4 x double> %la, %la\n"
+            "  %v3 = fmul fast <4 x double> %lb, %lb\n",
+            "  %x.next = fadd fast <4 x double> %x, %x\n", *x86));
+        // A shuffle that moves a nonzero component into the fourth one.
+        // The rewrite reads components 0 to 2 through it, so it rebuilds
+        // the vectors from %x, whose fourth component stays zero.
+        CHECK(!reductions_loop_masks(
+            "  %v0 = shufflevector <4 x double> %x, <4 x double> <double 1.0, double 1.0, double 1.0, double 0.0>, <4 x i32> <i32 0, i32 1, i32 2, i32 4>\n"
+            "  %v1 = fsub fast <4 x double> %x, %v0\n"
+            "  %v2 = fsub fast <4 x double> %v0, %x\n"
+            "  %v3 = fadd fast <4 x double> %v0, %x\n",
+            "  %x.next = fadd fast <4 x double> %x, %x\n", *x86));
+#endif
+    }
+    // Other targets are left to LLVM.
+    std::unique_ptr<llvm::TargetMachine> arm
+        = reductions_target_machine("aarch64-apple-macosx", "generic");
+    if (arm) {
+        CHECK(!reductions_rewrite(reductions_sum_ir, *arm));
+    }
+    // The rewritten function computes the same value when it runs. It
+    // needs AVX to run, so it only runs on an x86 host with AVX.
+#if (defined(__x86_64__) || defined(__i386__)) && defined(__GNUC__) \
+    && LLVM_VERSION_MAJOR >= 11
+    if (x86 && __builtin_cpu_supports("avx")) {
+        LCompilers::LLVMEvaluator e;
+        std::unique_ptr<llvm::Module> m = e.parse_module(reductions_sum_ir, "");
+        CHECK(LCompilers::recombine_horizontal_reductions(
+            *m->getFunction("reductions_sum"), *x86));
+        e.add_module(std::move(m));
+        CHECK(e.execfn<double>("reductions_sum") == 14.0);
+
+        LCompilers::LLVMEvaluator lanes;
+        std::unique_ptr<llvm::Module> lanes_m
+            = lanes.parse_module(reductions_lanes_ir, "");
+        llvm::Function &lanes_f = *lanes_m->getFunction("reductions_lanes");
+        CHECK(LCompilers::recombine_horizontal_reductions(lanes_f, *x86));
+        bool masked = false;
+        for (llvm::BasicBlock &bb : lanes_f) {
+            for (llvm::Instruction &i : bb) {
+                masked = masked || clears_lane3(i);
+            }
+        }
+        CHECK(masked);
+        lanes.add_module(std::move(lanes_m));
+        // 1*(1+4+9) + 2*(4+9+16) + 4*(9+16+25) + 8*(16+25+36)
+        CHECK(lanes.execfn<double>("reductions_lanes") == 888.0);
+
+        LCompilers::LLVMEvaluator diamond;
+        std::unique_ptr<llvm::Module> diamond_m
+            = diamond.parse_module(reductions_diamond_ir, "");
+        CHECK(!LCompilers::recombine_horizontal_reductions(
+            *diamond_m->getFunction("reductions_sum"), *x86));
+        diamond.add_module(std::move(diamond_m));
+        CHECK(diamond.execfn<double>("reductions_sum") == 15.0);
+
+        // 0*Inf in the unused lane must not reach the horizontal add.
+        LCompilers::LLVMEvaluator inf;
+        std::unique_ptr<llvm::Module> inf_m
+            = inf.parse_module(reductions_inf_ir, "");
+        llvm::Function &inf_f = *inf_m->getFunction("reductions_inf");
+        CHECK(LCompilers::recombine_horizontal_reductions(inf_f, *x86));
+        bool inf_cleared = false;
+        for (llvm::BasicBlock &bb : inf_f) {
+            for (llvm::Instruction &i : bb) {
+                inf_cleared = inf_cleared || clears_lane3(i);
+            }
+        }
+        CHECK(inf_cleared);
+        inf.add_module(std::move(inf_m));
+        CHECK(inf.execfn<double>("reductions_inf") == 5.0);
+    }
+#endif
+}
+
+#if LLVM_VERSION_MAJOR >= 11
+// Sums of the squares of components 0 to 2 of a-b, a-c, b-c, b-d, c-a and
+// d-b, in the lane layouts of newer SLP vectorizers. Each function returns
+// the lanes of its sum weighted by 1, 2, 4, ... The squared lengths are
+// |a-b|^2 = 6, |a-c|^2 = |c-a|^2 = 11, |b-c|^2 = 17, |b-d|^2 = |d-b|^2 = 24.
+const std::string reductions_layouts_ir = R"""(
+; Two lanes: component 1 is gathered first and subtracted after, the others
+; are gathered from the differences. 6 + 2*11 = 28.
+define double @reductions_two() #0 {
+entry:
+  %a = freeze <4 x double> <double 1.0, double 2.0, double 3.0, double 0.0>
+  %b = freeze <4 x double> <double 2.0, double 3.0, double 5.0, double 0.0>
+  %c = freeze <4 x double> <double 4.0, double 1.0, double 2.0, double 0.0>
+  %a1 = shufflevector <4 x double> %a, <4 x double> %a, <2 x i32> <i32 1, i32 1>
+  %bc1 = shufflevector <4 x double> %b, <4 x double> %c, <2 x i32> <i32 1, i32 5>
+  %e1 = fsub fast <2 x double> %a1, %bc1
+  %s1 = fmul fast <2 x double> %e1, %e1
+  %ab = fsub fast <4 x double> %a, %b
+  %ac = fsub fast <4 x double> %a, %c
+  %e0 = shufflevector <4 x double> %ab, <4 x double> %ac, <2 x i32> <i32 0, i32 4>
+  %s0 = fmul fast <2 x double> %e0, %e0
+  %p = fadd fast <2 x double> %s1, %s0
+  %e2 = shufflevector <4 x double> %ab, <4 x double> %ac, <2 x i32> <i32 2, i32 6>
+  %s2 = fmul fast <2 x double> %e2, %e2
+  %sum = fadd fast <2 x double> %p, %s2
+  %l0 = extractelement <2 x double> %sum, i32 0
+  %l1 = extractelement <2 x double> %sum, i32 1
+  %w1 = fmul double %l1, 2.0
+  %r = fadd double %l0, %w1
+  ret double %r
+}
+
+; Four lanes: two-lane partial sums of components 0 and 1, concatenated, plus
+; the squares of component 2. 6 + 2*11 + 4*17 + 8*24 = 288.
+define double @reductions_four() #0 {
+entry:
+  %a = freeze <4 x double> <double 1.0, double 2.0, double 3.0, double 0.0>
+  %b = freeze <4 x double> <double 2.0, double 3.0, double 5.0, double 0.0>
+  %c = freeze <4 x double> <double 4.0, double 1.0, double 2.0, double 0.0>
+  %d = freeze <4 x double> <double 0.0, double -1.0, double 7.0, double 0.0>
+  %ab = fsub fast <4 x double> %a, %b
+  %ac = fsub fast <4 x double> %a, %c
+  %bc = fsub fast <4 x double> %b, %c
+  %bd = fsub fast <4 x double> %b, %d
+  %e0 = shufflevector <4 x double> %ab, <4 x double> %ac, <2 x i32> <i32 0, i32 4>
+  %s0 = fmul fast <2 x double> %e0, %e0
+  %e1 = shufflevector <4 x double> %ab, <4 x double> %ac, <2 x i32> <i32 1, i32 5>
+  %s1 = fmul fast <2 x double> %e1, %e1
+  %p = fadd fast <2 x double> %s0, %s1
+  %f0 = shufflevector <4 x double> %bc, <4 x double> %bd, <2 x i32> <i32 0, i32 4>
+  %t0 = fmul fast <2 x double> %f0, %f0
+  %f1 = shufflevector <4 x double> %bc, <4 x double> %bd, <2 x i32> <i32 1, i32 5>
+  %t1 = fmul fast <2 x double> %f1, %f1
+  %q = fadd fast <2 x double> %t0, %t1
+  %pq = shufflevector <2 x double> %p, <2 x double> %q, <4 x i32> <i32 0, i32 1, i32 2, i32 3>
+  %e2 = shufflevector <4 x double> %ab, <4 x double> %ac, <2 x i32> <i32 2, i32 6>
+  %f2 = shufflevector <4 x double> %bc, <4 x double> %bd, <2 x i32> <i32 2, i32 6>
+  %g2 = shufflevector <2 x double> %e2, <2 x double> %f2, <4 x i32> <i32 0, i32 1, i32 2, i32 3>
+  %u2 = fmul fast <4 x double> %g2, %g2
+  %sum = fadd fast <4 x double> %pq, %u2
+  %w = fmul <4 x double> %sum, <double 1.0, double 2.0, double 4.0, double 8.0>
+  %l0 = extractelement <4 x double> %w, i32 0
+  %l1 = extractelement <4 x double> %w, i32 1
+  %l2 = extractelement <4 x double> %w, i32 2
+  %l3 = extractelement <4 x double> %w, i32 3
+  %h0 = fadd double %l0, %l1
+  %h1 = fadd double %l2, %l3
+  %r = fadd double %h0, %h1
+  ret double %r
+}
+
+; Eight lanes over vectors that hold two four element vectors each: a, b in
+; %ab and c, d in %cd. Lanes 4 to 7 repeat lanes 0 to 3, which are a-c, b-d,
+; c-a and d-b. 11*(1+4+16+64) + 24*(2+8+32+128) = 5015.
+define double @reductions_eight() #0 {
+entry:
+  %ab = freeze <8 x double> <double 1.0, double 2.0, double 3.0, double 0.0, double 2.0, double 3.0, double 5.0, double 0.0>
+  %cd = freeze <8 x double> <double 4.0, double 1.0, double 2.0, double 0.0, double 0.0, double -1.0, double 7.0, double 0.0>
+  %x = fsub fast <8 x double> %ab, %cd
+  %y = fsub fast <8 x double> %cd, %ab
+  %g0 = shufflevector <8 x double> %x, <8 x double> %y, <8 x i32> <i32 0, i32 4, i32 8, i32 12, i32 0, i32 4, i32 8, i32 12>
+  %s0 = fmul fast <8 x double> %g0, %g0
+  %g1 = shufflevector <8 x double> %x, <8 x double> %y, <8 x i32> <i32 1, i32 5, i32 9, i32 13, i32 1, i32 5, i32 9, i32 13>
+  %s1 = fmul fast <8 x double> %g1, %g1
+  %g2 = shufflevector <8 x double> %x, <8 x double> %y, <8 x i32> <i32 2, i32 6, i32 10, i32 14, i32 2, i32 6, i32 10, i32 14>
+  %s2 = fmul fast <8 x double> %g2, %g2
+  %t = fadd fast <8 x double> %s0, %s1
+  %sum = fadd fast <8 x double> %t, %s2
+  %w = fmul <8 x double> %sum, <double 1.0, double 2.0, double 4.0, double 8.0, double 16.0, double 32.0, double 64.0, double 128.0>
+  %lo = shufflevector <8 x double> %w, <8 x double> %w, <4 x i32> <i32 0, i32 1, i32 2, i32 3>
+  %hi = shufflevector <8 x double> %w, <8 x double> %w, <4 x i32> <i32 4, i32 5, i32 6, i32 7>
+  %v = fadd <4 x double> %lo, %hi
+  %l0 = extractelement <4 x double> %v, i32 0
+  %l1 = extractelement <4 x double> %v, i32 1
+  %l2 = extractelement <4 x double> %v, i32 2
+  %l3 = extractelement <4 x double> %v, i32 3
+  %h0 = fadd double %l0, %l1
+  %h1 = fadd double %l2, %l3
+  %r = fadd double %h0, %h1
+  ret double %r
+}
+attributes #0 = { "target-features"="+avx" }
+)""";
+
+TEST_CASE("LLVM horizontal reductions in the lane layouts of newer SLP") {
+    // SLP of LLVM 23 sums squares in two, four and eight lanes, concatenates
+    // partial sums, and subtracts before or after gathering a component.
+    // The pass follows every lane to the same vector expression.
+    std::unique_ptr<llvm::TargetMachine> x86
+        = reductions_target_machine("x86_64-unknown-linux-gnu", "x86-64");
+    if (!x86) {
+        return;
+    }
+    const std::pair<const char *, double> functions[] = {
+        {"reductions_two", 28.0},
+        {"reductions_four", 288.0},
+        {"reductions_eight", 5015.0},
+    };
+    for (const auto &function : functions) {
+        INFO(function.first);
+        LCompilers::LLVMEvaluator e;
+        std::unique_ptr<llvm::Module> m
+            = e.parse_module(reductions_layouts_ir, "");
+        llvm::Function &f = *m->getFunction(function.first);
+        CHECK(LCompilers::may_recombine_horizontal_reductions(f, *x86));
+        CHECK(LCompilers::recombine_horizontal_reductions(f, *x86));
+        std::string err;
+        llvm::raw_string_ostream os(err);
+        CHECK(!llvm::verifyFunction(f, &os));
+        CHECK(calls_intrinsic_like(f, "hadd"));
+#if (defined(__x86_64__) || defined(__i386__)) && defined(__GNUC__)
+        if (__builtin_cpu_supports("avx")) {
+            e.add_module(std::move(m));
+            CHECK(e.execfn<double>(function.first) == function.second);
+        }
+#endif
+    }
+}
+#endif
+
+#if LLVM_VERSION_MAJOR >= 11
+// Lanes 0 and 1 of the sum are |(a-b)*c|^2 = 6 and |(a-d)*c|^2 = 11 over
+// components 0 to 2; the function returns 6 + 2*11 = 28. The original code
+// never computes component 3 of a-b, which is Inf - Inf. Component 3 of c is
+// zero, but the rewrite rebuilds (a-b)*c on whole vectors, where it is NaN,
+// so it must clear lane 3 of the square.
+const std::string reductions_rebuilt_ir = R"""(
+define double @reductions_rebuilt() #0 {
+entry:
+  %a = freeze <4 x double> <double 1.0, double 2.0, double 3.0, double 0x7FF0000000000000>
+  %b = freeze <4 x double> <double 2.0, double 3.0, double 5.0, double 0x7FF0000000000000>
+  %d = freeze <4 x double> <double 4.0, double 1.0, double 2.0, double 0.0>
+  %w = freeze <4 x double> <double 1.0, double 1.0, double 1.0, double 1.0>
+  %c = fmul fast <4 x double> %w, <double 1.0, double 1.0, double 1.0, double 0.0>
+  %a0 = shufflevector <4 x double> %a, <4 x double> undef, <2 x i32> <i32 0, i32 0>
+  %bd0 = shufflevector <4 x double> %b, <4 x double> %d, <2 x i32> <i32 0, i32 4>
+  %c0 = shufflevector <4 x double> %c, <4 x double> undef, <2 x i32> <i32 0, i32 0>
+  %e0 = fsub fast <2 x double> %a0, %bd0
+  %f0 = fmul fast <2 x double> %e0, %c0
+  %s0 = fmul fast <2 x double> %f0, %f0
+  %a1 = shufflevector <4 x double> %a, <4 x double> undef, <2 x i32> <i32 1, i32 1>
+  %bd1 = shufflevector <4 x double> %b, <4 x double> %d, <2 x i32> <i32 1, i32 5>
+  %c1 = shufflevector <4 x double> %c, <4 x double> undef, <2 x i32> <i32 1, i32 1>
+  %e1 = fsub fast <2 x double> %a1, %bd1
+  %f1 = fmul fast <2 x double> %e1, %c1
+  %s1 = fmul fast <2 x double> %f1, %f1
+  %a2 = shufflevector <4 x double> %a, <4 x double> undef, <2 x i32> <i32 2, i32 2>
+  %bd2 = shufflevector <4 x double> %b, <4 x double> %d, <2 x i32> <i32 2, i32 6>
+  %c2 = shufflevector <4 x double> %c, <4 x double> undef, <2 x i32> <i32 2, i32 2>
+  %e2 = fsub fast <2 x double> %a2, %bd2
+  %f2 = fmul fast <2 x double> %e2, %c2
+  %s2 = fmul fast <2 x double> %f2, %f2
+  %p = fadd fast <2 x double> %s0, %s1
+  %sum = fadd fast <2 x double> %p, %s2
+  %l0 = extractelement <2 x double> %sum, i32 0
+  %l1 = extractelement <2 x double> %sum, i32 1
+  %w1 = fmul double %l1, 2.0
+  %r = fadd double %l0, %w1
+  ret double %r
+}
+attributes #0 = { "target-features"="+avx" }
+)""";
+
+TEST_CASE("LLVM horizontal reductions clear lane 3 of rebuilt products") {
+    // A zero factor makes a fast product zero only where the original code
+    // computes the product. The rewrite computes component 3 of every
+    // vector it rebuilds, so it clears that lane.
+    std::unique_ptr<llvm::TargetMachine> x86
+        = reductions_target_machine("x86_64-unknown-linux-gnu", "x86-64");
+    if (!x86) {
+        return;
+    }
+    LCompilers::LLVMEvaluator e;
+    std::unique_ptr<llvm::Module> m = e.parse_module(reductions_rebuilt_ir, "");
+    llvm::Function &f = *m->getFunction("reductions_rebuilt");
+    CHECK(LCompilers::recombine_horizontal_reductions(f, *x86));
+    std::string err;
+    llvm::raw_string_ostream os(err);
+    CHECK(!llvm::verifyFunction(f, &os));
+    CHECK(calls_intrinsic_like(f, "hadd"));
+    bool masked = false;
+    for (llvm::BasicBlock &bb : f) {
+        for (llvm::Instruction &i : bb) {
+            masked = masked || clears_lane3(i);
+        }
+    }
+    CHECK(masked);
+#if (defined(__x86_64__) || defined(__i386__)) && defined(__GNUC__)
+    if (__builtin_cpu_supports("avx")) {
+        e.add_module(std::move(m));
+        CHECK(e.execfn<double>("reductions_rebuilt") == 28.0);
+    }
+#endif
+}
+#endif
+
+#if LLVM_VERSION_MAJOR >= 11
+// The squared vector is a select of a fast product a*w and of w, where
+// component 3 of w is zero. Lane 0 of the sum is 1^2+2^2+3^2 = 14 for
+// a = (1, 2, 3, Inf) and w = 1. The original code never reads component 3 of
+// a*w, which is Inf*0 = NaN, so the rewrite must clear lane 3 of the square.
+const std::string reductions_anyleaf_ir = R"""(
+define double @reductions_anyleaf(<4 x double> %a, <4 x double> %w0, i1 %c) #0 {
+entry:
+  %w = insertelement <4 x double> %w0, double 0.0, i32 3
+  %m = fmul fast <4 x double> %a, %w
+  %v = select i1 %c, <4 x double> %m, <4 x double> %w
+  %g0a = shufflevector <4 x double> %v, <4 x double> %v, <4 x i32> <i32 0, i32 4, i32 undef, i32 undef>
+  %g0b = shufflevector <4 x double> %g0a, <4 x double> %v, <4 x i32> <i32 0, i32 1, i32 4, i32 undef>
+  %g0c = shufflevector <4 x double> %g0b, <4 x double> %v, <4 x i32> <i32 0, i32 1, i32 2, i32 4>
+  %s0 = fmul fast <4 x double> %g0c, %g0c
+  %g1a = shufflevector <4 x double> %v, <4 x double> %v, <4 x i32> <i32 1, i32 5, i32 undef, i32 undef>
+  %g1b = shufflevector <4 x double> %g1a, <4 x double> %v, <4 x i32> <i32 0, i32 1, i32 5, i32 undef>
+  %g1c = shufflevector <4 x double> %g1b, <4 x double> %v, <4 x i32> <i32 0, i32 1, i32 2, i32 5>
+  %s1 = fmul fast <4 x double> %g1c, %g1c
+  %g2a = shufflevector <4 x double> %v, <4 x double> %v, <4 x i32> <i32 2, i32 6, i32 undef, i32 undef>
+  %g2b = shufflevector <4 x double> %g2a, <4 x double> %v, <4 x i32> <i32 0, i32 1, i32 6, i32 undef>
+  %g2c = shufflevector <4 x double> %g2b, <4 x double> %v, <4 x i32> <i32 0, i32 1, i32 2, i32 6>
+  %s2 = fmul fast <4 x double> %g2c, %g2c
+  %t0 = fadd fast <4 x double> %s0, %s1
+  %t1 = fadd fast <4 x double> %t0, %s2
+  %l0 = extractelement <4 x double> %t1, i32 0
+  ret double %l0
+}
+
+define double @reductions_anyleaf_main() #0 {
+  %r = call double @reductions_anyleaf(<4 x double> <double 1.0, double 2.0, double 3.0, double 0x7FF0000000000000>, <4 x double> <double 1.0, double 1.0, double 1.0, double 1.0>, i1 true)
+  ret double %r
+}
+attributes #0 = { "target-features"="+avx" }
+)""";
+
+TEST_CASE("LLVM horizontal reductions clear lane 3 of products of the original code") {
+    // A zero factor does not make a product zero where the other factor
+    // may be an infinity, even if the original code computes the product:
+    // it never reads that lane, and vhaddpd does.
+    std::unique_ptr<llvm::TargetMachine> x86
+        = reductions_target_machine("x86_64-unknown-linux-gnu", "x86-64");
+    if (!x86) {
+        return;
+    }
+    LCompilers::LLVMEvaluator e;
+    std::unique_ptr<llvm::Module> m = e.parse_module(reductions_anyleaf_ir, "");
+    llvm::Function &f = *m->getFunction("reductions_anyleaf");
+    CHECK(LCompilers::recombine_horizontal_reductions(f, *x86));
+    std::string err;
+    llvm::raw_string_ostream os(err);
+    CHECK(!llvm::verifyFunction(f, &os));
+    bool masked = false;
+    for (llvm::BasicBlock &bb : f) {
+        for (llvm::Instruction &i : bb) {
+            masked = masked || clears_lane3(i);
+        }
+    }
+    CHECK(masked);
+#if (defined(__x86_64__) || defined(__i386__)) && defined(__GNUC__)
+    if (__builtin_cpu_supports("avx")) {
+        e.add_module(std::move(m));
+        CHECK(e.execfn<double>("reductions_anyleaf_main") == 14.0);
+    }
+#endif
+}
+#endif
+
+#if LLVM_VERSION_MAJOR >= 11
+// Constant element indices past the end of a vector, whose result is
+// poison. In @reductions_oob a squared element is read through one, and in
+// @reductions_oob_zero the lane 3 proof follows one.
+const std::string reductions_oob_ir = R"""(
+define <4 x double> @reductions_oob(<4 x double> %a, <4 x double> %b) #0 {
+entry:
+  %s = shufflevector <4 x double> %a, <4 x double> %b, <4 x i32> <i32 0, i32 1, i32 2, i32 3>
+  %e = extractelement <4 x double> %s, i32 7
+  %v = insertelement <4 x double> %a, double %e, i32 0
+  %q = fmul fast <4 x double> %v, %v
+  %q1 = fmul fast <4 x double> %b, %b
+  %q2 = fmul fast <4 x double> %a, %a
+  %t = fadd fast <4 x double> %q, %q1
+  %r = fadd fast <4 x double> %t, %q2
+  ret <4 x double> %r
+}
+
+define <4 x double> @reductions_oob_zero(<4 x double> %a, <4 x double> %b, i1 %c) #0 {
+entry:
+  %s = shufflevector <4 x double> %a, <4 x double> %b, <4 x i32> <i32 0, i32 1, i32 2, i32 3>
+  %e = extractelement <4 x double> %s, i32 7
+  %v = insertelement <4 x double> %a, double %e, i32 3
+  %v0 = select i1 %c, <4 x double> %v, <4 x double> %a
+  %g0a = shufflevector <4 x double> %v0, <4 x double> %b, <4 x i32> <i32 0, i32 4, i32 undef, i32 undef>
+  %g0b = shufflevector <4 x double> %g0a, <4 x double> %a, <4 x i32> <i32 0, i32 1, i32 4, i32 undef>
+  %g0c = shufflevector <4 x double> %g0b, <4 x double> %b, <4 x i32> <i32 0, i32 1, i32 2, i32 4>
+  %s0 = fmul fast <4 x double> %g0c, %g0c
+  %g1a = shufflevector <4 x double> %v0, <4 x double> %b, <4 x i32> <i32 1, i32 5, i32 undef, i32 undef>
+  %g1b = shufflevector <4 x double> %g1a, <4 x double> %a, <4 x i32> <i32 0, i32 1, i32 5, i32 undef>
+  %g1c = shufflevector <4 x double> %g1b, <4 x double> %b, <4 x i32> <i32 0, i32 1, i32 2, i32 5>
+  %s1 = fmul fast <4 x double> %g1c, %g1c
+  %g2a = shufflevector <4 x double> %v0, <4 x double> %b, <4 x i32> <i32 2, i32 6, i32 undef, i32 undef>
+  %g2b = shufflevector <4 x double> %g2a, <4 x double> %a, <4 x i32> <i32 0, i32 1, i32 6, i32 undef>
+  %g2c = shufflevector <4 x double> %g2b, <4 x double> %b, <4 x i32> <i32 0, i32 1, i32 2, i32 6>
+  %s2 = fmul fast <4 x double> %g2c, %g2c
+  %t0 = fadd fast <4 x double> %s0, %s1
+  %t1 = fadd fast <4 x double> %t0, %s2
+  ret <4 x double> %t1
+}
+attributes #0 = { "target-features"="+avx" }
+)""";
+
+TEST_CASE("LLVM horizontal reductions through out of range element indices") {
+    // An element read through an index past the end is not a component,
+    // and it is not known to be zero.
+    std::unique_ptr<llvm::TargetMachine> x86
+        = reductions_target_machine("x86_64-unknown-linux-gnu", "x86-64");
+    if (!x86) {
+        return;
+    }
+    LCompilers::LLVMEvaluator e;
+    std::unique_ptr<llvm::Module> m = e.parse_module(reductions_oob_ir, "");
+    llvm::Function &oob = *m->getFunction("reductions_oob");
+    CHECK(!LCompilers::recombine_horizontal_reductions(oob, *x86));
+    CHECK(!calls_intrinsic_like(oob, "hadd"));
+    llvm::Function &zero = *m->getFunction("reductions_oob_zero");
+    CHECK(LCompilers::recombine_horizontal_reductions(zero, *x86));
+    bool masked = false;
+    for (llvm::BasicBlock &bb : zero) {
+        for (llvm::Instruction &i : bb) {
+            masked = masked || clears_lane3(i);
+        }
+    }
+    CHECK(masked);
+    std::string err;
+    llvm::raw_string_ostream os(err);
+    CHECK(!llvm::verifyModule(*m, &os));
+}
+#endif
+
+#if LLVM_VERSION_MAJOR >= 11
+TEST_CASE("LLVM horizontal reductions only where they may apply") {
+    // The --fast pipeline runs its late cleanup and the rewrite only on the
+    // functions `may_recombine_horizontal_reductions` accepts. Everywhere
+    // else the function must stay exactly as it is.
+    auto check = [](const std::string &ir, const llvm::TargetMachine &tm,
+            bool applies) {
+        LCompilers::LLVMEvaluator e;
+        std::unique_ptr<llvm::Module> m = e.parse_module(ir, "");
+        llvm::Function &f = *m->getFunction("reductions_sum");
+        std::string before = e.module_to_string(*m);
+        CHECK(LCompilers::may_recombine_horizontal_reductions(f, tm)
+            == applies);
+        CHECK(LCompilers::recombine_horizontal_reductions(f, tm) == applies);
+        CHECK((e.module_to_string(*m) == before) == !applies);
+    };
+    // Fast vector arithmetic on AVX, but no sum of three squares.
+    const std::string no_gather_ir = R"""(
+define double @reductions_sum(<4 x double> %v0, <4 x double> %v1) #0 {
+entry:
+  %s0 = fmul fast <4 x double> %v0, %v0
+  %s1 = fmul fast <4 x double> %v1, %v1
+  %t0 = fadd fast <4 x double> %s0, %s1
+  %t1 = fadd fast <4 x double> %t0, %v0
+  %r = extractelement <4 x double> %t1, i32 0
+  ret double %r
+}
+attributes #0 = { "target-features"="+avx" }
+)""";
+    std::unique_ptr<llvm::TargetMachine> x86
+        = reductions_target_machine("x86_64-unknown-linux-gnu", "x86-64");
+    if (x86) {
+        // x86 with AVX, from target-features or from target-cpu.
+        check(reductions_sum_ir, *x86, true);
+        check(reductions_replace(reductions_sum_ir,
+            "\"target-features\"=\"+avx\"", "\"target-cpu\"=\"haswell\""),
+            *x86, true);
+        // x86 without AVX.
+        check(reductions_replace(reductions_sum_ir, "+avx", "+sse2"), *x86,
+            false);
+        check(reductions_replace(reductions_sum_ir,
+            "\"target-features\"=\"+avx\"", "\"target-cpu\"=\"x86-64\""),
+            *x86, false);
+        // x86 with AVX, but nothing to rewrite.
+        check(no_gather_ir, *x86, false);
+        // A repeated term is not rewritten, and the late cleanup must not
+        // run for it either.
+        check(reductions_diamond_ir, *x86, false);
+    }
+    // AArch64, such as Apple Silicon.
+    std::unique_ptr<llvm::TargetMachine> arm
+        = reductions_target_machine("arm64-apple-darwin", "generic");
+    if (arm) {
+        check(reductions_sum_ir, *arm, false);
+    }
+}
+
+// The integration tests check the numeric result on every LLVM version.
+// They stay green when the rewrite does not fire, so they do not notice a
+// rewrite that stopped firing. LLVM 11's SLP loads each point of these
+// routines as one four-wide vector, and this test requires the horizontal
+// add there. LLVM 23 loads the points in two-element pieces, so no
+// four-wide vector of a point exists to square, and the pass leaves the
+// routines alone. "LLVM horizontal reductions in the lane layouts of newer
+// SLP" covers the layouts of newer versions.
+#ifdef HAVE_TARGET_X86
+TEST_CASE("Fortran sum of squares becomes a horizontal add on Haswell") {
+#if !defined(__x86_64__) && !defined(__i386__)
+    return;
+#else
+    const std::string source = R"(module reductions_hadd_check
+implicit none
+integer, parameter :: np = 5, npair = 10
+integer, parameter :: pair_i(npair) = [2, 3, 3, 4, 4, 4, 5, 5, 5, 5]
+integer, parameter :: pair_j(npair) = [1, 1, 2, 1, 2, 3, 1, 2, 3, 4]
+contains
+subroutine distances(x, d2)
+real(8), intent(in) :: x(4, np)
+real(8), intent(out) :: d2(npair)
+real(8) :: r(4, npair)
+integer :: k, d
+do k = 1, npair
+    do d = 1, 4
+        r(d, k) = x(d, pair_i(k)) - x(d, pair_j(k))
+    end do
+end do
+do k = 1, npair
+    d2(k) = r(1, k)*r(1, k) + r(2, k)*r(2, k) + r(3, k)*r(3, k)
+end do
+end subroutine
+subroutine products(x, d2)
+real(8), intent(in) :: x(4, np)
+real(8), intent(out) :: d2(npair)
+real(8) :: r(4, npair)
+integer :: k, d
+do k = 1, npair
+    do d = 1, 4
+        r(d, k) = x(d, pair_i(k)) * x(d, pair_j(k))
+    end do
+end do
+do k = 1, npair
+    d2(k) = r(1, k)*r(1, k) + r(2, k)*r(2, k) + r(3, k)*r(3, k)
+end do
+end subroutine
+end module
+)";
+    Allocator al(64*1024);
+    LCompilers::diag::Diagnostics diagnostics;
+    CompilerOptions co;
+    co.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
+    co.platform = LCompilers::get_platform();
+    co.po.fast = true;
+    co.po.bounds_checking = false;
+    co.po.strict_bounds_checking = false;
+    co.mcpu = "haswell";
+    LCompilers::LLVMEvaluator e(co);
+    LCompilers::LFortran::AST::TranslationUnit_t* tu = TRY(
+        LCompilers::LFortran::parse(al, source, diagnostics, co));
+    LCompilers::LocationManager lm;
+    LCompilers::LocationManager::FileLocations file;
+    file.in_filename = "reductions_hadd_check.f90";
+    lm.files.push_back(file);
+    lm.file_ends.push_back(LCompilers::LFortran::source_offset(source.size()));
+    LCompilers::ASR::TranslationUnit_t* asr = TRY(
+        LCompilers::LFortran::ast_to_asr(al, *tu, diagnostics, nullptr, false,
+            co, lm));
+    LCompilers::PassManager lpm;
+    lpm.use_default_passes();
+    LCompilers::Result<std::unique_ptr<LCompilers::LLVMModule>> res
+        = LCompilers::asr_to_llvm(*asr, diagnostics, e.get_context(),
+            e.get_target_config(), al, lpm, co, "", "", "", lm);
+    INFO(diagnostics.render2());
+    REQUIRE(res.ok);
+    e.opt(*res.result->m_m);
+    auto requires_hadd = [&](const std::string &suffix) {
+        llvm::Function *fn = nullptr;
+        for (llvm::Function &f : *res.result->m_m) {
+            std::string name = f.getName().str();
+            if (!f.isDeclaration() && name.size() >= suffix.size()
+                    && name.compare(name.size() - suffix.size(),
+                        suffix.size(), suffix) == 0) {
+                fn = &f;
+            }
+        }
+        REQUIRE(fn != nullptr);
+        INFO(fn->getName().str());
+#if LLVM_VERSION_MAJOR == 11
+        CHECK(calls_intrinsic_like(*fn, "hadd"));
+#endif
+    };
+    requires_hadd("distances");
+    requires_hadd("products");
+#endif
+}
+
+// The tests below compile for the host, which must be x86.
+#if defined(__x86_64__) || defined(__i386__)
+namespace {
+
+// The points of reductions_hadd_03 and reductions_hadd_04: five points that
+// start from constants with a zero fourth component, held as contiguous four
+// element vectors, and move under pairwise forces for a number of steps only
+// known at run time. `force` sets w(k) from the squared distance d2.
+std::string reductions_orbit_source(const std::string &force) {
+    return R"(program reductions_orbit
+implicit none
+integer, parameter :: nb = 5, npair = 10
+integer, parameter :: pair_i(npair) = [2,3,3,4,4,4,5,5,5,5]
+integer, parameter :: pair_j(npair) = [1,1,2,1,2,3,1,2,3,4]
+real(8) :: x(4,nb), v(4,nb)
+call init(x, v)
+call orbit(x, v, 100 + command_argument_count())
+print *, x
+contains
+subroutine init(x, v)
+    real(8), intent(out) :: x(4,nb), v(4,nb)
+    real(8) :: p(4,nb)
+    p(:,1) = [0d0, 0d0, 0d0, 0d0]
+    p(:,2) = [1d0, 2d0, 3d0, 0d0]
+    p(:,3) = [-2d0, 1d0, 4d0, 0d0]
+    p(:,4) = [3d0, -1d0, 2d0, 0d0]
+    p(:,5) = [5d0, 3d0, -2d0, 0d0]
+    x = p
+    v = 0
+end subroutine
+subroutine orbit(x, v, n)
+    real(8), intent(inout) :: x(4,nb), v(4,nb)
+    integer, intent(in) :: n
+    real(8) :: r(4,npair), w(npair), d2
+    real :: s
+    integer :: step, i, k, d
+    do step = 1, n
+        do k = 1, npair
+            do d = 1, 4
+                r(d,k) = x(d,pair_i(k)) - x(d,pair_j(k))
+            end do
+        end do
+        do k = 1, npair
+            d2 = r(1,k)*r(1,k) + r(2,k)*r(2,k) + r(3,k)*r(3,k)
+            )" + force + R"(
+        end do
+        do k = 1, npair
+            do d = 1, 4
+                v(d,pair_i(k)) = v(d,pair_i(k)) - r(d,k) * w(k)
+                v(d,pair_j(k)) = v(d,pair_j(k)) + r(d,k) * w(k)
+            end do
+        end do
+        do i = 1, nb
+            do d = 1, 4
+                x(d,i) = x(d,i) + 0.01d0 * v(d,i)
+            end do
+        end do
+    end do
+end subroutine
+end program
+)";
+}
+
+// Compiles `source` like `lfortran --fast --mcpu=haswell` and passes the
+// optimized module to `check`.
+void check_fast_haswell(const std::string &source,
+        const std::function<void(llvm::Module &)> &check) {
+    CompilerOptions co;
+    co.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
+    co.platform = LCompilers::get_platform();
+    co.po.fast = true;
+    co.po.bounds_checking = false;
+    co.po.strict_bounds_checking = false;
+    co.mcpu = "haswell";
+    LCompilers::FortranEvaluator e(co);
+    LCompilers::LocationManager lm;
+    LCompilers::LocationManager::FileLocations file;
+    file.in_filename = "reductions_orbit.f90";
+    lm.files.push_back(file);
+    lm.file_ends.push_back(LCompilers::LFortran::source_offset(source.size()));
+    LCompilers::diag::Diagnostics diagnostics;
+    LCompilers::PassManager lpm;
+    lpm.skip_llvm_backend_passes();
+    lpm.use_default_passes();
+    LCompilers::Result<std::unique_ptr<LCompilers::LLVMModule>> res
+        = e.get_llvm2(source, lm, lpm, diagnostics);
+    INFO(diagnostics.render2());
+    REQUIRE(res.ok);
+    check(*res.result->m_m);
+}
+
+// A floating point constant or a splat of one, equal to `value`.
+bool is_fp_constant(llvm::Value *v, double value) {
+    auto *c = llvm::dyn_cast<llvm::Constant>(v);
+    if (c && c->getType()->isVectorTy()) {
+        c = c->getSplatValue();
+    }
+    auto *fp = llvm::dyn_cast_or_null<llvm::ConstantFP>(c);
+    return fp && fp->isExactlyValue(value);
+}
+
+// The Newton step `e * (x*e*e - 3)` of the estimate `e = 1/sqrt(x)`: a sum
+// with -3 among the first users of `e`.
+bool has_newton_step(llvm::Instruction *estimate) {
+    std::vector<llvm::Instruction *> level{estimate};
+    for (int depth = 0; depth < 3; depth++) {
+        std::vector<llvm::Instruction *> next;
+        for (llvm::Instruction *i : level) {
+            for (llvm::User *u : i->users()) {
+                auto *ui = llvm::dyn_cast<llvm::Instruction>(u);
+                if (!ui) {
+                    continue;
+                }
+                if (ui->getOpcode() == llvm::Instruction::FAdd
+                        && is_fp_constant(ui->getOperand(1), -3)) {
+                    return true;
+                }
+                next.push_back(ui);
+            }
+        }
+        level = next;
+    }
+    return false;
+}
+
+} // namespace
+
+TEST_CASE("Fortran single precision 1/sqrt keeps its Newton step on Haswell") {
+    // The code generator emits the bare 12 bit estimate for every single
+    // precision 1/sqrt of a function with the attribute
+    // `reciprocal-estimates`, so each must be refined by the Newton step that
+    // expand_reciprocal_sqrt writes in IR. The step must survive the IR
+    // optimizations that follow the horizontal reduction rewrite.
+    check_fast_haswell(reductions_orbit_source(
+            "s = 1 / sqrt(real(d2)); w(k) = 0.01d0 * s**3"),
+            [](llvm::Module &m) {
+        int estimates = 0;
+        for (llvm::Function &f : m) {
+            if (f.isDeclaration()
+                    || !f.hasFnAttribute("reciprocal-estimates")) {
+                continue;
+            }
+            INFO(f.getName().str());
+            for (llvm::BasicBlock &bb : f) {
+                for (llvm::Instruction &i : bb) {
+                    auto *call = llvm::dyn_cast<llvm::CallInst>(&i);
+                    llvm::Function *callee
+                        = call ? call->getCalledFunction() : nullptr;
+                    if (!callee
+                            || callee->getName().str().rfind("llvm.sqrt", 0)
+                                != 0
+                            || !call->getType()->getScalarType()->isFloatTy()) {
+                        continue;
+                    }
+                    for (llvm::User *u : call->users()) {
+                        auto *div = llvm::dyn_cast<llvm::Instruction>(u);
+                        if (div && div->getOpcode() == llvm::Instruction::FDiv
+                                && div->getOperand(1) == call) {
+                            estimates++;
+                            CHECK(is_fp_constant(div->getOperand(0), 1));
+                            CHECK(has_newton_step(div));
+                        }
+                    }
+                }
+            }
+        }
+        // The pass expands the 1/sqrt of the force loop.
+        CHECK(estimates > 0);
+    });
+}
+
+TEST_CASE("Fortran pairwise distances become horizontal adds on Haswell") {
+    // reductions_hadd_03. After inlining, the SLP vectorizer of LLVM 23
+    // builds the squared pair distances in a lane layout of newer SLP, which
+    // the horizontal reduction pass must still recognize. LLVM 11 vectorizes
+    // this program differently and the pass leaves it alone.
+    check_fast_haswell(reductions_orbit_source(
+            "w(k) = 0.01d0 / (d2 * sqrt(d2))"),
+            [](llvm::Module &m) {
+        llvm::Function *main_fn = m.getFunction("main");
+        REQUIRE(main_fn != nullptr);
+#if LLVM_VERSION_MAJOR >= 23
+        CHECK(calls_intrinsic_like(*main_fn, "hadd"));
+#endif
+    });
+}
+#endif
+#endif // HAVE_TARGET_X86
+#endif
+
+#if defined(__x86_64__)
+TEST_CASE("LLVM horizontal reductions of loop-carried vectors set from constants") {
+    // The positions start from constants whose fourth component is zero, and
+    // the updates keep it zero. The loop passes leave loads of the initial
+    // positions, which the late round of the --fast pipeline forwards, so the
+    // horizontal reduction pass needs no mask in the time step loop.
+    std::string source = R"(module reductions_late_gvn
+implicit none
+integer, parameter :: nb = 5, npair = 10
+integer, parameter :: pair_i(npair) = [2,3,3,4,4,4,5,5,5,5]
+integer, parameter :: pair_j(npair) = [1,1,2,1,2,3,1,2,3,4]
+contains
+
+subroutine init(x, v)
+    real(8), intent(out) :: x(4,nb), v(4,nb)
+    real(8) :: p(4,nb)
+    p(:,1) = [0d0, 0d0, 0d0, 0d0]
+    p(:,2) = [1d0, 2d0, 3d0, 0d0]
+    p(:,3) = [-2d0, 1d0, 4d0, 0d0]
+    p(:,4) = [3d0, -1d0, 2d0, 0d0]
+    p(:,5) = [5d0, 3d0, -2d0, 0d0]
+    x = p
+    v = 0
+end subroutine
+
+real(8) function energy(x) result(e)
+    real(8), intent(in) :: x(4,nb)
+    real(8) :: r(4)
+    integer :: k, d
+    e = 0
+    do k = 1, npair
+        do d = 1, 4
+            r(d) = x(d,pair_i(k)) - x(d,pair_j(k))
+        end do
+        e = e + 1 / sqrt(r(1)*r(1) + r(2)*r(2) + r(3)*r(3))
+    end do
+end function
+
+real(8) function orbit(n) result(e)
+    integer, intent(in) :: n
+    real(8) :: x(4,nb), v(4,nb), r(4,npair), w(npair), d2
+    integer :: step, i, k, d
+    call init(x, v)
+    e = energy(x)
+    do step = 1, n
+        do k = 1, npair
+            do d = 1, 4
+                r(d,k) = x(d,pair_i(k)) - x(d,pair_j(k))
+            end do
+        end do
+        do k = 1, npair
+            d2 = r(1,k)*r(1,k) + r(2,k)*r(2,k) + r(3,k)*r(3,k)
+            w(k) = 0.01d0 / (d2 * sqrt(d2))
+        end do
+        do k = 1, npair
+            do d = 1, 4
+                v(d,pair_i(k)) = v(d,pair_i(k)) - r(d,k) * w(k)
+                v(d,pair_j(k)) = v(d,pair_j(k)) + r(d,k) * w(k)
+            end do
+        end do
+        do i = 1, nb
+            do d = 1, 4
+                x(d,i) = x(d,i) + 0.01d0 * v(d,i)
+            end do
+        end do
+    end do
+    e = e + energy(x)
+end function
+
+end module
+)";
+    Allocator al(64*1024);
+    LCompilers::diag::Diagnostics diagnostics;
+    CompilerOptions co;
+    co.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
+    co.platform = LCompilers::get_platform();
+    co.po.fast = true;
+    co.po.bounds_checking = false;
+    co.po.strict_bounds_checking = false;
+    co.mcpu = "haswell";
+    LCompilers::LFortran::AST::TranslationUnit_t* tu = TRY(
+        LCompilers::LFortran::parse(al, source, diagnostics, co));
+    LCompilers::LocationManager lm;
+    LCompilers::LocationManager::FileLocations file;
+    file.in_filename = "reductions_late_gvn.f90";
+    lm.files.push_back(file);
+    lm.file_ends.push_back(LCompilers::LFortran::source_offset(source.size()));
+    LCompilers::ASR::TranslationUnit_t* asr = TRY(
+        LCompilers::LFortran::ast_to_asr(al, *tu, diagnostics, nullptr, false,
+            co, lm));
+    LCompilers::LLVMEvaluator e(co);
+    LCompilers::PassManager lpm;
+    lpm.use_default_passes();
+    LCompilers::Result<std::unique_ptr<LCompilers::LLVMModule>>
+        res = LCompilers::asr_to_llvm(*asr, diagnostics, e.get_context(),
+            e.get_target_config(), al, lpm, co, "", "", "", lm);
+    REQUIRE(res.ok);
+    e.opt(*res.result->m_m);
+    llvm::Function *orbit = nullptr;
+    for (llvm::Function &f : *res.result->m_m) {
+        std::string name = f.getName().str();
+        if (!f.isDeclaration() && name.size() >= 5
+                && name.compare(name.size() - 5, 5, "orbit") == 0) {
+            orbit = &f;
+        }
+    }
+    REQUIRE(orbit != nullptr);
+    // The rewrite and clears_lane3 exist from LLVM 11. Earlier versions
+    // still compile and optimize this module; they just do not have the pass.
+#if LLVM_VERSION_MAJOR >= 11
+    bool reduced = calls_intrinsic_like(*orbit, "hadd");
+#if LLVM_VERSION_MAJOR == 11
+    // The SLP vectorizer of LLVM 11 gathers the components of the pair
+    // vectors with the transpose the pass matches. Other versions vectorize
+    // this loop differently and the pass leaves it alone.
+    CHECK(reduced);
+#endif
+    bool masked = false;
+    for (llvm::BasicBlock &bb : *orbit) {
+        for (llvm::Instruction &i : bb) {
+            masked = masked || clears_lane3(i);
+        }
+    }
+    if (reduced) {
+        CHECK(!masked);
+    }
+#endif
+}
+#endif
+#endif // __EMSCRIPTEN__
+
+TEST_CASE("FortranEvaluator a procedure cell allocates a notebook array") {
+    // A variable declared by a cell outlives the procedure or the cell that
+    // allocates it, so --fast must not turn it into a fixed-size array.
+    for (bool fast : {false, true}) {
+        CAPTURE(fast);
+        CompilerOptions cu;
+        cu.interactive = true;
+        cu.po.fast = fast;
+        cu.po.runtime_library_dir = LCompilers::LFortran::get_runtime_library_dir();
+        FortranEvaluator e(cu);
+        REQUIRE(e.evaluate2("integer, allocatable :: a(:)\n").ok);
+        REQUIRE(e.evaluate2(R"(subroutine init_array()
+    allocate(a(3))
+    a = 7
+end subroutine
+)").ok);
+        REQUIRE(e.evaluate2("call init_array()\n").ok);
+        LCompilers::Result<FortranEvaluator::EvalResult> r
+            = e.evaluate2("size(a)\n");
+        REQUIRE(r.ok);
+        CHECK(r.result.i32 == 3);
+        r = e.evaluate2("sum(a)\n");
+        REQUIRE(r.ok);
+        CHECK(r.result.i32 == 21);
+
+        // The allocation is a statement cell.
+        REQUIRE(e.evaluate2("integer, allocatable :: b(:)\n").ok);
+        REQUIRE(e.evaluate2("allocate(b(4))\n").ok);
+        r = e.evaluate2("size(b)\n");
+        REQUIRE(r.ok);
+        CHECK(r.result.i32 == 4);
+    }
 }

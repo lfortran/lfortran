@@ -415,7 +415,7 @@ Result<std::vector<int>> tokens(Allocator &al, const std::string &input,
 char previous_nonspace_character(const std::string &s, size_t pos) {
     while (pos > 0) {
         --pos;
-        if (s[pos] != ' ' && s[pos] != '\t') {
+        if (s[pos] != ' ' && s[pos] != '\t' && s[pos] != '\r') {
             return s[pos];
         }
     }
@@ -425,7 +425,7 @@ char previous_nonspace_character(const std::string &s, size_t pos) {
 char next_nonspace_character(const std::string &s, size_t pos) {
     pos++;
     while (pos < s.size()) {
-        if (s[pos] != ' ' && s[pos] != '\t') {
+        if (s[pos] != ' ' && s[pos] != '\t' && s[pos] != '\r') {
             return s[pos];
         }
         ++pos;
@@ -456,6 +456,17 @@ void is_within_string(
     }
 }
 
+// Returns true if the line starting at `pos` is a preprocessor line marker
+// (`# 3 "file"` or `#line 3 "file"`), as written by cpp.
+bool is_line_marker(const std::string &s, size_t pos) {
+    if (s[pos] != '#') return false;
+    pos++;
+    while (s[pos] == ' ' || s[pos] == '\t') pos++;
+    if (s[pos] >= '0' && s[pos] <= '9') return true;
+    return s.compare(pos, 4, "line") == 0
+        && (s[pos+4] == ' ' || s[pos+4] == '\t');
+}
+
 void cont1(
     const std::string &s,
     size_t &pos,
@@ -464,6 +475,15 @@ void cont1(
     bool &ws_or_comment
 ) {
     ws_or_comment = true;
+    if (s[pos-1] == '\n' && is_line_marker(s, pos)) {
+        // A line marker between continuation lines is skipped like a
+        // comment line, even inside a character literal
+        size_t end = s.find('\n', pos);
+        if (end != std::string::npos) {
+            pos = end + 1;
+            return;
+        }
+    }
     bool in_comment = false;
     while (s[pos] != '\n') {
         // when in a comment, as everything is ignore, wearen't in string
@@ -473,7 +493,8 @@ void cont1(
             in_comment = true;
         }
         if (!in_comment) {
-            if (s[pos] != ' ' && s[pos] != '\t') {
+            // `\r` is whitespace so `&` + CRLF still continues the line.
+            if (s[pos] != ' ' && s[pos] != '\t' && s[pos] != '\r') {
                 ws_or_comment = false;
                 return;
             }
@@ -526,6 +547,10 @@ LineType determine_line_type(const unsigned char *pos)
         } else if (*p == '\n' || (*p == '\r' && *(p+1) == '\n')) {
             // Blank line (tab followed only by whitespace) => comment
             return LineType::Comment;
+        } else if (*p == '!') {
+            // A tab in columns 1-6 skips to column 7, so this '!' is not
+            // in column 6. The line is a comment.
+            return LineType::Comment;
         } else if (is_digit(*pos)) {
             // A continuation line after a tab
             return LineType::ContinuationTab;
@@ -567,6 +592,29 @@ void skip_rest_of_line(const std::string &s, size_t &pos)
     if (pos < s.size()) pos++; // Skip the last '\n' if present
 }
 
+// Only used in fixed-form, at the end of a line (or past column 72) inside a
+// character literal or Hollerith text. Moves `pos` to the first character
+// of the text on the next continuation line, skipping the comment and blank
+// lines before it. Returns false, leaving `pos` unchanged, if no
+// continuation line follows.
+bool skip_to_continuation_text(const std::string &s, size_t &pos)
+{
+    size_t next = pos;
+    LineType lt;
+    do {
+        skip_rest_of_line(s, next);
+        lt = determine_line_type((const unsigned char*)&s[next]);
+    } while (lt == LineType::Comment);
+    if (lt == LineType::Continuation) {
+        pos = next + 6;
+    } else if (lt == LineType::ContinuationTab) {
+        pos = next + 2;
+    } else {
+        return false;
+    }
+    return true;
+}
+
 // Parses a fixed-form string, including possible continuation lines.
 // Returns false if the string is not terminated. A string can only continue
 // on a continuation line; otherwise it is unterminated and `pos` is left at
@@ -587,21 +635,8 @@ bool parse_string_fixed_form(std::string &out, const std::string &s,
         bool line_end = s[pos] == '\n'
             || (s[pos] == '\r' && s[pos+1] == '\n');
         if (col > 72 || line_end) {
-            // The literal continues on the next continuation line, which
-            // may be preceded by comment or blank lines
-            size_t next = pos;
-            LineType lt;
-            do {
-                skip_rest_of_line(s, next);
-                lt = determine_line_type((const unsigned char*)&s[next]);
-            } while (lt == LineType::Comment);
-            if (lt == LineType::Continuation) {
-                pos = next + 6;
-            } else if (lt == LineType::ContinuationTab) {
-                pos = next + 2;
-            } else {
-                return false;
-            }
+            // The literal continues on the next continuation line
+            if (!skip_to_continuation_text(s, pos)) return false;
             // A line that ends before column 72 is padded with blanks
             if (col <= 72) out.append(73 - col, ' ');
             col = 7;
@@ -721,6 +756,77 @@ void report_unterminated_literal(diag::Diagnostics &diagnostics,
             {loc})}));
 }
 
+// Only used in fixed-form. Returns true if the statement at the end of `out`
+// (after an optional label) is a FORMAT statement.
+bool in_format_statement(const std::string &out)
+{
+    size_t p = out.rfind('\n');
+    p = (p == std::string::npos) ? 0 : p + 1;
+    while (p < out.size() && (out[p] == ' ' || is_num(out[p]))) p++;
+    return out.compare(p, 7, "format(") == 0;
+}
+
+// Only used in fixed-form, in a FORMAT statement, with `pos` at a digit.
+// If an nH edit descriptor starts at `pos`, copies its count (without
+// blanks) and `h`, then the next n characters verbatim: they are character
+// data, so their blanks, case and quotes are kept. Like a character literal,
+// the text continues on a continuation line, and a line that ends before
+// column 72 is padded with blanks. Returns false, copying nothing, if `pos`
+// does not start an nH edit descriptor.
+bool copy_hollerith_fixed_form(std::string &out, const std::string &s,
+    size_t &pos, int &col, LocationManager &lm)
+{
+    size_t p = pos;
+    int c = col;
+    uint64_t n = 0;
+    while (p < s.size() && c <= 72 && (is_num(s[p]) || s[p] == ' ')) {
+        if (is_num(s[p])) n = n * 10 + (s[p] - '0');
+        p++;
+        c++;
+    }
+    if (p >= s.size() || c > 72 || (s[p] != 'h' && s[p] != 'H')) {
+        return false;
+    }
+    while (pos < p) {
+        if (s[pos] != ' ') out += s[pos];
+        pos++;
+        col++;
+        lm.files.back().out_start.push_back(source_offset(out.size()));
+        lm.files.back().in_start.push_back(source_offset(pos));
+    }
+    out += 'h';
+    pos++;
+    col++;
+    uint64_t i = 0;
+    while (i < n) {
+        bool line_end = pos >= s.size() || s[pos] == '\n'
+            || (s[pos] == '\r' && s[pos+1] == '\n');
+        if (col > 72 || line_end) {
+            uint64_t pad = col <= 72 ? 73 - col : 0;
+            if (pad >= n - i) {
+                // The text ends in the blanks that pad the line
+                out.append(n - i, ' ');
+                lm.files.back().out_start.push_back(source_offset(out.size()));
+                lm.files.back().in_start.push_back(source_offset(pos));
+                return true;
+            }
+            // The text continues on the next continuation line
+            if (!skip_to_continuation_text(s, pos)) return true;
+            out.append(pad, ' ');
+            i += pad;
+            col = 7;
+            lm.files.back().out_start.push_back(source_offset(out.size()));
+            lm.files.back().in_start.push_back(source_offset(pos));
+            continue;
+        }
+        out += s[pos];
+        pos++;
+        col++;
+        i++;
+    }
+    return true;
+}
+
 // Only used in fixed-form
 // Returns false (and reports an error) on an unterminated character literal
 bool copy_rest_of_line(std::string &out, const std::string &s, size_t &pos,
@@ -757,6 +863,12 @@ bool copy_rest_of_line(std::string &out, const std::string &s, size_t &pos,
             // Don't advance the column count here
             lm.files.back().out_start.push_back(source_offset(out.size()));
             lm.files.back().in_start.push_back(source_offset(pos));
+        } else if (is_num(s[pos]) && !out.empty()
+                && (out.back() == '(' || out.back() == ','
+                    || out.back() == '/' || out.back() == ':')
+                && in_format_statement(out)
+                && copy_hollerith_fixed_form(out, s, pos, col, lm)) {
+            // An nH edit descriptor was copied
         } else {
             // Copy the character, but covert to lowercase
             out += tolower(s[pos]);
@@ -785,8 +897,28 @@ bool check_newlines(const std::string &s, const std::vector<uint32_t> &newlines)
     return true;
 }
 
+bool prescan_into(std::string &out, const std::string &s, LocationManager &lm,
+        bool fixed_form, bool openmp,
+        std::vector<std::filesystem::path> &include_dirs,
+        diag::Diagnostics &diagnostics);
+
+// Moves the locations of the diagnostics from `first` on by `offset`
+void shift_diagnostics(diag::Diagnostics &diagnostics, size_t first,
+        uint32_t offset)
+{
+    for (size_t i = first; i < diagnostics.diagnostics.size(); i++) {
+        for (auto &label : diagnostics.diagnostics[i].labels) {
+            for (auto &span : label.spans) {
+                span.loc.first += offset;
+                span.loc.last += offset;
+            }
+        }
+    }
+}
+
 bool process_include(std::string& out, const std::string& s,
                      LocationManager& lm, size_t& pos, bool fixed_form,
+                     bool openmp,
                      std::vector<std::filesystem::path> &include_dirs,
                      int &col, diag::Diagnostics &diagnostics)
 {
@@ -820,9 +952,14 @@ bool process_include(std::string& out, const std::string& s,
     }
 
     if (!file_found) {
+        // Map the current output position to the opening quote. `pos` is a
+        // position in the original code `s`, not in the output, so it
+        // cannot be used as the location.
+        lm.files.back().out_start.push_back(source_offset(out.size()));
+        lm.files.back().in_start.push_back(source_offset(quote_pos));
         Location loc;
-        loc.first = source_offset(pos);
-        loc.last = source_offset(pos);
+        loc.first = source_offset(out.size());
+        loc.last = source_offset(out.size());
         diagnostics.add(diag::Diagnostic(
             "Include file '" + include_filename
             + "' not found. If an include path "
@@ -837,17 +974,24 @@ bool process_include(std::string& out, const std::string& s,
         fl.in_filename = include_filename;
         lm_tmp.files.push_back(fl);
     }
-    Result<std::string> include_res = prescan(include, lm_tmp, fixed_form,
+    size_t n_diagnostics = diagnostics.diagnostics.size();
+    std::string include_out;
+    bool ok = prescan_into(include_out, include, lm_tmp, fixed_form, openmp,
         include_dirs, diagnostics);
-    if (include_res.ok) {
-        include = include_res.result;
-    } else {
-        return false;
-    }
 
-    // Possible it goes here
-    // lm.files.back().out_start.push_back(out.size());
-    out += include;
+    // The included code is an interval of its own, which maps into the
+    // INCLUDE file with the locations collected in `lm_tmp`. This is also
+    // done when the prescan of the INCLUDE file fails, with the code
+    // prescanned so far, so that its errors are reported in that file: they
+    // are located in its prescanned code, which starts at `out.size()`.
+    lm.files.back().out_start.push_back(source_offset(out.size()));
+    lm.files.back().in_start.push_back(source_offset(quote_pos));
+    lm.files.back().include_intervals.push_back(
+        source_offset(lm.files.back().out_start.size()-1));
+    lm.files.back().includes.push_back(lm_tmp.files.back());
+    shift_diagnostics(diagnostics, n_diagnostics, source_offset(out.size()));
+    out += include_out;
+    if (!ok) return false;
     while (pos < s.size() && s[pos] != '\n') pos++;
     lm.files.back().out_start.push_back(source_offset(out.size()));
     lm.files.back().in_start.push_back(source_offset(pos));
@@ -888,7 +1032,8 @@ The prescan phase includes:
 - Handling of fixed-form column rules (columns 1–6 for labels/comments)
 */
 bool prescan_impl(std::string &out, const std::string &s, LocationManager &lm,
-        bool fixed_form, std::vector<std::filesystem::path> &include_dirs,
+        bool fixed_form, bool openmp,
+        std::vector<std::filesystem::path> &include_dirs,
         diag::Diagnostics &diagnostics)
 {
     if (fixed_form) {
@@ -981,7 +1126,7 @@ bool prescan_impl(std::string &out, const std::string &s, LocationManager &lm,
                     while (pos < s.size() && s[pos] == ' ') pos++;
                     if ((s[pos] == '"') || (s[pos] == '\'')) {
                         if (!process_include(out, s, lm, pos, fixed_form,
-                                include_dirs, col, diagnostics)) {
+                                openmp, include_dirs, col, diagnostics)) {
                             return false;
                         }
                     }
@@ -1011,7 +1156,24 @@ bool prescan_impl(std::string &out, const std::string &s, LocationManager &lm,
         // if `in_string` is true, keeps track of the quote
         // used for that string
         char quote = '\0';
+        out.reserve(s.size());
         while (pos < s.size()) {
+            if (!newline) {
+                // Fast path: characters that cannot change the prescanner
+                // state are copied in one go
+                size_t run = pos;
+                if (in_comment) {
+                    while (run < s.size() && s[run] != '\n' && s[run] != '&') run++;
+                } else {
+                    while (run < s.size() && s[run] != '\n' && s[run] != '&'
+                            && s[run] != '!' && s[run] != '\'' && s[run] != '"') run++;
+                }
+                if (run > pos) {
+                    out.append(s, pos, run-pos);
+                    pos = run;
+                    continue;
+                }
+            }
             is_within_string(s, pos, quote, in_comment, in_string);
             if (newline && is_include(s, pos)) {
                 int col = 0; // doesn't matter
@@ -1021,7 +1183,7 @@ bool prescan_impl(std::string &out, const std::string &s, LocationManager &lm,
                 pos += 7;
                 while (pos < s.size() && s[pos] == ' ') pos++;
                 LCOMPILERS_ASSERT(pos < s.size() && ((s[pos] == '"') || (s[pos] == '\'')));
-                if (!process_include(out, s, lm, pos, fixed_form, include_dirs, col, diagnostics)) {
+                if (!process_include(out, s, lm, pos, fixed_form, openmp, include_dirs, col, diagnostics)) {
                     return false;
                 }
             }
@@ -1060,6 +1222,11 @@ bool prescan_impl(std::string &out, const std::string &s, LocationManager &lm,
             }
             if (!(s[pos] == '&' &&  previous_nonspace_character(s, pos) == '\n')){
                 out += s[pos];
+            } else {
+                // The `&` starting a continuation line is dropped, so the
+                // output continues at the next input character
+                lm.files.back().out_start.push_back(source_offset(out.size()));
+                lm.files.back().in_start.push_back(source_offset(pos+1));
             }
             pos++;
         }
@@ -1076,12 +1243,53 @@ bool prescan_impl(std::string &out, const std::string &s, LocationManager &lm,
     }
 }
 
+// OpenMP free-form conditional compilation: in a line whose first nonblank
+// characters are the `!$` sentinel followed by a blank, `&` or the end of the
+// line, replaces the sentinel by two blanks, so that the line is compiled
+// (and continued) like any other line. Directives (`!$omp`) are kept. The
+// length is unchanged, so locations stay valid.
+std::string enable_omp_conditional_lines(const std::string &s)
+{
+    std::string r = s;
+    size_t pos = 0;
+    while (pos < r.size()) {
+        while (pos < r.size() && (r[pos] == ' ' || r[pos] == '\t')) pos++;
+        if (pos + 1 < r.size() && r[pos] == '!' && r[pos+1] == '$') {
+            char c = pos + 2 < r.size() ? r[pos+2] : '\n';
+            if (c == ' ' || c == '\t' || c == '&' || c == '\n' || c == '\r') {
+                r[pos] = ' ';
+                r[pos+1] = ' ';
+            }
+        }
+        while (pos < r.size() && r[pos] != '\n') pos++;
+        pos++;
+    }
+    return r;
+}
+
+// Prescans `s` into `out`. Returns false on an error, with the code
+// prescanned before it in `out`.
+bool prescan_into(std::string &out, const std::string &s, LocationManager &lm,
+        bool fixed_form, bool openmp,
+        std::vector<std::filesystem::path> &include_dirs,
+        diag::Diagnostics &diagnostics)
+{
+    if (openmp && !fixed_form) {
+        return prescan_impl(out, enable_omp_conditional_lines(s), lm,
+            fixed_form, openmp, include_dirs, diagnostics);
+    }
+    return prescan_impl(out, s, lm, fixed_form, openmp, include_dirs,
+        diagnostics);
+}
+
 Result<std::string> prescan(const std::string &s, LocationManager &lm,
-        bool fixed_form, std::vector<std::filesystem::path> &include_dirs,
+        bool fixed_form, bool openmp,
+        std::vector<std::filesystem::path> &include_dirs,
         diag::Diagnostics &diagnostics)
 {
     std::string out;
-    bool ok = prescan_impl(out, s, lm, fixed_form, include_dirs, diagnostics);
+    bool ok = prescan_into(out, s, lm, fixed_form, openmp, include_dirs,
+        diagnostics);
     cover_output(lm, out);
     if (!ok) return Error();
     return out;
@@ -1153,6 +1361,7 @@ std::string token2text(const int token)
         T(TK_OR, ".or.")
         T(TK_EQV, ".eqv.")
         T(TK_NEQV, ".neqv.")
+        T(TK_XOR, ".xor.")
 
         T(TK_TRUE, ".true.")
         T(TK_FALSE, ".false.")
@@ -1170,6 +1379,7 @@ std::string token2text(const int token)
         T(KW_BACKSPACE, "backspace")
         T(KW_BIND, "bind")
         T(KW_BLOCK, "block")
+        T(KW_BYTE, "byte")
         T(KW_CALL, "call")
         T(KW_CASE, "case")
         T(KW_CHANGE, "change")
@@ -1190,11 +1400,13 @@ std::string token2text(const int token)
         T(KW_DEALLOCATE, "deallocate")
         T(KW_DEFAULT, "default")
         T(KW_DEFERRED, "deferred")
+        T(KW_DICT, "_lfortran_dict")
         T(KW_DIMENSION, "dimension")
         T(KW_DO, "do")
         T(KW_DOWHILE, "dowhile")
         T(KW_DOUBLE, "double")
         T(KW_DOUBLE_PRECISION, "doubleprecision")
+        T(KW_DOUBLE_COMPLEX, "doublecomplex")
         T(KW_ELEMENTAL, "elemental")
         T(KW_ELSE, "else")
         T(KW_ELSEIF, "elseif")
@@ -1241,6 +1453,7 @@ std::string token2text(const int token)
         T(KW_ENDFILE, "endfile")
         T(KW_END_TEAM, "end team")
         T(KW_ENDTEAM, "endteam")
+        T(KW_END_UNION_TYPE, "end _lfortran_union_type")
 
         T(KW_ENTRY, "entry")
         T(KW_ENUM, "enum")
@@ -1270,6 +1483,7 @@ std::string token2text(const int token)
         T(KW_IMPORT, "import")
         T(KW_IMPURE, "impure")
         T(KW_IN, "in")
+        T(KW_IN_OUT, "in out")
         T(KW_INCLUDE, "include")
         T(KW_INOUT, "inout")
         T(KW_INQUIRE, "inquire")
@@ -1281,6 +1495,7 @@ std::string token2text(const int token)
         T(KW_IS, "is")
         T(KW_KIND, "kind")
         T(KW_LEN, "len")
+        T(KW_LIST, "_lfortran_list")
         T(KW_LOCAL, "local")
         T(KW_LOCAL_INIT, "local_init")
         T(KW_LOGICAL, "logical")
@@ -1331,6 +1546,7 @@ std::string token2text(const int token)
         T(KW_SELECT_RANK, "selectrank")
         T(KW_SELECT_TYPE, "selecttype")
         T(KW_SEQUENCE, "sequence")
+        T(KW_SET, "_lfortran_set")
         T(KW_SHARED, "shared")
         T(KW_SOURCE, "source")
         T(KW_STAT, "stat")
@@ -1348,8 +1564,10 @@ std::string token2text(const int token)
         T(KW_TEMPLATE, "template")
         T(KW_THEN, "then")
         T(KW_TO, "to")
+        T(KW_TUPLE, "_lfortran_tuple")
         T(KW_TYPE, "type")
         T(KW_UNFORMATTED, "unformatted")
+        T(KW_UNION_TYPE, "_lfortran_union_type")
         T(KW_USE, "use")
         T(KW_VALUE, "value")
         T(KW_VOLATILE, "volatile")

@@ -923,10 +923,13 @@ namespace LCompilers {
 
         llvm::Value* SimpleCMODescriptor::cmo_convertor_single_element(
             llvm::Type* type, llvm::Value* arr, std::vector<llvm::Value*>& m_args,
-            int n_args, bool check_for_bounds, LocationManager& lm, std::string array_name, std::string infile, Location loc) {
+            int n_args, bool check_for_bounds, LocationManager& lm, std::string array_name, std::string infile, Location loc,
+            bool unit_first_stride, llvm::Value** invariant_part) {
             unsigned index_bit_width = index_type->getIntegerBitWidth();
             llvm::Value* dim_des_arr_ptr = get_pointer_to_dimension_descriptor_array(type, arr);
             llvm::Value* idx = llvm::ConstantInt::get(context, llvm::APInt(index_bit_width, 0));
+            llvm::Value* first_idx = nullptr;
+            llvm::Value* first_lbound = nullptr;
             for( int r = 0; r < n_args; r++ ) {
                 llvm::Value* req_idx = m_args[r];
                 llvm::Value* curr_llvm_idx = req_idx;
@@ -956,11 +959,38 @@ namespace LCompilers {
                                                      lval,
                                                      ubound);
                 }
+                // The elements of an allocatable array are contiguous
+                // (F2018 8.5.7), so its first dimension has unit stride.
+                // Not loading it lets LLVM see consecutive accesses.
+                if (r == 0 && unit_first_stride) {
+                    first_idx = req_idx;
+                    first_lbound = lval;
+                    continue;
+                }
                 llvm::Value* stride = llvm_utils->CreateLoad2(index_type, llvm_utils->create_gep2(dim_des, dim_des_ptr, DIM_STRIDE));
                 idx = builder->CreateAdd(idx, builder->CreateMul(stride, curr_llvm_idx));
             }
             llvm::Value* offset_val = this->get_offset(type, arr);
-            return builder->CreateAdd(idx, offset_val);
+            if (first_idx == nullptr) {
+                return builder->CreateAdd(idx, offset_val);
+            }
+            // first_idx + ((offset - lbound) + idx): the terms that do not
+            // depend on the first subscript are grouped, so that LLVM
+            // computes them once outside a loop over that subscript. Under
+            // --fast the subscripts are within the bounds of the array, so
+            // the sums are offsets of its elements and do not overflow.
+            bool nsw = co.po.assume_no_runtime_errors();
+            llvm::Value* rest = builder->CreateAdd(
+                builder->CreateSub(offset_val, first_lbound, "", false, nsw),
+                idx, "", false, nsw);
+            if (invariant_part != nullptr) {
+                // The caller adds the two parts to the address separately,
+                // so that the address of the elements of a loop over the
+                // first subscript is computed from one invariant pointer.
+                *invariant_part = rest;
+                return first_idx;
+            }
+            return builder->CreateAdd(first_idx, rest, "", false, nsw);
         }
 
         llvm::Value* SimpleCMODescriptor::cmo_convertor_single_element_data_only(
@@ -1048,7 +1078,16 @@ namespace LCompilers {
             } else {
                 llvm::Type* array_type = llvm_utils->get_type_from_ttype_t_util(
                     expr, ASRUtils::type_get_past_allocatable_pointer(asr_type), llvm_utils->module);
-                idx = cmo_convertor_single_element(array_type, array, m_args, n_args, check_for_bounds, lm, array_name, infile, expr->base.loc);
+                // The address of an element of a numeric array is formed
+                // as (data + invariant_part) + idx, see
+                // cmo_convertor_single_element.
+                bool plain_element = !ASRUtils::is_character(*asr_type) &&
+                    !ASRUtils::non_unlimited_polymorphic_class(
+                        ASRUtils::extract_type(asr_type)) && !polymorphic;
+                llvm::Value* invariant_part = nullptr;
+                idx = cmo_convertor_single_element(array_type, array, m_args, n_args, check_for_bounds, lm, array_name, infile, expr->base.loc,
+                    ASRUtils::is_allocatable(asr_type),
+                    plain_element ? &invariant_part : nullptr);
                 llvm::Value* ptr_to_data_ptr = get_pointer_to_data(
                     expr, ASRUtils::type_get_past_allocatable_pointer(asr_type), array, llvm_utils->module);
                 llvm::Value* full_array = nullptr;
@@ -1141,7 +1180,15 @@ namespace LCompilers {
                         }
                     } else {
                         full_array = llvm_utils->CreateLoad2(type->getPointerTo(), ptr_to_data_ptr);
-                        tmp = llvm_utils->create_ptr_gep2(type, full_array, idx);
+                        if (invariant_part != nullptr) {
+                            // data + invariant_part may lie before the
+                            // array, so neither address is inbounds.
+                            tmp = builder->CreateGEP(type,
+                                builder->CreateGEP(type, full_array,
+                                    invariant_part), idx);
+                        } else {
+                            tmp = llvm_utils->create_ptr_gep2(type, full_array, idx);
+                        }
                     }
                 }
             }
@@ -1293,7 +1340,8 @@ namespace LCompilers {
                                                   llvm::Type* result_desc_type,
                                                   llvm::Value* order,
                                                   ASR::expr_t* order_expr,
-                                                  llvm::Value* result) {
+                                                  llvm::Value* result,
+                                                  ASR::ttype_t* asr_result_type) {
             unsigned index_bit_width = index_type->getIntegerBitWidth();
             llvm::Type* result_type;
             if (result_desc_type) {
@@ -1319,10 +1367,27 @@ namespace LCompilers {
                     num_elements, result_elements);
             }
 
+            bool has_order = (order != nullptr && order_expr != nullptr);
+            // A character array keeps its elements in one buffer of `len`
+            // characters each, behind a single string descriptor. With
+            // `order`, the result gets a string descriptor and a buffer of
+            // its own, which the elements are copied into one by one below.
+            ASR::String_t* ordered_string_type = nullptr;
+            if (has_order && asr_data_type != nullptr &&
+                    ASRUtils::is_character(*asr_data_type) &&
+                    ASRUtils::get_string_type(asr_data_type)->m_physical_type ==
+                        ASR::string_physical_typeType::DescriptorString) {
+                LCOMPILERS_ASSERT(result == nullptr);
+                ordered_string_type = ASRUtils::get_string_type(asr_data_type);
+            }
+
             llvm::Value* first_ptr = this->get_pointer_to_data(result_type, reshaped);
             llvm::Value* arr_first;
             if (result) {
                 arr_first = llvm_utils->CreateLoad2(llvm_data_type->getPointerTo(), first_ptr);
+            } else if (ordered_string_type != nullptr) {
+                arr_first = llvm_utils->create_string_descriptor("reshaped_string");
+                builder->CreateStore(arr_first, first_ptr);
             } else {
                 arr_first = llvm_utils->CreateAlloca(*builder, llvm_data_type, num_elements);
                 builder->CreateStore(arr_first, first_ptr);
@@ -1332,7 +1397,6 @@ namespace LCompilers {
 
             bool is_struct_type = asr_data_type != nullptr &&
                 ASR::is_a<ASR::StructType_t>(*ASRUtils::extract_type(asr_data_type));
-            bool has_order = (order != nullptr && order_expr != nullptr);
             // Whether the elements were copied in array element order (so the
             // result is contiguous from its first element) rather than as the
             // raw source storage.
@@ -1456,7 +1520,10 @@ namespace LCompilers {
                 this->get_offset(result_type, reshaped, false));
 
             if( ASRUtils::is_array(asr_shape_type) ) {
-                llvm::Type *i32 = llvm::Type::getInt32Ty(context);
+                // The elements of `shape` are read with the integer kind it
+                // is declared with.
+                llvm::Type* shape_elem_type = llvm_utils->getIntType(
+                    ASRUtils::extract_kind_from_ttype_t(asr_shape_type));
                 if (!is_source_gathered) {
                     llvm::Value* src_offset = this->get_offset(arr_type, array);
                     builder->CreateStore(src_offset,
@@ -1464,7 +1531,7 @@ namespace LCompilers {
                 }
 
                 // Determine n_dims and a pointer to the shape data.
-                // When the shape argument is a FixedSizeArray ([N x i32]) we
+                // When the shape argument is a FixedSizeArray (an LLVM array) we
                 // must not access descriptor fields that do not exist.
                 llvm::Value* n_dims = nullptr;
                 llvm::Value* shape_data = nullptr;
@@ -1479,7 +1546,7 @@ namespace LCompilers {
                 } else {
                     n_dims = this->get_array_size(shape_type, shape, nullptr, 4);
                     shape_data = llvm_utils->CreateLoad2(
-                        i32->getPointerTo(),
+                        shape_elem_type->getPointerTo(),
                         this->get_pointer_to_data(shape_type, shape));
                 }
                 this->set_rank(result_type, reshaped, n_dims);
@@ -1508,7 +1575,7 @@ namespace LCompilers {
                 llvm::Value* dim_size_ptr = llvm_utils->create_gep2(dim_des, dim_val, DIM_EXTENT);
                 builder->CreateStore(llvm::ConstantInt::get(context, llvm::APInt(index_bit_width, 1)), l_val);
                 builder->CreateStore(llvm_utils->CreateLoad2(index_type, prod), s_val);
-                llvm::Value* dim_size = builder->CreateSExtOrTrunc(llvm_utils->CreateLoad2(i32, llvm_utils->create_ptr_gep2(i32, shape_data, r_val)), index_type);
+                llvm::Value* dim_size = builder->CreateSExtOrTrunc(llvm_utils->CreateLoad2(shape_elem_type, llvm_utils->create_ptr_gep2(shape_elem_type, shape_data, r_val)), index_type);
                 builder->CreateStore(builder->CreateMul(llvm_utils->CreateLoad2(index_type, prod), dim_size), prod);
                 builder->CreateStore(dim_size, dim_size_ptr);
                 r_val = builder->CreateAdd(r_val, llvm::ConstantInt::get(context, llvm::APInt(32, 1)));
@@ -1543,8 +1610,8 @@ namespace LCompilers {
                     std::vector<llvm::Value*> shape_values(rank);
                     for (int64_t i = 0; i < rank; i++) {
                         llvm::Value* sv = llvm_utils->CreateLoad2(
-                            i32,
-                            llvm_utils->create_ptr_gep2(i32, shape_data,
+                            shape_elem_type,
+                            llvm_utils->create_ptr_gep2(shape_elem_type, shape_data,
                                 llvm::ConstantInt::get(context, llvm::APInt(32, i))));
                         shape_values[i] = builder->CreateSExtOrTrunc(sv, index_type);
                     }
@@ -1554,9 +1621,76 @@ namespace LCompilers {
                     llvm::Value* dest_data = llvm_utils->CreateLoad2(
                         llvm_data_type->getPointerTo(), first_ptr);
 
+                    // Only the elements of the result are copied: it can have
+                    // fewer elements than `source`, and none at all, which
+                    // the subscripts below cannot be computed for.
+                    llvm::Value* result_size = llvm_utils->CreateLoad2(index_type, prod);
+                    llvm::Value* num_copied = builder->CreateSExtOrTrunc(num_elements, index_type);
+                    num_copied = builder->CreateSelect(
+                        builder->CreateICmpSLT(result_size, num_copied), result_size, num_copied);
+
+                    llvm::Value* string_elem_size = nullptr;
+                    if (ordered_string_type != nullptr) {
+                        llvm::Type* i64 = llvm::Type::getInt64Ty(context);
+                        llvm::Value* string_len = llvm_utils->get_string_length(
+                            ordered_string_type, src_data);
+                        string_elem_size = builder->CreateMul(string_len,
+                            llvm::ConstantInt::get(i64, ordered_string_type->m_kind));
+                        // A small buffer whose size is known at compile time
+                        // is taken once in an invocation of the procedure,
+                        // the first time the reshape is executed there: a
+                        // reshape inside a loop does not take more stack
+                        // every time, and one that is not executed takes
+                        // none. A BLOCK or ASSOCIATE construct moves an
+                        // alloca of a constant size to the entry block,
+                        // hence the limit. A larger buffer is taken every
+                        // time, like one of a run-time size.
+                        int64_t fixed_size = asr_result_type == nullptr ? -1 :
+                            ASRUtils::get_fixed_size_of_array(asr_result_type);
+                        int64_t fixed_len = -1;
+                        const int64_t max_reused_size = MAX_STACK_ARRAY_SIZE;
+                        llvm::Type* i8 = llvm::Type::getInt8Ty(context);
+                        llvm::Value* dest_chars = nullptr;
+                        if (fixed_size >= 0 && fixed_size <= max_reused_size &&
+                                ordered_string_type->m_len != nullptr &&
+                                ASRUtils::extract_value(ASRUtils::expr_value(
+                                    ordered_string_type->m_len), fixed_len) &&
+                                fixed_len >= 0 && fixed_len <= max_reused_size &&
+                                fixed_size * fixed_len * ordered_string_type->m_kind
+                                    <= max_reused_size) {
+                            llvm::PointerType* i8_ptr = i8->getPointerTo();
+                            llvm::AllocaInst* reused = llvm_utils->CreateAlloca(
+                                i8_ptr, nullptr, "reshaped_chars");
+                            llvm::IRBuilder<> entry_builder(context);
+                            entry_builder.SetInsertPoint(reused->getParent(),
+                                std::next(reused->getIterator()));
+                            entry_builder.CreateStore(
+                                llvm::ConstantPointerNull::get(i8_ptr), reused);
+                            llvm_utils->create_if_else(
+                                builder->CreateIsNull(
+                                    llvm_utils->CreateLoad2(i8_ptr, reused)),
+                                [&]() {
+                                    builder->CreateStore(llvm_utils->CreateAlloca(
+                                        *builder, i8, llvm::ConstantInt::get(i64,
+                                            fixed_size * fixed_len *
+                                            ordered_string_type->m_kind)), reused);
+                                }, []() {});
+                            dest_chars = llvm_utils->CreateLoad2(i8_ptr, reused);
+                        } else {
+                            dest_chars = llvm_utils->CreateAlloca(*builder,
+                                llvm::Type::getInt8Ty(context),
+                                builder->CreateMul(builder->CreateSExtOrTrunc(result_size, i64),
+                                    string_elem_size));
+                        }
+                        builder->CreateStore(dest_chars,
+                            llvm_utils->get_string_data(ordered_string_type, dest_data, true));
+                        builder->CreateStore(string_len,
+                            llvm_utils->get_string_length(ordered_string_type, dest_data, true));
+                    }
+
                     llvm::Value* I_arr = llvm_utils->CreateAlloca(
-                        *builder, llvm::Type::getInt64Ty(context),
-                        llvm::ConstantInt::get(context, llvm::APInt(32, rank)));
+                        llvm::Type::getInt64Ty(context),
+                        llvm::ConstantInt::get(context, llvm::APInt(32, rank)), "reshape_I");
 
                     llvm::BasicBlock *order_loop_head = llvm::BasicBlock::Create(context, "reshape_order.head");
                     llvm::BasicBlock *order_loop_body = llvm::BasicBlock::Create(context, "reshape_order.body");
@@ -1567,8 +1701,7 @@ namespace LCompilers {
 
                     llvm_utils->start_new_block(order_loop_head);
                     llvm::Value* idx_val = llvm_utils->CreateLoad2(index_type, idx);
-                    llvm::Value* cond2 = builder->CreateICmpSLT(idx_val,
-                        builder->CreateSExtOrTrunc(num_elements, index_type));
+                    llvm::Value* cond2 = builder->CreateICmpSLT(idx_val, num_copied);
                     builder->CreateCondBr(cond2, order_loop_body, order_loop_end);
 
                     llvm_utils->start_new_block(order_loop_body);
@@ -1613,10 +1746,20 @@ namespace LCompilers {
                         stride = builder->CreateMul(stride, shape_dim);
                     }
 
-                    llvm::Value* src_ptr = llvm_utils->create_ptr_gep2(llvm_data_type, src_data, source_index);
-                    llvm::Value* val = llvm_utils->CreateLoad2(llvm_data_type, src_ptr);
-                    llvm::Value* dst_ptr = llvm_utils->create_ptr_gep2(llvm_data_type, dest_data, idx_val);
-                    builder->CreateStore(val, dst_ptr);
+                    if (ordered_string_type != nullptr) {
+                        builder->CreateMemCpy(
+                            llvm_utils->get_string_element_in_array_(
+                                ordered_string_type, dest_data, idx_val),
+                            llvm::MaybeAlign(),
+                            llvm_utils->get_string_element_in_array_(
+                                ordered_string_type, src_data, source_index),
+                            llvm::MaybeAlign(), string_elem_size);
+                    } else {
+                        llvm::Value* src_ptr = llvm_utils->create_ptr_gep2(llvm_data_type, src_data, source_index);
+                        llvm::Value* val = llvm_utils->CreateLoad2(llvm_data_type, src_ptr);
+                        llvm::Value* dst_ptr = llvm_utils->create_ptr_gep2(llvm_data_type, dest_data, idx_val);
+                        builder->CreateStore(val, dst_ptr);
+                    }
 
                     llvm::Value* idx_next = builder->CreateAdd(idx_val,
                         llvm::ConstantInt::get(context, llvm::APInt(index_bit_width, 1)));
@@ -1630,8 +1773,26 @@ namespace LCompilers {
         }
 
         // Shallow copies source array descriptor to destination descriptor
+        void SimpleCMODescriptor::copy_scalar_metadata(
+                llvm::Type* src_ty, llvm::Value* src,
+                llvm::Type* dest_ty, llvm::Value* dest) {
+            llvm::StructType* src_desc = llvm::cast<llvm::StructType>(src_ty);
+            [[maybe_unused]] llvm::StructType* dest_desc = llvm::cast<llvm::StructType>(dest_ty);
+            for (int field : {FIELD_ELEM_LEN, FIELD_VERSION, FIELD_TYPE,
+                              FIELD_ATTRIBUTE, FIELD_EXTRA}) {
+                llvm::Type* field_ty = src_desc->getElementType(field);
+                LCOMPILERS_ASSERT(field_ty == dest_desc->getElementType(field));
+                llvm::Value* src_field = llvm_utils->create_gep2(src_ty, src, field);
+                llvm::Value* dest_field = llvm_utils->create_gep2(dest_ty, dest, field);
+                builder->CreateStore(llvm_utils->CreateLoad2(field_ty, src_field),
+                    dest_field);
+            }
+        }
+
+        // Copies the data of `src` into `dest`, and its dimensions too when `copy_dims` (an i1) is true
         void SimpleCMODescriptor::copy_array(llvm::Type* src_ty, llvm::Value* src, llvm::Type* dest_ty, llvm::Value* dest,
-            llvm::Module* module, ASR::expr_t* array_expr, ASR::ttype_t* asr_data_type, bool reserve_memory) {
+            llvm::Module* module, ASR::expr_t* array_expr, ASR::ttype_t* asr_data_type, bool reserve_memory,
+            llvm::Value* copy_dims) {
             llvm::Value* num_elements = this->get_array_size(src_ty, src, nullptr, 4);
 
             llvm::Value* first_ptr = this->get_pointer_to_data(dest_ty, dest);
@@ -1650,39 +1811,40 @@ namespace LCompilers {
             builder->CreateMemCpy(llvm_utils->CreateLoad2(llvm_data_type->getPointerTo(), first_ptr), llvm::MaybeAlign(),
                                   llvm_utils->CreateLoad2(llvm_data_type->getPointerTo(), ptr2firstptr), llvm::MaybeAlign(),
                                   num_elements);
+            llvm_utils->create_if_else(copy_dims, [&]() {
+                llvm::Value* src_dim_des_val = this->get_pointer_to_dimension_descriptor_array(src_ty, src);
+                llvm::Value* n_dims = this->get_rank(src_ty, src, false);
+                llvm::Value* dest_dim_des_val = this->get_pointer_to_dimension_descriptor_array(dest_ty, dest);
+                llvm::BasicBlock *loophead = llvm::BasicBlock::Create(context, "loop.head");
+                llvm::BasicBlock *loopbody = llvm::BasicBlock::Create(context, "loop.body");
+                llvm::BasicBlock *loopend = llvm::BasicBlock::Create(context, "loop.end");
 
-            llvm::Value* src_dim_des_val = this->get_pointer_to_dimension_descriptor_array(src_ty, src);
-            llvm::Value* n_dims = this->get_rank(src_ty, src, false);
-            llvm::Value* dest_dim_des_val = this->get_pointer_to_dimension_descriptor_array(dest_ty, dest);
-            llvm::BasicBlock *loophead = llvm::BasicBlock::Create(context, "loop.head");
-            llvm::BasicBlock *loopbody = llvm::BasicBlock::Create(context, "loop.body");
-            llvm::BasicBlock *loopend = llvm::BasicBlock::Create(context, "loop.end");
+                // Loop to copy `dimension_descriptor` from src to dest
+                llvm::Value* r = llvm_utils->CreateAlloca(llvm_utils->getIntType(4));
+                builder->CreateStore(llvm::ConstantInt::get(context, llvm::APInt(32, 0)), r);
+                // head
+                llvm_utils->start_new_block(loophead);
+                llvm::Value *cond = builder->CreateICmpSLT(llvm_utils->CreateLoad2(llvm_utils->getIntType(4), r), n_dims);
+                builder->CreateCondBr(cond, loopbody, loopend);
 
-            // Loop to copy `dimension_descriptor` from src to dest
-            llvm::Value* r = llvm_utils->CreateAlloca(llvm_utils->getIntType(4));
-            builder->CreateStore(llvm::ConstantInt::get(context, llvm::APInt(32, 0)), r);
-            // head
-            llvm_utils->start_new_block(loophead);
-            llvm::Value *cond = builder->CreateICmpSLT(llvm_utils->CreateLoad2(llvm_utils->getIntType(4), r), n_dims);
-            builder->CreateCondBr(cond, loopbody, loopend);
+                // body
+                llvm_utils->start_new_block(loopbody);
+                llvm::Value* r_val = llvm_utils->CreateLoad2(llvm_utils->getIntType(4), r);
+                llvm::Value* src_dim_val = llvm_utils->create_ptr_gep2(dim_des, src_dim_des_val, r_val);
+                llvm::Value* dest_dim_val = llvm_utils->create_ptr_gep2(dim_des, dest_dim_des_val, r_val);
+                builder->CreateMemCpy(dest_dim_val, llvm::MaybeAlign(),
+                                        src_dim_val, llvm::MaybeAlign(),
+                                        llvm::ConstantInt::get(
+                                        context, llvm::APInt(32, data_layout.getTypeAllocSize(dim_des))));
+                r_val = builder->CreateAdd(r_val, llvm::ConstantInt::get(context, llvm::APInt(32, 1)));
+                builder->CreateStore(r_val, r);
+                builder->CreateBr(loophead);
 
-            // body
-            llvm_utils->start_new_block(loopbody);
-            llvm::Value* r_val = llvm_utils->CreateLoad2(llvm_utils->getIntType(4), r);
-            llvm::Value* src_dim_val = llvm_utils->create_ptr_gep2(dim_des, src_dim_des_val, r_val);
-            llvm::Value* dest_dim_val = llvm_utils->create_ptr_gep2(dim_des, dest_dim_des_val, r_val);
-            builder->CreateMemCpy(dest_dim_val, llvm::MaybeAlign(),
-                                    src_dim_val, llvm::MaybeAlign(),
-                                    llvm::ConstantInt::get(
-                                    context, llvm::APInt(32, data_layout.getTypeAllocSize(dim_des))));
-            r_val = builder->CreateAdd(r_val, llvm::ConstantInt::get(context, llvm::APInt(32, 1)));
-            builder->CreateStore(r_val, r);
-            builder->CreateBr(loophead);
+                // end
+                llvm_utils->start_new_block(loopend);
 
-            // end
-            llvm_utils->start_new_block(loopend);
-
-            this->set_rank(dest_ty, dest, n_dims);
+                this->set_rank(dest_ty, dest, n_dims);
+            }, []() {});
         }
 
         // Copy destination's descriptor to the source descriptor
@@ -1823,7 +1985,7 @@ namespace LCompilers {
             llvm::Value* data = get_pointer_to_data(desc_llvm_type, desc);
             data = llvm_utils->CreateLoad2(elem_type->getPointerTo(), data);
 
-            llvm::Value* iter_ptr = builder->CreateAlloca(
+            llvm::Value* iter_ptr = llvm_utils->CreateAlloca(
                 index_type, nullptr, "strided_copy_iter");
             builder->CreateStore(
                 llvm::ConstantInt::get(context, llvm::APInt(index_bit_width, 0)),
@@ -1879,7 +2041,7 @@ namespace LCompilers {
         llvm::Value* SimpleCMODescriptor::internal_to_cfi(
                 llvm::Type* internal_type, llvm::Value* internal_desc,
                 llvm::Type* el_type, int n_dims, llvm::Value* elem_size_val,
-                int8_t type_code, int cfi_attr) {
+                int8_t type_code, int cfi_attr, bool assumed_rank) {
             llvm::StructType* cfi_type = get_cfi_type(el_type, n_dims);
             llvm::Value* cfi = llvm_utils->CreateAlloca(cfi_type);
 
@@ -1943,24 +2105,34 @@ namespace LCompilers {
             dst_dim_arr = llvm_utils->create_gep2(
                 llvm::ArrayType::get(dim_des, n_dims), dst_dim_arr, 0);
             for (int r = 0; r < n_dims; r++) {
-                llvm::Value* src_dim = llvm_utils->create_ptr_gep2(dim_des, src_dim_arr, r);
-                llvm::Value* dst_dim = llvm_utils->create_ptr_gep2(dim_des, dst_dim_arr, r);
-                // lower_bound
-                llvm::Value* lb = llvm_utils->CreateLoad2(index_type,
-                    llvm_utils->create_gep2(dim_des, src_dim, DIM_LOWER_BOUND));
-                builder->CreateStore(lb,
-                    llvm_utils->create_gep2(dim_des, dst_dim, DIM_LOWER_BOUND));
-                // extent
-                llvm::Value* ext = llvm_utils->CreateLoad2(index_type,
-                    llvm_utils->create_gep2(dim_des, src_dim, DIM_EXTENT));
-                builder->CreateStore(ext,
-                    llvm_utils->create_gep2(dim_des, dst_dim, DIM_EXTENT));
-                // stride: convert elements → bytes
-                llvm::Value* stride = llvm_utils->CreateLoad2(index_type,
-                    llvm_utils->create_gep2(dim_des, src_dim, DIM_STRIDE));
-                stride = builder->CreateMul(stride, elem_size_val);
-                builder->CreateStore(stride,
-                    llvm_utils->create_gep2(dim_des, dst_dim, DIM_STRIDE));
+                auto copy_dim = [&]() {
+                    llvm::Value* src_dim = llvm_utils->create_ptr_gep2(dim_des, src_dim_arr, r);
+                    llvm::Value* dst_dim = llvm_utils->create_ptr_gep2(dim_des, dst_dim_arr, r);
+                    // lower_bound
+                    llvm::Value* lb = llvm_utils->CreateLoad2(index_type,
+                        llvm_utils->create_gep2(dim_des, src_dim, DIM_LOWER_BOUND));
+                    builder->CreateStore(lb,
+                        llvm_utils->create_gep2(dim_des, dst_dim, DIM_LOWER_BOUND));
+                    // extent
+                    llvm::Value* ext = llvm_utils->CreateLoad2(index_type,
+                        llvm_utils->create_gep2(dim_des, src_dim, DIM_EXTENT));
+                    builder->CreateStore(ext,
+                        llvm_utils->create_gep2(dim_des, dst_dim, DIM_EXTENT));
+                    // stride: convert elements → bytes
+                    llvm::Value* stride = llvm_utils->CreateLoad2(index_type,
+                        llvm_utils->create_gep2(dim_des, src_dim, DIM_STRIDE));
+                    stride = builder->CreateMul(stride, elem_size_val);
+                    builder->CreateStore(stride,
+                        llvm_utils->create_gep2(dim_des, dst_dim, DIM_STRIDE));
+                };
+                if (assumed_rank) {
+                    llvm_utils->create_if_else(
+                        builder->CreateICmpULT(
+                            llvm::ConstantInt::get(rank->getType(), r), rank),
+                        copy_dim, [](){});
+                } else {
+                    copy_dim();
+                }
             }
 
             return cfi;
@@ -2017,27 +2189,41 @@ namespace LCompilers {
                 llvm::ArrayType::get(dim_des, n_dims), src_dim_arr, 0);
             llvm::Value* dst_dim_arr =
                 get_pointer_to_dimension_descriptor_array(internal_type, internal);
+            // An assumed-rank view has 15 slots, but its actual descriptor
+            // can hold fewer; copy only dimensions in the runtime rank.
+            llvm::Value* rank = n_dims == 15 ? llvm_utils->CreateLoad2(
+                llvm::Type::getInt8Ty(context),
+                llvm_utils->create_gep2(cfi_type, cfi_ptr, CFI_FIELD_RANK)) : nullptr;
             for (int r = 0; r < n_dims; r++) {
-                llvm::Value* src_dim = llvm_utils->create_ptr_gep2(
-                    dim_des, src_dim_arr, r);
-                llvm::Value* dst_dim = llvm_utils->create_ptr_gep2(
-                    dim_des, dst_dim_arr, r);
-                // lower_bound
-                llvm::Value* lb = llvm_utils->CreateLoad2(index_type,
-                    llvm_utils->create_gep2(dim_des, src_dim, DIM_LOWER_BOUND));
-                builder->CreateStore(lb,
-                    llvm_utils->create_gep2(dim_des, dst_dim, DIM_LOWER_BOUND));
-                // extent
-                llvm::Value* ext = llvm_utils->CreateLoad2(index_type,
-                    llvm_utils->create_gep2(dim_des, src_dim, DIM_EXTENT));
-                builder->CreateStore(ext,
-                    llvm_utils->create_gep2(dim_des, dst_dim, DIM_EXTENT));
-                // stride: convert bytes → elements
-                llvm::Value* stride = llvm_utils->CreateLoad2(index_type,
-                    llvm_utils->create_gep2(dim_des, src_dim, DIM_STRIDE));
-                stride = builder->CreateSDiv(stride, elem_size_val);
-                builder->CreateStore(stride,
-                    llvm_utils->create_gep2(dim_des, dst_dim, DIM_STRIDE));
+                auto copy_dim = [&]() {
+                    llvm::Value* src_dim = llvm_utils->create_ptr_gep2(
+                        dim_des, src_dim_arr, r);
+                    llvm::Value* dst_dim = llvm_utils->create_ptr_gep2(
+                        dim_des, dst_dim_arr, r);
+                    // lower_bound
+                    llvm::Value* lb = llvm_utils->CreateLoad2(index_type,
+                        llvm_utils->create_gep2(dim_des, src_dim, DIM_LOWER_BOUND));
+                    builder->CreateStore(lb,
+                        llvm_utils->create_gep2(dim_des, dst_dim, DIM_LOWER_BOUND));
+                    // extent
+                    llvm::Value* ext = llvm_utils->CreateLoad2(index_type,
+                        llvm_utils->create_gep2(dim_des, src_dim, DIM_EXTENT));
+                    builder->CreateStore(ext,
+                        llvm_utils->create_gep2(dim_des, dst_dim, DIM_EXTENT));
+                    // stride: convert bytes → elements
+                    llvm::Value* stride = llvm_utils->CreateLoad2(index_type,
+                        llvm_utils->create_gep2(dim_des, src_dim, DIM_STRIDE));
+                    stride = builder->CreateSDiv(stride, elem_size_val);
+                    builder->CreateStore(stride,
+                        llvm_utils->create_gep2(dim_des, dst_dim, DIM_STRIDE));
+                };
+                if (rank) {
+                    llvm_utils->create_if_else(builder->CreateICmpULT(
+                        llvm::ConstantInt::get(rank->getType(), r), rank),
+                        copy_dim, [](){});
+                } else {
+                    copy_dim();
+                }
             }
 
             // Characters: wrap the CFI data in a string_descriptor
@@ -2094,24 +2280,36 @@ namespace LCompilers {
                 llvm::ArrayType::get(dim_des, n_dims), src_dim_arr, 0);
             llvm::Value* dst_dim_arr =
                 get_pointer_to_dimension_descriptor_array(internal_type, internal_desc);
+            llvm::Value* rank = n_dims == 15 ? llvm_utils->CreateLoad2(
+                llvm::Type::getInt8Ty(context),
+                llvm_utils->create_gep2(cfi_type, cfi_ptr, CFI_FIELD_RANK)) : nullptr;
             for (int r = 0; r < n_dims; r++) {
-                llvm::Value* src_dim = llvm_utils->create_ptr_gep2(
-                    dim_des, src_dim_arr, r);
-                llvm::Value* dst_dim = llvm_utils->create_ptr_gep2(
-                    dim_des, dst_dim_arr, r);
-                llvm::Value* lb = llvm_utils->CreateLoad2(index_type,
-                    llvm_utils->create_gep2(dim_des, src_dim, DIM_LOWER_BOUND));
-                builder->CreateStore(lb,
-                    llvm_utils->create_gep2(dim_des, dst_dim, DIM_LOWER_BOUND));
-                llvm::Value* ext = llvm_utils->CreateLoad2(index_type,
-                    llvm_utils->create_gep2(dim_des, src_dim, DIM_EXTENT));
-                builder->CreateStore(ext,
-                    llvm_utils->create_gep2(dim_des, dst_dim, DIM_EXTENT));
-                llvm::Value* stride = llvm_utils->CreateLoad2(index_type,
-                    llvm_utils->create_gep2(dim_des, src_dim, DIM_STRIDE));
-                stride = builder->CreateSDiv(stride, divisor);
-                builder->CreateStore(stride,
-                    llvm_utils->create_gep2(dim_des, dst_dim, DIM_STRIDE));
+                auto copy_dim = [&]() {
+                    llvm::Value* src_dim = llvm_utils->create_ptr_gep2(
+                        dim_des, src_dim_arr, r);
+                    llvm::Value* dst_dim = llvm_utils->create_ptr_gep2(
+                        dim_des, dst_dim_arr, r);
+                    llvm::Value* lb = llvm_utils->CreateLoad2(index_type,
+                        llvm_utils->create_gep2(dim_des, src_dim, DIM_LOWER_BOUND));
+                    builder->CreateStore(lb,
+                        llvm_utils->create_gep2(dim_des, dst_dim, DIM_LOWER_BOUND));
+                    llvm::Value* ext = llvm_utils->CreateLoad2(index_type,
+                        llvm_utils->create_gep2(dim_des, src_dim, DIM_EXTENT));
+                    builder->CreateStore(ext,
+                        llvm_utils->create_gep2(dim_des, dst_dim, DIM_EXTENT));
+                    llvm::Value* stride = llvm_utils->CreateLoad2(index_type,
+                        llvm_utils->create_gep2(dim_des, src_dim, DIM_STRIDE));
+                    stride = builder->CreateSDiv(stride, divisor);
+                    builder->CreateStore(stride,
+                        llvm_utils->create_gep2(dim_des, dst_dim, DIM_STRIDE));
+                };
+                if (rank) {
+                    llvm_utils->create_if_else(builder->CreateICmpULT(
+                        llvm::ConstantInt::get(rank->getType(), r), rank),
+                        copy_dim, [](){});
+                } else {
+                    copy_dim();
+                }
             }
         }
 
@@ -2136,9 +2334,11 @@ namespace LCompilers {
                     default: break;
                 }
             } else if (ASR::is_a<ASR::Real_t>(*val_type)){
-                return (ASR::down_cast<ASR::Real_t>(val_type)->m_kind == 4) ? 4 : 5;
+                int kind = ASR::down_cast<ASR::Real_t>(val_type)->m_kind;
+                return kind == 4 ? 4 : (kind == 16 ? 14 : (kind == 10 ? 16 : 5));
             } else if (ASR::is_a<ASR::Complex_t>(*val_type)) {
-                return (ASR::down_cast<ASR::Complex_t>(val_type)->m_kind == 4) ? 6 : 7;
+                int kind = ASR::down_cast<ASR::Complex_t>(val_type)->m_kind;
+                return kind == 4 ? 6 : (kind == 16 ? 15 : (kind == 10 ? 17 : 7));
             }
             throw CodeGenError("Not implemented: read into allocatable targets for dtype "
                 + ASRUtils::type_to_str_python_expr(val_type, val_expr));

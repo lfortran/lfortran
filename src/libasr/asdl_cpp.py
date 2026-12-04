@@ -226,8 +226,26 @@ class ASTNodeVisitor(ASDLVisitor):
                     % (mod, mod, base), 1)
             self.emit(    "%(mod)s_t base;" % subs, 1)
             self.emit(    "%sType type;" % base, 1)
+            if base == "ttype":
+                # Set only on nodes of the type table (asr_type_table.cpp):
+                # the 1-based index of the node, and the low bits of its
+                # structural hash, which asr_verify recomputes to detect a
+                # node that was changed after it was interned.
+                self.emit(    "uint32_t intern_id;", 1)
+                self.emit(    "uint32_t intern_hash;", 1)
             self.emit("};")
             self.emit("")
+            if base == "ttype":
+                self.emit("// Returns the node for the type `candidate` "
+                    "describes: the shared one if the")
+                self.emit("// type can be interned, otherwise a new copy "
+                    "(asr_type_table.cpp).")
+                self.emit("ttype_t* intern_ttype(Allocator &al, "
+                    "const ttype_t *candidate);")
+                self.emit("// Whether `t` is a type interned in `al` and interning is not paused,")
+                self.emit("// so that `t` is its own copy in `al`.")
+                self.emit("bool ttype_is_own_interned(Allocator &al, const ttype_t *t);")
+                self.emit("")
             for cons in sum.types:
                 self.visit(cons, base, sum.attributes)
             self.emit("")
@@ -274,15 +292,24 @@ class ASTNodeVisitor(ASDLVisitor):
             args[-1] += " = ASR::integerbozType::Decimal"
         self.emit("static inline %s_t* make_%s_t(%s) {" % (subs["mod"],
             cons.name, ", ".join(args)), 1)
-        self.emit(    "%s_t *n;" % cons.name, 2)
-        self.emit(    "n = al.make_new<%s_t>();" % cons.name, 2)
+        if base == "ttype":
+            # Types are built on the stack and interned.
+            self.emit(    "%s_t n_{};" % cons.name, 2)
+            self.emit(    "%s_t *n = &n_;" % cons.name, 2)
+        else:
+            self.emit(    "%s_t *n;" % cons.name, 2)
+            self.emit(    "n = al.make_new<%s_t>();" % cons.name, 2)
         self.emit(    "n->base.type = %sType::%s;" % (base, cons.name), 2)
         self.emit(    "n->base.base.type = %sType::%s;" % (subs["mod"],
             base), 2)
         self.emit(    "n->base.base.loc = a_loc;", 2)
         for line in lines:
             self.emit(line, 2)
-        self.emit(    "return (%(mod)s_t*)n;" % subs, 2)
+        if base == "ttype":
+            self.emit(    "return (%(mod)s_t*)intern_ttype(al, (ttype_t*)n);"
+                % subs, 2)
+        else:
+            self.emit(    "return (%(mod)s_t*)n;" % subs, 2)
         self.emit("}", 1)
         self.emit("")
 
@@ -758,6 +785,13 @@ class CallReplacerOnExpressionsVisitor(ASDLVisitor):
         self.emit("    SymbolTable* current_scope=nullptr;")
         self.emit("")
         self.emit("    void call_replacer() {}")
+        self.emit("    // An interned type holds only constants and is shared, so "
+            "nothing in it")
+        self.emit("    // is replaced.")
+        self.emit("    void visit_ttype(const ASR::ttype_t &x) {")
+        self.emit("        if (x.intern_id != 0) return;")
+        self.emit("        BaseVisitor<StructType>::visit_ttype(x);")
+        self.emit("    }")
         self.emit("    void transform_stmts(ASR::stmt_t **&m_body, size_t &n_body) {")
         self.emit("    for (size_t i = 0; i < n_body; i++) {", 1)
         self.emit("        self().visit_stmt(*m_body[i]);", 1)
@@ -1148,6 +1182,7 @@ class ExprStmtDuplicatorVisitor(ASDLVisitor):
         self.duplicate_stmt = []
         self.duplicate_expr = []
         self.duplicate_ttype = []
+        self.ttype_names = []
         self.duplicate_case_stmt = []
         self.duplicate_type_stmt = []
         self.duplicate_rank_stmt = []
@@ -1195,6 +1230,12 @@ class ExprStmtDuplicatorVisitor(ASDLVisitor):
         self.duplicate_ttype.append(("    ASR::ttype_t* duplicate_ttype(ASR::ttype_t* x) {", 0))
         self.duplicate_ttype.append(("    if( !x ) {", 1))
         self.duplicate_ttype.append(("    return nullptr;", 2))
+        self.duplicate_ttype.append(("    }", 1))
+        # An interned type holds only values, and its copy is the same node,
+        # if it is a type of `al`. While interning is paused the caller wants
+        # a copy it may change.
+        self.duplicate_ttype.append(("    if (!rewrites_types() && ttype_is_own_interned(al, x)) {", 1))
+        self.duplicate_ttype.append(("        return x;", 1))
         self.duplicate_ttype.append(("    }", 1))
         self.duplicate_ttype.append(("", 0))
         self.duplicate_ttype.append(("    switch(x->type) {", 1))
@@ -1285,6 +1326,18 @@ class ExprStmtDuplicatorVisitor(ASDLVisitor):
         for line, level in self.duplicate_ttype:
             self.emit(line, level=level)
         self.emit("")
+        # &StructType::duplicate_X has the type of a pointer to a member of
+        # this class unless StructType declares its own duplicate_X.
+        self.emit("    // Whether StructType overrides the copy of a type node, or of an")
+        self.emit("    // integer constant (which an interned type may hold): then")
+        self.emit("    // duplicate_ttype() copies interned types too.")
+        self.emit("    static constexpr bool rewrites_types() {")
+        conds = ["!std::is_same_v<decltype(&StructType::duplicate_%s), "
+            "decltype(&BaseExprStmtDuplicator::duplicate_%s)>" % (n, n)
+            for n in self.ttype_names + ["IntegerConstant"]]
+        self.emit("        return " + "\n            || ".join(conds) + ";")
+        self.emit("    }")
+        self.emit("")
         for line, level in self.duplicate_case_stmt:
             self.emit(line, level=level)
         for line, level in self.duplicate_type_stmt:
@@ -1363,6 +1416,7 @@ class ExprStmtDuplicatorVisitor(ASDLVisitor):
             self.duplicate_expr.append(("    return down_cast<ASR::expr_t>(self().duplicate_%s(down_cast<ASR::%s_t>(x)));" % (name, name), 3))
             self.duplicate_expr.append(("    }", 2))
         elif self.is_ttype:
+            self.ttype_names.append(name)
             self.duplicate_ttype.append(("    case ASR::ttypeType::%s: {" % name, 2))
             self.duplicate_ttype.append(("    return down_cast<ASR::ttype_t>(self().duplicate_%s(down_cast<ASR::%s_t>(x)));" % (name, name), 3))
             self.duplicate_ttype.append(("    }", 2))
@@ -1401,7 +1455,8 @@ class ExprStmtDuplicatorVisitor(ASDLVisitor):
             field.type == "rank_stmt" or
             field.type == "omp_clause" or
             field.type == "ttype" or
-            field.type == "dimension"):
+            field.type == "dimension" or
+            field.type == "dtio_binding"):
             level = 2
             if field.seq:
                 pointer_char = ''
@@ -1411,6 +1466,7 @@ class ExprStmtDuplicatorVisitor(ASDLVisitor):
                     field.type != "alloc_arg" and
                     field.type != "reduction_expr" and
                     field.type != "dimension" and
+                    field.type != "dtio_binding" and
                     field.type != "do_loop_head"):
                     pointer_char = '*'
                 self.emit("Vec<%s_t%s> m_%s;" % (field.type, pointer_char, field.name), level)
@@ -1472,6 +1528,8 @@ class ExprStmtDuplicatorVisitor(ASDLVisitor):
                     self.emit("    check_copy.m_left_extent = self().duplicate_expr(x->m_%s[i].m_left_extent);"%(field.name), level)
                     self.emit("    check_copy.m_right_extent = self().duplicate_expr(x->m_%s[i].m_right_extent);"%(field.name), level)
                     self.emit("    m_%s.push_back(al, check_copy);"%(field.name), level)
+                elif field.type == "dtio_binding":
+                    self.emit("    m_%s.push_back(al, x->m_%s[i]);"%(field.name, field.name), level)
                 elif field.type == "dimension":
                     self.emit("    ASR::dimension_t dim_copy;", level)
                     self.emit("    dim_copy.loc = x->m_%s[i].loc;"%(field.name), level)
@@ -1550,7 +1608,9 @@ class ExprBaseReplacerVisitor(ASDLVisitor):
         self.replace_expr.append(("    switch(x->type) {", 1))
 
         self.replace_ttype.append(("    void replace_ttype(ASR::ttype_t* x) {", 0))
-        self.replace_ttype.append(("    if( !x ) {", 1))
+        # An interned type holds only constants and is shared, so there is
+        # nothing in it to replace, and it must not be changed in place.
+        self.replace_ttype.append(("    if( !x || x->intern_id != 0 ) {", 1))
         self.replace_ttype.append(("    return ;", 2))
         self.replace_ttype.append(("    }", 1))
         self.replace_ttype.append(("", 0))
@@ -2620,6 +2680,9 @@ class ASRTextSerializationVisitorVisitor(ASDLVisitor):
             assert not field.seq and not field.opt
             if cons_name == "RealConstant" and field.name == "r":
                 self.emit("self().write_real_constant(x);", 2)
+            elif cons_name == "ComplexConstant":
+                self.emit("self().write_complex_constant_part(x, x.m_%s);"
+                    % field.name, 2)
             else:
                 self.emit("self().write_float(x.m_%s);" % field.name, 2)
         elif field.type == "bool":
@@ -3033,6 +3096,9 @@ class ASRSymbolHelperVisitor(ASDLVisitor):
 # stored in `type`. `type` therefore has to precede `r` on the wire. The kind
 # dependent transfer itself lives in write_real()/read_real() in
 # serialization.cpp.
+#
+# ComplexConstant: the same holds for the `re` and `im` parts of a `complex(16)`
+# value, which are written and read by write_complex_part()/read_complex_part().
 serialization_overrides = {
     "RealConstant": {
         "order": ["type", "r"],
@@ -3040,6 +3106,19 @@ serialization_overrides = {
             "r": {
                 "write": "self().write_real(x.m_r, x.m_type);",
                 "read": "double m_r = self().read_real(m_type);",
+            },
+        },
+    },
+    "ComplexConstant": {
+        "order": ["type", "re", "im"],
+        "fields": {
+            "re": {
+                "write": "self().write_complex_part(x.m_re, x.m_type);",
+                "read": "double m_re = self().read_complex_part(m_type);",
+            },
+            "im": {
+                "write": "self().write_complex_part(x.m_im, x.m_type);",
+                "read": "double m_im = self().read_complex_part(m_type);",
             },
         },
     },
@@ -3128,7 +3207,16 @@ class SerializationVisitorVisitor(ASDLVisitor):
         self.emit("{")
         self.emit("private:")
         self.emit(  "StructType& self() { return static_cast<StructType&>(*this); }", 1)
+        self.emit(  "uint32_t previous_loc_first = 0;", 1)
         self.emit("public:")
+        # Nodes are written in source order, mostly, so the start of a
+        # location is written relative to the previous one and its end
+        # relative to its start: small numbers that take one or two bytes.
+        self.emit(  "void write_location(const Location &loc) {", 1)
+        self.emit(    "self().write_int64(zigzag_encode((int64_t)loc.first - (int64_t)previous_loc_first));", 2)
+        self.emit(    "self().write_int64(zigzag_encode((int64_t)loc.last - (int64_t)loc.first));", 2)
+        self.emit(    "previous_loc_first = loc.first;", 2)
+        self.emit(  "}", 1)
         self.mod = mod
         super(SerializationVisitorVisitor, self).visitModule(mod)
         self.emit("};")
@@ -3155,11 +3243,9 @@ class SerializationVisitorVisitor(ASDLVisitor):
         self.emit("void visit_%s(const %s_t &x) {" % (name, name), 1)
         if cons:
             self.emit(    'self().write_int8(x.base.type);', 2)
-            self.emit(    'self().write_int64(x.base.base.loc.first);', 2)
-            self.emit(    'self().write_int64(x.base.base.loc.last);', 2)
+            self.emit(    'self().write_location(x.base.base.loc);', 2)
         else:
-            self.emit(    'self().write_int64(x.loc.first);', 2)
-            self.emit(    'self().write_int64(x.loc.last);', 2)
+            self.emit(    'self().write_location(x.loc);', 2)
         self.used = False
         for n, field in enumerate(serialization_fields(name, fields)):
             self.visitField(field, cons, name)
@@ -3335,6 +3421,7 @@ class DeserializationVisitorVisitor(ASDLVisitor):
         self.emit(  "Allocator &al;", 1)
         self.emit(  "bool load_symtab_id;", 1)
         self.emit(  "uint32_t offset = 0;", 1)
+        self.emit(  "uint32_t previous_loc_first = 0;", 1)
         self.emit(  "std::map<uint64_t,SymbolTable*> id_symtab_map;", 1)
         self.emit(  r"DeserializationBaseVisitor(Allocator &al, bool load_symtab_id, uint32_t offset) : al{al}, load_symtab_id{load_symtab_id}, offset{offset} {}", 1)
         # Location positions are uint32_t but serialized as 64-bit integers.
@@ -3346,6 +3433,27 @@ class DeserializationVisitorVisitor(ASDLVisitor):
         self.emit(      'throw LCompilersException("Location position out of range in deserialization");', 3)
         self.emit(    "}", 2)
         self.emit(    "return static_cast<uint32_t>(position) + position_offset;", 2)
+        self.emit(  "}", 1)
+        # Counterpart of SerializationBaseVisitor::write_location().
+        self.emit(  "Location read_location() {", 1)
+        # A difference of two positions fits in 33 bits; checking that first
+        # keeps the sums below from overflowing on a corrupt file.
+        self.emit(    "int64_t d_first = zigzag_decode(self().read_int64());", 2)
+        self.emit(    "int64_t d_last = zigzag_decode(self().read_int64());", 2)
+        self.emit(    "const int64_t max_d = std::numeric_limits<uint32_t>::max();", 2)
+        self.emit(    "if (d_first < -max_d || d_first > max_d || d_last < -max_d || d_last > max_d) {", 2)
+        self.emit(      'throw LCompilersException("Location position out of range in deserialization");', 3)
+        self.emit(    "}", 2)
+        self.emit(    "int64_t first = (int64_t)previous_loc_first + d_first;", 2)
+        self.emit(    "int64_t last = first + d_last;", 2)
+        self.emit(    "if (first < 0 || first > max_d || last < 0 || last > max_d) {", 2)
+        self.emit(      'throw LCompilersException("Location position out of range in deserialization");', 3)
+        self.emit(    "}", 2)
+        self.emit(    "previous_loc_first = static_cast<uint32_t>(first);", 2)
+        self.emit(    "Location loc;", 2)
+        self.emit(    "loc.first = static_cast<uint32_t>(first) + offset;", 2)
+        self.emit(    "loc.last = static_cast<uint32_t>(last) + offset;", 2)
+        self.emit(    "return loc;", 2)
         self.emit(  "}", 1)
         self.emit(  "decltype(SymbolTable::counter) symtab_counter_from_serialized(uint64_t counter) {", 1)
         self.emit(    "if (counter > std::numeric_limits<decltype(SymbolTable::counter)>::max()) {", 2)
@@ -3404,8 +3512,7 @@ class DeserializationVisitorVisitor(ASDLVisitor):
     def visitProduct(self, prod, name):
         self.emit("%s_t deserialize_%s() {" % (name, name), 1)
         self.emit(  '%s_t x;' % (name), 2)
-        self.emit(  'x.loc.first = read_location_position(offset);', 2)
-        self.emit(  'x.loc.last = read_location_position(offset);', 2)
+        self.emit(  'x.loc = read_location();', 2)
         for field in serialization_fields(name, prod.fields):
             if field.seq:
                 assert not field.opt
@@ -3467,8 +3574,11 @@ class DeserializationVisitorVisitor(ASDLVisitor):
                     if field.type == "symbol":
                         rhs = "self().read_symbol()"
                     else:
-                        rhs = "down_cast<%s_t>(deserialize_%s())" % (field.type,
-                            field.type)
+                        # self() so a derived visitor's deserialize_ttype
+                        # (module-file type interning) is reached. A direct
+                        # call would bind to this base method.
+                        rhs = "down_cast<%s_t>(self().deserialize_%s())" % (
+                            field.type, field.type)
                 if field.opt:
                     self.emit('if (present) {', 3)
                 self.emit('x.m_%s = %s;' % (field.name, rhs), 4)
@@ -3654,9 +3764,7 @@ class DeserializationVisitorVisitor(ASDLVisitor):
                                 lines.append("}")
                     field_args[f.name] = ["m_%s" % (f.name)]
 
-        self.emit(    'Location loc;', 2)
-        self.emit(    'loc.first = read_location_position(offset);', 2)
-        self.emit(    'loc.last = read_location_position(offset);', 2)
+        self.emit(    'Location loc = read_location();', 2)
         for line in lines:
             self.emit(line, 2)
         args = ["al", "loc"]
@@ -3665,12 +3773,342 @@ class DeserializationVisitorVisitor(ASDLVisitor):
         self.emit(    'return %s::make_%s_t(%s);' % (subs["MOD"], name, ", ".join(args)), 2)
         self.emit("}", 1)
 
+class TypeInternVisitor(ASDLVisitor):
+    """Generates the structural hash, equality and copy of `ttype` nodes used
+    by the type table (asr_type_table.cpp).
+
+    A type is interned when everything it contains is a value: its child types
+    are interned, and each expression in it is absent or an IntegerConstant.
+    Such a type is never rewritten in place, so equal types can share one
+    node. A type with any other expression (such as a dimension that names a
+    variable) is allocated per occurrence, as before."""
+
+    # A procedure's signature is changed in place as the procedure is
+    # analyzed (its ABI, deftype and argument types), and is rarely equal to
+    # another one, so it is not interned. Its argument types are.
+    not_interned = {"FunctionType"}
+
+    def visitModule(self, mod):
+        self.mod = mod
+        self.cons = []
+        super(TypeInternVisitor, self).visitModule(mod)
+        self.emit_helpers()
+        self.emit_switch("bool", "ttype_internable", "const ttype_t *t",
+            self.internable)
+        self.emit_switch("uint64_t", "ttype_intern_hash", "const ttype_t *t",
+            self.hash)
+        self.emit_switch("bool", "ttype_intern_equal_same_kind",
+            "const ttype_t *t, const ttype_t *u", self.equal)
+        self.emit("inline bool ttype_intern_equal(const ttype_t *t, "
+            "const ttype_t *u) {")
+        self.emit("return t->type == u->type && "
+            "ttype_intern_equal_same_kind(t, u);", 1)
+        self.emit("}")
+        self.emit("")
+        self.emit_switch("ttype_t*", "ttype_intern_copy",
+            "Allocator &al, const ttype_t *t", self.copy)
+        self.emit_switch("ttype_t*", "ttype_heap_copy",
+            "Allocator &al, const ttype_t *t", self.heap_copy)
+        self.emit_switch("ttype_t*", "ttype_mutable_copy_impl",
+            "Allocator &al, const ttype_t *t", self.mutable_copy)
+        self.emit_intern_tree()
+
+    def visitType(self, tp):
+        if tp.name == "ttype":
+            for cons in tp.value.types:
+                self.cons.append(cons)
+
+    def check_field(self, cons, f):
+        known = {"ttype", "expr", "dimension", "symbol", "identifier",
+            "string", "int", "bool"}
+        if f.type in known or f.type in simple_sums:
+            return
+        raise Exception("TypeInternVisitor: unsupported field %s.%s of type %s"
+            % (cons.name, f.name, f.type))
+
+    def emit_helpers(self):
+        self.emit("// Hash combination for interned types (FxHash-like).")
+        self.emit("inline uint64_t intern_mix(uint64_t h, uint64_t v) {")
+        self.emit("return (((h << 5) | (h >> 59)) ^ v) * 0x517cc1b727220a95ULL;", 1)
+        self.emit("}")
+        self.emit("")
+        self.emit("inline uint64_t intern_hash_str(const char *s) {")
+        self.emit("if (s == nullptr) return 0x9e3779b97f4a7c15ULL;", 1)
+        self.emit("uint64_t h = 0xcbf29ce484222325ULL;", 1)
+        self.emit("for (; *s; s++) h = (h ^ (unsigned char)*s) * 0x100000001b3ULL;", 1)
+        self.emit("return h;", 1)
+        self.emit("}")
+        self.emit("")
+        self.emit("inline bool intern_str_equal(const char *a, const char *b) {")
+        self.emit("if (a == nullptr || b == nullptr) return a == b;", 1)
+        self.emit("return std::strcmp(a, b) == 0;", 1)
+        self.emit("}")
+        self.emit("")
+        self.emit("inline char* intern_str_copy(Allocator &al, const char *s) {")
+        self.emit("if (s == nullptr) return nullptr;", 1)
+        self.emit("size_t n = std::strlen(s) + 1;", 1)
+        self.emit("char *r = al.allocate<char>(n);", 1)
+        self.emit("std::memcpy(r, s, n);", 1)
+        self.emit("return r;", 1)
+        self.emit("}")
+        self.emit("")
+        self.emit("// An expression an interned type may hold: absent, or an "
+            "integer constant")
+        self.emit("// of an interned type.")
+        self.emit("inline bool intern_expr_ok(const expr_t *e) {")
+        self.emit("if (e == nullptr) return true;", 1)
+        self.emit("if (e->type != exprType::IntegerConstant) return false;", 1)
+        self.emit("const ttype_t *t = ((const IntegerConstant_t*)e)->m_type;", 1)
+        self.emit("return t != nullptr && t->intern_id != 0;", 1)
+        self.emit("}")
+        self.emit("")
+        self.emit("inline uint64_t intern_expr_hash(const expr_t *e) {")
+        self.emit("if (e == nullptr) return 0x2545f4914f6cdd1dULL;", 1)
+        self.emit("const IntegerConstant_t *c = (const IntegerConstant_t*)e;", 1)
+        self.emit("uint64_t h = intern_mix(0x27d4eb2f165667c5ULL, (uint64_t)c->m_n);", 1)
+        self.emit("h = intern_mix(h, (uint64_t)(uintptr_t)c->m_type);", 1)
+        self.emit("return intern_mix(h, (uint64_t)c->m_intboz_type);", 1)
+        self.emit("}")
+        self.emit("")
+        self.emit("inline bool intern_expr_equal(const expr_t *a, const expr_t *b) {")
+        self.emit("if (a == nullptr || b == nullptr) return a == b;", 1)
+        self.emit("const IntegerConstant_t *x = (const IntegerConstant_t*)a;", 1)
+        self.emit("const IntegerConstant_t *y = (const IntegerConstant_t*)b;", 1)
+        self.emit("return x->m_n == y->m_n && x->m_type == y->m_type", 1)
+        self.emit("&& x->m_intboz_type == y->m_intboz_type;", 2)
+        self.emit("}")
+        self.emit("")
+        self.emit("inline expr_t* intern_expr_copy(Allocator &al, const expr_t *e) {")
+        self.emit("if (e == nullptr) return nullptr;", 1)
+        self.emit("const IntegerConstant_t *c = (const IntegerConstant_t*)e;", 1)
+        self.emit("return (expr_t*)make_IntegerConstant_t(al, e->base.loc, c->m_n,", 1)
+        self.emit("c->m_type, c->m_intboz_type);", 2)
+        self.emit("}")
+        self.emit("")
+
+    def emit_switch(self, ret, fname, params, body):
+        self.emit("inline %s %s(%s) {" % (ret, fname, params))
+        self.emit("switch (t->type) {", 1)
+        for cons in self.cons:
+            for f in cons.fields:
+                self.check_field(cons, f)
+            self.emit("case ttypeType::%s: {" % cons.name, 2)
+            # Not every body reads the fields of the node.
+            self.emit("const %s_t *x = (const %s_t*)t;" % (cons.name,
+                cons.name), 3)
+            self.emit("(void)x;", 3)
+            if "const ttype_t *u" in params:
+                self.emit("const %s_t *y = (const %s_t*)u;" % (cons.name,
+                    cons.name), 3)
+                self.emit("(void)y;", 3)
+            body(cons)
+            self.emit("}", 2)
+        self.emit("}", 1)
+        self.emit('throw LCompilersException("%s: unknown type");' % fname, 1)
+        self.emit("}")
+        self.emit("")
+
+    def internable(self, cons):
+        if cons.name in self.not_interned:
+            self.emit("return false;", 3)
+            return
+        conds = []
+        for f in cons.fields:
+            m = "x->m_%s" % f.name
+            if f.type == "ttype":
+                if f.seq:
+                    # A placeholder may give a count without the array.
+                    conds.append("(x->n_%s == 0 || %s != nullptr)" % (f.name, m))
+                    conds.append("std::all_of(%s, %s + x->n_%s, "
+                        "[](ttype_t *c) { return c != nullptr && c->intern_id != 0; })"
+                        % (m, m, f.name))
+                elif f.opt:
+                    conds.append("(%s == nullptr || %s->intern_id != 0)" % (m, m))
+                else:
+                    conds.append("(%s != nullptr && %s->intern_id != 0)" % (m, m))
+            elif f.type == "expr":
+                assert not f.seq
+                conds.append("intern_expr_ok(%s)" % m)
+            elif f.type == "dimension":
+                assert f.seq
+                conds.append("(x->n_%s == 0 || %s != nullptr)" % (f.name, m))
+                conds.append("std::all_of(%s, %s + x->n_%s, "
+                    "[](const dimension_t &d) { return intern_expr_ok(d.m_start) "
+                    "&& intern_expr_ok(d.m_length); })" % (m, m, f.name))
+        if conds:
+            self.emit("return %s;" % "\n                && ".join(conds), 3)
+        else:
+            self.emit("return true;", 3)
+
+    def hash(self, cons):
+        self.emit("uint64_t h = intern_mix(0, (uint64_t)ttypeType::%s);"
+            % cons.name, 3)
+        for f in cons.fields:
+            m = "x->m_%s" % f.name
+            if f.seq:
+                self.emit("h = intern_mix(h, (uint64_t)x->n_%s);" % f.name, 3)
+                self.emit("for (size_t i = 0; i < x->n_%s; i++) {" % f.name, 3)
+                if f.type in ("ttype", "symbol"):
+                    self.emit("h = intern_mix(h, (uint64_t)(uintptr_t)%s[i]);" % m, 4)
+                elif f.type == "dimension":
+                    self.emit("h = intern_mix(h, intern_expr_hash(%s[i].m_start));" % m, 4)
+                    self.emit("h = intern_mix(h, intern_expr_hash(%s[i].m_length));" % m, 4)
+                elif f.type in ("identifier", "string"):
+                    self.emit("h = intern_mix(h, intern_hash_str(%s[i]));" % m, 4)
+                else:
+                    raise Exception("unsupported sequence %s.%s" % (cons.name, f.name))
+                self.emit("}", 3)
+            elif f.type in ("ttype", "symbol"):
+                self.emit("h = intern_mix(h, (uint64_t)(uintptr_t)%s);" % m, 3)
+            elif f.type == "expr":
+                self.emit("h = intern_mix(h, intern_expr_hash(%s));" % m, 3)
+            elif f.type in ("identifier", "string"):
+                self.emit("h = intern_mix(h, intern_hash_str(%s));" % m, 3)
+            else:
+                self.emit("h = intern_mix(h, (uint64_t)%s);" % m, 3)
+        self.emit("return h;", 3)
+
+    def equal(self, cons):
+        for f in cons.fields:
+            a = "x->m_%s" % f.name
+            b = "y->m_%s" % f.name
+            if f.seq:
+                self.emit("if (x->n_%s != y->n_%s) return false;" % (f.name,
+                    f.name), 3)
+                self.emit("for (size_t i = 0; i < x->n_%s; i++) {" % f.name, 3)
+                if f.type in ("ttype", "symbol"):
+                    self.emit("if (%s[i] != %s[i]) return false;" % (a, b), 4)
+                elif f.type == "dimension":
+                    self.emit("if (!intern_expr_equal(%s[i].m_start, %s[i].m_start)"
+                        " || !intern_expr_equal(%s[i].m_length, %s[i].m_length))"
+                        " return false;" % (a, b, a, b), 4)
+                elif f.type in ("identifier", "string"):
+                    self.emit("if (!intern_str_equal(%s[i], %s[i])) return false;"
+                        % (a, b), 4)
+                self.emit("}", 3)
+            elif f.type == "expr":
+                self.emit("if (!intern_expr_equal(%s, %s)) return false;" % (a, b), 3)
+            elif f.type in ("identifier", "string"):
+                self.emit("if (!intern_str_equal(%s, %s)) return false;" % (a, b), 3)
+            else:
+                self.emit("if (%s != %s) return false;" % (a, b), 3)
+        self.emit("return true;", 3)
+
+    def copy(self, cons):
+        self.emit("%s_t *n = al.make_new<%s_t>(*x);" % (cons.name, cons.name), 3)
+        for f in cons.fields:
+            m = "n->m_%s" % f.name
+            if f.seq:
+                elem = {"ttype": "ttype_t*", "symbol": "symbol_t*",
+                    "dimension": "dimension_t", "identifier": "char*",
+                    "string": "char*"}[f.type]
+                self.emit("%s = al.allocate<%s>(x->n_%s);" % (m, elem, f.name), 3)
+                self.emit("for (size_t i = 0; i < x->n_%s; i++) {" % f.name, 3)
+                if f.type == "dimension":
+                    self.emit("%s[i] = x->m_%s[i];" % (m, f.name), 4)
+                    self.emit("%s[i].m_start = intern_expr_copy(al, x->m_%s[i].m_start);"
+                        % (m, f.name), 4)
+                    self.emit("%s[i].m_length = intern_expr_copy(al, x->m_%s[i].m_length);"
+                        % (m, f.name), 4)
+                elif f.type in ("identifier", "string"):
+                    self.emit("%s[i] = intern_str_copy(al, x->m_%s[i]);" % (m, f.name), 4)
+                else:
+                    self.emit("%s[i] = x->m_%s[i];" % (m, f.name), 4)
+                self.emit("}", 3)
+            elif f.type == "expr":
+                self.emit("%s = intern_expr_copy(al, x->m_%s);" % (m, f.name), 3)
+            elif f.type in ("identifier", "string"):
+                self.emit("%s = intern_str_copy(al, x->m_%s);" % (m, f.name), 3)
+        self.emit("return (ttype_t*)n;", 3)
+
+    def mutable_copy(self, cons):
+        # Like heap_copy, but with arrays of its own, so that an element of
+        # one can be set without changing the type it was copied from.
+        self.emit("%s_t *n = al.make_new<%s_t>(*x);" % (cons.name, cons.name), 3)
+        self.emit("n->base.intern_id = 0;", 3)
+        self.emit("n->base.intern_hash = 0;", 3)
+        for f in cons.fields:
+            if f.seq:
+                m = "n->m_%s" % f.name
+                elem = {"ttype": "ttype_t*", "symbol": "symbol_t*",
+                    "dimension": "dimension_t", "identifier": "char*",
+                    "string": "char*"}[f.type]
+                self.emit("if (x->m_%s != nullptr) {" % f.name, 3)
+                self.emit("%s = al.allocate<%s>(x->n_%s);" % (m, elem, f.name), 4)
+                self.emit("std::copy(x->m_%s, x->m_%s + x->n_%s, %s);"
+                    % (f.name, f.name, f.name, m), 4)
+                self.emit("}", 3)
+        self.emit("return (ttype_t*)n;", 3)
+
+    def emit_intern_tree(self):
+        self.emit("inline ttype_t* ttype_intern_tree_impl(Allocator &al, ttype_t *t,")
+        self.emit("ttype_t* (*intern_node)(Allocator&, ttype_t*));", 2)
+        self.emit("")
+        self.emit("// The type of an integer constant in a type is interned, so that the")
+        self.emit("// type holding it can be. The new type is equal to the old one.")
+        self.emit("inline void intern_tree_expr(Allocator &al, expr_t *e,")
+        self.emit("ttype_t* (*intern_node)(Allocator&, ttype_t*)) {", 2)
+        self.emit("if (e == nullptr || e->type != exprType::IntegerConstant) return;", 1)
+        self.emit("IntegerConstant_t *c = (IntegerConstant_t*)e;", 1)
+        self.emit("ttype_t *u = ttype_intern_tree_impl(al, c->m_type, intern_node);", 1)
+        self.emit("if (u != c->m_type) c->m_type = u;", 1)
+        self.emit("}")
+        self.emit("")
+        self.emit("// Interns the child types of the mutable node `t`, then `t`.")
+        self.emit("inline ttype_t* ttype_intern_tree_impl(Allocator &al, ttype_t *t,")
+        self.emit("ttype_t* (*intern_node)(Allocator&, ttype_t*)) {", 2)
+        self.emit("if (t == nullptr || t->intern_id != 0) return t;", 1)
+        self.emit("switch (t->type) {", 1)
+        for cons in self.cons:
+            fields = [f for f in cons.fields
+                if f.type in ("ttype", "expr", "dimension")]
+            self.emit("case ttypeType::%s: {" % cons.name, 2)
+            if fields:
+                self.emit("%s_t *x = (%s_t*)t;" % (cons.name, cons.name), 3)
+            for f in fields:
+                m = "x->m_%s" % f.name
+                if f.type == "expr":
+                    assert not f.seq
+                    self.emit("intern_tree_expr(al, %s, intern_node);" % m, 3)
+                elif f.type == "dimension":
+                    assert f.seq
+                    self.emit("for (size_t i = 0; %s != nullptr && i < x->n_%s; i++) {"
+                        % (m, f.name), 3)
+                    self.emit("intern_tree_expr(al, %s[i].m_start, intern_node);" % m, 4)
+                    self.emit("intern_tree_expr(al, %s[i].m_length, intern_node);" % m, 4)
+                    self.emit("}", 3)
+                elif f.seq:
+                    # A placeholder may give a count without the array.
+                    self.emit("for (size_t i = 0; %s != nullptr && i < x->n_%s; i++) {"
+                        % (m, f.name), 3)
+                    self.emit("ttype_t *c = ttype_intern_tree_impl(al, %s[i], intern_node);" % m, 4)
+                    # The array may be shared with the node this one was
+                    # copied from, so it is written only when it changes.
+                    self.emit("if (c != %s[i]) %s[i] = c;" % (m, m), 4)
+                    self.emit("}", 3)
+                else:
+                    self.emit("%s = ttype_intern_tree_impl(al, %s, intern_node);" % (m, m), 3)
+            self.emit("break;", 3)
+            self.emit("}", 2)
+        self.emit("}", 1)
+        self.emit("return intern_node(al, t);", 1)
+        self.emit("}")
+        self.emit("")
+
+    def heap_copy(self, cons):
+        self.emit("%s_t *n = al.make_new<%s_t>(*x);" % (cons.name, cons.name), 3)
+        self.emit("n->base.intern_id = 0;", 3)
+        self.emit("n->base.intern_hash = 0;", 3)
+        self.emit("return (ttype_t*)n;", 3)
+
+
 class ExprTypeVisitor(ASDLVisitor):
 
     def __init__(self, stream, data):
         self.replace_expr = []
         self.is_expr = False
         self.is_product = False
+        self.field_cases = []
         super(ExprTypeVisitor, self).__init__(stream, data)
 
     def emit(self, line, level=0, new_line=True):
@@ -3691,6 +4129,19 @@ static inline ASR::ttype_t* expr_type0(const ASR::expr_t *f)
         super(ExprTypeVisitor, self).visitModule(mod)
 
         self.emit("""        default : throw LCompilersException("Not implemented");
+    }
+}
+
+// The field of `f` that holds its type, or nullptr if the type is not stored
+// in `f` (a Var takes it from its symbol). Types are shared, so a type is
+// changed by storing a new one here.
+static inline ASR::ttype_t** expr_type_field(ASR::expr_t *f)
+{
+    LCOMPILERS_ASSERT(f != nullptr);
+    switch (f->type) {""")
+        for line in self.field_cases:
+            self.emit(line, 2)
+        self.emit("""        default : return nullptr;
     }
 }
 """)
@@ -3742,6 +4193,9 @@ static inline ASR::ttype_t* expr_type0(const ASR::expr_t *f)
         else:
             self.emit("case ASR::exprType::%s: { return ((ASR::%s_t*)f)->m_type; }"\
                     % (name, name), 2, new_line=False)
+            self.field_cases.append(
+                "case ASR::exprType::%s: { return &((ASR::%s_t*)f)->m_type; }"
+                % (name, name))
         self.emit("")
 
     def visitField(self, field):
@@ -3938,6 +4392,7 @@ HEAD_VISITOR = r"""#pragma once
 
 #include <cstring>
 #include <limits>
+#include <type_traits>
 
 #include <libasr/alloc.h>
 #include <libasr/location.h>
@@ -3998,6 +4453,7 @@ asr_visitor_files = [
         ("expr_call_replacer", CallReplacerOnExpressionsVisitor),
         ("expr_type", ExprTypeVisitor),
         ("expr_value", ExprValueVisitor),
+        ("type_intern", TypeInternVisitor),
         ("walk", ASTWalkVisitorVisitor),
     ]
 

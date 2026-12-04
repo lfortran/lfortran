@@ -1,0 +1,5 @@
+C preprocessor error: #error nested include oops
+ --> tests/errors/cpp_include_err2_inner.h:4:1
+  |
+4 | #error nested include oops
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^ 

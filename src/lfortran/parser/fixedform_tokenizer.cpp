@@ -1360,6 +1360,15 @@ struct FixedFormRecursiveDescent {
             return true;
         }
 
+        // `nullify(p)` and `nullify (p)` (prescanned to `nullify(p)`, any
+        // case). Assignments such as `nullify = 1` or `nullify(i) = 1`
+        // were already handled above.
+        if (next_is(cur, "nullify")) {
+            push_token_advance(cur, "nullify");
+            tokenize_line(cur);
+            return true;
+        }
+
         if (next_is(cur, "goto")) {
             push_token_advance(cur, "goto");
             tokenize_line(cur);
@@ -2173,6 +2182,12 @@ struct FixedFormRecursiveDescent {
         if (l != -1) {
             push_token_no_advance(cur, "continue");
             push_token_no_advance(cur, "\n");
+        }
+        if (next_is(cur, "contains")) {
+            push_token_advance(cur, "contains");
+            push_token_no_advance(cur, "\n");
+            next_line(cur);
+            while(lex_procedure(cur));
         }
         if (next_is(cur, "endfunction")) {
             push_token_advance(cur, "endfunction");

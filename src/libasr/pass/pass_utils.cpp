@@ -93,26 +93,21 @@ namespace LCompilers {
         }
 
         ASR::ttype_t* set_dim_rank(ASR::ttype_t* x_type, ASR::dimension_t*& m_dims, int& n_dims,
-                                    bool create_new, Allocator* al) {
+                                    Allocator& al) {
             ASR::ttype_t* new_type = nullptr;
             ASR::ttype_t* t2 = ASRUtils::type_get_past_pointer(x_type);
             switch( t2->type ) {
                 case ASR::ttypeType::Array: {
                     ASR::Array_t* array_t = ASR::down_cast<ASR::Array_t>(t2);
-                    if( create_new ) {
-                        new_type = ASRUtils::make_Array_t_util(*al,
-                            x_type->base.loc, array_t->m_type, m_dims, n_dims);
-                    } else {
-                        array_t->n_dims = n_dims;
-                        array_t->m_dims = m_dims;
-                    }
+                    new_type = ASRUtils::make_Array_t_util(al,
+                        x_type->base.loc, array_t->m_type, m_dims, n_dims);
                 }
                 default:
                     break;
             }
 
             if (ASR::is_a<ASR::Pointer_t>(*x_type)) {
-                new_type = ASRUtils::TYPE(ASR::make_Pointer_t(*al, x_type->base.loc,
+                new_type = ASRUtils::TYPE(ASR::make_Pointer_t(al, x_type->base.loc,
                     ASRUtils::type_get_past_allocatable(new_type)));
             }
 
@@ -318,10 +313,10 @@ namespace LCompilers {
                 // actually comes from, and index that one instead.
                 bool inherits_shape_from_base =
                     ASR::is_a<ASR::StructInstanceMember_t>(*tmp->m_v) &&
-                    !ASR::is_a<ASR::Array_t>(*ASRUtils::type_get_past_allocatable(
+                    !ASR::is_a<ASR::Array_t>(*ASRUtils::type_get_past_allocatable_pointer(
                         ASRUtils::symbol_type(ASR::down_cast<ASR::StructInstanceMember_t>(
                             tmp->m_v)->m_m)));
-                if(ASR::is_a<ASR::Array_t>(*ASRUtils::type_get_past_allocatable(ASRUtils::expr_type(tmp->m_v))) &&
+                if(ASR::is_a<ASR::Array_t>(*ASRUtils::type_get_past_allocatable_pointer(ASRUtils::expr_type(tmp->m_v))) &&
                    !inherits_shape_from_base){
                     arr_expr = tmp->m_v;
                     array_ref_container_node = &(tmp->m_v);
@@ -459,7 +454,7 @@ namespace LCompilers {
                                         PassUtils::get_bound(sibling, i + 1, "ubound", al));
                 new_m_dims.push_back(al, new_m_dim);
             }
-            return PassUtils::set_dim_rank(sibling_type, new_m_dims.p, ndims, true, &al);
+            return PassUtils::set_dim_rank(sibling_type, new_m_dims.p, ndims, al);
         }
 
         bool is_args_contains_allocatable(ASR::expr_t* x) {
@@ -524,15 +519,6 @@ namespace LCompilers {
             ASR::ttype_t* var_type = nullptr;
             var_type = get_matching_type(sibling, al);
             return create_var(counter, suffix, loc, var_type, al, current_scope);
-        }
-
-        void fix_dimension(ASR::Cast_t* x, ASR::expr_t* arg_expr) {
-            ASR::ttype_t* x_type = const_cast<ASR::ttype_t*>(x->m_type);
-            ASR::ttype_t* arg_type = ASRUtils::expr_type(arg_expr);
-            ASR::dimension_t* m_dims;
-            int ndims;
-            PassUtils::get_dim_rank(arg_type, m_dims, ndims);
-            PassUtils::set_dim_rank(x_type, m_dims, ndims);
         }
 
         void create_vars(Vec<ASR::expr_t*>& vars, int n_vars, const Location& loc,
@@ -836,7 +822,7 @@ namespace LCompilers {
             }
         }
 
-        ASR::stmt_t* create_do_loop_helper_norm2(Allocator &al, const Location &loc, std::vector<ASR::expr_t*> do_loop_variables, ASR::expr_t* array, ASR::expr_t* res, int curr_idx) {
+        ASR::stmt_t* create_do_loop_helper_norm2(Allocator &al, const Location &loc, std::vector<ASR::expr_t*> do_loop_variables, ASR::expr_t* array, ASR::expr_t* res, int curr_idx, ASR::expr_t* factor) {
             ASRUtils::ASRBuilder b(al, loc);
 
             if (curr_idx == 1) {
@@ -844,40 +830,40 @@ namespace LCompilers {
                 for (size_t i = 0; i < do_loop_variables.size(); i++) {
                     vars.push_back(do_loop_variables[i]);
                 }
+                auto x = [&]() {
+                    ASR::expr_t* item = b.ArrayItem_01(array, vars);
+                    return factor ? b.Mul(item, factor) : item;
+                };
                 return b.DoLoop(do_loop_variables[curr_idx - 1], b.GetLBound(array, curr_idx), b.GetUBound(array, curr_idx), {
-                        b.Assignment(res, b.Add(res, b.Mul(b.ArrayItem_01(array, vars), b.ArrayItem_01(array, vars)))),
+                        b.Assignment(res, b.Add(res, b.Mul(x(), x()))),
                 }, nullptr);
             }
             return b.DoLoop(do_loop_variables[curr_idx - 1], b.GetLBound(array, curr_idx), b.GetUBound(array, curr_idx), {
-                create_do_loop_helper_norm2(al, loc, do_loop_variables, array, res, curr_idx - 1)
+                create_do_loop_helper_norm2(al, loc, do_loop_variables, array, res, curr_idx - 1, factor)
             }, nullptr);
         }
 
         ASR::stmt_t* create_do_loop_helper_norm2_dim(Allocator &al, const Location &loc, std::vector<ASR::expr_t*> do_loop_variables,
                     std::vector<ASR::expr_t*> res_idx, ASR::stmt_t* inner_most_do_loop,
-                    ASR::expr_t* c, ASR::expr_t* array, ASR::expr_t* res, int curr_idx, int dim, bool apply_sqrt) {
+                    ASR::expr_t* c, ASR::expr_t* array, ASR::expr_t* res, int curr_idx, int dim, ASR::stmt_t* finalize) {
             ASRUtils::ASRBuilder b(al, loc);
 
             if (curr_idx == (int) do_loop_variables.size() - 1 ||
                 (curr_idx == (int) do_loop_variables.size() - 2 &&
                     dim == (int) do_loop_variables.size())) {
-                ASR::expr_t* assign_val = c;
-                if (apply_sqrt) {
-                    ASR::ttype_t* c_type = ASRUtils::expr_type(c);
-                    assign_val = ASRUtils::EXPR(ASR::make_RealSqrt_t(al, loc, c, c_type, nullptr));
-                }
                 return b.DoLoop(do_loop_variables[curr_idx], b.GetLBound(array, curr_idx + 1), b.GetUBound(array, curr_idx + 1), {
-                    b.Assignment(c, ASRUtils::EXPR(ASR::make_RealConstant_t(al, loc, 0.0, ASRUtils::expr_type(c)))),
+                    b.Assignment(c, ASRUtils::make_RealConstant_util(al, loc, 0.0, ASRUtils::expr_type(c))),
                     inner_most_do_loop,
-                    b.Assignment(b.ArrayItem_01(res, {res_idx}), assign_val)
+                    finalize,
+                    b.Assignment(b.ArrayItem_01(res, {res_idx}), c)
                 });
             }
             if (curr_idx != dim - 1) {
                 return b.DoLoop(do_loop_variables[curr_idx], b.GetLBound(array, curr_idx + 1), b.GetUBound(array, curr_idx + 1), {
-                    create_do_loop_helper_norm2_dim(al, loc, do_loop_variables, res_idx, inner_most_do_loop, c, array, res, curr_idx + 1, dim, apply_sqrt)
+                    create_do_loop_helper_norm2_dim(al, loc, do_loop_variables, res_idx, inner_most_do_loop, c, array, res, curr_idx + 1, dim, finalize)
                 });
             } else {
-                return create_do_loop_helper_norm2_dim(al, loc, do_loop_variables, res_idx, inner_most_do_loop, c, array, res, curr_idx + 1, dim, apply_sqrt);
+                return create_do_loop_helper_norm2_dim(al, loc, do_loop_variables, res_idx, inner_most_do_loop, c, array, res, curr_idx + 1, dim, finalize);
             }
         }
 
@@ -986,7 +972,7 @@ namespace LCompilers {
             add_extent_checks(al, checks, 0, target, 1, components[0]);
             return ASRUtils::STMT(ASR::make_DebugCheckArrayBounds_t(al, loc,
                 target, components.p, components.size(), checks.p, checks.size(),
-                move_allocation));
+                move_allocation, false));
         }
 
         ASR::expr_t* make_shape_differs(Allocator &al, const Location &loc,
@@ -1253,6 +1239,13 @@ namespace LCompilers {
                     return dim_start;
                 }
                 return  zero;
+            }
+            // A section is not a whole array, so its lower bound is 1
+            // (Fortran 2018 16.9.109). ArrayBound of the section would read
+            // a descriptor; a section of a fixed-size array is not one.
+            if( bound == "lbound" && ASR::is_a<ASR::ArraySection_t>(*arr_expr) ) {
+                return ASRUtils::EXPR(ASR::make_IntegerConstant_t(
+                    al, arr_expr->base.loc, 1, int_type));
             }
             ASR::expr_t* dim_expr = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, arr_expr->base.loc, dim, int_type));
             ASR::arrayboundType bound_type = ASR::arrayboundType::LBound;
@@ -1876,7 +1869,9 @@ namespace LCompilers {
                             // use element-by-element do-loops to flatten into the 1D result
                             Vec<ASR::expr_t*> idx_vars_local;
                             Vec<ASR::stmt_t*> doloop_body;
-                            create_do_loop(al, loc, n_dims, curr_init, idx_vars_local, doloop_body,
+                            // `pts%x` counts from 1, but the body indexes `pts`: loop over the bounds of `pts`.
+                            ASR::expr_t* loop_array = ASRUtils::get_struct_member_chain_array_part(curr_init);
+                            create_do_loop(al, loc, n_dims, loop_array, idx_vars_local, doloop_body,
                                 [=, &idx_vars_local, &doloop_body, &builder, &al, &perform_cast, &cast_kind, &casted_type] () {
                                 ASR::expr_t* ref = PassUtils::create_array_ref(curr_init, idx_vars_local, al,
                                     current_scope, perform_cast, cast_kind, casted_type);

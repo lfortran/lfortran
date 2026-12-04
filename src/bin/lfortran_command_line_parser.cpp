@@ -4,6 +4,9 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdio>
+#include <cstdlib>
+#include <initializer_list>
 #include <iomanip>
 #include <iostream>
 #include <sstream>
@@ -17,8 +20,41 @@
 
 #include <bin/lfortran_command_line_parser.h>
 
+#ifdef _WIN32
+#include <io.h>
+#else
+#include <unistd.h>
+#endif
+
 namespace LCompilers::CommandLineInterface {
     namespace lc = LCompilers;
+
+    static bool is_terminal(FILE *stream) {
+#ifdef _WIN32
+        return _isatty(_fileno(stream)) != 0;
+#else
+        return isatty(fileno(stream)) != 0;
+#endif
+    }
+
+    // Any non-empty NO_COLOR turns off colors by default
+    // (https://no-color.org).
+    static bool no_color_env() {
+        const char *no_color = std::getenv("NO_COLOR");
+        return no_color != nullptr && no_color[0] != '\0';
+    }
+
+    // Whether output to `streams` is colored for `--color=<mode>`: `auto`
+    // colors only when every stream is a terminal and NO_COLOR is not set.
+    static bool resolve_colors(const std::string &mode,
+                               std::initializer_list<FILE *> streams) {
+        if (mode == "always") return true;
+        if (mode == "never" || no_color_env()) return false;
+        for (FILE *stream : streams) {
+            if (!is_terminal(stream)) return false;
+        }
+        return true;
+    }
 
     LFortranCommandLineParser::LFortranCommandLineParser(std::vector<std::string> &args)
         : args(args)
@@ -203,7 +239,7 @@ namespace LCompilers::CommandLineInterface {
 
         fast_opts.arg_file = fast_opts.arg_files[0];
         fast_opts.from_asr = endswith(fast_opts.arg_file, ".asr");
-        compiler_options.use_colors = true;
+        compiler_options.use_colors = resolve_colors(fast_opts.arg_color, {stderr});
         compiler_options.use_runtime_colors = false;
         compiler_options.indent = true;
         compiler_options.prescan = true;
@@ -262,7 +298,7 @@ namespace LCompilers::CommandLineInterface {
         app.add_option("-D", compiler_options.c_preprocessor_defines, "Define <macro>=<value> (or 1 if <value> omitted)")->allow_extra_args(false);
         app.add_flag("--version", opts.arg_version, "Display compiler version information");
         app.add_option("-W", opts.linker_flags, "Linker flags")->allow_extra_args(false);
-        app.add_option("-f", opts.f_flags, "All `-f*` flags (only -fPIC, -fPIE & -fdefault-integer-8 supported for now)")->allow_extra_args(false);
+        app.add_option("-f", opts.f_flags, "All `-f*` flags (only -fPIC, -fPIE, -fdefault-integer-8, -fdefault-real-8 & -fdefault-double-8 supported for now)")->allow_extra_args(false);
         app.add_option("-O", opts.O_flags, "Optimization level (ignored for now)")->allow_extra_args(false);
         app.add_option("--fpe-trap", fpe_traps_str, "Enable floating point exception trapping. Comma-separated list of: invalid, zero, overflow, underflow, inexact, denormal");
 
@@ -306,7 +342,13 @@ namespace LCompilers::CommandLineInterface {
             "Parse and verify standalone ASR text without running passes")->group(group_output_debugging_options);
         app.add_flag("--with-intrinsic-mods", compiler_options.po.with_intrinsic_mods, "Show intrinsic modules in ASR")->group(group_output_debugging_options);
         app.add_flag("--show-ast-f90", opts.show_ast_f90, "Show Fortran from AST for the given file and exit")->group(group_output_debugging_options);
-        app.add_flag("--no-color", opts.arg_no_color, "Turn off colored AST/ASR")->group(group_output_debugging_options);
+        app.add_flag("--no-color", opts.arg_no_color,
+            "Turn off colored diagnostics and AST/ASR (same as --color=never)")->group(group_output_debugging_options);
+        app.add_option("--color", opts.arg_color,
+            "Color diagnostics and AST/ASR: auto (on a terminal, unless NO_COLOR is set), always or never")
+            ->check(CLI::IsMember({"auto", "always", "never"}))
+            ->multi_option_policy(CLI::MultiOptionPolicy::TakeLast)
+            ->capture_default_str()->group(group_output_debugging_options);
         app.add_flag("--runtime-color", opts.arg_runtime_color, "Enable colored runtime errors")->group(group_output_debugging_options);
         app.add_flag("--no-indent", opts.arg_no_indent, "Turn off Indented print ASR/AST")->group(group_output_debugging_options);
         app.add_flag("--tree", compiler_options.po.tree, "Tree structure print ASR/AST")->group(group_output_debugging_options);
@@ -325,10 +367,12 @@ namespace LCompilers::CommandLineInterface {
         app.add_flag("--show-asm", opts.show_asm, "Show assembly for the given file and exit")->group(group_output_debugging_options);
         app.add_flag("--show-wat", opts.show_wat, "Show WAT (WebAssembly Text Format) and exit")->group(group_output_debugging_options);
         app.add_flag("--show-julia", opts.show_julia, "Show Julia translation source for the given file and exit")->group(group_output_debugging_options);
+        app.add_flag("--show-lean", opts.show_lean, "Show Lean 4 translation source for the given file and exit (prototype)")->group(group_output_debugging_options);
         app.add_flag("--show-gpu-kernel-source", opts.show_gpu_kernel_source, "Show the GPU kernel source for the backend selected by --gpu and exit")->group(group_output_debugging_options);
         app.add_flag("--show-fortran", opts.show_fortran, "Show Fortran translation source for the given file and exit")->group(group_output_debugging_options);
         app.add_flag("--show-stacktrace", compiler_options.show_stacktrace, "Show internal stacktrace on compiler errors")->group(group_output_debugging_options);
         app.add_flag("--time-report", compiler_options.time_report, "Show compilation time report")->group(group_output_debugging_options);
+        app.add_flag("--save-temps", opts.save_temps, "Keep the temporary directory of the intermediate files and print its path")->group(group_output_debugging_options);
 
 
         // Pass and transformation-related flags
@@ -347,14 +391,14 @@ namespace LCompilers::CommandLineInterface {
             ->capture_default_str()->group(group_pass_transformation_options);
 
         // Backend and code generation-related flags
-        app.add_option("--backend", opts.arg_backend, "Select a backend (llvm, c, cpp, x86, wasm, fortran, mlir)")->capture_default_str()->group(group_backend_codegen_options);
+        app.add_option("--backend", opts.arg_backend, "Select a backend (llvm, c, cpp, x86, wasm, fortran, mlir, lean)")->capture_default_str()->group(group_backend_codegen_options);
         app.add_flag("--openmp", compiler_options.openmp, "Enable openmp")->group(group_backend_codegen_options);
         app.add_flag("--openmp-lib-dir", compiler_options.openmp_lib_dir, "Pass path to openmp library")->capture_default_str()->group(group_backend_codegen_options);
         app.add_flag("--rtlib", compiler_options.rtlib, "Include the full runtime library in the LLVM output")->group(group_backend_codegen_options);
         app.add_flag("--separate-compilation", compiler_options.separate_compilation, "Generate object code into .o files")->group(group_backend_codegen_options);
         app.add_flag("--static", opts.static_link, "Create a static executable")->group(group_backend_codegen_options);
         app.add_flag("--shared", opts.shared_link, "Create a shared executable")->group(group_backend_codegen_options);
-        app.add_flag("--linker", opts.linker, "Specify the linker to be used, available options: clang or gcc")->capture_default_str()->group(group_backend_codegen_options);
+        app.add_flag("--linker", opts.linker, "Linker for the LLVM backend. The default on Linux and macOS is the built-in LLD. clang and gcc select an external compiler driver")->capture_default_str()->group(group_backend_codegen_options);
         app.add_flag("--linker-path", opts.linker_path, "Use the linker from this path")->capture_default_str()->group(group_backend_codegen_options);
         app.add_option("--target", compiler_options.target, "Generate code for the given target")->capture_default_str()->group(group_backend_codegen_options);
         app.add_option("--march", compiler_options.march, "Generate code for the selected instruction-set architecture (`native` for the host)")->group(group_backend_codegen_options);
@@ -368,6 +412,8 @@ namespace LCompilers::CommandLineInterface {
         app.add_option("--gpu", compiler_options.gpu_backend, "Enable GPU offloading for do concurrent (metal, cuda, cuda_cpu, hip)")->capture_default_str()->group(group_backend_codegen_options);
         app.add_option("--device-compiler", compiler_options.device_compiler, "Toolchain driver used to compile and link GPU device code")->capture_default_str()->group(group_backend_codegen_options);
         app.add_option("--gpu-arch", compiler_options.gpu_arch, "GPU architecture to compile device code for with --gpu=cuda (e.g. sm_120) or --gpu=hip (e.g. gfx942); defaults to the GPUs of the compiling machine")->group(group_backend_codegen_options);
+        app.add_flag("--gpu-overlap", compiler_options.gpu_overlap, "With --gpu=cuda on an sm_90 or newer GPU, let a kernel start its launch while the previous kernel of the stream still runs (programmatic dependent launch); each kernel waits for the previous one before it reads or writes memory")->group(group_backend_codegen_options);
+    app.add_flag("--gpu-lazy-init", compiler_options.gpu_lazy_init, "With --gpu=cuda, the linked program creates the CUDA context at its first CUDA call instead of when it starts")->group(group_backend_codegen_options);
         app.add_flag("--gpu-offload-omp-loops", compiler_options.po.gpu_offload_omp_loops, "Offload an `!$omp parallel do` loop onto the GPU as well")->group(group_backend_codegen_options);
         app.add_flag("--gpu-allow-cpu-fallback", compiler_options.po.gpu_allow_cpu_fallback, "Run a parallel loop that uses a construct the selected GPU does not support (real(8) on Metal, real(10) or real(16), or input/output) on the CPU with a warning instead of failing compilation")->group(group_backend_codegen_options);
         app.add_option("--gpu-loop-transforms", compiler_options.po.gpu_loop_transforms, "Loop transformations applied to device loops before offloading: all, none, or a comma separated list of fuse, swap, split, jam, skew")->capture_default_str()->group(group_backend_codegen_options);
@@ -395,12 +441,14 @@ namespace LCompilers::CommandLineInterface {
         app.add_flag("--mangle-underscore-external", compiler_options.po.mangle_underscore_external, "Mangles external symbols with underscore")->group(group_mangling_options);
 
         // Miscellaneous flags
+        app.add_flag("--clean-temp", opts.clean_temp, "Remove the temporary directories of killed compiler runs and exit")->group(group_miscellaneous_options);
         app.add_flag("--continue-compilation", compiler_options.continue_compilation, "collect error message and continue compilation")->group(group_miscellaneous_options);
         app.add_flag("--semantics-only", compiler_options.semantics_only, "do parsing and semantics, and report all the errors")->group(group_miscellaneous_options);
         app.add_flag("--print-leading-space", compiler_options.print_leading_space, "Print leading white space if format is unspecified")->group(group_miscellaneous_options);
         app.add_flag("--interactive-parse", compiler_options.interactive, "Use interactive parse")->group(group_miscellaneous_options);
         app.add_flag("--verbose", compiler_options.po.verbose, "Print debugging statements")->group(group_miscellaneous_options);
         app.add_flag("--fast", compiler_options.po.fast, "Best performance (disable strict standard compliance)")->group(group_miscellaneous_options);
+        app.add_flag("--fast-safe", compiler_options.po.fast_safe, "Optimizations of --fast, with runtime checks on")->group(group_miscellaneous_options);
         app.add_flag("--no-fast-math", compiler_options.po.no_fast_math, "Disable fast-math optimizations (preserve NaN/Inf semantics)")->group(group_miscellaneous_options);
         app.add_flag("--realloc-lhs-arrays", compiler_options.po.realloc_lhs_arrays, "Reallocate left hand side automatically for arrays")->group(group_miscellaneous_options);
         app.add_flag("--disable-realloc-lhs-arrays", disable_realloc_lhs, "Disables reallocating left hand side automatically for arrays")->group(group_miscellaneous_options);
@@ -408,8 +456,8 @@ namespace LCompilers::CommandLineInterface {
         app.add_flag("--stack-arrays", compiler_options.po.stack_arrays, "Allocate memory for arrays on stack")->group(group_miscellaneous_options);
         app.add_flag("--descriptor-index-64", compiler_options.descriptor_index_64, "Use 64-bit indices in array descriptors (implied by -fdefault-integer-8)")->group(group_miscellaneous_options);
         app.add_flag("--detect-leaks", compiler_options.detect_leaks, "Print a memory leak report")->group(group_miscellaneous_options);
-        app.add_flag("--array-bounds-checking", compiler_options.po.bounds_checking, "Enables runtime array bounds checking")->group(group_miscellaneous_options);
-        app.add_flag("--no-array-bounds-checking", disable_bounds_checking, "Disables runtime array bounds checking")->group(group_miscellaneous_options);
+        CLI::Option *array_bounds_checking = app.add_flag("--array-bounds-checking", compiler_options.po.bounds_checking, "Enables runtime array bounds checking")->group(group_miscellaneous_options);
+        CLI::Option *no_array_bounds_checking = app.add_flag("--no-array-bounds-checking", disable_bounds_checking, "Disables runtime array bounds checking")->group(group_miscellaneous_options);
         app.add_flag("--strict-array-bounds-checking", compiler_options.po.strict_bounds_checking, "Enables strict runtime array bounds checking: Array passed into subroutine must exactly match the expected size")->group(group_miscellaneous_options);
 
         // LSP specific options
@@ -520,7 +568,27 @@ namespace LCompilers::CommandLineInterface {
             );
         }
 
-        if (disable_bounds_checking || compiler_options.po.fast) {
+        if (compiler_options.po.fast && compiler_options.po.fast_safe) {
+            throw lc::LCompilersException(
+                "error: --fast and --fast-safe cannot be used together");
+        }
+        // --fast-safe is the optimization pipeline of --fast. The checks and
+        // the facts that a runtime error cannot happen stay as in Debug.
+        if (compiler_options.po.fast_safe) {
+            compiler_options.po.fast = true;
+        }
+        bool explicit_bounds_on = array_bounds_checking->count() > 0;
+        bool explicit_bounds_off = no_array_bounds_checking->count() > 0;
+        if (explicit_bounds_on && explicit_bounds_off) {
+            throw lc::LCompilersException(
+                "error: --array-bounds-checking and --no-array-bounds-checking"
+                " cannot be used together");
+        }
+        // An explicit bounds flag wins over the mode. Otherwise --fast turns
+        // every check off and --fast-safe leaves them on.
+        if (explicit_bounds_off ||
+                (!explicit_bounds_on && compiler_options.po.fast
+                    && !compiler_options.po.fast_safe)) {
             compiler_options.po.bounds_checking = false;
             compiler_options.po.strict_bounds_checking = false;
         }
@@ -529,7 +597,32 @@ namespace LCompilers::CommandLineInterface {
             compiler_options.po.realloc_lhs_arrays = false;
         }
 
-        compiler_options.use_colors = !opts.arg_no_color;
+        if (opts.arg_no_color) {
+            opts.arg_color = "never";
+        }
+        // Decided when the program runs, so that the object code does not
+        // depend on where the compiler's output goes.
+        compiler_options.use_stacktrace_colors = opts.arg_color != "never";
+        if (kernel->parsed()) {
+            // The kernel's client renders the colors: Jupyter, or the
+            // prompt, which passes the `--color` it resolved.
+            compiler_options.use_colors = resolve_colors(opts.arg_color, {});
+        } else if (opts.show_prescan || opts.show_tokens || opts.show_ast
+                || opts.show_asr || opts.show_ast_f90) {
+            // Diagnostics go to stderr, the AST/ASR to stdout.
+            compiler_options.use_colors = resolve_colors(opts.arg_color,
+                {stderr, stdout});
+        } else {
+            compiler_options.use_colors = resolve_colors(opts.arg_color,
+                {stderr});
+        }
+        // `fmt` and `mod --show-asr` color only what they write to stdout.
+        if (!opts.arg_fmt_no_color) {
+            opts.arg_fmt_no_color = !resolve_colors(opts.arg_color, {stdout});
+        }
+        if (!opts.arg_mod_no_color) {
+            opts.arg_mod_no_color = !resolve_colors(opts.arg_color, {stdout});
+        }
         compiler_options.use_runtime_colors = opts.arg_runtime_color;
         compiler_options.indent = !opts.arg_no_indent;
         compiler_options.prescan = !opts.arg_no_prescan;
@@ -537,6 +630,8 @@ namespace LCompilers::CommandLineInterface {
         compiler_options.po.openmp = compiler_options.openmp;
         compiler_options.po.c_long_double_kind
             = LCompilers::get_c_long_double_kind(compiler_options.target);
+        compiler_options.po.c_pointer_kind
+            = LCompilers::get_c_pointer_kind(compiler_options.target);
         // The passes need to know too: a module compiled into an object file
         // of its own is defined there, so a translation unit that only uses
         // it must not define anything of the module itself.
@@ -548,6 +643,7 @@ namespace LCompilers::CommandLineInterface {
             compiler_options.po.gpu_offload_metal = true;
         } else if (compiler_options.gpu_backend == "cuda") {
             compiler_options.po.gpu_offload_cuda = true;
+            compiler_options.po.gpu_cuda_warps = true;
         } else if (compiler_options.gpu_backend == "cuda_cpu") {
             // Same ASR pass and same device code generation as cuda; only the
             // toolchain that compiles and runs the device code differs.
@@ -595,6 +691,13 @@ namespace LCompilers::CommandLineInterface {
                 compiler_options.po.default_integer_kind = 8;
                 compiler_options.descriptor_index_64 = true;
                 compiler_options.po.descriptor_index_64 = true;
+            } else if (f_flag == "default-real-8") {
+                compiler_options.po.default_real_kind = 8;
+            } else if (f_flag == "default-double-8") {
+                // Accepted so a build can pass the flag. Double precision
+                // stays kind 8. -fdefault-real-8 does not promote it to
+                // kind 16.
+                compiler_options.po.default_double_kind = 8;
             } else {
                 throw lc::LCompilersException(
                     "The flag `-f" + f_flag + "` is not supported"

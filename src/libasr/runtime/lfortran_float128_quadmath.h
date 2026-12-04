@@ -61,6 +61,10 @@ extern "C" {
  */
 void lf_float128_to_str(char *buf, const uint8_t bytes[16]);
 
+/* The same with `ndigits` (at most 40) significant digits; buf must hold
+ * ndigits + 12 bytes. */
+void lf_float128_to_str_digits(char *buf, const uint8_t bytes[16], int ndigits);
+
 /*
  * lf_float128_from_str — decimal string → binary128.
  * Accepts Fortran/C notation: E/e/D/d/Q/q exponent letters.
@@ -84,6 +88,9 @@ static inline void lf_f128_to_str(char *buf, lf_float128 v) {
 lf_float128 lf_f128_from_double(double d);
 lf_float128 lf_f128_from_int64(int64_t i);
 double       lf_f128_to_double(lf_float128 v);
+/* Host long double (kind 10): exact widening, correctly rounded narrowing */
+lf_float128 lf_f128_from_long_double(long double v);
+long double  lf_f128_to_long_double(lf_float128 v);
 
 /* ── Basic arithmetic (kind-aware compile-time folding) ──────────────────── */
 lf_float128 lf_f128_add(lf_float128 a, lf_float128 b);
@@ -125,6 +132,22 @@ lf_float128 lf_f128_tanh   (lf_float128 a);           /* tanhq   */
 lf_float128 lf_f128_asinh  (lf_float128 a);           /* asinhq  */
 lf_float128 lf_f128_acosh  (lf_float128 a);           /* acoshq  */
 lf_float128 lf_f128_atanh  (lf_float128 a);           /* atanhq  */
+lf_float128 lf_f128_erf    (lf_float128 a);           /* erfq    */
+lf_float128 lf_f128_erfc   (lf_float128 a);           /* erfcq   */
+lf_float128 lf_f128_tgamma (lf_float128 a);           /* tgammaq */
+lf_float128 lf_f128_lgamma (lf_float128 a);           /* lgammaq */
+lf_float128 lf_f128_hypot  (lf_float128 a, lf_float128 b); /* hypotq */
+lf_float128 lf_f128_j0     (lf_float128 a);           /* j0q     */
+lf_float128 lf_f128_j1     (lf_float128 a);           /* j1q     */
+lf_float128 lf_f128_y0     (lf_float128 a);           /* y0q     */
+lf_float128 lf_f128_jn     (int n, lf_float128 a);    /* jnq     */
+lf_float128 lf_f128_y1     (lf_float128 a);           /* y1q     */
+lf_float128 lf_f128_yn     (int n, lf_float128 a);    /* ynq     */
+/* 1 and *out set when the binary128 value is the Bessel function.
+   0 when the power series is unstable and Miller's recurrence will
+   not run. The caller must leave that expression unfolded. */
+int lf_f128_jn_try(int n, lf_float128 a, lf_float128 *out);
+lf_float128 lf_f128_erfc_scaled(lf_float128 a);
 /* Trigonometric functions in degrees (Fortran 2023 sind, ...) */
 lf_float128 lf_f128_sind   (lf_float128 a);
 lf_float128 lf_f128_cosd   (lf_float128 a);
@@ -132,6 +155,16 @@ lf_float128 lf_f128_tand   (lf_float128 a);
 lf_float128 lf_f128_asind  (lf_float128 a);
 lf_float128 lf_f128_acosd  (lf_float128 a);
 lf_float128 lf_f128_atand  (lf_float128 a);
+lf_float128 lf_f128_atan2d (lf_float128 y, lf_float128 x);
+/* atan2(y, x)/pi (Fortran 2023 atan2pi) */
+lf_float128 lf_f128_atan2pi(lf_float128 y, lf_float128 x);
+/* Trigonometric functions in half revolutions (Fortran 2023 sinpi, ...) */
+lf_float128 lf_f128_sinpi  (lf_float128 a);
+lf_float128 lf_f128_cospi  (lf_float128 a);
+lf_float128 lf_f128_tanpi  (lf_float128 a);
+lf_float128 lf_f128_asinpi (lf_float128 a);
+lf_float128 lf_f128_acospi (lf_float128 a);
+lf_float128 lf_f128_atanpi (lf_float128 a);
 
 #ifdef __cplusplus
 }

@@ -93,7 +93,23 @@ public:
         // Flush the frontend's transport before STOP terminates the process.
         // Called on the execute() caller, after the last output.
         std::function<void()> flush_on_exit;
+        // If set, the cell runs on a separate thread and execute() asks this
+        // every few milliseconds on the caller, and after each callback above.
+        // Once it returns true, the cell is interrupted (see
+        // interruptible()) and fails with a KeyboardInterrupt. It must not
+        // block or throw. If interruptible(), the `input` callback may return
+        // early, with any status, once this returns true; otherwise it must
+        // keep waiting for input, as nothing would stop the cell.
+        std::function<bool()> interrupt_requested;
     };
+
+    // Whether execute() can interrupt a running cell: native JIT execution
+    // on Linux and macOS (x86-64, AArch64).
+    static bool interrupt_supported();
+    // Whether execute() can interrupt cells of this session: if
+    // interrupt_supported() and without OpenMP, whose threads and locks an
+    // interrupt would abandon.
+    bool interruptible() const;
 
     struct CellResult {
         bool ok = false;
@@ -103,9 +119,14 @@ public:
         std::string diagnostics; // rendered warnings and errors
         // If !ok: the error's name and message (the rendered diagnostics of
         // a CompilerError) and, for an internal compiler error, the stack
-        // trace (empty without stacktrace support).
+        // trace (empty without stacktrace support). A RuntimeError has no
+        // message here: the runtime wrote it to the cell's stderr. A cell
+        // fails with one if interruptible(); otherwise a runtime error ends
+        // the process.
         std::string error_name, error_value;
         bool internal_error = false;
+        // An interrupt stopped the cell (error_name "KeyboardInterrupt").
+        bool interrupted = false;
         std::string error_traceback;
 
         // The text a frontend shows for a failed cell.
@@ -186,6 +207,13 @@ public:
         diag::Diagnostics &diagnostics, LCompilers::PassManager& pass_manager);
     Result<std::string> get_julia(const std::string &code,
         LocationManager &lm, diag::Diagnostics &diagnostics);
+    Result<std::string> get_lean(const std::string &code,
+        LocationManager &lm, diag::Diagnostics &diagnostics,
+        const std::string &filename);
+    // Executable Lean, for `lfortran --backend=lean`.
+    Result<std::string> get_lean_exec(const std::string &code,
+        LocationManager &lm, diag::Diagnostics &diagnostics,
+        const std::string &filename);
     Result<std::unique_ptr<MLIRModule>> get_mlir(
         ASR::asr_t &asr, diag::Diagnostics &diagnostics);
     Result<std::string> get_fortran(const std::string &code,

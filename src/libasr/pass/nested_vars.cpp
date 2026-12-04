@@ -408,9 +408,12 @@ static ASR::ttype_t *view_type(Allocator &al, ASR::symbol_t *sym) {
             ASR::String_t *str = ASRUtils::get_string_type(array->m_type);
             if (str->m_len_kind == ASR::AssumedLength || (str->m_len != nullptr &&
                     !ASRUtils::is_value_constant(str->m_len))) {
-                array->m_type = ASRUtils::TYPE(ASR::make_String_t(al,
-                    str->base.base.loc, str->m_kind, nullptr,
-                    ASR::DeferredLength, ASR::DescriptorString));
+                view = ASRUtils::TYPE(ASR::make_Array_t(al,
+                    view->base.loc, ASRUtils::TYPE(ASR::make_String_t(al,
+                        str->base.base.loc, str->m_kind, nullptr,
+                        ASR::DeferredLength, ASR::DescriptorString)),
+                    array->m_dims, array->n_dims, array->m_physical_type,
+                    array->m_memory_space));
             }
         }
         return ASRUtils::TYPE(ASR::make_Pointer_t(al, loc, view));
@@ -1330,9 +1333,11 @@ public:
         al(al_), diagnostics(diagnostics_), pool_size(pool_size_),
         openmp(openmp_) {}
 
-    // A value dummy argument of a bind(c) procedure is held by the procedure
-    // as a value, not as a variable with an address that a frame can refer
-    // to (#14178).
+    // The code generation holds a scalar integer, real or logical value
+    // dummy argument of a bind(c) procedure in a local variable that a frame
+    // can refer to. Any other value dummy argument of a bind(c) procedure is
+    // held by the procedure as a value, not as a variable with an address
+    // (#14178).
     bool reject_unsupported(ASR::symbol_t *host_sym,
             const std::vector<ASR::symbol_t*> &captured) {
         if (!ASR::is_a<ASR::Function_t>(*host_sym) || ASRUtils::get_FunctionType(
@@ -1344,6 +1349,13 @@ public:
             if (!ASR::is_a<ASR::Variable_t>(*sym) ||
                     !ASR::down_cast<ASR::Variable_t>(sym)->m_value_attr ||
                     !is_dummy_argument_of(sym, host_sym)) {
+                continue;
+            }
+            ASR::ttype_t *type = ASR::down_cast<ASR::Variable_t>(sym)->m_type;
+            if (ASR::is_a<ASR::Integer_t>(*type) ||
+                    ASR::is_a<ASR::UnsignedInteger_t>(*type) ||
+                    ASR::is_a<ASR::Real_t>(*type) ||
+                    ASR::is_a<ASR::Logical_t>(*type)) {
                 continue;
             }
             std::string msg = "host association of a value dummy argument "
@@ -1485,7 +1497,7 @@ public:
             members_scope, s2c(al, type_name), nullptr, dependencies.p,
             dependencies.size(), member_names.p, member_names.size(), nullptr, 0,
             ASR::abiType::Source, ASR::accessType::Public, false, false, false,
-            nullptr, 0, nullptr, nullptr, nullptr, 0));
+            nullptr, 0, nullptr, nullptr, nullptr, 0, nullptr));
         ASR::down_cast<ASR::Struct_t>(frame.type)->m_struct_signature =
             ASRUtils::make_StructType_t_util(al, loc, frame.type, true);
         host->add_symbol(type_name, frame.type);
@@ -1640,8 +1652,10 @@ public:
         if (is_assumed_size_view(sym)) {
             // The alias has the representation of the view (the data alone),
             // also for the PointerArray of a bind(c) host
-            ASR::down_cast<ASR::Array_t>(type)->m_physical_type =
-                ASR::array_physical_typeType::UnboundedPointerArray;
+            type = ASRUtils::with_changed<ASR::Array_t>(al, type,
+                [](ASR::Array_t &a) {
+                    a.m_physical_type = ASR::array_physical_typeType::UnboundedPointerArray;
+                });
         }
         bool target = false, is_volatile = false, is_asynchronous = false;
         if (ASR::is_a<ASR::Variable_t>(*sym)) {
@@ -2179,7 +2193,7 @@ public:
             loc, members_scope, s2c(al, type_name), nullptr, dependencies.p,
             dependencies.size(), member_names.p, member_names.size(), nullptr, 0,
             ASR::abiType::Source, ASR::accessType::Public, false, false, false,
-            nullptr, 0, nullptr, nullptr, nullptr, 0));
+            nullptr, 0, nullptr, nullptr, nullptr, 0, nullptr));
         ASR::down_cast<ASR::Struct_t>(type)->m_struct_signature =
             ASRUtils::make_StructType_t_util(al, loc, type, true);
         host->add_symbol(type_name, type);
@@ -2394,11 +2408,13 @@ public:
                 ft->m_arg_types[i]);
             if (ASR::is_a<ASR::Array_t>(*t) && ASR::down_cast<ASR::Array_t>(
                     t)->m_physical_type != ASR::array_physical_typeType::FixedSizeArray) {
-                ASR::Array_t *a = ASR::down_cast<ASR::Array_t>(t);
-                for (size_t j = 0; j < a->n_dims; j++) {
-                    a->m_dims[j].m_start = nullptr;
-                    a->m_dims[j].m_length = nullptr;
-                }
+                ft->m_arg_types[i] = ASRUtils::with_changed<ASR::Array_t>(al,
+                    ft->m_arg_types[i], [](ASR::Array_t &a) {
+                        for (size_t j = 0; j < a.n_dims; j++) {
+                            a.m_dims[j].m_start = nullptr;
+                            a.m_dims[j].m_length = nullptr;
+                        }
+                    });
             }
         }
         return ASRUtils::TYPE(ASR::make_Pointer_t(al, loc, signature));
@@ -2670,9 +2686,9 @@ public:
 
     // In the declarations of the variables and interface bodies of host
     // `f` that wrap_body does not move, and in the interface of `f`,
-    // replaces LBOUND, UBOUND and SIZE of a moved array by the bounds the
-    // array is declared with, so that they do not keep the host from being
-    // wrapped (#16610). It runs before the frame of the host is made,
+    // replaces LBOUND, UBOUND, SIZE and SHAPE of a moved array by the bounds
+    // the array is declared with, so that they do not keep the host from
+    // being wrapped (#16610). It runs before the frame of the host is made,
     // since a local can become a named constant (keep_defined_on_entry).
     // This is an interim workaround, to be replaced by an explicit point in
     // ASR where the locals of a procedure go out of scope (#16575), after
