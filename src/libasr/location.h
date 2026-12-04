@@ -255,51 +255,66 @@ struct LocationManager {
         // Determine which file this position belongs to
         uint32_t index = bisection(file_ends, in_pos);
         if (index != 0 && index == file_ends.size()) index -= 1;
-        if (files[index].in_start.size() == 0) return 0;
-        uint32_t interval = bisection(files[index].in_start, in_pos)-1;
-        uint32_t rel_pos = in_pos - files[index].in_start[interval];
-        uint32_t out_pos = files[index].out_start[interval] + rel_pos;
-        if (files[index].preprocessor) {
-            // If preprocessor was used, do one more remapping
-            uint32_t interval0 = bisection(files[index].in_start0, in_pos)-1;
-            if (files[index].interval_type0[interval0] == 0) {
+        const FileLocations &file = files[index];
+        if (file.in_start.size() == 0) return 0;
+        // The position in the code that the prescanner read: the
+        // preprocessed code if the preprocessor was used
+        uint32_t pos = in_pos;
+        if (file.preprocessor && !file.interval_type0.empty()) {
+            uint32_t interval0 = bisection(file.in_start0, in_pos)-1;
+            if (interval0 >= file.interval_type0.size()) {
+                // The end of the original code
+                interval0 = file.interval_type0.size()-1;
+            }
+            uint32_t out_end0 = file.out_start0[interval0+1];
+            if (file.interval_type0[interval0] == 0) {
                 // 1:1 interval
-                uint32_t rel_pos0 = in_pos - files[index].in_start0[interval0];
-                uint32_t out_pos0 = files[index].out_start0[interval0] + rel_pos0;
-                return out_pos0;
+                uint32_t rel_pos0 = in_pos - file.in_start0[interval0];
+                if (rel_pos0 < file.in_size0[interval0]) {
+                    pos = file.out_start0[interval0] + rel_pos0;
+                } else {
+                    // The position is in text that the preprocessor
+                    // removed, such as a directive or a skipped line: use
+                    // the last character before it
+                    pos = out_end0 > 0 ? out_end0-1 : 0;
+                }
             } else {
                 // many to many interval
-                uint32_t out_pos0;
-                if (in_pos == files[index].in_start0[interval0+1]-1 || show_last) {
-                    // The end of the interval in "out" code
-                    // Return the end of the interval in "in" code
-                    out_pos0 = files[index].out_start0[interval0]+files[index].out_start0[interval0]-1;
+                if (in_pos == file.in_start0[interval0]
+                        + file.in_size0[interval0] - 1 || show_last) {
+                    // The end of the interval in "in" code
+                    // Return the end of the interval in "out" code
+                    pos = out_end0 > 0 ? out_end0-1 : 0;
                 } else {
-                    // Otherwise return the beginning of the interval in "in"
-                    out_pos0 = files[index].out_start0[interval0];
+                    // Otherwise return the beginning of the interval in "out"
+                    pos = file.out_start0[interval0];
                 }
-                return out_pos0;
             }
-        } else {
-            return out_pos;
         }
+        uint32_t interval = bisection(file.in_start, pos)-1;
+        uint32_t rel_pos = pos - file.in_start[interval];
+        return file.out_start[interval] + rel_pos;
     }
 
     // Converts given line and column to the position in the original code
     // `line` and `col` starts from 1
-    // uses precomputed `in_newlines` to compute the position
+    // uses precomputed `in_newlines` (`in_newlines0` if the preprocessor was
+    // used) to compute the position
     uint64_t linecol_to_pos(uint16_t line, uint16_t col) {
-        // use in_newlines and compute pos
+        // in_newlines holds the newlines of the preprocessed code if the
+        // preprocessor was used, but `line` is a line of the original code
+        const std::vector<uint32_t> &newlines = files[0].preprocessor
+            ? files[0].in_newlines0 : files[0].in_newlines;
         uint64_t pos = 0;
         uint64_t l = 1;
         while(true) {
             if (l == line) break;
-            if (l >= files[0].in_newlines.size()) return 0;
+            if (l >= newlines.size()) return 0;
             l++;
         }
-        if ( l == 1 ) pos = 0;
-        else pos = files[0].in_newlines[l-2];
-        pos = pos + col;
+        // `col` is 1-based: the line starts at column 1
+        if ( l == 1 ) pos = col > 0 ? col - 1 : 0;
+        else pos = newlines[l-2] + col;
         return pos;
     }
 

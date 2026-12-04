@@ -7092,6 +7092,12 @@ line = 3
 column = 15
 options = "--fixed-form"
 
+[[test]]
+filename = "collect_occurence7.f90"
+rename_symbol = true
+line = 1
+column = 43
+
 
 [[test]]
 filename = "../integration_tests/multiple_objects_args.f90"
@@ -7159,6 +7165,29 @@ filename = "lookup_name4.f90"
 lookup_name = true
 line = 22
 column = 18
+
+[[test]]
+filename = "lookup_name5.F90"
+lookup_name = true
+rename_symbol = true
+line = 7
+column = 10
+options = "--cpp"
+
+[[test]]
+filename = "lookup_name6.F90"
+lookup_name = true
+rename_symbol = true
+line = 5
+column = 10
+options = "--cpp"
+
+[[test]]
+filename = "lookup_name7.F90"
+lookup_name = true
+line = 4
+column = 11
+options = "--cpp -DYY=y"
 
 [[test]]
 filename = "errors/func_parameter_type.f90"
