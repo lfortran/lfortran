@@ -1033,7 +1033,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
             output += '#';
             continue;
         }
-        /*!stags:re2c format = 'unsigned char *@@;\n'; */
+        /*!stags:re2c format = 'unsigned char *@@ = nullptr;\n'; */
         /*!re2c
             re2c:define:YYCURSOR = cur;
             re2c:define:YYMARKER = mar;
