@@ -24,5 +24,15 @@ x = 1 + &
 #ifdef X
 2
 if (x /= 3) error stop
+x = 1 + &
+#ifdef X
+! c
+& 2
+if (x /= 3) error stop
+x = 1 + &
+#ifdef X
+
+  2
+if (x /= 3) error stop
 print *, s, t, x
 end program
