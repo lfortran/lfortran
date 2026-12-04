@@ -2797,17 +2797,15 @@ int emit_c_preprocessor(const std::string &infile, CompilerOptions &compiler_opt
     }
     LCompilers::diag::Diagnostics diagnostics;
     LCompilers::Result<std::string> res = cpp.run(input, lm, cpp.macro_definitions, diagnostics);
-    std::string s;
-    if (res.ok) {
-        s = res.result;
-    } else {
-        s = diagnostics.render(lm, compiler_options);
+    if (!res.ok) {
+        std::cerr << diagnostics.render(lm, compiler_options);
+        return 1;
     }
     if(!compiler_options.arg_o.empty()) {
         std::ofstream fout(compiler_options.arg_o);
-        fout << s;
+        fout << res.result;
     } else {
-        std::cout << s;
+        std::cout << res.result;
     }
     return 0;
 }
