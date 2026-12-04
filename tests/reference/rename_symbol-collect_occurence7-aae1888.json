@@ -1,0 +1,13 @@
+{
+    "basename": "rename_symbol-collect_occurence7-aae1888",
+    "cmd": "lfortran --rename-symbol --no-color {infile} -o {outfile}",
+    "infile": "tests/collect_occurence7.f90",
+    "infile_hash": "84463152079d7cb4f563581f6692adef1d86969e5ee3450111c720e4",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": "rename_symbol-collect_occurence7-aae1888.stdout",
+    "stdout_hash": "3465663aa36e0c9718cf20d953e414165715c087dae78a1f65350c78",
+    "stderr": null,
+    "stderr_hash": null,
+    "returncode": 0
+}

@@ -6986,6 +6986,12 @@ line = 3
 column = 15
 options = "--fixed-form"
 
+[[test]]
+filename = "collect_occurence7.f90"
+rename_symbol = true
+line = 1
+column = 43
+
 
 [[test]]
 filename = "../integration_tests/multiple_objects_args.f90"

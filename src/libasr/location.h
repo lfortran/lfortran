@@ -302,9 +302,9 @@ struct LocationManager {
             if (l >= newlines.size()) return 0;
             l++;
         }
-        if ( l == 1 ) pos = 0;
-        else pos = newlines[l-2];
-        pos = pos + col;
+        // `col` is 1-based: the line starts at column 1
+        if ( l == 1 ) pos = col > 0 ? col - 1 : 0;
+        else pos = newlines[l-2] + col;
         return pos;
     }
 
