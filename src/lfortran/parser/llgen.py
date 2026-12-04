@@ -85,6 +85,15 @@ Rules
 
     rule NAME?(PARAMETERS) -> TYPE      `?`: the value is null if the rule
                                         does not start at the current token
+    rule NAME? -> TYPE else: F(ARGS)    if the rule does not start, the value
+                                        is F(ARGS) (`@`: the token at which
+                                        the rule starts), which can report a
+                                        syntax error instead
+
+A call of a `rule NAME?` (without `?`, `*`, `+` or `%`) has to take tokens:
+it is an error if the rule is null, unless the call is all that an
+alternative of a rule takes (the rule is then null too) or all that an
+alternative of a repeated group takes (the repetition ends).
 
 An alternative can start with `%prefer` (see below).
 
@@ -107,8 +116,14 @@ An alternative is a sequence of:
     x=( A | B )?        the same; `x` is true if the group was taken
     &[ T1 T2 | T3 ]     a predicate on the next tokens: T1 then T2, or T3;
                         `_` is any token, NAME any name, SEP any separator
+    &[ T{COND} ]        the token T whose value meets the C++ condition
+                        COND, in which `$` is the value (`$.n == lab`). A
+                        token can have one condition in the whole grammar;
+                        for the check, T{COND} is a token of its own.
     ![ ... ]            the negation
-    &name  !name        a %predicate, or its negation
+    &name  !name        a %predicate or %lookahead, or its negation
+    &rule  !rule        does the `rule NAME?` start here, by the test of its
+                        generated code?
     ^                   marks the end of the location `@^`
     => EXPRESSION       the value of the rule: a C++ expression, usually a
                         call of a macro of semantics.h. `@$` is the location
@@ -116,7 +131,9 @@ An alternative is a sequence of:
                         consumed, `@^` the same up to the mark `^`.
 
 An alternative that ends with a call (and has no `=>`) has the value of
-that call.
+that call. In a `rule NAME?`, an alternative that starts with a call of a
+`rule NAME?` (after its leading tokens, or alone) is null if that call is.
+Any other call of a `rule NAME?` without a suffix has to take tokens.
 
 Choosing an alternative
 -----------------------
@@ -125,7 +142,8 @@ The alternatives are tried in the order they are written. The generator
 computes the sequences of tokens that each alternative can start with, as
 far as needed (at most MAX_LOOKAHEAD tokens) to tell it apart from the
 alternatives after it, and tests those tokens, together with the predicates
-at the beginning of the alternative. An alternative that can never be taken
+at the beginning of the alternative, or right after its leading tokens (they
+test the tokens that follow them). An alternative that can never be taken
 is an error.
 
 Checking the grammar
@@ -259,6 +277,10 @@ class Call:
         self.cap = None
         self.suffix = ""        # "", "?", "*", "+" or "%"
         self.sep = None
+        # A call of a `rule NAME?` that has to take tokens, or one that
+        # makes the calling rule null if it is (see mark_required)
+        self.required = False
+        self.propagate = False
 
 
 class Group:
@@ -283,9 +305,11 @@ class Result:
 
 
 class Rule:
-    def __init__(self, name, params, type, nullable, alts, line):
+    def __init__(self, name, params, type, nullable, alts, line, hook=None):
         self.name, self.params, self.type = name, params, type
         self.nullable, self.alts, self.line = nullable, alts, line
+        # `else: FUNCTION`: called if the rule does not start
+        self.hook = hook
 
 
 class Lookahead:
@@ -336,6 +360,12 @@ class Ret:
         return "Ret(%r)" % (self.s,)
 
 
+def has_value(pred):
+    """A token pattern with a condition on the value of a token"""
+    return bool(pred.pattern) and any("{" in t for alt in pred.pattern
+        for t in alt)
+
+
 def plain(states):
     return {s for s in states if s != FULL and not isinstance(s, Ret)}
 
@@ -370,6 +400,50 @@ def product(key, parts):
         return [(label, norm(t)) for label, t in out if label is not None]
     return Automaton(key, norm(tuple(A.start for A in parts)), transitions,
         lambda states: all(s == ACC for s in states))
+
+
+def union(key, tests):
+    """Accepts once one of the automata `tests` has accepted"""
+    every = lambda S: [(ALL_TOKENS[0], ACC)]
+    if any(A.accepting(A.start) for A in tests):
+        return Automaton(key, ACC, every, lambda S: S == ACC)
+    def transitions(S):
+        if S == ACC:
+            return every(S)
+        labels = [label for i, s in S for label, _ in tests[i].transitions(s)]
+        allt = frozenset().union(*labels) if labels else frozenset()
+        regions = [allt] if allt else []
+        for label in labels:
+            regions = [r for x in regions for r in (x & label, x - label) if r]
+        out = []
+        for r in regions:
+            nxt, passed = set(), False
+            for i, s in S:
+                for label, t in tests[i].transitions(s):
+                    if r <= label:
+                        if tests[i].accepting(t):
+                            passed = True
+                        nxt.add((i, t))
+            if passed:
+                out.append((r, ACC))
+            elif nxt:
+                out.append((r, frozenset(nxt)))
+        return out
+    return Automaton(key, frozenset((i, A.start) for i, A in
+        enumerate(tests)), transitions, lambda S: S == ACC)
+
+
+def shifted(key, B, k):
+    """`B` after any `k` tokens"""
+    if k == 0:
+        return B
+    def transitions(st):
+        n, b = st
+        if n < k:
+            return [(ALL_TOKENS[0], (n + 1, b))]
+        return [(label, (k, b2)) for label, b2 in B.transitions(b)]
+    return Automaton(key, (0, B.start), transitions,
+        lambda st: st[0] == k and B.accepting(st[1]))
 
 
 def complement(key, tests):
@@ -553,6 +627,13 @@ class BodyParser:
                 t = p.token()
                 if t not in ("_", "NAME", "SEP") and t not in self.tokens.type:
                     error(self.line, "unknown token %s" % t)
+                p.skip()
+                if p.s.startswith("{", p.i):
+                    if t in ("_", "NAME", "SEP"):
+                        error(self.line, "a condition needs a token: %s" % t)
+                    p.i += 1
+                    cond = " ".join(p.balanced("{", "}").split())
+                    t = "%s{%s}" % (t, cond)
                 cur.append(t)
         alts.append(cur)
         return alts
@@ -787,8 +868,11 @@ def read_grammar(filename, tokens):
             p.skip()
             if p.i != len(p.s):
                 error(p.line, "unexpected `%s`" % p.s[p.i])
-            rules.append(Rule(m.group(1), m.group(3) or "", m.group(4).strip(),
-                bool(m.group(2)), alts, i + 1))
+            type, _, hook = m.group(4).partition(" else:")
+            if hook and not m.group(2):
+                error(i + 1, "`else:` needs `rule %s?`" % m.group(1))
+            rules.append(Rule(m.group(1), m.group(3) or "", type.strip(),
+                bool(m.group(2)), alts, i + 1, hook.strip() or None))
             i = j + 1
         else:
             error(i + 1, "unexpected line: " + s)
@@ -804,6 +888,10 @@ class Generator:
         self.lookaheads, self.nested = lookaheads, nested
         self.start = list(start)
         self.precise = False
+        # Generation: the position of the tests after `i`; the rules whose
+        # test a predicate `&rule` uses
+        self.base = 0
+        self.starts = set()
         self.rule_list = rules
         self.rules = {r.name: r for r in rules}
         self.externs = externs
@@ -824,7 +912,58 @@ class Generator:
         self.memo = {}
         self.busy = set()
         self.out = []
+        self.value_tokens = {}
+        for name, alts in self.bodies():
+            for alt in alts:
+                self.collect_value_tokens(alt)
+        for vs in self.value_tokens.values():
+            if len(vs) > 1:
+                error(0, "the token %s has more than one condition: %s"
+                    % (vs[0].split("{")[0], ", ".join(vs)))
         self.check()
+        for r in self.rule_list:
+            for alt in r.alts:
+                self.mark_required(alt, r.nullable, False, True)
+
+    def mark_required(self, items, top, loop, rule_top=False):
+        """A call of a `rule NAME?` without a suffix has to take tokens,
+        unless it is all that an alternative of a rule takes (then the rule
+        is null too) or of a repeated group (then the repetition ends), or
+        it is the first item of an alternative of a `rule NAME?` (then that
+        rule is null too)"""
+        consuming = [it for it in items
+            if not isinstance(it, (Mark, Pred, Result))]
+        for it in items:
+            if isinstance(it, Call):
+                r = self.rules.get(it.name)
+                optional = r is not None and r.nullable and not it.suffix
+                alone = (rule_top or loop) and consuming == [it]
+                it.propagate = optional and top and not alone \
+                    and consuming[:1] == [it]
+                it.required = optional and not alone and not it.propagate
+            elif isinstance(it, Group):
+                for alt in it.alts:
+                    self.mark_required(alt, False, it.suffix == "*")
+
+    def null_start(self, alt):
+        """The `rule NAME?` that the alternative starts with, after its
+        leading tokens, if the alternative is null when that rule is; with
+        the number of the tokens"""
+        pos = 0
+        consuming = [it for it in alt
+            if not isinstance(it, (Mark, Pred, Result))]
+        for it in alt:
+            if isinstance(it, (Mark, Pred)):
+                continue
+            if isinstance(it, Tok) and not it.optional:
+                pos += 1
+                continue
+            if isinstance(it, Call) and pos == 0 and not it.suffix \
+                    and it.name in self.rules and self.rules[it.name].nullable \
+                    and (it.propagate or consuming == [it]):
+                return it.name, pos
+            return None
+        return None
 
     def check(self):
         for r in self.rule_list:
@@ -926,7 +1065,7 @@ class Generator:
             if isinstance(it, Result):
                 break
             if isinstance(it, Mark) or (isinstance(it, Pred)
-                    and not (it.pattern and not it.neg)):
+                    and not (it.pattern and not it.neg and not has_value(it))):
                 continue
             f = self.first_item(it, k)
             new = set()
@@ -1008,7 +1147,8 @@ class Generator:
         for it in items:
             if isinstance(it, Tok) and not it.optional:
                 pos += 1
-            elif isinstance(it, Pred) and it.pattern and not it.neg:
+            elif isinstance(it, Pred) and it.pattern and not it.neg \
+                    and not has_value(it):
                 depth = max(depth, pos + max(len(a) for a in it.pattern))
                 break
             elif isinstance(it, (Mark, Pred)):
@@ -1018,11 +1158,18 @@ class Generator:
         return depth
 
     def leading_preds(self, items):
+        """The predicates that are part of the test of an alternative, with
+        their positions: those before its first item that takes tokens, or
+        after leading tokens. Positive token patterns are in its token
+        sequences instead."""
         preds = []
+        pos = 0
         for it in items:
             if isinstance(it, Pred):
-                if not (it.pattern and not it.neg):
-                    preds.append(it)
+                if not (it.pattern and not it.neg and not has_value(it)):
+                    preds.append((it, pos))
+            elif isinstance(it, Tok) and not it.optional:
+                pos += 1
             elif not isinstance(it, Mark):
                 break
         return preds
@@ -1107,7 +1254,25 @@ class Generator:
     # tokens that it can be: NAME the names, SEP the separators, `_` all.
 
     def all_tokens(self):
-        return frozenset(t for t, _ in self.tokens.order)
+        return frozenset([t for t, _ in self.tokens.order]
+            + [v for vs in self.value_tokens.values() for v in vs])
+
+    def collect_value_tokens(self, items):
+        """The tokens with a condition on their value (`T{...}`) in the
+        patterns: for the check, each is a token of its own, and `T` is
+        the token whose value meets none of the conditions"""
+        for it in items:
+            if isinstance(it, Pred) and it.pattern:
+                for alt in it.pattern:
+                    for t in alt:
+                        if "{" in t:
+                            vs = self.value_tokens.setdefault(t.split("{")[0],
+                                [])
+                            if t not in vs:
+                                vs.append(t)
+            elif isinstance(it, Group):
+                for alt in it.alts:
+                    self.collect_value_tokens(alt)
 
     def tokset(self, t, mode=None):
         """In the mode "names" a keyword is not a name"""
@@ -1123,7 +1288,7 @@ class Generator:
             elif t == "SEP":
                 r = frozenset(SEP_TOKENS)
             else:
-                r = frozenset([t])
+                r = frozenset([t] + self.value_tokens.get(t, []))
             self.toksets[key] = r
         return r
 
@@ -1177,9 +1342,13 @@ class Generator:
                     after = [(tail, 0)] + path
                 else:
                     after = [(items, n + 1)] + path
-                if loop is not None and consuming == [it]:
+                if it.required:
+                    # If the call takes no tokens, it is an error
+                    exit = None
+                elif loop is not None and consuming == [it]:
                     exit = loop
-                elif not path and consuming == [it] and owner in self.rules:
+                elif not path and (consuming == [it] or it.propagate) \
+                        and owner in self.rules:
                     # Null if the call is: the rule is null
                     exit = "rule"
                 elif owner not in self.rules and not it.suffix \
@@ -1189,7 +1358,18 @@ class Generator:
                     exit = None
                 else:
                     exit = [(items, n + 1)] + path
+                # The predicates right before the call, which the tokens of
+                # its null exit have to pass too
+                preds = []
+                for p in reversed(items[:n]):
+                    if isinstance(p, Pred):
+                        preds.append(p)
+                    elif not isinstance(p, Mark):
+                        break
                 self.sites[it.name].append((owner, after, exit))
+                if preds and exit is not None:
+                    self.site_preds[(it.name, len(self.sites[it.name]) - 1)] \
+                        = preds
             elif isinstance(it, Group):
                 if it.suffix == "*":
                     inner, lp = [(items, n)] + path, [(items, n + 1)] + path
@@ -1382,8 +1562,22 @@ class Generator:
             if name in self.start and self.step(A, s,
                     self.tokset("END_OF_FILE")) & {FULL}:
                 return {FULL}
-            for owner, after, exit in self.sites[name]:
+            for k, (owner, after, exit) in enumerate(self.sites[name]):
                 path = after if kind == "follow" else exit
+                preds = self.site_preds.get((name, k)) if kind == "exit" \
+                    else None
+                if preds:
+                    B, t = self.with_preds(A, s, preds)
+                    if B is None:
+                        continue
+                    if path == "rule":
+                        if self.follows(owner, B, t, "exit"
+                                if self.rules[owner].nullable else "follow"):
+                            return {FULL}
+                    elif path is not None and self.cont_full(owner, path, B,
+                            {t}):
+                        return {FULL}
+                    continue
                 if path == "rule":
                     if self.follows(owner, A, s, "exit"
                             if self.rules[owner].nullable else "follow"):
@@ -1393,6 +1587,68 @@ class Generator:
                     return {FULL}
             return set()
         return bool(self.memo_get((self.mode, A.key, kind, name, s), compute))
+
+    def constrained(self, A, alt):
+        """`A`, and the predicates at the beginning of the alternative, after
+        its leading tokens: the tokens that the alternative can take"""
+        key = ("constrained", A.key, id(alt))
+        P = self.start_automata.get(key)
+        if P is not None:
+            return P
+        parts = []
+        pos = 0
+        for it in alt:
+            if isinstance(it, Mark):
+                continue
+            if isinstance(it, Tok) and not it.optional:
+                pos += 1
+                continue
+            if not isinstance(it, Pred):
+                break
+            if it.neg and it.pattern:
+                k = (id(it), self.mode)
+                B = self.negations.get(k)
+                if B is None:
+                    B = self.negations[k] = self.negation([it.pattern])
+            elif it.neg:
+                B = self.pred_automaton(it, "fail")
+                if B is not None:
+                    B = complement(self.new_key(), [B])
+            else:
+                B = self.pred_automaton(it, "accept")
+            if B is not None:
+                parts.append(shifted(self.new_key(), B, pos))
+        P = A if not parts else product(self.new_key(), [A] + parts)
+        self.start_automata[key] = P
+        return P
+
+    def with_preds(self, A, s, preds):
+        """The automaton that takes what `A` takes from the state `s` and
+        the predicates `preds` allow, with its start; (None, None) if the
+        predicates are not on the tokens"""
+        parts = []
+        for p in preds:
+            if p.neg:
+                if not p.pattern:
+                    continue
+                key = (id(p), self.mode)
+                B = self.negations.get(key)
+                if B is None:
+                    B = self.negations[key] = self.negation([p.pattern])
+            else:
+                B = self.pred_automaton(p)
+                if B is None:
+                    continue
+            parts.append(B)
+        if not parts:
+            return A, s
+        key = ("with_preds", A.key) + tuple(B.key for B in parts)
+        P = self.start_automata.get(key)
+        if P is None:
+            P = self.start_automata[key] = product(self.new_key(), [A] + parts)
+        t = tuple([s] + [ACC if B.accepting(B.start) else B.start
+            for B in parts])
+        return P, t
 
     # ------------------------------------------------------------------
     # The automata of the tests
@@ -1426,7 +1682,35 @@ class Generator:
         for la in self.lookaheads:
             if la.name == pred.name:
                 return self.look_automaton(la, deeper, mode)
+        if pred.name in self.rules:
+            return self.start_automaton(pred.name, deeper, mode)
         return None
+
+    def start_automaton(self, name, deeper, mode):
+        """The test of the generated code whether the rule starts (`&rule`):
+        one of the tests of its alternatives"""
+        mode = self.mode if mode is None else mode
+        key = ("starts", name, deeper, mode)
+        A = self.start_automata.get(key)
+        if A is None:
+            # A placeholder while it is built, for a rule whose test uses
+            # its own
+            self.start_automata[key] = Automaton(self.new_key(), ACC,
+                lambda S: [(ALL_TOKENS[0], ACC)], lambda S: True)
+            r = self.rules[name]
+            tests = []
+            for alt, (seqs, _) in zip(r.alts, self.tests(r.alts,
+                    "rule " + name, r.line)):
+                for x in sorted(seqs):
+                    T = self.test_automaton(x, alt, True, deeper, mode)
+                    first = self.null_start(alt)
+                    if first is not None:
+                        T = product(self.new_key(), [T, shifted(self.new_key(),
+                            self.start_automaton(first[0], deeper, mode),
+                            first[1])])
+                    tests.append(T)
+            A = self.start_automata[key] = union(self.new_key(), tests)
+        return A
 
     def look_automaton(self, la, deeper, mode=None):
         """The automaton of a %lookahead, which takes the same path as the
@@ -1548,21 +1832,32 @@ class Generator:
         """The test of `alt` that `seq` (one of its token sequences) is a
         part of, with the predicates at the beginning of the alternative"""
         parts = [self.chain({seq}, mode)]
-        negative = []
+        negative = {}
+        pos = 0
         for it in alt:
             if isinstance(it, Mark):
+                continue
+            if isinstance(it, Tok) and not it.optional:
+                pos += 1
                 continue
             if not isinstance(it, Pred):
                 break
             if it.neg:
                 if it.pattern:
-                    negative.append(it.pattern)
-            else:
+                    negative.setdefault(pos, []).append(it.pattern)
+                elif negative_too:
+                    B = self.pred_automaton(it, "fail", mode)
+                    if B is not None:
+                        parts.append(shifted(self.new_key(),
+                            complement(self.new_key(), [B]), pos))
+            elif pos == 0 or not (it.pattern and not has_value(it)):
                 B = self.pred_automaton(it, deeper, mode)
                 if B is not None:
-                    parts.append(B)
-        if negative and negative_too:
-            parts.append(self.negation(negative, mode))
+                    parts.append(shifted(self.new_key(), B, pos))
+        if negative_too:
+            for pos, patterns in sorted(negative.items()):
+                parts.append(shifted(self.new_key(),
+                    self.negation(patterns, mode), pos))
         return product(self.new_key(), parts)
 
     # ------------------------------------------------------------------
@@ -1589,10 +1884,12 @@ class Generator:
         return False
 
     def has_preds(self, alt):
+        """Is the test of the alternative made with predicates too?"""
         for it in alt:
             if isinstance(it, Pred):
                 return True
-            if not isinstance(it, Mark):
+            if not isinstance(it, Mark) and not (isinstance(it, Tok)
+                    and not it.optional):
                 return False
         return False
 
@@ -1843,6 +2140,7 @@ class Generator:
             "TK_DEF_OP": ".op.", "END_OF_FILE": "<end>"}
         out = []
         for t in tokens:
+            t = t.split("{")[0]
             if t in names:
                 out.append(names[t])
             elif t in alias:
@@ -1921,11 +2219,30 @@ class Generator:
             if self.condition(seqs, preds) is not None:
                 for m, a in enumerate(alts[n+1:]):
                     def test(A, a=a):
+                        # Only tokens that its own predicates allow
+                        A = self.constrained(A, a)
                         js = self.ends_seq(a, 0, A, A.start)
                         return FULL in js or cont(A, js - {FULL})
                     named.append(("alternative %d" % (n + m + 2), test))
             if exit is not None:
-                named.append(("what follows", lambda A: exit(A, {A.start})))
+                first = self.null_start(alt)
+                if first is None:
+                    named.append(("what follows",
+                        lambda A: exit(A, {A.start})))
+                else:
+                    # If the rule that the alternative starts with is null,
+                    # so is the alternative: what follows is compared with
+                    # the test of that rule too
+                    def after(A, first=first):
+                        key = ("null_start", A.key, first)
+                        P = self.start_automata.get(key)
+                        if P is None:
+                            P = self.start_automata[key] = product(
+                                self.new_key(), [A, shifted(self.new_key(),
+                                self.start_automaton(first[0], "accept", None),
+                                first[1])])
+                        return exit(P, {P.start})
+                    named.append(("what follows", after))
             kind, c = self.classify(seqs, alt, named) if named \
                 else (None, None)
             if getattr(alt, "prefer", False) and kind != "preferred":
@@ -1983,7 +2300,8 @@ class Generator:
         self.mval, self.final = {}, set()
         self.count = collections.Counter()
         self.conflicts, self.listed = [], []
-        self.negations = {}
+        self.negations, self.start_automata = {}, {}
+        self.site_preds = {}
         self.sites = {name: [] for name in list(self.rules)
             + list(self.externs)}
         self.sep_tails = {}
@@ -2107,20 +2425,39 @@ class Generator:
             self.emit(ind, "}")
 
     def gen_lookahead(self, la):
-        self.emit(1, "bool %s() const {" % la.name)
-        self.emit(2, "size_t j = i;")
+        self.emit(1, "bool %s(size_t o = 0) const {" % la.name)
+        self.emit(2, "size_t j = i + o;")
         self.gen_look_item(("group", la.alts, ""), 2, la.line, False)
         self.emit(2, "(void)j;")
         self.emit(2, "return true;")
         self.emit(1, "}")
         self.emit(0, "")
 
+    def index(self, pos):
+        """The index of the token at `pos` from the position `self.base`
+        (a number, or the name of a parameter) after `i`"""
+        b = self.base
+        if isinstance(b, int):
+            return "i" if b + pos == 0 else "i+%d" % (b + pos)
+        return "i+%s" % b if pos == 0 else "i+%s+%d" % (b, pos)
+
+    def offset(self, pos):
+        """The position `pos` from `self.base`, as an argument"""
+        b = self.base
+        if isinstance(b, int):
+            return "" if b + pos == 0 else str(b + pos)
+        return b if pos == 0 else "%s+%d" % (b, pos)
+
     def test(self, e, pos):
-        k = "K[i]" if pos == 0 else "K[i+%d]" % pos
+        j = self.index(pos)
+        k = "K[%s]" % j
         if e == "NAME":
             return "is_name(%s)" % k
         if e == "SEP":
             return "is_sep(%s)" % k
+        if "{" in e:
+            t, cond = e[:-1].split("{", 1)
+            return "(%s == %s && %s)" % (k, t, cond.replace("$", "V[%s]" % j))
         return "%s == %s" % (k, e)
 
     def trie_cond(self, node, pos):
@@ -2158,15 +2495,25 @@ class Generator:
             return alts[0]
         return " || ".join("(%s)" % a for a in alts)
 
-    def pred_cond(self, p):
+    def pred_cond(self, p, pos=0):
+        """The condition of the predicate `p` at the position `pos`"""
+        base = self.base
+        if pos:
+            self.base = base + pos if isinstance(base, int) else \
+                "%s+%d" % (base, pos)
+        try:
+            return self.pred_cond1(p)
+        finally:
+            self.base = base
+
+    def pred_cond1(self, p):
         if p.name in self.rules:
-            # The tokens that the rule can start with
-            c = self.trie_cond(self.trie(self.first_rule(p.name, 2)), 0)
-            if c is None:
-                error(p.line, "`%s` can start with any token" % p.name)
-            return "!(%s)" % c if p.neg else "(%s)" % c
+            # The test of the rule, which has to be `rule NAME?`
+            self.starts.add(p.name)
+            c = "starts_%s(%s)" % (p.name, self.offset(0) or "0")
+            return "!" + c if p.neg else c
         if p.name:
-            c = "%s()" % p.name
+            c = "%s(%s)" % (p.name, self.offset(0))
             return "!" + c if p.neg else c
         c = self.pattern_cond(p.pattern)
         if p.neg:
@@ -2179,7 +2526,7 @@ class Generator:
         c = self.trie_cond(self.trie(seqs), 0)
         if c is not None:
             parts.append(c)
-        parts += [self.pred_cond(p) for p in preds]
+        parts += [self.pred_cond(p, pos) for p, pos in preds]
         if not parts:
             return None
         return " && ".join(parts)
@@ -2226,8 +2573,8 @@ class Generator:
     def emit(self, indent, text):
         self.out.append("    " * indent + text)
 
-    def expand(self, expr, caps, line, indent):
-        """Replaces `$x`, `@x`, `@$` and `@^` in an expression"""
+    def values(self, expr, caps, line):
+        """Replaces `$x` (the value of the token `x`) in an expression"""
         def value(m):
             name = m.group(1)
             if name not in caps or caps[name][1] is None:
@@ -2236,7 +2583,11 @@ class Generator:
             if field is None:
                 error(line, "the token of `$%s` has no value" % name)
             return "V[%s].%s" % (name, field)
-        expr = re.sub(r"\$(\w+)", value, expr)
+        return re.sub(r"\$(\w+)", value, expr)
+
+    def expand(self, expr, caps, line, indent):
+        """Replaces `$x`, `@x`, `@$` and `@^` in an expression"""
+        expr = self.values(expr, caps, line)
         if "@$" in expr:
             self.emit(indent, "l = span(_s);")
             expr = expr.replace("@$", "l")
@@ -2248,14 +2599,29 @@ class Generator:
         expr = re.sub(r"@(\w+)", r"l_\1", expr)
         return expr
 
+    def hook(self, r):
+        """The call of the `else:` function of a rule; `@` is the token at
+        which the rule starts"""
+        h = r.hook if "(" in r.hook else r.hook + "()"
+        return re.sub(r"(\(|,\s*)@(?=\s*(,|\)))", r"\1_s", h)
+
     def call_expr(self, it):
         args = re.sub(r"(^|,\s*)@(?=\s*(,|$))", r"\1_s", it.args)
+        if "$" in args:
+            args = self.values(args, self.caps, it.line)
         return "%s(%s)" % (it.name, args)
 
     def gen_seq(self, items, indent, known_first, r, caps):
         first = True
         returned = False
+        self.caps = caps
+        # Still among the tokens and predicates that the test of the
+        # alternative has checked
+        leading = known_first
         for n, it in enumerate(items):
+            if not isinstance(it, (Mark, Pred)) and not (isinstance(it, Tok)
+                    and not it.optional):
+                leading = False
             if isinstance(it, Result):
                 expr = self.expand(it.expr, caps, it.line, indent)
                 if r.type == "void":
@@ -2269,7 +2635,11 @@ class Generator:
                 self.emit(indent, "lm = span(_s);")
                 continue
             if isinstance(it, Pred):
-                if not first:
+                # The test has checked the predicates that it has in full;
+                # a token pattern only as far as its depth
+                tested = leading and not (it.pattern and not it.neg
+                    and not has_value(it))
+                if not first and not tested:
                     self.emit(indent, "if (!(%s)) unsup(%d);"
                         % (self.pred_cond(it), it.line))
                 continue
@@ -2289,10 +2659,20 @@ class Generator:
             elif isinstance(it, Call):
                 if n == len(items) - 1 and not it.cap and not it.suffix \
                         and r.type != "void":
-                    self.emit(indent, "return %s;" % self.call_expr(it))
+                    if r.hook and it.name in self.rules \
+                            and self.rules[it.name].nullable:
+                        self.emit(indent, "{")
+                        self.emit(indent + 1, "auto _r = %s;"
+                            % self.call_expr(it))
+                        self.emit(indent + 1, "if (!_r) return %s;"
+                            % self.hook(r))
+                        self.emit(indent + 1, "return _r;")
+                        self.emit(indent, "}")
+                    else:
+                        self.emit(indent, "return %s;" % self.call_expr(it))
                     returned = True
                     break
-                self.gen_call(it, indent)
+                self.gen_call(it, indent, r)
                 ext = self.externs.get(it.name)
                 if ext is not None and ext.resume and it.cap:
                     # Error recovery: parse the rest again after `resume`
@@ -2313,7 +2693,7 @@ class Generator:
             first = False
         return returned
 
-    def gen_call(self, it, indent):
+    def gen_call(self, it, indent, r=None):
         call = self.call_expr(it)
         if it.suffix == "?":
             ext = self.externs.get(it.name)
@@ -2358,6 +2738,15 @@ class Generator:
                 self.emit(indent + 1, "if (!_e) break;")
                 self.emit(indent + 1, "%s.push_back(m_a, %s);" % (v, elem))
                 self.emit(indent, "}")
+        elif it.required or it.propagate:
+            v = it.cap or "_r"
+            self.emit(indent, "%s%s = %s;" % ("" if it.cap else "auto ", v,
+                call))
+            if it.required:
+                self.emit(indent, "if (!%s) unsup(%d);" % (v, it.line))
+            else:
+                self.emit(indent, "if (!%s) return %s;" % (v, self.hook(r)
+                    if r.hook else "{}"))
         elif it.cap:
             self.emit(indent, "%s = %s;" % (it.cap, call))
         else:
@@ -2448,7 +2837,8 @@ class Generator:
         self.emit(2, "(void)_s;")
         self.emit(2, "Location l, lm;")
         self.emit(2, "(void)l; (void)lm;")
-        none = "return {};" if r.nullable else "unsup(%d);" % r.line
+        none = ("return %s;" % self.hook(r) if r.hook else "return {};") \
+            if r.nullable else "unsup(%d);" % r.line
         decisions = self.decide(r.alts, "rule %s" % r.name, r.line)
         conds = [self.condition(s, p) for s, p in decisions]
         all_caps = []
@@ -2532,7 +2922,7 @@ class Generator:
                         cs = list(dict.fromkeys(cs))
                         parts.append(cs[0] if len(cs) == 1
                             else "(" + " || ".join(cs) + ")")
-                parts += [self.pred_cond(p) for p in preds]
+                parts += [self.pred_cond(p, pos) for p, pos in preds]
                 used.add(n)
                 if parts:
                     lines.append("if (%s) goto _alt%d;"
@@ -2658,7 +3048,38 @@ class Generator:
             self.gen_operators(*op)
         for r in self.rule_list:
             self.gen_rule(r)
+        done = set()
+        while self.starts - done:
+            name = sorted(self.starts - done)[0]
+            done.add(name)
+            self.gen_starts(self.rules[name])
         return "\n".join(self.out) + "\n"
+
+    def gen_starts(self, r):
+        """`starts_NAME(o)`: does the rule start at the token `i+o`, by the
+        test of the generated code? (the predicate `&NAME`)"""
+        if not r.nullable:
+            error(r.line, "`&%s` needs `rule %s?`" % (r.name, r.name))
+        self.base = "o"
+        conds = []
+        for alt, (seqs, preds) in zip(r.alts, self.decide(r.alts,
+                "rule %s" % r.name, r.line)):
+            c = self.condition(seqs, preds)
+            first = self.null_start(alt)
+            if first is not None:
+                # Null if the rule that it starts with is
+                self.starts.add(first[0])
+                c2 = "starts_%s(%s)" % (first[0], self.offset(first[1]) or "0")
+                c = c2 if c is None else "%s && %s" % (c, c2)
+            conds.append(c)
+        self.base = 0
+        if None in conds:
+            error(r.line, "`&%s`: the rule can start with any token" % r.name)
+        self.emit(1, "bool starts_%s(size_t o) const {" % r.name)
+        self.emit(2, "return %s;" % "\n            || ".join(
+            "(%s)" % c for c in conds))
+        self.emit(1, "}")
+        self.emit(0, "")
 
 
 def main():
