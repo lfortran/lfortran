@@ -6,9 +6,9 @@
 
 #include "llgen.h"
 
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
+#include <base/io.h>
+#include <base/scratch.h>
+
 
 enum { FULL = -1 };     // in a set of states: all of the tokens were taken
 // Ret(s): the state in which the rule returned (`=>`) from inside a group
@@ -25,35 +25,31 @@ static int mode;
 // Token sets: every symbol has a bit; a set is interned, and named by an int
 
 static int W;
-static uint64_t *LW;
-static int nlabels, cap_labels;
+DEFINE_VECTOR_FOR_TYPE(uint64_t, WordList)
+static WordList LW;         // the words of each label, W per label
+static int nlabels;
 static IMap label_map, label_ops;
 static int L_ALL;
 static int *toksets[2];
 
 static int label_intern(const uint64_t *w)
 {
-    int *key = xmalloc((size_t)(2 * W) * sizeof(int));
+    int *key = arena_new_array(perm, int, (2 * W));
     for (int k = 0; k < W; k++) {
         key[2*k] = (int)(uint32_t)w[k];
         key[2*k+1] = (int)(uint32_t)(w[k] >> 32);
     }
     bool created;
     intptr_t *v = imap_insert(&label_map, key, 2 * W, &created);
-    free(key);
     if (!created) return (int)*v;
-    if (nlabels == cap_labels) {
-        cap_labels = cap_labels ? 2 * cap_labels : 1024;
-        LW = xrealloc(LW, (size_t)cap_labels * (size_t)W * sizeof(uint64_t));
-    }
-    memcpy(LW + (size_t)nlabels * (size_t)W, w, (size_t)W * sizeof(uint64_t));
+    for (int k = 0; k < W; k++) WordList_push_back(perm, &LW, w[k]);
     *v = nlabels;
     return nlabels++;
 }
 
 static const uint64_t *lw(int l)
 {
-    return LW + (size_t)l * (size_t)W;
+    return LW.data + (size_t)l * (size_t)W;
 }
 
 static int label_op(int op, int a, int b)
@@ -61,13 +57,12 @@ static int label_op(int op, int a, int b)
     int key[3] = {op, a, b};
     intptr_t *v = imap_find(&label_ops, key, 3);
     if (v) return (int)*v;
-    uint64_t *w = xmalloc((size_t)W * sizeof(uint64_t));
+    uint64_t *w = arena_new_array(perm, uint64_t, W);
     const uint64_t *x = lw(a), *y = lw(b);
     for (int k = 0; k < W; k++) {
         w[k] = op == 0 ? x[k] & y[k] : op == 1 ? x[k] & ~y[k] : x[k] | y[k];
     }
     int r = label_intern(w);
-    free(w);
     *imap_insert(&label_ops, key, 3, NULL) = r;
     return r;
 }
@@ -119,10 +114,9 @@ static bool L_has(int a, int s)
 
 static int label_of_syms(const int *s, int n)
 {
-    uint64_t *w = xcalloc((size_t)W, sizeof(uint64_t));
+    uint64_t *w = arena_new_array_zero(perm, uint64_t, W);
     for (int k = 0; k < n; k++) w[s[k] / 64] |= (uint64_t)1 << (s[k] % 64);
     int r = label_intern(w);
-    free(w);
     return r;
 }
 
@@ -138,21 +132,21 @@ static int tokset_m(int t, int m)
         } else {
             IntList l = {0};
             for (int s = 0; s < nsyms; s++) {
-                if (syms[s].is_name) ilist_push(&l, s);
+                if (syms[s].is_name) IntList_push_back(perm, &l, s);
             }
-            r = label_of_syms(l.a, l.n);
+            r = label_of_syms(l.data, l.size);
         }
     } else if (t == S_SEP) {
         IntList l = {0};
         for (int s = 0; s < nsyms; s++) {
-            if (is_sep_token(s)) ilist_push(&l, s);
+            if (is_sep_token(s)) IntList_push_back(perm, &l, s);
         }
-        r = label_of_syms(l.a, l.n);
+        r = label_of_syms(l.data, l.size);
     } else {
         IntList l = {0};
-        ilist_push(&l, t);
-        for (int v = 0; v < syms[t].nvalue; v++) ilist_push(&l, syms[t].value[v]);
-        r = label_of_syms(l.a, l.n);
+        IntList_push_back(perm, &l, t);
+        for (int v = 0; v < syms[t].nvalue; v++) IntList_push_back(perm, &l, syms[t].value[v]);
+        r = label_of_syms(l.data, l.size);
     }
     toksets[m][t] = r;
     return r;
@@ -169,7 +163,7 @@ static int tokset(int t)
 static ISet set1(int x)
 {
     ISet s;
-    s.a = xmalloc(sizeof(int));
+    s.a = arena_new(perm, int);
     s.a[0] = x;
     s.n = 1;
     return s;
@@ -207,7 +201,7 @@ static ISet without_full(ISet s)
     if (!has_full(s)) return s;
     ISetB b = {0};
     for (int k = 0; k < s.n; k++) {
-        if (s.a[k] != FULL) isetb_add(&b, s.a[k]);
+        if (s.a[k] != FULL) IntList_push_back(perm, &b, s.a[k]);
     }
     return isetb_done(&b);
 }
@@ -215,7 +209,7 @@ static ISet without_full(ISet s)
 static ISet unret(ISet s)
 {
     ISetB b = {0};
-    for (int k = 0; k < s.n; k++) isetb_add(&b, unret1(s.a[k]));
+    for (int k = 0; k < s.n; k++) IntList_push_back(perm, &b, unret1(s.a[k]));
     return isetb_done(&b);
 }
 
@@ -234,6 +228,18 @@ typedef struct {
     bool end;
 } ChainNode;
 
+// A state of an automaton: its encoding and, once known, its transitions
+// (ntr -1: not yet) and whether it accepts (acc -1: not yet)
+typedef struct {
+    int *enc;
+    int enclen;
+    Trans *tr;
+    int ntr;
+    signed char acc;
+} State;
+DEFINE_VECTOR_FOR_TYPE(State, StateList)
+DEFINE_VECTOR_FOR_TYPE(ChainNode, ChainNodes)
+
 typedef struct Auto Auto;
 struct Auto {
     int key;
@@ -241,16 +247,10 @@ struct Auto {
     int start;
     bool dead;          // a complement that accepts nothing (start None)
     IMap smap;
-    int nstates, scap;
-    int **enc;
-    int *enclen;
-    Trans **tr;
-    int *ntr;
-    signed char *acc;
+    StateList st;
     // K_CHAIN
     int mode;
-    ChainNode *nodes;
-    int nnodes;
+    ChainNodes nodes;
     // K_PRODUCT, K_UNION, K_COMPLEMENT
     Auto **parts;
     int nparts;
@@ -271,7 +271,7 @@ static int nkeys;
 
 static Auto *new_auto(AutoKind kind)
 {
-    Auto *A = xcalloc(1, sizeof(Auto));
+    Auto *A = arena_new_zero(perm, Auto);
     A->kind = kind;
     A->key = ++nkeys;
     return A;
@@ -282,59 +282,37 @@ static int state_id(Auto *A, const int *enc, int len)
     bool created;
     intptr_t *v = imap_insert(&A->smap, enc, len, &created);
     if (!created) return (int)*v;
-    if (A->nstates == A->scap) {
-        A->scap = A->scap ? 2 * A->scap : 16;
-        A->enc = xrealloc(A->enc, (size_t)A->scap * sizeof(int *));
-        A->enclen = xrealloc(A->enclen, (size_t)A->scap * sizeof(int));
-        A->tr = xrealloc(A->tr, (size_t)A->scap * sizeof(Trans *));
-        A->ntr = xrealloc(A->ntr, (size_t)A->scap * sizeof(int));
-        A->acc = xrealloc(A->acc, (size_t)A->scap);
-    }
-    int s = A->nstates++;
-    A->enc[s] = xmalloc((size_t)(len ? len : 1) * sizeof(int));
-    if (len) memcpy(A->enc[s], enc, (size_t)len * sizeof(int));
-    A->enclen[s] = len;
-    A->tr[s] = NULL;
-    A->ntr[s] = -1;
-    A->acc[s] = -1;
-    *v = s;
-    return s;
+    State st = {arena_new_array(perm, int, len), len, NULL, -1, -1};
+    if (len) base_memcpy(st.enc, enc, (size_t)len * sizeof(int));
+    StateList_push_back(perm, &A->st, st);
+    *v = (intptr_t)A->st.size - 1;
+    return (int)*v;
 }
 
 static const Trans *trans(Auto *A, int s, int *n);
 static bool accepting(Auto *A, int s);
 
 // A list of transitions that is being built
-typedef struct {
-    Trans *a;
-    int n, cap;
-} TList;
+DEFINE_VECTOR_FOR_TYPE(Trans, TList)
 
 static void tl_add(TList *l, int label, int next)
 {
-    if (label == 0) return;     // no token takes it
-    if (l->n == l->cap) {
-        l->cap = l->cap ? 2 * l->cap : 8;
-        l->a = xrealloc(l->a, (size_t)l->cap * sizeof(Trans));
-    }
-    l->a[l->n].label = label;
-    l->a[l->n++].next = next;
+    if (label) TList_push_back(perm, l, (Trans){label, next});
 }
 
 // The regions: the partition of the tokens of `allt` by the `labels`
 static IntList regions(int allt, const IntList *labels)
 {
     IntList r = {0};
-    if (allt) ilist_push(&r, allt);
-    for (int k = 0; k < labels->n; k++) {
+    if (allt) IntList_push_back(perm, &r, allt);
+    for (int k = 0; k < (int)labels->size; k++) {
         IntList nr = {0};
-        for (int j = 0; j < r.n; j++) {
-            int x = L_and(r.a[j], labels->a[k]);
-            int y = L_minus(r.a[j], labels->a[k]);
-            if (x) ilist_push(&nr, x);
-            if (y) ilist_push(&nr, y);
+        for (int j = 0; j < (int)r.size; j++) {
+            int x = L_and(r.data[j], labels->data[k]);
+            int y = L_minus(r.data[j], labels->data[k]);
+            if (x) IntList_push_back(perm, &nr, x);
+            if (y) IntList_push_back(perm, &nr, y);
         }
-        free(r.a);
         r = nr;
     }
     return r;
@@ -350,19 +328,19 @@ static int cmp_pair(const void *a, const void *b)
 // Sorted pairs without duplicates
 static void norm_pairs(IntList *l)
 {
-    int n = l->n / 2;
-    if (n > 1) qsort(l->a, (size_t)n, 2 * sizeof(int), cmp_pair);
+    int n = l->size / 2;
+    if (n > 1) base_sort(l->data, (size_t)n, 2 * sizeof(int), cmp_pair);
     int m = 0;
     for (int k = 0; k < n; k++) {
-        if (m > 0 && l->a[2*(m-1)] == l->a[2*k]
-                && l->a[2*(m-1)+1] == l->a[2*k+1]) {
+        if (m > 0 && l->data[2*(m-1)] == l->data[2*k]
+                && l->data[2*(m-1)+1] == l->data[2*k+1]) {
             continue;
         }
-        l->a[2*m] = l->a[2*k];
-        l->a[2*m+1] = l->a[2*k+1];
+        l->data[2*m] = l->data[2*k];
+        l->data[2*m+1] = l->data[2*k+1];
         m++;
     }
-    l->n = 2 * m;
+    l->size = 2 * m;
 }
 
 // The transitions of a union (`complement` false) or a complement
@@ -375,13 +353,13 @@ static void union_trans(Auto *A, const int *S, int len, TList *out,
         int n;
         const Trans *t = trans(A->parts[S[p]], S[p+1], &n);
         for (int k = 0; k < n; k++) {
-            ilist_push(&labels, t[k].label);
+            IntList_push_back(perm, &labels, t[k].label);
             allt = L_or(allt, t[k].label);
         }
     }
     IntList rs = regions(allt, &labels);
-    for (int j = 0; j < rs.n; j++) {
-        int r = rs.a[j];
+    for (int j = 0; j < (int)rs.size; j++) {
+        int r = rs.data[j];
         IntList nxt = {0};
         bool passed = false;
         for (int p = 0; p < len; p += 2) {
@@ -391,8 +369,8 @@ static void union_trans(Auto *A, const int *S, int len, TList *out,
             for (int k = 0; k < n; k++) {
                 if (!L_sub(r, t[k].label)) continue;
                 if (accepting(T, t[k].next)) passed = true;
-                ilist_push(&nxt, S[p]);
-                ilist_push(&nxt, t[k].next);
+                IntList_push_back(perm, &nxt, S[p]);
+                IntList_push_back(perm, &nxt, t[k].next);
             }
         }
         norm_pairs(&nxt);
@@ -400,28 +378,25 @@ static void union_trans(Auto *A, const int *S, int len, TList *out,
             if (passed) {
                 int acc = -1;
                 tl_add(out, r, state_id(A, &acc, 1));
-            } else if (nxt.n) {
-                tl_add(out, r, state_id(A, nxt.a, nxt.n));
+            } else if (nxt.size) {
+                tl_add(out, r, state_id(A, nxt.data, nxt.size));
             }
         } else if (!passed) {
-            tl_add(out, r, state_id(A, nxt.a, nxt.n));
+            tl_add(out, r, state_id(A, nxt.data, nxt.size));
         }
-        free(nxt.a);
     }
     if (complement) {
         // The tokens that no transition takes fail every test
         tl_add(out, L_minus(L_ALL, allt), state_id(A, NULL, 0));
     }
-    free(labels.a);
-    free(rs.a);
 }
 
 static int product_norm(Auto *A, IntList *t)
 {
     for (int i = 0; i < A->nparts; i++) {
-        if (t->a[i] != -1 && accepting(A->parts[i], t->a[i])) t->a[i] = -1;
+        if (t->data[i] != -1 && accepting(A->parts[i], t->data[i])) t->data[i] = -1;
     }
-    return state_id(A, t->a, t->n);
+    return state_id(A, t->data, t->size);
 }
 
 static void product_trans(Auto *A, const int *S, TList *out)
@@ -429,59 +404,59 @@ static void product_trans(Auto *A, const int *S, TList *out)
     // The partial tuples, with their labels (-1: none yet)
     PtrList tuples = {0};
     IntList labels = {0};
-    IntList *t0 = xcalloc(1, sizeof(IntList));
-    plist_push(&tuples, t0);
-    ilist_push(&labels, -1);
+    IntList *t0 = arena_new_zero(perm, IntList);
+    PtrList_push_back(perm, &tuples, t0);
+    IntList_push_back(perm, &labels, -1);
     for (int i = 0; i < A->nparts; i++) {
         int s = S[i];
         if (s == -1) {
-            for (int k = 0; k < tuples.n; k++) ilist_push(tuples.a[k], -1);
+            for (int k = 0; k < (int)tuples.size; k++) IntList_push_back(perm, tuples.data[k], -1);
             continue;
         }
         int n;
         const Trans *tr = trans(A->parts[i], s, &n);
         PtrList nt = {0};
         IntList nl = {0};
-        for (int k = 0; k < tuples.n; k++) {
-            IntList *t = tuples.a[k];
+        for (int k = 0; k < (int)tuples.size; k++) {
+            IntList *t = tuples.data[k];
             for (int m = 0; m < n; m++) {
-                int l3 = labels.a[k] == -1 ? tr[m].label
-                    : L_and(labels.a[k], tr[m].label);
+                int l3 = labels.data[k] == -1 ? tr[m].label
+                    : L_and(labels.data[k], tr[m].label);
                 if (!l3) continue;
-                IntList *u = xcalloc(1, sizeof(IntList));
-                for (int j = 0; j < t->n; j++) ilist_push(u, t->a[j]);
-                ilist_push(u, tr[m].next);
-                plist_push(&nt, u);
-                ilist_push(&nl, l3);
+                IntList *u = arena_new_zero(perm, IntList);
+                for (int j = 0; j < (int)t->size; j++) IntList_push_back(perm, u, t->data[j]);
+                IntList_push_back(perm, u, tr[m].next);
+                PtrList_push_back(perm, &nt, u);
+                IntList_push_back(perm, &nl, l3);
             }
         }
         tuples = nt;
         labels = nl;
     }
-    for (int k = 0; k < tuples.n; k++) {
-        if (labels.a[k] == -1) continue;
-        tl_add(out, labels.a[k], product_norm(A, tuples.a[k]));
+    for (int k = 0; k < (int)tuples.size; k++) {
+        if (labels.data[k] == -1) continue;
+        tl_add(out, labels.data[k], product_norm(A, tuples.data[k]));
     }
 }
 
 static void neg_trans(Auto *A, const int *S, int len, TList *out)
 {
     IntList rs = {0};
-    ilist_push(&rs, L_ALL);
+    IntList_push_back(perm, &rs, L_ALL);
     for (int p = 0; p < len; p += 2) {
         IntList one = {0};
-        ilist_push(&one, A->negalts[S[p]][S[p+1]]);
+        IntList_push_back(perm, &one, A->negalts[S[p]][S[p+1]]);
         IntList nr = {0};
-        for (int j = 0; j < rs.n; j++) {
-            int x = L_and(rs.a[j], one.a[0]);
-            int y = L_minus(rs.a[j], one.a[0]);
-            if (x) ilist_push(&nr, x);
-            if (y) ilist_push(&nr, y);
+        for (int j = 0; j < (int)rs.size; j++) {
+            int x = L_and(rs.data[j], one.data[0]);
+            int y = L_minus(rs.data[j], one.data[0]);
+            if (x) IntList_push_back(perm, &nr, x);
+            if (y) IntList_push_back(perm, &nr, y);
         }
         rs = nr;
     }
-    for (int j = 0; j < rs.n; j++) {
-        int r = rs.a[j];
+    for (int j = 0; j < (int)rs.size; j++) {
+        int r = rs.data[j];
         IntList nxt = {0};
         bool matched = false;
         for (int p = 0; p < len; p += 2) {
@@ -490,16 +465,15 @@ static void neg_trans(Auto *A, const int *S, int len, TList *out)
                 if (pos + 1 == A->neglens[k]) {
                     matched = true;
                 } else {
-                    ilist_push(&nxt, k);
-                    ilist_push(&nxt, pos + 1);
+                    IntList_push_back(perm, &nxt, k);
+                    IntList_push_back(perm, &nxt, pos + 1);
                 }
             }
         }
         if (!matched) {
             norm_pairs(&nxt);
-            tl_add(out, r, state_id(A, nxt.a, nxt.n));
+            tl_add(out, r, state_id(A, nxt.data, nxt.size));
         }
-        free(nxt.a);
     }
 }
 
@@ -509,7 +483,7 @@ static void neg_trans(Auto *A, const int *S, int len, TList *out)
 
 static LookSeq *look_seq(int id)
 {
-    return G.lookseqs.a[id];
+    return G.lookseqs.data[id];
 }
 
 static int frame_seq(int id, int pos)
@@ -520,12 +494,12 @@ static int frame_seq(int id, int pos)
 static void look_norm(IntList *st, int from, IntList *outst)
 {
     int k = from;
-    while (k < st->n && st->a[k] >= 0
-            && st->a[k] % 4096 >= look_seq(st->a[k] / 4096)->n) {
+    while (k < (int)st->size && st->data[k] >= 0
+            && st->data[k] % 4096 >= look_seq(st->data[k] / 4096)->n) {
         k++;
     }
-    outst->n = 0;
-    for (int j = k; j < st->n; j++) ilist_push(outst, st->a[j]);
+    outst->size = 0;
+    for (int j = k; j < (int)st->size; j++) IntList_push_back(perm, outst, st->data[j]);
 }
 
 static int look_first(Auto *A, LookItem *item)
@@ -558,30 +532,22 @@ typedef struct {
     IntList st;
 } LTrans;
 
-typedef struct {
-    LTrans *a;
-    int n, cap;
-} LList;
+DEFINE_VECTOR_FOR_TYPE(LTrans, LList)
 
 static void ll_add(LList *l, int label, const IntList *st)
 {
-    if (l->n == l->cap) {
-        l->cap = l->cap ? 2 * l->cap : 8;
-        l->a = xrealloc(l->a, (size_t)l->cap * sizeof(LTrans));
-    }
-    l->a[l->n].label = label;
-    memset(&l->a[l->n].st, 0, sizeof(IntList));
-    for (int k = 0; k < st->n; k++) ilist_push(&l->a[l->n].st, st->a[k]);
-    l->n++;
+    LTrans t = {label, {0}};
+    for (size_t k = 0; k < st->size; k++) IntList_push_back(perm, &t.st, st->data[k]);
+    LList_push_back(perm, l, t);
 }
 
 static void look_trans(Auto *A, IntList *stack, LList *out);
 
 static void cons(IntList *out, int frame, const IntList *rest, int from)
 {
-    out->n = 0;
-    ilist_push(out, frame);
-    for (int k = from; k < rest->n; k++) ilist_push(out, rest->a[k]);
+    out->size = 0;
+    IntList_push_back(perm, out, frame);
+    for (int k = from; k < (int)rest->size; k++) IntList_push_back(perm, out, rest->data[k]);
 }
 
 // The transitions of `item` from its beginning; `cont` is what is left
@@ -604,7 +570,7 @@ static void look_start(Auto *A, LookItem *item, IntList *cont, LList *out)
         IntList tmp = {0};
         cons(&tmp, frame_seq(item->alts[0]->id, 0), cont, 0);
         look_norm(&tmp, 0, &st);
-        if (st.n) {
+        if (st.size) {
             look_trans(A, &st, out);
         } else {
             ll_add(out, L_ALL, &st);
@@ -621,11 +587,11 @@ static void look_start(Auto *A, LookItem *item, IntList *cont, LList *out)
         cons(&c2, frame_seq(alt->id, 1), cont, 0);
         LList sub = {0};
         look_start(A, &alt->items[0], &c2, &sub);
-        for (int j = 0; j < sub.n; j++) {
-            int l = L_and(sub.a[j].label, region);
+        for (int j = 0; j < (int)sub.size; j++) {
+            int l = L_and(sub.data[j].label, region);
             if (!l) continue;
             IntList nst = {0};
-            look_norm(&sub.a[j].st, 0, &nst);
+            look_norm(&sub.data[j].st, 0, &nst);
             ll_add(out, l, &nst);
         }
     }
@@ -633,8 +599,8 @@ static void look_start(Auto *A, LookItem *item, IntList *cont, LList *out)
 
 static void look_trans(Auto *A, IntList *stack, LList *out)
 {
-    if (stack->n == 0) return;
-    int top = stack->a[0];
+    if (stack->size == 0) return;
+    int top = stack->data[0];
     IntList st = {0};
     if (top < 0) {
         int d = -top;
@@ -651,11 +617,11 @@ static void look_trans(Auto *A, IntList *stack, LList *out)
             cons(&st, -(d + 1), stack, 1);
             ll_add(&tmp, A->opens, &st);
         } else if (A->deeper == ACCEPT) {
-            st.n = 0;
+            st.size = 0;
             ll_add(&tmp, A->opens, &st);
         }
-        for (int k = 0; k < tmp.n; k++) {
-            if (tmp.a[k].label) ll_add(out, tmp.a[k].label, &tmp.a[k].st);
+        for (int k = 0; k < (int)tmp.size; k++) {
+            if (tmp.data[k].label) ll_add(out, tmp.data[k].label, &tmp.data[k].st);
         }
         return;
     }
@@ -670,37 +636,37 @@ static void look_trans(Auto *A, IntList *stack, LList *out)
     int F = look_first(A, item);
     LList sub = {0};
     look_start(A, item, item->suffix == '*' ? stack : &after, &sub);
-    for (int k = 0; k < sub.n; k++) {
-        int l = L_and(sub.a[k].label, F);
-        if (l) ll_add(out, l, &sub.a[k].st);
+    for (int k = 0; k < (int)sub.size; k++) {
+        int l = L_and(sub.data[k].label, F);
+        if (l) ll_add(out, l, &sub.data[k].st);
     }
     IntList an = {0};
     look_norm(&after, 0, &an);
-    if (an.n == 0) {
+    if (an.size == 0) {
         ll_add(out, L_minus(L_ALL, F), &an);
     } else {
         LList rest = {0};
         look_trans(A, &an, &rest);
-        for (int k = 0; k < rest.n; k++) {
-            int l = L_minus(rest.a[k].label, F);
-            if (l) ll_add(out, l, &rest.a[k].st);
+        for (int k = 0; k < (int)rest.size; k++) {
+            int l = L_minus(rest.data[k].label, F);
+            if (l) ll_add(out, l, &rest.data[k].st);
         }
     }
 }
 
 static const Trans *trans(Auto *A, int s, int *n)
 {
-    if (A->ntr[s] >= 0) {
-        *n = A->ntr[s];
-        return A->tr[s];
+    if (A->st.data[s].ntr >= 0) {
+        *n = A->st.data[s].ntr;
+        return A->st.data[s].tr;
     }
-    int len = A->enclen[s];
-    int *S = xmalloc((size_t)(len ? len : 1) * sizeof(int));
-    if (len) memcpy(S, A->enc[s], (size_t)len * sizeof(int));
+    int len = A->st.data[s].enclen;
+    int *S = arena_new_array(perm, int, (len ? len : 1));
+    if (len) base_memcpy(S, A->st.data[s].enc, (size_t)len * sizeof(int));
     TList out = {0};
     switch (A->kind) {
         case K_CHAIN: {
-            ChainNode *node = &A->nodes[S[0]];
+            ChainNode *node = &A->nodes.data[S[0]];
             for (int k = 0; k < node->n; k++) {
                 int kid = node->kids[k];
                 tl_add(&out, tokset_m(node->toks[k], A->mode),
@@ -733,12 +699,12 @@ static const Trans *trans(Auto *A, int s, int *n)
             break;
         case K_LOOK: {
             IntList st = {0};
-            for (int k = 0; k < len; k++) ilist_push(&st, S[k]);
+            for (int k = 0; k < len; k++) IntList_push_back(perm, &st, S[k]);
             LList l = {0};
             look_trans(A, &st, &l);
-            for (int k = 0; k < l.n; k++) {
-                tl_add(&out, l.a[k].label, state_id(A, l.a[k].st.a,
-                    l.a[k].st.n));
+            for (int k = 0; k < (int)l.size; k++) {
+                tl_add(&out, l.data[k].label, state_id(A, l.data[k].st.data,
+                    l.data[k].st.size));
             }
             break;
         }
@@ -749,22 +715,21 @@ static const Trans *trans(Auto *A, int s, int *n)
             tl_add(&out, L_ALL, s);
             break;
     }
-    free(S);
-    A->tr[s] = out.a;
-    A->ntr[s] = out.n;
-    *n = out.n;
-    return out.a;
+    A->st.data[s].tr = out.data;
+    A->st.data[s].ntr = out.size;
+    *n = out.size;
+    return out.data;
 }
 
 static bool accepting(Auto *A, int s)
 {
-    if (A->acc[s] >= 0) return A->acc[s];
-    const int *S = A->enc[s];
-    int len = A->enclen[s];
+    if (A->st.data[s].acc >= 0) return A->st.data[s].acc;
+    const int *S = A->st.data[s].enc;
+    int len = A->st.data[s].enclen;
     bool r = false;
     switch (A->kind) {
         case K_CHAIN:
-            r = A->nodes[S[0]].end;
+            r = A->nodes.data[S[0]].end;
             break;
         case K_PRODUCT:
             r = true;
@@ -787,7 +752,7 @@ static bool accepting(Auto *A, int s)
             r = true;
             break;
     }
-    A->acc[s] = r;
+    A->st.data[s].acc = r;
     return r;
 }
 
@@ -801,29 +766,15 @@ static Auto *const_accept(void)
     return A;
 }
 
-typedef struct CTrie CTrie;
-struct CTrie {
-    int n;
-    int *keys;
-    CTrie **subs;
-    bool end;
-};
-
-static int chain_add(Auto *A, CTrie *t)
+static int chain_add(Auto *A, Trie *t)
 {
-    int me = A->nnodes++;
-    A->nodes = xrealloc(A->nodes, (size_t)A->nnodes * sizeof(ChainNode));
-    memset(&A->nodes[me], 0, sizeof(ChainNode));
-    A->nodes[me].end = t->end;
-    int *toks = xmalloc((size_t)(t->n ? t->n : 1) * sizeof(int));
-    int *kids = xmalloc((size_t)(t->n ? t->n : 1) * sizeof(int));
+    int me = (int)A->nodes.size;
+    ChainNodes_push_back(perm, &A->nodes, (ChainNode){t->n, t->keys,
+        arena_new_array(perm, int, t->n), t->end});
     for (int k = 0; k < t->n; k++) {
-        toks[k] = t->keys[k];
-        kids[k] = chain_add(A, t->subs[k]);
+        int kid = chain_add(A, t->subs[k]);
+        A->nodes.data[me].kids[k] = kid;
     }
-    A->nodes[me].n = t->n;
-    A->nodes[me].toks = toks;
-    A->nodes[me].kids = kids;
     return me;
 }
 
@@ -831,29 +782,7 @@ static int chain_add(Auto *A, CTrie *t)
 // anything
 static Auto *chain(SeqSet seqs, int m)
 {
-    CTrie *root = xcalloc(1, sizeof(CTrie));
-    for (int j = 0; j < seqs.n; j++) {
-        CTrie *cur = root;
-        for (int p = 0; p < seqs.a[j].len; p++) {
-            int e = seqs.a[j].e[p];
-            if (e == S_END) break;
-            CTrie *next = NULL;
-            for (int k = 0; k < cur->n; k++) {
-                if (cur->keys[k] == e) next = cur->subs[k];
-            }
-            if (!next) {
-                cur->keys = xrealloc(cur->keys, (size_t)(cur->n + 1)
-                    * sizeof(int));
-                cur->subs = xrealloc(cur->subs, (size_t)(cur->n + 1)
-                    * sizeof(CTrie *));
-                next = xcalloc(1, sizeof(CTrie));
-                cur->keys[cur->n] = e;
-                cur->subs[cur->n++] = next;
-            }
-            cur = next;
-        }
-        cur->end = true;
-    }
+    Trie *root = trie(seqs);
     Auto *A = new_auto(K_CHAIN);
     A->mode = m;
     chain_add(A, root);
@@ -872,11 +801,11 @@ static Auto *chain1(const Seq *seq, int m)
 static Auto *product(Auto **parts, int n)
 {
     Auto *A = new_auto(K_PRODUCT);
-    A->parts = xmalloc((size_t)n * sizeof(Auto *));
-    memcpy(A->parts, parts, (size_t)n * sizeof(Auto *));
+    A->parts = arena_new_array(perm, Auto *, n);
+    base_memcpy(A->parts, parts, (size_t)n * sizeof(Auto *));
     A->nparts = n;
     IntList t = {0};
-    for (int k = 0; k < n; k++) ilist_push(&t, parts[k]->start);
+    for (int k = 0; k < n; k++) IntList_push_back(perm, &t, parts[k]->start);
     A->start = product_norm(A, &t);
     return A;
 }
@@ -899,16 +828,16 @@ static Auto *union_of(Auto **tests, int n)
         }
     }
     Auto *A = new_auto(K_UNION);
-    A->parts = xmalloc((size_t)(n ? n : 1) * sizeof(Auto *));
-    if (n > 0) memcpy(A->parts, tests, (size_t)n * sizeof(Auto *));
+    A->parts = arena_new_array(perm, Auto *, (n ? n : 1));
+    if (n > 0) base_memcpy(A->parts, tests, (size_t)n * sizeof(Auto *));
     A->nparts = n;
     IntList S = {0};
     for (int k = 0; k < n; k++) {
-        ilist_push(&S, k);
-        ilist_push(&S, tests[k]->start);
+        IntList_push_back(perm, &S, k);
+        IntList_push_back(perm, &S, tests[k]->start);
     }
     norm_pairs(&S);
-    A->start = state_id(A, S.a, S.n);
+    A->start = state_id(A, S.data, S.size);
     return A;
 }
 
@@ -936,16 +865,16 @@ static Auto *complement(Auto **tests, int n)
             return A;
         }
     }
-    A->parts = xmalloc((size_t)(n ? n : 1) * sizeof(Auto *));
-    if (n > 0) memcpy(A->parts, tests, (size_t)n * sizeof(Auto *));
+    A->parts = arena_new_array(perm, Auto *, (n ? n : 1));
+    if (n > 0) base_memcpy(A->parts, tests, (size_t)n * sizeof(Auto *));
     A->nparts = n;
     IntList S = {0};
     for (int k = 0; k < n; k++) {
-        ilist_push(&S, k);
-        ilist_push(&S, tests[k]->start);
+        IntList_push_back(perm, &S, k);
+        IntList_push_back(perm, &S, tests[k]->start);
     }
     norm_pairs(&S);
-    A->start = state_id(A, S.a, S.n);
+    A->start = state_id(A, S.data, S.size);
     return A;
 }
 
@@ -963,19 +892,21 @@ static Auto *negation(Pattern **patterns, int npatterns, int m)
     for (int p = 0; p < npatterns; p++) {
         for (int a = 0; a < patterns[p]->nalts; a++) {
             int k = A->nneg++;
-            A->negalts = xrealloc(A->negalts, (size_t)A->nneg * sizeof(int *));
-            A->neglens = xrealloc(A->neglens, (size_t)A->nneg * sizeof(int));
+            A->negalts = arena_realloc(perm, A->negalts, (size_t)k * sizeof(int *),
+                (size_t)A->nneg * sizeof(int *));
+            A->neglens = arena_realloc(perm, A->neglens, (size_t)k * sizeof(int),
+                (size_t)A->nneg * sizeof(int));
             int len = patterns[p]->lens[a];
-            A->negalts[k] = xmalloc((size_t)(len ? len : 1) * sizeof(int));
+            A->negalts[k] = arena_new_array(perm, int, (len ? len : 1));
             for (int j = 0; j < len; j++) {
                 A->negalts[k][j] = tokset_m(patterns[p]->alts[a][j], m);
             }
             A->neglens[k] = len;
-            ilist_push(&S, k);
-            ilist_push(&S, 0);
+            IntList_push_back(perm, &S, k);
+            IntList_push_back(perm, &S, 0);
         }
     }
-    A->start = state_id(A, S.a, S.n);
+    A->start = state_id(A, S.data, S.size);
     return A;
 }
 
@@ -990,34 +921,29 @@ static Auto *look_automaton(Lookahead *la, int deeper, int m)
     A->mode = m;
     A->deeper = deeper;
     A->eof = tokset_m(S_EOF, m);
-    A->opens = label_of_syms(G.nested[0].a, G.nested[0].n);
-    A->closes = label_of_syms(G.nested[1].a, G.nested[1].n);
-    A->stops = label_of_syms(G.nested[2].a, G.nested[2].n);
+    A->opens = label_of_syms(G.nested[0].data, G.nested[0].size);
+    A->closes = label_of_syms(G.nested[1].data, G.nested[1].size);
+    A->stops = label_of_syms(G.nested[2].data, G.nested[2].size);
     // The root: a sequence of one group with the alternatives
-    LookSeq *root = xcalloc(1, sizeof(LookSeq));
+    LookSeq *root = arena_new_zero(perm, LookSeq);
     root->id = G.nlookseqs++;
-    plist_push(&G.lookseqs, root);
-    root->items = xcalloc(1, sizeof(LookItem));
+    PtrList_push_back(perm, &G.lookseqs, root);
+    root->items = arena_new_zero(perm, LookItem);
     root->items[0].kind = LK_GROUP;
     root->items[0].alts = la->alts;
     root->items[0].nalts = la->nalts;
     root->n = 1;
     A->root = root->id;
     IntList st = {0}, ns = {0};
-    ilist_push(&st, frame_seq(root->id, 0));
+    IntList_push_back(perm, &st, frame_seq(root->id, 0));
     look_norm(&st, 0, &ns);
-    A->start = state_id(A, ns.a, ns.n);
+    A->start = state_id(A, ns.data, ns.size);
     *imap_insert(&look_cache, key, 3, NULL) = (intptr_t)A;
     return A;
 }
 
 static Auto *test_automaton(const Seq *seq, Alt *alt, bool negative_too,
     int deeper, int m);
-
-static int cmp_seq_q(const void *a, const void *b)
-{
-    return seq_cmp(a, b);
-}
 
 // The tests that the generated code makes
 static Decision *tests_of(Alt **alts, int nalts, const char *where, int line)
@@ -1051,10 +977,10 @@ static Auto *start_automaton(int name, int deeper, int m)
                 T = product2(T, shifted(start_automaton(fname, deeper, m),
                     fpos));
             }
-            plist_push(&tests, T);
+            PtrList_push_back(perm, &tests, T);
         }
     }
-    Auto *A = union_of((Auto **)tests.a, tests.n);
+    Auto *A = union_of((Auto **)tests.data, tests.size);
     *imap_insert(&start_cache, key, 4, NULL) = (intptr_t)A;
     return A;
 }
@@ -1064,18 +990,18 @@ static Auto *pattern_chain(Item *pred, int m)
     int key[2] = {pred->id, m};
     intptr_t *v = imap_find(&pattern_cache, key, 2);
     if (v) return (Auto *)*v;
-    Seq *seqs = xmalloc((size_t)pred->pattern->nalts * sizeof(Seq));
+    Seq *seqs = arena_new_array(perm, Seq, pred->pattern->nalts);
     int n = 0;
     for (int a = 0; a < pred->pattern->nalts; a++) {
         Seq s;
-        memset(&s, 0, sizeof(s));
+        base_memset(&s, 0, sizeof(s));
         int len = pred->pattern->lens[a];
         for (int j = 0; j < len && j < MAX_LOOKAHEAD; j++) {
             s.e[s.len++] = (short)pred->pattern->alts[a][j];
         }
         seqs[n++] = s;
     }
-    qsort(seqs, (size_t)n, sizeof(Seq), cmp_seq_q);
+    base_sort(seqs, (size_t)n, sizeof(Seq), seq_qcmp);
     int u = 0;
     for (int k = 0; k < n; k++) {
         if (u == 0 || seq_cmp(&seqs[u-1], &seqs[k]) != 0) seqs[u++] = seqs[k];
@@ -1111,7 +1037,7 @@ static Auto *test_automaton(const Seq *seq, Alt *alt, bool negative_too,
     int deeper, int m)
 {
     PtrList parts = {0};
-    plist_push(&parts, chain1(seq, m));
+    PtrList_push_back(perm, &parts, chain1(seq, m));
     // The negative patterns, by position
     IntList npos = {0};
     PtrList npats = {0};
@@ -1127,40 +1053,40 @@ static Auto *test_automaton(const Seq *seq, Alt *alt, bool negative_too,
         if (it->neg) {
             if (it->pattern) {
                 int k = 0;
-                while (k < npos.n && npos.a[k] != pos) k++;
-                if (k == npos.n) {
-                    ilist_push(&npos, pos);
-                    plist_push(&npats, xcalloc(1, sizeof(PtrList)));
+                while (k < (int)npos.size && npos.data[k] != pos) k++;
+                if (k == (int)npos.size) {
+                    IntList_push_back(perm, &npos, pos);
+                    PtrList_push_back(perm, &npats, arena_new_zero(perm, PtrList));
                 }
-                plist_push(npats.a[k], it->pattern);
+                PtrList_push_back(perm, npats.data[k], it->pattern);
             } else if (negative_too) {
                 Auto *B = pred_automaton(it, FAIL, m);
-                if (B) plist_push(&parts, shifted(complement1(B), pos));
+                if (B) PtrList_push_back(perm, &parts, shifted(complement1(B), pos));
             }
         } else if (pos == 0 || !(it->pattern && !has_value(it))) {
             Auto *B = pred_automaton(it, deeper, m);
-            if (B) plist_push(&parts, shifted(B, pos));
+            if (B) PtrList_push_back(perm, &parts, shifted(B, pos));
         }
     }
     if (negative_too) {
         // Sorted by position
-        for (int a = 1; a < npos.n; a++) {
-            for (int b = a; b > 0 && npos.a[b-1] > npos.a[b]; b--) {
-                int t = npos.a[b];
-                npos.a[b] = npos.a[b-1];
-                npos.a[b-1] = t;
-                void *p = npats.a[b];
-                npats.a[b] = npats.a[b-1];
-                npats.a[b-1] = p;
+        for (int a = 1; a < (int)npos.size; a++) {
+            for (int b = a; b > 0 && npos.data[b-1] > npos.data[b]; b--) {
+                int t = npos.data[b];
+                npos.data[b] = npos.data[b-1];
+                npos.data[b-1] = t;
+                void *p = npats.data[b];
+                npats.data[b] = npats.data[b-1];
+                npats.data[b-1] = p;
             }
         }
-        for (int k = 0; k < npos.n; k++) {
-            PtrList *pl = npats.a[k];
-            plist_push(&parts, shifted(negation((Pattern **)pl->a, pl->n, m),
-                npos.a[k]));
+        for (int k = 0; k < (int)npos.size; k++) {
+            PtrList *pl = npats.data[k];
+            PtrList_push_back(perm, &parts, shifted(negation((Pattern **)pl->data, pl->size, m),
+                npos.data[k]));
         }
     }
-    return product((Auto **)parts.a, parts.n);
+    return product((Auto **)parts.data, parts.size);
 }
 
 // ----------------------------------------------------------------------------
@@ -1177,7 +1103,7 @@ static Path *const PATH_RULE = &PATH_RULE_V;
 
 static Path *cons_path(Alt *items, int n, Path *next)
 {
-    Path *p = xmalloc(sizeof(Path));
+    Path *p = arena_new(perm, Path);
     p->items = items;
     p->n = n;
     p->next = next;
@@ -1192,10 +1118,7 @@ typedef struct {
     int npreds;
 } Site;
 
-typedef struct {
-    Site *a;
-    int n, cap;
-} Sites;
+DEFINE_VECTOR_FOR_TYPE(Site, Sites)
 
 static Sites *sites;    // by name
 static IMap sep_tails;
@@ -1213,7 +1136,7 @@ static ISet step(Auto *A, int s, int y)
     ISetB b = {0};
     for (int k = 0; k < n; k++) {
         if (L_meets(t[k].label, y)) {
-            isetb_add(&b, accepting(A, t[k].next) ? FULL : t[k].next);
+            IntList_push_back(perm, &b, accepting(A, t[k].next) ? FULL : t[k].next);
         }
     }
     return isetb_done(&b);
@@ -1225,35 +1148,36 @@ typedef ISet (*StepFn)(void *ctx, int j);
 static ISet closure(StepFn f, void *ctx, ISet start)
 {
     ISetB seen = {0};
+    // The work list and `seen` as a hash set of the plain states are
+    // temporary
+    Scratch tmp = scratch_begin();
     IntList todo = {0};
     ISet p = plain(start);
-    // `seen` as a hash set of the plain states
     IMap seenmap = {0};
     for (int k = 0; k < p.n; k++) {
-        *imap_insert(&seenmap, &p.a[k], 1, NULL) = 1;
-        ilist_push(&todo, p.a[k]);
-        isetb_add(&seen, p.a[k]);
+        *imap_insert_in(tmp.arena, &seenmap, &p.a[k], 1, NULL) = 1;
+        IntList_push_back(tmp.arena, &todo, p.a[k]);
+        IntList_push_back(perm, &seen, p.a[k]);
     }
     isetb_addset(&seen, done_part(start));
-    while (todo.n) {
-        int j = todo.a[--todo.n];
+    while (todo.size) {
+        int j = todo.data[--todo.size];
         ISet r = f(ctx, j);
         for (int k = 0; k < r.n; k++) {
             int x = r.a[k];
             if (x < 0) {
-                isetb_add(&seen, x);
+                IntList_push_back(perm, &seen, x);
             } else {
                 bool created;
-                imap_insert(&seenmap, &x, 1, &created);
+                imap_insert_in(tmp.arena, &seenmap, &x, 1, &created);
                 if (created) {
-                    isetb_add(&seen, x);
-                    ilist_push(&todo, x);
+                    IntList_push_back(perm, &seen, x);
+                    IntList_push_back(tmp.arena, &todo, x);
                 }
             }
         }
     }
-    free(todo.a);
-    free(seenmap.t);
+    scratch_end(tmp);
     return isetb_done(&seen);
 }
 
@@ -1285,8 +1209,8 @@ typedef struct {
     ISet approx;
 } Memo;
 
-static Memo *memos;
-static int nmemos, cap_memos;
+DEFINE_VECTOR_FOR_TYPE(Memo, MemoList)
+static MemoList memos;
 static IMap memo_map;
 static int epoch;
 static bool changed;
@@ -1297,21 +1221,18 @@ static int memo_index(const int *key, int len)
     bool created;
     intptr_t *v = imap_insert(&memo_map, key, len, &created);
     if (!created) return (int)*v;
-    if (nmemos == cap_memos) {
-        cap_memos = cap_memos ? 2 * cap_memos : 1024;
-        memos = xrealloc(memos, (size_t)cap_memos * sizeof(Memo));
-    }
-    memset(&memos[nmemos], 0, sizeof(Memo));
-    memos[nmemos].done_epoch = -1;
-    memos[nmemos].approx_epoch = -1;
-    *v = nmemos;
-    return nmemos++;
+    Memo e = {0};
+    e.done_epoch = -1;
+    e.approx_epoch = -1;
+    MemoList_push_back(perm, &memos, e);
+    *v = (intptr_t)memos.size - 1;
+    return (int)*v;
 }
 
 // Starts a memoized computation: true and the value if it is known
 static bool memo_begin(int m, ISet *val)
 {
-    Memo *e = &memos[m];
+    Memo *e = &memos.data[m];
     if (e->final || e->done_epoch == epoch) {
         *val = e->val;
         return true;
@@ -1328,13 +1249,13 @@ static bool memo_begin(int m, ISet *val)
 
 static ISet memo_end(int m, ISet v)
 {
-    Memo *e = &memos[m];
+    Memo *e = &memos.data[m];
     v = iset_union(v, e->val);
     e->busy = false;
     if (e->approx_epoch == epoch && !iset_eq(e->approx, v)) changed = true;
     e->val = v;
     e->done_epoch = epoch;
-    ilist_push(&run_done, m);
+    IntList_push_back(perm, &run_done, m);
     return v;
 }
 
@@ -1345,10 +1266,10 @@ static bool query(QueryFn fn, void *ctx)
     for (;;) {
         changed = false;
         epoch++;
-        run_done.n = 0;
+        run_done.size = 0;
         bool r = fn(ctx);
         if (!changed) {
-            for (int k = 0; k < run_done.n; k++) memos[run_done.a[k]].final = true;
+            for (int k = 0; k < (int)run_done.size; k++) memos.data[run_done.data[k]].final = true;
             return r;
         }
     }
@@ -1364,7 +1285,7 @@ ISet ends_seq(Alt *items, int n, Auto *A, int s)
         Item *it = items->items[k];
         if (it->kind == IT_RESULT) {
             // The rule returns
-            for (int j = 0; j < cur.n; j++) isetb_add(&out, RET(cur.a[j]));
+            for (int j = 0; j < cur.n; j++) IntList_push_back(perm, &out, RET(cur.a[j]));
             return isetb_done(&out);
         }
         ISetB nxt = {0};
@@ -1411,7 +1332,7 @@ static ISet sep_more(void *ctx, int j)
     ISet st = step(c->A, j, c->sep);
     ISetB b = {0};
     for (int k = 0; k < st.n; k++) {
-        if (st.a[k] == FULL) isetb_add(&b, FULL);
+        if (st.a[k] == FULL) IntList_push_back(perm, &b, FULL);
         else isetb_addset(&b, ends_name(c->name, c->A, st.a[k]));
     }
     return isetb_done(&b);
@@ -1463,8 +1384,8 @@ static bool *first1_empty[2];
 static int first1(int name, bool *empty)
 {
     if (!first1_sets[mode]) {
-        first1_sets[mode] = xmalloc((size_t)nsyms * sizeof(int));
-        first1_empty[mode] = xcalloc((size_t)nsyms, sizeof(bool));
+        first1_sets[mode] = arena_new_array(perm, int, nsyms);
+        first1_empty[mode] = arena_new_array_zero(perm, bool, nsyms);
         for (int k = 0; k < nsyms; k++) first1_sets[mode][k] = -1;
     }
     if (first1_sets[mode][name] < 0) {
@@ -1536,27 +1457,27 @@ static bool allows(Item *pred, Auto *A, int s)
     // Within a few tokens; further on, the predicate is taken to allow
     // anything
     IntList cur = {0};
-    ilist_push(&cur, s);
-    ilist_push(&cur, B->start);
+    IntList_push_back(perm, &cur, s);
+    IntList_push_back(perm, &cur, B->start);
     for (int round = 0; round < MAX_LOOKAHEAD; round++) {
         IntList nxt = {0};
-        for (int p = 0; p < cur.n; p += 2) {
+        for (int p = 0; p < (int)cur.size; p += 2) {
             int an, bn;
-            const Trans *at = trans(A, cur.a[p], &an);
+            const Trans *at = trans(A, cur.data[p], &an);
             for (int x = 0; x < an; x++) {
-                const Trans *bt = trans(B, cur.a[p+1], &bn);
+                const Trans *bt = trans(B, cur.data[p+1], &bn);
                 for (int y = 0; y < bn; y++) {
                     if (!L_meets(at[x].label, bt[y].label)) continue;
                     if (accepting(A, at[x].next) || accepting(B, bt[y].next)) {
                         return true;
                     }
-                    ilist_push(&nxt, at[x].next);
-                    ilist_push(&nxt, bt[y].next);
+                    IntList_push_back(perm, &nxt, at[x].next);
+                    IntList_push_back(perm, &nxt, bt[y].next);
                 }
             }
         }
         norm_pairs(&nxt);
-        if (nxt.n == 0) return false;
+        if (nxt.size == 0) return false;
         cur = nxt;
     }
     return true;
@@ -1571,7 +1492,7 @@ static bool cont_full(int owner, Path *path, Auto *A, ISet states)
     for (Path *p = path; p; p = p->next) {
         if (has_full(js)) return true;
         for (int k = 0; k < js.n; k++) {
-            if (is_ret(js.a[k])) isetb_add(&rets, unret1(js.a[k]));
+            if (is_ret(js.a[k])) IntList_push_back(perm, &rets, unret1(js.a[k]));
         }
         ISetB nxt = {0};
         ISet pl = plain(js);
@@ -1605,34 +1526,34 @@ static Auto *with_preds(Auto *A, int s, Item **preds, int npreds, int *t)
             B = pred_automaton(p, ACCEPT, mode);
             if (!B) continue;
         }
-        plist_push(&parts, B);
+        PtrList_push_back(perm, &parts, B);
     }
-    if (parts.n == 0) {
+    if (parts.size == 0) {
         *t = s;
         return A;
     }
     IntList key = {0};
-    ilist_push(&key, 2);
-    ilist_push(&key, A->key);
-    for (int k = 0; k < parts.n; k++) ilist_push(&key, ((Auto *)parts.a[k])->key);
-    intptr_t *v = imap_find(&auto_cache, key.a, key.n);
+    IntList_push_back(perm, &key, 2);
+    IntList_push_back(perm, &key, A->key);
+    for (int k = 0; k < (int)parts.size; k++) IntList_push_back(perm, &key, ((Auto *)parts.data[k])->key);
+    intptr_t *v = imap_find(&auto_cache, key.data, key.size);
     Auto *P;
     if (v) {
         P = (Auto *)*v;
     } else {
         PtrList all = {0};
-        plist_push(&all, A);
-        for (int k = 0; k < parts.n; k++) plist_push(&all, parts.a[k]);
-        P = product((Auto **)all.a, all.n);
-        *imap_insert(&auto_cache, key.a, key.n, NULL) = (intptr_t)P;
+        PtrList_push_back(perm, &all, A);
+        for (int k = 0; k < (int)parts.size; k++) PtrList_push_back(perm, &all, parts.data[k]);
+        P = product((Auto **)all.data, all.size);
+        *imap_insert(&auto_cache, key.data, key.size, NULL) = (intptr_t)P;
     }
     IntList st = {0};
-    ilist_push(&st, s);
-    for (int k = 0; k < parts.n; k++) {
-        Auto *B = parts.a[k];
-        ilist_push(&st, accepting(B, B->start) ? -1 : B->start);
+    IntList_push_back(perm, &st, s);
+    for (int k = 0; k < (int)parts.size; k++) {
+        Auto *B = parts.data[k];
+        IntList_push_back(perm, &st, accepting(B, B->start) ? -1 : B->start);
     }
-    *t = state_id(P, st.a, st.n);
+    *t = state_id(P, st.data, st.size);
     return P;
 }
 
@@ -1648,8 +1569,8 @@ bool follows(int name, Auto *A, int s, int kind)
     bool full = false;
     if (syms[name].start && has_full(step(A, s, tokset(S_EOF)))) full = true;
     Sites *ss = &sites[name];
-    for (int k = 0; k < ss->n && !full; k++) {
-        Site *site = &sites[name].a[k];
+    for (int k = 0; k < (int)ss->size && !full; k++) {
+        Site *site = &sites[name].data[k];
         Path *path = kind == 1 ? site->after : site->exit;
         Rule *owner_rule = syms[site->owner].rule;
         if (kind == 2 && site->npreds) {
@@ -1702,14 +1623,14 @@ static Auto *constrained(Auto *A, Alt *alt)
         } else {
             B = pred_automaton(it, ACCEPT, mode);
         }
-        if (B) plist_push(&parts, shifted(B, pos));
+        if (B) PtrList_push_back(perm, &parts, shifted(B, pos));
     }
     Auto *P = A;
-    if (parts.n) {
+    if (parts.size) {
         PtrList all = {0};
-        plist_push(&all, A);
-        for (int k = 0; k < parts.n; k++) plist_push(&all, parts.a[k]);
-        P = product((Auto **)all.a, all.n);
+        PtrList_push_back(perm, &all, A);
+        for (int k = 0; k < (int)parts.size; k++) PtrList_push_back(perm, &all, parts.data[k]);
+        P = product((Auto **)all.data, all.size);
     }
     *imap_insert(&auto_cache, key, 3, NULL) = (intptr_t)P;
     return P;
@@ -1841,16 +1762,16 @@ static bool collide(SeqSet seqs, Alt *alt, Named *named, int nnamed,
             NamedCtx c = {&named[k], A};
             // A test that accepts at once takes whatever comes
             if (accepting(A, A->start) || query(named_test, &c)) {
-                Str b = {0};
+                strbuf b = {0};
                 bool any = false;
                 for (int j = 0; j < seqs.a[x].len; j++) {
                     if (seqs.a[x].e[j] == S_END) continue;
-                    if (any) str_addc(&b, ' ');
-                    str_add(&b, syms[seqs.a[x].e[j]].name);
+                    if (any) strbuf_append_char(perm, &b, ' ');
+                    strbuf_append_cstr(perm, &b, syms[seqs.a[x].e[j]].name);
                     any = true;
                 }
                 out->what = named[k].what;
-                out->tokens = any ? str_take(&b) : xstrdup("anything");
+                out->tokens = any ? strbuf_to_cstr(perm, &b) : xstrdup("anything");
                 hit = true;
             }
         }
@@ -1882,7 +1803,7 @@ static const char *classify(SeqSet seqs, Alt *alt, Named *named, int nnamed,
         *c = n3;
     }
     if (alt->prefer) return "preferred";
-    if (strcmp(kind, "order") == 0 && by_hand(alt) && !has_preds(alt)) {
+    if (base_strcmp(kind, "order") == 0 && by_hand(alt) && !has_preds(alt)) {
         return "hand";
     }
     return kind;
@@ -1892,29 +1813,29 @@ static void note(const char *kind, Collision *c, const char *where, int line,
     const char *what)
 {
     if (!kind) count_tokens++;
-    else if (!strcmp(kind, "keyword")) count_keyword++;
-    else if (!strcmp(kind, "predicate")) count_predicate++;
-    else if (!strcmp(kind, "hand")) count_hand++;
-    else if (!strcmp(kind, "ordered")) count_ordered++;
-    else if (!strcmp(kind, "preferred")) count_preferred++;
-    else if (!strcmp(kind, "order")) count_order++;
-    else if (!strcmp(kind, "name")) count_name++;
+    else if (!base_strcmp(kind, "keyword")) count_keyword++;
+    else if (!base_strcmp(kind, "predicate")) count_predicate++;
+    else if (!base_strcmp(kind, "hand")) count_hand++;
+    else if (!base_strcmp(kind, "ordered")) count_ordered++;
+    else if (!base_strcmp(kind, "preferred")) count_preferred++;
+    else if (!base_strcmp(kind, "order")) count_order++;
+    else if (!base_strcmp(kind, "name")) count_name++;
     if (!kind) return;
-    if (!strcmp(kind, "order") || !strcmp(kind, "name")
-            || !strcmp(kind, "hand") || !strcmp(kind, "preferred")
-            || !strcmp(kind, "keyword")) {
+    if (!base_strcmp(kind, "order") || !base_strcmp(kind, "name")
+            || !base_strcmp(kind, "hand") || !base_strcmp(kind, "preferred")
+            || !base_strcmp(kind, "keyword")) {
         char *msg = sfmt("%s (line %d): %s or %s: %s", where, line, what,
             c->what, c->tokens);
-        if (!strcmp(kind, "name")) {
-            plist_push(&conflicts, sfmt("%s (a name of the first takes a "
+        if (!base_strcmp(kind, "name")) {
+            PtrList_push_back(perm, &conflicts, sfmt("%s (a name of the first takes a "
                 "keyword of the second)", msg));
-        } else if (!strcmp(kind, "order")) {
-            plist_push(&conflicts, msg);
+        } else if (!base_strcmp(kind, "order")) {
+            PtrList_push_back(perm, &conflicts, msg);
         } else {
-            plist_push(&listed, sfmt("%s, by %s", msg, kind));
+            PtrList_push_back(perm, &listed, sfmt("%s, by %s", msg, kind));
         }
-    } else if (!strcmp(kind, "predicate") || !strcmp(kind, "ordered")) {
-        plist_push(&listed, sfmt("%s (line %d): %s, by %s", where, line, what,
+    } else if (!base_strcmp(kind, "predicate") || !base_strcmp(kind, "ordered")) {
+        PtrList_push_back(perm, &listed, sfmt("%s (line %d): %s, by %s", where, line, what,
             kind));
     }
 }
@@ -1931,22 +1852,22 @@ static IMap wit_memo;
 
 static Wit *wit_none(void)
 {
-    Wit *w = xcalloc(1, sizeof(Wit));
+    Wit *w = arena_new_zero(perm, Wit);
     w->none = true;
     return w;
 }
 
 static Wit *wit_of(const IntList *l)
 {
-    Wit *w = xcalloc(1, sizeof(Wit));
-    for (int k = 0; l && k < l->n; k++) ilist_push(&w->w, l->a[k]);
+    Wit *w = arena_new_zero(perm, Wit);
+    for (int k = 0; l && k < (int)l->size; k++) IntList_push_back(perm, &w->w, l->data[k]);
     return w;
 }
 
 static Wit *wit_cat(Wit *a, Wit *b)
 {
     Wit *w = wit_of(&a->w);
-    for (int k = 0; k < b->w.n; k++) ilist_push(&w->w, b->w.a[k]);
+    for (int k = 0; k < (int)b->w.size; k++) IntList_push_back(perm, &w->w, b->w.data[k]);
     return w;
 }
 
@@ -1975,17 +1896,15 @@ static char *state_str(int x)
 static int cmp_state_str(const void *a, const void *b)
 {
     char *x = state_str(*(const int *)a), *y = state_str(*(const int *)b);
-    int r = strcmp(x, y);
-    free(x);
-    free(y);
+    int r = base_strcmp(x, y);
     return r;
 }
 
 static int *sorted_states(ISet s)
 {
-    int *a = xmalloc((size_t)(s.n ? s.n : 1) * sizeof(int));
-    if (s.n) memcpy(a, s.a, (size_t)s.n * sizeof(int));
-    qsort(a, (size_t)s.n, sizeof(int), cmp_state_str);
+    int *a = arena_new_array(perm, int, (s.n ? s.n : 1));
+    if (s.n) base_memcpy(a, s.a, (size_t)s.n * sizeof(int));
+    base_sort(a, (size_t)s.n, sizeof(int), cmp_state_str);
     return a;
 }
 
@@ -1999,30 +1918,30 @@ static Wit *wit_steps(WStepFn f, WitFn wit, void *ctx, int s, int t,
     IMap prev = {0};
     *imap_insert(&prev, &s, 1, NULL) = INTPTR_MIN;
     IntList todo = {0};
-    ilist_push(&todo, s);
-    for (int head = 0; head < todo.n; head++) {
-        int j = todo.a[head];
+    IntList_push_back(perm, &todo, s);
+    for (int head = 0; head < (int)todo.size; head++) {
+        int j = todo.data[head];
         ISet r = f(ctx, j);
         for (int k = 0; k < r.n; k++) {
             bool created;
             intptr_t *v = imap_insert(&prev, &r.a[k], 1, &created);
             if (created) {
                 *v = j;
-                ilist_push(&todo, r.a[k]);
+                IntList_push_back(perm, &todo, r.a[k]);
             }
         }
     }
     if (!imap_find(&prev, &t, 1)) return wit_none();
     IntList path = {0};
-    ilist_push(&path, t);
+    IntList_push_back(perm, &path, t);
     for (;;) {
-        intptr_t p = *imap_find(&prev, &path.a[path.n-1], 1);
+        intptr_t p = *imap_find(&prev, &path.data[path.size-1], 1);
         if (p == INTPTR_MIN) break;
-        ilist_push(&path, (int)p);
+        IntList_push_back(perm, &path, (int)p);
     }
     Wit *out = wit_of(NULL);
-    for (int k = path.n - 1; k > 0; k--) {
-        Wit *w = wit(ctx, path.a[k], path.a[k-1], budget);
+    for (int k = path.size - 1; k > 0; k--) {
+        Wit *w = wit(ctx, path.data[k], path.data[k-1], budget);
         if (w->none) return w;
         out = wit_cat(out, w);
     }
@@ -2129,7 +2048,7 @@ static ISet wsep_f(void *ctx, int j)
     ISet st = step(c->A, j, c->sep);
     ISetB b = {0};
     for (int k = 0; k < st.n; k++) {
-        if (st.a[k] == FULL) isetb_add(&b, FULL);
+        if (st.a[k] == FULL) IntList_push_back(perm, &b, FULL);
         else isetb_addset(&b, ends_name(c->it->name, c->A, st.a[k]));
     }
     return isetb_done(&b);
@@ -2146,7 +2065,7 @@ static Wit *wit_tok(int tok, bool optional, Auto *A, int s, int t)
         int u = accepting(A, tr[k].next) ? FULL : tr[k].next;
         if (y && u == t) {
             IntList l = {0};
-            ilist_push(&l, token_of(y, tok));
+            IntList_push_back(perm, &l, token_of(y, tok));
             return wit_of(&l);
         }
     }
@@ -2238,7 +2157,7 @@ static Wit *wany_one(void *ctx, int j, int k, int budget)
         int u = accepting(c->A, tr[m].next) ? FULL : tr[m].next;
         if (L_meets(tr[m].label, L_ALL) && u == k) {
             IntList l = {0};
-            ilist_push(&l, token_of(L_and(tr[m].label, L_ALL), -1));
+            IntList_push_back(perm, &l, token_of(L_and(tr[m].label, L_ALL), -1));
             return wit_of(&l);
         }
     }
@@ -2273,7 +2192,7 @@ static Wit *wit_name1(int name, Auto *A, int s, int t, int budget)
             int u = accepting(A, tr[k].next) ? FULL : tr[k].next;
             if (L_meets(tr[k].label, first) && u == t) {
                 IntList l = {0};
-                ilist_push(&l, token_of(L_and(tr[k].label, first), -1));
+                IntList_push_back(perm, &l, token_of(L_and(tr[k].label, first), -1));
                 return wit_of(&l);
             }
         }
@@ -2283,7 +2202,7 @@ static Wit *wit_name1(int name, Auto *A, int s, int t, int budget)
         int u = accepting(A, tr[k].next) ? FULL : tr[k].next;
         if (!L_meets(tr[k].label, first)) continue;
         IntList l = {0};
-        ilist_push(&l, token_of(L_and(tr[k].label, first), -1));
+        IntList_push_back(perm, &l, token_of(L_and(tr[k].label, first), -1));
         Wit *w = wit_of(&l);
         if (u == t) return w;
         if (u != FULL) {
@@ -2311,37 +2230,37 @@ static Wit *wit_name(int name, Auto *A, int s, int t, int budget)
 // Tokens as they could be written
 static char *spell(Wit *w)
 {
-    Str b = {0};
-    for (int k = 0; k < w->w.n; k++) {
-        int t = w->w.a[k];
-        if (k) str_addc(&b, ' ');
+    strbuf b = {0};
+    for (int k = 0; k < (int)w->w.size; k++) {
+        int t = w->w.data[k];
+        if (k) strbuf_append_char(perm, &b, ' ');
         if (t < 0) {
-            str_add(&b, "...");
+            strbuf_append_cstr(perm, &b, "...");
             continue;
         }
         if (syms[t].base >= 0) t = syms[t].base;
         const char *name = syms[t].name;
         int alias = alias_of_sym(t);
-        if (!strcmp(name, "TK_NAME")) str_add(&b, "a");
-        else if (!strcmp(name, "TK_INTEGER")) str_add(&b, "1");
-        else if (!strcmp(name, "TK_REAL")) str_add(&b, "1.0");
-        else if (!strcmp(name, "TK_STRING")) str_add(&b, "'s'");
-        else if (!strcmp(name, "TK_NEWLINE")) str_add(&b, "\\n");
-        else if (!strcmp(name, "TK_LABEL")) str_add(&b, "10");
-        else if (!strcmp(name, "TK_DEF_OP")) str_add(&b, ".op.");
-        else if (!strcmp(name, "END_OF_FILE")) str_add(&b, "<end>");
-        else if (alias >= 0) str_add(&b, G.alias_text[alias]);
-        else if (!strncmp(name, "KW_", 3)) {
+        if (!base_strcmp(name, "TK_NAME")) strbuf_append_cstr(perm, &b, "a");
+        else if (!base_strcmp(name, "TK_INTEGER")) strbuf_append_cstr(perm, &b, "1");
+        else if (!base_strcmp(name, "TK_REAL")) strbuf_append_cstr(perm, &b, "1.0");
+        else if (!base_strcmp(name, "TK_STRING")) strbuf_append_cstr(perm, &b, "'s'");
+        else if (!base_strcmp(name, "TK_NEWLINE")) strbuf_append_cstr(perm, &b, "\\n");
+        else if (!base_strcmp(name, "TK_LABEL")) strbuf_append_cstr(perm, &b, "10");
+        else if (!base_strcmp(name, "TK_DEF_OP")) strbuf_append_cstr(perm, &b, ".op.");
+        else if (!base_strcmp(name, "END_OF_FILE")) strbuf_append_cstr(perm, &b, "<end>");
+        else if (alias >= 0) strbuf_append_cstr(perm, &b, G.alias_text[alias]);
+        else if (!base_strncmp(name, "KW_", 3)) {
             for (const char *p = name + 3; *p; p++) {
                 char ch = *p;
                 if (ch >= 'A' && ch <= 'Z') ch = (char)(ch - 'A' + 'a');
-                str_addc(&b, ch);
+                strbuf_append_char(perm, &b, ch);
             }
         } else {
-            str_add(&b, name);
+            strbuf_append_cstr(perm, &b, name);
         }
     }
-    return str_take(&b);
+    return strbuf_to_cstr(perm, &b);
 }
 
 typedef struct {
@@ -2360,8 +2279,7 @@ static bool witness(void *ctx)
     ISet js = ends_seq(c->alt, 0, A, A->start);
     static const int budgets[] = {3, 6, 12, 24, 48};
     for (int b = 0; b < 5; b++) {
-        free(wit_memo.t);
-        memset(&wit_memo, 0, sizeof(wit_memo));
+        base_memset(&wit_memo, 0, sizeof(wit_memo));
         if (has_full(js)) {
             Wit *w = wit_seq(c->alt, 0, A, A->start, FULL, budgets[b]);
             if (!w->none) {
@@ -2378,7 +2296,7 @@ static bool witness(void *ctx)
                 Wit *w = wit_seq(c->alt, 0, A, A->start, j, budgets[b]);
                 if (!w->none) {
                     IntList dots = {0};
-                    ilist_push(&dots, -1);
+                    IntList_push_back(perm, &dots, -1);
                     c->result = wit_cat(w, wit_of(&dots));
                     return true;
                 }
@@ -2435,24 +2353,24 @@ static void complete(SeqSet seqs, Alt *alt, Alt **alts, Decision *decisions,
     // other choices
     PtrList tests = {0};
     for (int x = 0; x < seqs.n; x++) {
-        plist_push(&tests, test_automaton(&seqs.a[x], alt, false, ACCEPT, mode));
+        PtrList_push_back(perm, &tests, test_automaton(&seqs.a[x], alt, false, ACCEPT, mode));
     }
     for (int m = 0; m < nalts; m++) {
         if (m == self) continue;
         SeqSet xs = decisions[m].seqs;
         for (int x = 0; x < xs.n; x++) {
-            plist_push(&tests, test_automaton(&xs.a[x], alts[m], true, ACCEPT,
+            PtrList_push_back(perm, &tests, test_automaton(&xs.a[x], alts[m], true, ACCEPT,
                 mode));
         }
     }
-    Auto *C = complement((Auto **)tests.a, tests.n);
+    Auto *C = complement((Auto **)tests.data, tests.size);
     CompleteCtx cc = {alt, C, cont};
     if (!C->dead && query(complete_test, &cc)) {
         WitnessCtx wc = {alt, C, cont, NULL};
         query(witness, &wc);
-        plist_push(&conflicts, sfmt("%s (line %d): %s can take tokens that "
+        PtrList_push_back(perm, &conflicts, sfmt("%s (line %d): %s can take tokens that "
             "its test rejects: %s", where, line, what,
-            wc.result && wc.result->w.n ? spell(wc.result) : "?"));
+            wc.result && wc.result->w.size ? spell(wc.result) : "?"));
     }
 }
 
@@ -2474,7 +2392,7 @@ static void check_choice(Alt **alts, int nalts, const Cont *cont,
     for (int n = 0; n < nalts; n++) {
         Alt *alt = alts[n];
         Decision *d = &decisions[n];
-        Named *named = xcalloc((size_t)nalts + 1, sizeof(Named));
+        Named *named = arena_new_array_zero(perm, Named, nalts + 1);
         int nnamed = 0;
         bool cond = condition(d->seqs, d->preds, d->npreds) != NULL;
         if (cond) {
@@ -2496,7 +2414,7 @@ static void check_choice(Alt **alts, int nalts, const Cont *cont,
         const char *kind = NULL;
         Collision c = {NULL, NULL};
         if (nnamed) kind = classify(d->seqs, alt, named, nnamed, &c);
-        if (alt->prefer && (!kind || strcmp(kind, "preferred") != 0)) {
+        if (alt->prefer && (!kind || base_strcmp(kind, "preferred") != 0)) {
             error_at(alt_line(alt, line), "%s: alternative %d has %%prefer, "
                 "but no later choice can take what it takes", where, n + 1);
         }
@@ -2512,7 +2430,7 @@ static void check_choice(Alt **alts, int nalts, const Cont *cont,
 static SeqSet single_seqs(int t, bool with_end)
 {
     SeqSet s;
-    s.a = xcalloc(1, sizeof(Seq));
+    s.a = arena_new_zero(perm, Seq);
     s.a[0].e[s.a[0].len++] = (short)t;
     if (with_end) s.a[0].e[s.a[0].len++] = (short)S_END;
     s.n = 1;
@@ -2527,12 +2445,12 @@ static void check_items(Alt *items, Path *path, int owner, const char *where)
         Path *rest = cons_path(items, n + 1, path);
         Cont after = {C_PATH, owner, rest};
         Named named;
-        memset(&named, 0, sizeof(named));
+        base_memset(&named, 0, sizeof(named));
         named.what = "what follows";
         named.kind = NM_EXIT;
         named.cont = after;
         Alt empty;
-        memset(&empty, 0, sizeof(empty));
+        base_memset(&empty, 0, sizeof(empty));
         empty.id = -1;
         Collision c = {NULL, NULL};
         if (it->kind == IT_TOK && it->optional) {
@@ -2548,18 +2466,18 @@ static void check_items(Alt *items, Path *path, int owner, const char *where)
                 && syms[it->name].ext && syms[it->name].ext->has_first) {
             Extern *ext = syms[it->name].ext;
             SeqSet seqs;
-            seqs.a = xcalloc((size_t)(ext->nfirst ? ext->nfirst : 1), sizeof(Seq));
+            seqs.a = arena_new_array_zero(perm, Seq, (ext->nfirst ? ext->nfirst : 1));
             seqs.n = 0;
             for (int k = 0; k < ext->nfirst; k++) {
                 Seq s;
-                memset(&s, 0, sizeof(s));
+                base_memset(&s, 0, sizeof(s));
                 s.e[s.len++] = (short)ext->first[k];
                 s.e[s.len++] = (short)S_END;
                 bool dup = false;
                 for (int m = 0; m < seqs.n; m++) dup = dup || seq_cmp(&seqs.a[m], &s) == 0;
                 if (!dup) seqs.a[seqs.n++] = s;
             }
-            qsort(seqs.a, (size_t)seqs.n, sizeof(Seq), cmp_seq_q);
+            base_sort(seqs.a, (size_t)seqs.n, sizeof(Seq), seq_qcmp);
             const char *kind = classify(seqs, &empty, &named, 1, &c);
             note(kind, &c, where, it->line, sfmt("%s?", syms[it->name].name));
         } else if (it->kind == IT_GROUP) {
@@ -2584,12 +2502,8 @@ static void check_items(Alt *items, Path *path, int owner, const char *where)
 static void add_site(int name, int owner, Path *after, Path *exit,
     Item **preds, int npreds)
 {
-    Sites *ss = &sites[name];
-    if (ss->n == ss->cap) {
-        ss->cap = ss->cap ? 2 * ss->cap : 4;
-        ss->a = xrealloc(ss->a, (size_t)ss->cap * sizeof(Site));
-    }
-    Site *s = &ss->a[ss->n++];
+    Sites_push_back(perm, &sites[name], (Site){0});
+    Site *s = &sites[name].data[sites[name].size - 1];
     s->owner = owner;
     s->after = after;
     s->exit = exit;
@@ -2641,7 +2555,7 @@ static void find_sites(Alt *items, Path *path, int owner, Path *loop)
                     call->args = it->args;
                     alt_push(ga, tok);
                     alt_push(ga, call);
-                    g->alts = xmalloc(sizeof(Alt *));
+                    g->alts = arena_new(perm, Alt *);
                     g->alts[0] = ga;
                     g->nalts = 1;
                     alt_push(tail, g);
@@ -2678,12 +2592,12 @@ static void find_sites(Alt *items, Path *path, int owner, Path *loop)
             PtrList preds = {0};
             for (int j = n - 1; j >= 0; j--) {
                 Item *p = items->items[j];
-                if (p->kind == IT_PRED) plist_push(&preds, p);
+                if (p->kind == IT_PRED) PtrList_push_back(perm, &preds, p);
                 else if (p->kind != IT_MARK) break;
             }
             add_site(it->name, owner, after, exit,
-                preds.n && exit ? (Item **)preds.a : NULL,
-                preds.n && exit ? preds.n : 0);
+                preds.size && exit ? (Item **)preds.data : NULL,
+                preds.size && exit ? preds.size : 0);
         } else if (it->kind == IT_GROUP) {
             Path *inner, *lp;
             if (it->suffix == '*') {
@@ -2706,47 +2620,47 @@ int check_grammar(void)
 {
     precise = true;
     W = (nsyms + 63) / 64;
-    uint64_t *zero = xcalloc((size_t)W, sizeof(uint64_t));
+    uint64_t *zero = arena_new_array_zero(perm, uint64_t, W);
     label_intern(zero);     // 0: the empty set
     IntList all = {0};
-    for (int k = 0; k < G.ntokens; k++) ilist_push(&all, G.token_syms[k]);
-    for (int v = 0; v < value_bases.n; v++) {
-        SymInfo *b = &syms[value_bases.a[v]];
-        for (int k = 0; k < b->nvalue; k++) ilist_push(&all, b->value[k]);
+    for (int k = 0; k < G.ntokens; k++) IntList_push_back(perm, &all, G.token_syms[k]);
+    for (int v = 0; v < (int)value_bases.size; v++) {
+        SymInfo *b = &syms[value_bases.data[v]];
+        for (int k = 0; k < b->nvalue; k++) IntList_push_back(perm, &all, b->value[k]);
     }
-    L_ALL = label_of_syms(all.a, all.n);
+    L_ALL = label_of_syms(all.data, all.size);
     for (int m = 0; m < 2; m++) {
-        toksets[m] = xmalloc((size_t)nsyms * sizeof(int));
+        toksets[m] = arena_new_array(perm, int, nsyms);
         for (int k = 0; k < nsyms; k++) toksets[m][k] = -1;
     }
     mode = MODE_ALL;
-    sites = xcalloc((size_t)nsyms, sizeof(Sites));
-    for (int r = 0; r < G.rules.n; r++) {
-        Rule *rule = G.rules.a[r];
+    sites = arena_new_array_zero(perm, Sites, nsyms);
+    for (int r = 0; r < (int)G.rules.size; r++) {
+        Rule *rule = G.rules.data[r];
         for (int a = 0; a < rule->nalts; a++) {
             find_sites(rule->alts[a], NULL, rule->name, NULL);
         }
     }
-    for (int e = 0; e < G.externs.n; e++) {
-        Extern *ext = syms[G.externs.a[e]].ext;
+    for (int e = 0; e < (int)G.externs.size; e++) {
+        Extern *ext = syms[G.externs.data[e]].ext;
         if (!ext->has_alts) continue;
         for (int a = 0; a < ext->nalts; a++) {
-            find_sites(ext->alts[a], NULL, G.externs.a[e], NULL);
+            find_sites(ext->alts[a], NULL, G.externs.data[e], NULL);
         }
     }
-    int nbodies = G.rules.n + G.externs.n;
+    int nbodies = G.rules.size + G.externs.size;
     for (int b = 0; b < nbodies; b++) {
         int name;
         Alt **alts;
         int nalts;
         const char *where;
-        if (b < G.rules.n) {
-            Rule *rule = G.rules.a[b];
+        if (b < (int)G.rules.size) {
+            Rule *rule = G.rules.data[b];
             name = rule->name;
             alts = rule->alts;
             nalts = rule->nalts;
         } else {
-            name = G.externs.a[b - G.rules.n];
+            name = G.externs.data[b - G.rules.size];
             Extern *ext = syms[name].ext;
             if (!ext->has_alts) continue;
             alts = ext->alts;
@@ -2768,19 +2682,22 @@ int check_grammar(void)
         for (int a = 0; a < nalts; a++) check_items(alts[a], NULL, name, where);
     }
     precise = false;
-    return conflicts.n;
+    return conflicts.size;
 }
 
 void print_conflicts(void)
 {
-    for (int k = 0; k < conflicts.n; k++) {
-        fprintf(stderr, "llgen: %s\n", (char *)conflicts.a[k]);
+    for (int k = 0; k < (int)conflicts.size; k++) {
+        fd_printf(PLATFORM_STDERR_FD, "llgen: %s\n", (char *)conflicts.data[k]);
     }
 }
 
 void print_listed(void)
 {
-    for (int k = 0; k < listed.n; k++) printf("%s\n", (char *)listed.a[k]);
+    strbuf b = {0};
+    for (int k = 0; k < (int)listed.size; k++) {
+        strbuf_printf(perm, &b, "%s\n", (char *)listed.data[k]);
+    }
     // The counts, by the name of the kind
     struct { const char *name; int n; } counts[] = {
         {"hand", count_hand}, {"keyword", count_keyword},
@@ -2788,13 +2705,13 @@ void print_listed(void)
         {"ordered", count_ordered}, {"predicate", count_predicate},
         {"preferred", count_preferred}, {"tokens", count_tokens},
     };
-    printf("choices: ");
+    strbuf_append_cstr(perm, &b, "choices: ");
     bool any = false;
-    for (size_t k = 0; k < sizeof(counts) / sizeof(counts[0]); k++) {
+    for (size_t k = 0; k < array_size(counts); k++) {
         if (!counts[k].n) continue;
-        if (any) printf(", ");
-        printf("%d %s", counts[k].n, counts[k].name);
+        strbuf_printf(perm, &b, "%s%d %s", any ? ", " : "", counts[k].n,
+            counts[k].name);
         any = true;
     }
-    printf("\n");
+    fd_printf(PLATFORM_STDOUT_FD, "%s\n", strbuf_to_cstr(perm, &b));
 }

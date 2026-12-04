@@ -1,17 +1,16 @@
 // Reading the grammar: the tokens and the rules
 
 #include "llgen.h"
-#include "regex.h"
 
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
+#include <base/io.h>
+#include <base/regex.h>
+
 
 Grammar G;
 
 Item *new_item(ItemKind kind, int line)
 {
-    Item *it = xcalloc(1, sizeof(Item));
+    Item *it = arena_new_zero(perm, Item);
     it->kind = kind;
     it->line = line;
     it->id = G.nitems++;
@@ -22,14 +21,15 @@ Item *new_item(ItemKind kind, int line)
 
 Alt *new_alt(void)
 {
-    Alt *a = xcalloc(1, sizeof(Alt));
+    Alt *a = arena_new_zero(perm, Alt);
     a->id = G.nalts++;
     return a;
 }
 
 void alt_push(Alt *a, Item *it)
 {
-    a->items = xrealloc(a->items, (size_t)(a->n + 1) * sizeof(Item *));
+    a->items = arena_realloc(perm, a->items, (size_t)a->n * sizeof(Item *),
+        (size_t)(a->n + 1) * sizeof(Item *));
     a->items[a->n++] = it;
 }
 
@@ -47,14 +47,11 @@ bool has_value(const Item *pred)
 // The text of the file; "\r\n" and "\r" are new lines
 static char *read_text(const char *filename)
 {
-    FILE *f = fopen(filename, "rb");
-    if (!f) die("llgen: cannot open %s", filename);
-    Str b = {0};
-    char buf[65536];
-    size_t n;
-    while ((n = fread(buf, 1, sizeof(buf), f)) > 0) str_addn(&b, buf, n);
-    fclose(f);
-    char *s = str_take(&b);
+    string text;
+    if (!read_file(perm, str_from_cstr_view((char *)filename), &text)) {
+        die("llgen: cannot open %s", filename);
+    }
+    char *s = text.str;
     size_t j = 0;
     for (size_t i = 0; s[i]; i++) {
         if (s[i] == '\r') {
@@ -72,8 +69,8 @@ static char *read_text(const char *filename)
 static char *strip(const char *s, size_t n)
 {
     size_t a = 0;
-    while (a < n && py_isspace((unsigned char)s[a])) a++;
-    while (n > a && py_isspace((unsigned char)s[n-1])) n--;
+    while (a < n && regex_is_space((unsigned char)s[a])) a++;
+    while (n > a && regex_is_space((unsigned char)s[n-1])) n--;
     return xstrndup(s + a, n - a);
 }
 
@@ -81,34 +78,34 @@ static char *strip(const char *s, size_t n)
 static char **split_words(const char *s, int *count)
 {
     PtrList w = {0};
-    size_t i = 0, n = strlen(s);
+    size_t i = 0, n = base_strlen(s);
     while (i < n) {
-        while (i < n && py_isspace((unsigned char)s[i])) i++;
+        while (i < n && regex_is_space((unsigned char)s[i])) i++;
         if (i >= n) break;
         size_t j = i;
-        while (j < n && !py_isspace((unsigned char)s[j])) j++;
-        plist_push(&w, xstrndup(s + i, j - i));
+        while (j < n && !regex_is_space((unsigned char)s[j])) j++;
+        PtrList_push_back(perm, &w, xstrndup(s + i, j - i));
         i = j;
     }
-    *count = w.n;
-    return (char **)w.a;
+    *count = w.size;
+    return (char **)w.data;
 }
 
 static char *join_words(const char *s)
 {
     int n;
     char **w = split_words(s, &n);
-    Str b = {0};
+    strbuf b = {0};
     for (int k = 0; k < n; k++) {
-        if (k) str_addc(&b, ' ');
-        str_add(&b, w[k]);
+        if (k) strbuf_append_char(perm, &b, ' ');
+        strbuf_append_cstr(perm, &b, w[k]);
     }
-    return str_take(&b);
+    return strbuf_to_cstr(perm, &b);
 }
 
 static bool starts_with(const char *s, const char *prefix)
 {
-    return strncmp(s, prefix, strlen(prefix)) == 0;
+    return base_strncmp(s, prefix, base_strlen(prefix)) == 0;
 }
 
 // ----------------------------------------------------------------------------
@@ -117,14 +114,15 @@ static bool starts_with(const char *s, const char *prefix)
 static void add_alias(const char *text, int s)
 {
     for (int k = 0; k < G.nalias; k++) {
-        if (strcmp(G.alias_text[k], text) == 0) {
+        if (base_strcmp(G.alias_text[k], text) == 0) {
             G.alias_sym[k] = s;
             return;
         }
     }
-    G.alias_text = xrealloc(G.alias_text, (size_t)(G.nalias + 1)
-        * sizeof(char *));
-    G.alias_sym = xrealloc(G.alias_sym, (size_t)(G.nalias + 1) * sizeof(int));
+    G.alias_text = arena_realloc(perm, G.alias_text,
+        (size_t)G.nalias * sizeof(char *), (size_t)(G.nalias + 1) * sizeof(char *));
+    G.alias_sym = arena_realloc(perm, G.alias_sym, (size_t)G.nalias * sizeof(int),
+        (size_t)(G.nalias + 1) * sizeof(int));
     G.alias_text[G.nalias] = xstrdup(text);
     G.alias_sym[G.nalias++] = s;
 }
@@ -132,8 +130,8 @@ static void add_alias(const char *text, int s)
 static int find_alias(const char *text, size_t n)
 {
     for (int k = 0; k < G.nalias; k++) {
-        if (strlen(G.alias_text[k]) == n
-                && strncmp(G.alias_text[k], text, n) == 0) {
+        if (base_strlen(G.alias_text[k]) == n
+                && base_strncmp(G.alias_text[k], text, n) == 0) {
             return G.alias_sym[k];
         }
     }
@@ -160,20 +158,22 @@ void read_tokens(const char *filename)
     S_TK_NAME = sym("TK_NAME");
     S_TK_NEWLINE = sym("TK_NEWLINE");
     syms[S_TK_NAME].is_name = true;
-    Regex *re = re_compile("%(token|keyword)\\s+(?:<(\\w+)>\\s+)?(\\w+)"
+    Regex *re = regex_compile(perm, "%(token|keyword)\\s+(?:<(\\w+)>\\s+)?(\\w+)"
         "(?:\\s+\"([^\"]+)\")?(?:\\s+(\\d+))?\\s*$");
     int caps[12];
     char *text = read_text(filename);
     char *p = text;
     while (*p) {
-        char *e = strchr(p, '\n');
-        size_t n = e ? (size_t)(e - p) + 1 : strlen(p);
-        if (re_match(re, p, (int)n, 0, caps)) {
+        char *e = base_strchr(p, '\n');
+        size_t n = e ? (size_t)(e - p) + 1 : base_strlen(p);
+        if (regex_match(re, p, (int)n, 0, caps)) {
             int t = sym(re_group(p, caps, 3));
-            G.token_syms = xrealloc(G.token_syms, (size_t)(G.ntokens + 1)
-                * sizeof(int));
-            G.token_values = xrealloc(G.token_values, (size_t)(G.ntokens + 1)
-                * sizeof(char *));
+            G.token_syms = arena_realloc(perm, G.token_syms,
+                (size_t)G.ntokens * sizeof(int),
+                (size_t)(G.ntokens + 1) * sizeof(int));
+            G.token_values = arena_realloc(perm, G.token_values,
+                (size_t)G.ntokens * sizeof(char *),
+                (size_t)(G.ntokens + 1) * sizeof(char *));
             G.token_syms[G.ntokens] = t;
             G.token_values[G.ntokens++] = re_group(p, caps, 5);
             syms[t].token = true;
@@ -190,24 +190,24 @@ void read_tokens(const char *filename)
 
 char *tokens_header(const char *source)
 {
-    Str b = {0};
-    str_addf(&b, "// Generated by llgen from %s, do not edit\n\n", source);
-    str_add(&b, "#ifndef LFORTRAN_PARSER_TOKENS_H\n");
-    str_add(&b, "#define LFORTRAN_PARSER_TOKENS_H\n\n");
-    str_add(&b, "enum yytokentype {\n");
+    strbuf b = {0};
+    strbuf_printf(perm, &b, "// Generated by llgen from %s, do not edit\n\n", source);
+    strbuf_append_cstr(perm, &b, "#ifndef LFORTRAN_PARSER_TOKENS_H\n");
+    strbuf_append_cstr(perm, &b, "#define LFORTRAN_PARSER_TOKENS_H\n\n");
+    strbuf_append_cstr(perm, &b, "enum yytokentype {\n");
     int n = 258;
     for (int k = 0; k < G.ntokens; k++) {
         if (G.token_values[k]) {
-            str_addf(&b, "    %s = %s,\n", syms[G.token_syms[k]].name,
+            strbuf_printf(perm, &b, "    %s = %s,\n", syms[G.token_syms[k]].name,
                 G.token_values[k]);
         } else {
-            str_addf(&b, "    %s = %d,\n", syms[G.token_syms[k]].name, n++);
+            strbuf_printf(perm, &b, "    %s = %d,\n", syms[G.token_syms[k]].name, n++);
         }
     }
-    str_add(&b, "    // One more than the last token\n");
-    str_addf(&b, "    TOKEN_END = %d,\n", n);
-    str_add(&b, "};\n\n#endif\n");
-    return str_take(&b);
+    strbuf_append_cstr(perm, &b, "    // One more than the last token\n");
+    strbuf_printf(perm, &b, "    TOKEN_END = %d,\n", n);
+    strbuf_append_cstr(perm, &b, "};\n\n#endif\n");
+    return strbuf_to_cstr(perm, &b);
 }
 
 // ----------------------------------------------------------------------------
@@ -225,7 +225,7 @@ static Regex *re_word, *re_group_cap, *re_hook, *re_cap, *re_tok;
 
 static BP bp_new(const char *s, int line)
 {
-    BP p = {s, (int)strlen(s), 0, line, false};
+    BP p = {s, (int)base_strlen(s), 0, line, false};
     return p;
 }
 
@@ -241,7 +241,7 @@ static void bp_skip(BP *p)
         if (c == '\n') {
             p->line++;
             p->i++;
-        } else if (py_isspace((unsigned char)c)) {
+        } else if (regex_is_space((unsigned char)c)) {
             p->i++;
         } else if (c == '/' && bp_at(p, p->i + 1) == '/') {
             while (p->i < p->len && p->s[p->i] != '\n') p->i++;
@@ -253,8 +253,8 @@ static void bp_skip(BP *p)
 
 static bool bp_startswith(const BP *p, const char *text)
 {
-    size_t n = strlen(text);
-    return (size_t)(p->len - p->i) >= n && strncmp(p->s + p->i, text, n) == 0;
+    size_t n = base_strlen(text);
+    return (size_t)(p->len - p->i) >= n && base_strncmp(p->s + p->i, text, n) == 0;
 }
 
 static bool bp_peek(BP *p, const char *text)
@@ -266,7 +266,7 @@ static bool bp_peek(BP *p, const char *text)
 static bool bp_take(BP *p, const char *text)
 {
     if (bp_peek(p, text)) {
-        p->i += (int)strlen(text);
+        p->i += (int)base_strlen(text);
         return true;
     }
     return false;
@@ -297,7 +297,7 @@ static int bp_token(BP *p)
         return t;
     }
     int caps[2];
-    if (!re_match(re_word, p->s, p->len, p->i, caps)) {
+    if (!regex_match(re_word, p->s, p->len, p->i, caps)) {
         error_at(p->line, "expected a token");
     }
     p->i = caps[1];
@@ -314,28 +314,28 @@ static LookSeq **bp_look_alts(BP *p, int *n);
 // A list of items, each a token, a negation `~[...]`, NESTED or a group
 static LookSeq *bp_look_seq(BP *p)
 {
-    LookSeq *seq = xcalloc(1, sizeof(LookSeq));
+    LookSeq *seq = arena_new_zero(perm, LookSeq);
     seq->id = G.nlookseqs++;
-    plist_push(&G.lookseqs, seq);
+    PtrList_push_back(perm, &G.lookseqs, seq);
     for (;;) {
         bp_skip(p);
         if (p->i >= p->len || p->s[p->i] == '|' || p->s[p->i] == ')') {
             return seq;
         }
         LookItem item;
-        memset(&item, 0, sizeof(item));
+        base_memset(&item, 0, sizeof(item));
         if (bp_take(p, "(")) {
             item.kind = LK_GROUP;
             item.alts = bp_look_alts(p, &item.nalts);
             if (!bp_take(p, ")")) error_at(p->line, "expected )");
         } else if (bp_take(p, "~[")) {
             IntList toks = {0};
-            ilist_push(&toks, bp_token(p));
-            while (bp_take(p, "|")) ilist_push(&toks, bp_token(p));
+            IntList_push_back(perm, &toks, bp_token(p));
+            while (bp_take(p, "|")) IntList_push_back(perm, &toks, bp_token(p));
             if (!bp_take(p, "]")) error_at(p->line, "expected ]");
             item.kind = LK_NOT;
-            item.toks = toks.a;
-            item.ntoks = toks.n;
+            item.toks = toks.data;
+            item.ntoks = toks.size;
         } else {
             int t = bp_token(p);
             if (t == S_NESTED) {
@@ -351,8 +351,9 @@ static LookSeq *bp_look_seq(BP *p)
         if (p->i < p->len && (p->s[p->i] == '*' || p->s[p->i] == '?')) {
             item.suffix = p->s[p->i++];
         }
-        seq->items = xrealloc(seq->items, (size_t)(seq->n + 1)
-            * sizeof(LookItem));
+        seq->items = arena_realloc(perm, seq->items,
+            (size_t)seq->n * sizeof(LookItem),
+            (size_t)(seq->n + 1) * sizeof(LookItem));
         seq->items[seq->n++] = item;
     }
 }
@@ -360,10 +361,10 @@ static LookSeq *bp_look_seq(BP *p)
 static LookSeq **bp_look_alts(BP *p, int *n)
 {
     PtrList alts = {0};
-    plist_push(&alts, bp_look_seq(p));
-    while (bp_take(p, "|")) plist_push(&alts, bp_look_seq(p));
-    *n = alts.n;
-    return (LookSeq **)alts.a;
+    PtrList_push_back(perm, &alts, bp_look_seq(p));
+    while (bp_take(p, "|")) PtrList_push_back(perm, &alts, bp_look_seq(p));
+    *n = alts.size;
+    return (LookSeq **)alts.data;
 }
 
 static Alt *bp_seq(BP *p);
@@ -373,22 +374,22 @@ static Alt *bp_seq(BP *p);
 static Alt **bp_alts(BP *p, int *n)
 {
     PtrList alts = {0};
-    plist_push(&alts, bp_seq(p));
+    PtrList_push_back(perm, &alts, bp_seq(p));
     bool ordered = false;
     for (;;) {
         if (bp_take(p, "|")) {
             if (ordered) error_at(p->line, "`|` and `/` in one choice");
-            plist_push(&alts, bp_seq(p));
+            PtrList_push_back(perm, &alts, bp_seq(p));
         } else if (bp_take(p, "/")) {
-            if (alts.n > 1 && !ordered) {
+            if (alts.size > 1 && !ordered) {
                 error_at(p->line, "`|` and `/` in one choice");
             }
             ordered = true;
-            plist_push(&alts, bp_seq(p));
+            PtrList_push_back(perm, &alts, bp_seq(p));
         } else {
             p->ordered = ordered;
-            *n = alts.n;
-            return (Alt **)alts.a;
+            *n = alts.size;
+            return (Alt **)alts.data;
         }
     }
 }
@@ -401,12 +402,12 @@ static Alt *bp_seq(BP *p)
     if (bp_take(p, "%prefer")) a->prefer = true;
     for (;;) {
         bp_skip(p);
-        if (p->i >= p->len || strchr("|)/", p->s[p->i])) return a;
+        if (p->i >= p->len || base_strchr("|)/", p->s[p->i])) return a;
         Item *it = bp_item(p);
         alt_push(a, it);
         if (it->kind == IT_RESULT) {
             bp_skip(p);
-            if (p->i < p->len && !strchr("|)/", p->s[p->i])) {
+            if (p->i < p->len && !base_strchr("|)/", p->s[p->i])) {
                 error_at(p->line, "nothing can follow `=> ...`");
             }
             return a;
@@ -439,7 +440,7 @@ static Pattern *bp_pattern(BP *p)
 {
     char *text = bp_balanced(p, '[', ']');
     BP q = bp_new(text, p->line);
-    Pattern *pat = xcalloc(1, sizeof(Pattern));
+    Pattern *pat = arena_new_zero(perm, Pattern);
     IntList cur = {0};
     PtrList alts = {0};
     IntList lens = {0};
@@ -447,9 +448,9 @@ static Pattern *bp_pattern(BP *p)
         bp_skip(&q);
         if (q.i >= q.len) break;
         if (bp_take(&q, "|")) {
-            plist_push(&alts, cur.a);
-            ilist_push(&lens, cur.n);
-            memset(&cur, 0, sizeof(cur));
+            PtrList_push_back(perm, &alts, cur.data);
+            IntList_push_back(perm, &lens, cur.size);
+            base_memset(&cur, 0, sizeof(cur));
         } else {
             int t = bp_token(&q);
             if (!known_token(t)) {
@@ -467,14 +468,14 @@ static Pattern *bp_pattern(BP *p)
                 t = sym(sfmt("%s{%s}", syms[t].name, cond));
                 syms[t].base = base;
             }
-            ilist_push(&cur, t);
+            IntList_push_back(perm, &cur, t);
         }
     }
-    plist_push(&alts, cur.a);
-    ilist_push(&lens, cur.n);
-    pat->nalts = alts.n;
-    pat->alts = (int **)alts.a;
-    pat->lens = lens.a;
+    PtrList_push_back(perm, &alts, cur.data);
+    IntList_push_back(perm, &lens, cur.size);
+    pat->nalts = alts.size;
+    pat->alts = (int **)alts.data;
+    pat->lens = lens.data;
     return pat;
 }
 
@@ -533,7 +534,7 @@ static Item *bp_item(BP *p)
     if (bp_at(p, p->i) == '&' || bp_at(p, p->i) == '!') {
         bool neg = p->s[p->i] == '!';
         p->i++;
-        if (!re_match(re_word, p->s, p->len, p->i, caps)) {
+        if (!regex_match(re_word, p->s, p->len, p->i, caps)) {
             error_at(line, "expected a predicate");
         }
         p->i = caps[1];
@@ -543,7 +544,7 @@ static Item *bp_item(BP *p)
         return it;
     }
     char *group_cap = NULL;
-    if (re_match(re_group_cap, p->s, p->len, p->i, caps)) {
+    if (regex_match(re_group_cap, p->s, p->len, p->i, caps)) {
         group_cap = re_group(p->s, caps, 1);
         p->i = caps[1] - 1;
     }
@@ -562,7 +563,7 @@ static Item *bp_item(BP *p)
         }
         while (g->suffix == '*') {
             bp_skip(p);
-            if (!re_match(re_hook, p->s, p->len, p->i, caps)) break;
+            if (!regex_match(re_hook, p->s, p->len, p->i, caps)) break;
             p->i = caps[1];
             char *kind = re_group(p->s, caps, 1);
             char *call = re_group(p->s, caps, 2);
@@ -572,17 +573,17 @@ static Item *bp_item(BP *p)
             } else {
                 call = sfmt("%s()", call);
             }
-            if (strcmp(kind, "recover") == 0) g->recover = call;
+            if (base_strcmp(kind, "recover") == 0) g->recover = call;
             else g->otherwise = call;
         }
         return g;
     }
     char *cap = NULL;
-    if (re_match(re_cap, p->s, p->len, p->i, caps)) {
+    if (regex_match(re_cap, p->s, p->len, p->i, caps)) {
         cap = re_group(p->s, caps, 1);
         p->i = caps[1];
     }
-    if (bp_at(p, p->i) == '"' || re_match(re_tok, p->s, p->len, p->i, caps)) {
+    if (bp_at(p, p->i) == '"' || regex_match(re_tok, p->s, p->len, p->i, caps)) {
         int t = bp_token(p);
         if (!syms[t].token) error_at(line, "unknown token %s", syms[t].name);
         Item *it = new_item(IT_TOK, line);
@@ -594,7 +595,7 @@ static Item *bp_item(BP *p)
         }
         return it;
     }
-    if (!re_match(re_word, p->s, p->len, p->i, caps)) {
+    if (!regex_match(re_word, p->s, p->len, p->i, caps)) {
         int n = p->len - p->i < 10 ? p->len - p->i : 10;
         error_at(line, "unexpected `%s`", xstrndup(p->s + p->i, (size_t)n));
     }
@@ -633,32 +634,32 @@ static Lines split_lines(char *text)
     PtrList l = {0};
     char *p = text;
     for (;;) {
-        char *e = strchr(p, '\n');
+        char *e = base_strchr(p, '\n');
         if (!e) {
-            plist_push(&l, xstrdup(p));
+            PtrList_push_back(perm, &l, xstrdup(p));
             break;
         }
-        plist_push(&l, xstrndup(p, (size_t)(e - p)));
+        PtrList_push_back(perm, &l, xstrndup(p, (size_t)(e - p)));
         p = e + 1;
     }
-    L.lines = (char **)l.a;
-    L.n = l.n;
+    L.lines = (char **)l.data;
+    L.n = l.size;
     return L;
 }
 
 static char *join_lines(Lines *L, int from, int to)
 {
-    Str b = {0};
+    strbuf b = {0};
     for (int k = from; k < to; k++) {
-        if (k > from) str_addc(&b, '\n');
-        str_add(&b, L->lines[k]);
+        if (k > from) strbuf_append_char(perm, &b, '\n');
+        strbuf_append_cstr(perm, &b, L->lines[k]);
     }
-    return str_take(&b);
+    return strbuf_to_cstr(perm, &b);
 }
 
 static char *stripped(Lines *L, int k)
 {
-    return strip(L->lines[k], strlen(L->lines[k]));
+    return strip(L->lines[k], base_strlen(L->lines[k]));
 }
 
 static int *read_token_list(const char *text, int line, int *n)
@@ -668,10 +669,10 @@ static int *read_token_list(const char *text, int line, int *n)
     for (;;) {
         bp_skip(&p);
         if (p.i >= p.len) break;
-        ilist_push(&l, bp_token(&p));
+        IntList_push_back(perm, &l, bp_token(&p));
     }
-    *n = l.n;
-    return l.a ? l.a : xmalloc(sizeof(int));
+    *n = l.size;
+    return l.data ? l.data : arena_new(perm, int);
 }
 
 static int second_word(const char *s, int line)
@@ -684,47 +685,47 @@ static int second_word(const char *s, int line)
 
 void read_grammar(const char *filename)
 {
-    re_word = re_compile("\\w+");
-    re_group_cap = re_compile("(\\w+)=\\(");
-    re_hook = re_compile("(recover|else):\\s*(\\w+)");
-    re_cap = re_compile("(\\w+)=(?![>=])");
-    re_tok = re_compile("(TK_|KW_)\\w+|END_OF_FILE\\b");
-    Regex *re_extern = re_compile("%extern\\s+(\\w+)\\s*->\\s*(.+?)"
+    re_word = regex_compile(perm, "\\w+");
+    re_group_cap = regex_compile(perm, "(\\w+)=\\(");
+    re_hook = regex_compile(perm, "(recover|else):\\s*(\\w+)");
+    re_cap = regex_compile(perm, "(\\w+)=(?![>=])");
+    re_tok = regex_compile(perm, "(TK_|KW_)\\w+|END_OF_FILE\\b");
+    Regex *re_extern = regex_compile(perm, "%extern\\s+(\\w+)\\s*->\\s*(.+?)"
         "(?:\\s+(first|token):\\s*(.*))?$");
-    Regex *re_nested = re_compile(
+    Regex *re_nested = regex_compile(perm, 
         "%nested\\s+(.+?)\\s*:\\s*(.+?)\\s+until\\s+(.+)$");
-    Regex *re_op = re_compile(
+    Regex *re_op = regex_compile(perm, 
         "\\s*(left|right|prefix)\\s+(\\d+)\\s+(\\S+)\\s+=>\\s*(.*)$");
-    Regex *re_rule = re_compile(
+    Regex *re_rule = regex_compile(perm, 
         "rule\\s+(\\w+)(\\?)?\\s*(?:\\((.*)\\))?\\s*->\\s*(.+)$");
-    Regex *re_type = re_compile(
+    Regex *re_type = regex_compile(perm, 
         "(.*?)(?:\\s+else:\\s*(\\S+))?(?:\\s+resume:\\s*(\\S+))?$");
     int caps[16];
     Lines L = split_lines(read_text(filename));
     int i = 0;
     while (i < L.n) {
         char *s = stripped(&L, i);
-        int slen = (int)strlen(s);
+        int slen = (int)base_strlen(s);
         if (s[0] == 0 || starts_with(s, "//")) {
             i++;
         } else if (starts_with(s, "%extern ")) {
-            if (!re_match(re_extern, s, slen, 0, caps)) {
+            if (!regex_match(re_extern, s, slen, 0, caps)) {
                 error_at(i + 1, "bad %%extern");
             }
             int name = sym(re_group(s, caps, 1));
-            Extern *ext = xcalloc(1, sizeof(Extern));
+            Extern *ext = arena_new_zero(perm, Extern);
             char *type = re_group(s, caps, 2);
-            ext->type = strip(type, strlen(type));
+            ext->type = strip(type, base_strlen(type));
             char *first = re_group(s, caps, 4);
             if (first) {
                 ext->has_first = true;
                 ext->first = read_token_list(first, i + 1, &ext->nfirst);
             }
             char *kind = re_group(s, caps, 3);
-            ext->single = kind && strcmp(kind, "token") == 0;
+            ext->single = kind && base_strcmp(kind, "token") == 0;
             if (!syms[name].ext) {
-                syms[name].ext_order = G.externs.n;
-                ilist_push(&G.externs, name);
+                syms[name].ext_order = G.externs.size;
+                IntList_push_back(perm, &G.externs, name);
             }
             syms[name].ext = ext;
             int j = i + 1;
@@ -732,7 +733,7 @@ void read_grammar(const char *filename)
             if (j < L.n && starts_with(stripped(&L, j), ":")) {
                 // The description: alternatives as in a rule
                 int k = j;
-                while (strcmp(stripped(&L, k), ";") != 0) {
+                while (base_strcmp(stripped(&L, k), ";") != 0) {
                     k++;
                     if (k >= L.n) {
                         error_at(i + 1, "a description without the final "
@@ -740,7 +741,7 @@ void read_grammar(const char *filename)
                     }
                 }
                 char *body = join_lines(&L, j, k);
-                char *c = strchr(body, ':');
+                char *c = base_strchr(body, ':');
                 BP p = bp_new(c + 1, j + 1);
                 ext->has_alts = true;
                 ext->alts = bp_alts(&p, &ext->nalts);
@@ -760,7 +761,7 @@ void read_grammar(const char *filename)
                 i++;
             }
         } else if (starts_with(s, "%start ")) {
-            ilist_push(&G.start, second_word(s, i + 1));
+            IntList_push_back(perm, &G.start, second_word(s, i + 1));
             i++;
         } else if (starts_with(s, "%token ") || starts_with(s, "%keyword ")) {
             i++;
@@ -769,22 +770,22 @@ void read_grammar(const char *filename)
             syms[p].predicate = true;
             i++;
         } else if (starts_with(s, "%nested ")) {
-            if (!re_match(re_nested, s, slen, 0, caps)) {
+            if (!regex_match(re_nested, s, slen, 0, caps)) {
                 error_at(i + 1, "bad %%nested");
             }
             G.has_nested = true;
             for (int g = 0; g < 3; g++) {
-                memset(&G.nested[g], 0, sizeof(IntList));
+                base_memset(&G.nested[g], 0, sizeof(IntList));
                 int n;
                 int *toks = read_token_list(re_group(s, caps, g + 1), i + 1,
                     &n);
-                for (int k = 0; k < n; k++) ilist_push(&G.nested[g], toks[k]);
+                for (int k = 0; k < n; k++) IntList_push_back(perm, &G.nested[g], toks[k]);
             }
             i++;
         } else if (starts_with(s, "%lookahead ")) {
             int name = second_word(s, i + 1);
             int j = i + 1;
-            while (j >= L.n || strcmp(stripped(&L, j), ";") != 0) {
+            while (j >= L.n || base_strcmp(stripped(&L, j), ";") != 0) {
                 j++;
                 if (j >= L.n) {
                     error_at(i + 1, "lookahead without the final `;` line");
@@ -792,17 +793,17 @@ void read_grammar(const char *filename)
             }
             char *body = join_lines(&L, i + 1, j);
             char *b = body;
-            while (*b && py_isspace((unsigned char)*b)) b++;
+            while (*b && regex_is_space((unsigned char)*b)) b++;
             if (*b != ':') error_at(i + 2, "a lookahead starts with `:`");
-            *strchr(body, ':') = ' ';
+            *base_strchr(body, ':') = ' ';
             BP p = bp_new(body, i + 2);
-            Lookahead *la = xcalloc(1, sizeof(Lookahead));
+            Lookahead *la = arena_new_zero(perm, Lookahead);
             la->name = name;
             la->alts = bp_look_alts(&p, &la->nalts);
             la->line = i + 1;
             bp_skip(&p);
             if (p.i < p.len) error_at(p.line, "unexpected `%c`", p.s[p.i]);
-            plist_push(&G.lookaheads, la);
+            PtrList_push_back(perm, &G.lookaheads, la);
             if (!syms[name].la) syms[name].la = la;
             syms[name].predicate = true;
             i = j + 1;
@@ -810,32 +811,36 @@ void read_grammar(const char *filename)
             int n;
             char **w = split_words(s, &n);
             if (n != 3) error_at(i + 1, "bad %%operators");
-            OpTable *t = xcalloc(1, sizeof(OpTable));
+            OpTable *t = arena_new_zero(perm, OpTable);
             t->name = sym(w[1]);
             t->operand = sym(w[2]);
             int j = i + 1;
             for (;;) {
                 if (j >= L.n) error_at(i + 1, "%%operators without %%end");
-                if (strcmp(stripped(&L, j), "%end") == 0) break;
+                if (base_strcmp(stripped(&L, j), "%end") == 0) break;
                 char *l = L.lines[j];
-                if (!re_match(re_op, l, (int)strlen(l), 0, caps)) {
+                if (!regex_match(re_op, l, (int)base_strlen(l), 0, caps)) {
                     error_at(j + 1, "bad operator line");
                 }
                 BP p = bp_new(re_group(l, caps, 3), j + 1);
                 Op op;
                 op.assoc = re_group(l, caps, 1)[0];
-                op.prec = atoi(re_group(l, caps, 2));
+                op.prec = 0;
+                for (char *d = re_group(l, caps, 2); *d; d++) {
+                    op.prec = 10 * op.prec + (*d - '0');
+                }
                 op.tok = bp_token(&p);
                 char *action = re_group(l, caps, 4);
-                op.action = strip(action, strlen(action));
-                t->ops = xrealloc(t->ops, (size_t)(t->nops + 1) * sizeof(Op));
+                op.action = strip(action, base_strlen(action));
+                t->ops = arena_realloc(perm, t->ops, (size_t)t->nops * sizeof(Op),
+                    (size_t)(t->nops + 1) * sizeof(Op));
                 t->ops[t->nops++] = op;
                 j++;
             }
-            plist_push(&G.operators, t);
+            PtrList_push_back(perm, &G.operators, t);
             i = j + 1;
         } else if (starts_with(s, "rule ")) {
-            if (!re_match(re_rule, s, slen, 0, caps)) {
+            if (!regex_match(re_rule, s, slen, 0, caps)) {
                 error_at(i + 1, "bad rule header");
             }
             char *rname = re_group(s, caps, 1);
@@ -843,7 +848,7 @@ void read_grammar(const char *filename)
             char *params = re_group(s, caps, 3);
             char *rest = re_group(s, caps, 4);
             int j = i + 1;
-            while (j >= L.n || strcmp(stripped(&L, j), ";") != 0) {
+            while (j >= L.n || base_strcmp(stripped(&L, j), ";") != 0) {
                 j++;
                 if (j >= L.n) {
                     error_at(i + 1, "rule without the final `;` line");
@@ -851,15 +856,15 @@ void read_grammar(const char *filename)
             }
             char *body = join_lines(&L, i + 1, j);
             char *b = body;
-            while (*b && py_isspace((unsigned char)*b)) b++;
+            while (*b && regex_is_space((unsigned char)*b)) b++;
             if (*b != ':') {
                 error_at(i + 2, "the alternatives of a rule start with `:`");
             }
-            char *c = strchr(body, ':');
+            char *c = base_strchr(body, ':');
             int nl = 0;
             for (char *x = body; x < c; x++) nl += *x == '\n';
             BP p = bp_new(c + 1, i + 2 + nl);
-            Rule *r = xcalloc(1, sizeof(Rule));
+            Rule *r = arena_new_zero(perm, Rule);
             r->alts = bp_alts(&p, &r->nalts);
             if (p.ordered) {
                 error_at(i + 1, "an ordered choice is a group, `( A / B )`");
@@ -867,7 +872,7 @@ void read_grammar(const char *filename)
             bp_skip(&p);
             if (p.i != p.len) error_at(p.line, "unexpected `%c`", p.s[p.i]);
             int tcaps[8];
-            re_match(re_type, rest, (int)strlen(rest), 0, tcaps);
+            regex_match(re_type, rest, (int)base_strlen(rest), 0, tcaps);
             char *type = re_group(rest, tcaps, 1);
             char *hook = re_group(rest, tcaps, 2);
             char *resume = re_group(rest, tcaps, 3);
@@ -879,12 +884,12 @@ void read_grammar(const char *filename)
             }
             r->name = sym(rname);
             r->params = params ? params : xstrdup("");
-            r->type = strip(type, strlen(type));
+            r->type = strip(type, base_strlen(type));
             r->nullable = nullable;
             r->line = i + 1;
             r->hook = hook;
             r->resume = resume;
-            plist_push(&G.rules, r);
+            PtrList_push_back(perm, &G.rules, r);
             syms[r->name].rule = r;
             i = j + 1;
         } else {

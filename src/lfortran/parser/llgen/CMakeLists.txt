@@ -10,10 +10,30 @@ if (NOT CMAKE_BUILD_TYPE)
     set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
 endif ()
 
-add_executable(llgen check.c gen.c grammar.c llgen.c regex.c util.c)
+# corec (https://github.com/certik/corec), vendored in corec/: memory,
+# containers, strings, I/O and the platform layer
+set(COREC_SOURCES
+    corec/base/arena.c corec/base/assert.c corec/base/buddy.c
+    corec/base/exit.c corec/base/format.c corec/base/io.c corec/base/mem.c
+    corec/base/numconv.c corec/base/regex.c corec/base/scratch.c
+    corec/base/sort.c corec/base/strbuf.c corec/base/string.c)
+if (WIN32)
+    list(APPEND COREC_SOURCES corec/platform/platform_windows.c)
+elseif (APPLE)
+    list(APPEND COREC_SOURCES corec/platform/platform_macos.c)
+else ()
+    list(APPEND COREC_SOURCES corec/platform/platform_linux.c)
+endif ()
+
+add_executable(llgen check.c gen.c grammar.c llgen.c util.c ${COREC_SOURCES})
 set_target_properties(llgen PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON)
+target_include_directories(llgen PRIVATE corec)
+# The C runtime provides the entry point (main calls platform_init) and
+# memcpy/memset
+target_compile_definitions(llgen PRIVATE PLATFORM_SKIP_ENTRY
+    COREC_STDLIB_PROVIDES_MEM)
 if (MSVC)
-    target_compile_definitions(llgen PRIVATE _CRT_SECURE_NO_WARNINGS)
+    target_compile_options(llgen PRIVATE /Zc:preprocessor)
 endif ()
 
 set(PARSER_DIR ${CMAKE_CURRENT_SOURCE_DIR}/..)

@@ -2,12 +2,9 @@
 // tests that choose between them, and the generated C++ code
 
 #include "llgen.h"
-#include "regex.h"
+#include <base/regex.h>
 
-#include <stdarg.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
+#include <base/stdarg.h>
 
 bool precise;
 IntList value_bases;
@@ -61,18 +58,17 @@ static int nranked;
 
 static int cmp_names(const void *a, const void *b)
 {
-    return strcmp(syms[*(const int *)a].name, syms[*(const int *)b].name);
+    return base_strcmp(syms[*(const int *)a].name, syms[*(const int *)b].name);
 }
 
 static void compute_ranks(void)
 {
-    int *order = xmalloc((size_t)nsyms * sizeof(int));
+    int *order = arena_new_array(perm, int, nsyms);
     for (int k = 0; k < nsyms; k++) order[k] = k;
-    qsort(order, (size_t)nsyms, sizeof(int), cmp_names);
-    rank = xrealloc(rank, (size_t)nsyms * sizeof(int));
+    base_sort(order, (size_t)nsyms, sizeof(int), cmp_names);
+    rank = arena_new_array(perm, int, nsyms);
     for (int k = 0; k < nsyms; k++) rank[order[k]] = k;
     nranked = nsyms;
-    free(order);
 }
 
 int sym_cmp(int a, int b)
@@ -95,42 +91,30 @@ int seq_cmp(const Seq *a, const Seq *b)
     return (int)a->len - (int)b->len;
 }
 
-static int seq_qcmp(const void *a, const void *b)
+int seq_qcmp(const void *a, const void *b)
 {
     return seq_cmp(a, b);
 }
 
-typedef struct {
-    Seq *a;
-    int n, cap;
-} SeqBuf;
-
-static void sb_add(SeqBuf *b, const Seq *s)
-{
-    if (b->n == b->cap) {
-        b->cap = b->cap ? 2 * b->cap : 16;
-        b->a = xrealloc(b->a, (size_t)b->cap * sizeof(Seq));
-    }
-    b->a[b->n++] = *s;
-}
+DEFINE_VECTOR_FOR_TYPE(Seq, SeqBuf)
 
 static void sb_addset(SeqBuf *b, SeqSet s)
 {
-    for (int k = 0; k < s.n; k++) sb_add(b, &s.a[k]);
+    for (int k = 0; k < s.n; k++) SeqBuf_push_back(perm, b, s.a[k]);
 }
 
 static SeqSet sb_done(SeqBuf *b)
 {
     SeqSet s;
-    if (b->n) qsort(b->a, (size_t)b->n, sizeof(Seq), seq_qcmp);
+    if (b->size) base_sort(b->data, (size_t)b->size, sizeof(Seq), seq_qcmp);
     int m = 0;
-    for (int k = 0; k < b->n; k++) {
-        if (m == 0 || seq_cmp(&b->a[m-1], &b->a[k]) != 0) b->a[m++] = b->a[k];
+    for (int k = 0; k < (int)b->size; k++) {
+        if (m == 0 || seq_cmp(&b->data[m-1], &b->data[k]) != 0) b->data[m++] = b->data[k];
     }
-    s.a = b->a;
+    s.a = b->data;
     s.n = m;
-    b->a = NULL;
-    b->n = b->cap = 0;
+    b->data = NULL;
+    b->size = b->max = 0;
     return s;
 }
 
@@ -157,7 +141,7 @@ static bool seqset_has(SeqSet s, const Seq *x)
 static Seq seq1(int e)
 {
     Seq s;
-    memset(&s, 0, sizeof(s));
+    base_memset(&s, 0, sizeof(s));
     s.len = 1;
     s.e[0] = (short)e;
     return s;
@@ -166,7 +150,7 @@ static Seq seq1(int e)
 static Seq seq0(void)
 {
     Seq s;
-    memset(&s, 0, sizeof(s));
+    base_memset(&s, 0, sizeof(s));
     return s;
 }
 
@@ -207,7 +191,7 @@ static SeqSet first_rule(int name, int k)
     if (b && *b) {
         SeqBuf sb = {0};
         Seq e = seq1(S_END);
-        sb_add(&sb, &e);
+        SeqBuf_push_back(perm, &sb, e);
         return sb_done(&sb);
     }
     *imap_insert(&first_busy, key, 3, NULL) = 1;
@@ -220,23 +204,24 @@ static SeqSet first_rule(int name, int k)
         Extern *ext = syms[name].ext;
         if (!ext->has_first) {
             Seq e = seq1(S_END);
-            sb_add(&sb, &e);
+            SeqBuf_push_back(perm, &sb, e);
         } else if (ext->single) {
             for (int t = 0; t < ext->nfirst; t++) {
                 Seq e = seq1(ext->first[t]);
-                sb_add(&sb, &e);
+                SeqBuf_push_back(perm, &sb, e);
             }
         } else {
             for (int t = 0; t < ext->nfirst; t++) {
                 Seq e = seq_tok_end(ext->first[t], k);
-                sb_add(&sb, &e);
+                SeqBuf_push_back(perm, &sb, e);
             }
         }
     }
     SeqSet f = sb_done(&sb);
     *imap_insert(&first_busy, key, 3, NULL) = 0;
-    first_store = xrealloc(first_store, (size_t)(nfirst_store + 1)
-        * sizeof(SeqSet));
+    first_store = arena_realloc(perm, first_store,
+        (size_t)nfirst_store * sizeof(SeqSet),
+        (size_t)(nfirst_store + 1) * sizeof(SeqSet));
     first_store[nfirst_store] = f;
     *imap_insert(&first_memo, key, 3, NULL) = nfirst_store++;
     return f;
@@ -248,10 +233,10 @@ static SeqSet first_item(Item *it, int k)
     SeqBuf sb = {0};
     if (it->kind == IT_TOK) {
         Seq s = seq1(it->name);
-        sb_add(&sb, &s);
+        SeqBuf_push_back(perm, &sb, s);
         if (it->optional) {
             s = seq0();
-            sb_add(&sb, &s);
+            SeqBuf_push_back(perm, &sb, s);
         }
         return sb_done(&sb);
     }
@@ -263,14 +248,14 @@ static SeqSet first_item(Item *it, int k)
                 if (!(t.len >= k || (t.len > 0 && t.e[t.len-1] == S_END))) {
                     t.e[t.len++] = (short)S_END;
                 }
-                sb_add(&sb, &t);
+                SeqBuf_push_back(perm, &sb, t);
             }
             return sb_done(&sb);
         }
         sb_addset(&sb, f);
         if (it->suffix) {
             Seq s = seq0();
-            sb_add(&sb, &s);
+            SeqBuf_push_back(perm, &sb, s);
         }
         return sb_done(&sb);
     }
@@ -280,7 +265,7 @@ static SeqSet first_item(Item *it, int k)
         }
         if (it->suffix) {
             Seq s = seq0();
-            sb_add(&sb, &s);
+            SeqBuf_push_back(perm, &sb, s);
         }
         return sb_done(&sb);
     }
@@ -292,12 +277,12 @@ static SeqSet first_item(Item *it, int k)
             for (int j = 0; j <= n && s.len < k; j++) {
                 s.e[s.len++] = (short)(j < n ? it->pattern->alts[a][j] : S_END);
             }
-            sb_add(&sb, &s);
+            SeqBuf_push_back(perm, &sb, s);
         }
         return sb_done(&sb);
     }
     Seq s = seq0();
-    sb_add(&sb, &s);
+    SeqBuf_push_back(perm, &sb, s);
     return sb_done(&sb);
 }
 
@@ -305,7 +290,7 @@ SeqSet first_seq(Alt *items, int k)
 {
     SeqBuf partial = {0}, done = {0};
     Seq empty = seq0();
-    sb_add(&partial, &empty);
+    SeqBuf_push_back(perm, &partial, empty);
     SeqSet part = sb_done(&partial);
     for (int n = 0; n < items->n; n++) {
         Item *it = items->items[n];
@@ -320,15 +305,15 @@ SeqSet first_seq(Alt *items, int k)
             for (int b = 0; b < f.n; b++) {
                 const Seq *t = &part.a[a], *u = &f.a[b];
                 if (u->len == 0) {
-                    sb_add(&nw, t);
+                    SeqBuf_push_back(perm, &nw, *t);
                     continue;
                 }
                 Seq v = *t;
                 for (int j = 0; j < u->len && v.len < k; j++) {
                     v.e[v.len++] = u->e[j];
                 }
-                if (v.len >= k || v.e[v.len-1] == S_END) sb_add(&done, &v);
-                else sb_add(&nw, &v);
+                if (v.len >= k || v.e[v.len-1] == S_END) SeqBuf_push_back(perm, &done, v);
+                else SeqBuf_push_back(perm, &nw, v);
             }
         }
         part = sb_done(&nw);
@@ -348,27 +333,27 @@ SeqSet first_seq(Alt *items, int k)
 static void first_table(int k)
 {
     if (first_fix[k]) return;
-    first_fix[k] = xcalloc((size_t)nsyms, sizeof(SeqSet));
-    in_fix[k] = xcalloc((size_t)nsyms, sizeof(bool));
+    first_fix[k] = arena_new_array_zero(perm, SeqSet, nsyms);
+    in_fix[k] = arena_new_array_zero(perm, bool, nsyms);
     IntList names = {0};
-    for (int r = 0; r < G.rules.n; r++) {
-        ilist_push(&names, ((Rule *)G.rules.a[r])->name);
+    for (int r = 0; r < (int)G.rules.size; r++) {
+        IntList_push_back(perm, &names, ((Rule *)G.rules.data[r])->name);
     }
-    for (int e = 0; e < G.externs.n; e++) {
-        if (syms[G.externs.a[e]].ext->has_alts) {
-            ilist_push(&names, G.externs.a[e]);
+    for (int e = 0; e < (int)G.externs.size; e++) {
+        if (syms[G.externs.data[e]].ext->has_alts) {
+            IntList_push_back(perm, &names, G.externs.data[e]);
         }
     }
-    for (int j = 0; j < names.n; j++) in_fix[k][names.a[j]] = true;
+    for (int j = 0; j < (int)names.size; j++) in_fix[k][names.data[j]] = true;
     bool changed = true;
     while (changed) {
         changed = false;
-        for (int j = 0; j < names.n; j++) {
-            int name = names.a[j];
+        for (int j = 0; j < (int)names.size; j++) {
+            int name = names.data[j];
             int nalts;
             Alt **alts;
-            if (j < G.rules.n) {
-                Rule *r = G.rules.a[j];
+            if (j < (int)G.rules.size) {
+                Rule *r = G.rules.data[j];
                 alts = r->alts;
                 nalts = r->nalts;
             } else {
@@ -491,7 +476,8 @@ static PredPos *leading_preds(Alt *items, int *n)
         Item *it = items->items[j];
         if (it->kind == IT_PRED) {
             if (!is_pure_pattern(it)) {
-                preds = xrealloc(preds, (size_t)(np + 1) * sizeof(PredPos));
+                preds = arena_realloc(perm, preds, (size_t)np * sizeof(PredPos),
+                    (size_t)(np + 1) * sizeof(PredPos));
                 preds[np].pred = it;
                 preds[np++].pos = pos;
             }
@@ -507,7 +493,7 @@ static PredPos *leading_preds(Alt *items, int *n)
 
 Decision *decide(Alt **alts, int nalts, const char *where, int line)
 {
-    Decision *res = xcalloc((size_t)nalts, sizeof(Decision));
+    Decision *res = arena_new_array_zero(perm, Decision, nalts);
     for (int n = 0; n < nalts; n++) {
         Alt *alt = alts[n];
         int npreds;
@@ -608,13 +594,14 @@ static void collect_value_tokens(Alt *items)
                     int t = it->pattern->alts[a][m];
                     int base = syms[t].base;
                     if (base < 0) continue;
-                    if (syms[base].nvalue == 0) ilist_push(&value_bases, base);
+                    if (syms[base].nvalue == 0) IntList_push_back(perm, &value_bases, base);
                     bool has = false;
                     for (int v = 0; v < syms[base].nvalue; v++) {
                         has = has || syms[base].value[v] == t;
                     }
                     if (!has) {
-                        syms[base].value = xrealloc(syms[base].value,
+                        syms[base].value = arena_realloc(perm, syms[base].value,
+                            (size_t)syms[base].nvalue * sizeof(int),
                             (size_t)(syms[base].nvalue + 1) * sizeof(int));
                         syms[base].value[syms[base].nvalue++] = t;
                     }
@@ -678,14 +665,14 @@ static void mark_required(Alt *items, bool top, bool loop, bool rule_top)
 
 void gen_init(void)
 {
-    re_value = re_compile("\\$(\\w+)");
-    re_at = re_compile("@(\\w+)");
-    re_hook_at = re_compile("(\\(|,\\s*)@(?=\\s*(,|\\)))");
-    re_args_at = re_compile("(^|,\\s*)@(?=\\s*(,|$))");
-    re_size_t_s = re_compile("\\bsize_t s\\b");
-    for (int o = 0; o < G.operators.n; o++) {
-        OpTable *t = G.operators.a[o];
-        Extern *ext = xcalloc(1, sizeof(Extern));
+    re_value = regex_compile(perm, "\\$(\\w+)");
+    re_at = regex_compile(perm, "@(\\w+)");
+    re_hook_at = regex_compile(perm, "(\\(|,\\s*)@(?=\\s*(,|\\)))");
+    re_args_at = regex_compile(perm, "(^|,\\s*)@(?=\\s*(,|$))");
+    re_size_t_s = regex_compile(perm, "\\bsize_t s\\b");
+    for (int o = 0; o < (int)G.operators.size; o++) {
+        OpTable *t = G.operators.data[o];
+        Extern *ext = arena_new_zero(perm, Extern);
         ext->type = xstrdup("ast_t*");
         // The tokens of an expression: prefix operators, an operand, and
         // then binary operators, each with its operand
@@ -701,20 +688,20 @@ void gen_init(void)
             tok->name = op->tok;
             alt_push(a, tok);
             if (op->assoc == 'p') {
-                plist_push(&pre_alts, a);
+                PtrList_push_back(perm, &pre_alts, a);
             } else {
                 alt_push(a, pre);
                 Item *call = new_item(IT_CALL, 0);
                 call->name = t->operand;
                 call->args = xstrdup("");
                 alt_push(a, call);
-                plist_push(&bin_alts, a);
+                PtrList_push_back(perm, &bin_alts, a);
             }
         }
-        pre->alts = (Alt **)pre_alts.a;
-        pre->nalts = pre_alts.n;
-        binary->alts = (Alt **)bin_alts.a;
-        binary->nalts = bin_alts.n;
+        pre->alts = (Alt **)pre_alts.data;
+        pre->nalts = pre_alts.size;
+        binary->alts = (Alt **)bin_alts.data;
+        binary->nalts = bin_alts.size;
         Alt *a = new_alt();
         alt_push(a, pre);
         Item *call = new_item(IT_CALL, 0);
@@ -723,55 +710,55 @@ void gen_init(void)
         alt_push(a, call);
         alt_push(a, binary);
         ext->has_alts = true;
-        ext->alts = xmalloc(sizeof(Alt *));
+        ext->alts = arena_new(perm, Alt *);
         ext->alts[0] = a;
         ext->nalts = 1;
         ext->generated = true;
         if (!syms[t->name].ext) {
-            syms[t->name].ext_order = G.externs.n;
-            ilist_push(&G.externs, t->name);
+            syms[t->name].ext_order = G.externs.size;
+            IntList_push_back(perm, &G.externs, t->name);
         }
         syms[t->name].ext = ext;
     }
-    for (int r = 0; r < G.rules.n; r++) {
-        Rule *rule = G.rules.a[r];
+    for (int r = 0; r < (int)G.rules.size; r++) {
+        Rule *rule = G.rules.data[r];
         for (int a = 0; a < rule->nalts; a++) collect_value_tokens(rule->alts[a]);
     }
-    for (int e = 0; e < G.externs.n; e++) {
-        Extern *ext = syms[G.externs.a[e]].ext;
+    for (int e = 0; e < (int)G.externs.size; e++) {
+        Extern *ext = syms[G.externs.data[e]].ext;
         if (!ext->has_alts) continue;
         for (int a = 0; a < ext->nalts; a++) collect_value_tokens(ext->alts[a]);
     }
-    for (int v = 0; v < value_bases.n; v++) {
-        SymInfo *b = &syms[value_bases.a[v]];
+    for (int v = 0; v < (int)value_bases.size; v++) {
+        SymInfo *b = &syms[value_bases.data[v]];
         if (b->nvalue > 1) {
-            Str s = {0};
+            strbuf s = {0};
             for (int k = 0; k < b->nvalue; k++) {
-                if (k) str_add(&s, ", ");
-                str_add(&s, syms[b->value[k]].name);
+                if (k) strbuf_append_cstr(perm, &s, ", ");
+                strbuf_append_cstr(perm, &s, syms[b->value[k]].name);
             }
             error_at(0, "the token %s has more than one condition: %s",
-                b->name, str_take(&s));
+                b->name, strbuf_to_cstr(perm, &s));
         }
     }
-    for (int r = 0; r < G.rules.n; r++) {
-        Rule *rule = G.rules.a[r];
+    for (int r = 0; r < (int)G.rules.size; r++) {
+        Rule *rule = G.rules.data[r];
         for (int a = 0; a < rule->nalts; a++) check_seq(rule->alts[a]);
     }
-    for (int e = 0; e < G.externs.n; e++) {
-        Extern *ext = syms[G.externs.a[e]].ext;
+    for (int e = 0; e < (int)G.externs.size; e++) {
+        Extern *ext = syms[G.externs.data[e]].ext;
         if (!ext->has_alts) continue;
         for (int a = 0; a < ext->nalts; a++) check_seq(ext->alts[a]);
     }
-    for (int s = 0; s < G.start.n; s++) {
-        int name = G.start.a[s];
+    for (int s = 0; s < (int)G.start.size; s++) {
+        int name = G.start.data[s];
         if (!syms[name].rule && !syms[name].ext) {
             error_at(0, "unknown %%start `%s`", syms[name].name);
         }
         syms[name].start = true;
     }
-    for (int r = 0; r < G.rules.n; r++) {
-        Rule *rule = G.rules.a[r];
+    for (int r = 0; r < (int)G.rules.size; r++) {
+        Rule *rule = G.rules.data[r];
         for (int a = 0; a < rule->nalts; a++) {
             mark_required(rule->alts[a], rule->nullable, false, true);
         }
@@ -782,29 +769,23 @@ void gen_init(void)
 // ----------------------------------------------------------------------------
 // Conditions
 
-typedef struct Trie Trie;
-struct Trie {
-    int n;
-    int *keys;          // the symbols of the children, in order
-    Trie **subs;
-    bool end;           // END: anything can follow
-};
-
 static Trie *trie_child(Trie *t, int e)
 {
     for (int k = 0; k < t->n; k++) {
         if (t->keys[k] == e) return t->subs[k];
     }
-    t->keys = xrealloc(t->keys, (size_t)(t->n + 1) * sizeof(int));
-    t->subs = xrealloc(t->subs, (size_t)(t->n + 1) * sizeof(Trie *));
+    t->keys = arena_realloc(perm, t->keys, (size_t)t->n * sizeof(int),
+        (size_t)(t->n + 1) * sizeof(int));
+    t->subs = arena_realloc(perm, t->subs, (size_t)t->n * sizeof(Trie *),
+        (size_t)(t->n + 1) * sizeof(Trie *));
     t->keys[t->n] = e;
-    t->subs[t->n] = xcalloc(1, sizeof(Trie));
+    t->subs[t->n] = arena_new_zero(perm, Trie);
     return t->subs[t->n++];
 }
 
 Trie *trie(SeqSet seqs)
 {
-    Trie *root = xcalloc(1, sizeof(Trie));
+    Trie *root = arena_new_zero(perm, Trie);
     for (int j = 0; j < seqs.n; j++) {
         Trie *cur = root;
         for (int m = 0; m < seqs.a[j].len; m++) {
@@ -843,18 +824,18 @@ static char *offset_of(int pos)
 
 static char *replace_all(const char *s, const char *from, const char *to)
 {
-    Str b = {0};
-    size_t n = strlen(from);
+    strbuf b = {0};
+    size_t n = base_strlen(from);
     const char *p = s;
     for (;;) {
-        const char *q = strstr(p, from);
+        const char *q = base_strstr(p, from);
         if (!q) break;
-        str_addn(&b, p, (size_t)(q - p));
-        str_add(&b, to);
+        strbuf_append_bytes(perm, &b, p, (size_t)(q - p));
+        strbuf_append_cstr(perm, &b, to);
         p = q + n;
     }
-    str_add(&b, p);
-    return str_take(&b);
+    strbuf_append_cstr(perm, &b, p);
+    return strbuf_to_cstr(perm, &b);
 }
 
 static char *test(int e, int pos)
@@ -865,8 +846,8 @@ static char *test(int e, int pos)
     if (e == S_SEP) return sfmt("is_sep(%s)", k);
     if (syms[e].base >= 0) {
         const char *name = syms[e].name;
-        const char *b = strchr(name, '{');
-        char *cond = xstrndup(b + 1, strlen(b + 1) - 1);
+        const char *b = base_strchr(name, '{');
+        char *cond = xstrndup(b + 1, base_strlen(b + 1) - 1);
         char *v = sfmt("V[%s]", j);
         return sfmt("(%s == %s && %s)", k, syms[syms[e].base].name,
             replace_all(cond, "$", v));
@@ -882,7 +863,7 @@ static int cmp_sym_q(const void *a, const void *b)
 static bool streq_null(const char *a, const char *b)
 {
     if (!a || !b) return a == b;
-    return strcmp(a, b) == 0;
+    return base_strcmp(a, b) == 0;
 }
 
 // The C++ condition for a trie of token sequences; NULL if it is always
@@ -891,7 +872,7 @@ static char *trie_cond(Trie *node, int pos)
 {
     if (node->end || node->n == 0) return NULL;
     // Sorted, so that the output does not depend on the order of sets
-    int *order = xmalloc((size_t)node->n * sizeof(int));
+    int *order = arena_new_array(perm, int, node->n);
     for (int k = 0; k < node->n; k++) order[k] = k;
     for (int a = 1; a < node->n; a++) {
         for (int b = a; b > 0 && sym_cmp(node->keys[order[b-1]],
@@ -902,15 +883,15 @@ static char *trie_cond(Trie *node, int pos)
         }
     }
     int ngroups = 0;
-    char **gconds = xmalloc((size_t)node->n * sizeof(char *));
-    IntList *gelems = xcalloc((size_t)node->n, sizeof(IntList));
+    char **gconds = arena_new_array(perm, char *, node->n);
+    IntList *gelems = arena_new_array_zero(perm, IntList, node->n);
     for (int k = 0; k < node->n; k++) {
         int e = node->keys[order[k]];
         char *c = trie_cond(node->subs[order[k]], pos + 1);
         int g = 0;
         while (g < ngroups && !streq_null(gconds[g], c)) g++;
         if (g == ngroups) gconds[ngroups++] = c;
-        ilist_push(&gelems[g], e);
+        IntList_push_back(perm, &gelems[g], e);
     }
     PtrList parts = {0};
     for (int g = 0; g < ngroups; g++) {
@@ -918,66 +899,66 @@ static char *trie_cond(Trie *node, int pos)
         IntList *elems = &gelems[g];
         if (ilist_has(elems, S_ANY)) {
             if (!c) return NULL;
-            plist_push(&parts, c);
+            PtrList_push_back(perm, &parts, c);
             continue;
         }
         bool has_name = ilist_has(elems, S_NAME);
         IntList kept = {0};
-        for (int m = 0; m < elems->n; m++) {
-            int e = elems->a[m];
+        for (int m = 0; m < (int)elems->size; m++) {
+            int e = elems->data[m];
             if (!(has_name && e != S_NAME && syms[e].is_name)) {
-                ilist_push(&kept, e);
+                IntList_push_back(perm, &kept, e);
             }
         }
-        qsort(kept.a, (size_t)kept.n, sizeof(int), cmp_sym_q);
-        Str t = {0};
-        if (kept.n > 1) str_addc(&t, '(');
-        for (int m = 0; m < kept.n; m++) {
-            if (m) str_add(&t, " || ");
-            str_add(&t, test(kept.a[m], pos));
+        base_sort(kept.data, (size_t)kept.size, sizeof(int), cmp_sym_q);
+        strbuf t = {0};
+        if (kept.size > 1) strbuf_append_char(perm, &t, '(');
+        for (int m = 0; m < (int)kept.size; m++) {
+            if (m) strbuf_append_cstr(perm, &t, " || ");
+            strbuf_append_cstr(perm, &t, test(kept.data[m], pos));
         }
-        if (kept.n > 1) str_addc(&t, ')');
-        char *ts = str_take(&t);
-        plist_push(&parts, c ? sfmt("(%s && %s)", ts, c) : ts);
+        if (kept.size > 1) strbuf_append_char(perm, &t, ')');
+        char *ts = strbuf_to_cstr(perm, &t);
+        PtrList_push_back(perm, &parts, c ? sfmt("(%s && %s)", ts, c) : ts);
     }
-    if (parts.n == 1) return parts.a[0];
-    Str r = {0};
-    str_addc(&r, '(');
-    for (int k = 0; k < parts.n; k++) {
-        if (k) str_add(&r, " || ");
-        str_add(&r, parts.a[k]);
+    if (parts.size == 1) return parts.data[0];
+    strbuf r = {0};
+    strbuf_append_char(perm, &r, '(');
+    for (int k = 0; k < (int)parts.size; k++) {
+        if (k) strbuf_append_cstr(perm, &r, " || ");
+        strbuf_append_cstr(perm, &r, parts.data[k]);
     }
-    str_addc(&r, ')');
-    return str_take(&r);
+    strbuf_append_char(perm, &r, ')');
+    return strbuf_to_cstr(perm, &r);
 }
 
 static char *pattern_cond(Pattern *pattern)
 {
     PtrList alts = {0};
     for (int a = 0; a < pattern->nalts; a++) {
-        Str t = {0};
+        strbuf t = {0};
         bool any = false;
         for (int n = 0; n < pattern->lens[a]; n++) {
             int e = pattern->alts[a][n];
             if (e == S_ANY) continue;
-            if (any) str_add(&t, " && ");
-            str_add(&t, test(e, n));
+            if (any) strbuf_append_cstr(perm, &t, " && ");
+            strbuf_append_cstr(perm, &t, test(e, n));
             any = true;
         }
-        plist_push(&alts, any ? str_take(&t) : xstrdup("true"));
+        PtrList_push_back(perm, &alts, any ? strbuf_to_cstr(perm, &t) : xstrdup("true"));
     }
-    if (alts.n == 1) return alts.a[0];
-    Str r = {0};
-    for (int k = 0; k < alts.n; k++) {
-        if (k) str_add(&r, " || ");
-        str_addf(&r, "(%s)", (char *)alts.a[k]);
+    if (alts.size == 1) return alts.data[0];
+    strbuf r = {0};
+    for (int k = 0; k < (int)alts.size; k++) {
+        if (k) strbuf_append_cstr(perm, &r, " || ");
+        strbuf_printf(perm, &r, "(%s)", (char *)alts.data[k]);
     }
-    return str_take(&r);
+    return strbuf_to_cstr(perm, &r);
 }
 
 static void starts_add(int name)
 {
-    if (!ilist_has(&starts, name)) ilist_push(&starts, name);
+    if (!ilist_has(&starts, name)) IntList_push_back(perm, &starts, name);
 }
 
 static char *pred_cond1(Item *p)
@@ -996,7 +977,7 @@ static char *pred_cond1(Item *p)
     char *c = pattern_cond(p->pattern);
     if (p->neg) return sfmt("!(%s)", c);
     // No parentheses around a single comparison: Clang warns about them
-    return (strstr(c, "&&") || strstr(c, "||")) ? sfmt("(%s)", c) : c;
+    return (base_strstr(c, "&&") || base_strstr(c, "||")) ? sfmt("(%s)", c) : c;
 }
 
 // The condition of the predicate `p` at the position `pos`
@@ -1016,20 +997,20 @@ static char *pred_cond(Item *p, int pos)
 
 char *condition(SeqSet seqs, PredPos *preds, int npreds)
 {
-    Str b = {0};
+    strbuf b = {0};
     bool any = false;
     char *c = trie_cond(trie(seqs), 0);
     if (c) {
-        str_add(&b, c);
+        strbuf_append_cstr(perm, &b, c);
         any = true;
     }
     for (int k = 0; k < npreds; k++) {
-        if (any) str_add(&b, " && ");
-        str_add(&b, pred_cond(preds[k].pred, preds[k].pos));
+        if (any) strbuf_append_cstr(perm, &b, " && ");
+        strbuf_append_cstr(perm, &b, pred_cond(preds[k].pred, preds[k].pos));
         any = true;
     }
     if (!any) return NULL;
-    return str_take(&b);
+    return strbuf_to_cstr(perm, &b);
 }
 
 // ----------------------------------------------------------------------------
@@ -1039,25 +1020,19 @@ static PtrList out;
 
 static void emit(int indent, const char *text)
 {
-    Str b = {0};
-    for (int k = 0; k < indent; k++) str_add(&b, "    ");
-    str_add(&b, text);
-    plist_push(&out, str_take(&b));
+    strbuf b = {0};
+    for (int k = 0; k < indent; k++) strbuf_append_cstr(perm, &b, "    ");
+    strbuf_append_cstr(perm, &b, text);
+    PtrList_push_back(perm, &out, strbuf_to_cstr(perm, &b));
 }
 
 static void emitf(int indent, const char *fmt, ...)
 {
     va_list ap;
     va_start(ap, fmt);
-    va_list ap2;
-    va_copy(ap2, ap);
-    int n = vsnprintf(NULL, 0, fmt, ap2);
-    va_end(ap2);
-    char *s = xmalloc((size_t)n + 1);
-    vsnprintf(s, (size_t)n + 1, fmt, ap);
+    char *s = str_vprintf(perm, fmt, ap).str;
     va_end(ap);
     emit(indent, s);
-    free(s);
 }
 
 static char *look_test(int e)
@@ -1067,18 +1042,18 @@ static char *look_test(int e)
 
 static char *join(PtrList *l, const char *sep)
 {
-    Str b = {0};
-    for (int k = 0; k < l->n; k++) {
-        if (k) str_add(&b, sep);
-        str_add(&b, l->a[k]);
+    strbuf b = {0};
+    for (int k = 0; k < (int)l->size; k++) {
+        if (k) strbuf_append_cstr(perm, &b, sep);
+        strbuf_append_cstr(perm, &b, l->data[k]);
     }
-    return str_take(&b);
+    return strbuf_to_cstr(perm, &b);
 }
 
 static char *any_of(PtrList *conds)
 {
     // No parentheses around a single comparison: Clang warns about them
-    if (conds->n == 1) return conds->a[0];
+    if (conds->size == 1) return conds->data[0];
     return sfmt("(%s)", join(conds, " || "));
 }
 
@@ -1094,22 +1069,22 @@ static char *look_first(LookItem *item, int line)
     if (item->kind == LK_NOT) {
         PtrList l = {0};
         for (int k = 0; k < item->ntoks; k++) {
-            plist_push(&l, look_test(item->toks[k]));
+            PtrList_push_back(perm, &l, look_test(item->toks[k]));
         }
-        plist_push(&l, xstrdup("K[j] == END_OF_FILE"));
+        PtrList_push_back(perm, &l, xstrdup("K[j] == END_OF_FILE"));
         return sfmt("!(%s)", join(&l, " || "));
     }
     if (item->kind == LK_NESTED) {
         if (!G.has_nested) error_at(line, "NESTED needs a %%nested declaration");
         PtrList l = {0};
-        for (int k = 0; k < G.nested[0].n; k++) {
-            plist_push(&l, look_test(G.nested[0].a[k]));
+        for (int k = 0; k < (int)G.nested[0].size; k++) {
+            PtrList_push_back(perm, &l, look_test(G.nested[0].data[k]));
         }
         return any_of(&l);
     }
     PtrList l = {0};
     for (int k = 0; k < item->nalts; k++) {
-        plist_push(&l, look_first_seq(item->alts[k], line));
+        PtrList_push_back(perm, &l, look_first_seq(item->alts[k], line));
     }
     return any_of(&l);
 }
@@ -1142,12 +1117,12 @@ static void gen_look_seq(LookItem *items, int n, int ind, int line)
 
 static void emit_tokens_or(int ind, const char *fmt, IntList *toks)
 {
-    Str b = {0};
-    for (int k = 0; k < toks->n; k++) {
-        if (k) str_add(&b, " || ");
-        str_addf(&b, "t == %s", syms[toks->a[k]].name);
+    strbuf b = {0};
+    for (int k = 0; k < (int)toks->size; k++) {
+        if (k) strbuf_append_cstr(perm, &b, " || ");
+        strbuf_printf(perm, &b, "t == %s", syms[toks->data[k]].name);
     }
-    emitf(ind, fmt, str_take(&b));
+    emitf(ind, fmt, strbuf_to_cstr(perm, &b));
 }
 
 static void gen_look_item(LookItem *item, int ind, int line, bool checked)
@@ -1198,7 +1173,7 @@ static void gen_lookahead(Lookahead *la)
     emitf(1, "bool %s(size_t o = 0) const {", syms[la->name].name);
     emit(2, "size_t j = i + o;");
     LookItem root;
-    memset(&root, 0, sizeof(root));
+    base_memset(&root, 0, sizeof(root));
     root.kind = LK_GROUP;
     root.alts = la->alts;
     root.nalts = la->nalts;
@@ -1224,23 +1199,23 @@ static Caps *cur_caps;
 static int caps_find(Caps *c, const char *name)
 {
     for (int k = 0; k < c->n; k++) {
-        if (strcmp(c->names[k], name) == 0) return k;
+        if (base_strcmp(c->names[k], name) == 0) return k;
     }
     return -1;
 }
 
 static char *list_type(const char *t, bool *deref)
 {
-    size_t n = strlen(t);
+    size_t n = base_strlen(t);
     *deref = false;
-    if (strcmp(t, "ast_t*") == 0) return xstrdup("Vec<ast_t*>");
+    if (base_strcmp(t, "ast_t*") == 0) return xstrdup("Vec<ast_t*>");
     if (n && t[n-1] == '*') {
         *deref = true;
         char *inner = xstrndup(t, n - 1);
-        size_t m = strlen(inner);
-        while (m && py_isspace((unsigned char)inner[m-1])) inner[--m] = 0;
+        size_t m = base_strlen(inner);
+        while (m && regex_is_space((unsigned char)inner[m-1])) inner[--m] = 0;
         char *p = inner;
-        while (*p && py_isspace((unsigned char)*p)) p++;
+        while (*p && regex_is_space((unsigned char)*p)) p++;
         return sfmt("Vec<%s>", p);
     }
     return sfmt("Vec<%s>", t);
@@ -1250,7 +1225,7 @@ static void add_capture(Caps *caps, const char *name, const char *type,
     Item *it)
 {
     int k = caps_find(caps, name);
-    if (k >= 0 && strcmp(caps->types[k], type) != 0) {
+    if (k >= 0 && base_strcmp(caps->types[k], type) != 0) {
         error_at(it->line, "`%s` has two types: %s and %s", name,
             caps->types[k], type);
     }
@@ -1260,9 +1235,12 @@ static void add_capture(Caps *caps, const char *name, const char *type,
     }
     if (k < 0) {
         k = caps->n++;
-        caps->names = xrealloc(caps->names, (size_t)caps->n * sizeof(char *));
-        caps->types = xrealloc(caps->types, (size_t)caps->n * sizeof(char *));
-        caps->toks = xrealloc(caps->toks, (size_t)caps->n * sizeof(int));
+        caps->names = arena_realloc(perm, caps->names, (size_t)k * sizeof(char *),
+            (size_t)caps->n * sizeof(char *));
+        caps->types = arena_realloc(perm, caps->types, (size_t)k * sizeof(char *),
+            (size_t)caps->n * sizeof(char *));
+        caps->toks = arena_realloc(perm, caps->toks, (size_t)k * sizeof(int),
+            (size_t)caps->n * sizeof(int));
         caps->names[k] = xstrdup(name);
     }
     caps->types[k] = xstrdup(type);
@@ -1293,17 +1271,17 @@ static char *group_list_type(Item *g)
     for (int a = 0; a < g->nalts; a++) {
         const char *t0 = call_type(group_call(g->alts[a], g->line)->name);
         char *t;
-        if (strncmp(t0, "Vec<", 4) == 0) {
-            char *in = xstrndup(t0 + 4, strlen(t0) - 5);
-            size_t m = strlen(in);
-            while (m && py_isspace((unsigned char)in[m-1])) in[--m] = 0;
+        if (base_strncmp(t0, "Vec<", 4) == 0) {
+            char *in = xstrndup(t0 + 4, base_strlen(t0) - 5);
+            size_t m = base_strlen(in);
+            while (m && regex_is_space((unsigned char)in[m-1])) in[--m] = 0;
             char *p = in;
-            while (*p && py_isspace((unsigned char)*p)) p++;
+            while (*p && regex_is_space((unsigned char)*p)) p++;
             t = p;
         } else {
             t = xstrdup(t0);
         }
-        if (elem && strcmp(t, elem) != 0) {
+        if (elem && base_strcmp(t, elem) != 0) {
             error_at(g->line, "the alternatives of `%s=( ... )*` have the "
                 "types %s and %s", g->cap, elem, t);
         }
@@ -1343,22 +1321,22 @@ typedef char *(*SubFn)(const char *s, const int *caps, void *data);
 
 static char *re_sub(Regex *re, const char *s, SubFn fn, void *data)
 {
-    int len = (int)strlen(s);
+    int len = (int)base_strlen(s);
     int caps[16];
-    Str b = {0};
+    strbuf b = {0};
     int pos = 0;
-    while (pos <= len && re_search(re, s, len, pos, caps)) {
-        str_addn(&b, s + pos, (size_t)(caps[0] - pos));
-        str_add(&b, fn(s, caps, data));
+    while (pos <= len && regex_search(re, s, len, pos, caps)) {
+        strbuf_append_bytes(perm, &b, s + pos, (size_t)(caps[0] - pos));
+        strbuf_append_cstr(perm, &b, fn(s, caps, data));
         if (caps[1] == caps[0]) {
-            if (caps[1] < len) str_addc(&b, s[caps[1]]);
+            if (caps[1] < len) strbuf_append_char(perm, &b, s[caps[1]]);
             pos = caps[1] + 1;
         } else {
             pos = caps[1];
         }
     }
-    if (pos < len) str_add(&b, s + pos);
-    return str_take(&b);
+    if (pos < len) strbuf_append_cstr(perm, &b, s + pos);
+    return strbuf_to_cstr(perm, &b);
 }
 
 typedef struct {
@@ -1402,28 +1380,28 @@ static char *sub_s(const char *s, const int *rc, void *data)
 static char *expand(const char *expr0, Caps *caps, int line, int indent)
 {
     char *expr = values(expr0, caps, line);
-    if (strstr(expr, "@$")) {
+    if (base_strstr(expr, "@$")) {
         emit(indent, "l = span(_s);");
         expr = replace_all(expr, "@$", "l");
     }
     expr = replace_all(expr, "@^", "lm");
-    int len = (int)strlen(expr);
+    int len = (int)base_strlen(expr);
     int rc[4];
     PtrList seen = {0};
     int pos = 0;
-    while (pos <= len && re_search(re_at, expr, len, pos, rc)) {
+    while (pos <= len && regex_search(re_at, expr, len, pos, rc)) {
         char *name = re_group(expr, rc, 1);
         bool dup = false;
-        for (int k = 0; k < seen.n; k++) {
-            dup = dup || strcmp(seen.a[k], name) == 0;
+        for (int k = 0; k < (int)seen.size; k++) {
+            dup = dup || base_strcmp(seen.data[k], name) == 0;
         }
-        if (!dup) plist_push(&seen, name);
+        if (!dup) PtrList_push_back(perm, &seen, name);
         pos = rc[1];
     }
-    for (int k = 0; k < seen.n; k++) {
-        char *name = seen.a[k];
+    for (int k = 0; k < (int)seen.size; k++) {
+        char *name = seen.data[k];
         int c = caps_find(caps, name);
-        if (c < 0 || strcmp(caps->types[c], "size_t") != 0) {
+        if (c < 0 || base_strcmp(caps->types[c], "size_t") != 0) {
             error_at(line, "`@%s` is not a token", name);
         }
         emitf(indent, "Location l_%s = Lc[%s];", name, name);
@@ -1435,14 +1413,14 @@ static char *expand(const char *expr0, Caps *caps, int line, int indent)
 // rule starts
 static char *hook(Rule *r)
 {
-    char *h = strchr(r->hook, '(') ? xstrdup(r->hook) : sfmt("%s()", r->hook);
+    char *h = base_strchr(r->hook, '(') ? xstrdup(r->hook) : sfmt("%s()", r->hook);
     return re_sub(re_hook_at, h, sub_s, NULL);
 }
 
 static char *call_expr(Item *it)
 {
     char *args = re_sub(re_args_at, it->args, sub_s, NULL);
-    if (strchr(args, '$')) args = values(args, cur_caps, it->line);
+    if (base_strchr(args, '$')) args = values(args, cur_caps, it->line);
     return sfmt("%s(%s)", syms[it->name].name, args);
 }
 
@@ -1452,7 +1430,7 @@ static void gen_group(Item *g, int indent, Rule *r, Caps *caps);
 
 static char *resume_call(Rule *callee)
 {
-    return strchr(callee->resume, '(') ? xstrdup(callee->resume)
+    return base_strchr(callee->resume, '(') ? xstrdup(callee->resume)
         : sfmt("%s()", callee->resume);
 }
 
@@ -1473,7 +1451,7 @@ static void gen_call(Item *it, int indent, Rule *r)
                 Seq s = seq0();
                 s.e[s.len++] = (short)ext->first[t];
                 s.e[s.len++] = (short)S_END;
-                sb_add(&sb, &s);
+                SeqBuf_push_back(perm, &sb, s);
             }
             cond = condition(sb_done(&sb), NULL, 0);
         }
@@ -1550,7 +1528,7 @@ static bool gen_seq(Item **items, int nitems, int indent, bool known_first,
         }
         if (it->kind == IT_RESULT) {
             char *expr = expand(it->expr, caps, it->line, indent);
-            if (strcmp(r->type, "void") == 0) {
+            if (base_strcmp(r->type, "void") == 0) {
                 emitf(indent, "%s;", expr);
                 emit(indent, "return;");
             } else {
@@ -1592,7 +1570,7 @@ static bool gen_seq(Item **items, int nitems, int indent, bool known_first,
             }
         } else if (it->kind == IT_CALL) {
             if (n == nitems - 1 && !it->cap && !it->suffix
-                    && strcmp(r->type, "void") != 0) {
+                    && base_strcmp(r->type, "void") != 0) {
                 if (r->hook && is_nullable_rule(it->name)) {
                     emit(indent, "{");
                     emitf(indent + 1, "auto _r = %s;", call_expr(it));
@@ -1703,18 +1681,18 @@ static void gen_ordered(Item *g, int indent, Rule *r, Caps *caps)
         emit(k + 2, "return _r;");
         emit(k + 1, "}");
     } else {
-        int mark = out.n;
+        int mark = out.size;
         if (!gen_seq(a->items, a->n, k + 1, false, r, caps)) {
             error_at(g->line, "the first alternative of `( A / B )` has to "
                 "return the value");
         }
         // Before each `return` of A: the choice is over
-        for (int j = mark; j < out.n; j++) {
-            char *line = out.a[j];
+        for (int j = mark; j < (int)out.size; j++) {
+            char *line = out.data[j];
             char *p = line;
-            while (*p && py_isspace((unsigned char)*p)) p++;
-            if (strncmp(p, "return ", 7) == 0) {
-                out.a[j] = sfmt("%.*stry_start = _t;\n%s", (int)(p - line),
+            while (*p && regex_is_space((unsigned char)*p)) p++;
+            if (base_strncmp(p, "return ", 7) == 0) {
+                out.data[j] = sfmt("%.*stry_start = _t;\n%s", (int)(p - line),
                     line, line);
             }
         }
@@ -1745,8 +1723,8 @@ static void list_end(Item *g, int k)
 // `x=( A | B )*`, with `recover:` and `else:`
 static void gen_list_group(Item *g, char **conds0, int indent)
 {
-    char **conds = xmalloc((size_t)g->nalts * sizeof(char *));
-    memcpy(conds, conds0, (size_t)g->nalts * sizeof(char *));
+    char **conds = arena_new_array(perm, char *, g->nalts);
+    base_memcpy(conds, conds0, (size_t)g->nalts * sizeof(char *));
     emitf(indent, "list_new(m_a, %s);", g->cap);
     emit(indent, "for (;;) {");
     int k = indent + 1;
@@ -1779,7 +1757,7 @@ static void gen_list_group(Item *g, char **conds0, int indent)
         }
         emitf(k + 1, "auto _e = %s;", call_expr(call));
         const char *t = call_type(call->name);
-        if (strncmp(t, "Vec<", 4) == 0) {
+        if (base_strncmp(t, "Vec<", 4) == 0) {
             emitf(k + 1, "for (size_t _k = 0; _k < _e.size(); _k++) "
                 "%s.push_back(m_a, _e[_k]);", g->cap);
         } else {
@@ -1808,7 +1786,7 @@ static void gen_group(Item *g, int indent, Rule *r, Caps *caps)
 {
     char *where = sfmt("rule %s, group", syms[r->name].name);
     Decision *decisions = decide(g->alts, g->nalts, where, g->line);
-    char **conds = xmalloc((size_t)g->nalts * sizeof(char *));
+    char **conds = arena_new_array(perm, char *, g->nalts);
     for (int n = 0; n < g->nalts; n++) {
         conds[n] = condition(decisions[n].seqs, decisions[n].preds,
             decisions[n].npreds);
@@ -1854,7 +1832,7 @@ static void declare(Caps *caps, int indent)
 {
     for (int k = 0; k < caps->n; k++) {
         const char *type = caps->types[k], *name = caps->names[k];
-        if (strncmp(type, "Vec<", 4) == 0) {
+        if (base_strncmp(type, "Vec<", 4) == 0) {
             emitf(indent, "%s %s;", type, name);
             emitf(indent, "%s.from_pointer_n(nullptr, 0);", name);
         } else {
@@ -1867,7 +1845,7 @@ static void declare(Caps *caps, int indent)
 static void finish_alt(Rule *r, bool returned)
 {
     if (!returned) {
-        if (strcmp(r->type, "void") != 0) emitf(3, "unsup(%d);", r->line);
+        if (base_strcmp(r->type, "void") != 0) emitf(3, "unsup(%d);", r->line);
         else emit(3, "return;");
     }
 }
@@ -1879,7 +1857,7 @@ static void gen_switch(Rule *r, Decision *decisions, Caps *all_caps,
     const char *none)
 {
     int nalts = r->nalts;
-    Trie **tries = xmalloc((size_t)nalts * sizeof(Trie *));
+    Trie **tries = arena_new_array(perm, Trie *, nalts);
     IntList toks = {0};
     bool any_sep = false;
     for (int n = 0; n < nalts; n++) {
@@ -1888,7 +1866,7 @@ static void gen_switch(Rule *r, Decision *decisions, Caps *all_caps,
             int e = tries[n]->keys[k];
             if (e == S_SEP) any_sep = true;
             if (e != S_ANY && e != S_NAME && e != S_SEP && !ilist_has(&toks, e)) {
-                ilist_push(&toks, e);
+                IntList_push_back(perm, &toks, e);
             }
         }
     }
@@ -1897,18 +1875,18 @@ static void gen_switch(Rule *r, Decision *decisions, Caps *all_caps,
             "TK_SEMICOLON"};
         for (int k = 0; k < 4; k++) {
             int s = sym(seps[k]);
-            if (!ilist_has(&toks, s)) ilist_push(&toks, s);
+            if (!ilist_has(&toks, s)) IntList_push_back(perm, &toks, s);
         }
     }
-    qsort(toks.a, (size_t)toks.n, sizeof(int), cmp_sym_q);
-    bool *used = xcalloc((size_t)nalts, sizeof(bool));
+    base_sort(toks.data, (size_t)toks.size, sizeof(int), cmp_sym_q);
+    bool *used = arena_new_array_zero(perm, bool, nalts);
     // The jumps for a token (-1: the default case)
     int ncases = 0;
-    PtrList *case_lines = xcalloc((size_t)toks.n + 1, sizeof(PtrList));
-    bool *case_final = xcalloc((size_t)toks.n + 1, sizeof(bool));
-    IntList *case_toks = xcalloc((size_t)toks.n + 1, sizeof(IntList));
-    for (int ti = 0; ti <= toks.n; ti++) {
-        int tok = ti < toks.n ? toks.a[ti] : -1;
+    PtrList *case_lines = arena_new_array_zero(perm, PtrList, toks.size + 1);
+    bool *case_final = arena_new_array_zero(perm, bool, toks.size + 1);
+    IntList *case_toks = arena_new_array_zero(perm, IntList, toks.size + 1);
+    for (int ti = 0; ti <= (int)toks.size; ti++) {
+        int tok = ti < (int)toks.size ? toks.data[ti] : -1;
         PtrList lines = {0};
         bool final = false;
         for (int n = 0; n < nalts && !final; n++) {
@@ -1917,68 +1895,68 @@ static void gen_switch(Rule *r, Decision *decisions, Caps *all_caps,
             bool always = t->end;
             const char *extra = NULL;
             if (t->end) {
-                Trie *endnode = xcalloc(1, sizeof(Trie));
-                plist_push(&subs, endnode);
+                Trie *endnode = arena_new_zero(perm, Trie);
+                PtrList_push_back(perm, &subs, endnode);
             }
             for (int k = 0; k < t->n; k++) {
                 int e = t->keys[k];
                 Trie *sub = t->subs[k];
                 if (e == S_ANY) {
-                    plist_push(&subs, sub);
+                    PtrList_push_back(perm, &subs, sub);
                 } else if (tok < 0) {
                     if (e == S_NAME) {
                         extra = "is_name(K[i])";
-                        plist_push(&subs, sub);
+                        PtrList_push_back(perm, &subs, sub);
                     }
                 } else if (e == tok || (e == S_NAME && syms[tok].is_name)
                         || (e == S_SEP && is_sep_token(tok))) {
-                    plist_push(&subs, sub);
+                    PtrList_push_back(perm, &subs, sub);
                 }
             }
-            if (subs.n == 0) continue;
+            if (subs.size == 0) continue;
             PtrList parts = {0};
-            if (extra && !always) plist_push(&parts, (void *)extra);
+            if (extra && !always) PtrList_push_back(perm, &parts, (void *)extra);
             if (!always) {
                 PtrList cs = {0};
                 bool has_none = false;
-                for (int k = 0; k < subs.n; k++) {
-                    char *c = trie_cond(subs.a[k], 1);
+                for (int k = 0; k < (int)subs.size; k++) {
+                    char *c = trie_cond(subs.data[k], 1);
                     if (!c) has_none = true;
                     bool dup = false;
-                    for (int m = 0; m < cs.n && c; m++) {
-                        dup = dup || strcmp(cs.a[m], c) == 0;
+                    for (int m = 0; m < (int)cs.size && c; m++) {
+                        dup = dup || base_strcmp(cs.data[m], c) == 0;
                     }
-                    if (c && !dup) plist_push(&cs, c);
+                    if (c && !dup) PtrList_push_back(perm, &cs, c);
                 }
                 if (!has_none) {
-                    plist_push(&parts, cs.n == 1 ? cs.a[0]
+                    PtrList_push_back(perm, &parts, cs.size == 1 ? cs.data[0]
                         : sfmt("(%s)", join(&cs, " || ")));
                 }
             }
             for (int k = 0; k < decisions[n].npreds; k++) {
-                plist_push(&parts, pred_cond(decisions[n].preds[k].pred,
+                PtrList_push_back(perm, &parts, pred_cond(decisions[n].preds[k].pred,
                     decisions[n].preds[k].pos));
             }
             used[n] = true;
-            if (parts.n) {
-                plist_push(&lines, sfmt("if (%s) goto _alt%d;",
+            if (parts.size) {
+                PtrList_push_back(perm, &lines, sfmt("if (%s) goto _alt%d;",
                     join(&parts, " && "), n));
             } else {
-                plist_push(&lines, sfmt("goto _alt%d;", n));
+                PtrList_push_back(perm, &lines, sfmt("goto _alt%d;", n));
                 final = true;
             }
         }
         if (tok < 0) {
-            case_lines[toks.n] = lines;
-            case_final[toks.n] = final;
+            case_lines[toks.size] = lines;
+            case_final[toks.size] = final;
             break;
         }
         int c = 0;
         for (; c < ncases; c++) {
-            if (case_final[c] != final || case_lines[c].n != lines.n) continue;
+            if (case_final[c] != final || case_lines[c].size != lines.size) continue;
             bool same = true;
-            for (int k = 0; k < lines.n && same; k++) {
-                same = strcmp(case_lines[c].a[k], lines.a[k]) == 0;
+            for (int k = 0; k < (int)lines.size && same; k++) {
+                same = base_strcmp(case_lines[c].data[k], lines.data[k]) == 0;
             }
             if (same) break;
         }
@@ -1987,27 +1965,27 @@ static void gen_switch(Rule *r, Decision *decisions, Caps *all_caps,
             case_final[c] = final;
             ncases++;
         }
-        ilist_push(&case_toks[c], tok);
+        IntList_push_back(perm, &case_toks[c], tok);
     }
     emit(2, "switch (K[i]) {");
     for (int c = 0; c < ncases; c++) {
         IntList *ts = &case_toks[c];
-        for (int k = 0; k < ts->n; k += 4) {
-            Str b = {0};
-            for (int m = k; m < k + 4 && m < ts->n; m++) {
-                if (m > k) str_addc(&b, ' ');
-                str_addf(&b, "case %s:", syms[ts->a[m]].name);
+        for (int k = 0; k < (int)ts->size; k += 4) {
+            strbuf b = {0};
+            for (int m = k; m < k + 4 && m < (int)ts->size; m++) {
+                if (m > k) strbuf_append_char(perm, &b, ' ');
+                strbuf_printf(perm, &b, "case %s:", syms[ts->data[m]].name);
             }
-            emit(3, str_take(&b));
+            emit(3, strbuf_to_cstr(perm, &b));
         }
-        for (int k = 0; k < case_lines[c].n; k++) emit(4, case_lines[c].a[k]);
+        for (int k = 0; k < (int)case_lines[c].size; k++) emit(4, case_lines[c].data[k]);
         if (!case_final[c]) emit(4, "break;");
     }
     emit(3, "default:");
-    for (int k = 0; k < case_lines[toks.n].n; k++) {
-        emit(4, case_lines[toks.n].a[k]);
+    for (int k = 0; k < (int)case_lines[toks.size].size; k++) {
+        emit(4, case_lines[toks.size].data[k]);
     }
-    if (!case_final[toks.n]) emit(4, "break;");
+    if (!case_final[toks.size]) emit(4, "break;");
     emit(2, "}");
     emit(2, none);
     for (int n = 0; n < nalts; n++) {
@@ -2033,9 +2011,9 @@ static void gen_switch(Rule *r, Decision *decisions, Caps *all_caps,
 
 static char *pystrip(const char *s)
 {
-    size_t a = 0, n = strlen(s);
-    while (a < n && py_isspace((unsigned char)s[a])) a++;
-    while (n > a && py_isspace((unsigned char)s[n-1])) n--;
+    size_t a = 0, n = base_strlen(s);
+    while (a < n && regex_is_space((unsigned char)s[a])) a++;
+    while (n > a && regex_is_space((unsigned char)s[n-1])) n--;
     return xstrndup(s + a, n - a);
 }
 
@@ -2044,7 +2022,7 @@ static void gen_rule(Rule *r)
     char *params = pystrip(r->params);
     emitf(1, "%s %s(%s) {", r->type, syms[r->name].name, params);
     int rc[2];
-    if (re_search(re_size_t_s, params, (int)strlen(params), 0, rc)) {
+    if (regex_search(re_size_t_s, params, (int)base_strlen(params), 0, rc)) {
         emit(2, "size_t _s = s;");
     } else {
         emit(2, "size_t _s = i;");
@@ -2060,18 +2038,18 @@ static void gen_rule(Rule *r)
     }
     char *where = sfmt("rule %s", syms[r->name].name);
     Decision *decisions = decide(r->alts, r->nalts, where, r->line);
-    char **conds = xmalloc((size_t)r->nalts * sizeof(char *));
+    char **conds = arena_new_array(perm, char *, r->nalts);
     for (int n = 0; n < r->nalts; n++) {
         conds[n] = condition(decisions[n].seqs, decisions[n].preds,
             decisions[n].npreds);
     }
-    Caps *all_caps = xcalloc((size_t)r->nalts, sizeof(Caps));
+    Caps *all_caps = arena_new_array_zero(perm, Caps, r->nalts);
     for (int a = 0; a < r->nalts; a++) captures(r->alts[a], &all_caps[a]);
     if (r->nalts == 1 && !r->nullable) {
         declare(&all_caps[0], 2);
         bool returned = gen_seq(r->alts[0]->items, r->alts[0]->n, 2, false, r,
             &all_caps[0]);
-        if (!returned && strcmp(r->type, "void") != 0) {
+        if (!returned && base_strcmp(r->type, "void") != 0) {
             emitf(2, "unsup(%d);", r->line);
         }
     } else if (r->nalts <= 4) {
@@ -2121,21 +2099,21 @@ static void gen_operators(OpTable *t)
     IntList precs = {0};
     for (int k = 0; k < t->nops; k++) {
         if (t->ops[k].assoc != 'p' && !ilist_has(&precs, t->ops[k].prec)) {
-            ilist_push(&precs, t->ops[k].prec);
+            IntList_push_back(perm, &precs, t->ops[k].prec);
         }
     }
-    qsort(precs.a, (size_t)precs.n, sizeof(int), cmp_prec);
-    for (int p = 0; p < precs.n; p++) {
-        Str b = {0};
+    base_sort(precs.data, (size_t)precs.size, sizeof(int), cmp_prec);
+    for (int p = 0; p < (int)precs.size; p++) {
+        strbuf b = {0};
         bool any = false;
         for (int k = 0; k < t->nops; k++) {
-            if (t->ops[k].assoc == 'p' || t->ops[k].prec != precs.a[p]) continue;
-            if (any) str_addc(&b, ' ');
-            str_addf(&b, "case %s:", syms[t->ops[k].tok].name);
+            if (t->ops[k].assoc == 'p' || t->ops[k].prec != precs.data[p]) continue;
+            if (any) strbuf_append_char(perm, &b, ' ');
+            strbuf_printf(perm, &b, "case %s:", syms[t->ops[k].tok].name);
             any = true;
         }
-        str_addf(&b, " return %d;", precs.a[p]);
-        emit(3, str_take(&b));
+        strbuf_printf(perm, &b, " return %d;", precs.data[p]);
+        emit(3, strbuf_to_cstr(perm, &b));
     }
     emit(3, "default: return 0;");
     emit(2, "}");
@@ -2144,10 +2122,10 @@ static void gen_operators(OpTable *t)
     IntList right = {0};
     for (int k = 0; k < t->nops; k++) {
         if (t->ops[k].assoc == 'r' && !ilist_has(&right, t->ops[k].prec)) {
-            ilist_push(&right, t->ops[k].prec);
+            IntList_push_back(perm, &right, t->ops[k].prec);
         }
     }
-    qsort(right.a, (size_t)right.n, sizeof(int), cmp_prec);
+    base_sort(right.data, (size_t)right.size, sizeof(int), cmp_prec);
     emitf(1, "ast_t* %s(int min_prec = 1) {", name);
     emit(2, "size_t _s = i;");
     emit(2, "ast_t *x;");
@@ -2176,13 +2154,13 @@ static void gen_operators(OpTable *t)
     emit(3, "size_t op = i;");
     emit(3, "(void)op;");
     emit(3, "i++;");
-    if (right.n) {
-        Str b = {0};
-        for (int k = 0; k < right.n; k++) {
-            if (k) str_add(&b, " || ");
-            str_addf(&b, "prec == %d", right.a[k]);
+    if (right.size) {
+        strbuf b = {0};
+        for (int k = 0; k < (int)right.size; k++) {
+            if (k) strbuf_append_cstr(perm, &b, " || ");
+            strbuf_printf(perm, &b, "prec == %d", right.data[k]);
         }
-        emitf(3, "ast_t *y = %s((%s) ? prec : prec + 1);", name, str_take(&b));
+        emitf(3, "ast_t *y = %s((%s) ? prec : prec + 1);", name, strbuf_to_cstr(perm, &b));
     } else {
         emitf(3, "ast_t *y = %s(prec + 1);", name);
     }
@@ -2193,7 +2171,7 @@ static void gen_operators(OpTable *t)
         if (op->assoc == 'p') continue;
         const char *member = syms[op->tok].member;
         char *action = replace_all(op->action, "@$", "l");
-        if (strstr(action, "$op")) {
+        if (base_strstr(action, "$op")) {
             action = replace_all(action, "$op", sfmt("V[op].%s",
                 member ? member : "None"));
         }
@@ -2230,7 +2208,7 @@ static void gen_starts(Rule *r)
             c = c ? sfmt("%s && %s", c, c2) : c2;
         }
         if (!c) any_none = true;
-        plist_push(&conds, c);
+        PtrList_push_back(perm, &conds, c);
     }
     base_str = NULL;
     base_int = 0;
@@ -2239,12 +2217,12 @@ static void gen_starts(Rule *r)
             syms[r->name].name);
     }
     emitf(1, "bool starts_%s(size_t o) const {", syms[r->name].name);
-    Str b = {0};
-    for (int k = 0; k < conds.n; k++) {
-        if (k) str_add(&b, "\n            || ");
-        str_addf(&b, "(%s)", (char *)conds.a[k]);
+    strbuf b = {0};
+    for (int k = 0; k < (int)conds.size; k++) {
+        if (k) strbuf_append_cstr(perm, &b, "\n            || ");
+        strbuf_printf(perm, &b, "(%s)", (char *)conds.data[k]);
     }
-    emitf(2, "return %s;", str_take(&b));
+    emitf(2, "return %s;", strbuf_to_cstr(perm, &b));
     emit(1, "}");
     emit(0, "");
 }
@@ -2264,41 +2242,41 @@ char *generate(const char *source)
     emit(2, "switch (t) {");
     IntList names = {0};
     for (int s = 0; s < nsyms; s++) {
-        if (syms[s].is_name) ilist_push(&names, s);
+        if (syms[s].is_name) IntList_push_back(perm, &names, s);
     }
-    qsort(names.a, (size_t)names.n, sizeof(int), cmp_sym_q);
-    for (int k = 0; k < names.n; k += 4) {
-        Str b = {0};
-        for (int m = k; m < k + 4 && m < names.n; m++) {
-            if (m > k) str_addc(&b, ' ');
-            str_addf(&b, "case %s:", syms[names.a[m]].name);
+    base_sort(names.data, (size_t)names.size, sizeof(int), cmp_sym_q);
+    for (int k = 0; k < (int)names.size; k += 4) {
+        strbuf b = {0};
+        for (int m = k; m < k + 4 && m < (int)names.size; m++) {
+            if (m > k) strbuf_append_char(perm, &b, ' ');
+            strbuf_printf(perm, &b, "case %s:", syms[names.data[m]].name);
         }
-        emit(3, str_take(&b));
+        emit(3, strbuf_to_cstr(perm, &b));
     }
     emit(4, "return true;");
     emit(3, "default: return false;");
     emit(2, "}");
     emit(1, "}");
     emit(0, "");
-    for (int k = 0; k < G.lookaheads.n; k++) gen_lookahead(G.lookaheads.a[k]);
-    for (int k = 0; k < G.operators.n; k++) gen_operators(G.operators.a[k]);
-    for (int k = 0; k < G.rules.n; k++) gen_rule(G.rules.a[k]);
+    for (int k = 0; k < (int)G.lookaheads.size; k++) gen_lookahead(G.lookaheads.data[k]);
+    for (int k = 0; k < (int)G.operators.size; k++) gen_operators(G.operators.data[k]);
+    for (int k = 0; k < (int)G.rules.size; k++) gen_rule(G.rules.data[k]);
     IntList done = {0};
     for (;;) {
         int next = -1;
-        for (int k = 0; k < starts.n; k++) {
-            int s = starts.a[k];
+        for (int k = 0; k < (int)starts.size; k++) {
+            int s = starts.data[k];
             if (ilist_has(&done, s)) continue;
             if (next < 0 || sym_cmp(s, next) < 0) next = s;
         }
         if (next < 0) break;
-        ilist_push(&done, next);
+        IntList_push_back(perm, &done, next);
         gen_starts(syms[next].rule);
     }
-    Str b = {0};
-    for (int k = 0; k < out.n; k++) {
-        str_add(&b, out.a[k]);
-        str_addc(&b, '\n');
+    strbuf b = {0};
+    for (int k = 0; k < (int)out.size; k++) {
+        strbuf_append_cstr(perm, &b, out.data[k]);
+        strbuf_append_char(perm, &b, '\n');
     }
-    return str_take(&b);
+    return strbuf_to_cstr(perm, &b);
 }

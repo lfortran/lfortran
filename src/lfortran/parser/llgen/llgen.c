@@ -217,28 +217,27 @@
 
 #include "llgen.h"
 
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
+#include <base/io.h>
+#include <platform/platform.h>
 
-static void write_file(const char *path, const char *text)
+static void write_text(const char *path, const char *text)
 {
-    FILE *f = fopen(path, "wb");
-    if (!f) die("llgen: cannot write %s", path);
-    size_t n = strlen(text);
-    if (fwrite(text, 1, n, f) != n || fclose(f) != 0) {
+    if (!write_file(str_from_cstr_view((char *)path),
+            str_from_cstr_view((char *)text))) {
         die("llgen: cannot write %s", path);
     }
 }
 
 int main(int argc, char **argv)
 {
+    platform_init(argc, argv, NULL);
+    perm = arena_create(1 << 20);
     const char *args[3];
     int nargs = 0;
     bool check = false;
     for (int k = 1; k < argc; k++) {
-        if (strncmp(argv[k], "--", 2) == 0) {
-            if (strcmp(argv[k], "--check") == 0) check = true;
+        if (base_strncmp(argv[k], "--", 2) == 0) {
+            if (base_strcmp(argv[k], "--check") == 0) check = true;
             continue;
         }
         if (nargs < 3) args[nargs] = argv[k];
@@ -263,8 +262,8 @@ int main(int argc, char **argv)
         die("llgen: %d choices fail the check of the grammar; see "
             "`Checking the grammar` in llgen.c", nconflicts);
     }
-    write_file(args[2], tokens_header(name));
-    write_file(args[1], text);
+    write_text(args[2], tokens_header(name));
+    write_text(args[1], text);
     if (check) print_listed();
     return 0;
 }

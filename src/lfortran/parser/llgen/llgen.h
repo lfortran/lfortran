@@ -3,9 +3,13 @@
 
 #pragma once
 
-#include <stdbool.h>
-#include <stddef.h>
-#include <stdint.h>
+#include <base/arena.h>
+#include <base/hashtable.h>
+#include <base/mem.h>
+#include <base/sort.h>
+#include <base/strbuf.h>
+#include <base/string.h>
+#include <base/vector.h>
 
 enum {
     MAX_LOOKAHEAD = 5,
@@ -16,44 +20,41 @@ enum {
 // ----------------------------------------------------------------------------
 // Utilities (util.c)
 
-void *xmalloc(size_t n);
-void *xcalloc(size_t n, size_t size);
-void *xrealloc(void *p, size_t n);
+// Everything that the generator allocates lives in this arena until it
+// exits
+extern Arena *perm;
+
 char *xstrdup(const char *s);
 char *xstrndup(const char *s, size_t n);
-// Allocated formatted string
+// Formatted string
 char *sfmt(const char *fmt, ...);
 // Prints the message to stderr and exits with 1
 void die(const char *fmt, ...);
 // "llgen: line LINE: MESSAGE"
 void error_at(int line, const char *fmt, ...);
+// The text of a group of a regex match, NULL if it did not take part
+char *re_group(const char *s, const int *caps, int g);
 
-typedef struct { int *a; int n, cap; } IntList;
-void ilist_push(IntList *l, int x);
+DEFINE_VECTOR_FOR_TYPE(int, IntList)
+DEFINE_VECTOR_FOR_TYPE(void *, PtrList)
+DEFINE_VECTOR_FOR_TYPE(char *, StrList)
 bool ilist_has(const IntList *l, int x);
-
-typedef struct { void **a; int n, cap; } PtrList;
-void plist_push(PtrList *l, void *x);
-
-typedef struct { char *s; size_t n, cap; } Str;
-void str_addn(Str *b, const char *s, size_t n);
-void str_add(Str *b, const char *s);
-void str_addc(Str *b, char c);
-void str_addf(Str *b, const char *fmt, ...);
-// The text, which the builder no longer owns
-char *str_take(Str *b);
 
 // A hash map from arrays of ints to a value
 typedef struct {
+    const int *key;
+    int len;
     uint32_t hash;
-    int len;            // -1: empty slot
-    int *key;
-    intptr_t val;
-} IEntry;
-typedef struct { IEntry *t; int cap, count; } IMap;
-intptr_t *imap_find(const IMap *m, const int *key, int len);
+} IKey;
+size_t IMap_HASH(IKey k);
+bool IMap_EQUAL(IKey a, IKey b);
+DEFINE_HASHTABLE_FOR_TYPES(IKey, intptr_t, IMap)
+intptr_t *imap_find(IMap *m, const int *key, int len);
 // The slot of the key, added with the value 0 if it is not there
 intptr_t *imap_insert(IMap *m, const int *key, int len, bool *created);
+// The same, with the map in `arena` instead of `perm`
+intptr_t *imap_insert_in(Arena *arena, IMap *m, const int *key, int len,
+    bool *created);
 
 // Sorted sets of ints, as arrays
 typedef struct { int *a; int n; } ISet;
@@ -62,10 +63,9 @@ bool iset_has(ISet s, int x);
 ISet iset_union(ISet a, ISet b);
 bool iset_eq(ISet a, ISet b);
 // A set that is being built: add, then iset_done
-typedef struct { IntList l; } ISetB;
-void isetb_add(ISetB *b, int x);
-void isetb_addset(ISetB *b, ISet s);
+typedef IntList ISetB;
 ISet isetb_done(ISetB *b);
+void isetb_addset(ISetB *b, ISet s);
 
 // ----------------------------------------------------------------------------
 // Symbols: the names of tokens, rules, predicates and the like, interned
@@ -251,6 +251,7 @@ typedef struct {
 } SeqSet;
 
 int seq_cmp(const Seq *a, const Seq *b);
+int seq_qcmp(const void *a, const void *b);     // seq_cmp, for base_sort
 bool seqset_eq(SeqSet a, SeqSet b);
 
 typedef struct {
@@ -263,6 +264,16 @@ typedef struct {
     PredPos *preds;
     int npreds;
 } Decision;
+
+// The tokens of a set of sequences as a tree
+typedef struct Trie Trie;
+struct Trie {
+    int n;
+    int *keys;          // the symbols of the children, in order
+    Trie **subs;
+    bool end;           // END: anything can follow
+};
+Trie *trie(SeqSet seqs);
 
 // The generator (gen.c)
 extern bool precise;
