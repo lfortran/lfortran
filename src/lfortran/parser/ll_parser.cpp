@@ -85,6 +85,15 @@ struct DesignatorPart {
     bool has_args;
 };
 
+// The statements of a labeled DO loop, and the separators after it if it
+// ends with END DO (then they are the loop's; otherwise they are those of
+// the statement that ends it)
+struct DoBody {
+    Vec<ast_t*> items;
+    Vec<ast_t*> sep;
+    bool has_sep;
+};
+
 // A value of a DATA statement and its repetition count (or null)
 struct DataValue {
     ast_t *repeat;
@@ -136,13 +145,6 @@ struct LL {
     bool script = false;
     // A main program without the PROGRAM statement was parsed
     bool implicit_main = false;
-    // The token after the last statement, before its separators
-    size_t stmt_end = 0;
-    // The token after the statement that ended a labeled DO loop (with the
-    // separators after it), and the label; a loop around it with the same
-    // label ends there too
-    size_t do_end = SIZE_MAX;
-    int64_t do_end_label = 0;
 
     LL(Allocator &al, LCompilers::diag::Diagnostics &diag, const int *K,
         const YYSTYPE *V, const Location *Lc, const std::string &src,
@@ -292,88 +294,29 @@ struct LL {
         return v;
     }
 
-    // statement: [ label ] statement1 sep
-    // Returns nullptr (and consumes nothing) if no statement starts here.
-    ast_t* statement() {
-        size_t s = i;
-        bool has_label = (K[i] == TK_LABEL);
-        if (has_label) i++;
-        ast_t *st = statement1();
-        if (st == nullptr) {
-            // An identifier (not a keyword) can only start an assignment
-            // here; at the top level of a file it can be an expression
-            if (K[i] == TK_NAME && s != top_statement) statement_error();
-            i = s;
-            return nullptr;
-        }
-        if (has_label) LABEL(st, V[s].n);
-        // A labeled DO loop ends with its last statement, which has the
-        // separators
-        if (do_end == i) return st;
-        stmt_end = i;
-        Vec<ast_t*> sp = sep();
+    // A statement with the separators after it, which starts at the token `s`
+    ast_t* statement_trivia(ast_t *st, Vec<ast_t*> &sp, size_t s) {
         Location l = span(s);
         TRIVIA_(st, TRIVIA_AFTER(sp, l));
         return st;
     }
 
-    // A statement; it is an error if none starts here
-    ast_t* required_statement() {
-        ast_t *st = statement();
-        if (st == nullptr) {
-            if (K[i] == TK_LABEL) i++;
-            unsup(__LINE__);
-        }
+    ast_t* with_label(ast_t *st, int64_t label) {
+        LABEL(st, label);
         return st;
     }
 
-    // Is the token `j` the END DO statement (and not, say, `enddo = 5`)?
-    bool is_enddo(size_t j) const {
-        if (K[j] != KW_END_DO && K[j] != KW_ENDDO) return false;
-        if (is_name(K[j+1])) j++;
-        return is_sep(K[j+1]);
-    }
-
-    // The loop ends with the statement that has its label, together with
-    // the loops around it that have the same label:
-    //
-    //     do 10 i = 1, n
-    //     do 10 j = 1, m
-    //         ...
-    //  10 continue
-    //
-    // which the tokens cannot say, so it is found here and not in the
-    // grammar.
-    Vec<ast_t*> labeled_do_body(size_t lab) {
-        int64_t label = INTEGER3(V[lab].int_suffix);
-        Vec<ast_t*> v;
-        LIST_NEW(v);
-        for (;;) {
-            bool labeled = (K[i] == TK_LABEL);
-            if (labeled && V[i].n == label) {
-                if (is_enddo(i + 1)) {
-                    // `10 end do` is `10 continue`, which is not kept
-                    i += 2;
-                    if (is_name(K[i])) i++;
-                    stmt_end = i;
-                    sep();
-                } else {
-                    LIST_ADD(v, required_statement());
-                }
-                break;
-            }
-            if (is_enddo(labeled ? i + 1 : i)) {
-                // An END DO that is not the statement with the label
-                enddo();
-                return v;
-            }
-            LIST_ADD(v, required_statement());
-            // The statement was a loop that ended with this label
-            if (do_end == i && do_end_label == label) break;
+    // No statement (with its label) that starts at the token `s` follows:
+    // an identifier (not a keyword) can only start an assignment, but at
+    // the top level of a file it can be an expression
+    ast_t* no_statement(size_t s) {
+        size_t j = i;
+        if (K[j] == TK_LABEL) j++;
+        if (K[j] == TK_NAME && s != top_statement) {
+            i = j;
+            statement_error();
         }
-        do_end = i;
-        do_end_label = label;
-        return v;
+        return nullptr;
     }
 
     Vec<ast_t*> decl_statements() {
@@ -477,25 +420,6 @@ struct LL {
         ast_t *e = expr();
         l = span(s);
         return instantiate_arg_expr(m_a, e, l);
-    }
-
-    // A declaration with a label (not one that starts with an attribute),
-    // or else a statement with a label
-    ast_t* labeled_decl_or_statement() {
-        size_t s = i;
-        i++;
-        ast_t *r = typed_decl(s);
-        if (r != nullptr) return r;
-        i = s;
-        return statement();
-    }
-
-    ast_t* var_decl_or_statement() {
-        size_t s = i;
-        ast_t *r = var_decl();
-        if (r != nullptr) return r;
-        i = s;
-        return statement();
     }
 
     // A script_unit that is not a program unit: a declaration, a statement
@@ -617,6 +541,11 @@ struct LL {
     Vec<FnArg> empty_fnargs() {
         Vec<FnArg> v;
         LIST_NEW(v);
+        return v;
+    }
+
+    Vec<ast_t*> append(Vec<ast_t*> v, ast_t *x) {
+        v.push_back(m_a, x);
         return v;
     }
 
@@ -754,16 +683,24 @@ struct LL {
         return DO2(var, a, b, trivia, body, end_label, l);
     }
 
+    // A labeled DO loop, whose statement (with its label) starts at the
+    // token `s`
     ast_t* do_loop_label(int64_t label, ast_t *var, ast_t *a, ast_t *b,
-            ast_t *c, ast_t *trivia, Vec<ast_t*> &body, Location l) {
+            ast_t *c, ast_t *trivia, DoBody &body, size_t s, Location l) {
         // The loop ends with its last statement, not with the separators
         // after it
-        if (do_end == i) l.last = Lc[stmt_end-1].last;
+        size_t e = i;
+        while (is_sep(K[e-1])) e--;
+        l.last = Lc[e-1].last;
         ast_t *r;
         if (c) {
-            r = DO3_LABEL(label, var, a, b, c, trivia, body, 0, l);
+            r = DO3_LABEL(label, var, a, b, c, trivia, body.items, 0, l);
         } else {
-            r = DO2_LABEL(label, var, a, b, trivia, body, 0, l);
+            r = DO2_LABEL(label, var, a, b, trivia, body.items, 0, l);
+        }
+        if (body.has_sep) {
+            Location ls = span(s);
+            TRIVIA_(r, TRIVIA_AFTER(body.sep, ls));
         }
         return r;
     }

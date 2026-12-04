@@ -81,31 +81,11 @@
     : ( TK_NEWLINE | TK_COMMENT | TK_EOLCOMMENT | ";" )
       ( TK_NEWLINE | TK_COMMENT | TK_EOLCOMMENT | ";" )*
     ;
-// A statement with its label and the separator after it; null if no
-// statement starts here
-%extern statement -> ast_t*
-    : TK_LABEL? statement1 sep
-    ;
-// The statements of the DO loop with the label of the token `lab`, up to and
-// including the statement that has the label
-%extern labeled_do_body -> Vec<ast_t*>
-    : statement* ( TK_LABEL ( KW_END_DO | KW_ENDDO ) id? sep | enddo )?
-    ;
 // The declarations and statements of a program unit or a BLOCK. With
 // --continue-compilation, after a syntax error in the rest of the unit the
 // parser goes on with more declarations and statements.
 %extern decl_statements -> Vec<ast_t*> resume: more_decl_statements
     : ( instantiate | deferred_type_decl | pragma_decl | decl_statement )*
-    ;
-// A declaration or a statement that has a label
-%extern labeled_decl_or_statement -> ast_t* first: TK_LABEL
-    : TK_LABEL typed_decl
-    | statement
-    ;
-// A declaration, or else a statement; null if neither starts here
-%extern var_decl_or_statement -> ast_t*
-    : var_decl
-    | statement
     ;
 // An argument of an instantiation: a type if it can be one, else an
 // expression
@@ -640,6 +620,71 @@ rule enddo -> int64_t
     | v=KW_ENDDO                    => warn_enddo(@v)
     ;
 
+// A statement with its label and the separators after it. A name that
+// starts no statement is an error (no_statement).
+rule statement? -> ast_t* else: no_statement(@)
+    : lab=TK_LABEL &statement_rest st=statement_rest(@)
+                                    => with_label(st, $lab)
+    | statement_rest(@)
+    ;
+
+// A statement after its label, which starts at the token `s`, and the
+// separators after it. A labeled DO loop that ends with the statement that
+// has its label has no separators after it: that statement has them.
+rule statement_rest?(size_t s) -> ast_t* else: no_statement(s)
+    : labeled_do(s)
+    | st=statement1 sp=sep          => statement_trivia(st, sp, s)
+    ;
+
+// A DO loop with a label, `do 10 i = 1, n`, whose statement starts at the
+// token `s`
+rule labeled_do(size_t s) -> ast_t*
+    : KW_DO lab=TK_INTEGER ","? var=id "=" a=expr "," b=expr ( "," c=expr )?
+        sp=sep body=labeled_do_body(INTEGER3($lab))
+        => do_loop_label(INTEGER3($lab), var, a, b, c, TRIVIA_AFTER(sp, @$), body, s, @$)
+    ;
+
+// The statements of the DO loop with the label `lab`, up to and including
+// the statement that has the label. That statement also ends the loops
+// around it with the same label:
+//
+//     do 10 i = 1, n
+//     do 10 j = 1, m
+//         ...
+//  10 continue
+//
+// `10 end do` is `10 continue`, which is not kept. A loop can also end with
+// END DO; then the loop has the separators after it.
+rule labeled_do_body(int64_t lab) -> DoBody
+    : items=do_body_statement(lab)*
+        ( &[ TK_LABEL{$.n == lab} KW_END_DO SEP
+            | TK_LABEL{$.n == lab} KW_END_DO NAME SEP
+            | TK_LABEL{$.n == lab} KW_ENDDO SEP
+            | TK_LABEL{$.n == lab} KW_ENDDO NAME SEP ]
+            TK_LABEL ( KW_END_DO | KW_ENDDO ) id? sep
+                                    => DoBody{items, {}, false}
+        | ![ TK_LABEL{$.n == lab} ]
+            &[ KW_DO TK_INTEGER{INTEGER3($.int_suffix) == lab}
+            | TK_LABEL KW_DO TK_INTEGER{INTEGER3($.int_suffix) == lab} ]
+            st=statement            => DoBody{append(items, st), {}, false}
+        | ![ TK_LABEL{$.n == lab} ] enddo sp=sep
+                                    => DoBody{items, sp, true}
+        | &[ TK_LABEL{$.n == lab} ] l2=TK_LABEL st=statement_rest(l2)
+                                    => DoBody{append(items, with_label(st, $l2)), {}, false}
+        )
+    ;
+
+// A statement of a labeled DO loop that does not end it
+rule do_body_statement?(int64_t lab) -> ast_t*
+    : ![ TK_LABEL{$.n == lab}
+        | KW_DO TK_INTEGER{INTEGER3($.int_suffix) == lab}
+        | TK_LABEL KW_DO TK_INTEGER{INTEGER3($.int_suffix) == lab}
+        | KW_END_DO SEP | KW_END_DO NAME SEP | KW_ENDDO SEP | KW_ENDDO NAME SEP
+        | TK_LABEL KW_END_DO SEP | TK_LABEL KW_END_DO NAME SEP
+        | TK_LABEL KW_ENDDO SEP | TK_LABEL KW_ENDDO NAME SEP ]
+        statement
+    ;
+
 rule do_statement -> ast_t*
     : KW_DOWHILE "(" cond=expr ")" sp=sep body=statement* enddo
         => WHILE(cond, TRIVIA_AFTER(sp, @$), body, @$)
@@ -650,9 +695,6 @@ rule do_statement -> ast_t*
     | KW_DO ","? KW_CONCURRENT h=concurrent_header loc=concurrent_locality*
         sp=sep body=statement* enddo
         => do_concurrent(h, loc, TRIVIA_AFTER(sp, @$), body, @$)
-    | KW_DO lab=TK_INTEGER ","? var=id "=" a=expr "," b=expr ( "," c=expr )?
-        sp=sep body=labeled_do_body(lab)
-        => do_loop_label(INTEGER3($lab), var, a, b, c, TRIVIA_AFTER(sp, @$), body, @$)
     | KW_DO ","? var=id "=" a=expr "," b=expr ( "," c=expr )?
         sp=sep body=statement* end_label=enddo
         => do_loop(var, a, b, c, TRIVIA_AFTER(sp, @$), body, end_label, @$)
@@ -823,6 +865,19 @@ rule decl_statement? -> ast_t*
         derived_type_decl
     | enum_decl
     | var_decl_or_statement
+    ;
+
+// A declaration that has a label (one that does not start with an
+// attribute), or a statement that has a label
+rule labeled_decl_or_statement? -> ast_t*
+    : TK_LABEL typed_decl(@)
+    | &[ TK_LABEL ] statement
+    ;
+
+// A declaration, or else a statement
+rule var_decl_or_statement? -> ast_t*
+    : var_decl
+    | statement
     ;
 
 rule template_decl -> ast_t*
