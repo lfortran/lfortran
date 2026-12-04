@@ -2744,6 +2744,23 @@ public:
     bool current_function_side_effect_free = true;
     ASR::ttype_t* current_variable_type_;
     ASR::expr_t* current_struct_type_var_expr = nullptr; // used for setting the struct symbol in `PointerNullConstant`
+    struct NullContextScope {
+        CommonVisitor& visitor;
+        ASR::ttype_t* prev_variable_type;
+        ASR::expr_t* prev_struct_type_var_expr;
+        NullContextScope(CommonVisitor& v, ASR::ttype_t* var_type,
+                ASR::expr_t* struct_var_expr)
+            : visitor(v),
+              prev_variable_type(v.current_variable_type_),
+              prev_struct_type_var_expr(v.current_struct_type_var_expr) {
+            visitor.current_variable_type_ = var_type;
+            visitor.current_struct_type_var_expr = struct_var_expr;
+        }
+        ~NullContextScope() {
+            visitor.current_variable_type_ = prev_variable_type;
+            visitor.current_struct_type_var_expr = prev_struct_type_var_expr;
+        }
+    };
     // The subscripts of the data pointer object of a pointer assignment,
     // whose bounds are checked by the pointer assignment.
     AST::fnarg_t* pointer_bounds_args = nullptr;
@@ -9569,8 +9586,7 @@ public:
 
     void visit_DeclarationUtil(const AST::Declaration_t &x) {
         _declaring_variable = true;
-        current_variable_type_ = nullptr;
-        current_struct_type_var_expr = nullptr;
+        NullContextScope null_ctx(*this, nullptr, nullptr);
 
         if (is_deferred_const_decl(x)) {
             check_deferred_const_decl(x);
@@ -23761,8 +23777,15 @@ public:
         handle_intrinsic_node_args(x, args, kwarg_names, 0, 1, "null");
         ASR::expr_t *mold_ = args[0];
         ASR::ttype_t* null_ptr_type_ = nullptr;
+        ASR::expr_t* null_var_expr_ = nullptr;
         if( mold_ ) {
             null_ptr_type_ = ASRUtils::expr_type(mold_);
+            ASR::ttype_t* base_type = ASRUtils::extract_type(null_ptr_type_);
+            if (ASR::is_a<ASR::StructType_t>(*base_type) ||
+                    ASR::is_a<ASR::FunctionType_t>(*base_type) ||
+                    ASR::is_a<ASR::CPtr_t>(*base_type)) {
+                null_var_expr_ = mold_;
+            }
         } else {
             if (current_variable_type_ == nullptr) {
                 diag.add(Diagnostic(
@@ -23773,8 +23796,9 @@ public:
                 throw SemanticAbort();
             }
             null_ptr_type_ = current_variable_type_;
+            null_var_expr_ = current_struct_type_var_expr;
         }
-        return ASR::make_PointerNullConstant_t(al, x.base.base.loc, null_ptr_type_, current_struct_type_var_expr);
+        return ASR::make_PointerNullConstant_t(al, x.base.base.loc, null_ptr_type_, null_var_expr_);
     }
 
     ASR::asr_t* create_Associated(const AST::FuncCallOrArray_t& x) {
