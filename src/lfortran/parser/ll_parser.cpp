@@ -258,7 +258,7 @@ struct LL {
     #include <lfortran/parser/ll_parser_rules.h>
 
     // ------------------------------------------------------------------
-    // Rules written by hand (%extern in the grammar)
+    // Token classes written by hand (%extern in the grammar)
 
     ast_t* id() {
         if (!is_name(K[i])) unsup(__LINE__);
@@ -294,17 +294,8 @@ struct LL {
         return v;
     }
 
-    // A statement with the separators after it, which starts at the token `s`
-    ast_t* statement_trivia(ast_t *st, Vec<ast_t*> &sp, size_t s) {
-        Location l = span(s);
-        TRIVIA_(st, TRIVIA_AFTER(sp, l));
-        return st;
-    }
-
-    ast_t* with_label(ast_t *st, int64_t label) {
-        LABEL(st, label);
-        return st;
-    }
+    // ------------------------------------------------------------------
+    // Error handling that the grammar names (`else:`, `recover:`, `resume:`)
 
     // No statement (with its label) that starts at the token `s` follows:
     // an identifier (not a keyword) can only start an assignment. At the
@@ -366,6 +357,18 @@ struct LL {
 
     // ------------------------------------------------------------------
     // Functions that the actions of the grammar call
+
+    // A statement with the separators after it, which starts at the token `s`
+    ast_t* statement_trivia(ast_t *st, Vec<ast_t*> &sp, size_t s) {
+        Location l = span(s);
+        TRIVIA_(st, TRIVIA_AFTER(sp, l));
+        return st;
+    }
+
+    ast_t* with_label(ast_t *st, int64_t label) {
+        LABEL(st, label);
+        return st;
+    }
 
     ast_t* add_unit(ast_t *u) {
         RESULT(u);
