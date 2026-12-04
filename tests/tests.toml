@@ -628,6 +628,14 @@ filename = "errors/cpp_err22.f90"
 asr_preprocess = true
 
 [[test]]
+filename = "errors/cpp_err23.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "errors/cpp_err24.f90"
+asr_preprocess = true
+
+[[test]]
 filename = "errors/cpp_err25.f90"
 asr_preprocess = true
 
