@@ -222,13 +222,15 @@ struct LocationManager {
             uint32_t rel_pos0 = pos - file.out_start0[interval0];
             in_pos = file.in_start0[interval0] + rel_pos0;
         } else {
-            // many to many interval
-            if (pos == file.out_start0[interval0+1]-1 || show_last) {
-                // The end of the interval in "out" code
+            // many to many interval: every position in the "out" code maps to
+            // the whole interval in the "in" code. `show_last` tells whether
+            // `pos` ends a location, not where `pos` is in the interval: a
+            // one-character expansion starts and ends at the same position.
+            if (show_last) {
                 // Return the end of the interval in "in" code
                 in_pos = file.in_start0[interval0]+file.in_size0[interval0]-1;
             } else {
-                // Otherwise return the beginning of the interval in "in"
+                // Return the beginning of the interval in "in" code
                 in_pos = file.in_start0[interval0];
             }
         }

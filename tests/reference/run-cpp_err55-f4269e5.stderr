@@ -1,0 +1,29 @@
+semantic error: Variable 'z' is not declared
+  --> tests/errors/cpp_err55.f90:10:10
+   |
+10 | print *, YY
+   |          ^^ 'z' is undeclared
+
+semantic error: Variable 'z' is not declared
+  --> tests/errors/cpp_err55.f90:11:1
+   |
+11 | YY = 1
+   | ^^ 'z' is undeclared
+
+semantic error: Variable 'z' is not declared
+  --> tests/errors/cpp_err55.f90:12:9
+   |
+12 | y = y + YY
+   |         ^^ 'z' is undeclared
+
+semantic error: Variable 'z' is not declared
+  --> tests/errors/cpp_err55.f90:13:10
+   |
+13 | print *, FF(z)
+   |          ^^ 'z' is undeclared
+
+semantic error: Variable 'z' is not declared
+  --> tests/errors/cpp_err55.f90:14:10
+   |
+14 | print *, XY
+   |          ^^ 'z' is undeclared

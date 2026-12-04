@@ -1,0 +1,13 @@
+{
+    "basename": "run-cpp_err55-f4269e5",
+    "cmd": "lfortran --continue-compilation --no-color {infile}",
+    "infile": "tests/errors/cpp_err55.f90",
+    "infile_hash": "1ca11d93bfd343c7510fb744bc8a056c5f8e057eaa07b36e5e7e721a",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "run-cpp_err55-f4269e5.stderr",
+    "stderr_hash": "5c913e3ed3d7dfb308a040153fdcf828d5bbd77635739b2ec3cfc0fa",
+    "returncode": 1
+}
