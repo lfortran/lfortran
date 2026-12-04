@@ -574,13 +574,9 @@ public:
 
     // The procedure a call goes to, if the pass transformed it.
     ASR::Function_t* callee(ASR::symbol_t *name) {
-        ASR::symbol_t *s = ASRUtils::symbol_get_past_external(name);
-        if (is_a<ASR::Variable_t>(*s)) {
-            s = down_cast<ASR::Variable_t>(s)->m_type_declaration;
-        } else if (is_a<ASR::StructMethodDeclaration_t>(*s)) {
-            s = down_cast<ASR::StructMethodDeclaration_t>(s)->m_proc;
-        }
-        s = transformed_procedure(s, transformed);
+        ASR::Function_t *fn = called_procedure(name);
+        ASR::symbol_t *s = transformed_procedure(
+            fn ? &fn->base : nullptr, transformed);
         return s ? down_cast<ASR::Function_t>(s) : nullptr;
     }
 
