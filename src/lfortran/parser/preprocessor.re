@@ -37,6 +37,12 @@ bool consume_expanded_string(std::string &text, unsigned char *string_start,
     return true;
 }
 
+// The size of the UTF-8 byte order mark (EF BB BF) that starts `text`, or 0
+// when `text` does not start with one
+size_t utf8_bom_size(const std::string &text) {
+    return text.compare(0, 3, "\xEF\xBB\xBF") == 0 ? 3 : 0;
+}
+
 std::tm get_local_tm(std::time_t when) {
     std::tm tm;
 #if defined(_WIN32)
@@ -270,22 +276,56 @@ std::string CPreprocessor::token(unsigned char *tok, unsigned char* cur) const
     return std::string((char *)tok, cur - tok);
 }
 
-// Parse a macro declaration argument, e.g. in:
-// f(a,b, c,  d  )
-std::string parse_argument(unsigned char *string_start, unsigned char *old_cur, unsigned char *&cur) {
-    std::string arg;
-    while (*cur == ' ' && *cur != '\0') cur++;
-    while (*cur != ')' && *cur != ',' && *cur != ' ') {
-        if (*cur == '\0') {
-            Location loc;
-            loc.first = source_offset(old_cur - string_start);
-            loc.last = loc.first;
-            throw PreprocessorError("Argument list is not closed with ')'", loc);
+// Skips the blanks (`whitespace`) at `cur`
+void skip_blanks(unsigned char *&cur) {
+    while (*cur == ' ' || *cur == '\t' || *cur == '\v' || *cur == '\r') cur++;
+}
+
+// Skips the blanks and /* */ comments (`directive_space`) at `cur`
+void skip_directive_space(unsigned char *&cur) {
+    for (;;) {
+        if (*cur == ' ' || *cur == '\t' || *cur == '\v' || *cur == '\r') {
+            cur++;
+        } else if (cur[0] == '/' && cur[1] == '*') {
+            cur += 2;
+            while (*cur != '\0' && !(cur[0] == '*' && cur[1] == '/')) cur++;
+            if (*cur != '\0') cur += 2;
+        } else {
+            return;
         }
-        arg += *cur;
-        cur++;
     }
-    while (*cur == ' ' && *cur != '\0') cur++;
+}
+
+// Returns the end of the identifier that starts at `name`, or `name` if
+// none starts there
+unsigned char *identifier_end(unsigned char *name) {
+    if (!(std::isalpha(*name) || *name == '_')) return name;
+    while (std::isalnum(*name) || *name == '_') name++;
+    return name;
+}
+
+// Reports the missing or invalid macro name at `name` (after the blanks and
+// comments) of an #ifdef, #ifndef, #elifdef or #elifndef `directive`
+[[noreturn]] void macro_name_error(unsigned char *string_start,
+        unsigned char *name, const std::string &directive) {
+    Location loc;
+    loc.first = source_offset(name - string_start);
+    loc.last = loc.first;
+    if (*name == '\n' || *name == '\0') {
+        throw PreprocessorError("no macro name given in #" + directive
+            + " directive", loc);
+    }
+    throw PreprocessorError("macro names must be identifiers", loc);
+}
+
+// Parse a macro declaration argument, e.g. in:
+// f(a,b, c,  d /* e */ )
+std::string parse_argument(unsigned char *string_start, unsigned char *old_cur, unsigned char *&cur) {
+    skip_directive_space(cur);
+    unsigned char *start = cur;
+    while (std::isalnum(*cur) || *cur == '_') cur++;
+    std::string arg((char *)start, cur - start);
+    skip_directive_space(cur);
     if (*cur == '\0') {
         Location loc;
         loc.first = source_offset(old_cur - string_start);
@@ -596,9 +636,28 @@ struct ConditionalDirective {
     // ConditionalDirective's enabled branch has been executed, now we just need to process
     // and skip all `elif` and `else`.
     bool enabled_branch_executed=false;
+    // The conditional directive's #else has been seen, so it can only be
+    // followed by #endif
+    bool else_seen=false;
     DirectiveType type;
     Location loc;
 };
+
+// A directive `#<directive_name>` from `first` to `last` that follows the
+// #else of the conditional directive `directive`: #else must be the last
+// group of a conditional (C11 6.10.1), whether or not it is skipped
+[[noreturn]] void after_else_error(const ConditionalDirective &directive,
+        const std::string &directive_name, uint32_t first, uint32_t last) {
+    Location loc;
+    loc.first = first;
+    loc.last = last;
+    throw PreprocessorError(diag::Diagnostic(
+        "#" + directive_name + " after #else", diag::Level::Error,
+        diag::Stage::CPreprocessor, {
+            diag::Label("", {loc}),
+            diag::Label("the conditional began here", {directive.loc}, false)
+        }));
+}
 
 namespace {
 
@@ -915,11 +974,22 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
         }
         return p;
     };
+    // A UTF-8 byte order mark (EF BB BF) at the start of a file is skipped
+    // by the tokenizers, so the first line starts after it
+    unsigned char *first_line_start = string_start;
+    if (!macro_expansion) first_line_start += utf8_bom_size(input);
+    // A preprocessing directive starts a line: only blanks may come before
+    // its `#`
+    auto at_line_start = [&](unsigned char *p) {
+        while (p > first_line_start && (p[-1] == ' ' || p[-1] == '\t'
+                || p[-1] == '\v' || p[-1] == '\f')) p--;
+        return p == first_line_start || p[-1] == '\n';
+    };
     try {
     for (;;) {
         unsigned char *tok = cur;
         unsigned char *mar;
-        unsigned char *t1, *t2, *t3, *t4;
+        unsigned char *t1, *t2, *t3, *t4, *t5;
         std::string literal;
         if (consume_expanded_string(literal, string_start, cur,
                 &input_string_tokens, nullptr)) {
@@ -956,7 +1026,14 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
             output.append(token(tok, cur));
             continue;
         }
-        /*!stags:re2c format = 'unsigned char *@@;\n'; */
+        if (*cur == '#' && !at_line_start(cur)) {
+            // A `#` after other text on its line is ordinary text
+            cur++;
+            if (!branch_enabled) continue;
+            output += '#';
+            continue;
+        }
+        /*!stags:re2c format = 'unsigned char *@@ = nullptr;\n'; */
         /*!re2c
             re2c:define:YYCURSOR = cur;
             re2c:define:YYMARKER = mar;
@@ -971,6 +1048,12 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
             unterminated_multi_line_comment = "/*" ([^*\x00] | "*"+[^*/\x00])* "*"* "\x00";
             comment = (single_line_comment | multi_line_comment);
             whitespace = [ \t\v\r]+;
+            // The rest of a physical directive line after a keyword or a
+            // name: empty or starting with a character that cannot continue
+            // the name. `directive_end()` finds where the directive ends.
+            directive_rest = ([^a-zA-Z0-9_\n\x00] [^\n\x00]*)?;
+            // A comment separates the parts of a directive like a blank
+            directive_space = whitespace | multi_line_comment;
             digit = [0-9];
             digits = digit+;
             int_oct = "0"[oO]([0-7] | "_" [0-7])+;
@@ -995,7 +1078,6 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
             }
 
             unterminated_multi_line_comment {
-                if (!branch_enabled) continue;
                 Location loc;
                 loc.first = source_offset(tok - string_start);
                 loc.last = loc.first;
@@ -1068,9 +1150,15 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 }
                 continue;
             }
-            "#" whitespace? "define" whitespace @t1 name @t2 (whitespace? | whitespace @t3 [^\n\x00]* @t4 ) newline  {
+            // As in cpp, the body of an object-like macro starts after the
+            // blanks that follow the name, or right after the name at a
+            // character that cannot continue it and is not "(": `#define
+            // X+1` defines X as `+1`, `#define X=1` as `=1`. A comment
+            // there (`#define X/**/2`) stays in the body, and macro
+            // expansion removes it.
+            "#" directive_space* "define" directive_space+ @t1 name @t2 (whitespace? | whitespace @t3 [^\n\x00]* | @t5 [^a-zA-Z0-9_( \t\v\r\n\x00] [^\n\x00]* ) newline  {
+                if (t5 != nullptr) t3 = t5;
                 if (t3 != nullptr) {
-                    LCOMPILERS_ASSERT(t4 != nullptr);
                     t4 = directive_end(string_start, t3, cur);
                 }
                 if (!branch_enabled) continue;
@@ -1085,19 +1173,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 interval_end_type_0(lm, output.size(), cur-string_start);
                 continue;
             }
-            "#" whitespace? "define" whitespace @t1 name @t2 @t3 "=" [^\n\x00]* @t4 newline  {
-                t4 = directive_end(string_start, t3, cur);
-                if (!branch_enabled) continue;
-                std::string macro_name = token(t1, t2),
-                        macro_subs = token(t3, t4);
-                CPPMacro fn;
-                fn.expansion = macro_subs;
-                macro_definitions[macro_name] = fn;
-
-                interval_end_type_0(lm, output.size(), cur-string_start);
-                continue;
-            }
-            "#" whitespace? "define" whitespace @t1 name @t2 '(' whitespace? ')' whitespace? @t3 [^\n\x00]* @t4 newline  {
+            "#" directive_space* "define" directive_space+ @t1 name @t2 '(' directive_space* ')' whitespace? @t3 [^\n\x00]* @t4 newline  {
                 t4 = directive_end(string_start, t3, cur);
                 if (!branch_enabled) continue;
                 std::string macro_name = token(t1, t2),
@@ -1110,7 +1186,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 interval_end_type_0(lm, output.size(), cur-string_start);
                 continue;
             }
-            "#" whitespace? "define" whitespace @t1 name @t2 '(' whitespace? name whitespace? (',' whitespace? name whitespace?)* ')' whitespace? @t3 [^\n\x00]* @t4 newline  {
+            "#" directive_space* "define" directive_space+ @t1 name @t2 '(' directive_space* name directive_space* (',' directive_space* name directive_space*)* ')' whitespace? @t3 [^\n\x00]* @t4 newline  {
                 t4 = directive_end(string_start, t3, cur);
                 if (!branch_enabled) continue;
                 std::string macro_name = token(t1, t2),
@@ -1125,7 +1201,8 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 interval_end_type_0(lm, output.size(), cur-string_start);
                 continue;
             }
-            "#" whitespace? "undef" whitespace @t1 name @t2 whitespace? newline  {
+            "#" directive_space* "undef" directive_space+ @t1 name @t2 directive_rest newline  {
+                directive_end(string_start, t2, cur);
                 if (!branch_enabled) continue;
                 std::string macro_name = token(t1, t2);
                 auto search = macro_definitions.find(macro_name);
@@ -1136,7 +1213,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 interval_end_type_0(lm, output.size(), cur-string_start);
                 continue;
             }
-            "#" whitespace? "ifdef" whitespace @t1 name @t2 [^\n\x00]* newline {
+            "#" directive_space* "ifdef" directive_space+ @t1 name @t2 [^\n\x00]* newline {
                 directive_end(string_start, t2, cur);
                 ConditionalDirective ifdef;
                 ifdef.active = branch_enabled;
@@ -1163,7 +1240,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 interval_end_type_0(lm, output.size(), cur-string_start);
                 continue;
             }
-            "#" whitespace? "ifndef" whitespace @t1 name @t2 [^\n\x00]* newline {
+            "#" directive_space* "ifndef" directive_space+ @t1 name @t2 [^\n\x00]* newline {
                 directive_end(string_start, t2, cur);
                 ConditionalDirective ifndef;
                 ifndef.active = branch_enabled;
@@ -1190,7 +1267,29 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 interval_end_type_0(lm, output.size(), cur-string_start);
                 continue;
             }
-            "#" whitespace? "if" whitespace? @t1 [^\n\x00]* @t2 newline {
+            // An #ifdef or #ifndef not followed by a name is an error, but
+            // in a skipped group it still opens a group (C11 6.10.1p6)
+            "#" directive_space* @t2 ("ifdef" | "ifndef") @t1 directive_rest newline {
+                directive_end(string_start, t1, cur);
+                std::string directive_name = token(t2, t1);
+                if (branch_enabled) {
+                    unsigned char *name = t1;
+                    skip_directive_space(name);
+                    macro_name_error(string_start, name, directive_name);
+                }
+                ConditionalDirective directive;
+                directive.active = false;
+                directive.branch_enabled = false;
+                directive.type = directive_name == "ifdef"
+                    ? DirectiveType::Ifdef : DirectiveType::Ifndef;
+                Location loc;
+                loc.first = source_offset(tok - string_start);
+                loc.last = loc.first;
+                directive.loc = loc;
+                ConditionalDirective_stack.push_back(directive);
+                continue;
+            }
+            "#" directive_space* "if" @t1 directive_rest newline {
                 ConditionalDirective if_directive;
                 if_directive.active = branch_enabled;
                 if_directive.type = DirectiveType::If;
@@ -1222,13 +1321,20 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 interval_end_type_0(lm, output.size(), cur-string_start);
                 continue;
             }
-            "#" whitespace? "else" whitespace? comment? newline  {
+            "#" directive_space* "else" @t1 directive_rest newline  {
+                directive_end(string_start, t1, cur);
                 if (ConditionalDirective_stack.size() == 0) {
                     Location loc;
                     loc.first = source_offset(cur - string_start);
                     loc.last = loc.first;
                     throw PreprocessorError("#else encountered outside of #ifdef or #ifndef", loc);
                 }
+                if (ConditionalDirective_stack.back().else_seen) {
+                    after_else_error(ConditionalDirective_stack.back(), "else",
+                        source_offset(tok - string_start),
+                        source_offset(t1 - string_start) - 1);
+                }
+                ConditionalDirective_stack.back().else_seen = true;
                 ConditionalDirective ifdef = ConditionalDirective_stack[ConditionalDirective_stack.size()-1];
                 if (ifdef.active) {
                     if (!ifdef.branch_enabled && !ifdef.enabled_branch_executed) {
@@ -1246,20 +1352,43 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 interval_end_type_0(lm, output.size(), cur-string_start);
                 continue;
             }
-            "#" whitespace? "elif" whitespace? @t1 [^\n\x00]* @t2 newline  {
+            // #elifdef NAME and #elifndef NAME (C23) are #elif defined(NAME)
+            // and #elif !defined(NAME)
+            "#" directive_space* @t2 ("elif" | "elifdef" | "elifndef") @t1 directive_rest newline  {
+                std::string directive_name = token(t2, t1);
                 if (ConditionalDirective_stack.size() == 0) {
                     Location loc;
                     loc.first = source_offset(cur - string_start);
                     loc.last = loc.first;
-                    throw PreprocessorError("#elif encountered outside of #ifdef or #ifndef", loc);
+                    throw PreprocessorError("#" + directive_name + " encountered outside of #ifdef or #ifndef", loc);
                 }
                 ConditionalDirective ifdef = ConditionalDirective_stack[ConditionalDirective_stack.size()-1];
+                if (ifdef.else_seen) {
+                    after_else_error(ifdef, directive_name,
+                        source_offset(tok - string_start),
+                        source_offset(t1 - string_start) - 1);
+                }
                 if (ifdef.active) {
                     if (!ifdef.branch_enabled && !ifdef.enabled_branch_executed) {
-                        unsigned char *expression_end = t1;
-                        bool test_true = evaluate_expression(string_start,
-                            expression_end, macro_definitions, "#elif");
-                        if (expression_end > cur) cur = expression_end;
+                        bool test_true;
+                        if (directive_name == "elif") {
+                            unsigned char *expression_end = t1;
+                            test_true = evaluate_expression(string_start,
+                                expression_end, macro_definitions, "#elif");
+                            if (expression_end > cur) cur = expression_end;
+                        } else {
+                            unsigned char *name = t1;
+                            skip_directive_space(name);
+                            unsigned char *name_end = identifier_end(name);
+                            if (name_end == name) {
+                                directive_end(string_start, t1, cur);
+                                macro_name_error(string_start, name, directive_name);
+                            }
+                            directive_end(string_start, name_end, cur);
+                            bool defined = macro_definitions.find(token(name, name_end))
+                                != macro_definitions.end();
+                            test_true = defined == (directive_name == "elifdef");
+                        }
                         if (test_true) {
                             ifdef.branch_enabled = true;
                             ifdef.enabled_branch_executed = true;
@@ -1280,7 +1409,8 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 interval_end_type_0(lm, output.size(), cur-string_start);
                 continue;
             }
-            "#" whitespace? "endif" whitespace? comment? newline  {
+            "#" directive_space* "endif" @t1 directive_rest newline  {
+                directive_end(string_start, t1, cur);
                 if (ConditionalDirective_stack.size() == 0) {
                     Location loc;
                     loc.first = source_offset(cur - string_start);
@@ -1298,7 +1428,8 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 interval_end_type_0(lm, output.size(), cur-string_start);
                 continue;
             }
-            "#" whitespace? "warning" [ \t\v\r]* @t1 [^\n\x00]* newline {
+            "#" directive_space* "warning" @t1 directive_rest newline {
+                skip_blanks(t1);
                 std::string msg;
                 directive_end(string_start, t1, cur, &msg);
                 if (!branch_enabled) continue;
@@ -1312,7 +1443,8 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 interval_end_type_0(lm, output.size(), cur-string_start);
                 continue;
             }
-            "#" whitespace? "error" [ \t\v\r]* @t1 [^\n\x00]* newline {
+            "#" directive_space* "error" @t1 directive_rest newline {
+                skip_blanks(t1);
                 std::string msg;
                 directive_end(string_start, t1, cur, &msg);
                 if (!branch_enabled) continue;
@@ -1324,7 +1456,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                     diag::Stage::CPreprocessor,
                     { diag::Label("", {loc}) }));
             }
-            "#" whitespace? "include" whitespace ["<] @t1 [^">\x00]* @t2 [">] [^\n\x00]* newline {
+            "#" directive_space* "include" directive_space* ["<] @t1 [^">\x00]* @t2 [">] [^\n\x00]* newline {
                 directive_end(string_start, t2 + 1, cur);
                 if (!branch_enabled) continue;
                 std::string filename = token(t1, t2);
@@ -1358,6 +1490,9 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                     loc.last = source_offset(t2-1 - string_start);
                     throw PreprocessorError("Include file '" + filename + "' not found. If an include path is available, please use the `-I` option to specify it.", loc);
                 }
+                // A byte order mark that starts the included file is not
+                // part of its text, which goes into the middle of the output
+                include.erase(0, utf8_bom_size(include));
 
                 // The included file gets locations of its own. While it is
                 // preprocessed it keeps the name of the file being compiled,
@@ -1680,12 +1815,14 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 continue;
             }
             "/*" {
-                if (!branch_enabled) continue;
+                // Skip the whole comment, also in a skipped group, so that a
+                // directive on a line inside it is not processed
                 cur++;
                 while (!(*cur == '/' && *(cur - 1) == '*')) {
                     cur++;
                 }
                 cur++;
+                if (!branch_enabled) continue;
                 interval_end_type_0(lm, output.size(), cur-string_start);
                 continue;
             }
