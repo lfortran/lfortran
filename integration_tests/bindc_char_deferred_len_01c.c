@@ -3,6 +3,8 @@
 
 int bcdl01_f_ptr(CFI_cdesc_t *s);
 void bcdl01_f_alloc(CFI_cdesc_t *s);
+int bcdl01_f_opt_alloc(CFI_cdesc_t *s);
+int bcdl01_f_opt_ptr(CFI_cdesc_t *s);
 
 /* Checks a rank-0 C descriptor of a deferred-length character pointer
    (alloc == 0) or allocatable (alloc == 1): disassociated or unallocated if
@@ -76,5 +78,22 @@ int bcdl01_c_drive(void) {
     if (bcdl01_c_check((CFI_cdesc_t *) &a, 1, "a longer string") != 0)
         return 9;
     if (CFI_deallocate((CFI_cdesc_t *) &a) != CFI_SUCCESS) return 10;
+    return 0;
+}
+
+/* Calls Fortran procedures with optional dummies: absent (NULL), and an
+   unallocated allocatable and a disassociated pointer, which are present. */
+int bcdl01_c_drive_opt(void) {
+    CFI_CDESC_T(0) p, a;
+    if (bcdl01_f_opt_alloc(NULL) != 0) return 1;
+    if (bcdl01_f_opt_ptr(NULL) != 0) return 2;
+    if (CFI_establish((CFI_cdesc_t *) &a, NULL, CFI_attribute_allocatable,
+            CFI_type_char, 0, 0, NULL) != CFI_SUCCESS) return 3;
+    if (bcdl01_f_opt_alloc((CFI_cdesc_t *) &a) != 1) return 4;
+    if (bcdl01_c_check((CFI_cdesc_t *) &a, 1, "made") != 0) return 5;
+    if (CFI_establish((CFI_cdesc_t *) &p, NULL, CFI_attribute_pointer,
+            CFI_type_char, 0, 0, NULL) != CFI_SUCCESS) return 6;
+    if (bcdl01_f_opt_ptr((CFI_cdesc_t *) &p) != 1) return 7;
+    if (bcdl01_c_check((CFI_cdesc_t *) &p, 0, "qrstuv") != 0) return 8;
     return 0;
 }

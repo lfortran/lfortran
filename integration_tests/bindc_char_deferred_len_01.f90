@@ -1,7 +1,8 @@
 ! A deferred-length allocatable or pointer character scalar dummy of a
 ! bind(c) procedure is a rank-0 C descriptor (F2018 18.3.6) whose base_addr
 ! and elem_len the callee may change. The callee reads it like any other
-! string, also in output statements.
+! string, also in output statements. An optional one is present if its C
+! descriptor is, even if it is unallocated or disassociated (F2018 15.5.2.12).
 module bindc_char_deferred_len_01_m
     use iso_c_binding, only: c_bool, c_char, c_int
     implicit none
@@ -26,6 +27,9 @@ module bindc_char_deferred_len_01_m
             character(kind=c_char, len=:), allocatable, intent(inout) :: s
         end subroutine
         integer(c_int) function bcdl01_c_drive() bind(c)
+            import :: c_int
+        end function
+        integer(c_int) function bcdl01_c_drive_opt() bind(c)
             import :: c_int
         end function
     end interface
@@ -113,6 +117,39 @@ contains
         end if
     end subroutine
 
+    ! 0 if absent, 2 if allocated, else 1 after allocating it.
+    integer(c_int) function bcdl01_f_opt_alloc(s) bind(c)
+        character(kind=c_char, len=:), allocatable, optional, intent(inout) :: s
+        if (.not. present(s)) then
+            bcdl01_f_opt_alloc = 0
+        else if (allocated(s)) then
+            bcdl01_f_opt_alloc = 2
+        else
+            bcdl01_f_opt_alloc = 1
+            s = 'made'
+        end if
+    end function
+
+    ! 0 if absent, 2 if associated, else 1 after associating it.
+    integer(c_int) function bcdl01_f_opt_ptr(s) bind(c)
+        character(kind=c_char, len=:), pointer, optional, intent(inout) :: s
+        if (.not. present(s)) then
+            bcdl01_f_opt_ptr = 0
+        else if (associated(s)) then
+            bcdl01_f_opt_ptr = 2
+        else
+            bcdl01_f_opt_ptr = 1
+            s => qrstuv
+        end if
+    end function
+
+    ! Forwards its optional dummies.
+    integer(c_int) function ff_opt_fwd(s, p) bind(c)
+        character(kind=c_char, len=:), allocatable, optional, intent(inout) :: s
+        character(kind=c_char, len=:), pointer, optional, intent(inout) :: p
+        ff_opt_fwd = 10 * bcdl01_f_opt_alloc(s) + bcdl01_f_opt_ptr(p)
+    end function
+
     subroutine ff_alloc_out(s) bind(c)
         character(kind=c_char, len=:), allocatable, intent(out) :: s
         if (allocated(s)) error stop 131
@@ -186,5 +223,31 @@ program bindc_char_deferred_len_01
     call ff_alloc_out(a)
     if (len(a) /= 3) error stop 43
     if (a /= 'new') error stop 44
+
+    ! Optional dummies: absent, and present even if unallocated or
+    ! disassociated. GFortran 15 takes the latter for absent.
+    if (bcdl01_f_opt_alloc() /= 0) error stop 50
+    if (bcdl01_f_opt_ptr() /= 0) error stop 51
+    if (ff_opt_fwd() /= 0) error stop 52
+    if (bcdl01_f_opt_alloc(a) /= 2) error stop 53
+    x => u
+    if (bcdl01_f_opt_ptr(x) /= 2) error stop 54
+    if (ff_opt_fwd(a, x) /= 22) error stop 55
+#ifndef __GFORTRAN__
+    deallocate(a)
+    if (bcdl01_f_opt_alloc(a) /= 1) error stop 56
+    if (.not. allocated(a)) error stop 57
+    if (a /= 'made') error stop 58
+    nullify(x)
+    if (bcdl01_f_opt_ptr(x) /= 1) error stop 59
+    if (.not. associated(x, qrstuv)) error stop 60
+    deallocate(a)
+    nullify(x)
+    if (ff_opt_fwd(a, x) /= 11) error stop 61
+    if (.not. allocated(a)) error stop 62
+    if (a /= 'made') error stop 63
+    if (.not. associated(x, qrstuv)) error stop 64
+    if (bcdl01_c_drive_opt() /= 0) error stop 65
+#endif
     print *, 'ok'
 end program

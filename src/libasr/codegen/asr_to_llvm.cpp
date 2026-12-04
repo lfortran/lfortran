@@ -1174,6 +1174,10 @@ public:
         bool optional;
     };
     std::vector<BindCStringExit> bindc_string_exits;
+    // The incoming C descriptor pointer of each optional such dummy, null
+    // if the dummy is absent, and the procedure it belongs to.
+    std::map<uint64_t, std::pair<llvm::Function*, llvm::Value*>>
+        bindc_string_optional_cfi;
     struct CharConsolidationWriteback {
         llvm::Value* original_descs_i8;
         llvm::Value* consolidated_desc;
@@ -5440,6 +5444,10 @@ public:
                 LCOMPILERS_ASSERT(ASR::is_a<ASR::Var_t>(*arg_expr));
                 ASR::Variable_t* arg_var = ASR::down_cast<ASR::Variable_t>(
                     ASR::down_cast<ASR::Var_t>(arg_expr)->m_v);
+                if (llvm::Value* present = bindc_string_dummy_present(*arg_var)) {
+                    tmp = present;
+                    break;
+                }
                 uint64_t h = get_hash((ASR::asr_t*) arg_var);
                 llvm::Value* arg_ptr = llvm_symtab[h];
                 // The optional dummies of other procedures get a presence
@@ -12873,10 +12881,11 @@ public:
     // actual of a character dummy of type `dummy_type` passed as a C
     // descriptor (ASRUtils::is_bindc_string_dummy_with_descriptor): rank 0
     // for a scalar, else a contiguous array with lower bounds 0 and extents
-    // `extents`. If `may_be_absent`, `str` may be an absent optional dummy,
-    // whose data is null; then the result is a null pointer.
+    // `extents`. If `present` is not null, the actual may be an absent
+    // optional dummy, and the result is a null pointer when `present` is
+    // false.
     llvm::Value* create_cfi_string_descriptor(llvm::Value* str,
-            ASR::ttype_t* dummy_type, bool may_be_absent,
+            ASR::ttype_t* dummy_type, llvm::Value* present,
             const std::vector<llvm::Value*>& extents = {}) {
         llvm::StructType* cfi_type = llvm_utils->cfi_scalar_descriptor;
         llvm::Type* i8 = llvm::Type::getInt8Ty(context);
@@ -12925,11 +12934,9 @@ public:
             llvm_utils->create_gep2(cfi_type, cfi, 5));
         builder->CreateStore(llvm::ConstantInt::get(i8, 0),
             llvm_utils->create_gep2(cfi_type, cfi, 6));
-        if (may_be_absent) {
-            llvm::Value* data = llvm_utils->CreateLoad2(llvm_utils->character_type,
-                llvm_utils->create_gep2(string_descriptor, str, 0));
-            return builder->CreateSelect(builder->CreateIsNull(data),
-                llvm::ConstantPointerNull::get(cfi_type->getPointerTo()), cfi);
+        if (present) {
+            return builder->CreateSelect(present, cfi,
+                llvm::ConstantPointerNull::get(cfi_type->getPointerTo()));
         }
         return cfi;
     }
@@ -12939,7 +12946,10 @@ public:
     // descriptor of the characters the C descriptor describes, so that the
     // body uses it like any other string. An absent optional dummy is a null
     // C descriptor pointer; its string descriptor has null data, as for any
-    // other absent character dummy. An allocatable or pointer dummy that is
+    // other absent character dummy. Its presence is that of the C
+    // descriptor (bindc_string_dummy_present), not of data: a present
+    // allocatable or pointer dummy can be unallocated or disassociated. An
+    // allocatable or pointer dummy that is
     // not intent(in) may be allocated, deallocated or associated by the
     // body, so its string descriptor is stored back in the C descriptor when
     // the procedure returns (write_back_bindc_string_descriptor_dummies).
@@ -12966,6 +12976,8 @@ public:
                 load_string_from_cfi_descriptor(cfi, desc, kind);
             };
             if (optional) {
+                bindc_string_optional_cfi[h] = {
+                    builder->GetInsertBlock()->getParent(), cfi};
                 llvm_utils->create_if_else(builder->CreateIsNull(cfi), [&]() {
                     builder->CreateStore(llvm::Constant::getNullValue(string_descriptor), desc);
                 }, unpack);
@@ -12977,6 +12989,18 @@ public:
                 bindc_string_exits.push_back({cfi, desc, kind, optional});
             }
         }
+    }
+
+    // Whether optional dummy `v` of the procedure being generated, a
+    // character dummy passed as a C descriptor, is present: its C descriptor
+    // pointer is not null. Null if `v` is not such a dummy.
+    llvm::Value* bindc_string_dummy_present(const ASR::Variable_t& v) {
+        auto it = bindc_string_optional_cfi.find(get_hash((ASR::asr_t*)&v));
+        if (it == bindc_string_optional_cfi.end() ||
+                it->second.first != builder->GetInsertBlock()->getParent()) {
+            return nullptr;
+        }
+        return builder->CreateIsNotNull(it->second.second);
     }
 
     void write_back_bindc_string_descriptor_dummies() {
@@ -29951,6 +29975,19 @@ public:
                     is_optional_dummy(x.m_args[i].m_value);
                 llvm::Value* str = builder->CreateBitCast(tmp,
                     string_descriptor->getPointerTo());
+                // An optional actual that is itself such a dummy is present
+                // if its C descriptor is; any other one, such as a
+                // fixed-length bind(c) dummy, if its data is not null.
+                llvm::Value* present = nullptr;
+                if (may_be_absent) {
+                    present = bindc_string_dummy_present(
+                        *EXPR2VAR(x.m_args[i].m_value));
+                    if (present == nullptr) {
+                        present = builder->CreateIsNotNull(
+                            llvm_utils->CreateLoad2(llvm_utils->character_type,
+                                llvm_utils->create_gep2(string_descriptor, str, 0)));
+                    }
+                }
                 std::vector<llvm::Value*> extents;
                 if (ASRUtils::is_array(orig_arg->m_type)) {
                     extents = bindc_string_array_extents(
@@ -29959,7 +29996,7 @@ public:
                         i, x.m_args, x.n_args);
                 }
                 tmp = create_cfi_string_descriptor(str, orig_arg->m_type,
-                    may_be_absent, extents);
+                    present, extents);
                 if (ASRUtils::is_allocatable_or_pointer(orig_arg->m_type) &&
                         orig_arg->m_intent != ASRUtils::intent_in) {
                     pending_bindc_string_writebacks.push_back({tmp, str,
