@@ -23802,6 +23802,26 @@ public:
     }
 
     ASR::asr_t* create_Associated(const AST::FuncCallOrArray_t& x) {
+        // F2018 16.9.16: NULL() without MOLD has no pointer context here, so
+        // reject it as TARGET= before visiting arguments.
+        AST::expr_t* target_ast = nullptr;
+        if (x.n_args >= 2 && x.m_args[1].m_end != nullptr) {
+            target_ast = x.m_args[1].m_end;
+        } else {
+            for (size_t i = 0; i < x.n_keywords; i++) {
+                if (to_lower(x.m_keywords[i].m_arg) == "target") {
+                    target_ast = x.m_keywords[i].m_value;
+                    break;
+                }
+            }
+        }
+        if (target_ast != nullptr && is_bare_null_intrinsic(target_ast)) {
+            diag.add(diag::Diagnostic(
+                "NULL() is not permitted as the TARGET= argument to 'associated'",
+                diag::Level::Error, diag::Stage::Semantic, {
+                    diag::Label("", {x.base.base.loc})}));
+            throw SemanticAbort();
+        }
         Vec<ASR::expr_t*> args;
         std::vector<std::string> kwarg_names = {"pointer", "target"};
         handle_intrinsic_node_args(x, args, kwarg_names, 1, 2, "associated");
