@@ -12803,9 +12803,8 @@ public:
             v->m_presence == ASR::presenceType::Optional;
     }
 
-    // The CFI attribute of a character dummy passed as a C descriptor
-    // (ASRUtils::is_bindc_string_dummy_with_descriptor) of type `t`.
-    static int8_t cfi_string_attribute(ASR::ttype_t* t) {
+    // The CFI attribute of a C descriptor of an entity of type `t`.
+    static int8_t cfi_attribute(ASR::ttype_t* t) {
         if (ASRUtils::is_allocatable(t)) return 2; // CFI_attribute_allocatable
         if (ASRUtils::is_pointer(t)) return 1;     // CFI_attribute_pointer
         return 0;                                  // CFI_attribute_other
@@ -12821,10 +12820,12 @@ public:
             llvm_utils->create_gep2(string_descriptor, str, 0));
         llvm::Value* len = llvm_utils->CreateLoad2(i64,
             llvm_utils->create_gep2(string_descriptor, str, 1));
-        builder->CreateStore(data, llvm_utils->create_gep2(cfi_type, cfi, 0));
+        builder->CreateStore(data, llvm_utils->create_gep2(cfi_type, cfi,
+                LLVMArrUtils::SimpleCMODescriptor::CFI_FIELD_BASE_ADDR));
         builder->CreateStore(builder->CreateMul(len,
                 llvm::ConstantInt::get(i64, kind)),
-            llvm_utils->create_gep2(cfi_type, cfi, 1));
+            llvm_utils->create_gep2(cfi_type, cfi,
+                LLVMArrUtils::SimpleCMODescriptor::CFI_FIELD_ELEM_LEN));
     }
 
     // Stores the characters that rank-0 C descriptor `cfi` describes in
@@ -12835,9 +12836,11 @@ public:
         llvm::StructType* cfi_type = llvm_utils->cfi_scalar_descriptor;
         llvm::Type* i64 = llvm::Type::getInt64Ty(context);
         llvm::Value* data = llvm_utils->CreateLoad2(llvm_utils->character_type,
-            llvm_utils->create_gep2(cfi_type, cfi, 0));
+            llvm_utils->create_gep2(cfi_type, cfi,
+                LLVMArrUtils::SimpleCMODescriptor::CFI_FIELD_BASE_ADDR));
         llvm::Value* len = llvm_utils->CreateLoad2(i64,
-            llvm_utils->create_gep2(cfi_type, cfi, 1));
+            llvm_utils->create_gep2(cfi_type, cfi,
+                LLVMArrUtils::SimpleCMODescriptor::CFI_FIELD_ELEM_LEN));
         if (kind != 1) {
             len = builder->CreateSDiv(len, llvm::ConstantInt::get(i64, kind));
         }
@@ -12923,17 +12926,22 @@ public:
         store_string_in_cfi_descriptor(str, cfi, str_type->m_kind);
         builder->CreateStore(
             llvm::ConstantInt::get(llvm::Type::getInt32Ty(context), 20180515),
-            llvm_utils->create_gep2(cfi_type, cfi, 2));
+            llvm_utils->create_gep2(cfi_type, cfi,
+                LLVMArrUtils::SimpleCMODescriptor::CFI_FIELD_VERSION));
         builder->CreateStore(llvm::ConstantInt::get(i8, rank),
-            llvm_utils->create_gep2(cfi_type, cfi, 3));
+            llvm_utils->create_gep2(cfi_type, cfi,
+                LLVMArrUtils::SimpleCMODescriptor::CFI_FIELD_RANK));
         builder->CreateStore(llvm::ConstantInt::get(i8,
                 get_cfi_type_code(&str_type->base), true),
-            llvm_utils->create_gep2(cfi_type, cfi, 4));
+            llvm_utils->create_gep2(cfi_type, cfi,
+                LLVMArrUtils::SimpleCMODescriptor::CFI_FIELD_TYPE));
         builder->CreateStore(llvm::ConstantInt::get(i8,
-                cfi_string_attribute(dummy_type)),
-            llvm_utils->create_gep2(cfi_type, cfi, 5));
+                cfi_attribute(dummy_type)),
+            llvm_utils->create_gep2(cfi_type, cfi,
+                LLVMArrUtils::SimpleCMODescriptor::CFI_FIELD_ATTRIBUTE));
         builder->CreateStore(llvm::ConstantInt::get(i8, 0),
-            llvm_utils->create_gep2(cfi_type, cfi, 6));
+            llvm_utils->create_gep2(cfi_type, cfi,
+                LLVMArrUtils::SimpleCMODescriptor::CFI_FIELD_EXTRA));
         if (present) {
             return builder->CreateSelect(present, cfi,
                 llvm::ConstantPointerNull::get(cfi_type->getPointerTo()));
@@ -18227,14 +18235,9 @@ public:
                 get_cfi_type_code(elem_asr_type), true),
             llvm_utils->create_gep2(desc_type, desc, 4));
         // attribute (field 5, i8): allocatable=2, pointer=1, other=0
-        int cfi_attr = 0;
-        if (full_type && ASRUtils::is_allocatable(full_type)) {
-            cfi_attr = 2;
-        } else if (full_type && ASRUtils::is_pointer(full_type)) {
-            cfi_attr = 1;
-        }
         builder->CreateStore(
-            llvm::ConstantInt::get(llvm::Type::getInt8Ty(context), cfi_attr),
+            llvm::ConstantInt::get(llvm::Type::getInt8Ty(context),
+                full_type ? cfi_attribute(full_type) : 0),
             llvm_utils->create_gep2(desc_type, desc, 5));
     }
 
@@ -29933,18 +29936,11 @@ public:
                         get_cfi_type_code(elem_asr_type), true),
                     llvm_utils->create_gep2(cfi_type, descriptor,
                         LLVMArrUtils::SimpleCMODescriptor::CFI_FIELD_TYPE));
-                {
-                    int cfi_attr = 0;
-                    if (orig_arg->m_type && ASRUtils::is_allocatable(orig_arg->m_type)) {
-                        cfi_attr = 2;
-                    } else if (orig_arg->m_type && ASRUtils::is_pointer(orig_arg->m_type)) {
-                        cfi_attr = 1;
-                    }
-                    builder->CreateStore(
-                        llvm::ConstantInt::get(llvm::Type::getInt8Ty(context), cfi_attr),
-                        llvm_utils->create_gep2(cfi_type, descriptor,
-                            LLVMArrUtils::SimpleCMODescriptor::CFI_FIELD_ATTRIBUTE));
-                }
+                builder->CreateStore(
+                    llvm::ConstantInt::get(llvm::Type::getInt8Ty(context),
+                        orig_arg->m_type ? cfi_attribute(orig_arg->m_type) : 0),
+                    llvm_utils->create_gep2(cfi_type, descriptor,
+                        LLVMArrUtils::SimpleCMODescriptor::CFI_FIELD_ATTRIBUTE));
                 // extra = 0 (reserved)
                 builder->CreateStore(
                     llvm::ConstantInt::get(llvm::Type::getInt8Ty(context), 0),

@@ -2025,16 +2025,12 @@ namespace LCompilers {
         }
 
         llvm::StructType* SimpleCMODescriptor::get_cfi_type(llvm::Type* /*el_type*/, int n_dims) {
-            std::vector<llvm::Type*> cfi_vec = {
-                llvm::Type::getInt8Ty(context)->getPointerTo(), // 0: base_addr (void*)
-                llvm::Type::getInt64Ty(context),                // 1: elem_len
-                llvm::Type::getInt32Ty(context),                // 2: version
-                llvm::Type::getInt8Ty(context),                 // 3: rank
-                llvm::Type::getInt8Ty(context),                 // 4: type
-                llvm::Type::getInt8Ty(context),                 // 5: attribute
-                llvm::Type::getInt8Ty(context),                 // 6: extra
-                llvm::ArrayType::get(dim_des, n_dims)           // 7: dim[n_dims]
-            };
+            // The fields before CFI_FIELD_DIMS are those of a rank-0 C
+            // descriptor, followed by dim[n_dims].
+            llvm::StructType* header = llvm_utils->cfi_scalar_descriptor;
+            std::vector<llvm::Type*> cfi_vec(header->element_begin(),
+                header->element_end());
+            cfi_vec.push_back(llvm::ArrayType::get(dim_des, n_dims));
             return llvm::StructType::create(context, cfi_vec, "cfi_array");
         }
 

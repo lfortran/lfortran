@@ -402,7 +402,9 @@ class ASRToLLVMVisitor;
             llvm::Type* string_descriptor; /* { i8* --DATA-- , i64 --LENGTH-- } */
             // A rank-0 C descriptor (CFI_cdesc_t without dimensions):
             // { i8* base_addr, i64 elem_len, i32 version, i8 rank, i8 type,
-            //   i8 attribute, i8 extra }
+            //   i8 attribute, i8 extra }, the fields
+            // SimpleCMODescriptor::CFI_FIELD_*. A C descriptor of rank n
+            // (SimpleCMODescriptor::get_cfi_type) appends its dimensions.
             llvm::StructType* cfi_scalar_descriptor;
             llvm::Type* vptr_type;
             llvm::Type* dim_descr_type_; // dimension_descriptor type (used with descriptorArrays)
