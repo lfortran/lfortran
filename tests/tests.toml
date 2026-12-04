@@ -3535,6 +3535,10 @@ filename = "fixed_form_line_limit.f"
 ast = true
 
 [[test]]
+filename = "fixed_form_directive1.f"
+ast = true
+
+[[test]]
 filename = "../integration_tests/format_03.f"
 ast = true
 
