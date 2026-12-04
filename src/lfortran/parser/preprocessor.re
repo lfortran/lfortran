@@ -249,15 +249,15 @@ CPreprocessor::CPreprocessor(CompilerOptions &compiler_options)
     macro_definitions["__i386__"] = md;
 #endif
 #endif
-    for (auto &d : compiler_options.c_preprocessor_defines) {
+    for (const std::string &d : compiler_options.c_preprocessor_defines) {
         std::size_t idx = d.find("=");
         if (idx != std::string::npos) {
             md.expansion = d.substr(idx+1);
-            d = d.substr(0, idx);
+            macro_definitions[d.substr(0, idx)] = md;
         } else {
             md.expansion = "1";
+            macro_definitions[d] = md;
         }
-        macro_definitions[d] = md;
     }
 
     md.expansion = "\"\"";
