@@ -149,20 +149,24 @@ static const std::string *source_of(const LocationManager &lm,
 // Converts the linear `loc` of the span to lines and columns in the original
 // code and returns the text of the file `loc.first` is in, or nullptr when
 // that file has to be read from disk. A located span already has its lines
-// and columns, in the file of its name.
+// and columns, in the file of its name. Sets `file`, if given, to the file
+// `loc.first` is in (nullptr for a span located already).
 static const std::string *populate_span_linecol(diag::Span &s,
-        const LocationManager &lm, bool skip_output_to_input) {
+        const LocationManager &lm, bool skip_output_to_input,
+        const LocationManager::FileLocations **file = nullptr) {
+    if (file) *file = nullptr;
     if (s.located) return source_of(lm, s.filename);
     std::string first_filename, last_filename;
     const std::string *source = nullptr;
+    const LocationManager::FileLocations *first_file;
     if (skip_output_to_input) {
-        lm.pos_to_linecol(s.loc.first,
+        first_file = lm.pos_to_linecol(s.loc.first,
             s.first_line, s.first_column, first_filename);
         lm.pos_to_linecol(s.loc.last,
             s.last_line, s.last_column, last_filename);
         source = lm.source_at(s.loc.first);
     } else {
-        lm.output_pos_to_linecol(s.loc.first, false,
+        first_file = lm.output_pos_to_linecol(s.loc.first, false,
             s.first_line, s.first_column, first_filename);
         lm.output_pos_to_linecol(s.loc.last, true,
             s.last_line, s.last_column, last_filename);
@@ -173,6 +177,7 @@ static const std::string *populate_span_linecol(diag::Span &s,
             source = lm.source_at(lm.output_to_input_pos(s.loc.first, false));
         }
     }
+    if (file) *file = first_file;
     s.filename = first_filename;
     if (first_filename != last_filename
             || s.last_line < s.first_line
@@ -191,12 +196,32 @@ static bool has_input_offsets(const diag::Diagnostic &d) {
     return d.stage == diag::Stage::CPreprocessor;
 }
 
+// Moves the lines of the span `s` in `file` to the logical lines and file
+// set by the line directives of `file`. The source code of the span stays
+// that of the physical lines, as the logical file may not exist.
+static void apply_line_directives(diag::Span &s,
+        const LocationManager::FileLocations &file) {
+    const LocationManager::FileLocations::LineDirective *directive
+        = file.line_directive_at(s.first_line);
+    if (directive != file.line_directive_at(s.last_line)) {
+        // The span crosses a line directive: keep its first line
+        s.last_line = s.first_line;
+        s.last_column = s.first_column;
+        s.source_code.resize(1);
+    }
+    if (directive == nullptr) return;
+    s.first_line = directive->logical(s.first_line);
+    s.last_line = directive->logical(s.last_line);
+    s.filename = directive->filename;
+}
+
 void populate_span(diag::Span &s, const LocationManager &lm,
         bool skip_output_to_input = false) {
     // An interactive cell is only ever in memory, so the text comes with the
     // location rather than from a file of that name.
+    const LocationManager::FileLocations *file;
     const std::string *in_memory = populate_span_linecol(s, lm,
-        skip_output_to_input);
+        skip_output_to_input, &file);
     std::string input;
     if (in_memory != nullptr) {
         for (uint32_t i = s.first_line; i <= s.last_line; i++) {
@@ -209,6 +234,7 @@ void populate_span(diag::Span &s, const LocationManager &lm,
     } else {
         s.source_code.push_back("File not found.\n");
     }
+    if (file != nullptr) apply_line_directives(s, *file);
     LCOMPILERS_ASSERT(s.source_code.size() > 0)
 }
 

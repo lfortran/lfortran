@@ -154,6 +154,38 @@ struct LocationManager {
         // `out_start0`, ..., which begin at 0 there. Can nest.
         std::vector<uint32_t> cpp_include_starts;
         std::vector<FileLocations> cpp_includes;
+
+        // The line directives of this file (`#line 42 "foo.f90"`, `# 42
+        // "foo.f90" 1` or `#line 42`), in the order of their lines: from
+        // the line `line` of the original code on (the line after the
+        // directive), lines are numbered from `logical_line` in the file
+        // `filename` (that of the previous directive or of this file if the
+        // directive has none). Recorded by the C preprocessor when it reads
+        // this file, otherwise by the prescanner. Diagnostics and debug
+        // information report the logical lines; positions for tools such
+        // as the language server stay physical.
+        struct LineDirective {
+            uint32_t line;
+            uint32_t logical_line;
+            std::string filename;
+
+            // The logical line of the line `physical_line` (at least
+            // `line`) of the original code
+            uint32_t logical(uint32_t physical_line) const {
+                return logical_line + (physical_line - line);
+            }
+        };
+        std::vector<LineDirective> line_directives;
+
+        // The line directive in effect at the line `physical_line` of the
+        // original code, or nullptr if there is none
+        const LineDirective *line_directive_at(uint32_t physical_line) const {
+            auto it = std::upper_bound(line_directives.begin(),
+                line_directives.end(), physical_line,
+                [](uint32_t l, const LineDirective &d) { return l < d.line; });
+            if (it == line_directives.begin()) return nullptr;
+            return &*(it - 1);
+        }
     };
     std::vector<FileLocations> files;
     // Location is continued for the imported files, i.e.,if the new file is
@@ -322,8 +354,9 @@ struct LocationManager {
     // `position` starts from 0
     // `line` and `col` starts from 1
     // `in_newlines` starts from 0
-    void pos_to_linecol(uint32_t position, uint32_t &line, uint32_t &col,
-            std::string &filename) const {
+    // Returns the file the position is in.
+    const FileLocations *pos_to_linecol(uint32_t position, uint32_t &line,
+            uint32_t &col, std::string &filename) const {
         // Determine where the error is from using position, i.e., loc
         uint32_t index = bisection(file_ends, position);
         if (index != 0 && index == file_ends.size()) index -= 1;
@@ -335,6 +368,7 @@ struct LocationManager {
         } else {
             file_pos_to_linecol(files[index].in_newlines, position, line, col);
         }
+        return &files[index];
     }
 
     // Converts a linear position `position` in a file with the given
@@ -439,24 +473,25 @@ struct LocationManager {
     // Converts a position `out_pos` in the output code (such as
     // `Location::first` or `Location::last` of an AST or ASR node) to a
     // (line, col) tuple in the original code, see `output_to_input_pos` for
-    // `show_last`
-    void output_pos_to_linecol(uint32_t out_pos, bool show_last,
-            uint32_t &line, uint32_t &col, std::string &filename) const {
+    // `show_last`. Returns the file the position is in.
+    const FileLocations *output_pos_to_linecol(uint32_t out_pos,
+            bool show_last, uint32_t &line, uint32_t &col,
+            std::string &filename) const {
         uint32_t in_pos;
         const FileLocations *include = include_at(out_pos, in_pos);
         if (include != nullptr) {
             filename = include->in_filename;
             file_pos_to_linecol(include->in_newlines, in_pos, line, col);
-            return;
+            return include;
         }
         include = cpp_include_at(out_pos, show_last, in_pos);
         if (include != nullptr) {
             filename = include->in_filename;
             file_pos_to_linecol(include->in_newlines0, in_pos, line, col);
-            return;
+            return include;
         }
-        pos_to_linecol(output_to_input_pos(out_pos, show_last), line, col,
-            filename);
+        return pos_to_linecol(output_to_input_pos(out_pos, show_last), line,
+            col, filename);
     }
 
     void get_newlines(const std::string &s, std::vector<uint32_t> &newlines) {

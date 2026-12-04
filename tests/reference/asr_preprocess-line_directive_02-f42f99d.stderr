@@ -1,0 +1,17 @@
+semantic error: Type mismatch in assignment, the types must be compatible
+  --> first.f90:10:1
+   |
+10 | x = 'a'
+   | ^   ^^^ type mismatch (integer and string)
+
+semantic error: Type mismatch in assignment, the types must be compatible
+  --> first.f90:20:1
+   |
+20 | x = 'b'
+   | ^   ^^^ type mismatch (integer and string)
+
+semantic error: Type mismatch in assignment, the types must be compatible
+  --> second.f90:30:1
+   |
+30 | x = 'c'
+   | ^   ^^^ type mismatch (integer and string)

@@ -137,6 +137,8 @@ std::string quote_line_filename(const std::string &filename) {
     return quoted + "\"";
 }
 
+} // namespace
+
 bool parse_line_control(const std::string &text, bool marker,
         uint32_t &line, std::string &filename) {
     const char *cur = text.data(), *end = cur + text.size();
@@ -165,8 +167,6 @@ bool parse_line_control(const std::string &text, bool marker,
     filename = new_filename;
     return true;
 }
-
-} // namespace
 
 // This exception is only used internally for the preprocessor, nowhere else.
 
@@ -1334,8 +1334,13 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 uint32_t line;
                 std::string next_filename = logical_filename;
                 if (parse_line_control(expanded, marker, line, next_filename)) {
-                    line_offset = static_cast<int64_t>(line) - physical_line_at(cur);
+                    uint32_t next_line = physical_line_at(cur);
+                    line_offset = static_cast<int64_t>(line) - next_line;
                     logical_filename = next_filename;
+                    if (!macro_expansion) {
+                        lm.files.back().line_directives.push_back(
+                            {next_line, line, next_filename});
+                    }
                 }
                 std::string directive = (marker ? "# " : "#line") + expanded + "\n";
                 if (directive == token(tok, cur)) {
