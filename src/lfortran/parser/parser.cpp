@@ -567,7 +567,7 @@ bool str_compare_ci(const unsigned char *pos, const char *s) {
 
 enum LineType {
     Comment, Statement, LabeledStatement, Continuation, EndOfFile,
-    ContinuationTab, StatementTab, Include,
+    ContinuationTab, StatementTab, Include, Directive,
 };
 
 // Determines the type of line in the fixed-form prescanner
@@ -634,6 +634,74 @@ LineType determine_line_type(const unsigned char *pos)
         } else {
             return LineType::Statement;
         }
+    }
+}
+
+// Only used in fixed-form. Converts the position `pos` in the code being
+// prescanned, which `file` describes, to a line and column in the original
+// code of `filename`, which is a file read by the C preprocessor's
+// `#include` if `pos` is in its code, see `output_to_input_pos` for
+// `show_last`
+void prescan_input_pos_to_linecol(const LocationManager::FileLocations &file,
+    uint32_t pos, bool show_last, uint32_t &line, uint32_t &col,
+    std::string &filename)
+{
+    uint32_t in_pos;
+    filename = file.in_filename;
+    if (!file.preprocessor) {
+        LocationManager::file_pos_to_linecol(file.in_newlines, pos,
+            line, col);
+        return;
+    }
+    const LocationManager::FileLocations *include =
+        LocationManager::cpp_include_at_preprocessed_pos(file, pos,
+            show_last, in_pos);
+    if (include != nullptr) {
+        filename = include->in_filename;
+        LocationManager::file_pos_to_linecol(include->in_newlines0, in_pos,
+            line, col);
+    } else if (LocationManager::preprocessed_to_input_pos(file,
+            pos, show_last, in_pos)) {
+        LocationManager::file_pos_to_linecol(file.in_newlines0, in_pos,
+            line, col);
+    } else {
+        LocationManager::file_pos_to_linecol(file.in_newlines, pos,
+            line, col);
+    }
+}
+
+// Only used in fixed-form. The line starting at `pos` is a C preprocessor
+// directive (`#` in column 1, not a line marker) that was not preprocessed:
+// without `--cpp`, or one such as `#pragma` that the C preprocessor keeps.
+// It is skipped like a comment line, and is reported as ignored just like
+// in free form, by the free-form tokenizer. The line has no prescanned code,
+// so the warnings are located in the original code.
+void report_ignored_directive(const std::string &s, size_t pos,
+    const LocationManager::FileLocations &file,
+    diag::Diagnostics &diagnostics)
+{
+    size_t end = s.find('\n', pos);
+    std::string line = s.substr(pos,
+        end == std::string::npos ? std::string::npos : end - pos) + "\n";
+    Allocator al(1024);
+    Tokenizer t;
+    t.set_string(line);
+    diag::Diagnostics line_diagnostics;
+    YYSTYPE yylval;
+    Location loc;
+    t.lex(al, yylval, loc, line_diagnostics, false);
+    for (auto &d : line_diagnostics.diagnostics) {
+        for (auto &label : d.labels) {
+            for (auto &span : label.spans) {
+                prescan_input_pos_to_linecol(file, pos + span.loc.first,
+                    false, span.first_line, span.first_column,
+                    span.filename);
+                prescan_input_pos_to_linecol(file, pos + span.loc.last,
+                    true, span.last_line, span.last_column, span.filename);
+                span.located = true;
+            }
+        }
+        diagnostics.diagnostics.push_back(d);
     }
 }
 
@@ -1120,7 +1188,14 @@ bool prescan_impl(std::string &out, const std::string &s, LocationManager &lm,
             int col = 7;  // Valid after p is advanced to code begin
             bool ok = true;
             LineType lt = determine_line_type((const unsigned char*)p);
+            if (*p == '#' && !is_line_marker(s, pos)) {
+                lt = LineType::Directive;
+            }
             switch (lt) {
+                case LineType::Directive :
+                    report_ignored_directive(s, pos, lm.files.back(),
+                        diagnostics);
+                    [[fallthrough]];
                 case LineType::Comment : {
                     // Skip
                     skip_rest_of_line(s, pos);

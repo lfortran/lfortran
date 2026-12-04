@@ -386,6 +386,18 @@ struct LocationManager {
         uint32_t interval = n_intervals-1;
         uint32_t pos = file->in_start[interval]
             + (out_pos - file->out_start[interval]);
+        return cpp_include_at_preprocessed_pos(*file, pos, show_last, in_pos);
+    }
+
+    // The innermost file read by the C preprocessor's `#include` whose
+    // preprocessed code holds the position `pos` of the preprocessed code of
+    // `file0`, with `in_pos` set to the position in the original code of that
+    // file, see `output_to_input_pos` for `show_last`. Returns nullptr when
+    // the position is not in such a file.
+    static const FileLocations *cpp_include_at_preprocessed_pos(
+            const FileLocations &file0, uint32_t pos, bool show_last,
+            uint32_t &in_pos) {
+        const FileLocations *file = &file0;
         const FileLocations *include = nullptr;
         while (true) {
             auto it = std::upper_bound(file->cpp_include_starts.begin(),
