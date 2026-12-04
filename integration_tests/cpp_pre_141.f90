@@ -2,6 +2,7 @@
 ! A fixed-form comment line between the continuation lines of a
 ! character literal does not close the literal, even if it contains
 ! the literal's quote
+! (a "!" in column 6 is a continuation mark, not a comment)
       implicit none
 #define FOO 7
       character(*), parameter :: s1 = "a
@@ -15,11 +16,15 @@ C another comment with 'quote
 ! a comment with "quote
    ! an indented comment with "quote
      &cd"
+      character(*), parameter :: s4 = "a
+c a comment with "quote
+     !cd"
       integer :: i
       i = FOO
       call check(s1)
       call check(s2)
       call check(s3)
+      call check(s4)
       if (i /= 7) error stop
       print *, i
       contains
