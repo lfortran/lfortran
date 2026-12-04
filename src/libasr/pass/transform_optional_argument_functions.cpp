@@ -744,6 +744,13 @@ bool fill_new_args(Vec<ASR::call_arg_t>& new_args, Allocator& al,
                     bool k_found = false;
                     ASR::expr_t* original_expr =
                         forwarded_optional_base(x.m_args[i].m_value);
+                    // A character dummy of a bind(C) procedure is passed on
+                    // to a character dummy of another procedure through a
+                    // physical cast
+                    if( ASR::is_a<ASR::StringPhysicalCast_t>(*original_expr) ) {
+                        original_expr = ASR::down_cast<ASR::StringPhysicalCast_t>(
+                            original_expr)->m_arg;
+                    }
                     for( k = 0; k < owning_function->n_args; k++ ) {
                         if( ASR::is_a<ASR::Var_t>(*original_expr) && ASR::down_cast<ASR::Var_t>(owning_function->m_args[k])->m_v ==
                             ASR::down_cast<ASR::Var_t>(original_expr)->m_v ) {
