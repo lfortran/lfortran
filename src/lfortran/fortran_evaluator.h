@@ -149,6 +149,11 @@ public:
         diag::Diagnostics &diagnostics);
     Result<EvalResult> evaluate2(const std::string &code);
 
+    // Src -> the text the tokenizer reads: runs the C preprocessor (with
+    // --cpp) and then the prescanner. Both record in `lm` how their output
+    // maps back to `code`, so that diagnostics point at the original source.
+    Result<std::string> get_prescan(const std::string &code,
+        LocationManager &lm, diag::Diagnostics &diagnostics);
     Result<std::string> get_ast(const std::string &code,
         LocationManager &lm, diag::Diagnostics &diagnostics);
     Result<LCompilers::LFortran::AST::TranslationUnit_t*> get_ast2(

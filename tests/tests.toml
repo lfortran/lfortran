@@ -1,5 +1,7 @@
 # Possible tests:
 # tokens ... run the Lexer and output tokens, compare against reference version
+# prescan ... run the C preprocessor (with --cpp) and the prescanner, output the
+#             resulting source, compare against reference version
 # ast ... run the Parser and output AST, compare against reference version
 # asr ... run the Semantics and output ASR, compare against reference version
 # bin ... run the CodeGen and output bin, compare against reference bin
@@ -1693,6 +1695,30 @@ tokens = true
 [[test]]
 filename = "show_tokens_01.f90"
 tokens = true
+
+# A #ifdef/#endif on the last lines: the warnings point at the original lines.
+[[test]]
+filename = "show_tokens_02.f90"
+tokens = true
+
+# --show-tokens and --show-prescan preprocess with --cpp, like --show-ast.
+[[test]]
+filename = "show_tokens_cpp_01.F90"
+tokens = true
+prescan = true
+options = "--cpp"
+
+[[test]]
+filename = "show_tokens_cpp_02.F"
+tokens = true
+prescan = true
+options = "--fixed-form --cpp"
+
+# The error after macro expansion points at the original line and column.
+[[test]]
+filename = "show_tokens_cpp_03.F90"
+tokens = true
+options = "--cpp"
 
 [[test]]
 filename = "derived_type1.f90"

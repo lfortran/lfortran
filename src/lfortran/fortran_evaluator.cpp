@@ -1197,11 +1197,10 @@ Result<std::string> FortranEvaluator::get_ast(const std::string &code,
     }
 }
 
-Result<LFortran::AST::TranslationUnit_t*> FortranEvaluator::get_ast2(
+Result<std::string> FortranEvaluator::get_prescan(
             const std::string &code_orig, LocationManager &lm,
             diag::Diagnostics &diagnostics)
 {
-    // Src -> AST
     // Every interactive entry point comes through here, so this is where a
     // cell is opened: the kernel calls get_ast() and get_asr() directly for
     // its magics, and closing a cell that was never opened reads off the end
@@ -1250,8 +1249,21 @@ Result<LFortran::AST::TranslationUnit_t*> FortranEvaluator::get_ast2(
         code = &tmp;
     }
     if (compiler_options.interactive) close_cell(*code, lm);
+    return *code;
+}
+
+Result<LFortran::AST::TranslationUnit_t*> FortranEvaluator::get_ast2(
+            const std::string &code_orig, LocationManager &lm,
+            diag::Diagnostics &diagnostics)
+{
+    // Src -> AST
+    Result<std::string> code = get_prescan(code_orig, lm, diagnostics);
+    if (!code.ok) {
+        LCOMPILERS_ASSERT(diagnostics.has_error())
+        return code.error;
+    }
     Result<LFortran::AST::TranslationUnit_t*>
-        res = LFortran::parse(al, *code, diagnostics, compiler_options,
+        res = LFortran::parse(al, code.result, diagnostics, compiler_options,
             compiler_options.interactive ? cell_start : 0);
     if (res.ok) {
         return res.result;
