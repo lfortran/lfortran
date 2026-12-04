@@ -795,6 +795,23 @@ void locate_in_include(diag::Diagnostics &diagnostics, size_t first,
     }
 }
 
+// Locate the diagnostics from index `first` on, raised while preprocessing
+// an argument or the expansion of the macro invocation at `invocation`, at
+// that invocation: their positions are relative to the preprocessed text,
+// not to the input that contains the invocation.
+void locate_in_invocation(diag::Diagnostics &diagnostics, size_t first,
+        const Location &invocation) {
+    for (size_t i = first; i < diagnostics.diagnostics.size(); i++) {
+        for (auto &label : diagnostics.diagnostics[i].labels) {
+            for (auto &span : label.spans) {
+                // Already located in a file included by the text
+                if (span.located) continue;
+                span.loc = invocation;
+            }
+        }
+    }
+}
+
 // The location manager for the nested run that expands a macro (or the
 // operands of `#line`) at the line `current_line` of the file that `lm`
 // describes. A nested run only reads the file name and the current line of
@@ -1331,8 +1348,8 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 directive_end(string_start, t1, cur);
                 if (ConditionalDirective_stack.size() == 0) {
                     Location loc;
-                    loc.first = source_offset(cur - string_start);
-                    loc.last = loc.first;
+                    loc.first = source_offset(tok - string_start);
+                    loc.last = source_offset(t1 - string_start) - 1;
                     throw PreprocessorError("#else encountered outside of #ifdef or #ifndef", loc);
                 }
                 if (ConditionalDirective_stack.back().else_seen) {
@@ -1364,8 +1381,8 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 std::string directive_name = token(t2, t1);
                 if (ConditionalDirective_stack.size() == 0) {
                     Location loc;
-                    loc.first = source_offset(cur - string_start);
-                    loc.last = loc.first;
+                    loc.first = source_offset(tok - string_start);
+                    loc.last = source_offset(t1 - string_start) - 1;
                     throw PreprocessorError("#" + directive_name + " encountered outside of #ifdef or #ifndef", loc);
                 }
                 ConditionalDirective ifdef = ConditionalDirective_stack[ConditionalDirective_stack.size()-1];
@@ -1419,8 +1436,8 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 directive_end(string_start, t1, cur);
                 if (ConditionalDirective_stack.size() == 0) {
                     Location loc;
-                    loc.first = source_offset(cur - string_start);
-                    loc.last = loc.first;
+                    loc.first = source_offset(tok - string_start);
+                    loc.last = source_offset(t1 - string_start) - 1;
                     throw PreprocessorError("#endif encountered outside of #ifdef or #ifndef", loc);
                 }
                 ConditionalDirective ifdef = ConditionalDirective_stack[ConditionalDirective_stack.size()-1];
@@ -1600,6 +1617,16 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                     name_loc.first = source_offset(tok - string_start);
                     name_loc.last = source_offset(tok - string_start + t.size() - 1);
                     uint32_t macro_line = logical_line_at(tok);
+                    // The invocation, from its name to the text read so far
+                    // (`name_loc` moves to an argument list that follows a
+                    // replacement, so the start is kept here)
+                    uint32_t invocation_first = name_loc.first;
+                    auto invocation_loc = [&]() {
+                        Location loc;
+                        loc.first = invocation_first;
+                        loc.last = source_offset(cur - 1 - string_start);
+                        return loc;
+                    };
                     // The argument list, from `(` to `)`, of an invocation
                     // that a replacement left open, completed with the text
                     // before `cur`
@@ -1643,9 +1670,14 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                             for (size_t i = 0; i < args.size(); i++) {
                                 LocationManager lm_tmp = nested_location_manager(lm,
                                     macro_line);
+                                size_t n_diagnostics = diagnostics.diagnostics.size();
                                 Result<std::string> res = run_spliced(expanded_args[i], lm_tmp,
                                     macro_definitions, diagnostics, true, nullptr, logical_filename,
                                     token_mode, &expanded_tokens[i], hideset);
+                                // Also a `#warning` in an argument that
+                                // spans lines
+                                locate_in_invocation(diagnostics, n_diagnostics,
+                                    invocation_loc());
                                 if (res.ok) {
                                     expanded_args[i] = res.result;
                                 } else {
@@ -1690,9 +1722,12 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                         size_t open = std::string::npos;
                         LocationManager lm_tmp = nested_location_manager(lm,
                             macro_line);
+                        size_t n_diagnostics = diagnostics.diagnostics.size();
                         Result<std::string> res = run_spliced(expansion, lm_tmp,
                             macro_definitions, diagnostics, true, nullptr, logical_filename,
                             token_mode, &expansion_tokens, &expansion_hideset, &open);
+                        locate_in_invocation(diagnostics, n_diagnostics,
+                            invocation_loc());
                         if (res.ok) {
                             expansion = res.result;
                         } else {

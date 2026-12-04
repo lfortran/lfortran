@@ -664,6 +664,26 @@ filename = "errors/cpp_err31.f90"
 asr_preprocess = true
 
 [[test]]
+filename = "errors/cpp_err32.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "errors/cpp_err33.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "errors/cpp_err34.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "errors/cpp_err35.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "errors/cpp_err36.f90"
+asr_preprocess = true
+
+[[test]]
 filename = "errors/cpp_err55.f90"
 options = "--cpp"
 continue_compilation = true
@@ -683,6 +703,10 @@ asr_preprocess = true
 
 [[test]]
 filename = "warnings/cpp_warn3.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "warnings/cpp_warn4.f90"
 asr_preprocess = true
 
 [[test]]
@@ -7217,6 +7241,10 @@ asr_preprocess = true
 
 [[test]]
 filename = "errors/unterminated_comment_03.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "errors/unterminated_comment_04.f90"
 asr_preprocess = true
 
 [[test]]
