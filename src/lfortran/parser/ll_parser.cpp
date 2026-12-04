@@ -138,13 +138,9 @@ struct LL {
     // are reported in the order of the source, with those of the parser
     std::vector<LCompilers::diag::Diagnostic> *tokenizer_errors = nullptr;
     size_t n_tokenizer_errors = 0;
-    // The token at which a statement at the top level of the file starts
-    size_t top_statement = SIZE_MAX;
     // Interactive mode: declarations, statements and expressions outside of
     // a program unit are kept as they are, not taken as a main program
     bool script = false;
-    // A main program without the PROGRAM statement was parsed
-    bool implicit_main = false;
 
     LL(Allocator &al, LCompilers::diag::Diagnostics &diag, const int *K,
         const YYSTYPE *V, const Location *Lc, const std::string &src,
@@ -311,12 +307,13 @@ struct LL {
     }
 
     // No statement (with its label) that starts at the token `s` follows:
-    // an identifier (not a keyword) can only start an assignment, but at
-    // the top level of a file it can be an expression
+    // an identifier (not a keyword) can only start an assignment. At the
+    // top level in interactive mode, where the statement is tried first
+    // (`try_start`), it can be an expression instead.
     ast_t* no_statement(size_t s) {
         size_t j = i;
         if (K[j] == TK_LABEL) j++;
-        if (K[j] == TK_NAME && s != top_statement) {
+        if (K[j] == TK_NAME && s != try_start) {
             i = j;
             statement_error();
         }
@@ -367,115 +364,22 @@ struct LL {
         unsup(__LINE__);
     }
 
-    // A script_unit that is not a program unit: a declaration, a statement
-    // or an expression at the top level of a file
-    ast_t* top_level_item() {
-        size_t s = i;
-        Location l;
-        if (K[i] == KW_END_PROGRAM && is_sep(K[i+1])) {
-            i++;
-            sep();
-            l = span(s);
-            return SYMBOL(V[s].string, l);
-        }
-        if (K[i] == TK_LABEL && (K[i+1] == KW_END || K[i+1] == KW_END_PROGRAM
-                || K[i+1] == KW_ENDPROGRAM) && is_sep(K[i+2])) {
-            i += 2;
-            sep();
-            l = span(s);
-            return LABELED_END(V[s].n, V[s+1].string, l);
-        }
-        // An expression has a higher precedence here than a statement, so
-        // a keyword alone on its line is a name
-        switch (K[i]) {
-            case KW_STOP: case KW_RETURN: case KW_EXIT: case KW_CYCLE:
-            case KW_CONTINUE: case KW_PAUSE: {
-                if (is_sep(K[i+1])) {
-                    ast_t *e = id();
-                    sep();
-                    return e;
-                }
-                break;
-            }
-            default: break;
-        }
-        switch (K[i]) {
-            case KW_ALLOCATE: case KW_DEALLOCATE: case KW_NULLIFY:
-            case KW_OPEN: case KW_CLOSE: case KW_REWIND: case KW_BACKSPACE:
-            case KW_END_FILE: case KW_ENDFILE: case KW_FLUSH: case KW_INQUIRE:
-            case KW_READ: case KW_WRITE: {
-                // These statements keep no trivia at the top level
-                if (is_assignment()) break;
-                ast_t *st = statement1();
-                if (st != nullptr && is_sep(K[i])) {
-                    sep();
-                    return st;
-                }
-                i = s;
-                break;
-            }
-            default: break;
-        }
-        // A statement of one line that is also an expression is the
-        // expression: `stop (1)`, `print (x)`
-        switch (K[i]) {
-            case KW_STOP: case KW_RETURN: case KW_PAUSE: case KW_PRINT: {
-                if (K[i+1] != TK_LPAREN) break;
-                try {
-                    ast_t *e = expr();
-                    if (is_sep(K[i])) {
-                        sep();
-                        return e;
-                    }
-                } catch (const LLUnsupported &) {
-                }
-                i = s;
-                break;
-            }
-            default: break;
-        }
-        // A declaration or a statement, or else an expression. If neither
-        // parses, the error is the one that is further in the source.
-        size_t failed_at = s;
-        top_statement = s;
-        try {
-            ast_t *r = decl_statement();
-            if (r != nullptr) return r;
-        } catch (const LLUnsupported &) {
-            failed_at = i;
-        }
-        i = s;
-        top_statement = SIZE_MAX;
-        try {
-            ast_t *e = expr();
-            sep();
-            return e;
-        } catch (const LLUnsupported &) {
-            if (i < failed_at) i = failed_at;
-            throw;
-        }
-    }
-
-    ast_t* subprogram_or_main() {
-        ast_t *u = sub_or_func();
-        if (u != nullptr) return u;
-        if (script) return top_level_item();
-        // A file has one main program
-        if (implicit_main) unsup(__LINE__);
-        implicit_main = true;
-        return main_program();
-    }
-
-    // The whole file
-    void units() {
-        if (is_sep(K[i])) sep();
-        while (K[i] != END_OF_FILE) {
-            RESULT(unit());
-        }
-    }
-
     // ------------------------------------------------------------------
     // Functions that the actions of the grammar call
+
+    ast_t* add_unit(ast_t *u) {
+        RESULT(u);
+        return u;
+    }
+
+    ast_t* symbol_at(size_t t, Location l) {
+        return SYMBOL(V[t].string, l);
+    }
+
+    // `10 end`, which ends the main program in interactive mode
+    ast_t* labeled_end(size_t lab, Location l) {
+        return LABELED_END(V[lab].n, V[lab+1].string, l);
+    }
 
     Vec<ast_t*> empty_list() {
         Vec<ast_t*> v;
@@ -1000,7 +904,11 @@ Result<AST::TranslationUnit_t*> ll_parse(Allocator &al,
     ll.script = !co.fixed_form && (co.interactive || co.infer_mode);
     ll.tokenizer_errors = &tokenizer_diagnostics.diagnostics;
     try {
-        ll.units();
+        if (ll.script) {
+            ll.script_units();
+        } else {
+            ll.units();
+        }
         ll.flush_tokenizer_errors(true);
     } catch (const LLUnsupported &) {
         ll.syntax_error();

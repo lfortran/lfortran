@@ -69,11 +69,8 @@
 // rules that it calls.
 
 %start units
+%start script_units
 
-// The whole file
-%extern units -> void
-    : sep? unit*
-    ;
 // A name: TK_NAME or any keyword
 %extern id -> ast_t* token: NAME
 // One or more separators (new lines, comments, `;`); the list is the trivia
@@ -83,18 +80,6 @@
     ;
 // An argument of an instantiation: a type if it can be one, else an
 // expression
-// A subroutine, a function or a module procedure with its prefixes, or else a
-// main program without the PROGRAM statement; in interactive mode, a
-// declaration, a statement or an expression instead of the main program
-%extern subprogram_or_main -> ast_t*
-    : sub_or_func
-    | main_program
-    | KW_END_PROGRAM sep
-    | TK_LABEL ( KW_END | KW_END_PROGRAM | KW_ENDPROGRAM ) sep
-    | decl_statement
-    | statement1 sep
-    | expr sep
-    ;
 
 // ----------------------------------------------------------------------------
 // Expressions
@@ -1669,7 +1654,7 @@ rule sub_or_func? -> ast_t*
         | u=module_procedure(@, ms) => u
         | u=subprogram(@, ms) => u
         )
-    | KW_TEMPLATE mods=fn_mods u=templated_unit(@, mods) => u
+    | %prefer KW_TEMPLATE mods=fn_mods u=templated_unit(@, mods) => u
     | subprogram(@, empty_list())
     ;
 
@@ -1773,12 +1758,78 @@ rule main_program -> ast_t*
         )
     ;
 
-rule unit -> ast_t*
-    : program
-    | submodule
-    | module
-    | block_data
-    | subprogram_or_main
+// The whole file: program units, and at most one main program without the
+// PROGRAM statement, which starts with whatever is not a program unit
+rule units -> void
+    : sep? unit* ( &[ _ ] ![ END_OF_FILE ] main_unit unit* )? END_OF_FILE
+    ;
+
+// Interactive mode (and --infer): program units, and declarations,
+// statements and expressions instead of a main program
+rule script_units -> void
+    : sep? script_unit* END_OF_FILE
+    ;
+
+// A program unit, added to the result as soon as it is parsed. A subprogram
+// wins over a main program without the PROGRAM statement that could start
+// with the same tokens (`byte function f()`).
+rule unit? -> ast_t*
+    : %prefer u=program_unit        => add_unit(u)
+    ;
+
+rule program_unit? -> ast_t*
+    : &[ KW_PROGRAM NAME SEP ] program
+    | &[ KW_SUBMODULE "(" NAME ":" NAME | KW_SUBMODULE "(" NAME ")" NAME ]
+        submodule
+    | &[ KW_MODULE NAME SEP ] module
+    | &[ KW_BLOCK KW_DATA NAME SEP | KW_BLOCK KW_DATA SEP ] block_data
+    | %prefer sub_or_func
+    ;
+
+rule main_unit -> ast_t*
+    : u=main_program                => add_unit(u)
+    ;
+
+rule script_unit? -> ast_t*
+    : %prefer &program_unit u=program_unit
+                                    => add_unit(u)
+    | ![ END_OF_FILE ] u=top_level_item
+                                    => add_unit(u)
+    ;
+
+// A declaration, a statement or an expression at the top level of the
+// input in interactive mode
+rule top_level_item -> ast_t*
+    : &[ KW_END_PROGRAM SEP ] v=KW_END_PROGRAM sep
+                                    => symbol_at(v, @$)
+    | &[ TK_LABEL KW_END SEP | TK_LABEL KW_END_PROGRAM SEP
+        | TK_LABEL KW_ENDPROGRAM SEP ]
+        lab=TK_LABEL ( KW_END | KW_END_PROGRAM | KW_ENDPROGRAM ) sep
+                                    => labeled_end(lab, @$)
+    // An expression has a higher precedence here than a statement, so a
+    // keyword alone on its line is a name
+    | %prefer &[ KW_STOP SEP | KW_RETURN SEP | KW_EXIT SEP | KW_CYCLE SEP
+        | KW_CONTINUE SEP | KW_PAUSE SEP ]
+        e=id sep                    => e
+    // These statements keep no trivia at the top level
+    | %prefer &[ KW_ALLOCATE | KW_DEALLOCATE | KW_NULLIFY | KW_OPEN | KW_CLOSE
+        | KW_REWIND | KW_BACKSPACE | KW_END_FILE | KW_ENDFILE | KW_FLUSH
+        | KW_INQUIRE | KW_READ | KW_WRITE ] !is_assignment
+        ( st=statement1 &[ SEP ] sep => st
+        / declaration_or_expression )
+    // A statement of one line that is also an expression is the expression:
+    // `stop (1)`, `print (x)`
+    | %prefer &[ KW_STOP "(" | KW_RETURN "(" | KW_PAUSE "(" | KW_PRINT "(" ]
+        ( e=expr &[ SEP ] sep => e
+        / declaration_or_expression )
+    | declaration_or_expression
+    ;
+
+// A declaration or a statement, or else an expression
+rule declaration_or_expression -> ast_t*
+    : ( decl_statement
+      / e=expr sep                  => e
+      )
     ;
 
 // ----------------------------------------------------------------------------

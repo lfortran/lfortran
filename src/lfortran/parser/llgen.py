@@ -35,7 +35,8 @@ Declarations
         it; the check of the grammar does (see below).
 
     %start NAME
-        The rule or function that parses the whole input, for the check.
+        A rule or function that parses the whole input, for the check.
+        There can be several.
 
     %predicate NAME
         A condition written by hand, to be used as `&NAME` or `!NAME`.
@@ -115,11 +116,20 @@ An alternative is a sequence of:
     ITEM?               optional: `x` is null (or false, for a token) if it
                         is absent
     ITEM*               repeated, a rule or function with `?` semantics: `x`
-                        is the list of the values
+                        is the list of the values (without `x=`, a `rule
+                        NAME?` whose values are not kept)
     ITEM+               the same, at least once
     ITEM % ","          a list of one or more ITEMs separated by a token
     ( A | B )           a choice; with `?` optional, with `*` repeated
     x=( A | B )?        the same; `x` is true if the group was taken
+    ( A / B )           an ordered choice, with backtracking: A, or if it
+                        does not parse (or is a null call of a `rule
+                        NAME?`), B from the same token. If B does not parse
+                        either, the error is the one further in the input.
+                        The check does not compare A and B. The member
+                        `try_start` is the token where A started, for
+                        hand-written code to skip work on an error that the
+                        choice can discard.
     x=( A | B )*        `x` is the list of the values of the alternatives,
                         each a call: one whose value is a list adds its
                         elements. After `*`:
@@ -160,8 +170,8 @@ far as needed (at most MAX_LOOKAHEAD tokens) to tell it apart from the
 alternatives after it, and tests those tokens, together with the predicates
 at the beginning of the alternative, or right after its leading tokens (they
 test the tokens that follow them). An alternative that starts with a token
-pattern, `&[ ... ]`, is tested by that pattern and its other leading
-predicates only. An alternative that can never be taken is an error.
+pattern, `&[ ... ]`, or with `&rule`, is tested by that and its other
+leading predicates only. An alternative that can never be taken is an error.
 
 Checking the grammar
 --------------------
@@ -198,6 +208,7 @@ The result is one of, for each alternative or optional item:
     predicate   a predicate tells it apart
     hand        the alternative starts with a function written by hand,
                 which decides itself whether it takes the tokens
+    ordered     `( A / B )`: A is tried first, with backtracking
     preferred   the alternative starts with `%prefer`: where it and a later
                 choice can both take the tokens, it wins, on purpose. It
                 wins in every such collision, so `--check` lists them, with
@@ -306,6 +317,8 @@ class Group:
         self.cap = None
         # `recover:` and `else:` of a repetition
         self.recover = self.otherwise = None
+        # `( A / B )`
+        self.ordered = False
 
 
 class Pred:
@@ -590,10 +603,23 @@ class BodyParser:
             items.append(tuple(item))
 
     def alts(self):
+        """The alternatives, separated by `|`, or by `/` for an ordered
+        choice (then `self.ordered` is true)"""
         alts = [self.seq()]
-        while self.take("|"):
-            alts.append(self.seq())
-        return alts
+        ordered = False
+        while True:
+            if self.take("|"):
+                if ordered:
+                    error(self.line, "`|` and `/` in one choice")
+                alts.append(self.seq())
+            elif self.take("/"):
+                if len(alts) > 1 and not ordered:
+                    error(self.line, "`|` and `/` in one choice")
+                ordered = True
+                alts.append(self.seq())
+            else:
+                self.ordered = ordered
+                return alts
 
     def seq(self):
         items = Alt()
@@ -601,12 +627,12 @@ class BodyParser:
             items.prefer = True
         while True:
             self.skip()
-            if self.i >= len(self.s) or self.s[self.i] in "|)":
+            if self.i >= len(self.s) or self.s[self.i] in "|)/":
                 return items
             items.append(self.item())
             if isinstance(items[-1], Result):
                 self.skip()
-                if self.i < len(self.s) and self.s[self.i] not in "|)":
+                if self.i < len(self.s) and self.s[self.i] not in "|)/":
                     error(self.line, "nothing can follow `=> ...`")
                 return items
 
@@ -711,6 +737,7 @@ class BodyParser:
             self.i = m.end() - 1
         if self.take("("):
             alts = self.alts()
+            ordered = self.ordered
             if not self.take(")"):
                 error(self.line, "expected )")
             suffix = ""
@@ -719,6 +746,9 @@ class BodyParser:
                 self.i += 1
             g = Group(alts, suffix, line)
             g.cap = group_cap
+            g.ordered = ordered
+            if ordered and (suffix or group_cap or len(alts) != 2):
+                error(line, "an ordered choice is `( A / B )`")
             while suffix == "*":
                 self.skip()
                 m = re.compile(r"(recover|else):\s*(\w+)").match(s, self.i)
@@ -896,6 +926,8 @@ def read_grammar(filename, tokens):
             k = body.index(":")
             p = BodyParser(body[k+1:], i + 2 + body.count("\n", 0, k), tokens)
             alts = p.alts()
+            if p.ordered:
+                error(i + 1, "an ordered choice is a group, `( A / B )`")
             p.skip()
             if p.i != len(p.s):
                 error(p.line, "unexpected `%s`" % p.s[p.i])
@@ -974,7 +1006,8 @@ class Generator:
             if isinstance(it, Call):
                 r = self.rules.get(it.name)
                 optional = r is not None and r.nullable and not it.suffix
-                alone = (rule_top or loop) and consuming == [it]
+                alone = (rule_top or loop) and consuming == [it] \
+                    and not any(isinstance(x, Result) for x in items)
                 it.propagate = optional and top and not alone \
                     and consuming[:1] == [it]
                 it.required = optional and not alone and not it.propagate
@@ -1195,12 +1228,13 @@ class Generator:
         return depth
 
     def starts_with_pattern(self, items):
-        """Does the alternative start with a positive token pattern?"""
+        """Does the alternative start with a positive token pattern, or with
+        `&rule`?"""
         for it in items:
             if isinstance(it, Mark):
                 continue
-            return isinstance(it, Pred) and bool(it.pattern) and not it.neg \
-                and not has_value(it)
+            return isinstance(it, Pred) and not it.neg and (it.pattern
+                and not has_value(it) or it.name in self.rules)
         return False
 
     def leading_preds(self, items):
@@ -1226,8 +1260,8 @@ class Generator:
         res = []
         for n, alt in enumerate(alts):
             preds = self.leading_preds(alt)
-            # An alternative that starts with a token pattern is tested by
-            # that pattern and its other leading predicates
+            # An alternative that starts with a token pattern or `&rule` is
+            # tested by that and its other leading predicates
             later = [] if self.starts_with_pattern(alt) else alts[n+1:]
             depth = None
             for k in range(1, MAX_LOOKAHEAD + 1):
@@ -2253,9 +2287,9 @@ class Generator:
                 self.conflicts.append(msg)
             else:
                 self.listed.append("%s, by %s" % (msg, kind))
-        elif kind == "predicate":
-            self.listed.append("%s (line %d): %s, by predicate"
-                % (where, line, what))
+        elif kind in ("predicate", "ordered"):
+            self.listed.append("%s (line %d): %s, by %s"
+                % (where, line, what, kind))
 
     def check_choice(self, alts, cont, exit, where, line):
         """The alternatives `alts`, in order; `cont(A, states)`: can what
@@ -2330,8 +2364,11 @@ class Generator:
                 inner = [(items, n if it.suffix == "*" else n + 1)] + path
                 cont = lambda A, js, inner=inner: self.cont_full(owner, inner,
                     A, js)
-                self.check_choice(it.alts, cont, after if it.suffix else None,
-                    where + ", group", it.line)
+                if it.ordered:
+                    self.note("ordered", None, where, it.line, "( A / B )")
+                else:
+                    self.check_choice(it.alts, cont, after if it.suffix
+                        else None, where + ", group", it.line)
                 for alt in it.alts:
                     self.check_items(alt, inner, owner, where)
 
@@ -2793,8 +2830,13 @@ class Generator:
             deref = self.list_type(self.call_type(it.name))[1]
             v = it.cap or "_v"
             if not it.cap:
-                error(it.line, "a list needs a name: `x=%s%s`"
-                    % (it.name, it.suffix))
+                # The values are not kept
+                if it.suffix != "*" or it.name not in self.rules \
+                        or not self.rules[it.name].nullable:
+                    error(it.line, "a list needs a name: `x=%s%s`"
+                        % (it.name, it.suffix))
+                self.emit(indent, "while (%s) {}" % call)
+                return
             self.emit(indent, "list_new(m_a, %s);" % v)
             elem = "*_e" if deref else "_e"
             if it.suffix == "%":
@@ -2847,6 +2889,9 @@ class Generator:
         if g.cap and not g.suffix:
             error(g.line, "`%s=( ... )` without `?` or `*` is always true"
                 % g.cap)
+        if g.ordered:
+            self.gen_ordered(g, indent, r, caps)
+            return
         if g.suffix == "*" and g.cap:
             self.gen_list_group(g, decisions, conds, indent)
             return
@@ -2873,6 +2918,50 @@ class Generator:
         else:
             self.gen_chain(g.alts, decisions, conds, indent,
                 "unsup(%d);" % g.line, r, caps, g.line)
+
+    def gen_ordered(self, g, indent, r, caps):
+        """`( A / B )`: A; if it does not parse, B from the same token"""
+        a, b = g.alts
+        self.emit(indent, "{")
+        k = indent + 1
+        self.emit(k, "size_t _b = i, _f = SIZE_MAX, _t = try_start;")
+        self.emit(k, "try_start = i;")
+        self.emit(k, "try {")
+        rest = [it for it in a if not isinstance(it, (Mark, Pred))]
+        if len(rest) == 1 and isinstance(rest[0], Call) and not rest[0].cap \
+                and not rest[0].suffix and rest[0].name in self.rules \
+                and self.rules[rest[0].name].nullable:
+            # A null value is a failure too
+            self.emit(k + 1, "auto _r = %s;" % self.call_expr(rest[0]))
+            self.emit(k + 1, "if (_r) {")
+            self.emit(k + 2, "try_start = _t;")
+            self.emit(k + 2, "return _r;")
+            self.emit(k + 1, "}")
+        else:
+            mark = len(self.out)
+            if not self.gen_seq(a, k + 1, False, r, caps):
+                error(g.line, "the first alternative of `( A / B )` has to "
+                    "return the value")
+            # Before each `return` of A: the choice is over
+            for j in range(mark, len(self.out)):
+                line = self.out[j]
+                if line.lstrip().startswith("return "):
+                    pad = line[:len(line) - len(line.lstrip())]
+                    self.out[j] = pad + "try_start = _t;\n" + line
+        self.emit(k, "} catch (const LLUnsupported &) {")
+        self.emit(k + 1, "_f = i;")
+        self.emit(k, "}")
+        self.emit(k, "try_start = _t;")
+        self.emit(k, "i = _b;")
+        self.emit(k, "try {")
+        if not self.gen_seq(b, k + 1, False, r, caps):
+            error(g.line, "the second alternative of `( A / B )` has to "
+                "return the value")
+        self.emit(k, "} catch (const LLUnsupported &) {")
+        self.emit(k + 1, "if (_f != SIZE_MAX && i < _f) i = _f;")
+        self.emit(k + 1, "throw;")
+        self.emit(k, "}")
+        self.emit(indent, "}")
 
     def gen_list_group(self, g, decisions, conds, indent):
         """`x=( A | B )*`, with `recover:` and `else:`"""
@@ -3040,7 +3129,7 @@ class Generator:
                 if not subs:
                     continue
                 parts = []
-                if extra:
+                if extra and not always:
                     parts.append(extra)
                 if not always:
                     cs = [self.trie_cond(s, 1) for s in subs]
@@ -3156,6 +3245,11 @@ class Generator:
     def generate(self, source):
         self.emit(0, "// Generated by llgen.py from %s; do not edit." % source)
         self.emit(0, "// Member functions of the parser, one per rule.")
+        self.emit(0, "")
+        self.emit(1, "// The token at which the first alternative of the innermost "
+            "`( A / B )`")
+        self.emit(1, "// started, if any")
+        self.emit(1, "size_t try_start = SIZE_MAX;")
         self.emit(0, "")
         self.emit(1, "// A name: TK_NAME or a keyword that can be a name (%keyword)")
         self.emit(1, "static bool is_name(int t) {")
