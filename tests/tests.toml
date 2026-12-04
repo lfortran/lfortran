@@ -7071,6 +7071,13 @@ column = 10
 options = "--cpp"
 
 [[test]]
+filename = "lookup_name7.F90"
+lookup_name = true
+line = 4
+column = 11
+options = "--cpp -DYY=y"
+
+[[test]]
 filename = "errors/func_parameter_type.f90"
 asr = true
 

@@ -270,12 +270,13 @@ struct LocationManager {
                 }
             } else {
                 // many to many interval
-                if (in_pos == file.in_start0[interval0+1]-1 || show_last) {
-                    // The end of the interval in "out" code
-                    // Return the end of the interval in "in" code
-                    pos = file.out_start0[interval0]+file.out_start0[interval0]-1;
+                if (in_pos == file.in_start0[interval0]
+                        + file.in_size0[interval0] - 1 || show_last) {
+                    // The end of the interval in "in" code
+                    // Return the end of the interval in "out" code
+                    pos = out_end0 > 0 ? out_end0-1 : 0;
                 } else {
-                    // Otherwise return the beginning of the interval in "in"
+                    // Otherwise return the beginning of the interval in "out"
                     pos = file.out_start0[interval0];
                 }
             }
