@@ -1358,18 +1358,8 @@ class PRIFInterface {
             if (!ASR::is_a<ASR::Variable_t>(*s)) return;
             ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(s);
             if (!ASR::is_a<ASR::StructType_t>(*v->m_type) || v->m_type_declaration == nullptr) return;
-            ASR::symbol_t *decl = ASRUtils::symbol_get_past_external(v->m_type_declaration);
-            if (!ASR::is_a<ASR::Struct_t>(*decl)) return;
-            ASR::Struct_t *st = ASR::down_cast<ASR::Struct_t>(decl);
-            if (std::string(st->m_name) != "team_type") return;
-            SymbolTable *p = st->m_symtab->parent;
-            if (p == nullptr || p->asr_owner == nullptr) return;
-            ASR::asr_t *owner = p->asr_owner;
-            if (!ASR::is_a<ASR::symbol_t>(*owner) ||
-                    !ASR::is_a<ASR::Module_t>(*ASR::down_cast<ASR::symbol_t>(owner))) return;
-            if (std::string(ASR::down_cast<ASR::Module_t>(
-                    ASR::down_cast<ASR::symbol_t>(owner))->m_name)
-                    != "lfortran_intrinsic_iso_fortran_env") return;
+            if (!ASRUtils::is_iso_fortran_env_team_type_symbol(unit.m_symtab,
+                    v->m_type_declaration)) return;
             convert_team_type(loc, e);
         }
 
@@ -3208,6 +3198,7 @@ class CoarrayPrifReplacer : public ASR::BaseExprReplacer<CoarrayPrifReplacer> {
                 ASR::expr_t *call = prif.make_prif_num_images_call(x->base.base.loc, x->m_type);
                 *current_expr = call;
             } else if (intrinsic_name == "GetTeam") {
+                // m_args[0] is the hidden team_type; [1] is the optional level
                 ASR::expr_t *level = x->n_args >= 2 ? x->m_args[1] : nullptr;
                 *current_expr = prif.make_prif_get_team_call_expr(x->base.base.loc, level);
             } else if (intrinsic_name == "ThisImage") {
