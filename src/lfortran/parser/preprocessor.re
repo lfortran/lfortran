@@ -282,17 +282,21 @@ void skip_blanks(unsigned char *&cur) {
     while (*cur == ' ' || *cur == '\t' || *cur == '\v' || *cur == '\r') cur++;
 }
 
-// Skips the blanks and /* */ comments (`directive_space`) at `cur`
-void skip_directive_space(unsigned char *&cur) {
+// Skips the blanks and /* */ comments (`directive_space`) at `cur`. Returns
+// the start of a comment that is not terminated (`cur` is then at the end of
+// the input), or nullptr.
+unsigned char *skip_directive_space(unsigned char *&cur) {
     for (;;) {
         if (*cur == ' ' || *cur == '\t' || *cur == '\v' || *cur == '\r') {
             cur++;
         } else if (cur[0] == '/' && cur[1] == '*') {
+            unsigned char *comment = cur;
             cur += 2;
             while (*cur != '\0' && !(cur[0] == '*' && cur[1] == '/')) cur++;
-            if (*cur != '\0') cur += 2;
+            if (*cur == '\0') return comment;
+            cur += 2;
         } else {
-            return;
+            return nullptr;
         }
     }
 }
@@ -309,10 +313,17 @@ unsigned char *identifier_end(unsigned char *name) {
 // starts at `cur` just after its `(`, into `args` as cpp does: a
 // comma-separated list of distinct identifiers, separated by blanks and
 // comments. Returns "" with `cur` just after the closing `)`, or the error in
-// the list with `cur` at the offending parameter or character.
+// the list with `cur` at the offending parameter, character or comment.
 std::string parse_macro_parameters(unsigned char *&cur,
         std::vector<std::string> &args) {
-    skip_directive_space(cur);
+    // Skips the directive space at `cur`, or moves `cur` to the start of an
+    // unterminated comment there and returns false
+    auto skip_space = [&cur]() {
+        unsigned char *comment = skip_directive_space(cur);
+        if (comment != nullptr) cur = comment;
+        return comment == nullptr;
+    };
+    if (!skip_space()) return "Unterminated comment";
     while (*cur != ')') {
         unsigned char *arg_end = identifier_end(cur);
         if (arg_end == cur) return "syntax error in macro parameter list";
@@ -322,10 +333,10 @@ std::string parse_macro_parameters(unsigned char *&cur,
         }
         args.push_back(arg);
         cur = arg_end;
-        skip_directive_space(cur);
+        if (!skip_space()) return "Unterminated comment";
         if (*cur == ',') {
             cur++;
-            skip_directive_space(cur);
+            if (!skip_space()) return "Unterminated comment";
             if (*cur == ')') return "syntax error in macro parameter list";
         } else if (*cur != ')') {
             return "syntax error in macro parameter list";
