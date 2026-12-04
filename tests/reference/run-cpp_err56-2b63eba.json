@@ -1,0 +1,13 @@
+{
+    "basename": "run-cpp_err56-2b63eba",
+    "cmd": "lfortran --no-color {infile}",
+    "infile": "tests/errors/cpp_err56.f90",
+    "infile_hash": "21d54d5a159b0d5ce8ff1f8eff890c1a11dab02fa14a7e0bc5a0cdbd",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "run-cpp_err56-2b63eba.stderr",
+    "stderr_hash": "7f2f150447008f18b1a39f494fd9cb4f95918742e430d004ebb70da6",
+    "returncode": 1
+}

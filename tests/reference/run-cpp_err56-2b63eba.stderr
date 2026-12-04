@@ -1,0 +1,5 @@
+runtime error: Runtime error: Array 'a' index out of bounds. Tried to access index 5 of dimension 1, but valid range is 1 to 3.
+  --> tests/errors/cpp_err56.f90:12:10
+   |
+12 | print *, LONGNAME IDX
+   |          ^^^^^^^^^^^^
