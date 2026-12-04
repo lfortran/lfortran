@@ -158,31 +158,6 @@ void *arena_alloc_zero(Arena *arena, size_t size) {
     return p;
 }
 
-void *arena_realloc(Arena *arena, void *ptr, size_t old_size, size_t new_size) {
-    assert(arena);
-    assert(ptr || old_size == 0);
-    size_t old_aligned = (old_size + ARENA_ALIGNMENT - 1) & ~(size_t)(ARENA_ALIGNMENT - 1);
-    size_t new_aligned = (new_size + ARENA_ALIGNMENT - 1) & ~(size_t)(ARENA_ALIGNMENT - 1);
-    if (ptr && (char *)ptr + old_aligned == arena->current_ptr) {
-        // The most recent allocation: resize it in place if the chunk has room
-        if (new_aligned <= old_aligned) {
-            arena->current_ptr -= old_aligned - new_aligned;
-            arena->remaining_in_chunk += old_aligned - new_aligned;
-            return ptr;
-        }
-        if (new_aligned - old_aligned <= arena->remaining_in_chunk) {
-            arena->current_ptr += new_aligned - old_aligned;
-            arena->remaining_in_chunk -= new_aligned - old_aligned;
-            return ptr;
-        }
-    }
-    void *p = arena_alloc(arena, new_size);
-    if (ptr) {
-        base_memcpy(p, ptr, old_size < new_size ? old_size : new_size);
-    }
-    return p;
-}
-
 arena_pos_t arena_get_pos(Arena *arena) {
     assert(arena);
     return (arena_pos_t){

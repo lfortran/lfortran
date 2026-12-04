@@ -145,7 +145,9 @@ static int tokset_m(int t, int m)
     } else {
         IntList l = {0};
         IntList_push_back(perm, &l, t);
-        for (int v = 0; v < syms[t].nvalue; v++) IntList_push_back(perm, &l, syms[t].value[v]);
+        for (size_t v = 0; v < syms[t].values.size; v++) {
+            IntList_push_back(perm, &l, syms[t].values.data[v]);
+        }
         r = label_of_syms(l.data, l.size);
     }
     toksets[m][t] = r;
@@ -240,6 +242,13 @@ typedef struct {
 DEFINE_VECTOR_FOR_TYPE(State, StateList)
 DEFINE_VECTOR_FOR_TYPE(ChainNode, ChainNodes)
 
+// An alternative of a negated pattern: a token set for each position
+typedef struct {
+    int *alt;
+    int len;
+} NegAlt;
+DEFINE_VECTOR_FOR_TYPE(NegAlt, NegAlts)
+
 typedef struct Auto Auto;
 struct Auto {
     int key;
@@ -262,9 +271,7 @@ struct Auto {
     int root;           // the id of the root sequence
     int opens, closes, stops, eof;
     // K_NEG
-    int nneg;
-    int **negalts;
-    int *neglens;
+    NegAlts negs;
 };
 
 static int nkeys;
@@ -445,7 +452,7 @@ static void neg_trans(Auto *A, const int *S, int len, TList *out)
     IntList_push_back(perm, &rs, L_ALL);
     for (int p = 0; p < len; p += 2) {
         IntList one = {0};
-        IntList_push_back(perm, &one, A->negalts[S[p]][S[p+1]]);
+        IntList_push_back(perm, &one, A->negs.data[S[p]].alt[S[p+1]]);
         IntList nr = {0};
         for (int j = 0; j < (int)rs.size; j++) {
             int x = L_and(rs.data[j], one.data[0]);
@@ -461,8 +468,8 @@ static void neg_trans(Auto *A, const int *S, int len, TList *out)
         bool matched = false;
         for (int p = 0; p < len; p += 2) {
             int k = S[p], pos = S[p+1];
-            if (L_sub(r, A->negalts[k][pos])) {
-                if (pos + 1 == A->neglens[k]) {
+            if (L_sub(r, A->negs.data[k].alt[pos])) {
+                if (pos + 1 == A->negs.data[k].len) {
                     matched = true;
                 } else {
                     IntList_push_back(perm, &nxt, k);
@@ -495,7 +502,7 @@ static void look_norm(IntList *st, int from, IntList *outst)
 {
     int k = from;
     while (k < (int)st->size && st->data[k] >= 0
-            && st->data[k] % 4096 >= look_seq(st->data[k] / 4096)->n) {
+            && st->data[k] % 4096 >= (int)look_seq(st->data[k] / 4096)->items.size) {
         k++;
     }
     outst->size = 0;
@@ -520,7 +527,7 @@ static int look_first(Auto *A, LookItem *item)
         default: {
             int r = 0;
             for (int k = 0; k < item->nalts; k++) {
-                r = L_or(r, look_first(A, &item->alts[k]->items[0]));
+                r = L_or(r, look_first(A, &item->alts[k]->items.data[0]));
             }
             return r;
         }
@@ -580,13 +587,13 @@ static void look_start(Auto *A, LookItem *item, IntList *cont, LList *out)
     int taken = 0;
     for (int k = 0; k < item->nalts; k++) {
         LookSeq *alt = item->alts[k];
-        int f = look_first(A, &alt->items[0]);
+        int f = look_first(A, &alt->items.data[0]);
         int region = L_minus(f, taken);
         taken = L_or(taken, f);
         IntList c2 = {0};
         cons(&c2, frame_seq(alt->id, 1), cont, 0);
         LList sub = {0};
-        look_start(A, &alt->items[0], &c2, &sub);
+        look_start(A, &alt->items.data[0], &c2, &sub);
         for (int j = 0; j < (int)sub.size; j++) {
             int l = L_and(sub.data[j].label, region);
             if (!l) continue;
@@ -626,7 +633,7 @@ static void look_trans(Auto *A, IntList *stack, LList *out)
         return;
     }
     int sid = top / 4096, pos = top % 4096;
-    LookItem *item = &look_seq(sid)->items[pos];
+    LookItem *item = &look_seq(sid)->items.data[pos];
     IntList after = {0};
     cons(&after, frame_seq(sid, pos + 1), stack, 1);
     if (!item->suffix) {
@@ -769,10 +776,10 @@ static Auto *const_accept(void)
 static int chain_add(Auto *A, Trie *t)
 {
     int me = (int)A->nodes.size;
-    ChainNodes_push_back(perm, &A->nodes, (ChainNode){t->n, t->keys,
-        arena_new_array(perm, int, t->n), t->end});
-    for (int k = 0; k < t->n; k++) {
-        int kid = chain_add(A, t->subs[k]);
+    ChainNodes_push_back(perm, &A->nodes, (ChainNode){(int)t->keys.size, t->keys.data,
+        arena_new_array(perm, int, t->keys.size), t->end});
+    for (int k = 0; k < (int)t->keys.size; k++) {
+        int kid = chain_add(A, t->subs.data[k]);
         A->nodes.data[me].kids[k] = kid;
     }
     return me;
@@ -891,18 +898,13 @@ static Auto *negation(Pattern **patterns, int npatterns, int m)
     IntList S = {0};
     for (int p = 0; p < npatterns; p++) {
         for (int a = 0; a < patterns[p]->nalts; a++) {
-            int k = A->nneg++;
-            A->negalts = arena_realloc(perm, A->negalts, (size_t)k * sizeof(int *),
-                (size_t)A->nneg * sizeof(int *));
-            A->neglens = arena_realloc(perm, A->neglens, (size_t)k * sizeof(int),
-                (size_t)A->nneg * sizeof(int));
             int len = patterns[p]->lens[a];
-            A->negalts[k] = arena_new_array(perm, int, (len ? len : 1));
+            int *alt = arena_new_array(perm, int, len);
             for (int j = 0; j < len; j++) {
-                A->negalts[k][j] = tokset_m(patterns[p]->alts[a][j], m);
+                alt[j] = tokset_m(patterns[p]->alts[a][j], m);
             }
-            A->neglens[k] = len;
-            IntList_push_back(perm, &S, k);
+            IntList_push_back(perm, &S, (int)A->negs.size);
+            NegAlts_push_back(perm, &A->negs, (NegAlt){alt, len});
             IntList_push_back(perm, &S, 0);
         }
     }
@@ -928,11 +930,8 @@ static Auto *look_automaton(Lookahead *la, int deeper, int m)
     LookSeq *root = arena_new_zero(perm, LookSeq);
     root->id = G.nlookseqs++;
     PtrList_push_back(perm, &G.lookseqs, root);
-    root->items = arena_new_zero(perm, LookItem);
-    root->items[0].kind = LK_GROUP;
-    root->items[0].alts = la->alts;
-    root->items[0].nalts = la->nalts;
-    root->n = 1;
+    LookItemList_push_back(perm, &root->items, (LookItem){.kind = LK_GROUP,
+        .alts = la->alts, .nalts = la->nalts});
     A->root = root->id;
     IntList st = {0}, ns = {0};
     IntList_push_back(perm, &st, frame_seq(root->id, 0));
@@ -1042,8 +1041,8 @@ static Auto *test_automaton(const Seq *seq, Alt *alt, bool negative_too,
     IntList npos = {0};
     PtrList npats = {0};
     int pos = 0;
-    for (int j = 0; j < alt->n; j++) {
-        Item *it = alt->items[j];
+    for (int j = 0; j < (int)alt->items.size; j++) {
+        Item *it = alt->items.data[j];
         if (it->kind == IT_MARK) continue;
         if (it->kind == IT_TOK && !it->optional) {
             pos++;
@@ -1281,8 +1280,8 @@ ISet ends_seq(Alt *items, int n, Auto *A, int s)
 {
     ISet cur = set1(s);
     ISetB out = {0};
-    for (int k = n; k < items->n; k++) {
-        Item *it = items->items[k];
+    for (int k = n; k < (int)items->items.size; k++) {
+        Item *it = items->items.data[k];
         if (it->kind == IT_RESULT) {
             // The rule returns
             for (int j = 0; j < cur.n; j++) IntList_push_back(perm, &out, RET(cur.a[j]));
@@ -1606,8 +1605,8 @@ static Auto *constrained(Auto *A, Alt *alt)
     if (v) return (Auto *)*v;
     PtrList parts = {0};
     int pos = 0;
-    for (int j = 0; j < alt->n; j++) {
-        Item *it = alt->items[j];
+    for (int j = 0; j < (int)alt->items.size; j++) {
+        Item *it = alt->items.data[j];
         if (it->kind == IT_MARK) continue;
         if (it->kind == IT_TOK && !it->optional) {
             pos++;
@@ -1717,8 +1716,8 @@ static PtrList conflicts, listed;
 
 static bool has_preds(Alt *alt)
 {
-    for (int j = 0; j < alt->n; j++) {
-        Item *it = alt->items[j];
+    for (int j = 0; j < (int)alt->items.size; j++) {
+        Item *it = alt->items.data[j];
         if (it->kind == IT_PRED) return true;
         if (it->kind != IT_MARK && !(it->kind == IT_TOK && !it->optional)) {
             return false;
@@ -1731,8 +1730,8 @@ static bool has_preds(Alt *alt)
 // itself whether it starts?
 static bool by_hand(Alt *alt)
 {
-    for (int j = 0; j < alt->n; j++) {
-        Item *it = alt->items[j];
+    for (int j = 0; j < (int)alt->items.size; j++) {
+        Item *it = alt->items.data[j];
         if (it->kind == IT_MARK || it->kind == IT_PRED) continue;
         if (it->kind == IT_CALL && syms[it->name].ext) {
             Extern *ext = syms[it->name].ext;
@@ -1954,11 +1953,11 @@ static Wit *wit_name(int name, Auto *A, int s, int t, int budget);
 
 static Wit *wit_seq1(Alt *items, int n, Auto *A, int s, int t, int budget)
 {
-    if (n >= items->n || items->items[n]->kind == IT_RESULT) {
-        if (n < items->n) return t == RET(s) ? wit_of(NULL) : wit_none();
+    if (n >= (int)items->items.size || items->items.data[n]->kind == IT_RESULT) {
+        if (n < (int)items->items.size) return t == RET(s) ? wit_of(NULL) : wit_none();
         return s == t ? wit_of(NULL) : wit_none();
     }
-    Item *it = items->items[n];
+    Item *it = items->items.data[n];
     ISet ends = ends_item(it, A, s);
     int *order = sorted_states(ends);
     for (int k = 0; k < ends.n; k++) {
@@ -2249,7 +2248,7 @@ static char *spell(Wit *w)
         else if (!base_strcmp(name, "TK_LABEL")) strbuf_append_cstr(perm, &b, "10");
         else if (!base_strcmp(name, "TK_DEF_OP")) strbuf_append_cstr(perm, &b, ".op.");
         else if (!base_strcmp(name, "END_OF_FILE")) strbuf_append_cstr(perm, &b, "<end>");
-        else if (alias >= 0) strbuf_append_cstr(perm, &b, G.alias_text[alias]);
+        else if (alias >= 0) strbuf_append_cstr(perm, &b, G.aliases.data[alias].text);
         else if (!base_strncmp(name, "KW_", 3)) {
             for (const char *p = name + 3; *p; p++) {
                 char ch = *p;
@@ -2311,10 +2310,10 @@ static bool witness(void *ctx)
 // the test of the rule, which every input of the rule passes.
 static bool own_test(Alt *alt, int n)
 {
-    Item *p = alt->items[n];
+    Item *p = alt->items.data[n];
     if (p->name < 0 || !syms[p->name].rule) return false;
-    for (int j = n + 1; j < alt->n; j++) {
-        Item *it = alt->items[j];
+    for (int j = n + 1; j < (int)alt->items.size; j++) {
+        Item *it = alt->items.data[j];
         if (it->kind == IT_MARK) continue;
         return it->kind == IT_CALL && it->name == p->name && !it->suffix;
     }
@@ -2343,8 +2342,8 @@ static void complete(SeqSet seqs, Alt *alt, Alt **alts, Decision *decisions,
 {
     bool any = false;
     if (has_preds(alt)) {
-        for (int n = 0; n < alt->n && !any; n++) {
-            Item *it = alt->items[n];
+        for (int n = 0; n < (int)alt->items.size && !any; n++) {
+            Item *it = alt->items.data[n];
             any = it->kind == IT_PRED && !it->neg && !own_test(alt, n);
         }
     }
@@ -2376,8 +2375,8 @@ static void complete(SeqSet seqs, Alt *alt, Alt **alts, Decision *decisions,
 
 static int alt_line(Alt *alt, int line)
 {
-    for (int j = 0; j < alt->n; j++) {
-        if (alt->items[j]->line) return alt->items[j]->line;
+    for (int j = 0; j < (int)alt->items.size; j++) {
+        if (alt->items.data[j]->line) return alt->items.data[j]->line;
     }
     return line;
 }
@@ -2439,8 +2438,8 @@ static SeqSet single_seqs(int t, bool with_end)
 
 static void check_items(Alt *items, Path *path, int owner, const char *where)
 {
-    for (int n = 0; n < items->n; n++) {
-        Item *it = items->items[n];
+    for (int n = 0; n < (int)items->items.size; n++) {
+        Item *it = items->items.data[n];
         if (it->kind == IT_RESULT) break;
         Path *rest = cons_path(items, n + 1, path);
         Cont after = {C_PATH, owner, rest};
@@ -2517,16 +2516,16 @@ static void find_sites(Alt *items, Path *path, int owner, Path *loop)
 {
     int nconsuming = 0;
     Item *only = NULL;
-    for (int j = 0; j < items->n; j++) {
-        ItemKind k = items->items[j]->kind;
+    for (int j = 0; j < (int)items->items.size; j++) {
+        ItemKind k = items->items.data[j]->kind;
         if (k != IT_MARK && k != IT_PRED && k != IT_RESULT) {
             nconsuming++;
-            only = items->items[j];
+            only = items->items.data[j];
         }
     }
     bool alone_possible = nconsuming == 1;
-    for (int n = 0; n < items->n; n++) {
-        Item *it = items->items[n];
+    for (int n = 0; n < (int)items->items.size; n++) {
+        Item *it = items->items.data[n];
         if (it->kind == IT_RESULT) break;
         if (it->kind == IT_CALL) {
             Path *after;
@@ -2559,8 +2558,8 @@ static void find_sites(Alt *items, Path *path, int owner, Path *loop)
                     g->alts[0] = ga;
                     g->nalts = 1;
                     alt_push(tail, g);
-                    for (int j = n + 1; j < items->n; j++) {
-                        alt_push(tail, items->items[j]);
+                    for (int j = n + 1; j < (int)items->items.size; j++) {
+                        alt_push(tail, items->items.data[j]);
                     }
                     *imap_insert(&sep_tails, key, 2, NULL) = (intptr_t)tail;
                 }
@@ -2591,7 +2590,7 @@ static void find_sites(Alt *items, Path *path, int owner, Path *loop)
             // null exit have to pass too
             PtrList preds = {0};
             for (int j = n - 1; j >= 0; j--) {
-                Item *p = items->items[j];
+                Item *p = items->items.data[j];
                 if (p->kind == IT_PRED) PtrList_push_back(perm, &preds, p);
                 else if (p->kind != IT_MARK) break;
             }
@@ -2623,10 +2622,14 @@ int check_grammar(void)
     uint64_t *zero = arena_new_array_zero(perm, uint64_t, W);
     label_intern(zero);     // 0: the empty set
     IntList all = {0};
-    for (int k = 0; k < G.ntokens; k++) IntList_push_back(perm, &all, G.token_syms[k]);
+    for (size_t k = 0; k < G.tokens.size; k++) {
+        IntList_push_back(perm, &all, G.tokens.data[k].sym);
+    }
     for (int v = 0; v < (int)value_bases.size; v++) {
         SymInfo *b = &syms[value_bases.data[v]];
-        for (int k = 0; k < b->nvalue; k++) IntList_push_back(perm, &all, b->value[k]);
+        for (size_t k = 0; k < b->values.size; k++) {
+            IntList_push_back(perm, &all, b->values.data[k]);
+        }
     }
     L_ALL = label_of_syms(all.data, all.size);
     for (int m = 0; m < 2; m++) {

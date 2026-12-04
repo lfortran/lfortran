@@ -28,9 +28,7 @@ Alt *new_alt(void)
 
 void alt_push(Alt *a, Item *it)
 {
-    a->items = arena_realloc(perm, a->items, (size_t)a->n * sizeof(Item *),
-        (size_t)(a->n + 1) * sizeof(Item *));
-    a->items[a->n++] = it;
+    ItemList_push_back(perm, &a->items, it);
 }
 
 bool has_value(const Item *pred)
@@ -113,26 +111,21 @@ static bool starts_with(const char *s, const char *prefix)
 
 static void add_alias(const char *text, int s)
 {
-    for (int k = 0; k < G.nalias; k++) {
-        if (base_strcmp(G.alias_text[k], text) == 0) {
-            G.alias_sym[k] = s;
+    for (size_t k = 0; k < G.aliases.size; k++) {
+        if (base_strcmp(G.aliases.data[k].text, text) == 0) {
+            G.aliases.data[k].sym = s;
             return;
         }
     }
-    G.alias_text = arena_realloc(perm, G.alias_text,
-        (size_t)G.nalias * sizeof(char *), (size_t)(G.nalias + 1) * sizeof(char *));
-    G.alias_sym = arena_realloc(perm, G.alias_sym, (size_t)G.nalias * sizeof(int),
-        (size_t)(G.nalias + 1) * sizeof(int));
-    G.alias_text[G.nalias] = xstrdup(text);
-    G.alias_sym[G.nalias++] = s;
+    AliasList_push_back(perm, &G.aliases, (Alias){xstrdup(text), s});
 }
 
 static int find_alias(const char *text, size_t n)
 {
-    for (int k = 0; k < G.nalias; k++) {
-        if (base_strlen(G.alias_text[k]) == n
-                && base_strncmp(G.alias_text[k], text, n) == 0) {
-            return G.alias_sym[k];
+    for (size_t k = 0; k < G.aliases.size; k++) {
+        Alias *a = &G.aliases.data[k];
+        if (base_strlen(a->text) == n && base_strncmp(a->text, text, n) == 0) {
+            return a->sym;
         }
     }
     return -1;
@@ -141,8 +134,8 @@ static int find_alias(const char *text, size_t n)
 int alias_of_sym(int s)
 {
     int r = -1;
-    for (int k = 0; k < G.nalias; k++) {
-        if (G.alias_sym[k] == s) r = k;
+    for (int k = 0; k < (int)G.aliases.size; k++) {
+        if (G.aliases.data[k].sym == s) r = k;
     }
     return r;
 }
@@ -168,14 +161,8 @@ void read_tokens(const char *filename)
         size_t n = e ? (size_t)(e - p) + 1 : base_strlen(p);
         if (regex_match(re, p, (int)n, 0, caps)) {
             int t = sym(re_group(p, caps, 3));
-            G.token_syms = arena_realloc(perm, G.token_syms,
-                (size_t)G.ntokens * sizeof(int),
-                (size_t)(G.ntokens + 1) * sizeof(int));
-            G.token_values = arena_realloc(perm, G.token_values,
-                (size_t)G.ntokens * sizeof(char *),
-                (size_t)(G.ntokens + 1) * sizeof(char *));
-            G.token_syms[G.ntokens] = t;
-            G.token_values[G.ntokens++] = re_group(p, caps, 5);
+            TokenDeclList_push_back(perm, &G.tokens,
+                (TokenDecl){t, re_group(p, caps, 5)});
             syms[t].token = true;
             syms[t].member = re_group(p, caps, 2);
             char *alias = re_group(p, caps, 4);
@@ -196,12 +183,12 @@ char *tokens_header(const char *source)
     strbuf_append_cstr(perm, &b, "#define LFORTRAN_PARSER_TOKENS_H\n\n");
     strbuf_append_cstr(perm, &b, "enum yytokentype {\n");
     int n = 258;
-    for (int k = 0; k < G.ntokens; k++) {
-        if (G.token_values[k]) {
-            strbuf_printf(perm, &b, "    %s = %s,\n", syms[G.token_syms[k]].name,
-                G.token_values[k]);
+    for (size_t k = 0; k < G.tokens.size; k++) {
+        TokenDecl *t = &G.tokens.data[k];
+        if (t->value) {
+            strbuf_printf(perm, &b, "    %s = %s,\n", syms[t->sym].name, t->value);
         } else {
-            strbuf_printf(perm, &b, "    %s = %d,\n", syms[G.token_syms[k]].name, n++);
+            strbuf_printf(perm, &b, "    %s = %d,\n", syms[t->sym].name, n++);
         }
     }
     strbuf_append_cstr(perm, &b, "    // One more than the last token\n");
@@ -351,10 +338,7 @@ static LookSeq *bp_look_seq(BP *p)
         if (p->i < p->len && (p->s[p->i] == '*' || p->s[p->i] == '?')) {
             item.suffix = p->s[p->i++];
         }
-        seq->items = arena_realloc(perm, seq->items,
-            (size_t)seq->n * sizeof(LookItem),
-            (size_t)(seq->n + 1) * sizeof(LookItem));
-        seq->items[seq->n++] = item;
+        LookItemList_push_back(perm, &seq->items, item);
     }
 }
 
@@ -750,8 +734,8 @@ void read_grammar(const char *filename)
                     error_at(p.line, "unexpected `%c`", p.s[p.i]);
                 }
                 for (int a = 0; a < ext->nalts; a++) {
-                    for (int m = 0; m < ext->alts[a]->n; m++) {
-                        if (ext->alts[a]->items[m]->kind == IT_RESULT) {
+                    for (int m = 0; m < (int)ext->alts[a]->items.size; m++) {
+                        if (ext->alts[a]->items.data[m]->kind == IT_RESULT) {
                             error_at(j + 1, "a description has no `=>`");
                         }
                     }
@@ -832,9 +816,7 @@ void read_grammar(const char *filename)
                 op.tok = bp_token(&p);
                 char *action = re_group(l, caps, 4);
                 op.action = strip(action, base_strlen(action));
-                t->ops = arena_realloc(perm, t->ops, (size_t)t->nops * sizeof(Op),
-                    (size_t)(t->nops + 1) * sizeof(Op));
-                t->ops[t->nops++] = op;
+                OpList_push_back(perm, &t->ops, op);
                 j++;
             }
             PtrList_push_back(perm, &G.operators, t);

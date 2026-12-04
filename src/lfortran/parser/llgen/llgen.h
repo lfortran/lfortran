@@ -89,8 +89,7 @@ typedef struct {
     Lookahead *la;
     bool predicate;     // %predicate or %lookahead
     bool start;         // %start
-    int nvalue;         // the token conditions `T{...}` of the token
-    int *value;
+    IntList values;     // the token conditions `T{...}` of the token
     int base;           // for `T{...}`: T, else -1
 } SymInfo;
 
@@ -112,10 +111,12 @@ bool is_sep_token(int s);
 typedef enum { IT_TOK, IT_CALL, IT_GROUP, IT_PRED, IT_MARK, IT_RESULT } ItemKind;
 
 typedef struct Alt Alt;
+typedef struct Item Item;
+DEFINE_VECTOR_FOR_TYPE(Item *, ItemList)
 // A token pattern `&[ A B | C ]`: alternatives of symbols
 typedef struct { int nalts; int **alts; int *lens; } Pattern;
 
-typedef struct Item {
+struct Item {
     ItemKind kind;
     int line;
     int id;
@@ -134,11 +135,10 @@ typedef struct Item {
     bool neg;           // Pred
     Pattern *pattern;
     char *expr;         // Result
-} Item;
+};
 
 struct Alt {
-    Item **items;
-    int n;
+    ItemList items;
     bool prefer;
     int id;
 };
@@ -177,9 +177,9 @@ typedef struct {
     int nalts;
     char suffix;        // 0 * ?
 } LookItem;
+DEFINE_VECTOR_FOR_TYPE(LookItem, LookItemList)
 struct LookSeq {
-    LookItem *items;
-    int n;
+    LookItemList items;
     int id;
 };
 
@@ -196,22 +196,30 @@ typedef struct {
     int tok;
     char *action;
 } Op;
+DEFINE_VECTOR_FOR_TYPE(Op, OpList)
 typedef struct {
     int name, operand;
-    Op *ops;
-    int nops;
+    OpList ops;
 } OpTable;
+
+// A %token or %keyword: the token and its number (or NULL)
+typedef struct {
+    int sym;
+    char *value;
+} TokenDecl;
+DEFINE_VECTOR_FOR_TYPE(TokenDecl, TokenDeclList)
+
+// An alias: "(" -> TK_LPAREN
+typedef struct {
+    char *text;
+    int sym;
+} Alias;
+DEFINE_VECTOR_FOR_TYPE(Alias, AliasList)
 
 typedef struct {
     char *source;       // the file name, for messages
-    // %token and %keyword, in order: the token and its number (or NULL)
-    int ntokens;
-    int *token_syms;
-    char **token_values;
-    // Aliases: "(" -> TK_LPAREN
-    int nalias;
-    char **alias_text;
-    int *alias_sym;
+    TokenDeclList tokens;   // %token and %keyword, in order
+    AliasList aliases;
     PtrList rules;      // Rule*, in order
     IntList externs;    // the %extern names, in order
     IntList predicates;
@@ -267,10 +275,10 @@ typedef struct {
 
 // The tokens of a set of sequences as a tree
 typedef struct Trie Trie;
+DEFINE_VECTOR_FOR_TYPE(Trie *, TrieList)
 struct Trie {
-    int n;
-    int *keys;          // the symbols of the children, in order
-    Trie **subs;
+    IntList keys;       // the symbols of the children, in order
+    TrieList subs;
     bool end;           // END: anything can follow
 };
 Trie *trie(SeqSet seqs);

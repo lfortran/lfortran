@@ -60,22 +60,6 @@ void *arena_alloc(Arena *arena, size_t size);
 void *arena_alloc_zero(Arena *arena, size_t size);
 
 /**
- * @brief Resizes a block allocated from the arena.
- *
- * Returns a block of `new_size` bytes that starts with the first
- * min(old_size, new_size) bytes of `ptr`. If `ptr` is the most recent
- * allocation and its chunk has room, the block is resized in place;
- * otherwise a new block is allocated and the old one stays in the arena
- * until it is reset. `ptr` may be NULL when `old_size` is 0.
- *
- * @param arena A pointer to the arena.
- * @param ptr The block, as returned by the arena (or NULL).
- * @param old_size The size the block was allocated with.
- * @param new_size The new size.
- */
-void *arena_realloc(Arena *arena, void *ptr, size_t old_size, size_t new_size);
-
-/**
  * @brief Captures the current allocation position in the arena.
  *
  * @param arena A pointer to the arena.
