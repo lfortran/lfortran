@@ -201,7 +201,8 @@ int Tokenizer::lex_omp_directive(Allocator &al, YYSTYPE &yylval,
     // `&`, the directive continues on the next line, which must start with
     // the `!$omp` sentinel, optionally followed by `&`. With the `&` the text
     // continues right after it, otherwise after the following blanks. Blank
-    // lines and comment lines may appear between the continued lines.
+    // lines, comment lines and line markers may appear between the continued
+    // lines.
     std::string joined;
     bool continued = false;
     const unsigned char *line_start = tok;
@@ -213,7 +214,8 @@ int Tokenizer::lex_omp_directive(Allocator &al, YYSTYPE &yylval,
         unsigned int skipped_lines = 0;
         while (true) {
             while (is_omp_blank(*p)) p++;
-            if (*p != '\n' && !is_omp_comment_line(p)) break;
+            if (*p != '\n' && !is_omp_comment_line(p)
+                    && !is_line_marker(p)) break;
             while (*p != '\n' && *p != '\0') p++;
             if (*p != '\n') break;
             p++;
@@ -829,6 +831,8 @@ int Tokenizer::lex(Allocator &al, YYSTYPE &yylval, Location &loc, diag::Diagnost
             }
 
             "#" whitespace? "line" whitespace ignore_till_newline { line_num++; cur_line=cur; continue; }
+            // cpp line marker: `# N "file" flags` or `# N`
+            "#" whitespace? digit+ (whitespace ignore_till_newline | newline) { line_num++; cur_line=cur; continue; }
             "#" whitespace? "ifdef" whitespace ignore_till_newline {
                 Location loc; token_loc(loc);
                 diagnostics.tokenizer_warning_label(

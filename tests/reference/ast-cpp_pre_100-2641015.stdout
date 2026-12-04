@@ -1,0 +1,84 @@
+(TranslationUnit
+    [(Program
+        cpp_pre_100
+        (TriviaNode
+            [(EndOfLine)
+            (Comment
+                "! Line markers written by cpp or fypp (`# N \"file\" flags`, bare `# N`)"
+            )
+            (Comment
+                "! and `#line` directives are accepted silently, with and without --cpp."
+            )]
+            []
+        )
+        [(ImplicitNone
+            []
+            ()
+        )
+        (Declaration
+            (AttrType
+                TypeInteger
+                []
+                ()
+                ()
+                None
+            )
+            []
+            [(i
+            []
+            []
+            ()
+            ()
+            None
+            ())]
+            ()
+        )
+        (Assignment
+            0
+            i
+            1
+            ()
+        )
+        (Assignment
+            0
+            i
+            (+ i 1)
+            ()
+        )
+        (Assignment
+            0
+            i
+            (+ i 1)
+            ()
+        )
+        (Assignment
+            0
+            i
+            (+ i 1)
+            ()
+        )
+        (If
+            0
+            ()
+            (/= i 4)
+            [(ErrorStop
+                0
+                ()
+                ()
+                ()
+            )]
+            []
+            .true.
+            ()
+            ()
+            ()
+        )
+        (Print
+            0
+            ()
+            [i]
+            ()
+        )]
+        []
+    )]
+)
