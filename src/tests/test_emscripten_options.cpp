@@ -55,6 +55,24 @@ TEST_CASE("--fast-safe keeps optimizations and runtime checks")
         LCompilers::LCompilersException);
 }
 
+TEST_CASE("-D and -U options are kept in command line order")
+{
+    const char *argv[] = {"lfortran", "--cpp", "-DX", "-UX", "-U", "Y",
+        "input.f90", "-D", "Y=2", "-UZ", "-DX"};
+    LFortranCommandLineParser parser(11, argv);
+    REQUIRE_NOTHROW(parser.parse());
+    const std::vector<LCompilers::CPreprocessorMacroOption> &options
+        = parser.opts.compiler_options.c_preprocessor_macro_options;
+    REQUIRE(options.size() == 6);
+    const bool undefine[] = {false, true, true, false, true, false};
+    const char *text[] = {"X", "X", "Y", "Y=2", "Z", "X"};
+    for (size_t i = 0; i < options.size(); i++) {
+        INFO(i);
+        CHECK(options[i].undefine == undefine[i]);
+        CHECK(options[i].text == text[i]);
+    }
+}
+
 TEST_CASE("Emscripten settings accept attached and separated arguments")
 {
     const char *argv[] = {"lfortran", "--target=wasm32-unknown-emscripten",

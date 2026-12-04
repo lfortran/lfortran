@@ -1621,7 +1621,7 @@ TEST_CASE("cpp: -D and -U options apply in command line order") {
         {true, "A"}, {true, "B"}, {false, "B=2"}, {false, "C=1"},
         {true, " /* c */ C=1 "}, {false, "F(a)=a"}, {true, "F(a)"},
         {true, "__LFORTRAN__"}, {true, "__LINE__"}, {true, "__DATE__"},
-        {false, "__FILE__=1"}, {true, "__FILE__"}};
+        {false, "__FILE__=1"}, {true, "__FILE__"}, {false, "__TIME__=12"}};
     LCompilers::LFortran::CPreprocessor cpp(compiler_options);
     CHECK(cpp.macro_definitions.count("A") == 0);
     CHECK(cpp.macro_definitions["B"].expansion == "2");
@@ -1631,6 +1631,7 @@ TEST_CASE("cpp: -D and -U options apply in command line order") {
     CHECK(cpp.macro_definitions.count("__LINE__") == 0);
     CHECK(cpp.macro_definitions.count("__DATE__") == 0);
     CHECK(cpp.macro_definitions.count("__FILE__") == 0);
-    CHECK(cpp.macro_definitions.count("__TIME__") == 1);
+    // -D overrides a predefined macro, as in cpp
+    CHECK(cpp.macro_definitions["__TIME__"].expansion == "12");
     CHECK(cpp.macro_definitions.count("__VERSION__") == 1);
 }
