@@ -837,6 +837,11 @@ run = true
 options = "--fixed-form -E"
 
 [[test]]
+filename = "cpp_preprocess_only_lines4.F90"
+run = true
+options = "-E"
+
+[[test]]
 filename = "warnings/cpp_include_warn1.f90"
 asr_preprocess = true
 

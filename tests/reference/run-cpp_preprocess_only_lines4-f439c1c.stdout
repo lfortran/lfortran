@@ -1,0 +1,68 @@
+! The -E output keeps the lines of the source when a macro uses an argument
+! continued with `&` more than once: the surplus continuation lines at the
+! end of the expansion are joined, the lines before them keep their
+! continuations, so that the expansion has as many newlines as the invocation
+
+
+
+
+
+
+program cpp_preprocess_only_lines4
+implicit none
+integer :: i, j, k, m
+character(len=8) :: c
+character(len=12) :: d
+
+! GFortran's traditional-mode preprocessor joins these lines into `1 + & 2`
+i = 1 + &
+   2 + 1 + 2
+j = 1 + &
+   2 + 1 + 2 + 1 + 2
+k = 1 + & ! a comment
+   & 2 + 1 +  2
+i = i + 1 + &
+   2 +  3 + &
+   4 + 1 + 2 +  3 + 4
+j = j + 1 + &
+   2 + 1 + 2 + 3 + &
+   4 + 3 + 4
+k = k + 1 + &
+! a comment line
+   2 + 1 + 2
+c = 'ab&
+   &cd' // 'abcd'
+d = 'a!& b&
+   &c' // 'a!& bc'
+i = i + 1 + &
+   2 + 1 + 2 + 1 + 2 + 1 + 2
+j = j + 1 + &
+   2 + &
+   1 + 1 + 2 + 1 + 1 + 2 + 1 + 1
+k = k +  30 - 1 + &
+   2 + 1 + 2; i = i + 3 + &
+   4 + 3 + 4
+! An `!$` line is kept, as it is code with OpenMP, so the lines before it
+! are not joined and this expansion adds lines
+m = 1 + &
+!$   10 + &
+   2 + 1 + &
+!$   10 + &
+   2
+
+
+
+
+
+
+
+
+if (i /= 52) error stop
+if (j /= 42) error stop
+if (k /= 46) error stop
+if (c /= 'abcdabcd') error stop
+if (d /= 'a!& bca!& bc') error stop
+if (m /= 6) error stop
+if (64 /= 64) error stop
+print *, i, j, k, c, d
+end program
