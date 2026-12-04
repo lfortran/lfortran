@@ -3152,23 +3152,59 @@ namespace LCompilers {
             char_kind = llvm::ConstantInt::get(llvm::Type::getInt32Ty(context), 1);
         }
 
-        std::string runtime_func_name = "_lfortran_strcpy_alloc";
-        llvm::Function *fn = LLVM::get_or_declare_function(*module, runtime_func_name,
-                void_type,
-                {
-                    i8_ptr,
-                    i8_ptr->getPointerTo(),
-                    i64->getPointerTo(),
-                    i8, i8,
-                    i8_ptr,
-                    i64, i32
+        auto emit_strcpy_alloc_call = [&]() -> llvm::Value* {
+            std::string runtime_func_name = "_lfortran_strcpy_alloc";
+            llvm::Function *fn = LLVM::get_or_declare_function(*module, runtime_func_name,
+                    void_type,
+                    {
+                        i8_ptr,
+                        i8_ptr->getPointerTo(),
+                        i64->getPointerTo(),
+                        i8, i8,
+                        i8_ptr,
+                        i64, i32
+                    });
+            llvm::Value* allocator = get_allocator(module);
+            return builder->CreateCall(fn, {
+                allocator,
+                lhs_data, lhs_len,
+                is_lhs_allocatable, is_lhs_deferred,
+                rhs_data, rhs_len, char_kind});
+        };
+
+        if (!is_dest_deferred && !is_dest_allocatable) {
+            if (auto* ck_const = llvm::dyn_cast<llvm::ConstantInt>(char_kind);
+                ck_const && ck_const->getZExtValue() == 1) {
+                llvm::Value* dest_ptr = CreateLoad2(i8_ptr, lhs_data);
+                llvm::Value* dest_is_nonnull = builder->CreateICmpNE(
+                    dest_ptr, llvm::ConstantPointerNull::get(i8_ptr));
+                create_if_else(dest_is_nonnull, [&]() {
+                    llvm::Value* dest_len = CreateLoad2(i64, lhs_len);
+                    llvm::Value* zero = llvm::ConstantInt::get(i64, 0);
+                    llvm::Value* rhs_pos = builder->CreateICmpSGT(rhs_len, zero);
+                    llvm::Value* rhs_clamped = builder->CreateSelect(rhs_pos, rhs_len, zero);
+                    llvm::Value* copy_lt = builder->CreateICmpSLT(rhs_clamped, dest_len);
+                    llvm::Value* copy_len = builder->CreateSelect(copy_lt, rhs_clamped, dest_len);
+                    llvm::Value* has_copy = builder->CreateICmpSGT(copy_len, zero);
+                    create_if_else(has_copy, [&]() {
+                        builder->CreateMemMove(dest_ptr, llvm::MaybeAlign(1),
+                            rhs_data, llvm::MaybeAlign(1), copy_len);
+                    }, [](){});
+                    llvm::Value* pad_len = builder->CreateSub(dest_len, copy_len);
+                    llvm::Value* has_pad = builder->CreateICmpSGT(pad_len, zero);
+                    create_if_else(has_pad, [&]() {
+                        llvm::Value* pad_ptr = create_ptr_gep2(i8, dest_ptr, copy_len);
+                        builder->CreateMemSet(pad_ptr,
+                            llvm::ConstantInt::get(i8, ' '), pad_len, llvm::MaybeAlign(1));
+                    }, [](){});
+                }, [&]() {
+                    emit_strcpy_alloc_call();
                 });
-        llvm::Value* allocator = get_allocator(module);
-        return builder->CreateCall(fn, {
-            allocator,
-            lhs_data, lhs_len,
-            is_lhs_allocatable, is_lhs_deferred,
-            rhs_data, rhs_len, char_kind});
+                return nullptr;
+            }
+        }
+
+        return emit_strcpy_alloc_call();
     }
 
     llvm::Value* LLVMUtils::declare_string_constant(const ASR::StringConstant_t* str_const, bool is_const){

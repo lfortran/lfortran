@@ -10952,6 +10952,23 @@ public:
                     ptr = llvm_utils->declare_global_string(ASRUtils::get_string_type(v->m_type),
                             str_initial_value_string, false,
                             v->m_name);
+                } else if (LLVMFinalize::is_stack_allocated_fixed_string(v)) {
+                    ASR::String_t* st = ASRUtils::get_string_type(v->m_type);
+                    int64_t len = 0;
+                    bool ok = ASRUtils::extract_value(st->m_len, len);
+                    LCOMPILERS_ASSERT(ok && len > 0);
+                    (void)ok;
+                    ptr = llvm_utils->create_string(st, v->m_name);
+                    llvm::ArrayType* buf_type = llvm::ArrayType::get(
+                        llvm::Type::getInt8Ty(context), len * st->m_kind);
+                    llvm::Value* buf = builder->CreateAlloca(buf_type, nullptr, std::string(v->m_name) + "_buf");
+                    llvm::Value* buf_ptr = llvm_utils->create_gep2(buf_type, buf, 0);
+                    llvm::Value* data_ptr = llvm_utils->get_string_data(st, ptr, true);
+                    llvm::Value* len_ptr = llvm_utils->get_string_length(st, ptr, true);
+                    builder->CreateStore(buf_ptr, data_ptr);
+                    builder->CreateStore(
+                        llvm::ConstantInt::get(llvm::Type::getInt64Ty(context), len),
+                        len_ptr);
                 } else {
                     // Create String + Set it up
                     ptr = llvm_utils->create_string(ASRUtils::get_string_type(v->m_type), v->m_name);
@@ -19383,21 +19400,58 @@ public:
         std::tie(left, left_len) = get_string_data_and_length(x.m_left);
         std::tie(right, right_len) = get_string_data_and_length(x.m_right);
 
-        bool is_single_char;
+        ASR::String_t* left_str = ASRUtils::get_string_type(x.m_left);
+        ASR::String_t* right_str = ASRUtils::get_string_type(x.m_right);
+        bool is_kind_1 = (left_str->m_kind == 1) && (right_str->m_kind == 1);
+        bool is_single_char = false;
         { // Set `is_single_char` flag
-            ASR::String_t* left_str = ASRUtils::get_string_type(x.m_left);
-            ASR::String_t* right_str = ASRUtils::get_string_type(x.m_right);
             int64_t l_str_len, r_str_len;
-            if( ASRUtils::is_value_constant(left_str->m_len, l_str_len) &&
+            if( is_kind_1 &&
+                ASRUtils::is_value_constant(left_str->m_len, l_str_len) &&
                 ASRUtils::is_value_constant(right_str->m_len, r_str_len)){// Check + Fetch len
                 is_single_char = (l_str_len == 1) && (r_str_len == 1);
-            } else {
-                is_single_char = false;
             }
         }
         if( is_single_char ) {
             left = llvm_utils->CreateLoad2(llvm::Type::getInt8Ty(context), left);
             right = llvm_utils->CreateLoad2(llvm::Type::getInt8Ty(context), right);
+        } else if (is_kind_1 && compiler_options.po.fast) {
+            llvm::Function *fn = builder->GetInsertBlock()->getParent();
+            llvm::BasicBlock *first_byte_bb = llvm::BasicBlock::Create(
+                context, "str_cmp_first_byte", fn);
+            llvm::BasicBlock *slow_bb = llvm::BasicBlock::Create(
+                context, "str_cmp_slow", fn);
+            llvm::BasicBlock *merge_bb = llvm::BasicBlock::Create(
+                context, "str_cmp_merge", fn);
+
+            llvm::Value *zero_len_l = llvm::ConstantInt::get(left_len->getType(), 0);
+            llvm::Value *zero_len_r = llvm::ConstantInt::get(right_len->getType(), 0);
+            llvm::Value *both_nonempty = builder->CreateAnd(
+                builder->CreateICmpSGT(left_len, zero_len_l),
+                builder->CreateICmpSGT(right_len, zero_len_r));
+            builder->CreateCondBr(both_nonempty, first_byte_bb, slow_bb);
+
+            builder->SetInsertPoint(first_byte_bb);
+            llvm::Value *c1 = builder->CreateZExt(
+                llvm_utils->CreateLoad2(llvm::Type::getInt8Ty(context), left),
+                llvm_utils->i32);
+            llvm::Value *c2 = builder->CreateZExt(
+                llvm_utils->CreateLoad2(llvm::Type::getInt8Ty(context), right),
+                llvm_utils->i32);
+            llvm::Value *first_diff = builder->CreateSub(c1, c2);
+            llvm::Value *is_diff = builder->CreateICmpNE(
+                first_diff, llvm::ConstantInt::get(llvm_utils->i32, 0));
+            builder->CreateCondBr(is_diff, merge_bb, slow_bb);
+
+            builder->SetInsertPoint(slow_bb);
+            llvm::Value *slow_res = lfortran_str_cmp(left, left_len, right, right_len);
+            builder->CreateBr(merge_bb);
+
+            builder->SetInsertPoint(merge_bb);
+            llvm::PHINode *phi = builder->CreatePHI(llvm_utils->i32, 2);
+            phi->addIncoming(first_diff, first_byte_bb);
+            phi->addIncoming(slow_res, slow_bb);
+            tmp = phi;
         } else {
             tmp = lfortran_str_cmp(left, left_len, right, right_len);
         }
