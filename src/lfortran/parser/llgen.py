@@ -101,6 +101,7 @@ An alternative is a sequence of:
                         is absent
     ITEM*               repeated, a rule or function with `?` semantics: `x`
                         is the list of the values
+    ITEM+               the same, at least once
     ITEM % ","          a list of one or more ITEMs separated by a token
     ( A | B )           a choice; with `?` optional, with `*` repeated
     x=( A | B )?        the same; `x` is true if the group was taken
@@ -256,7 +257,7 @@ class Call:
     def __init__(self, name, args, line):
         self.name, self.args, self.line = name, args, line
         self.cap = None
-        self.suffix = ""        # "", "?", "*" or "%"
+        self.suffix = ""        # "", "?", "*", "+" or "%"
         self.sep = None
 
 
@@ -644,7 +645,7 @@ class BodyParser:
             args = self.balanced("(", ")")
         it = Call(m.group(0), args, line)
         it.cap = cap
-        if s.startswith("?", self.i) or s.startswith("*", self.i):
+        if s[self.i:self.i+1] in ("?", "*", "+"):
             it.suffix = s[self.i]
             self.i += 1
         elif self.peek("%"):
@@ -900,7 +901,7 @@ class Generator:
             return f
         if isinstance(it, Call):
             f = set(self.first_rule(it.name, k))
-            if it.suffix == "%":
+            if it.suffix in ("%", "+"):
                 f = {t if (len(t) >= k or t[-1:] == (END,)) else t + (END,)
                     for t in f}
             elif it.suffix:
@@ -1159,7 +1160,12 @@ class Generator:
             if isinstance(it, Result):
                 break
             if isinstance(it, Call):
-                if it.suffix == "*":
+                if it.suffix == "+":
+                    # The first one has to be there; the others are `x*`
+                    self.sites[it.name].append((owner, [(items, n)] + path,
+                        None))
+                    after = [(items, n)] + path
+                elif it.suffix == "*":
                     after = [(items, n)] + path
                 elif it.suffix == "%":
                     key = (id(items), n)
@@ -1240,7 +1246,7 @@ class Generator:
         if isinstance(it, Mark):
             return {s}
         if isinstance(it, Pred):
-            return {s} if it.neg or self.allows(it, A, s) else set()
+            return {s} if self.allows(it, A, s) else set()
         if isinstance(it, Tok):
             r = self.step(A, s, self.tokset(it.name))
             if it.optional:
@@ -1260,6 +1266,8 @@ class Generator:
             r = r | {s}
         elif it.suffix == "*":
             r = self.closure(lambda j: self.ends_name(it.name, A, j), {s})
+        elif it.suffix == "+":
+            r = self.closure(lambda j: self.ends_name(it.name, A, j), r)
         elif it.suffix == "%":
             sep = self.tokset(it.sep)
             def more(j):
@@ -1290,11 +1298,19 @@ class Generator:
         return self.reach(A, s, first)
 
     def allows(self, pred, A, s):
-        """Can the automaton, from `s`, accept tokens that the positive
-        predicate `pred` does not reject?"""
-        if pred.name in self.rules:
+        """Can the automaton, from `s`, accept tokens that the predicate
+        `pred` does not reject?"""
+        if pred.neg:
+            if not pred.pattern:
+                return True
+            key = (id(pred), self.mode)
+            B = self.negations.get(key)
+            if B is None:
+                B = self.negations[key] = self.negation([pred.pattern])
+        elif pred.name in self.rules:
             return bool(self.ends_name(pred.name, A, s))
-        B = self.pred_automaton(pred)
+        else:
+            B = self.pred_automaton(pred)
         if B is None:
             return True
         # Within a few tokens; further on, the predicate is taken to allow
@@ -1723,11 +1739,24 @@ class Generator:
             return one(s, t, budget)
         if it.suffix in ("?", "*") and s == t:
             return []
-        if it.suffix in ("*", "%"):
+        if it.suffix in ("*", "%", "+"):
             one = lambda j, k, budget: self.wit_name(it.name, A, j, k, budget)
             f = lambda j: self.ends_name(it.name, A, j) if j != FULL else ()
             if it.suffix == "*":
                 return self.wit_steps(f, one, s, t, budget)
+            if it.suffix == "+":
+                for u in sorted(f(s), key=str):
+                    w1 = one(s, u, budget)
+                    if w1 is None:
+                        continue
+                    if u == t:
+                        return w1
+                    if u == FULL:
+                        continue
+                    w2 = self.wit_steps(f, one, u, t, budget)
+                    if w2 is not None:
+                        return w1 + w2
+                return None
             sep = Tok(it.sep, it.line)
             def g(j):
                 r = set()
@@ -1954,6 +1983,7 @@ class Generator:
         self.mval, self.final = {}, set()
         self.count = collections.Counter()
         self.conflicts, self.listed = [], []
+        self.negations = {}
         self.sites = {name: [] for name in list(self.rules)
             + list(self.externs)}
         self.sep_tails = {}
@@ -2171,7 +2201,7 @@ class Generator:
                     "bool" if it.optional else "size_t", it)
             elif isinstance(it, Call) and it.cap:
                 t = self.call_type(it.name)
-                if it.suffix in ("*", "%"):
+                if it.suffix in ("*", "%", "+"):
                     t = self.list_type(t)[0]
                 self.add_capture(caps, it.cap, t, it)
             elif isinstance(it, Group):
@@ -2300,7 +2330,7 @@ class Generator:
                 self.emit(indent, "if (%s) %s%s;" % (cond, pre, call))
             else:
                 self.emit(indent, "%s%s;" % (pre, call))
-        elif it.suffix in ("*", "%"):
+        elif it.suffix in ("*", "%", "+"):
             deref = self.list_type(self.call_type(it.name))[1]
             v = it.cap or "_v"
             if not it.cap:
@@ -2315,7 +2345,14 @@ class Generator:
                 self.emit(indent, "} while (accept(%s));" % it.sep)
             else:
                 if it.name in self.rules and not self.rules[it.name].nullable:
-                    error(it.line, "`%s*` needs `rule %s?`" % (it.name, it.name))
+                    error(it.line, "`%s%s` needs `rule %s?`" % (it.name,
+                        it.suffix, it.name))
+                if it.suffix == "+":
+                    self.emit(indent, "{")
+                    self.emit(indent + 1, "auto _e = %s;" % call)
+                    self.emit(indent + 1, "if (!_e) unsup(%d);" % it.line)
+                    self.emit(indent + 1, "%s.push_back(m_a, %s);" % (v, elem))
+                    self.emit(indent, "}")
                 self.emit(indent, "for (;;) {")
                 self.emit(indent + 1, "auto _e = %s;" % call)
                 self.emit(indent + 1, "if (!_e) break;")
