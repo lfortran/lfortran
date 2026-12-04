@@ -1,0 +1,8 @@
+C preprocessor error: #elif after #else
+ --> tests/errors/cpp_err29.f90:5:1
+  |
+5 | #elif 1
+  | ^^^^^ 
+  |
+3 | #if 1
+  | ~ the conditional began here

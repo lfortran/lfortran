@@ -18697,6 +18697,23 @@ public:
                 type = ASRUtils::duplicate_type(al, ASRUtils::type_get_past_allocatable(type),
                         &array_section_dims);
             }
+            // A bind(c) `character(kind=c_char)` dummy array is one flat
+            // buffer of C characters (CChar elements). Its section is a
+            // descriptor array, whose elements are descriptor strings.
+            if (ASR::is_a<ASR::Array_t>(*type) && ASRUtils::is_character(*type) &&
+                    ASRUtils::get_string_type(type)->m_physical_type == ASR::CChar) {
+                ASR::Array_t* section_array_t = ASR::down_cast<ASR::Array_t>(type);
+                ASR::String_t* section_str = ASRUtils::get_string_type(type);
+                ASR::ttype_t* descriptor_str = ASRUtils::TYPE(ASR::make_String_t(
+                    al, section_str->base.base.loc, section_str->m_kind,
+                    section_str->m_len, section_str->m_len_kind,
+                    ASR::DescriptorString));
+                type = ASRUtils::TYPE(ASR::make_Array_t(al,
+                    section_array_t->base.base.loc, descriptor_str,
+                    section_array_t->m_dims, section_array_t->n_dims,
+                    section_array_t->m_physical_type,
+                    section_array_t->m_memory_space));
+            }
 
             return ASR::make_ArraySection_t(al, loc,
                 v_Var, args.p, args.size(), type, arr_ref_val);

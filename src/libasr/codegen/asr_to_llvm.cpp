@@ -14741,8 +14741,34 @@ public:
                     value_desc = llvm_utils->create_gep2(val_type, value_desc, 0);
                 }
 #else
-                value_desc = llvm_utils->create_gep2(val_type, value_desc, 0);
+                // A StringArraySinglePointer is already the `char*` of its
+                // first element, so there is no array type to step into.
+                if (arr_physical_type != ASR::array_physical_typeType::StringArraySinglePointer) {
+                    value_desc = llvm_utils->create_gep2(val_type, value_desc, 0);
+                }
 #endif
+            }
+            if (ASRUtils::is_character(*array_type) &&
+                ASRUtils::get_string_type(array_type)->m_physical_type == ASR::CChar &&
+                ASRUtils::is_descriptorString(expr_type(section_expr))) {
+                // An array of C characters (a bind(c) c_char dummy) is the
+                // `char*` of one flat buffer, while a section with descriptor
+                // string elements is a string descriptor over such a buffer,
+                // holding the element length.
+                ASR::String_t* str_type = ASRUtils::get_string_type(array_type);
+                if (!str_type->m_len) {
+                    throw CodeGenError("array section of an assumed-length "
+                        "C character array is not supported yet",
+                        section_expr->base.loc);
+                }
+                int64_t ptr_loads_copy = ptr_loads;
+                ptr_loads = 2;
+                this->visit_expr_wrapper(str_type->m_len, true);
+                ptr_loads = ptr_loads_copy;
+                llvm::Value* len = builder->CreateSExtOrTrunc(tmp,
+                    llvm::Type::getInt64Ty(context));
+                value_desc = llvm_utils->create_string_descriptor(value_desc,
+                    len, "c_char_array_section_desc");
             }
             Vec<llvm::Value*> llvm_diminfo;
             llvm_diminfo.reserve(al, value_rank * 2);
@@ -18236,7 +18262,8 @@ public:
             }
         } else if (
             (m_new == ASR::array_physical_typeType::PointerArray ||
-             m_new == ASR::array_physical_typeType::UnboundedPointerArray) &&
+             m_new == ASR::array_physical_typeType::UnboundedPointerArray ||
+             m_new == ASR::array_physical_typeType::DescriptorArray) &&
             m_old == ASR::array_physical_typeType::StringArraySinglePointer &&
             ASRUtils::is_character(*m_type) &&
             ASRUtils::get_string_type(m_type)->m_physical_type ==
@@ -18244,7 +18271,8 @@ public:
             ASRUtils::get_string_type(m_type)->m_len) {
             // A StringArraySinglePointer is the `char*` of one flat buffer of
             // C characters. An array of descriptor strings is one string
-            // descriptor over such a buffer, holding the element length.
+            // descriptor over such a buffer, holding the element length; an
+            // array descriptor points to that string descriptor as its data.
             llvm::Value* data = tmp;
             int64_t ptr_loads_copy = ptr_loads;
             ptr_loads = 2;
@@ -18255,6 +18283,9 @@ public:
                 llvm::Type::getInt64Ty(context));
             tmp = llvm_utils->create_string_descriptor(data, len,
                 "c_char_array_desc");
+            if (m_new == ASR::array_physical_typeType::DescriptorArray) {
+                PointerToData_to_Descriptor(m_arg, m_type, m_type_for_dimensions);
+            }
         } else if (
             m_new == ASR::array_physical_typeType::PointerArray &&
             m_old == ASR::array_physical_typeType::StringArraySinglePointer &&
@@ -18278,7 +18309,10 @@ public:
             m_new == ASR::array_physical_typeType::StringArraySinglePointer &&
             (m_old == ASR::array_physical_typeType::PointerArray ||
              m_old == ASR::array_physical_typeType::UnboundedPointerArray)) {
-            if (ASRUtils::is_character(*ASRUtils::extract_type(ASRUtils::expr_type(m_arg)))) {
+            // A PointerArray of C characters (a bind(c) c_char dummy array
+            // c(n)) is already the `char*` of the flat buffer.
+            if (ASRUtils::is_character(*ASRUtils::extract_type(ASRUtils::expr_type(m_arg))) &&
+                ASRUtils::get_string_type(m_arg)->m_physical_type != ASR::CChar) {
                 // For character arrays in bind(c) context
                 ASR::ttype_t* old_ttype = ASRUtils::extract_type(ASRUtils::expr_type(m_arg));
                 llvm::Type* str_desc = llvm_utils->get_type_from_ttype_t_util(m_arg, old_ttype, module.get());
@@ -29245,11 +29279,14 @@ public:
 
             // For bind(c) character array arguments passed as Var, extract the raw data pointer
             // from the string descriptor. For other expression types, the conversion may have
-            // already occurred via ArrayPhysicalCast or other mechanisms.
+            // already occurred via ArrayPhysicalCast or other mechanisms. A Var whose elements
+            // are C characters (a bind(c) c_char dummy array) is already the raw data pointer.
             if (orig_arg && x_abi == ASR::abiType::BindC &&
                 ASRUtils::is_character(*orig_arg->m_type) &&
                 ASRUtils::is_array(orig_arg->m_type) &&
-                ASR::is_a<ASR::Var_t>(*x.m_args[i].m_value)) {
+                ASR::is_a<ASR::Var_t>(*x.m_args[i].m_value) &&
+                ASRUtils::get_string_type(ASRUtils::expr_type(
+                    x.m_args[i].m_value))->m_physical_type != ASR::CChar) {
                 ASR::array_physical_typeType phys_type = ASRUtils::extract_physical_type(orig_arg->m_type);
                 if (phys_type == ASR::array_physical_typeType::StringArraySinglePointer ||
                     (phys_type == ASR::array_physical_typeType::PointerArray &&
