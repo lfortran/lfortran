@@ -21750,6 +21750,19 @@ public:
             options_str, true, "compiler_options_const");
     }
 
+    // True if `x` is a character dummy passed as a C descriptor
+    // (ASRUtils::is_bindc_string_dummy_with_descriptor), which the procedure
+    // holds in a local string descriptor
+    // (setup_bindc_string_descriptor_dummies).
+    static bool is_bindc_string_descriptor_dummy(const ASR::Variable_t& x) {
+        if (x.m_abi != ASR::abiType::BindC) return false;
+        ASR::symbol_t* owner = ASRUtils::get_asr_owner(&x.base);
+        return owner && ASR::is_a<ASR::Function_t>(*owner) &&
+            ASRUtils::is_bindc_string_dummy_with_descriptor(
+                *ASRUtils::get_FunctionType(ASR::down_cast<ASR::Function_t>(owner)),
+                x);
+    }
+
     inline void fetch_ptr(ASR::Variable_t* x) {
         uint64_t x_h = get_hash((ASR::asr_t*)x);
         LCOMPILERS_ASSERT(llvm_symtab.find(x_h) != llvm_symtab.end());
@@ -21758,13 +21771,18 @@ public:
         tmp = x_v;
         llvm::Type* type_req = nullptr;
         int loads = 0;
+        // A pointer or allocatable character variable with the bind(c) abi
+        // is held through one more pointer, except a dummy passed as a C
+        // descriptor, which is held like a string of any other abi.
+        ASR::abiType abi = is_bindc_string_descriptor_dummy(*x)
+            ? ASR::abiType::Source : x->m_abi;
         while( ptr_loads_copy-- ) {
             if( loads == 0 ) {
-                type_req =  llvm_utils->get_type_from_ttype_t_util(x->m_type, x->m_type_declaration, module.get(), x->m_abi);
+                type_req =  llvm_utils->get_type_from_ttype_t_util(x->m_type, x->m_type_declaration, module.get(), abi);
 
             } else {
                 type_req =  llvm_utils->get_type_from_ttype_t_util(ASRUtils::type_get_past_allocatable_pointer(x->m_type), x->m_type_declaration,
-                    module.get(), x->m_abi);
+                    module.get(), abi);
             }
             tmp = llvm_utils->CreateLoad2(type_req, tmp);
             loads++;

@@ -1,6 +1,7 @@
 ! A deferred-length allocatable or pointer character scalar dummy of a
 ! bind(c) procedure is a rank-0 C descriptor (F2018 18.3.6) whose base_addr
-! and elem_len the callee may change.
+! and elem_len the callee may change. The callee reads it like any other
+! string, also in output statements.
 module bindc_char_deferred_len_01_m
     use iso_c_binding, only: c_bool, c_char, c_int
     implicit none
@@ -34,9 +35,13 @@ contains
     ! Called from C with an associated and a disassociated pointer.
     integer(c_int) function bcdl01_f_ptr(s) bind(c)
         character(kind=c_char, len=:), pointer :: s
+        character(len=8) :: buf
         if (associated(s)) then
             bcdl01_f_ptr = len(s)
             if (s /= 'abcd') bcdl01_f_ptr = 0
+            write(buf, '(a)') s
+            if (buf /= 'abcd') bcdl01_f_ptr = 0
+            print *, s
         else
             bcdl01_f_ptr = -1
         end if
@@ -46,16 +51,24 @@ contains
     ! Called from C with an allocated allocatable.
     subroutine bcdl01_f_alloc(s) bind(c)
         character(kind=c_char, len=:), allocatable :: s
+        character(len=8) :: buf
         if (.not. allocated(s)) error stop 101
         if (len(s) /= 3) error stop 102
         if (s /= 'abc') error stop 103
+        write(buf, '(a)') s
+        if (buf /= 'abc') error stop 104
+        print *, s
         s = 'a longer string'
     end subroutine
 
     integer(c_int) function ff_ptr_in(s) bind(c)
         character(kind=c_char, len=:), pointer, intent(in) :: s
+        character(len=20) :: buf
         if (associated(s)) then
             ff_ptr_in = len(s)
+            write(buf, '(a)') s
+            if (buf /= 'abcdefghijklmnop') ff_ptr_in = 0
+            print *, s
         else
             ff_ptr_in = -1
         end if
@@ -64,9 +77,15 @@ contains
     subroutine ff_ptr(s, nullify) bind(c)
         character(kind=c_char, len=:), pointer, intent(inout) :: s
         logical(c_bool), value :: nullify
+        character(len=8) :: buf
         if (.not. associated(s)) error stop 111
         if (len(s) /= 4) error stop 112
         if (s /= 'abcd') error stop 113
+        write(buf, '(a)') s
+        if (buf /= 'abcd') error stop 114
+        write(buf, '(a,a)') s, '!'
+        if (buf /= 'abcd!') error stop 115
+        print *, s
         s(1:1) = 'A'
         if (nullify) then
             nullify(s)
@@ -78,9 +97,15 @@ contains
     subroutine ff_alloc(s, dealloc) bind(c)
         character(kind=c_char, len=:), allocatable, intent(inout) :: s
         logical(c_bool), value :: dealloc
+        character(len=8) :: buf
         if (.not. allocated(s)) error stop 121
         if (len(s) /= 5) error stop 122
         if (s /= 'Hello') error stop 123
+        write(buf, '(a)') s
+        if (buf /= 'Hello') error stop 124
+        write(buf, '(a,a)') s, '!'
+        if (buf /= 'Hello!') error stop 125
+        print *, s
         if (dealloc) then
             deallocate(s)
         else
