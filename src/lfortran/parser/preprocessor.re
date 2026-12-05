@@ -1332,6 +1332,103 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
         if (branch_enabled) output += '#';
         return true;
     };
+    // Macro-expands the operands [control_start, control_end) of a #line
+    // directive, which use C quoting and comments
+    auto expand_operands = [&](unsigned char *control_start,
+            unsigned char *control_end) {
+        // Keep original operand offsets until expansion; removing
+        // comments here would lose builtin locations after them.
+        std::vector<uint32_t> control_newlines;
+        uint32_t start = source_offset(control_start - string_start);
+        uint32_t end = source_offset(control_end - string_start);
+        for (auto it = std::lower_bound(newlines->begin(), newlines->end(), start);
+                it != newlines->end() && *it < end; ++it) {
+            control_newlines.push_back(*it - start);
+        }
+        LocationManager lm_tmp = nested_location_manager(lm,
+            logical_line_at(control_start));
+        size_t n_diagnostics = diagnostics.diagnostics.size();
+        Result<std::string> res = run_spliced(token(control_start, control_end),
+            lm_tmp, macro_definitions, diagnostics, true,
+            &control_newlines, logical_filename,
+            CPPTokenMode::LineControl);
+        // The nested run locates its diagnostics in the operands
+        shift_diagnostics(diagnostics, n_diagnostics, start);
+        return res;
+    };
+    // Includes the file `filename` named at `name_loc` by the #include
+    // directive that starts at `directive` and ends at `cur`. A `quoted`
+    // name ("file") is searched first in the directory of the file that
+    // contains the directive. Returns false if preprocessing the file fails.
+    auto include_file = [&](std::string filename, bool quoted,
+            const Location &name_loc, unsigned char *directive) {
+        std::vector<std::filesystem::path> include_dirs;
+        std::string main_dir = parent_path(lm.files.back().in_filename);
+        if (quoted && current_dir != main_dir) {
+            include_dirs.push_back(current_dir);
+        }
+        include_dirs.push_back(main_dir);
+        include_dirs.insert(include_dirs.end(),
+                            compiler_options.po.include_dirs.begin(),
+                            compiler_options.po.include_dirs.end());
+        bool file_found = false;
+        std::string include = "";
+        if (is_relative_path(filename)) {
+            for (auto &path:include_dirs) {
+                std::string filepath = join_paths({path.generic_string(), filename});
+                file_found = read_file(filepath, include);
+                if (file_found) {
+                    filename = filepath;
+                    break;
+                }
+            }
+        } else {
+            file_found = read_file(filename, include);
+        }
+
+        if (!file_found) {
+            throw PreprocessorError("Include file '" + filename + "' not found. If an include path is available, please use the `-I` option to specify it.", name_loc);
+        }
+        // A byte order mark that starts the included file is not
+        // part of its text, which goes into the middle of the output
+        include.erase(0, utf8_bom_size(include));
+
+        // The included file gets locations of its own. While it is
+        // preprocessed it keeps the name of the file being compiled,
+        // in whose directory the files it includes are searched too.
+        LocationManager lm_tmp;
+        lm_tmp.files.emplace_back();
+        lm_tmp.files.back().in_filename = lm.files.back().in_filename;
+        if (include.size() == 0 || include[include.size()-1] != '\n') {
+            include.append("\n");
+        }
+        size_t n_diagnostics = diagnostics.diagnostics.size();
+        Result<std::string> res = run(include, lm_tmp, macro_definitions,
+            diagnostics, false, &filename);
+        locate_in_include(diagnostics, n_diagnostics, include, filename,
+            lm_tmp.files.back().line_directives);
+        if (res.ok) {
+            include = res.result;
+        } else {
+            return false;
+        }
+        if (!include.empty()) {
+            lm_tmp.files.back().in_filename = filename;
+            include_starts.push_back(source_offset(output.size()));
+            includes.push_back(std::move(lm_tmp.files.back()));
+        }
+
+        // Prepare the start of the interval
+        interval_end_type_0(lm, output.size(), directive-string_start);
+
+        // Include
+        output.append(include);
+
+        // Prepare the end of the interval
+        interval_end(lm, output.size(), cur-string_start,
+            token(directive, cur).size()-1, 1);
+        return true;
+    };
     try {
     for (;;) {
         if (pending_newlines > 0 && output.size() > pending_start
@@ -1478,24 +1575,8 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 if (*cur == '\n') cur++;
                 std::string expanded = control;
                 if (!marker) {
-                    // Keep original operand offsets until expansion; removing
-                    // comments here would lose builtin locations after them.
-                    std::vector<uint32_t> control_newlines;
-                    uint32_t start = source_offset(control_start - string_start);
-                    uint32_t end = source_offset(control_end - string_start);
-                    for (auto it = std::lower_bound(newlines->begin(), newlines->end(), start);
-                            it != newlines->end() && *it < end; ++it) {
-                        control_newlines.push_back(*it - start);
-                    }
-                    LocationManager lm_tmp = nested_location_manager(lm,
-                        logical_line_at(control_start));
-                    size_t n_diagnostics = diagnostics.diagnostics.size();
-                    Result<std::string> res = run_spliced(token(control_start, control_end),
-                        lm_tmp, macro_definitions, diagnostics, true,
-                        &control_newlines, logical_filename,
-                        CPPTokenMode::LineControl);
-                    // The nested run locates its diagnostics in the operands
-                    shift_diagnostics(diagnostics, n_diagnostics, start);
+                    Result<std::string> res = expand_operands(control_start,
+                        control_end);
                     if (!res.ok) return fail();
                     expanded = res.result;
                 }
@@ -1855,75 +1936,12 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 if (not_directive(tok, t2 + 1)) continue;
                 directive_end(string_start, t2 + 1, cur);
                 if (!branch_enabled) continue;
-                std::string filename = token(t1, t2);
-                std::vector<std::filesystem::path> include_dirs;
-                std::string main_dir = parent_path(lm.files.back().in_filename);
-                if (t1[-1] == '"' && current_dir != main_dir) {
-                    include_dirs.push_back(current_dir);
-                }
-                include_dirs.push_back(main_dir);
-                include_dirs.insert(include_dirs.end(),
-                                    compiler_options.po.include_dirs.begin(),
-                                    compiler_options.po.include_dirs.end());
-                bool file_found = false;
-                std::string include = "";
-                if (is_relative_path(filename)) {
-                    for (auto &path:include_dirs) {
-                        std::string filepath = join_paths({path.generic_string(), filename});
-                        file_found = read_file(filepath, include);
-                        if (file_found) {
-                            filename = filepath;
-                            break;
-                        }
-                    }
-                } else {
-                    file_found = read_file(filename, include);
-                }
-
-                if (!file_found) {
-                    Location loc;
-                    loc.first = source_offset(t1 - string_start);
-                    loc.last = source_offset(t2-1 - string_start);
-                    throw PreprocessorError("Include file '" + filename + "' not found. If an include path is available, please use the `-I` option to specify it.", loc);
-                }
-                // A byte order mark that starts the included file is not
-                // part of its text, which goes into the middle of the output
-                include.erase(0, utf8_bom_size(include));
-
-                // The included file gets locations of its own. While it is
-                // preprocessed it keeps the name of the file being compiled,
-                // in whose directory the files it includes are searched too.
-                LocationManager lm_tmp;
-                lm_tmp.files.emplace_back();
-                lm_tmp.files.back().in_filename = lm.files.back().in_filename;
-                if (include.size() == 0 || include[include.size()-1] != '\n') {
-                    include.append("\n");
-                }
-                size_t n_diagnostics = diagnostics.diagnostics.size();
-                Result<std::string> res = run(include, lm_tmp, macro_definitions,
-                    diagnostics, false, &filename);
-                locate_in_include(diagnostics, n_diagnostics, include, filename,
-                    lm_tmp.files.back().line_directives);
-                if (res.ok) {
-                    include = res.result;
-                } else {
+                Location loc;
+                loc.first = source_offset(t1 - string_start);
+                loc.last = source_offset(t2-1 - string_start);
+                if (!include_file(token(t1, t2), t1[-1] == '"', loc, tok)) {
                     return fail();
                 }
-                if (!include.empty()) {
-                    lm_tmp.files.back().in_filename = filename;
-                    include_starts.push_back(source_offset(output.size()));
-                    includes.push_back(std::move(lm_tmp.files.back()));
-                }
-
-                // Prepare the start of the interval
-                interval_end_type_0(lm, output.size(), tok-string_start);
-
-                // Include
-                output.append(include);
-
-                // Prepare the end of the interval
-                interval_end(lm, output.size(), cur-string_start,
-                    token(tok, cur).size()-1, 1);
                 continue;
             }
             name {
