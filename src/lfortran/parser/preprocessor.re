@@ -1210,6 +1210,18 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
         emit_pending_newlines(newline + 1 - string_start);
         output.append(token(newline + 1, cur));
     };
+    // A directive must end with a newline outside of comments. Rescanned
+    // macro expansion text has none, so a directive there whose only
+    // newline is in a comment is not taken as one (as in cpp, the result of
+    // a macro expansion is never a directive): its `#` at `hash` stays text.
+    // `rest` is where the directive's rest starts, see `directive_end()`.
+    auto not_directive = [&](unsigned char *hash, unsigned char *rest) {
+        unsigned char *end = rest;
+        if (*directive_end(string_start, rest, end) == '\n') return false;
+        cur = hash + 1;
+        if (branch_enabled) output += '#';
+        return true;
+    };
     try {
     for (;;) {
         if (pending_newlines > 0 && output.size() > pending_start
@@ -1406,6 +1418,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
             // there (`#define X/**/2`) stays in the body, and macro
             // expansion removes it.
             "#" directive_space* "define" directive_space+ @t1 name @t2 (whitespace? | whitespace @t3 [^\n\x00]* | @t5 [^a-zA-Z0-9_( \t\v\r\n\x00] [^\n\x00]* ) newline  {
+                if (not_directive(tok, t2)) continue;
                 if (t5 != nullptr) t3 = t5;
                 if (t3 != nullptr) {
                     t4 = directive_end(string_start, t3, cur);
@@ -1427,14 +1440,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
             // Fortran tokenizer
             "#" directive_space* "define" directive_space+ @t1 name @t2 '(' {
                 unsigned char *params = cur;
-                if (*directive_end(string_start, params, cur) != '\n') {
-                    // It must end with a newline outside of comments, as
-                    // with the earlier rules, so that rescanned macro
-                    // expansion text without one is not taken as a #define
-                    cur = tok + 1;
-                    if (branch_enabled) output += '#';
-                    continue;
-                }
+                if (not_directive(tok, params)) continue;
                 if (!branch_enabled) continue;
                 std::string macro_name = token(t1, t2);
                 CPPMacro fn;
@@ -1464,6 +1470,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 continue;
             }
             "#" directive_space* "undef" directive_space+ @t1 name @t2 directive_rest newline  {
+                if (not_directive(tok, t2)) continue;
                 directive_end(string_start, t2, cur);
                 if (!branch_enabled) continue;
                 std::string macro_name = token(t1, t2);
@@ -1476,6 +1483,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 continue;
             }
             "#" directive_space* "ifdef" directive_space+ @t1 name @t2 [^\n\x00]* newline {
+                if (not_directive(tok, t2)) continue;
                 directive_end(string_start, t2, cur);
                 ConditionalDirective ifdef;
                 ifdef.active = branch_enabled;
@@ -1503,6 +1511,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 continue;
             }
             "#" directive_space* "ifndef" directive_space+ @t1 name @t2 [^\n\x00]* newline {
+                if (not_directive(tok, t2)) continue;
                 directive_end(string_start, t2, cur);
                 ConditionalDirective ifndef;
                 ifndef.active = branch_enabled;
@@ -1532,6 +1541,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
             // An #ifdef or #ifndef not followed by a name is an error, but
             // in a skipped group it still opens a group (C11 6.10.1p6)
             "#" directive_space* @t2 ("ifdef" | "ifndef") @t1 directive_rest newline {
+                if (not_directive(tok, t1)) continue;
                 directive_end(string_start, t1, cur);
                 std::string directive_name = token(t2, t1);
                 if (branch_enabled) {
@@ -1552,6 +1562,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 continue;
             }
             "#" directive_space* "if" @t1 directive_rest newline {
+                if (not_directive(tok, t1)) continue;
                 ConditionalDirective if_directive;
                 if_directive.active = branch_enabled;
                 if_directive.type = DirectiveType::If;
@@ -1585,6 +1596,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 continue;
             }
             "#" directive_space* "else" @t1 directive_rest newline  {
+                if (not_directive(tok, t1)) continue;
                 directive_end(string_start, t1, cur);
                 if (ConditionalDirective_stack.size() == 0) {
                     Location loc;
@@ -1618,6 +1630,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
             // #elifdef NAME and #elifndef NAME (C23) are #elif defined(NAME)
             // and #elif !defined(NAME)
             "#" directive_space* @t2 ("elif" | "elifdef" | "elifndef") @t1 directive_rest newline  {
+                if (not_directive(tok, t1)) continue;
                 std::string directive_name = token(t2, t1);
                 if (ConditionalDirective_stack.size() == 0) {
                     Location loc;
@@ -1674,6 +1687,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 continue;
             }
             "#" directive_space* "endif" @t1 directive_rest newline  {
+                if (not_directive(tok, t1)) continue;
                 directive_end(string_start, t1, cur);
                 if (ConditionalDirective_stack.size() == 0) {
                     Location loc;
@@ -1693,6 +1707,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 continue;
             }
             "#" directive_space* "warning" @t1 directive_rest newline {
+                if (not_directive(tok, t1)) continue;
                 skip_blanks(t1);
                 std::string msg;
                 directive_end(string_start, t1, cur, &msg);
@@ -1708,6 +1723,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 continue;
             }
             "#" directive_space* "error" @t1 directive_rest newline {
+                if (not_directive(tok, t1)) continue;
                 skip_blanks(t1);
                 std::string msg;
                 directive_end(string_start, t1, cur, &msg);
@@ -1721,6 +1737,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                     { diag::Label("", {loc}) }));
             }
             "#" directive_space* "include" directive_space* ["<] @t1 [^">\x00]* @t2 [">] [^\n\x00]* newline {
+                if (not_directive(tok, t2 + 1)) continue;
                 directive_end(string_start, t2 + 1, cur);
                 if (!branch_enabled) continue;
                 std::string filename = token(t1, t2);
