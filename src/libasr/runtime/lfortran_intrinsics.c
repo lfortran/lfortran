@@ -861,6 +861,19 @@ LFORTRAN_API void _lfortran_internal_alloc_finalize(void)
 #endif
 }
 
+// Uninstrumented allocator helpers for the per-thread automatic-array arena.
+// OpenMP worker threads keep one warm TLS chunk alive in the thread pool
+// past _lfortran_internal_alloc_finalize() and release it via the pthread
+// destructor at thread exit, so tracking arena chunks would report false
+// leaks under LFORTRAN_INTERNAL_ALLOC_CHECK.
+static inline void *lfortran_arena_raw_malloc(size_t n) {
+    return malloc(n);
+}
+
+static inline void lfortran_arena_raw_free(void *p) {
+    free(p);
+}
+
 // All code below must use internal_malloc/internal_realloc/internal_free
 // instead of malloc/realloc/free to ensure proper memory tracking.
 #if defined(__GNUC__)
@@ -8870,7 +8883,7 @@ static void lfortran_arena_thread_destructor(void *val) {
     lfortran_arena_chunk_t *c = (lfortran_arena_chunk_t *)val;
     while (c != NULL) {
         lfortran_arena_chunk_t *prev = c->prev;
-        free(c);
+        lfortran_arena_raw_free(c);
         c = prev;
     }
     tls_arena_cur = NULL;
@@ -8887,7 +8900,7 @@ static void lfortran_arena_cleanup_current_thread(void) {
     lfortran_arena_chunk_t *c = tls_arena_cur;
     while (c != NULL) {
         lfortran_arena_chunk_t *prev = c->prev;
-        free(c);
+        lfortran_arena_raw_free(c);
         c = prev;
     }
     tls_arena_cur = NULL;
@@ -8923,7 +8936,7 @@ static LFORTRAN_ARENA_NOINLINE void *lfortran_arena_alloc_slow(size_t n) {
     size_t def_cap = lfortran_arena_get_chunk_size();
     size_t cap = (n > def_cap) ? n : def_cap;
     size_t total = sizeof(lfortran_arena_chunk_t) + cap + 64u;
-    lfortran_arena_chunk_t *chunk = (lfortran_arena_chunk_t *)malloc(total);
+    lfortran_arena_chunk_t *chunk = (lfortran_arena_chunk_t *)lfortran_arena_raw_malloc(total);
     if (LFORTRAN_ARENA_UNLIKELY(chunk == NULL)) {
         fprintf(stderr, "lfortran: arena out of memory (requested %zu bytes)\n", n);
         exit(1);
@@ -8961,7 +8974,7 @@ static LFORTRAN_ARENA_NOINLINE void lfortran_arena_restore_slow(const lfortran_a
             return;
         }
         lfortran_arena_chunk_t *prev = c->prev;
-        free(c);
+        lfortran_arena_raw_free(c);
         c = prev;
     }
     tls_arena_cur = mark->chunk;
