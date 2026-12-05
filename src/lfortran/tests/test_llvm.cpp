@@ -11704,6 +11704,86 @@ end module
     compile_and_check(true);
 }
 #endif
+
+TEST_CASE("LLVM stack-allocates zero-length fixed strings and marks str_compare readonly") {
+    std::string source = R"(module string_zero_len_opt_m
+implicit none
+contains
+integer function zero_len_local() result(r)
+    character(len=0) :: empty
+    r = len(empty)
+end function
+integer function compare_strings(a, b) result(r)
+    character(len=*), intent(in) :: a, b
+    if (a == b) then
+        r = 1
+    else
+        r = 0
+    end if
+end function
+end module
+)";
+    Allocator al(64*1024);
+    LCompilers::diag::Diagnostics diagnostics;
+    CompilerOptions co;
+    co.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
+    co.platform = LCompilers::get_platform();
+    LCompilers::LFortran::AST::TranslationUnit_t* tu = TRY(
+        LCompilers::LFortran::parse(al, source, diagnostics, co));
+    LCompilers::LocationManager lm;
+    LCompilers::LocationManager::FileLocations file;
+    file.in_filename = "string_zero_len_opt.f90";
+    lm.files.push_back(file);
+    lm.file_ends.push_back(LCompilers::LFortran::source_offset(source.size()));
+    LCompilers::ASR::TranslationUnit_t* asr = TRY(
+        LCompilers::LFortran::ast_to_asr(al, *tu, diagnostics, nullptr, false,
+            co, lm));
+    LCompilers::LLVMEvaluator e(co);
+    LCompilers::PassManager lpm;
+    lpm.use_default_passes();
+    LCompilers::Result<std::unique_ptr<LCompilers::LLVMModule>>
+        res = LCompilers::asr_to_llvm(*asr, diagnostics, e.get_context(),
+            e.get_target_config(), al, lpm, co, "", "", "", lm);
+    REQUIRE(res.ok);
+
+    llvm::Module &mod = *res.result->m_m;
+    llvm::Function *zero_len_fn = nullptr;
+    for (llvm::Function &f : mod) {
+        std::string name = f.getName().str();
+        if (!f.isDeclaration() && name.size() >= 14
+                && name.compare(name.size() - 14, 14, "zero_len_local") == 0) {
+            zero_len_fn = &f;
+        }
+    }
+    REQUIRE(zero_len_fn != nullptr);
+
+    unsigned malloc_calls = 0;
+    unsigned free_calls = 0;
+    for (llvm::BasicBlock &bb : *zero_len_fn) {
+        for (llvm::Instruction &inst : bb) {
+            auto *call = llvm::dyn_cast<llvm::CallInst>(&inst);
+            if (!call) continue;
+            llvm::Function *callee = call->getCalledFunction();
+            if (!callee) continue;
+            std::string callee_name = callee->getName().str();
+            if (callee_name.rfind("_lfortran_malloc", 0) == 0) {
+                malloc_calls++;
+            } else if (callee_name.rfind("_lfortran_free", 0) == 0) {
+                free_calls++;
+            }
+        }
+    }
+    CHECK(malloc_calls == 0);
+    CHECK(free_calls == 0);
+
+    llvm::Function *strcmp_fn = mod.getFunction("str_compare");
+    REQUIRE(strcmp_fn != nullptr);
+    CHECK(strcmp_fn->onlyReadsMemory());
+    CHECK(strcmp_fn->doesNotThrow());
+#if LLVM_VERSION_MAJOR >= 9
+    CHECK(strcmp_fn->hasFnAttribute(llvm::Attribute::WillReturn));
+#endif
+}
 #endif // __EMSCRIPTEN__
 
 TEST_CASE("FortranEvaluator a procedure cell allocates a notebook array") {

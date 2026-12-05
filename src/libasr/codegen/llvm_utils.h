@@ -1221,7 +1221,7 @@ class ASRToLLVMVisitor;
                 return false;
             }
             int64_t len = 0;
-            if (!ASRUtils::extract_value(st->m_len, len) || len <= 0 || st->m_kind <= 0) {
+            if (!ASRUtils::extract_value(st->m_len, len) || len < 0 || st->m_kind <= 0) {
                 return false;
             }
             return len <= 4096 / st->m_kind;

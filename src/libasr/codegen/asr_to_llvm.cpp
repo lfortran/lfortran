@@ -2240,7 +2240,8 @@ public:
             setup_string_length(str, t, t->m_len);
             // Handle Memory
             if(!ASRUtils::is_allocatable_or_pointer(type) &&
-               t->m_len_kind != ASR::string_length_kindType::AssumedLength){
+               t->m_len_kind != ASR::string_length_kindType::AssumedLength &&
+               t->m_len_kind != ASR::string_length_kindType::DeferredLength){
                 llvm_utils->set_string_memory_on_heap(t->m_physical_type, str, llvm_utils->get_string_length(t, str), t->m_kind);
             }
         } else {
@@ -2521,6 +2522,11 @@ public:
                     character_type, llvm_utils->i64,
                     character_type, llvm_utils->i64
                 });
+        fn->setOnlyReadsMemory();
+        fn->setDoesNotThrow();
+#if LLVM_VERSION_MAJOR >= 9
+        fn->addFnAttr(llvm::Attribute::WillReturn);
+#endif
         std::vector<llvm::Value*> args = {left_arg, left_arg_len, right_arg, right_arg_len};
         return builder->CreateCall(fn, args);
     }
@@ -11159,11 +11165,12 @@ public:
                     ASR::String_t* st = ASRUtils::get_string_type(v->m_type);
                     int64_t len = 0;
                     bool ok = ASRUtils::extract_value(st->m_len, len);
-                    LCOMPILERS_ASSERT(ok && len > 0);
+                    LCOMPILERS_ASSERT(ok && len >= 0);
                     (void)ok;
                     ptr = llvm_utils->create_string(st, v->m_name);
+                    int64_t alloc_bytes = (len > 0) ? (len * st->m_kind) : 1;
                     llvm::ArrayType* buf_type = llvm::ArrayType::get(
-                        llvm::Type::getInt8Ty(context), len * st->m_kind);
+                        llvm::Type::getInt8Ty(context), alloc_bytes);
                     llvm::Value* buf = builder->CreateAlloca(buf_type, nullptr, std::string(v->m_name) + "_buf");
                     llvm::Value* buf_ptr = llvm_utils->create_gep2(buf_type, buf, 0);
                     llvm::Value* data_ptr = llvm_utils->get_string_data(st, ptr, true);
