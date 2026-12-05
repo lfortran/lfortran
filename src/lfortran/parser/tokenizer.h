@@ -22,6 +22,9 @@ public:
     uint32_t loc_offset=0;
     bool fixed_form=false;
     bool openmp_enabled=false;
+    // The C preprocessor ran on the input, so a directive line it left (for
+    // example one produced by macro expansion) is not a valid directive.
+    bool c_preprocessor=false;
 
     int last_token=-1;
 
@@ -130,6 +133,16 @@ public:
         loc.last = source_offset(cur-string_start-1+loc_offset);
     }
     void add_rel_warning(diag::Diagnostics &diagnostics, bool fixed_form, int rel_token) const;
+
+    // The label of the warning for an ignored directive line
+    std::string ignored_directive_label() const
+    {
+        if (c_preprocessor) {
+            return "illegal preprocessor directive: the C preprocessor did "
+                "not process it";
+        }
+        return "help: use the '--cpp' command line option to preprocess it";
+    }
 
     // Lex an OpenMP directive whose first line spans `tok` to `cur` (which
     // points to the newline). Free-form continuation lines (`&` at the end

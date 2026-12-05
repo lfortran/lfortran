@@ -582,7 +582,8 @@ int emit_tokens(const std::string &infile, bool line_numbers, CompilerOptions &c
         lm.init_simple(input);
     }
     auto res = LCompilers::LFortran::tokens(al, input, diagnostics, &stypes, &locations,
-        compiler_options.fixed_form, compiler_options.continue_compilation);
+        compiler_options.fixed_form, compiler_options.continue_compilation,
+        compiler_options.c_preprocessor);
     std::cerr << diagnostics.render(lm, compiler_options);
     if (res.ok) {
         toks = res.result;

@@ -27,10 +27,12 @@ public:
     bool continue_compilation;
 
     Parser(Allocator &al, diag::Diagnostics &diagnostics, const bool &fixed_form=false,
-        const bool &continue_compilation=false, const bool &openmp=false)
+        const bool &continue_compilation=false, const bool &openmp=false,
+        const bool &c_preprocessor=false)
             : diag{diagnostics}, m_a{al}, fixed_form{fixed_form},
             continue_compilation(continue_compilation) {
         m_tokenizer.openmp_enabled = openmp;
+        m_tokenizer.c_preprocessor = c_preprocessor;
         result.reserve(al, 32);
     }
 
@@ -54,7 +56,8 @@ Result<std::vector<int>> tokens(Allocator &al, const std::string &input,
         std::vector<YYSTYPE> *stypes,
         std::vector<Location> *locations,
         bool fixed_form,
-        bool continue_compilation = false);
+        bool continue_compilation = false,
+        bool c_preprocessor = false);
 
 // Converts token number to text
 std::string token2text(const int token);

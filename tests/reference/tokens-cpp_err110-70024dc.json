@@ -1,0 +1,13 @@
+{
+    "basename": "tokens-cpp_err110-70024dc",
+    "cmd": "lfortran --no-color --show-tokens {infile} -o {outfile}",
+    "infile": "tests/errors/cpp_err110.F90",
+    "infile_hash": "5d5569690a78f6d1e252f598ade0f8df1fc68dde8eb720d0db88b894",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": "tokens-cpp_err110-70024dc.stdout",
+    "stdout_hash": "f0413dc4709788434d96b4e57df3bbad5f2f48ca503efcce3af718b0",
+    "stderr": "tokens-cpp_err110-70024dc.stderr",
+    "stderr_hash": "4bed273a7db18c11d0b101874e53ed25beb5038e969373cd0809ce86",
+    "returncode": 0
+}

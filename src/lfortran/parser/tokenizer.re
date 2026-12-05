@@ -837,42 +837,42 @@ int Tokenizer::lex(Allocator &al, YYSTYPE &yylval, Location &loc, diag::Diagnost
                 Location loc; token_loc(loc);
                 diagnostics.tokenizer_warning_label(
                     "#ifdef ignored", {loc},
-                    "help: use the '--cpp' command line option to preprocess it");
+                    ignored_directive_label());
                 line_num++; cur_line=cur; continue;
             }
             "#" whitespace? "elif" whitespace ignore_till_newline {
                 Location loc; token_loc(loc);
                 diagnostics.tokenizer_warning_label(
                     "#elif ignored", {loc},
-                    "help: use the '--cpp' command line option to preprocess it");
+                    ignored_directive_label());
                 line_num++; cur_line=cur; continue;
             }
             "#" whitespace? "else" whitespace? newline {
                 Location loc; token_loc(loc);
                 diagnostics.tokenizer_warning_label(
                     "#else ignored", {loc},
-                    "help: use the '--cpp' command line option to preprocess it");
+                    ignored_directive_label());
                 line_num++; cur_line=cur; continue;
             }
             "#" whitespace? "endif" whitespace? newline {
                 Location loc; token_loc(loc);
                 diagnostics.tokenizer_warning_label(
                     "#endif ignored", {loc},
-                    "help: use the '--cpp' command line option to preprocess it");
+                    ignored_directive_label());
                 line_num++; cur_line=cur; continue;
             }
             "#" whitespace? "define" whitespace ignore_till_newline {
                 Location loc; token_loc(loc);
                 diagnostics.tokenizer_warning_label(
                     "#define ignored", {loc},
-                    "help: use the '--cpp' command line option to preprocess it");
+                    ignored_directive_label());
                 line_num++; cur_line=cur; continue;
             }
             "#" whitespace? "include" whitespace ignore_till_newline {
                 Location loc; token_loc(loc);
                 diagnostics.tokenizer_warning_label(
                     "#include ignored", {loc},
-                    "help: use the '--cpp' command line option to preprocess it");
+                    ignored_directive_label());
                 line_num++; cur_line=cur; continue;
             }
             // Rest of the Macros are ignored with warning:

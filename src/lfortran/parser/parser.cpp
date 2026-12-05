@@ -288,7 +288,8 @@ Result<AST::TranslationUnit_t*> parse(Allocator &al, const std::string &s,
         diag::Diagnostics &diagnostics, const CompilerOptions &co,
         uint32_t loc_offset)
 {
-    Parser p(al, diagnostics, co.fixed_form, co.continue_compilation, co.openmp);
+    Parser p(al, diagnostics, co.fixed_form, co.continue_compilation, co.openmp,
+        co.c_preprocessor);
     p.m_tokenizer.loc_offset = loc_offset;
     try {
         if (!p.parse(s)) {
@@ -372,7 +373,8 @@ Result<std::vector<int>> tokens(Allocator &al, const std::string &input,
         std::vector<YYSTYPE> *stypes,
         std::vector<Location> *locations,
         bool fixed_form,
-        bool continue_compilation)
+        bool continue_compilation,
+        bool c_preprocessor)
 {
     if (fixed_form) {
         FixedFormTokenizer t;
@@ -395,6 +397,7 @@ Result<std::vector<int>> tokens(Allocator &al, const std::string &input,
         return t.tokens;
     } else {
         Tokenizer t;
+        t.c_preprocessor = c_preprocessor;
         t.set_string(input);
         std::vector<int> tst;
         int token = yytokentype::END_OF_FILE + 1; // Something different from EOF
@@ -656,6 +659,7 @@ void report_ignored_directive(const std::string &s, size_t pos,
         end == std::string::npos ? std::string::npos : end - pos) + "\n";
     Allocator al(1024);
     Tokenizer t;
+    t.c_preprocessor = file.preprocessor;
     t.set_string(line);
     diag::Diagnostics line_diagnostics;
     YYSTYPE yylval;
