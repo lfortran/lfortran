@@ -1956,8 +1956,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                     // that intervenes, whose `#` ends the search.
                     auto skip_to_arguments = [&](unsigned char *p) {
                         for (;;) {
-                            while (*p == ' ' || *p == '\t' || *p == '\r'
-                                    || *p == '\n'
+                            while (is_directive_blank(*p) || *p == '\n'
                                     || (token_mode == CPPTokenMode::LineControl
                                         && std::isspace(*p))) p++;
                             if (token_mode != CPPTokenMode::LineControl
