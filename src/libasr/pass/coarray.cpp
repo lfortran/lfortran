@@ -3183,9 +3183,7 @@ class CoarrayPrifReplacer : public ASR::BaseExprReplacer<CoarrayPrifReplacer> {
             std::string intrinsic_name = ASRUtils::get_intrinsic_name(x->m_intrinsic_id);
             // Lower the arguments first, so that a GET_TEAM() nested anywhere in an
             // actual argument (e.g. foo(GET_TEAM())) is also replaced.
-            if (intrinsic_name == "NumImages" || intrinsic_name == "GetTeam"
-                    || intrinsic_name == "ThisImage" || intrinsic_name == "LCoBound"
-                    || intrinsic_name == "UCoBound") {
+            {
                 for (size_t i = 0; i < x->n_args; i++) {
                     if (x->m_args[i] == nullptr) continue;
                     ASR::expr_t **saved = current_expr;

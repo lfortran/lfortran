@@ -9,6 +9,7 @@ program coarrays_55
     sync team (c)
     sync team (get_team())
     sync team (foo(get_team()))
+    sync team (merge(get_team(), foo(get_team()), .false.))
     print *, "ok"
 contains
     function foo(t) result(r)

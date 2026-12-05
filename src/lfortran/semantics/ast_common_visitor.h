@@ -24201,7 +24201,7 @@ public:
         SymbolTable *tu_scope = ASRUtils::get_tu_symtab(current_scope);
         std::set<std::string> empty_set;
         ASR::Module_t *m = ASRUtils::load_module(al, tu_scope,
-                "lfortran_intrinsic_iso_fortran_env", loc, true, empty_set,
+                "iso_fortran_env", loc, false, empty_set,
                 compiler_options.po, !diag.has_error(),
                 [&](const std::string &msg, const Location &l) {
                     diag.add(diag::Diagnostic(msg, diag::Level::Error,
