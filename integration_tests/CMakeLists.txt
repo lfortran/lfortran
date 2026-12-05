@@ -5783,6 +5783,7 @@ RUN(NAME array_op_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc llvmStackArra
 RUN(NAME array_flat_fill_01 LABELS gfortran llvm)
 RUN(NAME array_flat_fill_02 LABELS gfortran llvm)
 RUN(NAME array_flat_fill_03 LABELS gfortran llvm)
+RUN(NAME arrays_disjoint_section_01 LABELS gfortran llvm)
 RUN(NAME array_op_02 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc llvmStackArray wasm)
 RUN(NAME array_op_03 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc llvmStackArray wasm)
 RUN(NAME array_op_04 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc llvmStackArray)
