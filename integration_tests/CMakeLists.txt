@@ -6532,6 +6532,11 @@ RUN(NAME cpp_pre_180 LABELS gfortran llvm
 RUN(NAME cpp_pre_181 LABELS llvm
     EXTRA_ARGS --cpp)
 
+RUN(NAME cpp_pre_175 LABELS gfortran llvm
+    EXTRA_ARGS --cpp
+    INCLUDE_PATH cpp_pre_175_include
+    GFORTRAN_ARGS -cpp)
+
 RUN(NAME dabs_01 LABELS gfortran llvmImplicit)
 
 RUN(NAME minpack_03 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
