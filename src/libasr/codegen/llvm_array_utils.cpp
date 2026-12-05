@@ -937,12 +937,42 @@ namespace LCompilers {
             return llvm_utils->CreateLoad2(index_type, stride);
         }
 
+        static bool is_intent_in_descriptor_expr(ASR::expr_t* expr) {
+            if (!expr) return false;
+            ASR::expr_t* cur = ASRUtils::get_past_array_physical_cast(expr);
+            // Walk direct non-pointer StructInstanceMember chain to root Var.
+            // Only the leaf array itself may be a Pointer or Allocatable;
+            // intermediate pointers could alias a mutable target struct.
+            while (ASR::is_a<ASR::StructInstanceMember_t>(*cur)) {
+                cur = ASR::down_cast<ASR::StructInstanceMember_t>(cur)->m_v;
+                cur = ASRUtils::get_past_array_physical_cast(cur);
+                if (ASRUtils::is_pointer(ASRUtils::expr_type(cur))) {
+                    return false;
+                }
+            }
+            if (!ASR::is_a<ASR::Var_t>(*cur)) return false;
+            ASR::symbol_t* sym = ASRUtils::symbol_get_past_external(
+                ASR::down_cast<ASR::Var_t>(cur)->m_v);
+            if (!ASR::is_a<ASR::Variable_t>(*sym)) return false;
+            ASR::Variable_t* v = ASR::down_cast<ASR::Variable_t>(sym);
+            return v->m_intent == ASR::intentType::In;
+        }
+
+        static void mark_invariant_load(llvm::Value* v, llvm::LLVMContext& ctx) {
+            if (auto* li = llvm::dyn_cast_or_null<llvm::LoadInst>(v)) {
+                li->setMetadata(llvm::LLVMContext::MD_invariant_load,
+                    llvm::MDNode::get(ctx, {}));
+            }
+        }
+
         llvm::Value* SimpleCMODescriptor::cmo_convertor_single_element(
             llvm::Type* type, llvm::Value* arr, std::vector<llvm::Value*>& m_args,
             int n_args, bool check_for_bounds, LocationManager& lm, std::string array_name, std::string infile, Location loc,
-            bool unit_first_stride, llvm::Value** invariant_part) {
+            bool unit_first_stride, llvm::Value** invariant_part,
+            bool invariant_desc) {
             unsigned index_bit_width = index_type->getIntegerBitWidth();
             llvm::Value* dim_des_arr_ptr = get_pointer_to_dimension_descriptor_array(type, arr);
+            if (invariant_desc) mark_invariant_load(dim_des_arr_ptr, context);
             llvm::Value* idx = llvm::ConstantInt::get(context, llvm::APInt(index_bit_width, 0));
             llvm::Value* first_idx = nullptr;
             llvm::Value* first_lbound = nullptr;
@@ -951,7 +981,11 @@ namespace LCompilers {
                 llvm::Value* curr_llvm_idx = req_idx;
                 llvm::Value* dim_des_ptr = llvm_utils->create_ptr_gep2(dim_des, dim_des_arr_ptr, r);
                 llvm::Value* lval = llvm_utils->CreateLoad2(index_type, llvm_utils->create_gep2(dim_des, dim_des_ptr, DIM_LOWER_BOUND));
-                llvm::Value* length = llvm_utils->CreateLoad2(index_type, llvm_utils->create_gep2(dim_des, dim_des_ptr, DIM_EXTENT));
+                if (invariant_desc) mark_invariant_load(lval, context);
+                llvm::Value* length = nullptr;
+                if (check_for_bounds) {
+                    length = llvm_utils->CreateLoad2(index_type, llvm_utils->create_gep2(dim_des, dim_des_ptr, DIM_EXTENT));
+                }
                 // Cast req_idx to index_type
                 req_idx = builder->CreateSExtOrTrunc(req_idx, index_type);
                 curr_llvm_idx = builder->CreateSub(req_idx, lval);
@@ -984,9 +1018,11 @@ namespace LCompilers {
                     continue;
                 }
                 llvm::Value* stride = llvm_utils->CreateLoad2(index_type, llvm_utils->create_gep2(dim_des, dim_des_ptr, DIM_STRIDE));
+                if (invariant_desc) mark_invariant_load(stride, context);
                 idx = builder->CreateAdd(idx, builder->CreateMul(stride, curr_llvm_idx));
             }
             llvm::Value* offset_val = this->get_offset(type, arr);
+            if (invariant_desc) mark_invariant_load(offset_val, context);
             if (first_idx == nullptr) {
                 return builder->CreateAdd(idx, offset_val);
             }
@@ -1100,10 +1136,12 @@ namespace LCompilers {
                 bool plain_element = !ASRUtils::is_character(*asr_type) &&
                     !ASRUtils::non_unlimited_polymorphic_class(
                         ASRUtils::extract_type(asr_type)) && !polymorphic;
+                bool invariant_desc = co.po.fast && is_intent_in_descriptor_expr(expr);
                 llvm::Value* invariant_part = nullptr;
                 idx = cmo_convertor_single_element(array_type, array, m_args, n_args, check_for_bounds, lm, array_name, infile, expr->base.loc,
                     ASRUtils::is_allocatable(asr_type),
-                    plain_element ? &invariant_part : nullptr);
+                    plain_element ? &invariant_part : nullptr,
+                    invariant_desc);
                 llvm::Value* ptr_to_data_ptr = get_pointer_to_data(
                     expr, ASRUtils::type_get_past_allocatable_pointer(asr_type), array, llvm_utils->module);
                 llvm::Value* full_array = nullptr;
@@ -1196,6 +1234,7 @@ namespace LCompilers {
                         }
                     } else {
                         full_array = llvm_utils->CreateLoad2(type->getPointerTo(), ptr_to_data_ptr);
+                        if (invariant_desc) mark_invariant_load(full_array, context);
                         if (invariant_part != nullptr) {
                             // data + invariant_part may lie before the
                             // array, so neither address is inbounds.
