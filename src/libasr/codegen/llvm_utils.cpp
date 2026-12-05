@@ -3229,7 +3229,15 @@ namespace LCompilers {
                             llvm::ConstantInt::get(i8, ' '), pad_len, llvm::MaybeAlign(1));
                     }, [](){});
                 }, [&]() {
-                    emit_strcpy_alloc_call();
+                    if (auto* call = llvm::dyn_cast<llvm::CallInst>(
+                            emit_strcpy_alloc_call())) {
+#if LLVM_VERSION_MAJOR >= 14
+                        call->addFnAttr(llvm::Attribute::Cold);
+#else
+                        call->addAttribute(llvm::AttributeList::FunctionIndex,
+                            llvm::Attribute::Cold);
+#endif
+                    }
                 });
                 return nullptr;
             }

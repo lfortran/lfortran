@@ -3938,6 +3938,135 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
             }
         }
 
+        // Under --fast without bounds checking, flatten whole-array scalar fills
+        // on multi-dimensional contiguous arrays into a single 1D loop over a
+        // flat pointer view. This eliminates nested loop overhead and lets LLVM's
+        // LoopIdiomRecognize turn zero-fills into a single llvm.memset call.
+        if (pass_options.fast && !bounds_checking &&
+                xx.m_overloaded == nullptr &&
+                !is_target_assumed_rank &&
+                !is_target_section_indexed_through_base &&
+                vars.size() == 1 &&
+                !ASRUtils::is_array(ASRUtils::expr_type(xx.m_value)) &&
+                !ASR::is_a<ASR::BitCast_t>(*xx.m_value) &&
+                ASRUtils::is_contiguous_array_designator(xx.m_target)) {
+            bool on_device = false;
+            for (SymbolTable* scope = current_scope; scope; scope = scope->parent) {
+                if (scope->asr_owner && ASR::is_a<ASR::symbol_t>(*scope->asr_owner) &&
+                        ASRUtils::runs_on_device(
+                            ASR::down_cast<ASR::symbol_t>(scope->asr_owner))) {
+                    on_device = true;
+                    break;
+                }
+            }
+            ASR::ttype_t* target_type = ASRUtils::expr_type(xx.m_target);
+            size_t target_rank = ASRUtils::extract_n_dims_from_ttype(target_type);
+            ASR::ttype_t* element = ASRUtils::extract_type(target_type);
+            ASR::array_physical_typeType phys =
+                ASRUtils::extract_physical_type(target_type);
+            ASR::expr_t* base = xx.m_target;
+            while (ASR::is_a<ASR::StructInstanceMember_t>(*base)) {
+                base = ASR::down_cast<ASR::StructInstanceMember_t>(base)->m_v;
+            }
+            bool dims_have_lengths = true;
+            if (phys == ASR::array_physical_typeType::PointerArray) {
+                ASR::dimension_t* m_dims = nullptr;
+                size_t n_dims = ASRUtils::extract_dimensions_from_ttype(
+                    target_type, m_dims);
+                for (size_t i = 0; i < n_dims; i++) {
+                    if (m_dims[i].m_length == nullptr) {
+                        dims_have_lengths = false;
+                        break;
+                    }
+                }
+            }
+            if (!on_device &&
+                    target_rank >= 2 &&
+                    ASR::is_a<ASR::Var_t>(*base) &&
+                    dims_have_lengths &&
+                    (ASR::is_a<ASR::Integer_t>(*element) ||
+                     ASR::is_a<ASR::UnsignedInteger_t>(*element) ||
+                     ASR::is_a<ASR::Real_t>(*element) ||
+                     ASR::is_a<ASR::Complex_t>(*element) ||
+                     ASR::is_a<ASR::Logical_t>(*element)) &&
+                    (phys == ASR::array_physical_typeType::DescriptorArray ||
+                     phys == ASR::array_physical_typeType::FixedSizeArray ||
+                     phys == ASR::array_physical_typeType::PointerArray)) {
+                ASRUtils::ASRBuilder b(al, loc);
+                ASR::ttype_t* i64_type = ASRUtils::TYPE(
+                    ASR::make_Integer_t(al, loc, 8));
+                ASR::expr_t* total_size = ASRUtils::EXPR(ASR::make_ArraySize_t(
+                    al, loc, xx.m_target, nullptr, i64_type, nullptr));
+                std::string size_name = current_scope->get_unique_name(
+                    "__libasr_flat_size_");
+                ASR::stmt_t* size_assign = nullptr;
+                ASR::expr_t* total_size_var =
+                    PassUtils::create_auxiliary_variable_for_expr(
+                        total_size, size_name, al, current_scope, size_assign);
+                pass_result.push_back(al, size_assign);
+
+                Vec<ASR::dimension_t> flat_dims;
+                flat_dims.reserve(al, 1);
+                ASR::dimension_t flat_dim;
+                flat_dim.loc = loc;
+                flat_dim.m_start = b.i64(1);
+                flat_dim.m_length = total_size_var;
+                flat_dims.push_back(al, flat_dim);
+
+                ASR::array_physical_typeType flat_phys =
+                    (phys == ASR::array_physical_typeType::PointerArray)
+                        ? ASR::array_physical_typeType::UnboundedPointerArray
+                        : ASR::array_physical_typeType::PointerArray;
+                ASR::ttype_t* flat_type = ASRUtils::duplicate_type(al,
+                    ASRUtils::type_get_past_allocatable_pointer(target_type),
+                    &flat_dims, flat_phys, true);
+                ASR::expr_t* flat_target = ASRUtils::EXPR(
+                    ASRUtils::make_ArrayPhysicalCast_t_util(
+                        al, loc, xx.m_target, phys, flat_phys,
+                        flat_type, nullptr));
+
+                std::string idx_name = current_scope->get_unique_name(
+                    "__libasr_flat_idx_");
+                ASR::expr_t* flat_idx = PassUtils::create_auxiliary_variable(
+                    loc, idx_name, al, current_scope, i64_type);
+
+                Vec<ASR::array_index_t> flat_args;
+                flat_args.reserve(al, 1);
+                ASR::array_index_t flat_arg;
+                flat_arg.loc = loc;
+                flat_arg.m_left = nullptr;
+                flat_arg.m_right = flat_idx;
+                flat_arg.m_step = nullptr;
+                flat_args.push_back(al, flat_arg);
+
+                ASR::expr_t* flat_item = ASRUtils::EXPR(
+                    ASR::make_ArrayItem_t(
+                        al, loc, flat_target, flat_args.p, flat_args.size(),
+                        ASRUtils::duplicate_type(al, element),
+                        ASR::arraystorageType::ColMajor, nullptr, true));
+                ASR::stmt_t* elem_assign = ASRUtils::STMT(
+                    ASRUtils::make_Assignment_t_util(
+                        al, loc, flat_item, xx.m_value, nullptr, false, false));
+
+                Vec<ASR::stmt_t*> loop_body;
+                loop_body.reserve(al, 1);
+                loop_body.push_back(al, elem_assign);
+
+                ASR::do_loop_head_t head;
+                head.loc = loc;
+                head.m_v = flat_idx;
+                head.m_start = b.i64(1);
+                head.m_end = total_size_var;
+                head.m_increment = b.i64(1);
+
+                pass_result.push_back(al, ASRUtils::STMT(
+                    ASRUtils::make_DoLoop_t_util(
+                        al, loc, nullptr, head, loop_body.p, loop_body.size(),
+                        nullptr, 0)));
+                return;
+            }
+        }
+
         Vec<ASR::expr_t**> fix_type_args;
         fix_type_args.reserve(al, 2);
         fix_type_args.push_back(al, const_cast<ASR::expr_t**>(&(xx.m_target)));

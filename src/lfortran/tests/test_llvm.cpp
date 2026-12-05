@@ -3604,6 +3604,73 @@ end module)";
     }
 }
 
+
+TEST_CASE("3D allocatable zero-fill lowers to a single llvm.memset under --fast") {
+    std::string source = R"(module flat_memset_test
+implicit none
+contains
+subroutine zero_3d(a)
+    real(8), allocatable, intent(inout) :: a(:,:,:)
+    a = 0.0d0
+end subroutine
+end module
+)";
+    Allocator al(64*1024);
+    LCompilers::diag::Diagnostics diagnostics;
+    CompilerOptions co;
+    co.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
+    co.platform = LCompilers::get_platform();
+    co.po.fast = true;
+    co.po.bounds_checking = false;
+    co.po.strict_bounds_checking = false;
+    LCompilers::LFortran::AST::TranslationUnit_t* tu = TRY(
+        LCompilers::LFortran::parse(al, source, diagnostics, co));
+    LCompilers::LocationManager lm;
+    LCompilers::LocationManager::FileLocations file;
+    file.in_filename = "flat_memset_test.f90";
+    lm.files.push_back(file);
+    lm.file_ends.push_back(LCompilers::LFortran::source_offset(source.size()));
+    LCompilers::ASR::TranslationUnit_t* asr = TRY(
+        LCompilers::LFortran::ast_to_asr(al, *tu, diagnostics, nullptr, false,
+            co, lm));
+    LCompilers::LLVMEvaluator e(co);
+    LCompilers::PassManager lpm;
+    lpm.use_default_passes();
+    LCompilers::Result<std::unique_ptr<LCompilers::LLVMModule>>
+        res = LCompilers::asr_to_llvm(*asr, diagnostics, e.get_context(),
+            e.get_target_config(), al, lpm, co, "", "", "", lm);
+    REQUIRE(res.ok);
+    e.opt(*res.result->m_m);
+    llvm::Function *zero_3d = nullptr;
+    for (llvm::Function &f : *res.result->m_m) {
+        std::string name = f.getName().str();
+        if (!f.isDeclaration() && name.find("zero_3d") != std::string::npos) {
+            zero_3d = &f;
+            break;
+        }
+    }
+    REQUIRE(zero_3d != nullptr);
+    llvm::DominatorTree dt(*zero_3d);
+    llvm::LoopInfo li(dt);
+    int memset_calls = 0;
+    bool memset_in_loop = false;
+    for (llvm::BasicBlock &bb : *zero_3d) {
+        for (llvm::Instruction &inst : bb) {
+            if (auto *call = llvm::dyn_cast<llvm::CallInst>(&inst)) {
+                llvm::Function *callee = call->getCalledFunction();
+                if (callee && callee->getIntrinsicID() == llvm::Intrinsic::memset) {
+                    memset_calls++;
+                    if (li.getLoopFor(&bb) != nullptr) {
+                        memset_in_loop = true;
+                    }
+                }
+            }
+        }
+    }
+    CHECK(memset_calls == 1);
+    CHECK(!memset_in_loop);
+}
+
 #endif // __EMSCRIPTEN__
 
 TEST_CASE("FortranEvaluator 1") {
