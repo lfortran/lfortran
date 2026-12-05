@@ -2439,11 +2439,14 @@ void add_elementwise_call_arguments_read_in_place(ASR::expr_t* value,
 // so that they are read element by element instead of being copied. A
 // disjoint whole-array operation still prepares its own arguments normally.
 void get_assignment_sections_read_in_place(ASR::expr_t* value,
-        std::set<ASR::expr_t*>& sections, std::set<ASR::expr_t*>& operations) {
-    // Keep rank-one sections on the existing descriptor path, which can
-    // expose contiguous columns more effectively than direct strided indexing.
-    bool keep_sections = ASRUtils::extract_n_dims_from_ttype(
-        ASRUtils::expr_type(value)) >= 2;
+        std::set<ASR::expr_t*>& sections, std::set<ASR::expr_t*>& operations,
+        bool include_rank1_sections = false) {
+    // Keep rank-one sections on the existing descriptor path unless explicitly
+    // requested, since it can expose contiguous columns more effectively than
+    // direct strided indexing.
+    bool keep_sections = include_rank1_sections ||
+        ASRUtils::extract_n_dims_from_ttype(
+            ASRUtils::expr_type(value)) >= 2;
     value = ASRUtils::get_past_array_physical_cast(value);
     if (ASR::is_a<ASR::ArraySection_t>(*value)) {
         std::set<ASR::expr_t*> found_sections;
@@ -2456,7 +2459,8 @@ void get_assignment_sections_read_in_place(ASR::expr_t* value,
     add_elementwise_call_arguments_read_in_place(value, operations);
     ASRUtils::ElementwiseReduction::is_elementwise_operation_of(value,
         [&](ASR::expr_t* operand) {
-            get_assignment_sections_read_in_place(operand, sections, operations);
+            get_assignment_sections_read_in_place(operand, sections, operations,
+                include_rank1_sections);
             return true;
         }, true, true);
 }
@@ -3900,6 +3904,7 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
 
     // The assignments whose value reads the target only in place
     std::set<ASR::stmt_t*> assignments_reading_target_in_place;
+    const std::set<ASR::stmt_t*>* disjoint_in_place_assignments = nullptr;
 
     ArgSimplifier(Allocator& al_, ExprsWithTargetType& exprs_with_target_, bool realloc_lhs_,
             FunctionCallPreparation& call_preparation_,
@@ -4677,12 +4682,23 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
         }
         target_operands_read_in_place.clear();
         if( lhs_array_var && !inside_where && x.m_overloaded == nullptr &&
-            !x.m_move_allocation &&
-            reads_target_only_in_place(al, xx.m_target, lhs_array_var,
-                xx.m_value, target_operands_read_in_place, dummies_sharing_actual) ) {
-            assignments_reading_target_in_place.insert(&xx.base);
-            get_assignment_sections_read_in_place(xx.m_value, sections_read_in_place,
-                operations_read_in_place);
+            !x.m_move_allocation ) {
+            if (disjoint_in_place_assignments != nullptr &&
+                    disjoint_in_place_assignments->count(&xx.base) > 0) {
+                assignments_reading_target_in_place.insert(&xx.base);
+                std::set<ASR::expr_t*> local_sections;
+                get_assignment_sections_read_in_place(xx.m_value, local_sections,
+                    operations_read_in_place, true);
+                for (ASR::expr_t* s : local_sections) {
+                    sections_read_in_place.insert(s);
+                    target_operands_read_in_place.insert(s);
+                }
+            } else if (reads_target_only_in_place(al, xx.m_target, lhs_array_var,
+                    xx.m_value, target_operands_read_in_place, dummies_sharing_actual)) {
+                assignments_reading_target_in_place.insert(&xx.base);
+                get_assignment_sections_read_in_place(xx.m_value, sections_read_in_place,
+                    operations_read_in_place);
+            }
         }
         visit_expr(*xx.m_value);
         // Handle case where LHS is StructInstanceMember over an array
@@ -8464,6 +8480,174 @@ class InitialiseExprWithTarget: public ASR::BaseWalkVisitor<InitialiseExprWithTa
 
 };
 
+class DisjointSectionAssignGuard: public PassUtils::PassVisitor<DisjointSectionAssignGuard> {
+public:
+    ExprsWithTargetType& exprs_with_target;
+    DummiesSharingActualType& dummies_sharing_actual;
+    std::set<ASR::stmt_t*>& disjoint_in_place_assignments;
+    bool inside_where = false;
+
+    DisjointSectionAssignGuard(Allocator &al_, ExprsWithTargetType& exprs_with_target_,
+            DummiesSharingActualType& dummies_sharing_actual_,
+            std::set<ASR::stmt_t*>& disjoint_in_place_assignments_)
+        : PassVisitor(al_, nullptr),
+          exprs_with_target(exprs_with_target_),
+          dummies_sharing_actual(dummies_sharing_actual_),
+          disjoint_in_place_assignments(disjoint_in_place_assignments_) {}
+
+    static ASR::ArraySection_t* as_unit_step_1d_var_section(ASR::expr_t* e) {
+        if (e == nullptr) return nullptr;
+        e = ASRUtils::get_past_array_physical_cast(e);
+        if (!ASR::is_a<ASR::ArraySection_t>(*e)) return nullptr;
+        auto* sec = ASR::down_cast<ASR::ArraySection_t>(e);
+        if (sec->n_args != 1) return nullptr;
+        if (!ASR::is_a<ASR::Var_t>(*sec->m_v)) return nullptr;
+        const auto& idx = sec->m_args[0];
+        if (idx.m_left == nullptr || idx.m_right == nullptr || idx.m_step == nullptr) {
+            return nullptr;
+        }
+        int64_t step_val = 0;
+        if (!ASRUtils::extract_value(idx.m_step, step_val) || step_val != 1) {
+            return nullptr;
+        }
+        for (ASR::expr_t* subscript : {idx.m_left, idx.m_right, idx.m_step}) {
+            if (!PassUtils::is_reevaluable_integer_expr(subscript, true) ||
+                    ASRUtils::extract_kind_from_ttype_t(
+                        ASRUtils::expr_type(subscript)) > 4) {
+                return nullptr;
+            }
+        }
+        return sec;
+    }
+
+    bool collect_disjoint_rhs_sections(ASR::expr_t* e, ASR::expr_t* target,
+            ASR::expr_t* lhs_array_var,
+            ASR::symbol_t* base_sym,
+            std::vector<ASR::ArraySection_t*>& other_secs) {
+        if (e == nullptr) return true;
+        ASR::expr_t* d = ASRUtils::get_past_array_physical_cast(e);
+        if (ASRUtils::is_value_constant(d)) return true;
+        if (!ASRUtils::is_array(ASRUtils::expr_type(d))) {
+            return !contains_function_reference(d) &&
+                   !may_read_target_storage(d, base_sym, nullptr);
+        }
+        if (is_same_designator_as_target(d, target)) {
+            return true;
+        }
+        if (ASR::ArraySection_t* sec = as_unit_step_1d_var_section(d)) {
+            if (ASRUtils::symbol_get_past_external(
+                    ASR::down_cast<ASR::Var_t>(sec->m_v)->m_v) == base_sym) {
+                other_secs.push_back(sec);
+                return true;
+            }
+        }
+        auto operand = [&](ASR::expr_t* sub) {
+            return collect_disjoint_rhs_sections(sub, target, lhs_array_var,
+                base_sym, other_secs);
+        };
+        return ASRUtils::ElementwiseReduction::is_elementwise_operation_of(
+                d, operand, true, false) ||
+            (!contains_function_reference(d) &&
+             !may_read_target_storage(d, base_sym, nullptr) &&
+             !is_common_symbol_present_in_lhs_and_rhs(al, lhs_array_var, d,
+                 dummies_sharing_actual));
+    }
+
+    void visit_Where(const ASR::Where_t& x) {
+        bool saved = inside_where;
+        inside_where = true;
+        PassUtils::PassVisitor<DisjointSectionAssignGuard>::visit_Where(x);
+        inside_where = saved;
+    }
+
+    void visit_Assignment(const ASR::Assignment_t& x) {
+        if (inside_where || x.m_overloaded != nullptr || x.m_move_allocation) return;
+        ASR::ArraySection_t* lhs_sec = as_unit_step_1d_var_section(x.m_target);
+        if (lhs_sec == nullptr) return;
+        if (ASRUtils::is_allocatable(x.m_target) ||
+                ASRUtils::is_simd_array(x.m_target) ||
+                ASRUtils::is_simd_array(x.m_value) ||
+                !ASRUtils::ElementwiseReduction::has_elementwise_element_type(x.m_target)) {
+            return;
+        }
+        ASR::expr_t* v = ASRUtils::get_past_array_physical_cast(x.m_value);
+        if (!ASRUtils::is_array(ASRUtils::expr_type(v)) ||
+                is_same_designator_as_target(v, x.m_target) ||
+                ASR::is_a<ASR::ArrayBroadcast_t>(*v)) {
+            return;
+        }
+        ASR::symbol_t* component = nullptr;
+        ASR::symbol_t* base_sym = get_unaliased_assignment_root(x.m_target, component);
+        if (base_sym == nullptr || component != nullptr ||
+                !ASR::is_a<ASR::Variable_t>(*base_sym)) {
+            return;
+        }
+        ASR::Variable_t* root = ASR::down_cast<ASR::Variable_t>(base_sym);
+        if (root->m_storage == ASR::storage_typeType::Parameter ||
+                root->m_is_volatile) {
+            return;
+        }
+        ASR::expr_t* lhs_array_var = ASRUtils::extract_array_variable(x.m_target);
+        if (lhs_array_var == nullptr) return;
+        std::vector<ASR::ArraySection_t*> other_secs;
+        if (!collect_disjoint_rhs_sections(x.m_value, x.m_target, lhs_array_var,
+                base_sym, other_secs) || other_secs.empty()) {
+            return;
+        }
+        const Location& loc = x.base.base.loc;
+        ASRUtils::ExprStmtDuplicator dup(al);
+        ASRUtils::ASRBuilder b(al, loc);
+        ASR::ttype_t* i64_t = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 8));
+        auto to_i64 = [&](ASR::expr_t* e) -> ASR::expr_t* {
+            if (ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(e)) == 8) return e;
+            return b.i2i_t(e, i64_t);
+        };
+        ASR::expr_t* cond = nullptr;
+        for (ASR::ArraySection_t* rhs_sec : other_secs) {
+            int64_t l1_v = 0, u1_v = 0, l2_v = 0, u2_v = 0;
+            if (ASRUtils::extract_value(lhs_sec->m_args[0].m_left, l1_v) &&
+                    ASRUtils::extract_value(lhs_sec->m_args[0].m_right, u1_v) &&
+                    ASRUtils::extract_value(rhs_sec->m_args[0].m_left, l2_v) &&
+                    ASRUtils::extract_value(rhs_sec->m_args[0].m_right, u2_v)) {
+                if (!(u1_v < l2_v || u2_v < l1_v)) {
+                    // Statically overlapping: always needs a temporary.
+                    return;
+                }
+                // Statically disjoint: no runtime check needed for this section.
+                continue;
+            }
+            ASR::expr_t* l1 = to_i64(dup.duplicate_expr(lhs_sec->m_args[0].m_left));
+            ASR::expr_t* u1 = to_i64(dup.duplicate_expr(lhs_sec->m_args[0].m_right));
+            ASR::expr_t* l2 = to_i64(dup.duplicate_expr(rhs_sec->m_args[0].m_left));
+            ASR::expr_t* u2 = to_i64(dup.duplicate_expr(rhs_sec->m_args[0].m_right));
+            ASR::expr_t* dis = b.Or(b.Lt(u1, l2), b.Lt(u2, l1));
+            cond = (cond == nullptr) ? dis : b.And(cond, dis);
+        }
+        if (cond == nullptr) {
+            // Every RHS section is statically disjoint from the LHS section.
+            disjoint_in_place_assignments.insert(const_cast<ASR::stmt_t*>(&x.base));
+            return;
+        }
+        ASR::stmt_t* in_place_stmt = dup.duplicate_stmt(
+            const_cast<ASR::stmt_t*>(&x.base));
+        ASR::Assignment_t* in_place_assign = ASR::down_cast<ASR::Assignment_t>(in_place_stmt);
+        disjoint_in_place_assignments.insert(in_place_stmt);
+        exprs_with_target[in_place_assign->m_value] = std::make_pair(
+            in_place_assign->m_target, targetType::OriginalTarget);
+
+        Vec<ASR::stmt_t*> if_body; if_body.reserve(al, 1);
+        if_body.push_back(al, in_place_stmt);
+        Vec<ASR::stmt_t*> else_body; else_body.reserve(al, 1);
+        else_body.push_back(al, const_cast<ASR::stmt_t*>(&x.base));
+        pass_result.reserve(al, 1);
+        pass_result.push_back(al, ASRUtils::STMT(ASR::make_If_t(
+            al, loc, nullptr, cond,
+            if_body.p, if_body.size(),
+            else_body.p, else_body.size())));
+        remove_original_stmt = true;
+    }
+};
+
 void pass_array_struct_temporary(Allocator &al, ASR::TranslationUnit_t &unit,
                      const PassOptions &pass_options) {
     // TODO: Add a visitor in asdl_cpp.py which will replace
@@ -8483,11 +8667,16 @@ void pass_array_struct_temporary(Allocator &al, ASR::TranslationUnit_t &unit,
     DummiesSharingActualType dummies_sharing_actual;
     DummiesSharingActualCollector dummies_collector(dummies_sharing_actual);
     dummies_collector.visit_TranslationUnit(unit);
+    std::set<ASR::stmt_t*> disjoint_in_place_assignments;
+    DisjointSectionAssignGuard disjoint_guard(al, exprs_with_target,
+        dummies_sharing_actual, disjoint_in_place_assignments);
+    disjoint_guard.visit_TranslationUnit(unit);
     ArgSimplifier b(al, exprs_with_target, pass_options.realloc_lhs_arrays,
         call_preparation, sections_read_in_place, pass_options.bounds_checking,
         dummies_sharing_actual, pass_options.stack_arrays,
         pass_options.fast && !pass_options.openmp && !pass_options.coarray &&
         !pass_options.gpu_offload_metal && !pass_options.gpu_offload_cuda);
+    b.disjoint_in_place_assignments = &disjoint_in_place_assignments;
     b.visit_TranslationUnit(unit);
     ReplaceExprWithTemporaryVisitor c(al, exprs_with_target,
         pass_options.realloc_lhs_arrays, call_preparation, sections_read_in_place,
