@@ -12891,7 +12891,12 @@ public:
                           x.m_symtab->parent->asr_owner)) &&
                       ASR::down_cast<ASR::Module_t>(
                           ASR::down_cast<ASR::symbol_t>(
-                              x.m_symtab->parent->asr_owner))->m_loaded_from_mod))) {
+                              x.m_symtab->parent->asr_owner))->m_loaded_from_mod)) &&
+                    fn_name.rfind("_lcompiler", 0) != 0 &&
+                    fn_name.rfind("__libasr_", 0) != 0 &&
+                    fn_name.rfind("_copy_", 0) != 0 &&
+                    fn_name.rfind("_allocate_", 0) != 0 &&
+                    fn_name.rfind("finalize_", 0) != 0) {
                 bool has_win_sret =
                     compiler_options.platform == Platform::Windows &&
                     x.m_return_var != nullptr &&
@@ -12938,11 +12943,12 @@ public:
                             llvm_arg->addAttr(llvm::Attribute::NoCapture);
 #endif
                             if (arg->m_intent == ASRUtils::intent_in &&
-                                    !arg->m_value_attr) {
+                                    !arg->m_value_attr &&
+                                    !ASRUtils::is_allocatable(arg->m_type)) {
                                 ASR::ttype_t *elem_t =
-                                    ASRUtils::type_get_past_array(
-                                        ASRUtils::type_get_past_allocatable(arg->m_type));
+                                    ASRUtils::type_get_past_array(arg->m_type);
                                 if (!ASRUtils::is_struct(*elem_t) &&
+                                        !ASRUtils::is_unlimited_polymorphic_type(elem_t) &&
                                         !ASR::is_a<ASR::UnionType_t>(*elem_t)) {
                                     llvm_arg->addAttr(llvm::Attribute::ReadOnly);
                                 }
