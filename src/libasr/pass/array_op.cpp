@@ -3968,9 +3968,14 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
             ASR::ttype_t* element = ASRUtils::extract_type(target_type);
             ASR::array_physical_typeType phys =
                 ASRUtils::extract_physical_type(target_type);
+            bool has_array_struct_base = false;
             ASR::expr_t* base = xx.m_target;
             while (ASR::is_a<ASR::StructInstanceMember_t>(*base)) {
                 base = ASR::down_cast<ASR::StructInstanceMember_t>(base)->m_v;
+                if (ASRUtils::is_array(ASRUtils::expr_type(base))) {
+                    has_array_struct_base = true;
+                    break;
+                }
             }
             bool statically_contiguous =
                 ASRUtils::is_contiguous_array_designator(xx.m_target);
@@ -3978,6 +3983,7 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
                 (ASR::is_a<ASR::Var_t>(*xx.m_target) ||
                  ASR::is_a<ASR::StructInstanceMember_t>(*xx.m_target));
             if (!on_device &&
+                    !has_array_struct_base &&
                     target_rank >= 2 &&
                     ASR::is_a<ASR::Var_t>(*base) &&
                     phys == ASR::array_physical_typeType::DescriptorArray &&
@@ -3988,10 +3994,17 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
                      ASR::is_a<ASR::Complex_t>(*element) ||
                      ASR::is_a<ASR::Logical_t>(*element))) {
                 ASRUtils::ASRBuilder b(al, loc);
+                ASRUtils::ExprStmtDuplicator duplicator(al);
+                ASR::expr_t* target_for_size = statically_contiguous
+                    ? xx.m_target : duplicator.duplicate_expr(xx.m_target);
+                ASR::expr_t* target_for_flat = statically_contiguous
+                    ? xx.m_target : duplicator.duplicate_expr(xx.m_target);
+                ASR::expr_t* value_for_flat = statically_contiguous
+                    ? xx.m_value : duplicator.duplicate_expr(xx.m_value);
                 ASR::ttype_t* i64_type = ASRUtils::TYPE(
                     ASR::make_Integer_t(al, loc, 8));
                 ASR::expr_t* total_size = ASRUtils::EXPR(ASR::make_ArraySize_t(
-                    al, loc, xx.m_target, nullptr, i64_type, nullptr));
+                    al, loc, target_for_size, nullptr, i64_type, nullptr));
                 std::string size_name = current_scope->get_unique_name(
                     "__libasr_flat_size_");
                 ASR::stmt_t* size_assign = nullptr;
@@ -4014,7 +4027,7 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
                     &flat_dims, flat_phys, true);
                 ASR::expr_t* flat_target = ASRUtils::EXPR(
                     ASRUtils::make_ArrayPhysicalCast_t_util(
-                        al, loc, xx.m_target, phys, flat_phys,
+                        al, loc, target_for_flat, phys, flat_phys,
                         flat_type, nullptr));
 
                 std::string idx_name = current_scope->get_unique_name(
@@ -4038,7 +4051,7 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
                         ASR::arraystorageType::ColMajor, nullptr, true));
                 ASR::stmt_t* elem_assign = ASRUtils::STMT(
                     ASRUtils::make_Assignment_t_util(
-                        al, loc, flat_item, xx.m_value, nullptr, false, false));
+                        al, loc, flat_item, value_for_flat, nullptr, false, false));
 
                 Vec<ASR::stmt_t*> loop_body;
                 loop_body.reserve(al, 1);
@@ -4068,7 +4081,8 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
                     ASR::make_Logical_t(al, loc, 4));
                 ASR::expr_t* is_contig = ASRUtils::EXPR(
                     ASR::make_ArrayIsContiguous_t(
-                        al, loc, xx.m_target, logical_type, nullptr));
+                        al, loc, duplicator.duplicate_expr(xx.m_target),
+                        logical_type, nullptr));
 
                 Vec<ASR::stmt_t*> then_body;
                 then_body.reserve(al, 2);
