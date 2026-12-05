@@ -14203,11 +14203,14 @@ public:
         }
     }
 
-    inline void define_function_exit(const ASR::Function_t& x) {
+    inline void define_function_exit(const ASR::Function_t& x,
+            bool skip_finalize_symtab = false) {
         if (compiler_options.emit_debug_info) debug_emit_loc(x);
         if (x.m_return_var) {
             start_new_block(proc_return);
-            llvm_symtab_finalizer.finalize_symtab(x.m_symtab);
+            if (!skip_finalize_symtab) {
+                llvm_symtab_finalizer.finalize_symtab(x.m_symtab);
+            }
             finalize_list_call_arg_allocas();
             free_heap_fixed_size_arrays();
             restore_function_arena();
@@ -14286,7 +14289,9 @@ public:
             builder->CreateRet(ret_val2);
         } else {
             start_new_block(proc_return);
-            llvm_symtab_finalizer.finalize_symtab(x.m_symtab);
+            if (!skip_finalize_symtab) {
+                llvm_symtab_finalizer.finalize_symtab(x.m_symtab);
+            }
             finalize_list_call_arg_allocas();
             free_heap_fixed_size_arrays();
             restore_function_arena();
@@ -14306,14 +14311,228 @@ public:
     Example: `class_65.f90`
     */
 
+    bool is_scalar_plain_type_for_avail_ext(ASR::ttype_t *t) {
+        if (!t) return false;
+        switch (t->type) {
+            case ASR::ttypeType::Integer:
+            case ASR::ttypeType::UnsignedInteger:
+            case ASR::ttypeType::Logical:
+                return true;
+            case ASR::ttypeType::Real: {
+                int kind = ASR::down_cast<ASR::Real_t>(t)->m_kind;
+                return kind == 4 || kind == 8;
+            }
+            default:
+                return false;
+        }
+    }
+
+    bool is_expr_eligible_for_avail_ext(ASR::expr_t *e, SymbolTable *fn_symtab) {
+        if (!e) return true;
+        if (!is_scalar_plain_type_for_avail_ext(ASRUtils::expr_type(e))) return false;
+        switch (e->type) {
+            case ASR::exprType::IntegerConstant:
+            case ASR::exprType::UnsignedIntegerConstant:
+            case ASR::exprType::RealConstant:
+            case ASR::exprType::LogicalConstant:
+                return true;
+            case ASR::exprType::Var: {
+                ASR::symbol_t *s = ASRUtils::symbol_get_past_external(
+                    ASR::down_cast<ASR::Var_t>(e)->m_v);
+                if (!ASR::is_a<ASR::Variable_t>(*s)) return false;
+                ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(s);
+                if (!is_scalar_plain_type_for_avail_ext(v->m_type)) return false;
+                if (v->m_storage == ASR::storage_typeType::Parameter && v->m_value != nullptr) {
+                    return is_expr_eligible_for_avail_ext(v->m_value, fn_symtab);
+                }
+                if (v->m_parent_symtab == fn_symtab) return true;
+                if (v->m_access == ASR::accessType::Private) return false;
+                return llvm_symtab.find(get_hash((ASR::asr_t*)v)) != llvm_symtab.end();
+            }
+            case ASR::exprType::IntegerBinOp: {
+                auto *b = ASR::down_cast<ASR::IntegerBinOp_t>(e);
+                return is_expr_eligible_for_avail_ext(b->m_left, fn_symtab) &&
+                       is_expr_eligible_for_avail_ext(b->m_right, fn_symtab);
+            }
+            case ASR::exprType::UnsignedIntegerBinOp: {
+                auto *b = ASR::down_cast<ASR::UnsignedIntegerBinOp_t>(e);
+                return is_expr_eligible_for_avail_ext(b->m_left, fn_symtab) &&
+                       is_expr_eligible_for_avail_ext(b->m_right, fn_symtab);
+            }
+            case ASR::exprType::RealBinOp: {
+                auto *b = ASR::down_cast<ASR::RealBinOp_t>(e);
+                return is_expr_eligible_for_avail_ext(b->m_left, fn_symtab) &&
+                       is_expr_eligible_for_avail_ext(b->m_right, fn_symtab);
+            }
+            case ASR::exprType::IntegerUnaryMinus:
+                return is_expr_eligible_for_avail_ext(
+                    ASR::down_cast<ASR::IntegerUnaryMinus_t>(e)->m_arg, fn_symtab);
+            case ASR::exprType::RealUnaryMinus:
+                return is_expr_eligible_for_avail_ext(
+                    ASR::down_cast<ASR::RealUnaryMinus_t>(e)->m_arg, fn_symtab);
+            case ASR::exprType::LogicalNot:
+                return is_expr_eligible_for_avail_ext(
+                    ASR::down_cast<ASR::LogicalNot_t>(e)->m_arg, fn_symtab);
+            case ASR::exprType::LogicalBinOp: {
+                auto *b = ASR::down_cast<ASR::LogicalBinOp_t>(e);
+                return is_expr_eligible_for_avail_ext(b->m_left, fn_symtab) &&
+                       is_expr_eligible_for_avail_ext(b->m_right, fn_symtab);
+            }
+            case ASR::exprType::IntegerCompare: {
+                auto *c = ASR::down_cast<ASR::IntegerCompare_t>(e);
+                return is_expr_eligible_for_avail_ext(c->m_left, fn_symtab) &&
+                       is_expr_eligible_for_avail_ext(c->m_right, fn_symtab);
+            }
+            case ASR::exprType::RealCompare: {
+                auto *c = ASR::down_cast<ASR::RealCompare_t>(e);
+                return is_expr_eligible_for_avail_ext(c->m_left, fn_symtab) &&
+                       is_expr_eligible_for_avail_ext(c->m_right, fn_symtab);
+            }
+            case ASR::exprType::LogicalCompare: {
+                auto *c = ASR::down_cast<ASR::LogicalCompare_t>(e);
+                return is_expr_eligible_for_avail_ext(c->m_left, fn_symtab) &&
+                       is_expr_eligible_for_avail_ext(c->m_right, fn_symtab);
+            }
+            case ASR::exprType::Cast: {
+                auto *c = ASR::down_cast<ASR::Cast_t>(e);
+                return is_expr_eligible_for_avail_ext(c->m_arg, fn_symtab);
+            }
+            case ASR::exprType::IfExp: {
+                auto *ie = ASR::down_cast<ASR::IfExp_t>(e);
+                return is_expr_eligible_for_avail_ext(ie->m_test, fn_symtab) &&
+                       is_expr_eligible_for_avail_ext(ie->m_body, fn_symtab) &&
+                       is_expr_eligible_for_avail_ext(ie->m_orelse, fn_symtab);
+            }
+            case ASR::exprType::IntrinsicElementalFunction: {
+                auto *f = ASR::down_cast<ASR::IntrinsicElementalFunction_t>(e);
+                auto id = static_cast<ASRUtils::IntrinsicElementalFunctions>(f->m_intrinsic_id);
+                // Restrict to call-free inline CPU intrinsics so inlining into
+                // large straight-line callers does not introduce register-clobbering
+                // libm calls or excessive vector spills.
+                switch (id) {
+                    case ASRUtils::IntrinsicElementalFunctions::Trunc:
+                    case ASRUtils::IntrinsicElementalFunctions::Abs:
+                    case ASRUtils::IntrinsicElementalFunctions::Max:
+                    case ASRUtils::IntrinsicElementalFunctions::Min:
+                        break;
+                    default:
+                        return false;
+                }
+                for (size_t i = 0; i < f->n_args; i++) {
+                    if (!is_expr_eligible_for_avail_ext(f->m_args[i], fn_symtab)) return false;
+                }
+                return true;
+            }
+            default:
+                return false;
+        }
+    }
+
+    bool is_stmt_eligible_for_avail_ext(ASR::stmt_t *s, SymbolTable *fn_symtab, int &stmt_count) {
+        if (!s || ++stmt_count > 10) return false;
+        switch (s->type) {
+            case ASR::stmtType::Assignment: {
+                auto *a = ASR::down_cast<ASR::Assignment_t>(s);
+                if (a->m_overloaded != nullptr || a->m_move_allocation) return false;
+                return is_expr_eligible_for_avail_ext(a->m_target, fn_symtab) &&
+                       is_expr_eligible_for_avail_ext(a->m_value, fn_symtab);
+            }
+            case ASR::stmtType::If: {
+                auto *i = ASR::down_cast<ASR::If_t>(s);
+                if (!is_expr_eligible_for_avail_ext(i->m_test, fn_symtab)) return false;
+                for (size_t k = 0; k < i->n_body; k++) {
+                    if (!is_stmt_eligible_for_avail_ext(i->m_body[k], fn_symtab, stmt_count)) return false;
+                }
+                for (size_t k = 0; k < i->n_orelse; k++) {
+                    if (!is_stmt_eligible_for_avail_ext(i->m_orelse[k], fn_symtab, stmt_count)) return false;
+                }
+                return true;
+            }
+            case ASR::stmtType::Return:
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    bool is_eligible_for_available_externally(const ASR::Function_t &x) {
+        if (!compiler_options.po.fast || compiler_options.interactive ||
+                compiler_options.emit_debug_info || prototype_only) {
+            return false;
+        }
+        ASR::FunctionType_t *ft = ASRUtils::get_FunctionType(x);
+        if (x.m_access == ASR::accessType::Private ||
+                ft->m_abi != ASR::abiType::ExternalUndefined ||
+                ft->m_deftype != ASR::deftypeType::Implementation ||
+                ft->m_exec_space != ASR::exec_spaceType::Host ||
+                x.m_gpu != nullptr || x.n_body == 0 || x.n_body > 10) {
+            return false;
+        }
+        if (!x.m_symtab || !x.m_symtab->parent || !x.m_symtab->parent->asr_owner ||
+                !ASR::is_a<ASR::symbol_t>(*x.m_symtab->parent->asr_owner) ||
+                !ASR::is_a<ASR::Module_t>(*ASR::down_cast<ASR::symbol_t>(
+                    x.m_symtab->parent->asr_owner))) {
+            return false;
+        }
+        const ASR::Module_t *mod = ASR::down_cast<ASR::Module_t>(
+            ASR::down_cast<ASR::symbol_t>(x.m_symtab->parent->asr_owner));
+        if (!mod->m_loaded_from_mod || mod->m_intrinsic ||
+                mod->m_has_submodules || mod->m_parent_module != nullptr) {
+            return false;
+        }
+        uint64_t h = get_hash((ASR::asr_t*)&x);
+        auto fn_it = llvm_symtab_fn.find(h);
+        if (fn_it == llvm_symtab_fn.end() || !fn_it->second->isDeclaration()) {
+            return false;
+        }
+        for (auto &item : x.m_symtab->get_scope()) {
+            if (ASR::is_a<ASR::ExternalSymbol_t>(*item.second)) continue;
+            if (!ASR::is_a<ASR::Variable_t>(*item.second)) return false;
+            ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(item.second);
+            if (v->m_storage == ASR::storage_typeType::Save ||
+                    v->m_storage == ASR::storage_typeType::Threadprivate ||
+                    v->m_common_block != nullptr ||
+                    v->m_presence == ASR::presenceType::Optional) {
+                return false;
+            }
+            if (!is_scalar_plain_type_for_avail_ext(v->m_type)) return false;
+            if (v->m_value && !is_expr_eligible_for_avail_ext(v->m_value, x.m_symtab)) {
+                return false;
+            }
+            if (v->m_symbolic_value && !is_expr_eligible_for_avail_ext(v->m_symbolic_value, x.m_symtab)) {
+                return false;
+            }
+        }
+        int stmt_count = 0;
+        for (size_t i = 0; i < x.n_body; i++) {
+            if (!is_stmt_eligible_for_avail_ext(x.m_body[i], x.m_symtab, stmt_count)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     void generate_function(const ASR::Function_t &x) {
         bool interactive = (ASRUtils::get_FunctionType(x)->m_abi == ASR::abiType::ExternalUndefined);
         if (ASRUtils::get_FunctionType(x)->m_deftype == ASR::deftypeType::Implementation ) {
-
-            if (interactive) return;
+            bool emit_avail_ext = false;
+            if (interactive) {
+                if (is_eligible_for_available_externally(x)) {
+                    emit_avail_ext = true;
+                } else {
+                    return;
+                }
+            }
 
             if (!prototype_only) {
                 define_function_entry(x);
+                if (emit_avail_ext) {
+                    llvm::Function *F = llvm_symtab_fn[get_hash((ASR::asr_t*)&x)];
+                    if (F->hasComdat()) {
+                        F->setComdat(nullptr);
+                    }
+                    F->setLinkage(llvm::GlobalValue::AvailableExternallyLinkage);
+                }
                 predeclare_goto_targets(builder->GetInsertBlock()->getParent(), x.m_body, x.n_body);
                 // Before the body, so a request stops a call before it works.
                 // The generated lbound/ubound bodies are not user procedures
@@ -14324,7 +14543,7 @@ public:
                     this->visit_stmt(*x.m_body[i]);
                 }
                 
-                define_function_exit(x);
+                define_function_exit(x, emit_avail_ext);
             }
         } else if( ASRUtils::get_FunctionType(x)->m_abi == ASR::abiType::Intrinsic &&
                    ASRUtils::get_FunctionType(x)->m_deftype == ASR::deftypeType::Interface ) {

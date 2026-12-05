@@ -12502,6 +12502,149 @@ end module
         }
     }
 }
+
+TEST_CASE("LLVM available_externally for small scalar .mod functions under --fast") {
+    const char *modsrc = R"(module avail_ext_test_mod
+    implicit none
+    private
+    real(8), public :: a_coeff = 2.5d0
+    real(8), public :: b_coeff = -1.2d0
+    real(8) :: priv_scale = 3.0d0
+    real(8), parameter :: priv_offset = 2.0d0
+    public :: clamp_scaled, exp_rate, uses_private_var, uses_private_fn
+contains
+    real(8) function clamp_scaled(temp) result(res)
+        real(8), intent(in) :: temp
+        res = max(0.0d0, a_coeff * temp + b_coeff) + priv_offset
+    end function clamp_scaled
+
+    real(8) function exp_rate(x) result(res)
+        real(8), intent(in) :: x
+        res = exp(x) + priv_offset
+    end function exp_rate
+
+    real(8) function priv_helper(x) result(res)
+        real(8), intent(in) :: x
+        res = 2.0d0 * x + 1.0d0
+    end function priv_helper
+
+    real(8) function uses_private_var(x) result(res)
+        real(8), intent(in) :: x
+        res = priv_scale * x
+    end function uses_private_var
+
+    real(8) function uses_private_fn(x) result(res)
+        real(8), intent(in) :: x
+        res = priv_helper(x)
+    end function uses_private_fn
+end module avail_ext_test_mod
+)";
+    {
+        Allocator al(1024*1024);
+        LCompilers::diag::Diagnostics diagnostics;
+        CompilerOptions co;
+        co.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
+        co.platform = LCompilers::get_platform();
+        LCompilers::LocationManager lm;
+        LCompilers::LocationManager::FileLocations fl;
+        fl.in_filename = "avail_ext_test_mod.f90";
+        lm.files.push_back(fl);
+        lm.file_ends.push_back(LCompilers::LFortran::source_offset(std::strlen(modsrc)));
+        LCompilers::LFortran::AST::TranslationUnit_t* ast = TRY(
+            LCompilers::LFortran::parse(al, modsrc, diagnostics, co));
+        LCompilers::ASR::TranslationUnit_t* asr = TRY(
+            LCompilers::LFortran::ast_to_asr(al, *ast, diagnostics, nullptr,
+                false, co, lm));
+        std::ofstream out("avail_ext_test_mod.mod", std::ios::binary);
+        out << LCompilers::save_modfile(*asr, lm);
+    }
+
+    const char *callersrc = R"(module avail_ext_caller_mod
+    use avail_ext_test_mod, only: clamp_scaled, exp_rate, uses_private_var, uses_private_fn
+    implicit none
+contains
+    real(8) function eval_all(t) result(r)
+        real(8), intent(in) :: t
+        r = clamp_scaled(t) + exp_rate(t) + uses_private_var(t) + uses_private_fn(t)
+    end function eval_all
+end module avail_ext_caller_mod
+)";
+    for (bool fast : {false, true}) {
+        CAPTURE(fast);
+        Allocator al(1024*1024);
+        LCompilers::diag::Diagnostics diagnostics;
+        CompilerOptions co;
+        co.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
+        co.platform = LCompilers::get_platform();
+        co.separate_compilation = true;
+        co.po.fast = fast;
+        LCompilers::LocationManager lm;
+        LCompilers::LocationManager::FileLocations fl;
+        fl.in_filename = "avail_ext_caller_mod.f90";
+        lm.files.push_back(fl);
+        lm.file_ends.push_back(LCompilers::LFortran::source_offset(std::strlen(callersrc)));
+        LCompilers::LFortran::AST::TranslationUnit_t* ast = TRY(
+            LCompilers::LFortran::parse(al, callersrc, diagnostics, co));
+        LCompilers::ASR::TranslationUnit_t* asr = TRY(
+            LCompilers::LFortran::ast_to_asr(al, *ast, diagnostics, nullptr,
+                false, co, lm));
+        LCompilers::LLVMEvaluator e(co);
+        LCompilers::PassManager lpm;
+        lpm.use_default_passes();
+        LCompilers::Result<std::unique_ptr<LCompilers::LLVMModule>> res =
+            LCompilers::asr_to_llvm(*asr, diagnostics, e.get_context(),
+                e.get_target_config(), al, lpm, co, "", "", "", lm);
+        REQUIRE(res.ok);
+
+        auto find_fn = [&](const std::string &substr) -> llvm::Function* {
+            for (llvm::Function &f : *res.result->m_m) {
+                if (f.getName().str().find(substr) != std::string::npos) {
+                    return &f;
+                }
+            }
+            return nullptr;
+        };
+
+        llvm::Function *clamp_scaled = find_fn("clamp_scaled");
+        llvm::Function *exp_rate = find_fn("exp_rate");
+        llvm::Function *uses_priv_var = find_fn("uses_private_var");
+        llvm::Function *uses_priv_fn = find_fn("uses_private_fn");
+        REQUIRE(clamp_scaled != nullptr);
+        REQUIRE(exp_rate != nullptr);
+        REQUIRE(uses_priv_var != nullptr);
+        REQUIRE(uses_priv_fn != nullptr);
+
+        if (fast) {
+            CHECK(!clamp_scaled->isDeclaration());
+            CHECK(clamp_scaled->hasAvailableExternallyLinkage());
+            CHECK(exp_rate->isDeclaration());
+            CHECK(uses_priv_var->isDeclaration());
+            CHECK(uses_priv_fn->isDeclaration());
+
+            e.opt(*res.result->m_m);
+            llvm::Function *eval_all = find_fn("eval_all");
+            REQUIRE(eval_all != nullptr);
+            unsigned direct_calls = 0;
+            for (llvm::BasicBlock &bb : *eval_all) {
+                for (llvm::Instruction &inst : bb) {
+                    auto *call = llvm::dyn_cast<llvm::CallInst>(&inst);
+                    if (!call || !call->getCalledFunction()) continue;
+                    std::string cname = call->getCalledFunction()->getName().str();
+                    if (cname.find("clamp_scaled") != std::string::npos) {
+                        direct_calls++;
+                    }
+                }
+            }
+            CHECK(direct_calls == 0);
+        } else {
+            CHECK(clamp_scaled->isDeclaration());
+            CHECK(exp_rate->isDeclaration());
+            CHECK(uses_priv_var->isDeclaration());
+            CHECK(uses_priv_fn->isDeclaration());
+        }
+    }
+    std::remove("avail_ext_test_mod.mod");
+}
 #endif // __EMSCRIPTEN__
 
 TEST_CASE("FortranEvaluator a procedure cell allocates a notebook array") {
