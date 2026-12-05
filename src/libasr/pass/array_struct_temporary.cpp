@@ -3088,15 +3088,17 @@ bool may_be_storage_associated(const ASR::Variable_t* var) {
 // The variable whose storage the array assignment target `target` (`v`,
 // `v(...)`, `s%c`, `s%c(...)`, `s%t(k)%c(...)`) is part of, with
 // `component` set to its last component, if any. It is nullptr unless every
-// element of the target is reached only through that variable: the
-// variable is neither a pointer, nor a target, nor an associate name, nor
-// storage associated (see may_be_storage_associated), no component on the
-// way is a pointer, only the last component is an array and every
-// subscript is reevaluable (see PassUtils::is_reevaluable_integer_expr),
-// so there are no vector subscripts. The assignment then defines no
-// variable or component that a subscript references: those are not
-// elements of an array of intrinsic type and are reached through no
-// pointer.
+// element of the target is reached through that variable without pointer
+// indirection or storage association: the variable is neither a pointer,
+// nor an associate name, nor storage associated (see
+// may_be_storage_associated), no component on the way is a pointer, only
+// the last component is an array and every subscript is reevaluable (see
+// PassUtils::is_reevaluable_integer_expr), so there are no vector
+// subscripts. A non-pointer TARGET variable is allowed here because
+// TargetStorageReadFinder rejects any pointer reference (and any TARGET
+// dummy aliasing) in the RHS. The assignment then defines no variable or
+// component that a subscript references: those are not elements of an
+// array of intrinsic type and are reached through no pointer.
 ASR::symbol_t* get_unaliased_assignment_root(ASR::expr_t* target,
         ASR::symbol_t*& component) {
     component = nullptr;
@@ -3128,8 +3130,7 @@ ASR::symbol_t* get_unaliased_assignment_root(ASR::expr_t* target,
                     return nullptr;
                 }
                 ASR::Variable_t* variable = ASR::down_cast<ASR::Variable_t>(sym);
-                if( variable->m_target_attr ||
-                    ASRUtils::is_pointer(variable->m_type) ||
+                if( ASRUtils::is_pointer(variable->m_type) ||
                     is_associate_name(variable) ||
                     may_be_storage_associated(variable) ) {
                     return nullptr;
@@ -3221,10 +3222,26 @@ class TargetStorageReadFinder: public ASR::BaseWalkVisitor<TargetStorageReadFind
 
     ASR::symbol_t* root;
     ASR::symbol_t* component;
+    bool root_is_target = false;
+    bool root_is_dummy = false;
 
     bool is_pointer_variable(ASR::symbol_t* sym) {
         return ASR::is_a<ASR::Variable_t>(*sym) &&
             ASRUtils::is_pointer(ASRUtils::symbol_type(sym));
+    }
+
+    // Two distinct non-pointer TARGET variables can alias only through
+    // argument association (Fortran 2018 15.5.2.13(3)(b)), which requires
+    // at least one of them to be a dummy argument.
+    bool may_alias_target_variable(ASR::symbol_t* sym) {
+        if( !root_is_target || !ASR::is_a<ASR::Variable_t>(*sym) ) {
+            return false;
+        }
+        ASR::Variable_t* var = ASR::down_cast<ASR::Variable_t>(sym);
+        if( !var->m_target_attr ) {
+            return false;
+        }
+        return root_is_dummy || var->m_intent != ASR::intentType::Local;
     }
 
     public:
@@ -3234,12 +3251,17 @@ class TargetStorageReadFinder: public ASR::BaseWalkVisitor<TargetStorageReadFind
     TargetStorageReadFinder(ASR::symbol_t* root_, ASR::symbol_t* component_):
         root(root_), component(component_) {
         visit_compile_time_value = false;
+        if( root != nullptr && ASR::is_a<ASR::Variable_t>(*root) ) {
+            ASR::Variable_t* root_var = ASR::down_cast<ASR::Variable_t>(root);
+            root_is_target = root_var->m_target_attr;
+            root_is_dummy = root_var->m_intent != ASR::intentType::Local;
+        }
     }
 
     void visit_Var(const ASR::Var_t& x) {
         ASR::symbol_t* sym = ASRUtils::symbol_get_past_external(x.m_v);
         if( sym == root || get_associated_symbol(sym) == root ||
-            is_pointer_variable(sym) ) {
+            is_pointer_variable(sym) || may_alias_target_variable(sym) ) {
             found = true;
         }
     }
@@ -3252,8 +3274,10 @@ class TargetStorageReadFinder: public ASR::BaseWalkVisitor<TargetStorageReadFind
         }
         ASR::expr_t* base = ASRUtils::get_past_array_physical_cast(x.m_v);
         if( ASR::is_a<ASR::Var_t>(*base) ) {
-            if( is_pointer_variable(ASRUtils::symbol_get_past_external(
-                    ASR::down_cast<ASR::Var_t>(base)->m_v)) ) {
+            ASR::symbol_t* base_sym = ASRUtils::symbol_get_past_external(
+                ASR::down_cast<ASR::Var_t>(base)->m_v);
+            if( is_pointer_variable(base_sym) ||
+                (component == nullptr && may_alias_target_variable(base_sym)) ) {
                 found = true;
             }
             return;
@@ -3651,6 +3675,38 @@ ASR::Variable_t* get_reevaluable_pointer_root(ASR::expr_t* x) {
     return nullptr;
 }
 
+bool is_intrinsic_numeric_or_logical(ASR::ttype_t* t) {
+    return ASR::is_a<ASR::Integer_t>(*t) ||
+        ASR::is_a<ASR::UnsignedInteger_t>(*t) ||
+        ASR::is_a<ASR::Real_t>(*t) ||
+        ASR::is_a<ASR::Complex_t>(*t) ||
+        ASR::is_a<ASR::Logical_t>(*t);
+}
+
+// Fortran 2018 10.2.2.3: a non-polymorphic data pointer can only be
+// associated with a target of the same type and kind parameters (except
+// that a REAL(k) pointer may associate with the %RE/%IM part of a
+// COMPLEX(k) target of the same kind).
+bool are_pointer_element_types_disjoint(ASR::ttype_t* a, ASR::ttype_t* b) {
+    ASR::ttype_t* ea = ASRUtils::extract_type(a);
+    ASR::ttype_t* eb = ASRUtils::extract_type(b);
+    if( !is_intrinsic_numeric_or_logical(ea) ||
+        !is_intrinsic_numeric_or_logical(eb) ) {
+        return false;
+    }
+    int ka = ASRUtils::extract_kind_from_ttype_t(ea);
+    int kb = ASRUtils::extract_kind_from_ttype_t(eb);
+    if( ea->type == eb->type ) {
+        return ka != kb;
+    }
+    if( ka == kb &&
+        ((ASR::is_a<ASR::Real_t>(*ea) && ASR::is_a<ASR::Complex_t>(*eb)) ||
+         (ASR::is_a<ASR::Complex_t>(*ea) && ASR::is_a<ASR::Real_t>(*eb))) ) {
+        return false;
+    }
+    return true;
+}
+
 // See reads_target_only_in_place (pointer array / pointer component targets).
 bool reads_pointer_target_in_place_operands_only(ASR::expr_t* e,
         ASR::expr_t* target, ASR::Variable_t* target_root,
@@ -3697,10 +3753,19 @@ bool reads_pointer_target_in_place_operands_only(ASR::expr_t* e,
             }
         }
     }
+    ASR::Variable_t* d_root = get_reevaluable_pointer_root(d);
+    // Fortran 2018 10.2.2.3: non-polymorphic pointers of disjoint intrinsic
+    // numeric/logical element type or kind cannot alias the same storage.
+    if( d_root != nullptr &&
+        are_pointer_element_types_disjoint(
+            ASRUtils::expr_type(target), ASRUtils::expr_type(d)) ) {
+        operands.insert(e);
+        operands.insert(d);
+        return true;
+    }
     // Fortran 2018 15.5.2.13(3)(b): an INTENT(IN) dummy argument cannot alias
     // storage defined through a distinct non-local dummy argument unless a
     // call associates both dummies with the same actual.
-    ASR::Variable_t* d_root = get_reevaluable_pointer_root(d);
     if( d_root != nullptr &&
         target_root->m_intent != ASR::intentType::Local &&
         d_root->m_intent == ASR::intentType::In &&
