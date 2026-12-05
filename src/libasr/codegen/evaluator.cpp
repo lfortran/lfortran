@@ -1419,6 +1419,22 @@ static const llvm::MCSubtargetInfo *get_mc_subtarget_info(
 }
 #endif
 
+#if LLVM_VERSION_MAJOR >= 17 && LLVM_VERSION_MAJOR < 22
+template <typename T>
+auto add_glibc_libmvec_impl(T &tlii, const llvm::Triple &triple, int)
+    -> decltype(tlii.addVectorizableFunctionsFromVecLib(T::LIBMVEC, triple)) {
+    tlii.addVectorizableFunctionsFromVecLib(T::LIBMVEC, triple);
+}
+
+template <typename T>
+auto add_glibc_libmvec_impl(T &tlii, const llvm::Triple &triple, long)
+    -> decltype(tlii.addVectorizableFunctionsFromVecLib(T::LIBMVEC_X86, triple)) {
+    if (triple.isX86()) {
+        tlii.addVectorizableFunctionsFromVecLib(T::LIBMVEC_X86, triple);
+    }
+}
+#endif
+
 void LLVMEvaluator::opt(llvm::Module &m) {
     configure_module(m);
 #if LLVM_VERSION_MAJOR >= 13
@@ -1456,8 +1472,7 @@ void LLVMEvaluator::opt(llvm::Module &m) {
             TLII.addVectorizableFunctionsFromVecLib(
                 llvm::VectorLibrary::LIBMVEC, triple);
 #else
-            TLII.addVectorizableFunctionsFromVecLib(
-                llvm::TargetLibraryInfoImpl::LIBMVEC, triple);
+            add_glibc_libmvec_impl(TLII, triple, 0);
 #endif
 #if LLVM_VERSION_MAJOR >= 21
             if (triple.isX86()
