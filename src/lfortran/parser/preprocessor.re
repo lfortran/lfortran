@@ -282,6 +282,13 @@ void skip_blanks(unsigned char *&cur) {
     while (*cur == ' ' || *cur == '\t' || *cur == '\v' || *cur == '\r') cur++;
 }
 
+// The end of the text from `start` to `end`, the newline that ends a
+// directive line, without the carriage return of a CRLF line ending: the
+// line terminator is not part of the text (e.g. of a #define body)
+unsigned char *before_line_end(unsigned char *start, unsigned char *end) {
+    return end > start && end[-1] == '\r' ? end - 1 : end;
+}
+
 // Skips the blanks and /* */ comments (`directive_space`) at `cur`. Returns
 // the start of a comment that is not terminated (`cur` is then at the end of
 // the input), or nullptr.
@@ -1384,7 +1391,8 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
             "#" directive_space* "define" directive_space+ @t1 name @t2 (whitespace? | whitespace @t3 [^\n\x00]* | @t5 [^a-zA-Z0-9_( \t\v\r\n\x00] [^\n\x00]* ) newline  {
                 if (t5 != nullptr) t3 = t5;
                 if (t3 != nullptr) {
-                    t4 = directive_end(string_start, t3, cur);
+                    t4 = before_line_end(t3,
+                        directive_end(string_start, t3, cur));
                 }
                 if (!branch_enabled) continue;
                 std::string macro_name = token(t1, t2), macro_subs;
@@ -1433,7 +1441,8 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                     throw PreprocessorError(error, loc);
                 }
                 skip_blanks(body);
-                fn.expansion = token(body, directive_end(string_start, body, cur));
+                fn.expansion = token(body, before_line_end(body,
+                    directive_end(string_start, body, cur)));
                 macro_definitions[macro_name] = fn;
 
                 drop_input(lm, output, input, cur-string_start);
