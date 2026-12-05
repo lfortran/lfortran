@@ -4173,6 +4173,8 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
                                 llvm::Value* offset_val = arr_api->get_offset(llvm_array_type, dest, false);
                                 builder->CreateStore(llvm::ConstantInt::get(context, llvm::APInt(64, 0)),
                                                         offset_val);
+                                arr_api->update_folded_offset_dynamic(llvm_array_type, dest,
+                                    arr_api->get_rank(llvm_array_type, dest));
                             }
                             llvm::Value *is_allocated = arr_api->get_is_allocated_flag(src, src_expr);
                             create_if_else(is_allocated, [=]() {            
@@ -10998,6 +11000,9 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
         builder->CreateStore(
             llvm_utils->arr_api->get_offset(llvm_array_type, src),
             llvm_utils->arr_api->get_offset(llvm_array_type, dest, false));
+        builder->CreateStore(
+            llvm_utils->arr_api->get_folded_offset(llvm_array_type, src),
+            llvm_utils->arr_api->get_folded_offset(llvm_array_type, dest, false));
     }
 
     bool LLVMStruct::try_call_struct_defined_assignment(ASR::Struct_t* struct_t,
@@ -11176,6 +11181,8 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
                     llvm::Value* offset_val = llvm_utils->arr_api->get_offset(llvm_array_type, dest, false);
                     builder->CreateStore(llvm::ConstantInt::get(context, llvm::APInt(64, 0)),
                                             offset_val);
+                    llvm_utils->arr_api->update_folded_offset_dynamic(llvm_array_type, dest,
+                        llvm_utils->arr_api->get_rank(llvm_array_type, dest));
                 }, [&]() {});
                 // Reload dest_data after reallocation since it may have changed
                 dest_data = llvm_utils->CreateLoad2(llvm_data_type->getPointerTo(),
