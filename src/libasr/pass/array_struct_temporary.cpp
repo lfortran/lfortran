@@ -123,6 +123,11 @@ bool is_vectorise_able(ASR::expr_t* x) {
         case ASR::exprType::Var: {
             return true;
         }
+        case ASR::exprType::Cast: {
+            ASR::Cast_t* c = ASR::down_cast<ASR::Cast_t>(x);
+            return ASRUtils::ElementwiseReduction::has_elementwise_element_type(x) &&
+                ASRUtils::ElementwiseReduction::has_elementwise_element_type(c->m_arg);
+        }
         // An array component, such as `a%x`, `o%in%x` or `arr(i)%x`, that
         // no pointer can reach is read element by element like a variable.
         case ASR::exprType::StructInstanceMember: {
@@ -2237,6 +2242,7 @@ bool reads_elementwise_operands_in_place(ASR::exprType op) {
         case ASR::exprType::RealCompare:
         case ASR::exprType::ComplexCompare:
         case ASR::exprType::StringCompare:
+        case ASR::exprType::Cast:
             return true;
         default:
             return false;

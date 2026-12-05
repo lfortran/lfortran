@@ -11992,6 +11992,69 @@ end module
         CHECK(count_mallocs(*scale_met_fn) == 0);
     }
 }
+
+TEST_CASE("In-place elementwise cast assignment avoids temporary allocation") {
+    std::string source = R"(
+module cast_inplace_mod
+    implicit none
+contains
+    subroutine scale_ptr_4d(ncArr, corr)
+        real(4), pointer, intent(inout) :: ncArr(:,:,:,:)
+        real(8), intent(in) :: corr
+        ncArr(:,:,:,:) = ncArr(:,:,:,:) * corr
+    end subroutine
+end module
+)";
+    for (bool fast : {false, true}) {
+        CAPTURE(fast);
+        Allocator al(64*1024);
+        LCompilers::diag::Diagnostics diagnostics;
+        CompilerOptions co;
+        co.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
+        co.platform = LCompilers::get_platform();
+        co.po.fast = fast;
+        LCompilers::LFortran::AST::TranslationUnit_t* tu = TRY(
+            LCompilers::LFortran::parse(al, source, diagnostics, co));
+        LCompilers::LocationManager lm;
+        LCompilers::LocationManager::FileLocations file;
+        file.in_filename = "cast_inplace_mod.f90";
+        lm.files.push_back(file);
+        lm.file_ends.push_back(LCompilers::LFortran::source_offset(source.size()));
+        LCompilers::ASR::TranslationUnit_t* asr = TRY(
+            LCompilers::LFortran::ast_to_asr(al, *tu, diagnostics, nullptr, false,
+                co, lm));
+        LCompilers::LLVMEvaluator e(co);
+        LCompilers::PassManager lpm;
+        lpm.use_default_passes();
+        LCompilers::Result<std::unique_ptr<LCompilers::LLVMModule>>
+            res = LCompilers::asr_to_llvm(*asr, diagnostics, e.get_context(),
+                e.get_target_config(), al, lpm, co, "", "", "", lm);
+        REQUIRE(res.ok);
+        auto count_mallocs = [](llvm::Function &fn) {
+            unsigned count = 0;
+            for (llvm::BasicBlock &bb : fn) {
+                for (llvm::Instruction &inst : bb) {
+                    auto *call = llvm::dyn_cast<llvm::CallInst>(&inst);
+                    if (!call || !call->getCalledFunction()) continue;
+                    std::string callee = call->getCalledFunction()->getName().str();
+                    if (callee.compare(0, 16, "_lfortran_malloc") == 0) {
+                        count++;
+                    }
+                }
+            }
+            return count;
+        };
+        llvm::Function *scale_fn = nullptr;
+        for (llvm::Function &f : *res.result->m_m) {
+            if (f.isDeclaration()) continue;
+            if (f.getName().str().find("scale_ptr_4d") != std::string::npos) {
+                scale_fn = &f;
+            }
+        }
+        REQUIRE(scale_fn != nullptr);
+        CHECK(count_mallocs(*scale_fn) == 0);
+    }
+}
 #endif // __EMSCRIPTEN__
 
 TEST_CASE("FortranEvaluator a procedure cell allocates a notebook array") {
