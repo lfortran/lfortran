@@ -1,0 +1,13 @@
+{
+    "basename": "asr_preprocess-line_directive_06-6cf0e92",
+    "cmd": "lfortran --cpp --show-asr --no-color {infile} -o {outfile}",
+    "infile": "tests/errors/line_directive_06.f90",
+    "infile_hash": "8ed712071e3fb9bd1b349af40ccc98982361a9667a26d58921b54b41",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "asr_preprocess-line_directive_06-6cf0e92.stderr",
+    "stderr_hash": "d2bd14a342e9dacdcfa05b1e01d7e99093041b1e97f40f05d2c2fa30",
+    "returncode": 2
+}

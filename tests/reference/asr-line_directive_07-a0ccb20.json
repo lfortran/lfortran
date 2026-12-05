@@ -1,0 +1,13 @@
+{
+    "basename": "asr-line_directive_07-a0ccb20",
+    "cmd": "lfortran --show-asr --no-color {infile} -o {outfile}",
+    "infile": "tests/errors/line_directive_07.f90",
+    "infile_hash": "0425fd7b168884e98c4113b284643ac0d177351d5d1621f45ad4b917",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "asr-line_directive_07-a0ccb20.stderr",
+    "stderr_hash": "d2bd14a342e9dacdcfa05b1e01d7e99093041b1e97f40f05d2c2fa30",
+    "returncode": 2
+}

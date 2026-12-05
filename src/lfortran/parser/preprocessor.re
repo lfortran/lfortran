@@ -38,12 +38,6 @@ bool consume_expanded_string(std::string &text, unsigned char *string_start,
     return true;
 }
 
-// The size of the UTF-8 byte order mark (EF BB BF) that starts `text`, or 0
-// when `text` does not start with one
-size_t utf8_bom_size(const std::string &text) {
-    return text.compare(0, 3, "\xEF\xBB\xBF") == 0 ? 3 : 0;
-}
-
 std::tm get_local_tm(std::time_t when) {
     std::tm tm;
 #if defined(_WIN32)
