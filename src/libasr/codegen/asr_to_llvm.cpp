@@ -4180,6 +4180,8 @@ public:
                 // data pointer stays NULL when passed on by address.
                 builder->CreateStore(llvm::ConstantInt::get(llvm::Type::getInt64Ty(context), 0),
                     arr_descr->get_offset(tp, target_, false));
+                builder->CreateStore(llvm::ConstantInt::get(llvm::Type::getInt64Ty(context), 0),
+                    arr_descr->get_folded_offset(tp, target_, false));
             } else if(ASRUtils::is_string_only(ASRUtils::expr_type(x.m_vars[i]))) {
                 llvm::Value* np = llvm::ConstantPointerNull::get(llvm::Type::getInt8Ty(context)->getPointerTo());
                 llvm::Value* data_target = llvm_utils->create_gep2(llvm_utils->get_type_from_ttype_t_util(x.m_vars[i],
@@ -14502,6 +14504,7 @@ public:
             builder->CreateStore(llvm_cptr, fptr_data);
 
             llvm::Value* prod = llvm::ConstantInt::get(context, llvm::APInt(idx_bit_width, 1));
+            llvm::Value* folded = llvm::ConstantInt::get(context, llvm::APInt(idx_bit_width, 0));
             for( int i = 0; i < fptr_rank; i++ ) {
                 llvm::Value* curr_dim = llvm::ConstantInt::get(context, llvm::APInt(32, i));
                 llvm::Value* desi = arr_descr->get_pointer_to_dimension_descriptor(fptr_des, curr_dim);
@@ -14538,8 +14541,10 @@ public:
                 }
                 builder->CreateStore(new_lb, desi_lb);
                 builder->CreateStore(new_size, desi_size);
+                folded = builder->CreateSub(folded, builder->CreateMul(new_lb, prod));
                 prod = builder->CreateMul(prod, new_size);
             }
+            builder->CreateStore(folded, arr_descr->get_folded_offset(llvm_fptr_type, llvm_fptr, false));
         } else {
             int64_t ptr_loads_copy = ptr_loads;
             ptr_loads = 1 - reduce_loads;
@@ -15080,6 +15085,7 @@ public:
                 builder->CreateStore(llvm::ConstantInt::get(arr_descr->get_index_type(), 1),
                     arr_descr->get_lower_bound(target_dim_des, false));
             }
+            arr_descr->update_folded_offset(target_desc_type, new_desc, n_dims);
         } else {
             // Set offset to 0
             unsigned index_bit_width = arr_descr->get_index_type()->getIntegerBitWidth();
@@ -15132,6 +15138,7 @@ public:
                 }
                 builder->CreateStore(stride, arr_descr->get_stride(target_dim_des, false));
             }
+            arr_descr->update_folded_offset(target_desc_type, new_desc, n_dims);
         }
 
         // Store the new descriptor to the target pointer
@@ -15356,6 +15363,7 @@ public:
             builder->CreateStore(sizes.p[i], arr_descr->get_dimension_size(dim_des, false));
             current_stride = builder->CreateMul(current_stride, sizes.p[i]);
         }
+        arr_descr->update_folded_offset(target_type_llvm, new_desc, target_rank);
 
         // Store the new descriptor to the target pointer
         builder->CreateStore(new_desc, target_desc);
@@ -16299,6 +16307,9 @@ public:
                                     builder->CreateStore(
                                         llvm_utils->CreateLoad2(arr_descr->get_index_type(), src_offset),
                                         target_offset);
+                                    builder->CreateStore(
+                                        arr_descr->get_folded_offset(src_array_desc_type, llvm_value, true),
+                                        arr_descr->get_folded_offset(llvm_target_type, llvm_target_, false));
                                 }
 
                                 llvm_value = llvm_target_;
@@ -16430,6 +16441,9 @@ public:
                                     llvm::Value* src_offset = arr_descr->get_offset(value_array_desc_type, llvm_value);
                                     builder->CreateStore(src_offset,
                                         arr_descr->get_offset(target_array_desc_type, llvm_target_, false));
+                                    builder->CreateStore(
+                                        arr_descr->get_folded_offset(value_array_desc_type, llvm_value),
+                                        arr_descr->get_folded_offset(target_array_desc_type, llvm_target_, false));
                                     // Other fields of the array descriptor should be already set.
                                     return;
                             } else if( ASRUtils::extract_physical_type(value_type) == ASR::array_physical_typeType::FixedSizeArray ) {
@@ -22643,6 +22657,7 @@ public:
                 llvm::ConstantInt::get(context, llvm::APInt(idx_bits, 2)));
             builder->CreateStore(doubled_stride, arr_descr->get_stride(dim_des_real_arr_idx, false));
         }
+        arr_descr->update_folded_offset(des_real_type, des_real_arr, n_dims);
         tmp = des_real_arr;
     }
 
@@ -30804,6 +30819,9 @@ public:
                 llvm::Value* src_rank = arr_descr->get_rank(src_arr_type, class_value);
                 // Deep-copy dimension descriptors into destination inlined storage
                 arr_descr->fill_dimension_descriptor(dest_llvm_type, new_descriptor, 0);
+                builder->CreateStore(
+                    arr_descr->get_folded_offset(src_arr_type, class_value),
+                    arr_descr->get_folded_offset(dest_llvm_type, new_descriptor, false));
                 arr_descr->set_rank(dest_llvm_type, new_descriptor, src_rank);
                 llvm::Value* src_dim_ptr = arr_descr->get_pointer_to_dimension_descriptor_array(src_arr_type, class_value);
                 llvm::Value* new_dim_ptr = arr_descr->get_pointer_to_dimension_descriptor_array(dest_llvm_type, new_descriptor);
@@ -31330,6 +31348,9 @@ public:
                     llvm::Value* actual_offset = arr_descr->get_offset(actual_array_type, dt, true);
                     builder->CreateStore(actual_offset,
                         arr_descr->get_offset(target_array_type, class_array, false));
+                    builder->CreateStore(
+                        arr_descr->get_folded_offset(actual_array_type, dt, true),
+                        arr_descr->get_folded_offset(target_array_type, class_array, false));
                     
                     llvm::Value* actual_rank = arr_descr->get_rank(actual_array_type, dt, false);
                     arr_descr->set_rank(target_array_type, class_array, actual_rank);
@@ -31597,6 +31618,9 @@ public:
                 llvm::Value* actual_offset = arr_descr->get_offset(actual_array_type, dt, true);
                 builder->CreateStore(actual_offset,
                     arr_descr->get_offset(target_array_type, class_array, false));
+                builder->CreateStore(
+                    arr_descr->get_folded_offset(actual_array_type, dt, true),
+                    arr_descr->get_folded_offset(target_array_type, class_array, false));
                 
                 llvm::Value* actual_rank = arr_descr->get_rank(actual_array_type, dt, false);
                 arr_descr->set_rank(target_array_type, class_array, actual_rank);
