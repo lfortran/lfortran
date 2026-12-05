@@ -1454,7 +1454,10 @@ void LLVMEvaluator::opt(llvm::Module &m) {
     llvm::PassBuilder PB = llvm::PassBuilder(TM.get(), PTO);
 #if defined(__linux__) && defined(__GLIBC__)
     const llvm::Triple &triple = TM->getTargetTriple();
-    if (triple.isOSLinux() && triple.isGNUEnvironment()) {
+    // libmvec is less accurate than libm (up to 4 ulp), so it is only used
+    // where fast-math allows results to change.
+    if (target_config.fast_math && triple.isOSLinux()
+            && triple.isGNUEnvironment()) {
         bool use_libmvec = true;
         if (is_host_target(triple)) {
             // Ensure libmvec symbols are resolvable by OrcJIT (e.g. REPL or
