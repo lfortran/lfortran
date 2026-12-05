@@ -5778,6 +5778,7 @@ RUN(NAME maxval_negative_fold_01 LABELS gfortran llvm) # maxval/minval of consta
 RUN(NAME array_op_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc llvmStackArray wasm) #TODO: fix mlir, commented in PR: #6060
 RUN(NAME array_flat_fill_01 LABELS gfortran llvm)
 RUN(NAME array_flat_fill_02 LABELS gfortran llvm)
+RUN(NAME array_flat_fill_03 LABELS gfortran llvm)
 RUN(NAME array_op_02 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc llvmStackArray wasm)
 RUN(NAME array_op_03 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc llvmStackArray wasm)
 RUN(NAME array_op_04 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc llvmStackArray)
