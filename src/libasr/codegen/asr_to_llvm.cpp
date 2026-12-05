@@ -21831,6 +21831,69 @@ public:
                             exponent_type = llvm::Type::getInt32Ty(context);
                         }
                     } else if (ASRUtils::is_real(*ASRUtils::expr_type(x.m_right))) {
+                        if (compiler_options.po.fast && !compiler_options.po.no_fast_math
+                                && (return_kind == 4 || return_kind == 8)
+                                && left_val->getType() == base_type) {
+                            bool has_const_exp = false;
+                            double exp_val = 0.0;
+                            if (auto *cfp = llvm::dyn_cast<llvm::ConstantFP>(right_val)) {
+                                if (return_kind == 4 && cfp->getType()->isFloatTy()) {
+                                    exp_val = cfp->getValueAPF().convertToFloat();
+                                    has_const_exp = true;
+                                } else if (return_kind == 8 && cfp->getType()->isDoubleTy()) {
+                                    exp_val = cfp->getValueAPF().convertToDouble();
+                                    has_const_exp = true;
+                                }
+                            } else {
+                                // Also handle Fortran PARAMETER exponents whose
+                                // LLVM value is loaded from a global constant.
+                                ASR::expr_t *exp_expr = ASRUtils::expr_value(x.m_right);
+                                if (exp_expr == nullptr && ASR::is_a<ASR::Var_t>(*x.m_right)) {
+                                    ASR::Variable_t *v = ASRUtils::EXPR2VAR(x.m_right);
+                                    if (v->m_storage == ASR::storage_typeType::Parameter
+                                            && v->m_value != nullptr) {
+                                        exp_expr = ASRUtils::expr_value(v->m_value);
+                                    }
+                                }
+                                if (exp_expr != nullptr && ASR::is_a<ASR::RealConstant_t>(*exp_expr)) {
+                                    int exp_kind = ASRUtils::extract_kind_from_ttype_t(
+                                        ASRUtils::expr_type(exp_expr));
+                                    if (exp_kind == return_kind) {
+                                        exp_val = ASR::down_cast<ASR::RealConstant_t>(exp_expr)->m_r;
+                                        has_const_exp = true;
+                                    }
+                                }
+                            }
+                            if (has_const_exp) {
+                                bool is_cbrt = false;
+                                bool is_inv_cbrt = false;
+                                if (return_kind == 4) {
+                                    float v = static_cast<float>(exp_val);
+                                    is_cbrt = (v == 1.0f / 3.0f);
+                                    is_inv_cbrt = (v == -1.0f / 3.0f);
+                                } else {
+                                    is_cbrt = (exp_val == 1.0 / 3.0);
+                                    is_inv_cbrt = (exp_val == -1.0 / 3.0);
+                                }
+                                if (is_cbrt || is_inv_cbrt) {
+                                    // Standard Fortran prohibits a negative real base
+                                    // with a real exponent (F2018 10.1.5.2.4), so cbrt
+                                    // is valid for all conforming inputs under --fast.
+                                    std::string cbrt_name = (return_kind == 4) ? "cbrtf" : "cbrt";
+                                    llvm::Function *fn_cbrt = LLVM::get_or_declare_function(
+                                        *module, cbrt_name, base_type, { base_type });
+                                    fn_cbrt->setDoesNotThrow();
+                                    fn_cbrt->setDoesNotAccessMemory();
+                                    llvm::Value *res = builder->CreateCall(fn_cbrt, {left_val});
+                                    if (is_inv_cbrt) {
+                                        res = builder->CreateFDiv(
+                                            llvm::ConstantFP::get(base_type, 1.0), res);
+                                    }
+                                    tmp = res;
+                                    break;
+                                }
+                            }
+                        }
                         // lf_powq is binary128. An x86_fp80 payload is not a
                         // quad value; passing it there returns NaN. Unlike
                         // llvm.powi, llvm.pow is not overloaded on an integer
