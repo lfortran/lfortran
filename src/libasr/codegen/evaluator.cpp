@@ -843,6 +843,12 @@ LLVMTargetConfig resolve_llvm_target_config(
         config.cpu = "x86-64";
     }
 #endif
+#if LLVM_VERSION_MAJOR >= 19
+    if (compiler_options.po.fast && triple.getArch() == llvm::Triple::x86_64) {
+        features.push_back("+prefer-no-gather");
+        features.push_back("+prefer-no-scatter");
+    }
+#endif
     config.features = join_features(features);
     std::unique_ptr<llvm::TargetMachine> machine
         = create_target_machine(config);
@@ -1387,6 +1393,29 @@ private:
 };
 #endif
 
+#if LLVM_VERSION_MAJOR >= 17
+// Raise SimpleLoopUnswitch's cost threshold during optimization so loops with
+// invariant conditions around larger numerical bodies can be unswitched. LLVM
+// has no per-pass setting for this in PassBuilder, only a command line option,
+// which the destructor resets.
+class LoopUnswitchThresholdGuard {
+public:
+    LoopUnswitchThresholdGuard() {
+        auto &options = llvm::cl::getRegisteredOptions();
+        auto it = options.find("unswitch-threshold");
+        if (it != options.end() && it->second->getNumOccurrences() == 0) {
+            option = it->second;
+            option->addOccurrence(0, "unswitch-threshold", "200");
+        }
+    }
+    ~LoopUnswitchThresholdGuard() {
+        if (option) option->reset();
+    }
+private:
+    llvm::cl::Option *option = nullptr;
+};
+#endif
+
 #if LLVM_VERSION_MAJOR < 9
 // IndVarSimplify in LLVM 7 and 8 can mark the increment of a loop counter
 // that starts at -1 (a DO loop starting at 0) as `nuw`. Unrolling an inner
@@ -1442,6 +1471,7 @@ void LLVMEvaluator::opt(llvm::Module &m) {
 #endif
 
 #if LLVM_VERSION_MAJOR >= 17
+    LoopUnswitchThresholdGuard unswitch_threshold_guard;
     llvm::LoopAnalysisManager LAM;
     llvm::FunctionAnalysisManager FAM;
     llvm::CGSCCAnalysisManager CGAM;
@@ -1451,6 +1481,7 @@ void LLVMEvaluator::opt(llvm::Module &m) {
     llvm::PipelineTuningOptions PTO;
     PTO.LoopVectorization = true;
     PTO.SLPVectorization = true;
+    PTO.InlinerThreshold = 800;
     llvm::PassBuilder PB = llvm::PassBuilder(TM.get(), PTO);
 #if defined(__linux__) && defined(__GLIBC__)
     const llvm::Triple &triple = TM->getTargetTriple();
