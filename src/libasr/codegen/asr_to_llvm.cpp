@@ -5436,6 +5436,37 @@ public:
                 }
                 break ;
             }
+            case ASRUtils::IntrinsicElementalFunctions::Isnan: {
+                this->visit_expr_wrapper(x.m_args[0], true);
+                llvm::Value *val = tmp;
+                if (compiler_options.po.fast && val->getType()->isFloatTy()) {
+                    // Under `--fast`, LLVM's isKnownNeverNaN can fold
+                    // `fcmp uno` on results of `nnan` instructions (e.g.
+                    // `sqrt(neg)`) to `false` even without fast-math flags
+                    // on the `fcmp` itself. Check the IEEE-754 bit pattern.
+                    llvm::Type *i32 = llvm::Type::getInt32Ty(context);
+                    llvm::Value *bits = builder->CreateBitCast(val, i32);
+                    llvm::Value *abs_bits = builder->CreateAnd(
+                        bits, llvm::ConstantInt::get(i32, 0x7fffffffU));
+                    tmp = builder->CreateICmpUGT(
+                        abs_bits, llvm::ConstantInt::get(i32, 0x7f800000U));
+                } else if (compiler_options.po.fast &&
+                           val->getType()->isDoubleTy()) {
+                    llvm::Type *i64 = llvm::Type::getInt64Ty(context);
+                    llvm::Value *bits = builder->CreateBitCast(val, i64);
+                    llvm::Value *abs_bits = builder->CreateAnd(
+                        bits, llvm::ConstantInt::get(i64, 0x7fffffffffffffffULL));
+                    tmp = builder->CreateICmpUGT(
+                        abs_bits, llvm::ConstantInt::get(i64, 0x7ff0000000000000ULL));
+                } else {
+                    // Clear fast-math flags for this unordered comparison so
+                    // `--fast` (`nnan`) does not fold `fcmp uno` to `false`.
+                    llvm::IRBuilder<>::FastMathFlagGuard fmf_guard(*builder);
+                    builder->setFastMathFlags(llvm::FastMathFlags());
+                    tmp = builder->CreateFCmpUNO(val, val);
+                }
+                break ;
+            }
             case ASRUtils::IntrinsicElementalFunctions::CommandArgumentCount: {
                 break;
             }
