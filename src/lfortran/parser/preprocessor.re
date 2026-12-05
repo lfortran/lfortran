@@ -656,12 +656,14 @@ void join_argument_lines(std::string &arg) {
 // their continuations. The prescanner drops the `&`, the rest of the line, the
 // newline and the leading blanks of the next line, and a leading `&` there,
 // and so does the join. A line that cannot be joined is kept:
-// one that does not end with a `&` continuation, that a blank or comment line
-// follows, or that ends in a character literal continued without a leading
-// `&`. A comment line starting with the `!$` sentinel is kept, because with
-// OpenMP a conditional compilation line (`!$` and a blank) is code. Fixed
-// form is not joined: that would need the prescanner's line rules (comment
-// lines, the tab form, column 72).
+// one that does not end with a `&` continuation, that a blank, comment or
+// directive line follows, or that ends in a character literal continued
+// without a leading `&`. A directive line (its first nonblank character is
+// `#`, outside a character literal) is kept on its own line, as
+// `join_argument_lines()` keeps it. A comment line starting with the `!$`
+// sentinel is kept, because with OpenMP a conditional compilation line (`!$`
+// and a blank) is code. Fixed form is not joined: that would need the
+// prescanner's line rules (comment lines, the tab form, column 72).
 void join_surplus_lines(std::string &output, size_t start, size_t n_join) {
     struct Line {
         // The line is [begin, end), followed by a newline
@@ -671,24 +673,37 @@ void join_surplus_lines(std::string &output, size_t start, size_t n_join) {
         size_t last, comment;
         // The character literal open at its start and at its end
         char begin_quote, quote;
+        // Whether it is a directive line
+        bool directive;
     };
     const size_t none = std::string::npos;
     std::vector<Line> lines;
     size_t begin = start;
     while (begin > 0 && output[begin - 1] != '\n') begin--;
-    Line line = {begin, 0, none, none, 0, 0};
+    Line line = {begin, 0, none, none, 0, 0, false};
     char quote = 0;
     bool leading = false;
+    // No nonblank character precedes on the line
+    bool first = output.find_first_not_of(" \t", begin) >= start;
     for (size_t i = start; i < output.size(); i++) {
         char c = output[i];
         if (c == '\n') {
             line.end = i;
             line.quote = quote;
             lines.push_back(line);
-            line = {i + 1, 0, none, none, quote, 0};
+            line = {i + 1, 0, none, none, quote, 0, false};
             leading = true;
-        } else if (line.comment != none || c == ' ' || c == '\t' || c == '\r') {
+            first = true;
             continue;
+        }
+        if (line.comment != none || line.directive || c == ' ' || c == '\t'
+                || c == '\r') {
+            continue;
+        }
+        bool first_char = first;
+        first = false;
+        if (first_char && quote == 0 && c == '#') {
+            line.directive = true;
         } else if (leading && c == '&') {
             leading = false;
         } else if (quote == 0 && c == '!') {
@@ -707,6 +722,7 @@ void join_surplus_lines(std::string &output, size_t start, size_t n_join) {
     LCOMPILERS_ASSERT(n_join <= lines.size())
     for (size_t k = lines.size(); k-- > lines.size() - n_join;) {
         const Line &l = lines[k];
+        if (l.directive) continue;
         size_t next = l.end + 1;
         size_t next_end = std::min(output.find('\n', next), output.size());
         bool sentinel = l.comment != none
@@ -719,7 +735,8 @@ void join_surplus_lines(std::string &output, size_t start, size_t n_join) {
                 output.size());
             if (q < next_end && output[q] == '&') {
                 output.erase(l.last, q + 1 - l.last);
-            } else if (l.quote == 0 && q < next_end && output[q] != '!') {
+            } else if (l.quote == 0 && q < next_end && output[q] != '!'
+                    && output[q] != '#') {
                 output.erase(l.last, q - l.last);
             }
         }

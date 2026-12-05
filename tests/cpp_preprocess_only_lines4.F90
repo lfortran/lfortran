@@ -47,20 +47,28 @@ k = k + G(TWICE(1 + &
 m = TWICE(1 + &
 !$   10 + &
    2)
+! A directive line is kept on its own line and not joined, so these
+! expansions add lines
+m = m + TWICE(1 + &
+#pragma foo &
+   2)
+m = m + TWICE(1 + &
+#pragma foo
+   2)
 #else
 i = 52
 j = 42
 k = 46
 c = 'abcdabcd'
 d = 'a!& bca!& bc'
-m = 6
+m = 18
 #endif
 if (i /= 52) error stop
 if (j /= 42) error stop
 if (k /= 46) error stop
 if (c /= 'abcdabcd') error stop
 if (d /= 'a!& bca!& bc') error stop
-if (m /= 6) error stop
-if (__LINE__ /= 64) error stop
+if (m /= 18) error stop
+if (__LINE__ /= 72) error stop
 print *, i, j, k, c, d
 end program

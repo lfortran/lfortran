@@ -65,6 +65,12 @@ i = TWICE(12&
 34)
 if (i /= 2468) error stop 18
 if (__LINE__ /= 67) error stop 19
+! A directive line in the argument stays on its own line
+i = TWICE(1 + &
+#pragma foo &
+   2)
+if (i /= 6) error stop 20
+if (__LINE__ /= 73) error stop 21
 #endif
 print *, "ok"
 end program

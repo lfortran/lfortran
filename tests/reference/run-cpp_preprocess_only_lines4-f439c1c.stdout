@@ -49,6 +49,18 @@ m = 1 + &
    2 + 1 + &
 !$   10 + &
    2
+! A directive line is kept on its own line and not joined, so these
+! expansions add lines
+m = m + 1 + &
+#pragma foo &
+   2 + 1 + &
+#pragma foo &
+   2
+m = m + 1 + &
+#pragma foo
+   2 + 1 + &
+#pragma foo
+   2
 
 
 
@@ -62,7 +74,7 @@ if (j /= 42) error stop
 if (k /= 46) error stop
 if (c /= 'abcdabcd') error stop
 if (d /= 'a!& bca!& bc') error stop
-if (m /= 6) error stop
-if (64 /= 64) error stop
+if (m /= 18) error stop
+if (72 /= 72) error stop
 print *, i, j, k, c, d
 end program
