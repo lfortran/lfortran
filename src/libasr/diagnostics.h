@@ -26,6 +26,10 @@ struct Span {
     // diagnostic was raised, and `loc` is not used: such as for the C
     // preprocessor in a file read by `#include`, unknown to LocationManager
     bool located = false;
+    // The line directives of the file of a located span, in the order of
+    // their lines, which move its lines to logical ones when it is rendered
+    // (see `LocationManager::FileLocations::line_directives`)
+    std::vector<LocationManager::FileLocations::LineDirective> line_directives;
 
     Span(const Location &loc) : loc{loc} {}
 };

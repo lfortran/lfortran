@@ -960,11 +960,14 @@ void unsplice_location(Location &loc, const SpliceMap &splices) {
 }
 
 // Locate the diagnostics from index `first` on, raised while preprocessing
-// the text `text` of the file `filename` read by `#include`, in that file.
-// The location manager only knows the file that includes it, so the
-// positions in `text` cannot be left for it to resolve.
+// the text `text` of the file `filename` read by `#include`, in that file,
+// whose line directives are `line_directives`. The location manager only
+// knows the file that includes it, so the positions in `text` cannot be left
+// for it to resolve.
 void locate_in_include(diag::Diagnostics &diagnostics, size_t first,
-        const std::string &text, const std::string &filename) {
+        const std::string &text, const std::string &filename,
+        const std::vector<LocationManager::FileLocations::LineDirective>
+            &line_directives) {
     std::vector<uint32_t> newlines;
     for (uint32_t pos = 0; pos < text.size(); pos++) {
         if (text[pos] == '\n') newlines.push_back(pos);
@@ -985,6 +988,7 @@ void locate_in_include(diag::Diagnostics &diagnostics, size_t first,
                     span.last_column = span.first_column;
                 }
                 span.filename = filename;
+                span.line_directives = line_directives;
                 span.located = true;
             }
         }
@@ -1875,7 +1879,8 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 size_t n_diagnostics = diagnostics.diagnostics.size();
                 Result<std::string> res = run(include, lm_tmp, macro_definitions,
                     diagnostics, false, &filename);
-                locate_in_include(diagnostics, n_diagnostics, include, filename);
+                locate_in_include(diagnostics, n_diagnostics, include, filename,
+                    lm_tmp.files.back().line_directives);
                 if (res.ok) {
                     include = res.result;
                 } else {
