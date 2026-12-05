@@ -1394,25 +1394,32 @@ private:
 #endif
 
 #if LLVM_VERSION_MAJOR >= 17
-// Raise SimpleLoopUnswitch's cost threshold during optimization so loops with
-// invariant conditions around larger numerical bodies can be unswitched. LLVM
-// has no per-pass setting for this in PassBuilder, only a command line option,
-// which the destructor resets.
+// Raise SimpleLoopUnswitch's cost threshold and the locally-hot (loop-nested)
+// callsite inlining threshold during optimization without inflating cold or
+// top-level callsite inlining. LLVM has no per-pass settings for these in
+// PassBuilder, only command line options, which the destructor resets.
 class LoopUnswitchThresholdGuard {
 public:
     LoopUnswitchThresholdGuard() {
         auto &options = llvm::cl::getRegisteredOptions();
-        auto it = options.find("unswitch-threshold");
-        if (it != options.end() && it->second->getNumOccurrences() == 0) {
-            option = it->second;
-            option->addOccurrence(0, "unswitch-threshold", "200");
-        }
+        auto set_opt = [&](const char *name, const char *val,
+                           llvm::cl::Option *&slot) {
+            auto it = options.find(name);
+            if (it != options.end() && it->second->getNumOccurrences() == 0) {
+                slot = it->second;
+                slot->addOccurrence(0, name, val);
+            }
+        };
+        set_opt("unswitch-threshold", "200", unswitch_option);
+        set_opt("locally-hot-callsite-threshold", "800", hot_inline_option);
     }
     ~LoopUnswitchThresholdGuard() {
-        if (option) option->reset();
+        if (unswitch_option) unswitch_option->reset();
+        if (hot_inline_option) hot_inline_option->reset();
     }
 private:
-    llvm::cl::Option *option = nullptr;
+    llvm::cl::Option *unswitch_option = nullptr;
+    llvm::cl::Option *hot_inline_option = nullptr;
 };
 #endif
 
@@ -1481,7 +1488,6 @@ void LLVMEvaluator::opt(llvm::Module &m) {
     llvm::PipelineTuningOptions PTO;
     PTO.LoopVectorization = true;
     PTO.SLPVectorization = true;
-    PTO.InlinerThreshold = 800;
     llvm::PassBuilder PB = llvm::PassBuilder(TM.get(), PTO);
 #if defined(__linux__) && defined(__GLIBC__)
     const llvm::Triple &triple = TM->getTargetTriple();
