@@ -12974,7 +12974,27 @@ public:
                                 }
                             }
                         }
+                        // transform_optional_argument_functions makes an
+                        // optional dummy required and passes its presence
+                        // in the next argument; an absent one is still null.
+                        bool has_presence_arg = false;
+                        if (i + 1 < x.n_args &&
+                                ASR::is_a<ASR::Var_t>(*x.m_args[i + 1])) {
+                            ASR::symbol_t *next = ASRUtils::symbol_get_past_external(
+                                ASR::down_cast<ASR::Var_t>(x.m_args[i + 1])->m_v);
+                            if (ASR::is_a<ASR::Variable_t>(*next)) {
+                                ASR::Variable_t *next_var =
+                                    ASR::down_cast<ASR::Variable_t>(next);
+                                std::string next_name = next_var->m_name;
+                                std::string prefix = "__libasr_is_present_";
+                                has_presence_arg =
+                                    next_name.rfind(prefix, 0) == 0 &&
+                                    next_name.size() > prefix.size() &&
+                                    ASR::is_a<ASR::Logical_t>(*next_var->m_type);
+                            }
+                        }
                         if (arg->m_presence != ASR::presenceType::Optional &&
+                                !has_presence_arg &&
                                 !arg->m_value_attr &&
                                 arg->m_storage != ASR::storage_typeType::ResultArgument &&
                                 !ASRUtils::is_pointer(arg->m_type) &&

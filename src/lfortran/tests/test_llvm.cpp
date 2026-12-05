@@ -1813,6 +1813,54 @@ end module
     }
 }
 
+TEST_CASE("LLVM --fast does not mark optional dummy arguments nonnull") {
+    std::string source = R"(module nonnull_optional_ir_m
+implicit none
+contains
+subroutine work(x_req, x_opt, y_opt, r)
+    integer, intent(in) :: x_req
+    integer, intent(in), optional :: x_opt
+    real, intent(in), optional :: y_opt
+    integer, intent(out) :: r
+    r = x_req
+    if (present(x_opt)) r = r + x_opt
+    if (present(y_opt)) r = r + int(y_opt)
+end subroutine
+end module
+)";
+    const std::vector<std::pair<std::string, std::string>> procedures = {
+        {"work", "work"},
+    };
+    for (bool fast : {true, false}) {
+        CAPTURE(fast);
+        bool saw_x_req = false;
+        bool saw_x_opt = false;
+        bool saw_y_opt = false;
+        inspect_definitions(source, fast, procedures,
+            [&](const std::string &, llvm::Function &fn) {
+                for (llvm::Argument &arg : fn.args()) {
+                    std::string name = arg.getName().str();
+                    // An absent optional argument is passed as null
+                    if (name == "x_req") {
+                        saw_x_req = true;
+                        CHECK(arg.hasAttribute(llvm::Attribute::NonNull) == fast);
+                    } else if (name == "x_opt") {
+                        saw_x_opt = true;
+                        CHECK(!arg.hasAttribute(llvm::Attribute::NonNull));
+                        CHECK(arg.getDereferenceableBytes() == 0);
+                    } else if (name == "y_opt") {
+                        saw_y_opt = true;
+                        CHECK(!arg.hasAttribute(llvm::Attribute::NonNull));
+                        CHECK(arg.getDereferenceableBytes() == 0);
+                    }
+                }
+            });
+        CHECK(saw_x_req);
+        CHECK(saw_x_opt);
+        CHECK(saw_y_opt);
+    }
+}
+
 static void enable_fast_safe(CompilerOptions &co) {
     co.po.fast_safe = true;
     co.po.bounds_checking = true;
