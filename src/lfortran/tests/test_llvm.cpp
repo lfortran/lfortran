@@ -3489,9 +3489,9 @@ end module
             });
     }
     // The storage of an automatic array comes from _lfortran_arena_alloc,
-    // which returns fresh memory; realloc may return its argument.
-    CHECK(noalias_allocators(source, true, procedures[0]) ==
-        "_lfortran_arena_alloc ");
+    // which reuses storage after _lfortran_arena_restore, so it is not
+    // marked noalias; realloc may return its argument.
+    CHECK(noalias_allocators(source, true, procedures[0]).empty());
     CHECK(noalias_allocators(source, false, procedures[0]).empty());
 }
 
