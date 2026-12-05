@@ -78,6 +78,9 @@ private:
         }
 
         ASR::symbol_t *team_sym = ASRUtils::get_struct_sym_from_struct_expr(team);
+        if (team_sym) {
+            team_sym = ASRUtils::symbol_get_past_external(team_sym);
+        }
         if (team_sym && ASR::is_a<ASR::Struct_t>(*team_sym)) {
             ASR::Struct_t *struct_sym = ASR::down_cast<ASR::Struct_t>(team_sym);
             SymbolTable *parent_scope = struct_sym->m_symtab->parent;

@@ -5444,6 +5444,9 @@ public:
                 tmp = llvm::ConstantInt::get(context, llvm::APInt(32, 1, true));
                 break;
             }
+            case ASRUtils::IntrinsicElementalFunctions::GetTeam: {
+                throw CodeGenError("get_team() requires --coarray=true");
+            }
             case ASRUtils::IntrinsicElementalFunctions::NumImages: {
                 // Non-coarray fallback: single image, always 1
                 tmp = llvm::ConstantInt::get(context, llvm::APInt(32, 1, true));
