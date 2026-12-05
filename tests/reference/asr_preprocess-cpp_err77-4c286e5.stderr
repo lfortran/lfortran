@@ -1,0 +1,5 @@
+C preprocessor error: syntax error in macro parameter list
+ --> tests/errors/cpp_err77.f90:2:13
+  |
+2 | #define F(a,) x
+  |             ^ 

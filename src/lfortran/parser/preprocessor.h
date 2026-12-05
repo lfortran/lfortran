@@ -65,7 +65,7 @@ public:
     }
 
 private:
-    // The errors in the `-D` options, which `run` reports
+    // The errors in the `-D` and `-U` options, which `run` reports
     std::vector<std::string> define_errors;
 
     // Preprocess `input` in which backslash-newline sequences have already
