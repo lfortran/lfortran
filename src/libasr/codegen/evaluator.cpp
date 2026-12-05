@@ -5,6 +5,7 @@
 #include <iostream>
 #include <fstream>
 #include <optional>
+#include <type_traits>
 
 #include <libasr/runtime/lfortran_interrupt.h>
 
@@ -29,6 +30,7 @@
 #include <llvm/IR/Module.h>
 #include <llvm/IR/Type.h>
 #include <llvm/Support/Casting.h>
+#include <llvm/Support/DynamicLibrary.h>
 #include <llvm/Support/ManagedStatic.h>
 #include <llvm/Support/TargetSelect.h>
 #include <llvm/Support/raw_ostream.h>
@@ -1404,6 +1406,35 @@ static void disable_upper_bound_unrolling() {
 }
 #endif
 
+#if LLVM_VERSION_MAJOR >= 21 && defined(__linux__) && defined(__GLIBC__)
+template <typename TargetMachineT>
+static const llvm::MCSubtargetInfo *get_mc_subtarget_info(
+        const TargetMachineT &tm) {
+    const auto &sti = tm.getMCSubtargetInfo();
+    if constexpr (std::is_pointer_v<std::decay_t<decltype(sti)>>) {
+        return sti;
+    } else {
+        return &sti;
+    }
+}
+#endif
+
+#if LLVM_VERSION_MAJOR >= 17 && LLVM_VERSION_MAJOR < 22
+template <typename T>
+auto add_glibc_libmvec_impl(T &tlii, const llvm::Triple &triple, int)
+    -> decltype(tlii.addVectorizableFunctionsFromVecLib(T::LIBMVEC, triple)) {
+    tlii.addVectorizableFunctionsFromVecLib(T::LIBMVEC, triple);
+}
+
+template <typename T>
+auto add_glibc_libmvec_impl(T &tlii, const llvm::Triple &triple, long)
+    -> decltype(tlii.addVectorizableFunctionsFromVecLib(T::LIBMVEC_X86, triple)) {
+    if (triple.isX86()) {
+        tlii.addVectorizableFunctionsFromVecLib(T::LIBMVEC_X86, triple);
+    }
+}
+#endif
+
 void LLVMEvaluator::opt(llvm::Module &m) {
     configure_module(m);
 #if LLVM_VERSION_MAJOR >= 13
@@ -1421,6 +1452,64 @@ void LLVMEvaluator::opt(llvm::Module &m) {
     PTO.LoopVectorization = true;
     PTO.SLPVectorization = true;
     llvm::PassBuilder PB = llvm::PassBuilder(TM.get(), PTO);
+#if defined(__linux__) && defined(__GLIBC__)
+    const llvm::Triple &triple = TM->getTargetTriple();
+    if (triple.isOSLinux() && triple.isGNUEnvironment()) {
+        bool use_libmvec = true;
+        if (is_host_target(triple)) {
+            // Ensure libmvec symbols are resolvable by OrcJIT (e.g. REPL or
+            // JIT execution) and confirm libmvec.so.1 exists on this host
+            // (AArch64 glibc < 2.38 does not ship libmvec). In AOT mode the
+            // linker pulls libmvec.so.1 in via glibc's libm.so script.
+            static const bool libmvec_available =
+                !llvm::sys::DynamicLibrary::LoadLibraryPermanently(
+                    "libmvec.so.1");
+            use_libmvec = libmvec_available;
+        }
+        if (use_libmvec) {
+            llvm::TargetLibraryInfoImpl TLII(triple);
+#if LLVM_VERSION_MAJOR >= 22
+            TLII.addVectorizableFunctionsFromVecLib(
+                llvm::VectorLibrary::LIBMVEC, triple);
+#else
+            add_glibc_libmvec_impl(TLII, triple, 0);
+#endif
+#if LLVM_VERSION_MAJOR >= 21
+            if (triple.isX86()
+                    && get_mc_subtarget_info(*TM)->checkFeatures("+avx512f")) {
+                // LLVM's LIBMVEC preset covers SSE2/AVX2 widths; register the
+                // glibc 2.22+ AVX-512 entries explicitly for 512-bit loops.
+                static const llvm::VecDesc avx512_libmvec[] = {
+                    {"exp", "_ZGVeN8v_exp", llvm::ElementCount::getFixed(8), false, "_ZGV_LLVM_N8v", std::nullopt},
+                    {"llvm.exp.f64", "_ZGVeN8v_exp", llvm::ElementCount::getFixed(8), false, "_ZGV_LLVM_N8v", std::nullopt},
+                    {"expf", "_ZGVeN16v_expf", llvm::ElementCount::getFixed(16), false, "_ZGV_LLVM_N16v", std::nullopt},
+                    {"llvm.exp.f32", "_ZGVeN16v_expf", llvm::ElementCount::getFixed(16), false, "_ZGV_LLVM_N16v", std::nullopt},
+                    {"log", "_ZGVeN8v_log", llvm::ElementCount::getFixed(8), false, "_ZGV_LLVM_N8v", std::nullopt},
+                    {"llvm.log.f64", "_ZGVeN8v_log", llvm::ElementCount::getFixed(8), false, "_ZGV_LLVM_N8v", std::nullopt},
+                    {"logf", "_ZGVeN16v_logf", llvm::ElementCount::getFixed(16), false, "_ZGV_LLVM_N16v", std::nullopt},
+                    {"llvm.log.f32", "_ZGVeN16v_logf", llvm::ElementCount::getFixed(16), false, "_ZGV_LLVM_N16v", std::nullopt},
+                    {"sin", "_ZGVeN8v_sin", llvm::ElementCount::getFixed(8), false, "_ZGV_LLVM_N8v", std::nullopt},
+                    {"llvm.sin.f64", "_ZGVeN8v_sin", llvm::ElementCount::getFixed(8), false, "_ZGV_LLVM_N8v", std::nullopt},
+                    {"sinf", "_ZGVeN16v_sinf", llvm::ElementCount::getFixed(16), false, "_ZGV_LLVM_N16v", std::nullopt},
+                    {"llvm.sin.f32", "_ZGVeN16v_sinf", llvm::ElementCount::getFixed(16), false, "_ZGV_LLVM_N16v", std::nullopt},
+                    {"cos", "_ZGVeN8v_cos", llvm::ElementCount::getFixed(8), false, "_ZGV_LLVM_N8v", std::nullopt},
+                    {"llvm.cos.f64", "_ZGVeN8v_cos", llvm::ElementCount::getFixed(8), false, "_ZGV_LLVM_N8v", std::nullopt},
+                    {"cosf", "_ZGVeN16v_cosf", llvm::ElementCount::getFixed(16), false, "_ZGV_LLVM_N16v", std::nullopt},
+                    {"llvm.cos.f32", "_ZGVeN16v_cosf", llvm::ElementCount::getFixed(16), false, "_ZGV_LLVM_N16v", std::nullopt},
+                    {"pow", "_ZGVeN8vv_pow", llvm::ElementCount::getFixed(8), false, "_ZGV_LLVM_N8vv", std::nullopt},
+                    {"llvm.pow.f64", "_ZGVeN8vv_pow", llvm::ElementCount::getFixed(8), false, "_ZGV_LLVM_N8vv", std::nullopt},
+                    {"powf", "_ZGVeN16vv_powf", llvm::ElementCount::getFixed(16), false, "_ZGV_LLVM_N16vv", std::nullopt},
+                    {"llvm.pow.f32", "_ZGVeN16vv_powf", llvm::ElementCount::getFixed(16), false, "_ZGV_LLVM_N16vv", std::nullopt},
+                };
+                TLII.addVectorizableFunctions(avx512_libmvec);
+            }
+#endif
+            FAM.registerPass([TLII = std::move(TLII)] {
+                return llvm::TargetLibraryAnalysis(TLII);
+            });
+        }
+    }
+#endif
     PB.registerModuleAnalyses(MAM);
     PB.registerCGSCCAnalyses(CGAM);
     PB.registerFunctionAnalyses(FAM);
