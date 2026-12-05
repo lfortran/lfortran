@@ -3968,22 +3968,10 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
             while (ASR::is_a<ASR::StructInstanceMember_t>(*base)) {
                 base = ASR::down_cast<ASR::StructInstanceMember_t>(base)->m_v;
             }
-            bool flat_phys_ok = (phys == ASR::array_physical_typeType::DescriptorArray);
-            if (phys == ASR::array_physical_typeType::FixedSizeArray) {
-                ASR::dimension_t* m_dims = nullptr;
-                size_t n_dims = ASRUtils::extract_dimensions_from_ttype(
-                    target_type, m_dims);
-                int64_t start0 = 0;
-                if (n_dims >= 1 && (m_dims[0].m_start == nullptr ||
-                        (ASRUtils::extract_value(m_dims[0].m_start, start0) &&
-                         start0 == 1))) {
-                    flat_phys_ok = true;
-                }
-            }
             if (!on_device &&
                     target_rank >= 2 &&
                     ASR::is_a<ASR::Var_t>(*base) &&
-                    flat_phys_ok &&
+                    phys == ASR::array_physical_typeType::DescriptorArray &&
                     (ASR::is_a<ASR::Integer_t>(*element) ||
                      ASR::is_a<ASR::UnsignedInteger_t>(*element) ||
                      ASR::is_a<ASR::Real_t>(*element) ||
