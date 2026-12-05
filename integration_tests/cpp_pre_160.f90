@@ -17,9 +17,19 @@
 */
 #define D_ERROR #error bad /*
 */
+#define D_ELIF #elif 1 /*
+*/
+#define D_ELIFDEF #elifdef X /*
+*/
+#define D_WARNING #warning bad /*
+*/
+#define D_INCLUDE #include "cpp_pre_160_nonexistent.h" /*
+*/
+#define D_FN(a) #undef a /*
+*/
 program cpp_pre_160
 implicit none
-integer :: G, k
+integer :: G, k, m
 G = 5
 k = 3
 D_DEFINE
@@ -35,10 +45,21 @@ D_ENDIF
 k = k + 1
 #endif
 D_ERROR
-print *, G, X, k
+m = 1
+#if 1
+D_ELIF
+m = m + 1
+D_ELIFDEF
+m = m + 1
+#endif
+D_WARNING
+D_INCLUDE
+D_FN(X)
+print *, G, X, k, m
 if (G /= 5) error stop 1
 if (X /= 7) error stop 2
 if (k /= 6) error stop 3
+if (m /= 3) error stop 5
 #ifndef X
 error stop 4
 #endif
