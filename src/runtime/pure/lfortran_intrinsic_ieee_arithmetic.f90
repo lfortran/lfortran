@@ -347,26 +347,14 @@ module lfortran_intrinsic_ieee_arithmetic
         use iso_fortran_env, only: real32
         real(real32), intent(in) :: x
         logical :: r
-        interface
-        pure integer(4) function c_rsp_is_nan(x) bind(c, name="_lfortran_sis_nan")
-            import :: real32
-            real(real32), intent(in), value :: x
-            end function
-        end interface
-        r = c_rsp_is_nan(x)
+        r = isnan(x)
     end function
 
     elemental function dpieee_is_nan(x) result(r)
         use iso_fortran_env, only: real64
         real(real64), intent(in) :: x
         logical :: r
-        interface
-        pure integer(4) function c_rdp_is_nan(x) bind(c, name="_lfortran_dis_nan")
-            import :: real64
-            real(real64), intent(in), value :: x
-            end function
-        end interface
-        r = c_rdp_is_nan(x)
+        r = isnan(x)
     end function
 
     elemental function spieee_is_finite(x) result(r)

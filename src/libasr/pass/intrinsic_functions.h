@@ -752,6 +752,14 @@ namespace Isnan{
             Vec<ASR::ttype_t*> &arg_types, ASR::ttype_t *return_type,
             Vec<ASR::call_arg_t> &new_args, int64_t overload_id,
             int index_kind) {
+        if (is_real(*arg_types[0]) &&
+                extract_kind_from_ttype_t(arg_types[0]) != 16) {
+            Vec<ASR::expr_t *> args; args.reserve(al, 1);
+            args.push_back(al, new_args[0].m_value);
+            return EXPR(ASR::make_IntrinsicElementalFunction_t(al, loc,
+                static_cast<int64_t>(IntrinsicElementalFunctions::Isnan),
+                args.p, 1, overload_id, return_type, nullptr));
+        }
         return UnaryIntrinsicFunction::instantiate_functions(al, loc, scope,
             "is_nan", arg_types[0], return_type, new_args, overload_id,
             index_kind);

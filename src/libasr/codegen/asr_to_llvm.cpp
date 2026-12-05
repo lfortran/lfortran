@@ -5436,6 +5436,16 @@ public:
                 }
                 break ;
             }
+            case ASRUtils::IntrinsicElementalFunctions::Isnan: {
+                this->visit_expr_wrapper(x.m_args[0], true);
+                llvm::Value *val = tmp;
+                // Clear fast-math flags for this unordered comparison so
+                // `--fast` (`nnan`) does not fold `fcmp uno` to `false`.
+                llvm::IRBuilder<>::FastMathFlagGuard fmf_guard(*builder);
+                builder->setFastMathFlags(llvm::FastMathFlags());
+                tmp = builder->CreateFCmpUNO(val, val);
+                break ;
+            }
             case ASRUtils::IntrinsicElementalFunctions::CommandArgumentCount: {
                 break;
             }
