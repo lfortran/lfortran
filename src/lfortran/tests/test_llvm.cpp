@@ -1407,6 +1407,53 @@ end module
         }, false, true);
 }
 
+TEST_CASE("LLVM gives unexported private module procedures internal linkage under --fast") {
+    std::string source = R"(module priv_linkage_m
+implicit none
+private
+public :: pub_fn, gen_iface
+
+interface gen_iface
+    module procedure exported_priv_fn
+end interface
+
+contains
+    integer function helper_priv_fn(x) result(y)
+        integer, intent(in) :: x
+        y = x * 2 + 1
+    end function
+
+    integer function exported_priv_fn(x) result(y)
+        integer, intent(in) :: x
+        y = helper_priv_fn(x) + 3
+    end function
+
+    integer function pub_fn(x) result(y)
+        integer, intent(in) :: x
+        y = helper_priv_fn(x) + exported_priv_fn(x)
+    end function
+end module
+)";
+    std::vector<std::pair<std::string, std::string>> procedures = {
+        {"helper_priv_fn", "_priv_linkage_m_helper_priv_fn"},
+        {"exported_priv_fn", "_priv_linkage_m_exported_priv_fn"},
+        {"pub_fn", "_priv_linkage_m_pub_fn"}};
+    inspect_definitions(source, true, procedures,
+        [&](const std::string &procedure, llvm::Function &fn) {
+            CAPTURE(procedure);
+            if (procedure == "helper_priv_fn") {
+                CHECK(fn.hasInternalLinkage());
+            } else {
+                CHECK(fn.hasExternalLinkage());
+            }
+        });
+    inspect_definitions(source, false, procedures,
+        [&](const std::string &procedure, llvm::Function &fn) {
+            CAPTURE(procedure);
+            CHECK(fn.hasExternalLinkage());
+        });
+}
+
 TEST_CASE("LLVM rank-one SIZE avoids a runtime rank loop") {
     std::string source = R"(module size_calls
 implicit none
@@ -3167,6 +3214,7 @@ std::string noalias_allocators(const std::string &source, bool fast,
     inspect_definitions(source, fast, {procedure},
         [&](const std::string &, llvm::Function &fn) {
             for (const char *name: {"_lfortran_malloc_alloc",
+                    "_lfortran_arena_alloc",
                     "_lfortran_realloc_alloc",
                     "_lfortran_get_default_allocator"}) {
                 llvm::Function *f = fn.getParent()->getFunction(name);
@@ -3386,10 +3434,10 @@ end module
                 CHECK(shape_stores == 1);
             });
     }
-    // The storage of an automatic array comes from _lfortran_malloc_alloc,
+    // The storage of an automatic array comes from _lfortran_arena_alloc,
     // which returns fresh memory; realloc may return its argument.
     CHECK(noalias_allocators(source, true, procedures[0]) ==
-        "_lfortran_malloc_alloc ");
+        "_lfortran_arena_alloc ");
     CHECK(noalias_allocators(source, false, procedures[0]).empty());
 }
 
@@ -11555,6 +11603,105 @@ end module
         CHECK(!masked);
     }
 #endif
+}
+
+TEST_CASE("Real math intrinsics lower to LLVM intrinsics and CSE under --fast") {
+    const std::string source = R"(
+module math_intr_mod
+    implicit none
+contains
+    subroutine eval_r4(x, a, b, c, d, e)
+        real(4), intent(in) :: x
+        real(4), intent(out) :: a, b, c, d, e
+        a = log(x)
+        b = log10(x) + log10(x)
+        c = sin(x)
+        d = cos(x)
+        e = trunc(x)
+    end subroutine
+
+    subroutine eval_r8(x, a, b, c, d, e)
+        real(8), intent(in) :: x
+        real(8), intent(out) :: a, b, c, d, e
+        a = log(x)
+        b = log10(x) + log10(x)
+        c = sin(x)
+        d = cos(x)
+        e = trunc(x)
+    end subroutine
+end module
+)";
+    auto compile_and_check = [&](bool fast) {
+        Allocator al(64*1024);
+        LCompilers::diag::Diagnostics diagnostics;
+        CompilerOptions co;
+        co.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
+        co.platform = LCompilers::get_platform();
+        co.po.fast = fast;
+        LCompilers::LFortran::AST::TranslationUnit_t* tu = TRY(
+            LCompilers::LFortran::parse(al, source, diagnostics, co));
+        LCompilers::LocationManager lm;
+        LCompilers::LocationManager::FileLocations file;
+        file.in_filename = "math_intr_mod.f90";
+        lm.files.push_back(file);
+        lm.file_ends.push_back(LCompilers::LFortran::source_offset(source.size()));
+        LCompilers::ASR::TranslationUnit_t* asr = TRY(
+            LCompilers::LFortran::ast_to_asr(al, *tu, diagnostics, nullptr, false,
+                co, lm));
+        LCompilers::LLVMEvaluator e(co);
+        LCompilers::PassManager lpm;
+        lpm.use_default_passes();
+        LCompilers::Result<std::unique_ptr<LCompilers::LLVMModule>>
+            res = LCompilers::asr_to_llvm(*asr, diagnostics, e.get_context(),
+                e.get_target_config(), al, lpm, co, "", "", "", lm);
+        REQUIRE(res.ok);
+        if (fast) {
+            e.opt(*res.result->m_m);
+        }
+
+        auto check_fn = [&](const std::string &suffix) {
+            llvm::Function *fn = nullptr;
+            for (llvm::Function &f : *res.result->m_m) {
+                std::string name = f.getName().str();
+                if (!f.isDeclaration() && name.size() >= suffix.size()
+                        && name.compare(name.size() - suffix.size(), suffix.size(), suffix) == 0) {
+                    fn = &f;
+                }
+            }
+            REQUIRE(fn != nullptr);
+            int n_log = 0, n_log10 = 0, n_sin = 0, n_cos = 0, n_trunc = 0, n_rt = 0;
+            for (llvm::BasicBlock &bb : *fn) {
+                for (llvm::Instruction &inst : bb) {
+                    if (auto *call = llvm::dyn_cast<llvm::CallInst>(&inst)) {
+                        if (llvm::Function *callee = call->getCalledFunction()) {
+                            auto id = callee->getIntrinsicID();
+                            if (id == llvm::Intrinsic::log) n_log++;
+                            else if (id == llvm::Intrinsic::log10) n_log10++;
+                            else if (id == llvm::Intrinsic::sin) n_sin++;
+                            else if (id == llvm::Intrinsic::cos) n_cos++;
+                            else if (id == llvm::Intrinsic::trunc) n_trunc++;
+                            else if (callee->getName().str().rfind("_lfortran_", 0) == 0
+                                    || callee->getName().str().rfind("_lcompilers_", 0) == 0) {
+                                n_rt++;
+                            }
+                        }
+                    }
+                }
+            }
+            CAPTURE(fast);
+            CAPTURE(suffix);
+            CHECK(n_log == 1);
+            CHECK(n_log10 == (fast ? 1 : 2));
+            CHECK(n_sin == 1);
+            CHECK(n_cos == 1);
+            CHECK(n_trunc == 1);
+            CHECK(n_rt == 0);
+        };
+        check_fn("eval_r4");
+        check_fn("eval_r8");
+    };
+    compile_and_check(false);
+    compile_and_check(true);
 }
 #endif
 

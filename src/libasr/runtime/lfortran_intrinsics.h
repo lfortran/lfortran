@@ -96,6 +96,27 @@ LFORTRAN_API lfortran_allocator_t* _lfortran_get_compiler_mem_dbg_allocator(void
 LFORTRAN_API void _lfortran_enable_fpe_traps(int32_t trap_mask);
 LFORTRAN_API void _lfortran_internal_alloc_finalize(void);
 
+/*
+ * Per-thread chunked bump-pointer arena for automatic and large local arrays.
+ * LIFO scoped via save/restore marks; 64-byte aligned for AVX-512.
+ */
+typedef struct lfortran_arena_chunk {
+    struct lfortran_arena_chunk *prev;
+    char *base;
+    char *top;
+    char *end;
+    size_t capacity;
+} lfortran_arena_chunk_t;
+
+typedef struct lfortran_arena_mark {
+    lfortran_arena_chunk_t *chunk;
+    char *top;
+} lfortran_arena_mark_t;
+
+LFORTRAN_API void  _lfortran_arena_save(lfortran_arena_mark_t *mark);
+LFORTRAN_API void* _lfortran_arena_alloc(int64_t size);
+LFORTRAN_API void  _lfortran_arena_restore(const lfortran_arena_mark_t *mark);
+
 /* CFI allocation helpers — used by ISO_Fortran_binding.h so that
    CFI_allocate/CFI_deallocate go through the same allocator as Fortran
    allocate/deallocate (important for --detect-leaks). */

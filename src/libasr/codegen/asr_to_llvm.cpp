@@ -1049,6 +1049,8 @@ public:
         // block allocas are moved to the function entry, so most blocks do
         // not need it; keeping it out of loops lets the vectorizer see them.
         bool restore_stack = true;
+        // Per-block arena mark, non-null iff this block allocated from the arena.
+        llvm::Value* arena_mark = nullptr;
     };
     std::vector<BlockCleanup> block_cleanups; /* Enclosing BLOCK and ASSOCIATE
         constructs, innermost last, whose cleanup is emitted by an EXIT, CYCLE,
@@ -1151,6 +1153,64 @@ public:
     Vec<llvm::Value*> strings_to_be_deallocated;
     Vec<llvm::Value*> heap_fixed_size_arrays;  // Heap-allocated large fixed-size arrays for cleanup
     bool in_block_context = false;  // Flag to track if we're inside a BLOCK construct
+    llvm::AllocaInst* current_arena_mark = nullptr;
+    bool arena_used_in_function = false;
+    size_t current_arena_alloc_count = 0;
+
+    bool use_arena_for_local_arrays() const {
+        return !compiler_options.po.stack_arrays && !LLVM::use_memory_debug();
+    }
+
+    llvm::StructType* get_arena_mark_type() {
+        llvm::Type* i8_ptr = llvm::Type::getInt8Ty(context)->getPointerTo();
+        return llvm::StructType::get(context, {i8_ptr, i8_ptr});
+    }
+
+    void ensure_function_arena_mark() {
+        if (arena_used_in_function) {
+            return;
+        }
+        llvm::Function *fn = builder->GetInsertBlock()->getParent();
+        llvm::BasicBlock &entry = fn->getEntryBlock();
+        llvm::IRBuilder<> alloca_builder(&entry, entry.getFirstInsertionPt());
+        llvm::StructType *mark_ty = get_arena_mark_type();
+        current_arena_mark = alloca_builder.CreateAlloca(mark_ty, nullptr, "arena_mark");
+        auto it = entry.getFirstInsertionPt();
+        while (it != entry.end() && llvm::isa<llvm::AllocaInst>(&*it)) {
+            ++it;
+        }
+        llvm::IRBuilder<> save_builder(&entry, it);
+        llvm::Type *i8_ptr = llvm::Type::getInt8Ty(context)->getPointerTo();
+        llvm::Value *mark_i8 = save_builder.CreateBitCast(current_arena_mark, i8_ptr);
+        llvm::Function *save_fn = LLVM::get_or_declare_function(
+            *module, "_lfortran_arena_save", llvm_utils->void_type, {i8_ptr});
+        save_fn->setDoesNotThrow();
+        save_builder.CreateCall(save_fn, {mark_i8});
+        arena_used_in_function = true;
+    }
+
+    llvm::Value* emit_arena_alloc(llvm::Value* size_val) {
+        if (!in_block_context) {
+            ensure_function_arena_mark();
+        }
+        current_arena_alloc_count++;
+        return LLVMArrUtils::lfortran_arena_alloc(context, *module, *builder, size_val);
+    }
+
+    void emit_arena_restore(llvm::Value* mark_alloca) {
+        llvm::Type *i8_ptr = llvm::Type::getInt8Ty(context)->getPointerTo();
+        llvm::Value *mark_i8 = builder->CreateBitCast(mark_alloca, i8_ptr);
+        llvm::Function *restore_fn = LLVM::get_or_declare_function(
+            *module, "_lfortran_arena_restore", llvm_utils->void_type, {i8_ptr});
+        restore_fn->setDoesNotThrow();
+        builder->CreateCall(restore_fn, {mark_i8});
+    }
+
+    void restore_function_arena() {
+        if (arena_used_in_function && current_arena_mark != nullptr) {
+            emit_arena_restore(current_arena_mark);
+        }
+    }
     // Tracks allocatable/pointer array args in bind(C) functions that need
     // stride conversion from element-based back to byte-based on exit.
     struct BindCStrideExit {
@@ -1772,7 +1832,7 @@ public:
 
     void fill_array_details(llvm::Type* arr_ty, llvm::Value* arr, llvm::Type* llvm_data_type,
                             ASR::dimension_t* m_dims, int n_dims, bool is_data_only=false,
-                            bool reserve_data_memory=true) {
+                            bool reserve_data_memory=true, bool use_arena=false) {
         std::vector<std::pair<llvm::Value*, llvm::Value*>> llvm_dims;
         int64_t ptr_loads_copy = ptr_loads;
         ptr_loads = 2;
@@ -1811,8 +1871,9 @@ public:
                     uint64_t size = data_layout.getTypeAllocSize(llvm_data_type);
                     prod = builder->CreateMul(prod,
                         llvm::ConstantInt::get(context, llvm::APInt(index_bit_width, size)));
-                    llvm::Value* arr_first_i8 = LLVMArrUtils::lfortran_malloc(
-                        context, *module, *builder, prod);
+                    llvm::Value* arr_first_i8 = use_arena
+                        ? emit_arena_alloc(prod)
+                        : LLVMArrUtils::lfortran_malloc(context, *module, *builder, prod);
                     arr_first = builder->CreateBitCast(
                         arr_first_i8, llvm_data_type->getPointerTo());
                 } else {
@@ -1822,7 +1883,7 @@ public:
             }
         } else {
             arr_descr->fill_array_details(arr_ty, arr, llvm_data_type, n_dims,
-                llvm_dims, module.get(), reserve_data_memory);
+                llvm_dims, module.get(), reserve_data_memory, use_arena);
         }
     }
 
@@ -4988,36 +5049,20 @@ public:
         return item;
     }
 
-    void generate_Exp(ASR::expr_t* m_arg) {
+    void generate_unary_math_intrinsic(ASR::expr_t* m_arg,
+            llvm::Intrinsic::ID intr_id, const char *fp128_runtime = nullptr) {
         llvm::Value *item = get_math_intrinsic_arg_value(m_arg);
-        if (item->getType()->isFP128Ty()) {
-            tmp = call_fp128_runtime("lf_expq", item);
+        if (fp128_runtime && item->getType()->isFP128Ty()) {
+            tmp = call_fp128_runtime(fp128_runtime, item);
             return;
         }
 #if LLVM_VERSION_MAJOR >= 12
-        tmp = builder->CreateUnaryIntrinsic(llvm::Intrinsic::exp, item);
+        tmp = builder->CreateUnaryIntrinsic(intr_id, item);
 #elif LLVM_VERSION_MAJOR >= 8
-        tmp = builder->CreateIntrinsic(llvm::Intrinsic::exp, {item->getType()}, {item});
+        tmp = builder->CreateIntrinsic(intr_id, {item->getType()}, {item});
 #else
         // LLVM 7: CreateIntrinsic(ID, Args, FMFSource)
-        llvm::Function *fn = llvm::Intrinsic::getDeclaration(module.get(), llvm::Intrinsic::exp, {item->getType()});
-        tmp = builder->CreateCall(fn, {item});
-#endif
-    }
-
-    void generate_Exp2(ASR::expr_t* m_arg) {
-        llvm::Value *item = get_math_intrinsic_arg_value(m_arg);
-        if (item->getType()->isFP128Ty()) {
-            tmp = call_fp128_runtime("lf_exp2q", item);
-            return;
-        }
-#if LLVM_VERSION_MAJOR >= 12
-        tmp = builder->CreateUnaryIntrinsic(llvm::Intrinsic::exp2, item);
-#elif LLVM_VERSION_MAJOR >= 8
-        tmp = builder->CreateIntrinsic(llvm::Intrinsic::exp2, {item->getType()}, {item});
-#else
-        // LLVM 7: CreateIntrinsic(ID, Args, FMFSource)
-        llvm::Function *fn = llvm::Intrinsic::getDeclaration(module.get(), llvm::Intrinsic::exp2, {item->getType()});
+        llvm::Function *fn = llvm::Intrinsic::getDeclaration(module.get(), intr_id, {item->getType()});
         tmp = builder->CreateCall(fn, {item});
 #endif
     }
@@ -5296,8 +5341,8 @@ public:
             case ASRUtils::IntrinsicElementalFunctions::Exp: {
                 switch (x.m_overload_id) {
                     case 0: {
-                        ASR::expr_t* m_arg = x.m_args[0];
-                        generate_Exp(m_arg);
+                        generate_unary_math_intrinsic(x.m_args[0],
+                            llvm::Intrinsic::exp, "lf_expq");
                         break ;
                     }
                     default: {
@@ -5310,12 +5355,82 @@ public:
             case ASRUtils::IntrinsicElementalFunctions::Exp2: {
                 switch (x.m_overload_id) {
                     case 0: {
-                        ASR::expr_t* m_arg = x.m_args[0];
-                        generate_Exp2(m_arg);
+                        generate_unary_math_intrinsic(x.m_args[0],
+                            llvm::Intrinsic::exp2, "lf_exp2q");
                         break ;
                     }
                     default: {
                         throw CodeGenError("exp2() only accepts one argument",
+                                            x.base.base.loc);
+                    }
+                }
+                break ;
+            }
+            case ASRUtils::IntrinsicElementalFunctions::Log: {
+                switch (x.m_overload_id) {
+                    case 0: {
+                        generate_unary_math_intrinsic(x.m_args[0],
+                            llvm::Intrinsic::log);
+                        break ;
+                    }
+                    default: {
+                        throw CodeGenError("log() only accepts one argument",
+                                            x.base.base.loc);
+                    }
+                }
+                break ;
+            }
+            case ASRUtils::IntrinsicElementalFunctions::Log10: {
+                switch (x.m_overload_id) {
+                    case 0: {
+                        generate_unary_math_intrinsic(x.m_args[0],
+                            llvm::Intrinsic::log10);
+                        break ;
+                    }
+                    default: {
+                        throw CodeGenError("log10() only accepts one argument",
+                                            x.base.base.loc);
+                    }
+                }
+                break ;
+            }
+            case ASRUtils::IntrinsicElementalFunctions::Sin: {
+                switch (x.m_overload_id) {
+                    case 0: {
+                        generate_unary_math_intrinsic(x.m_args[0],
+                            llvm::Intrinsic::sin);
+                        break ;
+                    }
+                    default: {
+                        throw CodeGenError("sin() only accepts one argument",
+                                            x.base.base.loc);
+                    }
+                }
+                break ;
+            }
+            case ASRUtils::IntrinsicElementalFunctions::Cos: {
+                switch (x.m_overload_id) {
+                    case 0: {
+                        generate_unary_math_intrinsic(x.m_args[0],
+                            llvm::Intrinsic::cos);
+                        break ;
+                    }
+                    default: {
+                        throw CodeGenError("cos() only accepts one argument",
+                                            x.base.base.loc);
+                    }
+                }
+                break ;
+            }
+            case ASRUtils::IntrinsicElementalFunctions::Trunc: {
+                switch (x.m_overload_id) {
+                    case 0: {
+                        generate_unary_math_intrinsic(x.m_args[0],
+                            llvm::Intrinsic::trunc);
+                        break ;
+                    }
+                    default: {
+                        throw CodeGenError("trunc() only accepts one argument",
                                             x.base.base.loc);
                     }
                 }
@@ -8898,6 +9013,101 @@ public:
                 || ASR::is_a<ASR::Program_t>(*ASR::down_cast<ASR::symbol_t>(host)));
     }
 
+    // A private module procedure that is not exported through any generic
+    // interface, custom operator, type-bound binding, finalizer, or derived-
+    // type default initializer (and whose module has no submodules and is not
+    // itself a submodule) cannot be named from another translation unit.
+    // Under --fast (non-interactive), giving it InternalLinkage lets LLVM
+    // inline it more aggressively and delete dead copies.
+    static bool is_unexported_private_module_procedure(const ASR::Function_t &x) {
+        if (x.m_access != ASR::accessType::Private) {
+            return false;
+        }
+        if (x.m_symtab->parent == nullptr || x.m_symtab->parent->asr_owner == nullptr) {
+            return false;
+        }
+        ASR::asr_t *owner = x.m_symtab->parent->asr_owner;
+        if (!ASR::is_a<ASR::symbol_t>(*owner)
+                || !ASR::is_a<ASR::Module_t>(*ASR::down_cast<ASR::symbol_t>(owner))) {
+            return false;
+        }
+        const ASR::Module_t *mod = ASR::down_cast<ASR::Module_t>(
+            ASR::down_cast<ASR::symbol_t>(owner));
+        if (mod->m_loaded_from_mod || mod->m_intrinsic
+                || mod->m_has_submodules || mod->m_parent_module != nullptr) {
+            return false;
+        }
+        const std::string fn_name_str(x.m_name);
+        auto matches_name = [&](const char *name) -> bool {
+            if (name == nullptr) return false;
+            const std::string pn(name);
+            if (fn_name_str == pn) return true;
+            return fn_name_str.size() > pn.size() + 1
+                && fn_name_str.compare(0, pn.size(), pn) == 0
+                && fn_name_str[pn.size()] == '_';
+        };
+        auto matches_proc = [&](ASR::symbol_t *sym) -> bool {
+            if (sym == nullptr) return false;
+            ASR::symbol_t *p = ASRUtils::symbol_get_past_external(sym);
+            if (p == &x.base) return true;
+            if (ASR::is_a<ASR::Function_t>(*p)) {
+                return matches_name(ASR::down_cast<ASR::Function_t>(p)->m_name);
+            }
+            return false;
+        };
+        for (const auto &item : mod->m_symtab->get_scope()) {
+            ASR::symbol_t *s = item.second;
+            if (ASR::is_a<ASR::GenericProcedure_t>(*s)) {
+                const ASR::GenericProcedure_t *gp = ASR::down_cast<ASR::GenericProcedure_t>(s);
+                for (size_t i = 0; i < gp->n_procs; i++) {
+                    if (matches_proc(gp->m_procs[i])) return false;
+                }
+            } else if (ASR::is_a<ASR::CustomOperator_t>(*s)) {
+                const ASR::CustomOperator_t *co = ASR::down_cast<ASR::CustomOperator_t>(s);
+                for (size_t i = 0; i < co->n_procs; i++) {
+                    if (matches_proc(co->m_procs[i])) return false;
+                }
+            } else if (ASR::is_a<ASR::Struct_t>(*s)) {
+                const ASR::Struct_t *st = ASR::down_cast<ASR::Struct_t>(s);
+                for (size_t i = 0; i < st->n_member_functions; i++) {
+                    if (matches_name(st->m_member_functions[i])) return false;
+                }
+                for (size_t i = 0; i < st->n_initializers; i++) {
+                    ASR::expr_t *val = st->m_initializers[i].m_value;
+                    if (val != nullptr && ASR::is_a<ASR::Var_t>(*val)) {
+                        if (matches_proc(ASR::down_cast<ASR::Var_t>(val)->m_v)) {
+                            return false;
+                        }
+                    }
+                }
+                for (const auto &st_item : st->m_symtab->get_scope()) {
+                    ASR::symbol_t *ms = st_item.second;
+                    if (ASR::is_a<ASR::StructMethodDeclaration_t>(*ms)) {
+                        const ASR::StructMethodDeclaration_t *sm =
+                            ASR::down_cast<ASR::StructMethodDeclaration_t>(ms);
+                        if (matches_proc(sm->m_proc)) return false;
+                    } else if (ASR::is_a<ASR::GenericProcedure_t>(*ms)) {
+                        const ASR::GenericProcedure_t *gp =
+                            ASR::down_cast<ASR::GenericProcedure_t>(ms);
+                        for (size_t i = 0; i < gp->n_procs; i++) {
+                            if (matches_proc(gp->m_procs[i])) return false;
+                        }
+                    } else if (ASR::is_a<ASR::Variable_t>(*ms)) {
+                        const ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(ms);
+                        for (ASR::expr_t *init : {v->m_symbolic_value, v->m_value}) {
+                            if (init != nullptr && ASR::is_a<ASR::Var_t>(*init)) {
+                                if (matches_proc(ASR::down_cast<ASR::Var_t>(init)->m_v)) {
+                                    return false;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return true;
+    }
+
     void visit_PointerNullConstant(const ASR::PointerNullConstant_t& x){
         llvm::Type* value_type;
 
@@ -9148,6 +9358,12 @@ public:
         list_call_arg_to_finalize.clear();
         strings_to_be_deallocated.reserve(al, 1);
         heap_fixed_size_arrays.reserve(al, 1);
+        llvm::AllocaInst* saved_arena_mark = current_arena_mark;
+        bool saved_arena_used = arena_used_in_function;
+        size_t saved_arena_alloc_count = current_arena_alloc_count;
+        current_arena_mark = nullptr;
+        arena_used_in_function = false;
+        current_arena_alloc_count = 0;
         SymbolTable* current_scope_copy = current_scope;
         current_scope = x.m_symtab;
         bool is_dict_present_copy_lp = dict_api_lp->is_dict_present();
@@ -9341,6 +9557,7 @@ public:
         }
         saved_allocatable_array_vec.clear();
         free_heap_fixed_size_arrays();
+        restore_function_arena();
         {
             llvm::Function *fn_finalize = LLVM::get_or_declare_function(*module,
                 "_lfortran_internal_alloc_finalize", llvm_utils->void_type, {});
@@ -9375,6 +9592,9 @@ public:
         block_cleanups.clear();
         enclosing_constructs.clear();
         strings_to_be_deallocated.reserve(al, 1);
+        current_arena_mark = saved_arena_mark;
+        arena_used_in_function = saved_arena_used;
+        current_arena_alloc_count = saved_arena_alloc_count;
 
 #ifdef HAVE_TARGET_WASM
         if (startswith(compiler_options.target, "wasm")) {
@@ -9457,8 +9677,16 @@ public:
         }
         if( is_array_type && !is_malloc_array_type &&
             !is_list ) {
+            bool use_arena = reserve_data_memory &&
+                LLVMFinalize::is_arena_allocated_variable(v, compiler_options);
+            if (use_arena && !is_data_only) {
+                if (!in_block_context) {
+                    ensure_function_arena_mark();
+                }
+                current_arena_alloc_count++;
+            }
             llvm::Type* ptr_typ = llvm_utils->get_type_from_ttype_t_util(v->m_type, v->m_type_declaration, module.get());
-            fill_array_details(ptr_typ, ptr, llvm_data_type, m_dims, checked_integer_cast<int>(n_dims), is_data_only, reserve_data_memory);
+            fill_array_details(ptr_typ, ptr, llvm_data_type, m_dims, checked_integer_cast<int>(n_dims), is_data_only, reserve_data_memory, use_arena);
             // For non-allocatable DescriptorArray character arrays,
             // fill_array_details allocated an array of string_descriptors
             // but their data pointers are uninitialized. Set the string
@@ -10903,8 +11131,9 @@ public:
                     uint64_t size = data_layout.getTypeAllocSize(type);
                     array_size = builder->CreateMul(array_size,
                         llvm::ConstantInt::get(context, llvm::APInt(32, size)));
-                    llvm::Value* ptr_i8 = LLVMArrUtils::lfortran_malloc(
-                        context, *module, *builder, array_size);
+                    llvm::Value* ptr_i8 = LLVMFinalize::is_arena_allocated_variable(v, compiler_options)
+                        ? emit_arena_alloc(array_size)
+                        : LLVMArrUtils::lfortran_malloc(context, *module, *builder, array_size);
                     ptr = builder->CreateBitCast(ptr_i8, type->getPointerTo());
                 }
             } else if(ASRUtils::is_string_only(v->m_type) &&
@@ -11019,14 +11248,19 @@ public:
                     }
 
                     if (use_heap_allocation) {
-                        // Allocate on heap to avoid stack overflow (recursion-safe)
                         llvm::Value* malloc_size = llvm::ConstantInt::get(
                             llvm_utils->getIntType(8), llvm::APInt(64, type_size));
-                        llvm::Value* ptr_i8 = LLVMArrUtils::lfortran_malloc(
-                            context, *module, *builder, malloc_size);
-                        ptr = builder->CreateBitCast(ptr_i8, type->getPointerTo());
-                        // Track for cleanup at function exit
-                        heap_fixed_size_arrays.push_back(al, ptr_i8);
+                        if (LLVMFinalize::is_arena_allocated_variable(v, compiler_options)) {
+                            llvm::Value* ptr_i8 = emit_arena_alloc(malloc_size);
+                            ptr = builder->CreateBitCast(ptr_i8, type->getPointerTo());
+                        } else {
+                            // Allocate on heap to avoid stack overflow (recursion-safe)
+                            llvm::Value* ptr_i8 = LLVMArrUtils::lfortran_malloc(
+                                context, *module, *builder, malloc_size);
+                            ptr = builder->CreateBitCast(ptr_i8, type->getPointerTo());
+                            // Track for cleanup at function exit
+                            heap_fixed_size_arrays.push_back(al, ptr_i8);
+                        }
                     } else {
 #if LLVM_VERSION_MAJOR >= 15
                         bool is_llvm_ptr = false;
@@ -11966,8 +12200,8 @@ public:
         llvm::CallInst *allocation = llvm::dyn_cast<llvm::CallInst>(ptr);
         return allocation != nullptr &&
             allocation->getCalledFunction() != nullptr &&
-            allocation->getCalledFunction()->getName() ==
-                "_lfortran_malloc_alloc";
+            (allocation->getCalledFunction()->getName() == "_lfortran_malloc_alloc" ||
+             allocation->getCalledFunction()->getName() == "_lfortran_arena_alloc");
     }
 
     // The storage of a local array whose address `ptr` (or the address of
@@ -12106,6 +12340,10 @@ public:
         }
         if (llvm::Function *f = module->getFunction("_lfortran_malloc_alloc")) {
             f->setReturnDoesNotAlias();
+        }
+        if (llvm::Function *f = module->getFunction("_lfortran_arena_alloc")) {
+            f->setReturnDoesNotAlias();
+            f->setDoesNotThrow();
         }
     }
 
@@ -12457,6 +12695,12 @@ public:
         list_call_arg_to_finalize.clear();
         strings_to_be_deallocated.reserve(al, 1);
         heap_fixed_size_arrays.reserve(al, 1);
+        llvm::AllocaInst* saved_arena_mark = current_arena_mark;
+        bool saved_arena_used = arena_used_in_function;
+        size_t saved_arena_alloc_count = current_arena_alloc_count;
+        current_arena_mark = nullptr;
+        arena_used_in_function = false;
+        current_arena_alloc_count = 0;
         SymbolTable* current_scope_copy = current_scope;
         current_scope = x.m_symtab;
         bool is_dict_present_copy_lp = dict_api_lp->is_dict_present();
@@ -12479,6 +12723,9 @@ public:
             set_api_lp->set_is_set_present(is_set_present_copy_lp);
             set_api_sc->set_is_set_present(is_set_present_copy_sc);
             current_scope = current_scope_copy;
+            current_arena_mark = saved_arena_mark;
+            arena_used_in_function = saved_arena_used;
+            current_arena_alloc_count = saved_arena_alloc_count;
             return;
         }
         declare_frame_slots(x);
@@ -12503,6 +12750,9 @@ public:
         enclosing_constructs.clear();
         strings_to_be_deallocated.reserve(al, 1);
         heap_fixed_size_arrays.reserve(al, 1);
+        current_arena_mark = saved_arena_mark;
+        arena_used_in_function = saved_arena_used;
+        current_arena_alloc_count = saved_arena_alloc_count;
     }
 
     void instantiate_function(const ASR::Function_t &x){
@@ -12611,7 +12861,14 @@ public:
                             && (ftype->m_abi == ASR::abiType::Source
                                 || ftype->m_abi == ASR::abiType::BindC))
                         || (is_internal_procedure(x)
-                            && ftype->m_abi == ASR::abiType::Source))
+                            && ftype->m_abi == ASR::abiType::Source)
+                        || (compiler_options.po.fast
+                            && !compiler_options.interactive
+                            && !prototype_only
+                            && fn_name.rfind("_lcompiler_", 0) != 0
+                            && ftype->m_abi == ASR::abiType::Source
+                            && !ASRUtils::is_intrinsic_symbol(&x.base)
+                            && is_unexported_private_module_procedure(x)))
                     && ftype->m_deftype == ASR::deftypeType::Implementation) {
                 F->setLinkage(llvm::Function::InternalLinkage);
             }
@@ -13614,6 +13871,7 @@ public:
             llvm_symtab_finalizer.finalize_symtab(x.m_symtab);
             finalize_list_call_arg_allocas();
             free_heap_fixed_size_arrays();
+            restore_function_arena();
             convert_bindc_strides_to_byte();
             write_back_bindc_string_descriptor_dummies();
             llvm::Function* fn = builder->GetInsertBlock()->getParent();
@@ -13692,6 +13950,7 @@ public:
             llvm_symtab_finalizer.finalize_symtab(x.m_symtab);
             finalize_list_call_arg_allocas();
             free_heap_fixed_size_arrays();
+            restore_function_arena();
             convert_bindc_strides_to_byte();
             write_back_bindc_string_descriptor_dummies();
             builder->CreateRetVoid();
@@ -18825,9 +19084,24 @@ public:
 
         std::set<llvm::AllocaInst*> allocas_before = snapshot_allocas();
         size_t heap_arrays_before = heap_fixed_size_arrays.n;
+        size_t arena_allocs_before = current_arena_alloc_count;
         in_block_context = true;
         declare_vars(*associate_block);
         in_block_context = false;
+        llvm::AllocaInst *block_arena_mark = nullptr;
+        if (current_arena_alloc_count > arena_allocs_before) {
+            llvm::Instruction *saved_inst = llvm::cast<llvm::Instruction>(saved_stack);
+            llvm::IRBuilder<> block_entry_builder(saved_inst->getParent(),
+                std::next(saved_inst->getIterator()));
+            llvm::StructType *mark_ty = get_arena_mark_type();
+            block_arena_mark = block_entry_builder.CreateAlloca(mark_ty, nullptr, "block_arena_mark");
+            llvm::Type *i8_ptr = llvm::Type::getInt8Ty(context)->getPointerTo();
+            llvm::Value *mark_i8 = block_entry_builder.CreateBitCast(block_arena_mark, i8_ptr);
+            llvm::Function *save_fn = LLVM::get_or_declare_function(
+                *module, "_lfortran_arena_save", llvm_utils->void_type, {i8_ptr});
+            save_fn->setDoesNotThrow();
+            block_entry_builder.CreateCall(save_fn, {mark_i8});
+        }
 
         // For expression-valued associates (e.g., nv => v * 2.0),
         // the variable is Pointer-typed but declare_vars only
@@ -18889,7 +19163,7 @@ public:
 
         block_cleanups.push_back({associate_block->m_symtab, heap_arrays_before,
             pending_char_writebacks.size(), saved_stack, loop_or_block_end.size(),
-            false});
+            false, true, block_arena_mark});
         enclosing_constructs.push_back(&x.base);
         for (size_t i = 0; i < associate_block->n_body; i++) {
             this->visit_stmt(*(associate_block->m_body[i]));
@@ -18961,15 +19235,30 @@ public:
         std::set<llvm::AllocaInst*> allocas_before = snapshot_allocas();
         size_t heap_arrays_before = heap_fixed_size_arrays.n;
         size_t wb_before = pending_char_writebacks.size();
+        size_t arena_allocs_before = current_arena_alloc_count;
         in_block_context = true;
         declare_vars(*block);
         in_block_context = false;
+        llvm::AllocaInst *block_arena_mark = nullptr;
+        if (current_arena_alloc_count > arena_allocs_before) {
+            llvm::Instruction *saved_inst = llvm::cast<llvm::Instruction>(saved_stack);
+            llvm::IRBuilder<> block_entry_builder(saved_inst->getParent(),
+                std::next(saved_inst->getIterator()));
+            llvm::StructType *mark_ty = get_arena_mark_type();
+            block_arena_mark = block_entry_builder.CreateAlloca(mark_ty, nullptr, "block_arena_mark");
+            llvm::Type *i8_ptr = llvm::Type::getInt8Ty(context)->getPointerTo();
+            llvm::Value *mark_i8 = block_entry_builder.CreateBitCast(block_arena_mark, i8_ptr);
+            llvm::Function *save_fn = LLVM::get_or_declare_function(
+                *module, "_lfortran_arena_save", llvm_utils->void_type, {i8_ptr});
+            save_fn->setDoesNotThrow();
+            block_entry_builder.CreateCall(save_fn, {mark_i8});
+        }
         // Declaring the locals clears the debug location; the statements
         // of the body need not set one, and the code that ends the
         // construct (finalizing its locals) is emitted with the current one.
         if (compiler_options.emit_debug_info) debug_emit_loc(x);
         block_cleanups.push_back({block->m_symtab, heap_arrays_before,
-            wb_before, saved_stack, loop_or_block_end.size(), true});
+            wb_before, saved_stack, loop_or_block_end.size(), true, true, block_arena_mark});
         loop_or_block_end.push_back(blockend);
         loop_or_block_end_names.push_back(blockend_name);
         enclosing_constructs.push_back(&x.base);
@@ -19017,6 +19306,11 @@ public:
         // Free BLOCK-local heap arrays after finalizing (important for loops)
         for (size_t i = b.heap_arrays_before; i < heap_end; i++) {
             llvm_utils->lfortran_free(heap_fixed_size_arrays[i]);
+        }
+
+        // Restore BLOCK-local arena mark to reclaim arena arrays on every iteration
+        if (b.arena_mark != nullptr) {
+            emit_arena_restore(b.arena_mark);
         }
 
         // Restore stack pointer to reclaim block-scoped alloca space,
