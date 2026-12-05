@@ -34,6 +34,8 @@ namespace LCompilers {
 
         llvm::Value* lfortran_malloc(llvm::LLVMContext &context, llvm::Module &module,
                 llvm::IRBuilder<> &builder, llvm::Value* arg_size);
+        llvm::Value* lfortran_arena_alloc(llvm::LLVMContext &context, llvm::Module &module,
+                llvm::IRBuilder<> &builder, llvm::Value* arg_size);
         llvm::Value* lfortran_realloc(llvm::LLVMContext &context, llvm::Module &module,
                 llvm::IRBuilder<> &builder, llvm::Value* ptr, llvm::Value* arg_size);
 
@@ -149,7 +151,8 @@ namespace LCompilers {
                 void fill_array_details(
                     llvm::Type* arr_ty, llvm::Value* arr, llvm::Type* llvm_data_type, int n_dims,
                     std::vector<std::pair<llvm::Value*, llvm::Value*>>& llvm_dims,
-                    llvm::Module* module, bool reserve_data_memory=true) = 0;
+                    llvm::Module* module, bool reserve_data_memory=true,
+                    bool use_arena=false) = 0;
 
                 virtual
                 void fill_array_details(ASR::expr_t* src_expr, ASR::symbol_t* dest_type_declaration,
@@ -528,7 +531,8 @@ namespace LCompilers {
                 void fill_array_details(
                     llvm::Type* arr_ty, llvm::Value* arr, llvm::Type* llvm_data_type, int n_dims,
                     std::vector<std::pair<llvm::Value*, llvm::Value*>>& llvm_dims,
-                    llvm::Module* module, bool reserve_data_memory=true);
+                    llvm::Module* module, bool reserve_data_memory=true,
+                    bool use_arena=false);
 
                 virtual
                 void fill_array_details(ASR::expr_t* src_expr, ASR::symbol_t* dest_type_declaration,
