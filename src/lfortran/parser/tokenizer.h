@@ -22,8 +22,9 @@ public:
     uint32_t loc_offset=0;
     bool fixed_form=false;
     bool openmp_enabled=false;
-    // The C preprocessor ran on the input, so a directive line it left (for
-    // example one produced by macro expansion) is not a valid directive.
+    // The C preprocessor ran on the input (with --cpp), so a directive line
+    // that reaches the tokenizer was not processed by it, for example one
+    // produced by macro expansion or read by a Fortran INCLUDE.
     bool c_preprocessor=false;
 
     int last_token=-1;

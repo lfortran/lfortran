@@ -278,12 +278,13 @@ void section(const std::string &s)
     std::cout << color(LCompilers::style::bold) << color(LCompilers::fg::blue) << s << color(LCompilers::style::reset) << color(LCompilers::fg::reset) << std::endl;
 }
 
-// With `c_preprocessor` (`--cpp`), the `input` has not been preprocessed yet,
-// so the tokenizer's diagnostics are not rendered: the kernel preprocesses
-// the cell and reports its diagnostics.
+// Used by the prompt to see if a cell is complete. The tokenizer's diagnostics
+// are not printed: the kernel reports the cell's diagnostics when it compiles
+// it, with its own options (a prompt that joined a kernel does not know
+// whether it preprocesses the cell, for example).
 int emit_tokens2(const std::string &input, std::vector<std::string>
     &tok_strings, std::vector<int> &toks, std::vector<LCompilers::LFortran::YYSTYPE>
-    &stypes, bool c_preprocessor)
+    &stypes)
 {
     // Overload for the case where we want all the token information to use
     // elsewhere
@@ -291,20 +292,6 @@ int emit_tokens2(const std::string &input, std::vector<std::string>
     Allocator al(64*1024*1024);
     LCompilers::diag::Diagnostics diagnostics;
     auto res = LCompilers::LFortran::tokens(al, input, diagnostics, &stypes, nullptr, false);
-    if (!c_preprocessor) {
-        LCompilers::LocationManager lm;
-        LCompilers::LocationManager::FileLocations fl;
-        fl.in_filename = "input";
-        // The text is only quoted by the error rendering, which takes it from
-        // here; writing it to a file would clobber any `input` in the user's
-        // directory.
-        fl.source = input;
-        lm.files.push_back(fl);
-        lm.init_simple(input);
-        lm.file_ends.push_back(LCompilers::LFortran::source_offset(input.size()));
-        LCompilers::CompilerOptions cu;
-        std::cerr << diagnostics.render(lm, cu);
-    }
     if (res.ok) {
         toks = res.result;
     } else {
@@ -318,7 +305,7 @@ int emit_tokens2(const std::string &input, std::vector<std::string>
     return 0;
 }
 
-bool determine_completeness(std::string command, bool c_preprocessor)
+bool determine_completeness(std::string command)
 {
     // Determine if the statement is complete
     // Get the tokens
@@ -326,8 +313,7 @@ bool determine_completeness(std::string command, bool c_preprocessor)
     std::vector<int> toks;
     std::vector<LCompilers::LFortran::YYSTYPE> stypes;
     std::vector<std::string> token_strings;
-    int tok_ret = emit_tokens2(command, token_strings, toks, stypes,
-        c_preprocessor);
+    int tok_ret = emit_tokens2(command, token_strings, toks, stypes);
     // The token enumerators are in parser.tab.hh
     int do_blnc = 0;
     if (std::find(toks.begin(), toks.end(), KW_DO)!=toks.end()
@@ -431,7 +417,7 @@ bool determine_completeness(std::string command, bool c_preprocessor)
 // connection file, or else in a kernel it starts with its own `arguments`,
 // which other clients can join.
 int prompt(bool verbose, const std::string &connect,
-    const std::vector<std::string> &arguments, bool c_preprocessor)
+    const std::vector<std::string> &arguments)
 {
     std::cout << "Interactive Fortran. Experimental prototype, not ready for end users." << std::endl;
     std::string version = LFORTRAN_VERSION;
@@ -475,10 +461,7 @@ int prompt(bool verbose, const std::string &connect,
         pending_input.pop_front();
         return c;
     };
-    std::function<bool(std::string)> iscomplete =
-            [c_preprocessor](std::string command) {
-        return determine_completeness(command, c_preprocessor);
-    };
+    std::function<bool(std::string)> iscomplete = determine_completeness;
     const std::function<int(const std::string &)> character_width =
         [](const std::string &character) {
             return llvm::sys::unicode::columnWidthUTF8(character);
@@ -3179,8 +3162,7 @@ int main_app(int argc, char *argv[]) {
         std::vector<std::string> kernel_arguments(argv + 1, argv + argc);
         kernel_arguments.push_back(compiler_options.use_colors
             ? "--color=always" : "--color=never");
-        return prompt(opts.arg_v, opts.connect, kernel_arguments,
-            compiler_options.c_preprocessor);
+        return prompt(opts.arg_v, opts.connect, kernel_arguments);
 #else
         std::cerr << "Interactive prompt requires the LLVM backend to be enabled. Recompile with `WITH_LLVM=yes`." << std::endl;
         return 1;
