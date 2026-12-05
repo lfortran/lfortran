@@ -3702,6 +3702,10 @@ filename = "fixed_form_directive1.f"
 ast = true
 
 [[test]]
+filename = "../integration_tests/fixed_form_directive_02.f90"
+ast_fixed_form = true
+
+[[test]]
 filename = "../integration_tests/format_03.f"
 ast = true
 

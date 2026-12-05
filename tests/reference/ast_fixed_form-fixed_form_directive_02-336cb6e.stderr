@@ -1,0 +1,23 @@
+warning: #ifdef ignored
+  --> tests/../integration_tests/fixed_form_directive_02.f90:10:1
+   |
+10 | #ifdef X
+   | ^^^^^^^^^ help: use the '--cpp' command line option to preprocess it
+
+warning: #ifdef ignored
+  --> tests/../integration_tests/fixed_form_directive_02.f90:14:1
+   |
+14 | #ifdef X
+   | ^^^^^^^^^ help: use the '--cpp' command line option to preprocess it
+
+warning: #define ignored
+  --> tests/../integration_tests/fixed_form_directive_02.f90:16:1
+   |
+16 | #define Y 1
+   | ^^^^^^^^^^^^ help: use the '--cpp' command line option to preprocess it
+
+warning: #endif ignored
+  --> tests/../integration_tests/fixed_form_directive_02.f90:23:1
+   |
+23 | #endif
+   | ^^^^^^^ help: use the '--cpp' command line option to preprocess it
