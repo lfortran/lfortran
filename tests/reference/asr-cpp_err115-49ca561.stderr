@@ -1,0 +1,23 @@
+warning: #define ignored
+ --> tests/errors/cpp_err115.F:9:1
+  |
+9 | D
+  | ^^ illegal preprocessor directive: the C preprocessor did not process it
+
+warning: #define ignored
+ --> tests/errors/cpp_err115.inc:1:1
+  |
+1 | #define Z 1
+  | ^^^^^^^^^^^^ illegal preprocessor directive: the C preprocessor did not process it
+
+warning: #define ignored
+ --> tests/errors/cpp_err115.inc:3:1
+  |
+3 | #define W 2
+  | ^^^^^^^^^^^^ illegal preprocessor directive: the C preprocessor did not process it
+
+warning: #define ignored
+ --> tests/errors/cpp_err115.inc:6:1
+  |
+6 | #define V 3
+  | ^^^^^^^^^^^^ illegal preprocessor directive: the C preprocessor did not process it
