@@ -1759,6 +1759,60 @@ end module
     CHECK(noalias_parameters(source, false, procedures).empty());
 }
 
+TEST_CASE("LLVM nocapture and readonly dummy arguments under --fast") {
+    std::string source = R"(module nocapture_readonly_ir_m
+implicit none
+contains
+subroutine work(x_in, x_out, x_tgt)
+    integer, intent(in) :: x_in
+    integer, intent(out) :: x_out
+    integer, intent(in), target :: x_tgt
+    x_out = x_in + x_tgt
+end subroutine
+end module
+)";
+    auto has_nocapture = [](const llvm::Argument &arg) {
+#if LLVM_VERSION_MAJOR >= 21
+        return arg.hasAttribute(llvm::Attribute::Captures) &&
+            arg.getAttribute(llvm::Attribute::Captures).getCaptureInfo() ==
+                llvm::CaptureInfo::none();
+#else
+        return arg.hasNoCaptureAttr();
+#endif
+    };
+    const std::vector<std::pair<std::string, std::string>> procedures = {
+        {"work", "work"},
+    };
+    for (bool fast : {true, false}) {
+        CAPTURE(fast);
+        bool saw_x_in = false;
+        bool saw_x_out = false;
+        bool saw_x_tgt = false;
+        inspect_definitions(source, fast, procedures,
+            [&](const std::string &, llvm::Function &fn) {
+                for (llvm::Argument &arg : fn.args()) {
+                    std::string name = arg.getName().str();
+                    if (name == "x_in") {
+                        saw_x_in = true;
+                        CHECK(has_nocapture(arg) == fast);
+                        CHECK(arg.hasAttribute(llvm::Attribute::ReadOnly) == fast);
+                    } else if (name == "x_out") {
+                        saw_x_out = true;
+                        CHECK(has_nocapture(arg) == fast);
+                        CHECK(!arg.hasAttribute(llvm::Attribute::ReadOnly));
+                    } else if (name == "x_tgt") {
+                        saw_x_tgt = true;
+                        CHECK(!has_nocapture(arg));
+                        CHECK(!arg.hasAttribute(llvm::Attribute::ReadOnly));
+                    }
+                }
+            });
+        CHECK(saw_x_in);
+        CHECK(saw_x_out);
+        CHECK(saw_x_tgt);
+    }
+}
+
 static void enable_fast_safe(CompilerOptions &co) {
     co.po.fast_safe = true;
     co.po.bounds_checking = true;
