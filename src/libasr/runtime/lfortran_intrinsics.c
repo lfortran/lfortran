@@ -630,14 +630,14 @@ static lfortran_allocator_t compiler_mem_dbg_allocator = {
 #include <malloc.h>
 __attribute__((constructor))
 static void _lfortran_tune_glibc_malloc(void) {
-    /* LFortran heap-allocates local fixed-size arrays > 4 KB (e.g., 1-2 MB
-       work arrays in scientific routines) and frees them on every procedure
-       call. glibc's default 128 KB M_MMAP_THRESHOLD triggers mmap/munmap and
-       thousands of kernel minor page faults per call. Raising the mmap and
-       trim thresholds keeps repeated megabyte-sized work arrays hot in the
-       brk arena without risking stack overflow. */
-    mallopt(M_MMAP_THRESHOLD, 16 * 1024 * 1024);
-    mallopt(M_TRIM_THRESHOLD, 64 * 1024 * 1024);
+    /* Keep megabyte-sized work and ALLOCATABLE/POINTER arrays hot in glibc's
+       brk arena instead of hitting mmap/munmap and kernel page-fault zeroing.
+       Calling mallopt(M_MMAP_THRESHOLD, N) disables glibc's dynamic threshold
+       growth (which otherwise grows up to 32 MB on 64-bit Linux), so set the
+       threshold to 64 MB (and trim threshold to 128 MB) to avoid capping
+       glibc below its own 32 MB dynamic limit and to cover 16-64 MB grids. */
+    mallopt(M_MMAP_THRESHOLD, 64 * 1024 * 1024);
+    mallopt(M_TRIM_THRESHOLD, 128 * 1024 * 1024);
 }
 #endif
 
