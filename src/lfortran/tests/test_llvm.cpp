@@ -3658,6 +3658,73 @@ end module)";
     }
 }
 
+
+TEST_CASE("3D allocatable zero-fill lowers to a single llvm.memset under --fast") {
+    std::string source = R"(module flat_memset_test
+implicit none
+contains
+subroutine zero_3d(a)
+    real(8), allocatable, intent(inout) :: a(:,:,:)
+    a = 0.0d0
+end subroutine
+end module
+)";
+    Allocator al(64*1024);
+    LCompilers::diag::Diagnostics diagnostics;
+    CompilerOptions co;
+    co.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
+    co.platform = LCompilers::get_platform();
+    co.po.fast = true;
+    co.po.bounds_checking = false;
+    co.po.strict_bounds_checking = false;
+    LCompilers::LFortran::AST::TranslationUnit_t* tu = TRY(
+        LCompilers::LFortran::parse(al, source, diagnostics, co));
+    LCompilers::LocationManager lm;
+    LCompilers::LocationManager::FileLocations file;
+    file.in_filename = "flat_memset_test.f90";
+    lm.files.push_back(file);
+    lm.file_ends.push_back(LCompilers::LFortran::source_offset(source.size()));
+    LCompilers::ASR::TranslationUnit_t* asr = TRY(
+        LCompilers::LFortran::ast_to_asr(al, *tu, diagnostics, nullptr, false,
+            co, lm));
+    LCompilers::LLVMEvaluator e(co);
+    LCompilers::PassManager lpm;
+    lpm.use_default_passes();
+    LCompilers::Result<std::unique_ptr<LCompilers::LLVMModule>>
+        res = LCompilers::asr_to_llvm(*asr, diagnostics, e.get_context(),
+            e.get_target_config(), al, lpm, co, "", "", "", lm);
+    REQUIRE(res.ok);
+    e.opt(*res.result->m_m);
+    llvm::Function *zero_3d = nullptr;
+    for (llvm::Function &f : *res.result->m_m) {
+        std::string name = f.getName().str();
+        if (!f.isDeclaration() && name.find("zero_3d") != std::string::npos) {
+            zero_3d = &f;
+            break;
+        }
+    }
+    REQUIRE(zero_3d != nullptr);
+    llvm::DominatorTree dt(*zero_3d);
+    llvm::LoopInfo li(dt);
+    int memset_calls = 0;
+    bool memset_in_loop = false;
+    for (llvm::BasicBlock &bb : *zero_3d) {
+        for (llvm::Instruction &inst : bb) {
+            if (auto *call = llvm::dyn_cast<llvm::CallInst>(&inst)) {
+                llvm::Function *callee = call->getCalledFunction();
+                if (callee && callee->getIntrinsicID() == llvm::Intrinsic::memset) {
+                    memset_calls++;
+                    if (li.getLoopFor(&bb) != nullptr) {
+                        memset_in_loop = true;
+                    }
+                }
+            }
+        }
+    }
+    CHECK(memset_calls == 1);
+    CHECK(!memset_in_loop);
+}
+
 #endif // __EMSCRIPTEN__
 
 TEST_CASE("FortranEvaluator 1") {
@@ -11837,6 +11904,93 @@ end module
 #if LLVM_VERSION_MAJOR >= 9
     CHECK(strcmp_fn->hasFnAttribute(llvm::Attribute::WillReturn));
 #endif
+}
+
+TEST_CASE("In-place elementwise assignment to pointer array component avoids temporary allocation") {
+    std::string source = R"(
+module ptr_inplace_mod
+    implicit none
+    type :: spc_t
+        real(8), pointer :: conc(:,:,:) => null()
+    end type
+    type :: chm_t
+        type(spc_t), pointer :: s(:) => null()
+    end type
+    type :: met_t
+        real(8), pointer :: ad(:,:,:) => null()
+    end type
+contains
+    subroutine scale_conc(s, n, c)
+        type(spc_t), pointer, intent(inout) :: s(:)
+        integer, intent(in) :: n
+        real(8), intent(in) :: c
+        s(n)%conc = s(n)%conc / c
+    end subroutine
+
+    subroutine scale_conc_met(chm, met, n, c)
+        type(chm_t), intent(inout) :: chm
+        type(met_t), intent(in) :: met
+        integer, intent(in) :: n
+        real(8), intent(in) :: c
+        chm%s(n)%conc = chm%s(n)%conc * met%ad / c
+    end subroutine
+end module
+)";
+    for (bool fast : {false, true}) {
+        CAPTURE(fast);
+        Allocator al(64*1024);
+        LCompilers::diag::Diagnostics diagnostics;
+        CompilerOptions co;
+        co.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
+        co.platform = LCompilers::get_platform();
+        co.po.fast = fast;
+        LCompilers::LFortran::AST::TranslationUnit_t* tu = TRY(
+            LCompilers::LFortran::parse(al, source, diagnostics, co));
+        LCompilers::LocationManager lm;
+        LCompilers::LocationManager::FileLocations file;
+        file.in_filename = "ptr_inplace_mod.f90";
+        lm.files.push_back(file);
+        lm.file_ends.push_back(LCompilers::LFortran::source_offset(source.size()));
+        LCompilers::ASR::TranslationUnit_t* asr = TRY(
+            LCompilers::LFortran::ast_to_asr(al, *tu, diagnostics, nullptr, false,
+                co, lm));
+        LCompilers::LLVMEvaluator e(co);
+        LCompilers::PassManager lpm;
+        lpm.use_default_passes();
+        LCompilers::Result<std::unique_ptr<LCompilers::LLVMModule>>
+            res = LCompilers::asr_to_llvm(*asr, diagnostics, e.get_context(),
+                e.get_target_config(), al, lpm, co, "", "", "", lm);
+        REQUIRE(res.ok);
+        auto count_mallocs = [](llvm::Function &fn) {
+            unsigned count = 0;
+            for (llvm::BasicBlock &bb : fn) {
+                for (llvm::Instruction &inst : bb) {
+                    auto *call = llvm::dyn_cast<llvm::CallInst>(&inst);
+                    if (!call || !call->getCalledFunction()) continue;
+                    std::string callee = call->getCalledFunction()->getName().str();
+                    if (callee.compare(0, 16, "_lfortran_malloc") == 0) {
+                        count++;
+                    }
+                }
+            }
+            return count;
+        };
+        llvm::Function *scale_fn = nullptr;
+        llvm::Function *scale_met_fn = nullptr;
+        for (llvm::Function &f : *res.result->m_m) {
+            if (f.isDeclaration()) continue;
+            std::string name = f.getName().str();
+            if (name.find("scale_conc_met") != std::string::npos) {
+                scale_met_fn = &f;
+            } else if (name.find("scale_conc") != std::string::npos) {
+                scale_fn = &f;
+            }
+        }
+        REQUIRE(scale_fn != nullptr);
+        REQUIRE(scale_met_fn != nullptr);
+        CHECK(count_mallocs(*scale_fn) == 0);
+        CHECK(count_mallocs(*scale_met_fn) == 0);
+    }
 }
 #endif // __EMSCRIPTEN__
 

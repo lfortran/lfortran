@@ -38,12 +38,6 @@ bool consume_expanded_string(std::string &text, unsigned char *string_start,
     return true;
 }
 
-// The size of the UTF-8 byte order mark (EF BB BF) that starts `text`, or 0
-// when `text` does not start with one
-size_t utf8_bom_size(const std::string &text) {
-    return text.compare(0, 3, "\xEF\xBB\xBF") == 0 ? 3 : 0;
-}
-
 std::tm get_local_tm(std::time_t when) {
     std::tm tm;
 #if defined(_WIN32)
@@ -187,6 +181,8 @@ public:
 
 std::string define_command_line_macro(cpp_symtab &macro_definitions,
     const std::string &option);
+std::string undefine_command_line_macro(cpp_symtab &macro_definitions,
+    const std::string &option);
 
 CPreprocessor::CPreprocessor(CompilerOptions &compiler_options)
     : compiler_options{compiler_options} {
@@ -253,14 +249,6 @@ CPreprocessor::CPreprocessor(CompilerOptions &compiler_options)
     macro_definitions["__i386__"] = md;
 #endif
 #endif
-    for (const std::string &d : compiler_options.c_preprocessor_defines) {
-        std::string error = define_command_line_macro(macro_definitions, d);
-        if (!error.empty()) {
-            define_errors.push_back("invalid -D option '" + d + "': "
-                + error);
-        }
-    }
-
     md.expansion = "\"\"";
     macro_definitions["__FILE__"] = md;
     md.expansion = "0";
@@ -271,6 +259,18 @@ CPreprocessor::CPreprocessor(CompilerOptions &compiler_options)
     macro_definitions["__DATE__"] = md;
     md.expansion = "\"" + format_time(tm) + "\"";
     macro_definitions["__TIME__"] = md;
+    // After the predefined macros, which -U can undefine
+    for (const CPreprocessorMacroOption &option
+            : compiler_options.c_preprocessor_macro_options) {
+        std::string error = option.undefine
+            ? undefine_command_line_macro(macro_definitions, option.text)
+            : define_command_line_macro(macro_definitions, option.text);
+        if (!error.empty()) {
+            define_errors.push_back(std::string("invalid ")
+                + (option.undefine ? "-U" : "-D") + " option '"
+                + option.text + "': " + error);
+        }
+    }
 }
 std::string CPreprocessor::token(unsigned char *tok, unsigned char* cur) const
 {
@@ -382,6 +382,24 @@ std::string define_command_line_macro(cpp_symtab &macro_definitions,
     skip_blanks(cur);
     md.expansion = std::string((char *)cur);
     macro_definitions[name] = md;
+    return "";
+}
+
+// Undefines the macro of the `-U` command line `option` as cpp does: as the
+// directive `#undef option`, so blanks and comments may surround the macro
+// name, and text after it is ignored. Returns the error in `option`, or "" if
+// there is none.
+std::string undefine_command_line_macro(cpp_symtab &macro_definitions,
+        const std::string &option) {
+    std::string text = option;
+    unsigned char *start = (unsigned char *)&text[0];
+    skip_directive_space(start);
+    unsigned char *end = identifier_end(start);
+    if (end == start) {
+        if (*start == '\0') return "no macro name given";
+        return "macro names must be identifiers";
+    }
+    macro_definitions.erase(std::string((char *)start, end - start));
     return "";
 }
 
@@ -629,6 +647,103 @@ void join_argument_lines(std::string &arg) {
     }
 }
 
+// Joins each of the last `n_join` lines of the free-form Fortran text that a
+// macro replacement wrote to `output` from `start` with the line after it, as
+// the prescanner joins a continuation line, or removes it if it is a blank or
+// comment line. A replacement that uses an argument continued over lines more
+// than once keeps more newlines than its invocation spans; the last lines of
+// the replacement are joined, whichever argument they come from, so the lines
+// that come first, including those of the first copy of an argument, keep
+// their continuations. The prescanner drops the `&`, the rest of the line, the
+// newline and the leading blanks of the next line, and a leading `&` there,
+// and so does the join. A line that cannot be joined is kept:
+// one that does not end with a `&` continuation, that a blank, comment or
+// directive line follows, or that ends in a character literal continued
+// without a leading `&`. A directive line (its first nonblank character is
+// `#`, outside a character literal) is kept on its own line, as
+// `join_argument_lines()` keeps it. A comment line starting with the `!$`
+// sentinel is kept, because with OpenMP a conditional compilation line (`!$`
+// and a blank) is code. Fixed form is not joined: that would need the
+// prescanner's line rules (comment lines, the tab form, column 72).
+void join_surplus_lines(std::string &output, size_t start, size_t n_join) {
+    struct Line {
+        // The line is [begin, end), followed by a newline
+        size_t begin, end;
+        // Its last nonblank character, which is not in a comment, and the
+        // start of a comment
+        size_t last, comment;
+        // The character literal open at its start and at its end
+        char begin_quote, quote;
+        // Whether it is a directive line
+        bool directive;
+    };
+    const size_t none = std::string::npos;
+    std::vector<Line> lines;
+    size_t begin = start;
+    while (begin > 0 && output[begin - 1] != '\n') begin--;
+    Line line = {begin, 0, none, none, 0, 0, false};
+    char quote = 0;
+    bool leading = false;
+    // No nonblank character precedes on the line
+    bool first = output.find_first_not_of(" \t", begin) >= start;
+    for (size_t i = start; i < output.size(); i++) {
+        char c = output[i];
+        if (c == '\n') {
+            line.end = i;
+            line.quote = quote;
+            lines.push_back(line);
+            line = {i + 1, 0, none, none, quote, 0, false};
+            leading = true;
+            first = true;
+            continue;
+        }
+        if (line.comment != none || line.directive || c == ' ' || c == '\t'
+                || c == '\r') {
+            continue;
+        }
+        bool first_char = first;
+        first = false;
+        if (first_char && quote == 0 && c == '#') {
+            line.directive = true;
+        } else if (leading && c == '&') {
+            leading = false;
+        } else if (quote == 0 && c == '!') {
+            line.comment = i;
+        } else {
+            leading = false;
+            line.last = i;
+            if (quote != 0) {
+                // A doubled quote closes and reopens the literal
+                if (c == quote) quote = 0;
+            } else if (c == '"' || c == '\'') {
+                quote = c;
+            }
+        }
+    }
+    LCOMPILERS_ASSERT(n_join <= lines.size())
+    for (size_t k = lines.size(); k-- > lines.size() - n_join;) {
+        const Line &l = lines[k];
+        if (l.directive) continue;
+        size_t next = l.end + 1;
+        size_t next_end = std::min(output.find('\n', next), output.size());
+        bool sentinel = l.comment != none
+            && output.compare(l.comment, 2, "!$") == 0;
+        if (l.begin >= start && l.begin_quote == 0 && l.last == none
+                && !sentinel) {
+            output.erase(l.begin, next - l.begin);
+        } else if (l.last != none && output[l.last] == '&') {
+            size_t q = std::min(output.find_first_not_of(" \t\r", next),
+                output.size());
+            if (q < next_end && output[q] == '&') {
+                output.erase(l.last, q + 1 - l.last);
+            } else if (l.quote == 0 && q < next_end && output[q] != '!'
+                    && output[q] != '#') {
+                output.erase(l.last, q - l.last);
+            }
+        }
+    }
+}
+
 // Reports a call of the function-like macro `macro_name` with `n_args`
 // arguments if it has a different number `n_params` of parameters.
 void check_macro_argument_count(const std::string &macro_name,
@@ -846,11 +961,14 @@ void unsplice_location(Location &loc, const SpliceMap &splices) {
 }
 
 // Locate the diagnostics from index `first` on, raised while preprocessing
-// the text `text` of the file `filename` read by `#include`, in that file.
-// The location manager only knows the file that includes it, so the
-// positions in `text` cannot be left for it to resolve.
+// the text `text` of the file `filename` read by `#include`, in that file,
+// whose line directives are `line_directives`. The location manager only
+// knows the file that includes it, so the positions in `text` cannot be left
+// for it to resolve.
 void locate_in_include(diag::Diagnostics &diagnostics, size_t first,
-        const std::string &text, const std::string &filename) {
+        const std::string &text, const std::string &filename,
+        const std::vector<LocationManager::FileLocations::LineDirective>
+            &line_directives) {
     std::vector<uint32_t> newlines;
     for (uint32_t pos = 0; pos < text.size(); pos++) {
         if (text[pos] == '\n') newlines.push_back(pos);
@@ -871,6 +989,7 @@ void locate_in_include(diag::Diagnostics &diagnostics, size_t first,
                     span.last_column = span.first_column;
                 }
                 span.filename = filename;
+                span.line_directives = line_directives;
                 span.located = true;
             }
         }
@@ -1160,12 +1279,20 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
     // replaced by the output from `output_start`; the newlines that the
     // replacement kept (such as after a `&` continuation in an argument) are
     // not dropped, and the newlines still pending follow the first of them.
+    // The surplus newlines that the replacement keeps in addition when it
+    // uses a continued argument more than once, the last ones of the
+    // replacement, are joined in free form (`join_surplus_lines()`); in fixed
+    // form they stay as extra lines.
     size_t pending_newlines = 0;
     size_t pending_start = 0;
     auto add_pending_newlines = [&](unsigned char *start, size_t output_start) {
         if (macro_expansion) return;
         size_t n = std::count(start, cur, '\n');
         size_t kept = std::count(output.begin() + output_start, output.end(), '\n');
+        if (kept > n && !compiler_options.fixed_form) {
+            join_surplus_lines(output, output_start, kept - n);
+            kept = std::count(output.begin() + output_start, output.end(), '\n');
+        }
         if (pending_newlines > 0 && kept > 0) {
             output.insert(output.find('\n', output_start) + 1,
                 pending_newlines, '\n');
@@ -1755,7 +1882,8 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 size_t n_diagnostics = diagnostics.diagnostics.size();
                 Result<std::string> res = run(include, lm_tmp, macro_definitions,
                     diagnostics, false, &filename);
-                locate_in_include(diagnostics, n_diagnostics, include, filename);
+                locate_in_include(diagnostics, n_diagnostics, include, filename,
+                    lm_tmp.files.back().line_directives);
                 if (res.ok) {
                     include = res.result;
                 } else {

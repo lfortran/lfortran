@@ -5776,6 +5776,7 @@ RUN(NAME maxval_negative_fold_01 LABELS gfortran llvm) # maxval/minval of consta
 
 
 RUN(NAME array_op_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc llvmStackArray wasm) #TODO: fix mlir, commented in PR: #6060
+RUN(NAME array_flat_fill_01 LABELS gfortran llvm)
 RUN(NAME array_op_02 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc llvmStackArray wasm)
 RUN(NAME array_op_03 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc llvmStackArray wasm)
 RUN(NAME array_op_04 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc llvmStackArray)
@@ -6495,6 +6496,20 @@ RUN(NAME cpp_pre_140 LABELS gfortran llvm
 RUN(NAME cpp_pre_141 LABELS gfortran llvm
     EXTRA_ARGS --cpp --fixed-form
     GFORTRAN_ARGS -cpp -ffixed-form)
+
+RUN(NAME cpp_pre_150 LABELS gfortran llvm
+    EXTRA_ARGS --cpp -DA -UA -UB -DB=2 -DC=3 -U C "-DF(a)=a" -UF
+        -DD=1 -UD -DD=4 -U__LFORTRAN__
+    GFORTRAN_ARGS -cpp -DA -UA -UB -DB=2 -DC=3 -U C "-DF(a)=a" -UF
+        -DD=1 -UD -DD=4 -U__GFORTRAN__)
+
+RUN(NAME cpp_pre_136 LABELS gfortran llvm
+    EXTRA_ARGS --cpp
+    GFORTRAN_ARGS -cpp)
+
+RUN(NAME cpp_pre_137 LABELS gfortran llvm_omp
+    EXTRA_ARGS --cpp
+    GFORTRAN_ARGS -cpp -fopenmp)
 
 RUN(NAME dabs_01 LABELS gfortran llvmImplicit)
 
@@ -8796,6 +8811,8 @@ RUN(NAME string_stack_fixed_01 LABELS gfortran llvm)
 RUN(NAME string_zero_len_01 LABELS gfortran llvm)
 RUN(NAME private_proc_linkage_01 LABELS gfortran llvm)
 RUN(NAME nocapture_readonly_01 LABELS gfortran llvm EXTRAFILES nocapture_readonly_01_mod.f90)
+RUN(NAME math_vec_loop_01 LABELS gfortran llvm)
+RUN(NAME pointer_array_inplace_01 LABELS gfortran llvm)
 
 if (LFORTRAN_SMOKE)
     get_property(smoke_tests DIRECTORY PROPERTY TESTS)

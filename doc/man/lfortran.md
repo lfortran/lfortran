@@ -24,6 +24,7 @@ LFortran is a modern interactive Fortran compiler based on LLVM.
 - `-J TEXT`: Where to save mod files
 - `-g`: Compile with debugging information
 - `-D TEXT ...`: Define `<macro>=<value>` (or 1 if `<value>` omitted)
+- `-U TEXT ...`: Undefine `<macro>`, including a predefined one; `-D` and `-U` options apply in command line order
 - `--version`: Display compiler version information
 - `-W TEXT ...`: Linker flags
 - `-f TEXT ...`: All `-f*` flags (only -fPIC, -fPIE, -fdefault-integer-8, -fdefault-real-8 & -fdefault-double-8 supported for now)

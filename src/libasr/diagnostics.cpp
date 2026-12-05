@@ -196,14 +196,17 @@ static bool has_input_offsets(const diag::Diagnostic &d) {
     return d.stage == diag::Stage::CPreprocessor;
 }
 
-// Moves the lines of the span `s` in `file` to the logical lines and file
-// set by the line directives of `file`. The source code of the span stays
-// that of the physical lines, as the logical file may not exist.
+// Moves the lines of the span `s` to the logical lines and file set by the
+// line directives `directives` of its file. The source code of the span
+// stays that of the physical lines, as the logical file may not exist.
 static void apply_line_directives(diag::Span &s,
-        const LocationManager::FileLocations &file) {
-    const LocationManager::FileLocations::LineDirective *directive
-        = file.line_directive_at(s.first_line);
-    if (directive != file.line_directive_at(s.last_line)) {
+        const std::vector<LocationManager::FileLocations::LineDirective>
+            &directives) {
+    using FileLocations = LocationManager::FileLocations;
+    const FileLocations::LineDirective *directive
+        = FileLocations::line_directive_at(directives, s.first_line);
+    if (directive
+            != FileLocations::line_directive_at(directives, s.last_line)) {
         // The span crosses a line directive: keep its first line
         s.last_line = s.first_line;
         s.last_column = s.first_column;
@@ -234,7 +237,11 @@ void populate_span(diag::Span &s, const LocationManager &lm,
     } else {
         s.source_code.push_back("File not found.\n");
     }
-    if (file != nullptr) apply_line_directives(s, *file);
+    if (file != nullptr) {
+        apply_line_directives(s, file->line_directives);
+    } else if (s.located) {
+        apply_line_directives(s, s.line_directives);
+    }
     LCOMPILERS_ASSERT(s.source_code.size() > 0)
 }
 
