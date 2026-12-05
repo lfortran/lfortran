@@ -1,0 +1,5 @@
+C preprocessor error: #include expects "FILENAME" or <FILENAME>
+ --> tests/errors/cpp_err106.f90:2:1
+  |
+2 | #include
+  | ^^^^^^^^ 

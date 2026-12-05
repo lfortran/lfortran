@@ -1333,7 +1333,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
         return true;
     };
     // Macro-expands the operands [control_start, control_end) of a #line
-    // directive, which use C quoting and comments
+    // directive or of a computed #include, which use C quoting and comments
     auto expand_operands = [&](unsigned char *control_start,
             unsigned char *control_end) {
         // Keep original operand offsets until expansion; removing
@@ -1940,6 +1940,50 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 loc.first = source_offset(t1 - string_start);
                 loc.last = source_offset(t2-1 - string_start);
                 if (!include_file(token(t1, t2), t1[-1] == '"', loc, tok)) {
+                    return fail();
+                }
+                continue;
+            }
+            // Any other operand is macro-expanded as the operands of #line
+            // are, and must then be a "file" or <file> (C11 6.10.2p4). As
+            // with the form above, the text after the name is ignored.
+            "#" directive_space* "include" @t1 directive_rest newline {
+                if (not_directive(tok, t1)) continue;
+                unsigned char *operand_end = directive_end(string_start, t1, cur);
+                if (!branch_enabled) continue;
+                unsigned char *operand = t1;
+                skip_directive_space(operand);
+                while (operand_end > operand && (operand_end[-1] == ' '
+                        || operand_end[-1] == '\t' || operand_end[-1] == '\v'
+                        || operand_end[-1] == '\r')) operand_end--;
+                Location loc;
+                if (operand == operand_end) {
+                    loc.first = source_offset(tok - string_start);
+                    loc.last = source_offset(t1 - 1 - string_start);
+                } else {
+                    loc.first = source_offset(operand - string_start);
+                    loc.last = source_offset(operand_end - 1 - string_start);
+                }
+                std::string expanded;
+                // The form above takes a "file" that is closed
+                if (*operand != '"') {
+                    Result<std::string> res = expand_operands(t1, operand_end);
+                    if (!res.ok) return fail();
+                    expanded = res.result;
+                }
+                size_t first = expanded.find_first_not_of(" \t\v\f\r");
+                size_t close = std::string::npos;
+                if (first != std::string::npos
+                        && (expanded[first] == '"' || expanded[first] == '<')) {
+                    close = expanded.find(expanded[first] == '"' ? '"' : '>',
+                        first + 1);
+                }
+                if (close == std::string::npos) {
+                    throw PreprocessorError(
+                        "#include expects \"FILENAME\" or <FILENAME>", loc);
+                }
+                if (!include_file(expanded.substr(first + 1, close - first - 1),
+                        expanded[first] == '"', loc, tok)) {
                     return fail();
                 }
                 continue;
