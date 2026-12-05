@@ -1400,13 +1400,14 @@ std::string enable_omp_conditional_lines(const std::string &s)
 
 // Records the line directives of the original code `s` of the file `fl` (see
 // `FileLocations::line_directives`), which the C preprocessor did not read:
-// the line markers and `#line` lines that start in column 1
+// the line markers and `#line` lines that start in column 1. The first line
+// starts after a UTF-8 byte order mark (EF BB BF), like in the tokenizer.
 static void record_line_directives(const std::string &s,
         LocationManager::FileLocations &fl)
 {
     std::string filename = fl.in_filename;
     uint32_t line = 1;
-    for (size_t pos = 0; pos < s.size(); line++) {
+    for (size_t pos = utf8_bom_size(s); pos < s.size(); line++) {
         size_t end = s.find('\n', pos);
         if (end == std::string::npos) end = s.size();
         if (is_line_marker(s, pos)) {

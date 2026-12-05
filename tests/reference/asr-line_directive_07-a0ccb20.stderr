@@ -1,0 +1,5 @@
+semantic error: Type mismatch in assignment, the types must be compatible
+  --> logical.f90:46:2
+   |
+46 |     x = 'a'
+   |  ^   ^^^ type mismatch (integer and string)
