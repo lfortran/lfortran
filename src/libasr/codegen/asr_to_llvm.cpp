@@ -5866,7 +5866,12 @@ public:
                 array = llvm_utils->CreateLoad2(array_type, array);
             } else if (array_t->m_physical_type == ASR::array_physical_typeType::UnboundedPointerArray &&
                        !LLVM::is_llvm_pointer(*x_mv_type) &&
+                       ASR::is_a<ASR::Var_t>(*x.m_v) &&
                        llvm::isa<llvm::GlobalVariable>(array)) {
+                // A global variable of this type holds the pointer to the
+                // data. Any other expression, such as a cast of a fixed-size
+                // global array, already is the pointer to the data, even
+                // where it folds to the global itself.
                 llvm::Type *array_type = llvm_utils->get_type_from_ttype_t_util(x.m_v, x_mv_type_, module.get());
                 array = llvm_utils->CreateLoad2(array_type, array);
             }
