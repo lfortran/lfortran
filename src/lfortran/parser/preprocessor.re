@@ -1441,7 +1441,10 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
             "#" directive_space* "define" directive_space+ @t1 name @t2 '(' {
                 unsigned char *params = cur;
                 if (not_directive(tok, params)) continue;
-                if (!branch_enabled) continue;
+                if (!branch_enabled) {
+                    directive_end(string_start, params, cur);
+                    continue;
+                }
                 std::string macro_name = token(t1, t2);
                 CPPMacro fn;
                 fn.function_like = true;
