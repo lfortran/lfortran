@@ -124,9 +124,17 @@ bool is_vectorise_able(ASR::expr_t* x) {
             return true;
         }
         case ASR::exprType::Cast: {
+            // The operand of a Cast is not given a temporary of its own, so
+            // the Cast is read in place only if its operand can be: a
+            // section, a constant, or an expression read element by element,
+            // but not, for example, a call of a function returning an array.
             ASR::Cast_t* c = ASR::down_cast<ASR::Cast_t>(x);
+            ASR::expr_t* arg = ASRUtils::get_past_array_physical_cast(c->m_arg);
             return ASRUtils::ElementwiseReduction::has_elementwise_element_type(x) &&
-                ASRUtils::ElementwiseReduction::has_elementwise_element_type(c->m_arg);
+                ASRUtils::ElementwiseReduction::has_elementwise_element_type(c->m_arg) &&
+                (ASR::is_a<ASR::ArraySection_t>(*arg) ||
+                 ASR::is_a<ASR::ArrayConstant_t>(*arg) ||
+                 is_vectorise_able(arg));
         }
         // An array component, such as `a%x`, `o%in%x` or `arr(i)%x`, that
         // no pointer can reach is read element by element like a variable.
