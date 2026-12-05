@@ -767,6 +767,20 @@ options = "--cpp"
 filename = "errors/cpp_err113.f90"
 asr = true
 
+# With --cpp, directive lines in a file read by Fortran INCLUDE, also between
+# continuation lines, are ignored without suggesting --cpp.
+[[test]]
+filename = "errors/cpp_err114.F90"
+asr = true
+options = "--cpp"
+
+# The same in fixed form, for a directive line produced by macro expansion
+# between continuation lines and for directive lines in an INCLUDE file.
+[[test]]
+filename = "errors/cpp_err115.F"
+asr = true
+options = "--cpp --fixed-form"
+
 [[test]]
 filename = "errors/line_directive_01.f90"
 asr = true

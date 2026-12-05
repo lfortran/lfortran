@@ -122,6 +122,21 @@ def check_cell_output(lfortran):
                 "(code %d):\n%s" % (code, out))
 
 
+def check_cpp_directive(lfortran):
+    # With --cpp a directive line is preprocessed by the kernel, so the
+    # prompt does not warn about it, and in particular does not suggest --cpp.
+    with working_directory() as cwd:
+        code, out = run_repl(lfortran, cwd, ["#define X 1", "print *, 1"],
+            args=["--cpp"])
+        if code != 0 or "Exiting." not in out \
+                or not re.search(r"^1\r?$", out, re.M):
+            sys.exit("the prompt did not run the cells (code %d):\n%s"
+                % (code, out))
+        if "ignored" in out:
+            sys.exit("the prompt warned about a preprocessed directive:\n%s"
+                % out)
+
+
 def check_all_tokens(lfortran):
     # The prompt converts the tokens of every cell to text to see if it is
     # complete; that must work for every token (#15849).
@@ -542,6 +557,7 @@ def main():
     args = parser.parse_args()
     check_keeps_files_in_cwd(os.path.abspath(args.lfortran))
     check_cell_output(os.path.abspath(args.lfortran))
+    check_cpp_directive(os.path.abspath(args.lfortran))
     check_all_tokens(os.path.abspath(args.lfortran))
     check_read_from_terminal(os.path.abspath(args.lfortran))
     check_interrupt_at_prompt(os.path.abspath(args.lfortran))

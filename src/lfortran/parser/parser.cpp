@@ -478,7 +478,7 @@ bool is_line_marker(const std::string &s, size_t pos) {
 }
 
 void report_ignored_directive(const std::string &s, size_t pos,
-    const LocationManager::FileLocations &file,
+    const LocationManager::FileLocations &file, bool c_preprocessor,
     diag::Diagnostics &diagnostics);
 
 void cont1(
@@ -488,6 +488,7 @@ void cont1(
     char &quote,
     bool &ws_or_comment,
     const LocationManager::FileLocations &file,
+    bool c_preprocessor,
     diag::Diagnostics &diagnostics
 ) {
     ws_or_comment = true;
@@ -500,7 +501,8 @@ void cont1(
         size_t end = s.find('\n', pos);
         if (end != std::string::npos) {
             if (!is_line_marker(s, pos)) {
-                report_ignored_directive(s, pos, file, diagnostics);
+                report_ignored_directive(s, pos, file, c_preprocessor,
+                    diagnostics);
             }
             pos = end + 1;
             return;
@@ -648,10 +650,11 @@ void prescan_input_pos_to_linecol(const LocationManager::FileLocations &file,
 // such as `#pragma` that the C preprocessor keeps. The prescanner skips it
 // like a comment line (in free form only between continuation lines, the
 // tokenizer ignores it elsewhere). It is reported as ignored by the
-// free-form tokenizer. The line has no prescanned code, so the warnings are
-// located in the original code.
+// free-form tokenizer, told by `c_preprocessor` whether `--cpp` was given.
+// The line has no prescanned code, so the warnings are located in the
+// original code.
 void report_ignored_directive(const std::string &s, size_t pos,
-    const LocationManager::FileLocations &file,
+    const LocationManager::FileLocations &file, bool c_preprocessor,
     diag::Diagnostics &diagnostics)
 {
     size_t end = s.find('\n', pos);
@@ -659,7 +662,7 @@ void report_ignored_directive(const std::string &s, size_t pos,
         end == std::string::npos ? std::string::npos : end - pos) + "\n";
     Allocator al(1024);
     Tokenizer t;
-    t.c_preprocessor = file.preprocessor;
+    t.c_preprocessor = c_preprocessor;
     t.set_string(line);
     diag::Diagnostics line_diagnostics;
     YYSTYPE yylval;
@@ -696,7 +699,7 @@ void skip_rest_of_line(const std::string &s, size_t &pos)
 // false, leaving `pos` unchanged and reporting nothing, if no continuation
 // line follows.
 bool skip_to_continuation_text(const std::string &s, size_t &pos,
-    const LocationManager::FileLocations &file,
+    const LocationManager::FileLocations &file, bool c_preprocessor,
     diag::Diagnostics &diagnostics)
 {
     size_t next = pos;
@@ -719,7 +722,8 @@ bool skip_to_continuation_text(const std::string &s, size_t &pos,
         return false;
     }
     for (size_t directive : directives) {
-        report_ignored_directive(s, directive, file, diagnostics);
+        report_ignored_directive(s, directive, file, c_preprocessor,
+            diagnostics);
     }
     return true;
 }
@@ -734,7 +738,7 @@ bool skip_to_continuation_text(const std::string &s, size_t &pos,
 // a continuation line are reported in `diagnostics`, located using `file`.
 bool parse_string_fixed_form(std::string &out, const std::string &s,
     size_t &pos, int &col, LocationManager *lm,
-    const LocationManager::FileLocations &file,
+    const LocationManager::FileLocations &file, bool c_preprocessor,
     diag::Diagnostics &diagnostics)
 {
     char quote = s[pos];
@@ -748,7 +752,8 @@ bool parse_string_fixed_form(std::string &out, const std::string &s,
             || (s[pos] == '\r' && s[pos+1] == '\n');
         if (col > 72 || line_end) {
             // The literal continues on the next continuation line
-            if (!skip_to_continuation_text(s, pos, file, diagnostics)) {
+            if (!skip_to_continuation_text(s, pos, file, c_preprocessor,
+                    diagnostics)) {
                 return false;
             }
             // A line that ends before column 72 is padded with blanks
@@ -820,12 +825,12 @@ bool parse_string_free_form(std::string &out, const std::string &s,
 // Calls the fixed-form or free-form version
 bool parse_string(std::string &out, const std::string &s, size_t &pos,
     bool fixed_form, int &col, LocationManager *lm,
-    const LocationManager::FileLocations &file,
+    const LocationManager::FileLocations &file, bool c_preprocessor,
     diag::Diagnostics &diagnostics)
 {
     if (fixed_form) {
         return parse_string_fixed_form(out, s, pos, col, lm, file,
-            diagnostics);
+            c_preprocessor, diagnostics);
     }
     return parse_string_free_form(out, s, pos, col);
 }
@@ -893,7 +898,7 @@ bool in_format_statement(const std::string &out)
 // column 72 is padded with blanks. Returns false, copying nothing, if `pos`
 // does not start an nH edit descriptor.
 bool copy_hollerith_fixed_form(std::string &out, const std::string &s,
-    size_t &pos, int &col, LocationManager &lm,
+    size_t &pos, int &col, LocationManager &lm, bool c_preprocessor,
     diag::Diagnostics &diagnostics)
 {
     size_t p = pos;
@@ -932,7 +937,7 @@ bool copy_hollerith_fixed_form(std::string &out, const std::string &s,
             }
             // The text continues on the next continuation line
             if (!skip_to_continuation_text(s, pos, lm.files.back(),
-                    diagnostics)) {
+                    c_preprocessor, diagnostics)) {
                 return true;
             }
             out.append(pad, ' ');
@@ -953,7 +958,7 @@ bool copy_hollerith_fixed_form(std::string &out, const std::string &s,
 // Only used in fixed-form
 // Returns false (and reports an error) on an unterminated character literal
 bool copy_rest_of_line(std::string &out, const std::string &s, size_t &pos,
-		       LocationManager &lm, int &col,
+		       LocationManager &lm, int &col, bool c_preprocessor,
 		       diag::Diagnostics &diagnostics)
 {
     while (pos < s.size() && s[pos] != '\n') {
@@ -967,7 +972,7 @@ bool copy_rest_of_line(std::string &out, const std::string &s, size_t &pos,
             loc.first = source_offset(out.size());
             loc.last = source_offset(out.size());
             if (!parse_string(out, s, pos, true, col, &lm, lm.files.back(),
-                    diagnostics)) {
+                    c_preprocessor, diagnostics)) {
                 report_unterminated_literal(diagnostics, loc, col);
                 return false;
             }
@@ -992,7 +997,7 @@ bool copy_rest_of_line(std::string &out, const std::string &s, size_t &pos,
                     || out.back() == '/' || out.back() == ':')
                 && in_format_statement(out)
                 && copy_hollerith_fixed_form(out, s, pos, col, lm,
-                    diagnostics)) {
+                    c_preprocessor, diagnostics)) {
             // An nH edit descriptor was copied
         } else {
             // Copy the character, but covert to lowercase
@@ -1023,7 +1028,7 @@ bool check_newlines(const std::string &s, const std::vector<uint32_t> &newlines)
 }
 
 bool prescan_into(std::string &out, const std::string &s, LocationManager &lm,
-        bool fixed_form, bool openmp,
+        bool fixed_form, bool openmp, bool c_preprocessor,
         std::vector<std::filesystem::path> &include_dirs,
         diag::Diagnostics &diagnostics);
 
@@ -1043,14 +1048,14 @@ void shift_diagnostics(diag::Diagnostics &diagnostics, size_t first,
 
 bool process_include(std::string& out, const std::string& s,
                      LocationManager& lm, size_t& pos, bool fixed_form,
-                     bool openmp,
+                     bool openmp, bool c_preprocessor,
                      std::vector<std::filesystem::path> &include_dirs,
                      int &col, diag::Diagnostics &diagnostics)
 {
     std::string include_filename;
     size_t quote_pos = pos;
     if (!parse_string(include_filename, s, pos, fixed_form, col, nullptr,
-            lm.files.back(), diagnostics)) {
+            lm.files.back(), c_preprocessor, diagnostics)) {
         // Map the current output position to the opening quote
         lm.files.back().out_start.push_back(source_offset(out.size()));
         lm.files.back().in_start.push_back(source_offset(quote_pos));
@@ -1103,7 +1108,7 @@ bool process_include(std::string& out, const std::string& s,
     size_t n_diagnostics = diagnostics.diagnostics.size();
     std::string include_out;
     bool ok = prescan_into(include_out, include, lm_tmp, fixed_form, openmp,
-        include_dirs, diagnostics);
+        c_preprocessor, include_dirs, diagnostics);
 
     // The included code is an interval of its own, which maps into the
     // INCLUDE file with the locations collected in `lm_tmp`. This is also
@@ -1158,7 +1163,7 @@ The prescan phase includes:
 - Handling of fixed-form column rules (columns 1–6 for labels/comments)
 */
 bool prescan_impl(std::string &out, const std::string &s, LocationManager &lm,
-        bool fixed_form, bool openmp,
+        bool fixed_form, bool openmp, bool c_preprocessor,
         std::vector<std::filesystem::path> &include_dirs,
         diag::Diagnostics &diagnostics)
 {
@@ -1199,7 +1204,7 @@ bool prescan_impl(std::string &out, const std::string &s, LocationManager &lm,
             switch (lt) {
                 case LineType::Directive :
                     report_ignored_directive(s, pos, lm.files.back(),
-                        diagnostics);
+                        c_preprocessor, diagnostics);
                     [[fallthrough]];
                 case LineType::Comment : {
                     // Skip
@@ -1213,7 +1218,8 @@ bool prescan_impl(std::string &out, const std::string &s, LocationManager &lm,
                     pos += 6;
                     lm.files.back().out_start.push_back(source_offset(out.size()));
                     lm.files.back().in_start.push_back(source_offset(pos));
-                    ok = copy_rest_of_line(out, s, pos, lm, col, diagnostics);
+                    ok = copy_rest_of_line(out, s, pos, lm, col,
+                        c_preprocessor, diagnostics);
                     break;
                 }
                 case LineType::StatementTab : {
@@ -1221,7 +1227,8 @@ bool prescan_impl(std::string &out, const std::string &s, LocationManager &lm,
                     pos += 1;
                     lm.files.back().out_start.push_back(source_offset(out.size()));
                     lm.files.back().in_start.push_back(source_offset(pos));
-                    ok = copy_rest_of_line(out, s, pos, lm, col, diagnostics);
+                    ok = copy_rest_of_line(out, s, pos, lm, col,
+                        c_preprocessor, diagnostics);
                     break;
                 }
                 case LineType::LabeledStatement : {
@@ -1230,7 +1237,8 @@ bool prescan_impl(std::string &out, const std::string &s, LocationManager &lm,
                     // Copy from column 7
                     lm.files.back().out_start.push_back(source_offset(out.size()));
                     lm.files.back().in_start.push_back(source_offset(pos));
-                    ok = copy_rest_of_line(out, s, pos, lm, col, diagnostics);
+                    ok = copy_rest_of_line(out, s, pos, lm, col,
+                        c_preprocessor, diagnostics);
                     break;
                 }
                 case LineType::Continuation : {
@@ -1239,7 +1247,8 @@ bool prescan_impl(std::string &out, const std::string &s, LocationManager &lm,
                     pos += 6;
                     lm.files.back().out_start.push_back(source_offset(out.size()));
                     lm.files.back().in_start.push_back(source_offset(pos));
-                    ok = copy_rest_of_line(out, s, pos, lm, col, diagnostics);
+                    ok = copy_rest_of_line(out, s, pos, lm, col,
+                        c_preprocessor, diagnostics);
                     break;
                 }
                 case LineType::ContinuationTab : {
@@ -1248,7 +1257,8 @@ bool prescan_impl(std::string &out, const std::string &s, LocationManager &lm,
                     pos += 2;
                     lm.files.back().out_start.push_back(source_offset(out.size()));
                     lm.files.back().in_start.push_back(source_offset(pos));
-                    ok = copy_rest_of_line(out, s, pos, lm, col, diagnostics);
+                    ok = copy_rest_of_line(out, s, pos, lm, col,
+                        c_preprocessor, diagnostics);
                     break;
                 }
                 case LineType::Include: {
@@ -1259,7 +1269,8 @@ bool prescan_impl(std::string &out, const std::string &s, LocationManager &lm,
                     while (pos < s.size() && s[pos] == ' ') pos++;
                     if ((s[pos] == '"') || (s[pos] == '\'')) {
                         if (!process_include(out, s, lm, pos, fixed_form,
-                                openmp, include_dirs, col, diagnostics)) {
+                                openmp, c_preprocessor, include_dirs, col,
+                                diagnostics)) {
                             return false;
                         }
                     }
@@ -1316,7 +1327,8 @@ bool prescan_impl(std::string &out, const std::string &s, LocationManager &lm,
                 pos += 7;
                 while (pos < s.size() && s[pos] == ' ') pos++;
                 LCOMPILERS_ASSERT(pos < s.size() && ((s[pos] == '"') || (s[pos] == '\'')));
-                if (!process_include(out, s, lm, pos, fixed_form, openmp, include_dirs, col, diagnostics)) {
+                if (!process_include(out, s, lm, pos, fixed_form, openmp,
+                        c_preprocessor, include_dirs, col, diagnostics)) {
                     return false;
                 }
             }
@@ -1332,12 +1344,12 @@ bool prescan_impl(std::string &out, const std::string &s, LocationManager &lm,
                 size_t pos2=pos+1;
                 bool ws_or_comment = false;
                 cont1(s, pos2, in_string, quote, ws_or_comment,
-                    lm.files.back(), diagnostics);
+                    lm.files.back(), c_preprocessor, diagnostics);
                 if (ws_or_comment) lm.files.back().in_newlines.push_back(source_offset(pos2-1));
                 if (ws_or_comment) {
                     while (ws_or_comment) {
                         cont1(s, pos2, in_string, quote, ws_or_comment,
-                            lm.files.back(), diagnostics);
+                            lm.files.back(), c_preprocessor, diagnostics);
                         if (ws_or_comment) lm.files.back().in_newlines.push_back(source_offset(pos2-1));
                     }}
                     // `pos` will move by more than 1, close the old interval
@@ -1432,7 +1444,7 @@ static void record_line_directives(const std::string &s,
 // Prescans `s` into `out`. Returns false on an error, with the code
 // prescanned before it in `out`.
 bool prescan_into(std::string &out, const std::string &s, LocationManager &lm,
-        bool fixed_form, bool openmp,
+        bool fixed_form, bool openmp, bool c_preprocessor,
         std::vector<std::filesystem::path> &include_dirs,
         diag::Diagnostics &diagnostics)
 {
@@ -1441,20 +1453,20 @@ bool prescan_into(std::string &out, const std::string &s, LocationManager &lm,
     }
     if (openmp && !fixed_form) {
         return prescan_impl(out, enable_omp_conditional_lines(s), lm,
-            fixed_form, openmp, include_dirs, diagnostics);
+            fixed_form, openmp, c_preprocessor, include_dirs, diagnostics);
     }
-    return prescan_impl(out, s, lm, fixed_form, openmp, include_dirs,
-        diagnostics);
+    return prescan_impl(out, s, lm, fixed_form, openmp, c_preprocessor,
+        include_dirs, diagnostics);
 }
 
 Result<std::string> prescan(const std::string &s, LocationManager &lm,
-        bool fixed_form, bool openmp,
+        bool fixed_form, bool openmp, bool c_preprocessor,
         std::vector<std::filesystem::path> &include_dirs,
         diag::Diagnostics &diagnostics)
 {
     std::string out;
-    bool ok = prescan_into(out, s, lm, fixed_form, openmp, include_dirs,
-        diagnostics);
+    bool ok = prescan_into(out, s, lm, fixed_form, openmp, c_preprocessor,
+        include_dirs, diagnostics);
     cover_output(lm, out);
     if (!ok) return Error();
     return out;

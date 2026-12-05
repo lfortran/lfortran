@@ -66,9 +66,12 @@ std::string token2text(const int token);
 void shift_diagnostics(diag::Diagnostics &diagnostics, size_t first,
         uint32_t offset);
 
-// With `openmp`, free-form `!$` conditional compilation lines are compiled
+// With `openmp`, free-form `!$` conditional compilation lines are compiled.
+// `c_preprocessor` (`--cpp` was given) selects the warning for an ignored
+// directive line, also in a file read by Fortran INCLUDE, which the C
+// preprocessor does not read.
 Result<std::string> prescan(const std::string &s, LocationManager &lm,
-        bool fixed_form, bool openmp,
+        bool fixed_form, bool openmp, bool c_preprocessor,
         std::vector<std::filesystem::path> &include_dirs,
         diag::Diagnostics &diagnostics);
 
