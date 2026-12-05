@@ -180,10 +180,19 @@ struct LocationManager {
         // The line directive in effect at the line `physical_line` of the
         // original code, or nullptr if there is none
         const LineDirective *line_directive_at(uint32_t physical_line) const {
-            auto it = std::upper_bound(line_directives.begin(),
-                line_directives.end(), physical_line,
+            return line_directive_at(line_directives, physical_line);
+        }
+
+        // The line directive of `directives` (line directives of a file, in
+        // the order of their lines) in effect at the line `physical_line`
+        // of the original code, or nullptr if there is none
+        static const LineDirective *line_directive_at(
+                const std::vector<LineDirective> &directives,
+                uint32_t physical_line) {
+            auto it = std::upper_bound(directives.begin(), directives.end(),
+                physical_line,
                 [](uint32_t l, const LineDirective &d) { return l < d.line; });
-            if (it == line_directives.begin()) return nullptr;
+            if (it == directives.begin()) return nullptr;
             return &*(it - 1);
         }
     };

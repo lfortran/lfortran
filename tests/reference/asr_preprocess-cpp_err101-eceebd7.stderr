@@ -1,0 +1,29 @@
+warning: #warning in outer before the nested include
+  --> outer.h:10:1
+   |
+10 | #warning in outer before the nested include
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+warning: #warning in inner before its line directive
+ --> tests/errors/cpp_err101_inner.h:1:1
+  |
+1 | #warning in inner before its line directive
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+warning: #warning in inner after its line directive
+  --> inner.h:20:1
+   |
+20 | #warning in inner after its line directive
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+warning: #warning in outer after the nested include
+  --> outer.h:12:1
+   |
+12 | #warning in outer after the nested include
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+C preprocessor error: #error in main after the include
+  --> cpp_err101_main.F90:51:1
+   |
+51 | #error in main after the include
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 

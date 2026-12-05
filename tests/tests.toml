@@ -802,6 +802,18 @@ filename = "errors/cpp_include_err5.f90"
 asr_preprocess = true
 
 [[test]]
+filename = "errors/cpp_err100.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "errors/cpp_err101.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "errors/cpp_err102.f90"
+asr_preprocess = true
+
+[[test]]
 filename = "errors/cpp_preprocess_only_err1.f90"
 run = true
 options = "-E"
