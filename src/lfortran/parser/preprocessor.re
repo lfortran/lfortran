@@ -646,6 +646,103 @@ void join_argument_lines(std::string &arg) {
     }
 }
 
+// Joins each of the last `n_join` lines of the free-form Fortran text that a
+// macro replacement wrote to `output` from `start` with the line after it, as
+// the prescanner joins a continuation line, or removes it if it is a blank or
+// comment line. A replacement that uses an argument continued over lines more
+// than once keeps more newlines than its invocation spans; the last lines of
+// the replacement are joined, whichever argument they come from, so the lines
+// that come first, including those of the first copy of an argument, keep
+// their continuations. The prescanner drops the `&`, the rest of the line, the
+// newline and the leading blanks of the next line, and a leading `&` there,
+// and so does the join. A line that cannot be joined is kept:
+// one that does not end with a `&` continuation, that a blank, comment or
+// directive line follows, or that ends in a character literal continued
+// without a leading `&`. A directive line (its first nonblank character is
+// `#`, outside a character literal) is kept on its own line, as
+// `join_argument_lines()` keeps it. A comment line starting with the `!$`
+// sentinel is kept, because with OpenMP a conditional compilation line (`!$`
+// and a blank) is code. Fixed form is not joined: that would need the
+// prescanner's line rules (comment lines, the tab form, column 72).
+void join_surplus_lines(std::string &output, size_t start, size_t n_join) {
+    struct Line {
+        // The line is [begin, end), followed by a newline
+        size_t begin, end;
+        // Its last nonblank character, which is not in a comment, and the
+        // start of a comment
+        size_t last, comment;
+        // The character literal open at its start and at its end
+        char begin_quote, quote;
+        // Whether it is a directive line
+        bool directive;
+    };
+    const size_t none = std::string::npos;
+    std::vector<Line> lines;
+    size_t begin = start;
+    while (begin > 0 && output[begin - 1] != '\n') begin--;
+    Line line = {begin, 0, none, none, 0, 0, false};
+    char quote = 0;
+    bool leading = false;
+    // No nonblank character precedes on the line
+    bool first = output.find_first_not_of(" \t", begin) >= start;
+    for (size_t i = start; i < output.size(); i++) {
+        char c = output[i];
+        if (c == '\n') {
+            line.end = i;
+            line.quote = quote;
+            lines.push_back(line);
+            line = {i + 1, 0, none, none, quote, 0, false};
+            leading = true;
+            first = true;
+            continue;
+        }
+        if (line.comment != none || line.directive || c == ' ' || c == '\t'
+                || c == '\r') {
+            continue;
+        }
+        bool first_char = first;
+        first = false;
+        if (first_char && quote == 0 && c == '#') {
+            line.directive = true;
+        } else if (leading && c == '&') {
+            leading = false;
+        } else if (quote == 0 && c == '!') {
+            line.comment = i;
+        } else {
+            leading = false;
+            line.last = i;
+            if (quote != 0) {
+                // A doubled quote closes and reopens the literal
+                if (c == quote) quote = 0;
+            } else if (c == '"' || c == '\'') {
+                quote = c;
+            }
+        }
+    }
+    LCOMPILERS_ASSERT(n_join <= lines.size())
+    for (size_t k = lines.size(); k-- > lines.size() - n_join;) {
+        const Line &l = lines[k];
+        if (l.directive) continue;
+        size_t next = l.end + 1;
+        size_t next_end = std::min(output.find('\n', next), output.size());
+        bool sentinel = l.comment != none
+            && output.compare(l.comment, 2, "!$") == 0;
+        if (l.begin >= start && l.begin_quote == 0 && l.last == none
+                && !sentinel) {
+            output.erase(l.begin, next - l.begin);
+        } else if (l.last != none && output[l.last] == '&') {
+            size_t q = std::min(output.find_first_not_of(" \t\r", next),
+                output.size());
+            if (q < next_end && output[q] == '&') {
+                output.erase(l.last, q + 1 - l.last);
+            } else if (l.quote == 0 && q < next_end && output[q] != '!'
+                    && output[q] != '#') {
+                output.erase(l.last, q - l.last);
+            }
+        }
+    }
+}
+
 // Reports a call of the function-like macro `macro_name` with `n_args`
 // arguments if it has a different number `n_params` of parameters.
 void check_macro_argument_count(const std::string &macro_name,
@@ -1177,12 +1274,20 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
     // replaced by the output from `output_start`; the newlines that the
     // replacement kept (such as after a `&` continuation in an argument) are
     // not dropped, and the newlines still pending follow the first of them.
+    // The surplus newlines that the replacement keeps in addition when it
+    // uses a continued argument more than once, the last ones of the
+    // replacement, are joined in free form (`join_surplus_lines()`); in fixed
+    // form they stay as extra lines.
     size_t pending_newlines = 0;
     size_t pending_start = 0;
     auto add_pending_newlines = [&](unsigned char *start, size_t output_start) {
         if (macro_expansion) return;
         size_t n = std::count(start, cur, '\n');
         size_t kept = std::count(output.begin() + output_start, output.end(), '\n');
+        if (kept > n && !compiler_options.fixed_form) {
+            join_surplus_lines(output, output_start, kept - n);
+            kept = std::count(output.begin() + output_start, output.end(), '\n');
+        }
         if (pending_newlines > 0 && kept > 0) {
             output.insert(output.find('\n', output_start) + 1,
                 pending_newlines, '\n');
