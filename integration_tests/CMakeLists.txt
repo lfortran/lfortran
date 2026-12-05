@@ -4596,6 +4596,9 @@ RUN(NAME tbaa_14 LABELS gfortran llvm)
 RUN(NAME tbaa_15 LABELS gfortran llvm)
 RUN(NAME alias_scope_allocatable_01 LABELS gfortran llvm EXTRA_ARGS --fast)
 RUN(NAME alias_scope_allocatable_02 LABELS gfortran llvm EXTRA_ARGS --fast)
+RUN(NAME dummy_nonnull_deref_01 LABELS gfortran llvm
+        EXTRAFILES dummy_nonnull_deref_01_mod.f90
+        EXTRA_ARGS --fast)
 RUN(NAME test_inquire_size LABELS gfortran llvm )
 RUN(NAME inquire_size_64 LABELS gfortran llvm EXTRAFILES inquire_size_64.c)
 RUN(NAME inquire_size_regions LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp)

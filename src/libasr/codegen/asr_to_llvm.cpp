@@ -12877,12 +12877,27 @@ public:
                     && ftype->m_deftype == ASR::deftypeType::Implementation) {
                 F->setLinkage(llvm::Function::InternalLinkage);
             }
+            if (compiler_options.po.fast && !compiler_options.interactive &&
+                    !prototype_only &&
+                    ftype->m_exec_space == ASR::exec_spaceType::Host &&
+                    x.m_gpu == nullptr &&
+                    ftype->m_deftype == ASR::deftypeType::Implementation &&
+                    ftype->m_abi == ASR::abiType::Source &&
+                    fn_name != "main" &&
+                    fn_name.rfind("_lcompiler_", 0) != 0 &&
+                    fn_name.rfind("__libasr_", 0) != 0 &&
+                    fn_name.rfind("_copy_", 0) != 0 &&
+                    fn_name.rfind("_allocate_", 0) != 0 &&
+                    fn_name.rfind("finalize_", 0) != 0) {
+                F->setDSOLocal(true);
+            }
             llvm_symtab_fn[h] = F;
 
-            // Under --fast (alias_info_enabled), attach nocapture and readonly
-            // parameter attributes to known Fortran interfaces (definitions and
-            // module-imported declarations) so callers preserve non-escaping
-            // and read-only guarantees across separate compilation boundaries.
+            // Under --fast (alias_info_enabled), attach nocapture, readonly,
+            // nonnull, and dereferenceable parameter attributes to known
+            // Fortran interfaces (definitions and module-imported declarations)
+            // so callers and callees preserve non-escaping, read-only, and
+            // valid-pointer guarantees across separate compilation boundaries.
             if (alias_info_enabled() &&
                     ftype->m_exec_space == ASR::exec_spaceType::Host &&
                     x.m_gpu == nullptr &&
@@ -12956,6 +12971,45 @@ public:
                                         !ASRUtils::is_unlimited_polymorphic_type(elem_t) &&
                                         !ASR::is_a<ASR::UnionType_t>(*elem_t)) {
                                     llvm_arg->addAttr(llvm::Attribute::ReadOnly);
+                                }
+                            }
+                        }
+                        if (arg->m_presence != ASR::presenceType::Optional &&
+                                !arg->m_value_attr &&
+                                arg->m_storage != ASR::storage_typeType::ResultArgument &&
+                                !ASRUtils::is_pointer(arg->m_type) &&
+                                !ASRUtils::is_allocatable(arg->m_type) &&
+                                !ASRUtils::is_unlimited_polymorphic_type(arg->m_type) &&
+                                !ASR::is_a<ASR::CPtr_t>(*arg->m_type)) {
+                            llvm::Type *pointee_ty = nullptr;
+                            if (ASRUtils::is_struct(*arg->m_type) &&
+                                    !ASRUtils::is_array(arg->m_type)) {
+                                pointee_ty = llvm_utils->get_type_from_ttype_t_util(
+                                    arg->m_type, arg->m_type_declaration,
+                                    module.get(), arg->m_abi);
+                            } else if (ASRUtils::is_array(arg->m_type) &&
+                                    ASRUtils::extract_physical_type(arg->m_type) ==
+                                        ASR::array_physical_typeType::DescriptorArray) {
+                                pointee_ty = llvm_utils->get_type_from_ttype_t_util(
+                                    arg->m_type, arg->m_type_declaration,
+                                    module.get(), arg->m_abi);
+                            } else if (ASR::is_a<ASR::Integer_t>(*arg->m_type) ||
+                                    ASR::is_a<ASR::UnsignedInteger_t>(*arg->m_type) ||
+                                    ASR::is_a<ASR::Real_t>(*arg->m_type) ||
+                                    ASR::is_a<ASR::Complex_t>(*arg->m_type) ||
+                                    ASR::is_a<ASR::Logical_t>(*arg->m_type)) {
+                                pointee_ty = llvm_utils->get_type_from_ttype_t_util(
+                                    arg->m_type, arg->m_type_declaration,
+                                    module.get(), arg->m_abi);
+                            }
+                            if (pointee_ty && pointee_ty->isSized()) {
+                                uint64_t bytes =
+                                    module->getDataLayout().getTypeAllocSize(pointee_ty);
+                                if (bytes > 0) {
+                                    llvm_arg->addAttr(llvm::Attribute::NonNull);
+                                    llvm_arg->addAttr(
+                                        llvm::Attribute::getWithDereferenceableBytes(
+                                            context, bytes));
                                 }
                             }
                         }
