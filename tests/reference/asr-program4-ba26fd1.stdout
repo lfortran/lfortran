@@ -190,8 +190,8 @@
                                     )]
                                     (Var 3 c)
                                     Public
-                                    .true.
-                                    .true.
+                                    .false.
+                                    .false.
                                     ()
                                 ),
                             func2:
@@ -477,8 +477,8 @@
                                     )]
                                     (Var 4 c)
                                     Public
-                                    .true.
-                                    .true.
+                                    .false.
+                                    .false.
                                     ()
                                 ),
                             x:

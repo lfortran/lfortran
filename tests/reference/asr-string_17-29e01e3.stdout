@@ -162,7 +162,7 @@
                                     )]
                                     (Var 4 length)
                                     Public
-                                    .true.
+                                    .false.
                                     .true.
                                     ()
                                 ),
@@ -329,7 +329,7 @@
                                     )]
                                     (Var 5 maybe_string)
                                     Public
-                                    .true.
+                                    .false.
                                     .true.
                                     ()
                                 ),

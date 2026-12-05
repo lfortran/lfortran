@@ -270,8 +270,8 @@
                     []
                     (Var 3 save_fun)
                     Public
-                    .true.
-                    .true.
+                    .false.
+                    .false.
                     ()
                 ),
             save_module:
@@ -434,8 +434,8 @@
                                     []
                                     (Var 6 fun_save)
                                     Public
-                                    .true.
-                                    .true.
+                                    .false.
+                                    .false.
                                     ()
                                 ),
                             sub_save:
@@ -567,8 +567,8 @@
                                     []
                                     ()
                                     Public
-                                    .true.
-                                    .true.
+                                    .false.
+                                    .false.
                                     ()
                                 ),
                             x:
@@ -812,8 +812,8 @@
                     []
                     ()
                     Public
-                    .true.
-                    .true.
+                    .false.
+                    .false.
                     ()
                 )
         })

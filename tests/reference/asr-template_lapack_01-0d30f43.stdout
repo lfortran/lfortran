@@ -2534,8 +2534,8 @@
                                     )]
                                     (Var 15 c)
                                     Private
-                                    .true.
-                                    .true.
+                                    .false.
+                                    .false.
                                     ()
                                 ),
                             my_gemm_double:
@@ -3022,8 +3022,8 @@
                                     []
                                     ()
                                     Private
-                                    .true.
-                                    .true.
+                                    .false.
+                                    .false.
                                     ()
                                 ),
                             my_gemm_real:
@@ -3475,8 +3475,8 @@
                                     []
                                     ()
                                     Private
-                                    .true.
-                                    .true.
+                                    .false.
+                                    .false.
                                     ()
                                 ),
                             simple_external_matmul:
@@ -5016,8 +5016,8 @@
                                                     )]
                                                     (Var 24 c)
                                                     Private
-                                                    .true.
-                                                    .true.
+                                                    .false.
+                                                    .false.
                                                     ()
                                                 ),
                                             __instantiated_simple_external_matmul1:
@@ -5427,8 +5427,8 @@
                                                     )]
                                                     (Var 25 c)
                                                     Private
-                                                    .true.
-                                                    .true.
+                                                    .false.
+                                                    .false.
                                                     ()
                                                 ),
                                             adp:
@@ -6077,8 +6077,8 @@
                                                     )]
                                                     (Var 22 c)
                                                     Private
-                                                    .true.
-                                                    .true.
+                                                    .false.
+                                                    .false.
                                                     ()
                                                 ),
                                             nonsimple_external_matmul_real:
@@ -6488,8 +6488,8 @@
                                                     )]
                                                     (Var 21 c)
                                                     Private
-                                                    .true.
-                                                    .true.
+                                                    .false.
+                                                    .false.
                                                     ()
                                                 )
                                         })
@@ -6619,8 +6619,8 @@
                                     )]
                                     ()
                                     Public
-                                    .true.
-                                    .true.
+                                    .false.
+                                    .false.
                                     ()
                                 )
                         })

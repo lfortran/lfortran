@@ -13226,6 +13226,57 @@ public:
                         }
                     }
                 }
+                // Under --fast, attach memory effects to deterministic
+                // side-effect-free and PURE Fortran procedures with scalar
+                // non-pointer arguments so callers can hoist invariant loads
+                // (e.g. array descriptors) across calls.
+                auto is_plain_scalar = [](ASR::ttype_t* t) {
+                    return ASR::is_a<ASR::Integer_t>(*t) ||
+                           ASR::is_a<ASR::UnsignedInteger_t>(*t) ||
+                           ASR::is_a<ASR::Real_t>(*t) ||
+                           ASR::is_a<ASR::Complex_t>(*t) ||
+                           ASR::is_a<ASR::Logical_t>(*t);
+                };
+                bool all_scalar_plain_args = (x.m_return_var == nullptr ||
+                    is_plain_scalar(ASRUtils::expr_type(x.m_return_var)));
+                for (size_t i = 0; i < x.n_args && all_scalar_plain_args; ++i) {
+                    if (!is_plain_scalar(ASRUtils::expr_type(x.m_args[i]))) {
+                        all_scalar_plain_args = false;
+                    }
+                }
+                bool has_save_or_common = false;
+                if (x.m_symtab) {
+                    for (auto &item : x.m_symtab->get_scope()) {
+                        if (ASR::is_a<ASR::Variable_t>(*item.second)) {
+                            ASR::Variable_t* v = ASR::down_cast<ASR::Variable_t>(item.second);
+                            if (v->m_storage == ASR::storage_typeType::Save ||
+                                    v->m_storage == ASR::storage_typeType::Threadprivate ||
+                                    v->m_common_block != nullptr) {
+                                has_save_or_common = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+                if (all_scalar_plain_args && !has_save_or_common) {
+                    if (x.m_deterministic && x.m_side_effect_free) {
+                        F->setDoesNotThrow();
+#if LLVM_VERSION_MAJOR >= 16
+                        F->setMemoryEffects(llvm::MemoryEffects::argMemOnly());
+#else
+                        F->addFnAttr(llvm::Attribute::ArgMemOnly);
+#endif
+                    } else if (ftype->m_pure) {
+                        F->setDoesNotThrow();
+#if LLVM_VERSION_MAJOR >= 16
+                        F->setMemoryEffects(
+                            llvm::MemoryEffects(llvm::MemoryEffects::Location::ArgMem,
+                                                llvm::ModRefInfo::ModRef) |
+                            llvm::MemoryEffects(llvm::MemoryEffects::Location::Other,
+                                                llvm::ModRefInfo::Ref));
+#endif
+                    }
+                }
             }
 
             // Instantiate (pre-declare) all nested interfaces
