@@ -1407,6 +1407,53 @@ end module
         }, false, true);
 }
 
+TEST_CASE("LLVM gives unexported private module procedures internal linkage under --fast") {
+    std::string source = R"(module priv_linkage_m
+implicit none
+private
+public :: pub_fn, gen_iface
+
+interface gen_iface
+    module procedure exported_priv_fn
+end interface
+
+contains
+    integer function helper_priv_fn(x) result(y)
+        integer, intent(in) :: x
+        y = x * 2 + 1
+    end function
+
+    integer function exported_priv_fn(x) result(y)
+        integer, intent(in) :: x
+        y = helper_priv_fn(x) + 3
+    end function
+
+    integer function pub_fn(x) result(y)
+        integer, intent(in) :: x
+        y = helper_priv_fn(x) + exported_priv_fn(x)
+    end function
+end module
+)";
+    std::vector<std::pair<std::string, std::string>> procedures = {
+        {"helper_priv_fn", "_priv_linkage_m_helper_priv_fn"},
+        {"exported_priv_fn", "_priv_linkage_m_exported_priv_fn"},
+        {"pub_fn", "_priv_linkage_m_pub_fn"}};
+    inspect_definitions(source, true, procedures,
+        [&](const std::string &procedure, llvm::Function &fn) {
+            CAPTURE(procedure);
+            if (procedure == "helper_priv_fn") {
+                CHECK(fn.hasInternalLinkage());
+            } else {
+                CHECK(fn.hasExternalLinkage());
+            }
+        });
+    inspect_definitions(source, false, procedures,
+        [&](const std::string &procedure, llvm::Function &fn) {
+            CAPTURE(procedure);
+            CHECK(fn.hasExternalLinkage());
+        });
+}
+
 TEST_CASE("LLVM rank-one SIZE avoids a runtime rank loop") {
     std::string source = R"(module size_calls
 implicit none
