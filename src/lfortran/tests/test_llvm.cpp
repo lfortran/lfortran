@@ -12124,6 +12124,139 @@ end module
         CHECK(count_mallocs(*scale_fn) == 0);
     }
 }
+
+TEST_CASE("Real trig and hyperbolic intrinsics lower to LLVM intrinsics or ReadNone libm and CSE under --fast") {
+    const std::string source = R"(
+module trig_intr_mod
+    implicit none
+contains
+    subroutine eval_r4(x, a, b, c, d, e, f, g)
+        real(4), intent(in) :: x
+        real(4), intent(out) :: a, b, c, d, e, f, g
+        a = tan(x) + tan(x)
+        b = asin(x)
+        c = acos(x)
+        d = atan(x)
+        e = sinh(x)
+        f = cosh(x)
+        g = tanh(x)
+    end subroutine
+
+    subroutine eval_r8(x, a, b, c, d, e, f, g)
+        real(8), intent(in) :: x
+        real(8), intent(out) :: a, b, c, d, e, f, g
+        a = tan(x) + tan(x)
+        b = asin(x)
+        c = acos(x)
+        d = atan(x)
+        e = sinh(x)
+        f = cosh(x)
+        g = tanh(x)
+    end subroutine
+end module
+)";
+    auto compile_and_check = [&](bool fast) {
+        Allocator al(64*1024);
+        LCompilers::diag::Diagnostics diagnostics;
+        CompilerOptions co;
+        co.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
+        co.platform = LCompilers::get_platform();
+        co.po.fast = fast;
+        LCompilers::LFortran::AST::TranslationUnit_t* tu = TRY(
+            LCompilers::LFortran::parse(al, source, diagnostics, co));
+        LCompilers::LocationManager lm;
+        LCompilers::LocationManager::FileLocations file;
+        file.in_filename = "trig_intr_mod.f90";
+        lm.files.push_back(file);
+        lm.file_ends.push_back(LCompilers::LFortran::source_offset(source.size()));
+        LCompilers::ASR::TranslationUnit_t* asr = TRY(
+            LCompilers::LFortran::ast_to_asr(al, *tu, diagnostics, nullptr, false,
+                co, lm));
+        LCompilers::LLVMEvaluator e(co);
+        LCompilers::PassManager lpm;
+        lpm.use_default_passes();
+        LCompilers::Result<std::unique_ptr<LCompilers::LLVMModule>>
+            res = LCompilers::asr_to_llvm(*asr, diagnostics, e.get_context(),
+                e.get_target_config(), al, lpm, co, "", "", "", lm);
+        REQUIRE(res.ok);
+        if (fast) {
+            e.opt(*res.result->m_m);
+        }
+
+        auto check_fn = [&](const std::string &suffix, bool is_f32) {
+            (void)is_f32;
+            llvm::Function *fn = nullptr;
+            for (llvm::Function &f : *res.result->m_m) {
+                std::string name = f.getName().str();
+                if (!f.isDeclaration() && name.size() >= suffix.size()
+                        && name.compare(name.size() - suffix.size(), suffix.size(), suffix) == 0) {
+                    fn = &f;
+                }
+            }
+            REQUIRE(fn != nullptr);
+            int n_tan = 0, n_asin = 0, n_acos = 0, n_atan = 0;
+            int n_sinh = 0, n_cosh = 0, n_tanh = 0, n_rt = 0;
+            for (llvm::BasicBlock &bb : *fn) {
+                for (llvm::Instruction &inst : bb) {
+                    if (auto *call = llvm::dyn_cast<llvm::CallInst>(&inst)) {
+                        if (llvm::Function *callee = call->getCalledFunction()) {
+                            std::string cname = callee->getName().str();
+#if LLVM_VERSION_MAJOR >= 19
+                            auto id = callee->getIntrinsicID();
+                            if (id == llvm::Intrinsic::tan) n_tan++;
+                            else if (id == llvm::Intrinsic::asin) n_asin++;
+                            else if (id == llvm::Intrinsic::acos) n_acos++;
+                            else if (id == llvm::Intrinsic::atan) n_atan++;
+                            else if (id == llvm::Intrinsic::sinh) n_sinh++;
+                            else if (id == llvm::Intrinsic::cosh) n_cosh++;
+                            else if (id == llvm::Intrinsic::tanh) n_tanh++;
+                            else if (cname.rfind("_lfortran_", 0) == 0
+                                    || cname.rfind("_lcompilers_", 0) == 0) {
+                                n_rt++;
+                            }
+#else
+                            const char *s = is_f32 ? "f" : "";
+                            auto match_libm = [&](const std::string &base) {
+                                if (cname == base + s) {
+                                    CHECK(callee->doesNotAccessMemory());
+                                    CHECK(callee->doesNotThrow());
+                                    return true;
+                                }
+                                return false;
+                            };
+                            if (match_libm("tan")) n_tan++;
+                            else if (match_libm("asin")) n_asin++;
+                            else if (match_libm("acos")) n_acos++;
+                            else if (match_libm("atan")) n_atan++;
+                            else if (match_libm("sinh")) n_sinh++;
+                            else if (match_libm("cosh")) n_cosh++;
+                            else if (match_libm("tanh")) n_tanh++;
+                            else if (cname.rfind("_lfortran_", 0) == 0
+                                    || cname.rfind("_lcompilers_", 0) == 0) {
+                                n_rt++;
+                            }
+#endif
+                        }
+                    }
+                }
+            }
+            CAPTURE(fast);
+            CAPTURE(suffix);
+            CHECK(n_tan == (fast ? 1 : 2));
+            CHECK(n_asin == 1);
+            CHECK(n_acos == 1);
+            CHECK(n_atan == 1);
+            CHECK(n_sinh == 1);
+            CHECK(n_cosh == 1);
+            CHECK(n_tanh == 1);
+            CHECK(n_rt == 0);
+        };
+        check_fn("eval_r4", true);
+        check_fn("eval_r8", false);
+    };
+    compile_and_check(false);
+    compile_and_check(true);
+}
 #endif // __EMSCRIPTEN__
 
 TEST_CASE("FortranEvaluator a procedure cell allocates a notebook array") {

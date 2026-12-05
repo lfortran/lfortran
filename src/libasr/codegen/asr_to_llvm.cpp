@@ -5067,6 +5067,23 @@ public:
 #endif
     }
 
+#if LLVM_VERSION_MAJOR < 19
+    void generate_unary_libm_call(ASR::expr_t* m_arg,
+            const char *f32_name, const char *f64_name) {
+        llvm::Value *item = get_math_intrinsic_arg_value(m_arg);
+        llvm::Type *type = item->getType();
+        const char *fn_name = type->isFloatTy() ? f32_name : f64_name;
+        llvm::Function *fn = LLVM::get_or_declare_function(*module, fn_name,
+            type, {type});
+        fn->setDoesNotAccessMemory();
+        fn->setDoesNotThrow();
+#if LLVM_VERSION_MAJOR >= 9
+        fn->addFnAttr(llvm::Attribute::WillReturn);
+#endif
+        tmp = builder->CreateCall(fn, {item});
+    }
+#endif
+
     void generate_Expm1(ASR::expr_t* m_arg) {
         llvm::Value *item = get_math_intrinsic_arg_value(m_arg);
         if (item->getType()->isFP128Ty()) {
@@ -5417,6 +5434,132 @@ public:
                     }
                     default: {
                         throw CodeGenError("cos() only accepts one argument",
+                                            x.base.base.loc);
+                    }
+                }
+                break ;
+            }
+            case ASRUtils::IntrinsicElementalFunctions::Tan: {
+                switch (x.m_overload_id) {
+                    case 0: {
+#if LLVM_VERSION_MAJOR >= 19
+                        generate_unary_math_intrinsic(x.m_args[0],
+                            llvm::Intrinsic::tan);
+#else
+                        generate_unary_libm_call(x.m_args[0], "tanf", "tan");
+#endif
+                        break ;
+                    }
+                    default: {
+                        throw CodeGenError("tan() only accepts one argument",
+                                            x.base.base.loc);
+                    }
+                }
+                break ;
+            }
+            case ASRUtils::IntrinsicElementalFunctions::Asin: {
+                switch (x.m_overload_id) {
+                    case 0: {
+#if LLVM_VERSION_MAJOR >= 19
+                        generate_unary_math_intrinsic(x.m_args[0],
+                            llvm::Intrinsic::asin);
+#else
+                        generate_unary_libm_call(x.m_args[0], "asinf", "asin");
+#endif
+                        break ;
+                    }
+                    default: {
+                        throw CodeGenError("asin() only accepts one argument",
+                                            x.base.base.loc);
+                    }
+                }
+                break ;
+            }
+            case ASRUtils::IntrinsicElementalFunctions::Acos: {
+                switch (x.m_overload_id) {
+                    case 0: {
+#if LLVM_VERSION_MAJOR >= 19
+                        generate_unary_math_intrinsic(x.m_args[0],
+                            llvm::Intrinsic::acos);
+#else
+                        generate_unary_libm_call(x.m_args[0], "acosf", "acos");
+#endif
+                        break ;
+                    }
+                    default: {
+                        throw CodeGenError("acos() only accepts one argument",
+                                            x.base.base.loc);
+                    }
+                }
+                break ;
+            }
+            case ASRUtils::IntrinsicElementalFunctions::Atan: {
+                switch (x.m_overload_id) {
+                    case 0: {
+#if LLVM_VERSION_MAJOR >= 19
+                        generate_unary_math_intrinsic(x.m_args[0],
+                            llvm::Intrinsic::atan);
+#else
+                        generate_unary_libm_call(x.m_args[0], "atanf", "atan");
+#endif
+                        break ;
+                    }
+                    default: {
+                        throw CodeGenError("atan() only accepts one argument",
+                                            x.base.base.loc);
+                    }
+                }
+                break ;
+            }
+            case ASRUtils::IntrinsicElementalFunctions::Sinh: {
+                switch (x.m_overload_id) {
+                    case 0: {
+#if LLVM_VERSION_MAJOR >= 19
+                        generate_unary_math_intrinsic(x.m_args[0],
+                            llvm::Intrinsic::sinh);
+#else
+                        generate_unary_libm_call(x.m_args[0], "sinhf", "sinh");
+#endif
+                        break ;
+                    }
+                    default: {
+                        throw CodeGenError("sinh() only accepts one argument",
+                                            x.base.base.loc);
+                    }
+                }
+                break ;
+            }
+            case ASRUtils::IntrinsicElementalFunctions::Cosh: {
+                switch (x.m_overload_id) {
+                    case 0: {
+#if LLVM_VERSION_MAJOR >= 19
+                        generate_unary_math_intrinsic(x.m_args[0],
+                            llvm::Intrinsic::cosh);
+#else
+                        generate_unary_libm_call(x.m_args[0], "coshf", "cosh");
+#endif
+                        break ;
+                    }
+                    default: {
+                        throw CodeGenError("cosh() only accepts one argument",
+                                            x.base.base.loc);
+                    }
+                }
+                break ;
+            }
+            case ASRUtils::IntrinsicElementalFunctions::Tanh: {
+                switch (x.m_overload_id) {
+                    case 0: {
+#if LLVM_VERSION_MAJOR >= 19
+                        generate_unary_math_intrinsic(x.m_args[0],
+                            llvm::Intrinsic::tanh);
+#else
+                        generate_unary_libm_call(x.m_args[0], "tanhf", "tanh");
+#endif
+                        break ;
+                    }
+                    default: {
+                        throw CodeGenError("tanh() only accepts one argument",
                                             x.base.base.loc);
                     }
                 }
