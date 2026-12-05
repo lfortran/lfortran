@@ -170,6 +170,13 @@ struct PassOptions {
     }
 };
 
+// A `-D` or `-U` command line option of the C preprocessor
+struct CPreprocessorMacroOption {
+    // `-U text` if true, `-D text` otherwise
+    bool undefine = false;
+    std::string text;
+};
+
 struct CompilerOptions {
     std::vector<std::string> runtime_linker_paths;
 
@@ -183,7 +190,9 @@ struct CompilerOptions {
     // doc/src/interactive_evaluation.md).
     bool cell_interrupts = false;
     bool c_preprocessor = false;
-    std::vector<std::string> c_preprocessor_defines;
+    // The -D and -U options, applied in command line order: `-DX -UX`
+    // leaves X undefined and `-UX -DX` defines it
+    std::vector<CPreprocessorMacroOption> c_preprocessor_macro_options;
     bool prescan = true;
     bool disable_main = false;
     bool symtab_only = false;

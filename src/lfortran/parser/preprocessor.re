@@ -187,6 +187,8 @@ public:
 
 std::string define_command_line_macro(cpp_symtab &macro_definitions,
     const std::string &option);
+std::string undefine_command_line_macro(cpp_symtab &macro_definitions,
+    const std::string &option);
 
 CPreprocessor::CPreprocessor(CompilerOptions &compiler_options)
     : compiler_options{compiler_options} {
@@ -253,14 +255,6 @@ CPreprocessor::CPreprocessor(CompilerOptions &compiler_options)
     macro_definitions["__i386__"] = md;
 #endif
 #endif
-    for (const std::string &d : compiler_options.c_preprocessor_defines) {
-        std::string error = define_command_line_macro(macro_definitions, d);
-        if (!error.empty()) {
-            define_errors.push_back("invalid -D option '" + d + "': "
-                + error);
-        }
-    }
-
     md.expansion = "\"\"";
     macro_definitions["__FILE__"] = md;
     md.expansion = "0";
@@ -271,6 +265,18 @@ CPreprocessor::CPreprocessor(CompilerOptions &compiler_options)
     macro_definitions["__DATE__"] = md;
     md.expansion = "\"" + format_time(tm) + "\"";
     macro_definitions["__TIME__"] = md;
+    // After the predefined macros, which -U can undefine
+    for (const CPreprocessorMacroOption &option
+            : compiler_options.c_preprocessor_macro_options) {
+        std::string error = option.undefine
+            ? undefine_command_line_macro(macro_definitions, option.text)
+            : define_command_line_macro(macro_definitions, option.text);
+        if (!error.empty()) {
+            define_errors.push_back(std::string("invalid ")
+                + (option.undefine ? "-U" : "-D") + " option '"
+                + option.text + "': " + error);
+        }
+    }
 }
 std::string CPreprocessor::token(unsigned char *tok, unsigned char* cur) const
 {
@@ -375,6 +381,24 @@ std::string define_command_line_macro(cpp_symtab &macro_definitions,
     skip_blanks(cur);
     md.expansion = std::string((char *)cur);
     macro_definitions[name] = md;
+    return "";
+}
+
+// Undefines the macro of the `-U` command line `option` as cpp does: as the
+// directive `#undef option`, so blanks and comments may surround the macro
+// name, and text after it is ignored. Returns the error in `option`, or "" if
+// there is none.
+std::string undefine_command_line_macro(cpp_symtab &macro_definitions,
+        const std::string &option) {
+    std::string text = option;
+    unsigned char *start = (unsigned char *)&text[0];
+    skip_directive_space(start);
+    unsigned char *end = identifier_end(start);
+    if (end == start) {
+        if (*start == '\0') return "no macro name given";
+        return "macro names must be identifiers";
+    }
+    macro_definitions.erase(std::string((char *)start, end - start));
     return "";
 }
 

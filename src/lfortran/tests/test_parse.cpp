@@ -1602,13 +1602,36 @@ TEST_CASE("cpp: -D options are the same for every preprocessed file") {
     // `lfortran --cpp -DX=2 a.F90 b.F90` preprocesses each file with a new
     // CPreprocessor made from the same compiler options
     LCompilers::CompilerOptions compiler_options;
-    compiler_options.c_preprocessor_defines = {"X=2", "Y"};
+    compiler_options.c_preprocessor_macro_options = {{false, "X=2"},
+        {false, "Y"}};
     for (int i = 0; i < 2; i++) {
         INFO(i);
         LCompilers::LFortran::CPreprocessor cpp(compiler_options);
         CHECK(cpp.macro_definitions["X"].expansion == "2");
         CHECK(cpp.macro_definitions["Y"].expansion == "1");
     }
-    CHECK(compiler_options.c_preprocessor_defines
-        == std::vector<std::string>{"X=2", "Y"});
+    REQUIRE(compiler_options.c_preprocessor_macro_options.size() == 2);
+    CHECK(compiler_options.c_preprocessor_macro_options[0].text == "X=2");
+    CHECK(compiler_options.c_preprocessor_macro_options[1].text == "Y");
+}
+
+TEST_CASE("cpp: -D and -U options apply in command line order") {
+    LCompilers::CompilerOptions compiler_options;
+    compiler_options.c_preprocessor_macro_options = {{false, "A"},
+        {true, "A"}, {true, "B"}, {false, "B=2"}, {false, "C=1"},
+        {true, " /* c */ C=1 "}, {false, "F(a)=a"}, {true, "F(a)"},
+        {true, "__LFORTRAN__"}, {true, "__LINE__"}, {true, "__DATE__"},
+        {false, "__FILE__=1"}, {true, "__FILE__"}, {false, "__TIME__=12"}};
+    LCompilers::LFortran::CPreprocessor cpp(compiler_options);
+    CHECK(cpp.macro_definitions.count("A") == 0);
+    CHECK(cpp.macro_definitions["B"].expansion == "2");
+    CHECK(cpp.macro_definitions.count("C") == 0);
+    CHECK(cpp.macro_definitions.count("F") == 0);
+    CHECK(cpp.macro_definitions.count("__LFORTRAN__") == 0);
+    CHECK(cpp.macro_definitions.count("__LINE__") == 0);
+    CHECK(cpp.macro_definitions.count("__DATE__") == 0);
+    CHECK(cpp.macro_definitions.count("__FILE__") == 0);
+    // -D overrides a predefined macro, as in cpp
+    CHECK(cpp.macro_definitions["__TIME__"].expansion == "12");
+    CHECK(cpp.macro_definitions.count("__VERSION__") == 1);
 }
