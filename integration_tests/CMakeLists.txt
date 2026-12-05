@@ -6527,6 +6527,11 @@ RUN(NAME cpp_pre_180 LABELS gfortran llvm
     EXTRA_ARGS --cpp
     GFORTRAN_ARGS -cpp)
 
+# No gfortran label: gfortran -cpp runs a traditional-mode preprocessor,
+# which has neither the `##` nor the `#` operator
+RUN(NAME cpp_pre_181 LABELS llvm
+    EXTRA_ARGS --cpp)
+
 RUN(NAME dabs_01 LABELS gfortran llvmImplicit)
 
 RUN(NAME minpack_03 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)

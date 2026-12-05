@@ -2401,19 +2401,17 @@ std::string function_like_macro_expansion(
 
             "##" {
                 if (!placemarker) {
-                    while (!output.empty() && (output.back() == ' ' || output.back() == '\t')) {
+                    while (!output.empty() && is_directive_blank(output.back())) {
                         output.pop_back();
                     }
                 }
                 paste = true;
-                while (*cur == ' ' || *cur == '\t') {
-                    cur++;
-                }
+                skip_blanks(cur);
                 continue;
             }
-            "#" [ \t]* name {
+            "#" blank* name {
                 unsigned char *param = tok + 1;
-                while (*param == ' ' || *param == '\t') param++;
+                skip_blanks(param);
                 std::string t = token(param, cur);
                 auto search = std::find(def_args.begin(), def_args.end(), t);
                 if (search != def_args.end()) {
@@ -2425,7 +2423,7 @@ std::string function_like_macro_expansion(
                 append_operand(t, 0, t.size(), nullptr);
                 continue;
             }
-            [ \t] {
+            blank {
                 output.append(token(tok, cur));
                 continue;
             }
@@ -2446,7 +2444,7 @@ std::string function_like_macro_expansion(
                 }
                 size_t i = std::distance(def_args.begin(), search);
                 unsigned char *next = cur;
-                while (*next == ' ' || *next == '\t') next++;
+                skip_blanks(next);
                 if (paste || (next[0] == '#' && next[1] == '#')) {
                     const std::string &arg = call_args[i];
                     size_t first = 0, last = arg.size();
