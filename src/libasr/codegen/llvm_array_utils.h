@@ -30,7 +30,7 @@ namespace LCompilers {
         * in the entry block of its function, where a recursive procedure
         * pays for it in every invocation.
         */
-        constexpr uint64_t MAX_STACK_ARRAY_SIZE = 4 * 1024 - 1;
+        constexpr uint64_t MAX_STACK_ARRAY_SIZE = 32 * 1024;
 
         llvm::Value* lfortran_malloc(llvm::LLVMContext &context, llvm::Module &module,
                 llvm::IRBuilder<> &builder, llvm::Value* arg_size);
