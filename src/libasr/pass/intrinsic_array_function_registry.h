@@ -5774,29 +5774,23 @@ namespace FindLoc {
         return convert_elements ? CastingUtil::perform_casting(item,
             make_comparison_type(al, loc, cmp_type, cmp_kind), al, loc) : item;
     };
-    if (overload_id == 1) {
-        ASR::expr_t *mask_new = nullptr;
-        if( ASRUtils::is_array(ASRUtils::expr_type(mask)) ){
-            mask_new = ArrayItem_02(mask, i);
-        }
-        else{
-            mask_new = mask;
-        }
-        body.push_back(al, b.Assignment(result, b.i_t(0, ASRUtils::type_get_past_array(return_type))));
-        body.push_back(al, b.DoLoop(i, b.i_t(1, type), b.GetUBound(array, 1), {
-            b.If(b.And(b.Eq(element(ArrayItem_02(array, i)), value), b.Eq(mask_new, b.bool_t(1, logical))), {
-                b.Assignment(result, i),
-                b.If(b.NotEq(back, b.bool_t(1, logical)), {
-                    b.Return()
-                }, {})
-            }, {})
-        }));
-    } else if (overload_id == 0) {
+    if (overload_id == 0 || overload_id == 1) {
+        bool has_mask = (overload_id == 1);
+        ASR::ttype_t* mask_elem_type = ASRUtils::extract_type(expr_type(mask));
+        auto make_cond = [&](ASR::expr_t* arr_elem, ASR::expr_t* mask_elem) -> ASR::expr_t* {
+            ASR::expr_t* cond = b.Eq(element(arr_elem), value);
+            if (has_mask) {
+                cond = b.And(cond, b.Eq(mask_elem, b.bool_t(1, mask_elem_type)));
+            }
+            return cond;
+        };
         int array_rank = ASRUtils::extract_n_dims_from_ttype(array_type);
         if (array_rank == 1) {
+            ASR::expr_t *mask_elem = (has_mask && ASRUtils::is_array(ASRUtils::expr_type(mask)))
+                ? ArrayItem_02(mask, i) : mask;
             body.push_back(al, b.Assignment(result, b.i_t(0, type)));
             body.push_back(al, b.DoLoop(i, b.i_t(1, type), b.GetUBound(array, 1), {
-                b.If(b.Eq(element(ArrayItem_02(array, i)), value), {
+                b.If(make_cond(ArrayItem_02(array, i), mask_elem), {
                     b.Assignment(result, i),
                     b.If(b.NotEq(back, b.bool_t(1, logical)), {
                         b.Return()
@@ -5806,11 +5800,13 @@ namespace FindLoc {
         } else if (array_rank == 2) {
             Vec<ASR::expr_t*> idx_vars_ji; idx_vars_ji.reserve(al, 2);
             idx_vars_ji.push_back(al, j); idx_vars_ji.push_back(al, i);
-            body.push_back(al,b.Assignment(result, b.i_t(0, type)));
+            ASR::expr_t *mask_elem = (has_mask && ASRUtils::is_array(ASRUtils::expr_type(mask)))
+                ? ArrayItem_02(mask, idx_vars_ji) : mask;
+            body.push_back(al, b.Assignment(result, b.i_t(0, type)));
             body.push_back(al, b.DoLoop(i, b.i_t(1, type), b.GetUBound(array, 2), {
                 b.Assignment(found_value, b.bool_t(0, logical)),
                 b.DoLoop(j, b.i_t(1, type), b.GetUBound(array, 1), {
-                    b.If(b.And(b.Eq(element(ArrayItem_02(array, idx_vars_ji)), value), b.Or(b.Not(found_value), back)), {
+                    b.If(b.And(make_cond(ArrayItem_02(array, idx_vars_ji), mask_elem), b.Or(b.Not(found_value), back)), {
                         b.Assignment(b.ArrayItem_01(result, {b.i_t(1, type)}), j),
                         b.Assignment(b.ArrayItem_01(result, {b.i_t(2, type)}), i),
                         b.Assignment(found_value, b.bool_t(1, logical)),
@@ -5820,6 +5816,38 @@ namespace FindLoc {
                     b.Exit()
                 }, {})
             }));
+        } else {
+            std::vector<ASR::expr_t*> idx_vars(array_rank);
+            idx_vars[0] = i;
+            idx_vars[1] = j;
+            for (int d = 2; d < array_rank; d++) {
+                idx_vars[d] = declare("idx_" + std::to_string(d + 1), type, Local);
+            }
+            Vec<ASR::expr_t*> idx_vec;
+            idx_vec.reserve(al, array_rank);
+            for (int d = 0; d < array_rank; d++) {
+                idx_vec.push_back(al, idx_vars[d]);
+            }
+            ASR::expr_t *mask_elem = (has_mask && ASRUtils::is_array(ASRUtils::expr_type(mask)))
+                ? ArrayItem_02(mask, idx_vec) : mask;
+            body.push_back(al, b.Assignment(result, b.i_t(0, type)));
+            Vec<ASR::stmt_t*> match_body;
+            match_body.reserve(al, array_rank + 1);
+            for (int d = 0; d < array_rank; d++) {
+                match_body.push_back(al, b.Assignment(
+                    b.ArrayItem_01(result, {b.i_t(d + 1, type)}), idx_vars[d]));
+            }
+            match_body.push_back(al, b.If(b.NotEq(back, b.bool_t(1, logical)), {
+                b.Return()
+            }, {}));
+            ASR::stmt_t* loop_stmt = b.If(
+                make_cond(ArrayItem_02(array, idx_vec), mask_elem),
+                match_body, {});
+            for (int d = 0; d < array_rank; d++) {
+                loop_stmt = b.DoLoop(idx_vars[d], b.i_t(1, type),
+                    b.GetUBound(array, d + 1), {loop_stmt});
+            }
+            body.push_back(al, loop_stmt);
         }
     } else {
         // `dim` is given: result(..) is the first (or with `back` the last)
