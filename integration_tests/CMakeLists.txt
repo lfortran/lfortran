@@ -6479,6 +6479,10 @@ RUN(NAME cpp_pre_130 LABELS gfortran llvm
         "-DSUB( a , b )= a - b" "-DANSWER()=42" "-DONE(a)"
         "-DTWICE(a)=a + a" -DOBJ=3 "-D OBJ2=4" "-D OBJ3 =5")
 
+RUN(NAME cpp_pre_131 LABELS gfortran llvm
+    EXTRA_ARGS --cpp
+    GFORTRAN_ARGS -cpp)
+
 RUN(NAME cpp_pre_145 LABELS gfortran llvm
     EXTRA_ARGS --cpp
     GFORTRAN_ARGS -cpp)

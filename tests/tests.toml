@@ -706,6 +706,26 @@ asr_preprocess = true
 options = "-D'F(1)=x' -D'G(a,a)=a' -D'H(a=1' -D'K(a,)=a' -D'1X'"
 
 [[test]]
+filename = "errors/cpp_err75.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "errors/cpp_err76.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "errors/cpp_err77.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "errors/cpp_err78.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "errors/cpp_err79.f90"
+asr_preprocess = true
+
+[[test]]
 filename = "errors/cpp_err50.f90"
 asr_preprocess = true
 
@@ -7397,6 +7417,10 @@ asr_preprocess = true
 
 [[test]]
 filename = "errors/unterminated_comment_04.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "errors/unterminated_comment_05.f90"
 asr_preprocess = true
 
 [[test]]
