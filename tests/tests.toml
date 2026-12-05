@@ -731,6 +731,14 @@ asr_preprocess = true
 options = "-U1X -U '' -U'/* c */' -U'(X)'"
 
 [[test]]
+filename = "errors/cpp_err105.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "errors/cpp_err106.f90"
+asr_preprocess = true
+
+[[test]]
 filename = "errors/cpp_err50.f90"
 asr_preprocess = true
 
