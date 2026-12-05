@@ -7,6 +7,114 @@
                     (SymbolTable
                         2
                         {
+                            __libasr_created__array_constant_:
+                                (Variable
+                                    2
+                                    __libasr_created__array_constant_
+                                    []
+                                    Local
+                                    (ArrayConstant
+                                        8
+                                        [24, 52]
+                                        (Array
+                                            (Integer 4)
+                                            [((IntegerConstant 1 (Integer 4) Decimal)
+                                            (IntegerConstant 2 (Integer 4) Decimal))]
+                                            FixedSizeArray
+                                            Global
+                                        )
+                                        ColMajor
+                                    )
+                                    (ArrayConstant
+                                        8
+                                        [24, 52]
+                                        (Array
+                                            (Integer 4)
+                                            [((IntegerConstant 1 (Integer 4) Decimal)
+                                            (IntegerConstant 2 (Integer 4) Decimal))]
+                                            FixedSizeArray
+                                            Global
+                                        )
+                                        ColMajor
+                                    )
+                                    Parameter
+                                    (Array
+                                        (Integer 4)
+                                        [((IntegerConstant 1 (Integer 4) Decimal)
+                                        (IntegerConstant 2 (Integer 4) Decimal))]
+                                        FixedSizeArray
+                                        Global
+                                    )
+                                    ()
+                                    Source
+                                    Public
+                                    Required
+                                    .false.
+                                    .false.
+                                    .false.
+                                    ()
+                                    .false.
+                                    .false.
+                                    .false.
+                                    NotMethod
+                                    ()
+                                    []
+                                    ()
+                                ),
+                            __libasr_created__array_constant_1:
+                                (Variable
+                                    2
+                                    __libasr_created__array_constant_1
+                                    []
+                                    Local
+                                    (ArrayConstant
+                                        8
+                                        [66, 56]
+                                        (Array
+                                            (Integer 4)
+                                            [((IntegerConstant 1 (Integer 4) Decimal)
+                                            (IntegerConstant 2 (Integer 4) Decimal))]
+                                            FixedSizeArray
+                                            Global
+                                        )
+                                        ColMajor
+                                    )
+                                    (ArrayConstant
+                                        8
+                                        [66, 56]
+                                        (Array
+                                            (Integer 4)
+                                            [((IntegerConstant 1 (Integer 4) Decimal)
+                                            (IntegerConstant 2 (Integer 4) Decimal))]
+                                            FixedSizeArray
+                                            Global
+                                        )
+                                        ColMajor
+                                    )
+                                    Parameter
+                                    (Array
+                                        (Integer 4)
+                                        [((IntegerConstant 1 (Integer 4) Decimal)
+                                        (IntegerConstant 2 (Integer 4) Decimal))]
+                                        FixedSizeArray
+                                        Global
+                                    )
+                                    ()
+                                    Source
+                                    Public
+                                    Required
+                                    .false.
+                                    .false.
+                                    .false.
+                                    ()
+                                    .false.
+                                    .false.
+                                    .false.
+                                    NotMethod
+                                    ()
+                                    []
+                                    ()
+                                ),
                             __libasr_created__array_reshape_:
                                 (Variable
                                     2
@@ -358,114 +466,6 @@
                                             DescriptorArray
                                             Global
                                         )
-                                    )
-                                    ()
-                                    Source
-                                    Public
-                                    Required
-                                    .false.
-                                    .false.
-                                    .false.
-                                    ()
-                                    .false.
-                                    .false.
-                                    .false.
-                                    NotMethod
-                                    ()
-                                    []
-                                    ()
-                                ),
-                            __libasr_created_real_compare_right_:
-                                (Variable
-                                    2
-                                    __libasr_created_real_compare_right_
-                                    []
-                                    Local
-                                    (ArrayConstant
-                                        8
-                                        [2.40000000e+01, 5.20000000e+01]
-                                        (Array
-                                            (Real 4)
-                                            [((IntegerConstant 1 (Integer 4) Decimal)
-                                            (IntegerConstant 2 (Integer 4) Decimal))]
-                                            FixedSizeArray
-                                            Global
-                                        )
-                                        ColMajor
-                                    )
-                                    (ArrayConstant
-                                        8
-                                        [2.40000000e+01, 5.20000000e+01]
-                                        (Array
-                                            (Real 4)
-                                            [((IntegerConstant 1 (Integer 4) Decimal)
-                                            (IntegerConstant 2 (Integer 4) Decimal))]
-                                            FixedSizeArray
-                                            Global
-                                        )
-                                        ColMajor
-                                    )
-                                    Parameter
-                                    (Array
-                                        (Real 4)
-                                        [((IntegerConstant 1 (Integer 4) Decimal)
-                                        (IntegerConstant 2 (Integer 4) Decimal))]
-                                        FixedSizeArray
-                                        Global
-                                    )
-                                    ()
-                                    Source
-                                    Public
-                                    Required
-                                    .false.
-                                    .false.
-                                    .false.
-                                    ()
-                                    .false.
-                                    .false.
-                                    .false.
-                                    NotMethod
-                                    ()
-                                    []
-                                    ()
-                                ),
-                            __libasr_created_real_compare_right_1:
-                                (Variable
-                                    2
-                                    __libasr_created_real_compare_right_1
-                                    []
-                                    Local
-                                    (ArrayConstant
-                                        8
-                                        [6.60000000e+01, 5.60000000e+01]
-                                        (Array
-                                            (Real 4)
-                                            [((IntegerConstant 1 (Integer 4) Decimal)
-                                            (IntegerConstant 2 (Integer 4) Decimal))]
-                                            FixedSizeArray
-                                            Global
-                                        )
-                                        ColMajor
-                                    )
-                                    (ArrayConstant
-                                        8
-                                        [6.60000000e+01, 5.60000000e+01]
-                                        (Array
-                                            (Real 4)
-                                            [((IntegerConstant 1 (Integer 4) Decimal)
-                                            (IntegerConstant 2 (Integer 4) Decimal))]
-                                            FixedSizeArray
-                                            Global
-                                        )
-                                        ColMajor
-                                    )
-                                    Parameter
-                                    (Array
-                                        (Real 4)
-                                        [((IntegerConstant 1 (Integer 4) Decimal)
-                                        (IntegerConstant 2 (Integer 4) Decimal))]
-                                        FixedSizeArray
-                                        Global
                                     )
                                     ()
                                     Source
@@ -901,7 +901,30 @@
                         (RealCompare
                             (Var 2 z)
                             NotEq
-                            (Var 2 __libasr_created_real_compare_right_)
+                            (Cast
+                                (Var 2 __libasr_created__array_constant_)
+                                IntegerToReal
+                                (Array
+                                    (Real 4)
+                                    [(()
+                                    ())]
+                                    DescriptorArray
+                                    Global
+                                )
+                                (ArrayConstant
+                                    8
+                                    [2.40000000e+01, 5.20000000e+01]
+                                    (Array
+                                        (Real 4)
+                                        [((IntegerConstant 1 (Integer 4) Decimal)
+                                        (IntegerConstant 2 (Integer 4) Decimal))]
+                                        FixedSizeArray
+                                        Global
+                                    )
+                                    ColMajor
+                                )
+                                ()
+                            )
                             (Array
                                 (Logical 4)
                                 [(()
@@ -1080,7 +1103,30 @@
                         (RealCompare
                             (Var 2 z)
                             NotEq
-                            (Var 2 __libasr_created_real_compare_right_1)
+                            (Cast
+                                (Var 2 __libasr_created__array_constant_1)
+                                IntegerToReal
+                                (Array
+                                    (Real 4)
+                                    [(()
+                                    ())]
+                                    DescriptorArray
+                                    Global
+                                )
+                                (ArrayConstant
+                                    8
+                                    [6.60000000e+01, 5.60000000e+01]
+                                    (Array
+                                        (Real 4)
+                                        [((IntegerConstant 1 (Integer 4) Decimal)
+                                        (IntegerConstant 2 (Integer 4) Decimal))]
+                                        FixedSizeArray
+                                        Global
+                                    )
+                                    ColMajor
+                                )
+                                ()
+                            )
                             (Array
                                 (Logical 4)
                                 [(()
