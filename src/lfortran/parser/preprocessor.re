@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <cctype>
 #include <charconv>
+#include <cstring>
 #include <functional>
 #include <iostream>
 #include <iterator>
@@ -277,16 +278,24 @@ std::string CPreprocessor::token(unsigned char *tok, unsigned char* cur) const
     return std::string((char *)tok, cur - tok);
 }
 
-// Skips the blanks (`whitespace`) at `cur`
-void skip_blanks(unsigned char *&cur) {
-    while (*cur == ' ' || *cur == '\t' || *cur == '\v' || *cur == '\r') cur++;
+// The blanks that separate the parts of a directive (`blank`)
+constexpr const char *directive_blanks = " \t\v\f\r";
+
+bool is_directive_blank(unsigned char c) {
+    return c != '\0' && std::strchr(directive_blanks, c) != nullptr;
 }
 
-// The end of the text from `start` to `end`, the newline that ends a
-// directive line, without the carriage return of a CRLF line ending: the
-// line terminator is not part of the text (e.g. of a #define body)
-unsigned char *before_line_end(unsigned char *start, unsigned char *end) {
-    return end > start && end[-1] == '\r' ? end - 1 : end;
+// Skips the blanks (`whitespace`) at `cur`
+void skip_blanks(unsigned char *&cur) {
+    while (is_directive_blank(*cur)) cur++;
+}
+
+// Returns the end of the text from `start` to `end` without its trailing
+// blanks, including the carriage return of a CRLF line ending: the line
+// terminator is not part of the text (e.g. of a #define body)
+unsigned char *trim_trailing_blanks(unsigned char *start, unsigned char *end) {
+    while (end > start && is_directive_blank(end[-1])) end--;
+    return end;
 }
 
 // Skips the blanks and /* */ comments (`directive_space`) at `cur`. Returns
@@ -294,7 +303,7 @@ unsigned char *before_line_end(unsigned char *start, unsigned char *end) {
 // the input), or nullptr.
 unsigned char *skip_directive_space(unsigned char *&cur) {
     for (;;) {
-        if (*cur == ' ' || *cur == '\t' || *cur == '\v' || *cur == '\r') {
+        if (is_directive_blank(*cur)) {
             cur++;
         } else if (cur[0] == '/' && cur[1] == '*') {
             unsigned char *comment = cur;
@@ -1410,7 +1419,9 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
             multi_line_comment = "/*" ([^*\x00] | "*"+[^*/\x00])* "*"+"/";
             unterminated_multi_line_comment = "/*" ([^*\x00] | "*"+[^*/\x00])* "*"* "\x00";
             comment = (single_line_comment | multi_line_comment);
-            whitespace = [ \t\v\r]+;
+            // Keep in sync with `directive_blanks`
+            blank = [ \t\v\f\r];
+            whitespace = blank+;
             // The rest of a physical directive line after a keyword or a
             // name: empty or starting with a character that cannot continue
             // the name. `directive_end()` finds where the directive ends.
@@ -1459,7 +1470,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 drop_input(lm, output, input, cur-string_start);
                 continue;
             }
-            line_control_space = [ \t\v\f\r] | multi_line_comment;
+            line_control_space = blank | multi_line_comment;
             "#" line_control_space* @t1 ("line" line_control_space | digits) {
                 if (!branch_enabled) {
                     directive_end(string_start, cur, cur);
@@ -1527,11 +1538,11 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
             // X+1` defines X as `+1`, `#define X=1` as `=1`. A comment
             // there (`#define X/**/2`) stays in the body, and macro
             // expansion removes it.
-            "#" directive_space* "define" directive_space+ @t1 name @t2 (whitespace? | whitespace @t3 [^\n\x00]* | @t5 [^a-zA-Z0-9_( \t\v\r\n\x00] [^\n\x00]* ) newline  {
+            "#" directive_space* "define" directive_space+ @t1 name @t2 (whitespace? | whitespace @t3 [^\n\x00]* | @t5 ([^\n\x00] \ (blank | [a-zA-Z0-9_(])) [^\n\x00]* ) newline  {
                 if (not_directive(tok, t2)) continue;
                 if (t5 != nullptr) t3 = t5;
                 if (t3 != nullptr) {
-                    t4 = before_line_end(t3,
+                    t4 = trim_trailing_blanks(t3,
                         directive_end(string_start, t3, cur));
                 }
                 if (!branch_enabled) continue;
@@ -1577,7 +1588,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                     throw PreprocessorError(error, loc);
                 }
                 skip_blanks(body);
-                fn.expansion = token(body, before_line_end(body,
+                fn.expansion = token(body, trim_trailing_blanks(body,
                     directive_end(string_start, body, cur)));
                 macro_definitions[macro_name] = fn;
 
@@ -1945,8 +1956,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                     // that intervenes, whose `#` ends the search.
                     auto skip_to_arguments = [&](unsigned char *p) {
                         for (;;) {
-                            while (*p == ' ' || *p == '\t' || *p == '\r'
-                                    || *p == '\n'
+                            while (is_directive_blank(*p) || *p == '\n'
                                     || (token_mode == CPPTokenMode::LineControl
                                         && std::isspace(*p))) p++;
                             if (token_mode != CPPTokenMode::LineControl
@@ -2391,19 +2401,17 @@ std::string function_like_macro_expansion(
 
             "##" {
                 if (!placemarker) {
-                    while (!output.empty() && (output.back() == ' ' || output.back() == '\t')) {
+                    while (!output.empty() && is_directive_blank(output.back())) {
                         output.pop_back();
                     }
                 }
                 paste = true;
-                while (*cur == ' ' || *cur == '\t') {
-                    cur++;
-                }
+                skip_blanks(cur);
                 continue;
             }
-            "#" [ \t]* name {
+            "#" blank* name {
                 unsigned char *param = tok + 1;
-                while (*param == ' ' || *param == '\t') param++;
+                skip_blanks(param);
                 std::string t = token(param, cur);
                 auto search = std::find(def_args.begin(), def_args.end(), t);
                 if (search != def_args.end()) {
@@ -2415,7 +2423,7 @@ std::string function_like_macro_expansion(
                 append_operand(t, 0, t.size(), nullptr);
                 continue;
             }
-            [ \t] {
+            blank {
                 output.append(token(tok, cur));
                 continue;
             }
@@ -2436,7 +2444,7 @@ std::string function_like_macro_expansion(
                 }
                 size_t i = std::distance(def_args.begin(), search);
                 unsigned char *next = cur;
-                while (*next == ' ' || *next == '\t') next++;
+                skip_blanks(next);
                 if (paste || (next[0] == '#' && next[1] == '#')) {
                     const std::string &arg = call_args[i];
                     size_t first = 0, last = arg.size();
@@ -2649,7 +2657,7 @@ the blanks around it replaced by one blank and without trailing blanks.
 unsigned char *directive_end(unsigned char *string_start, unsigned char *rest,
         unsigned char *&cur, std::string *text) {
     auto finish = [&](unsigned char *rest_end) {
-        if (text) text->erase(text->find_last_not_of(" \t\v\r") + 1);
+        if (text) text->erase(text->find_last_not_of(directive_blanks) + 1);
         return rest_end;
     };
     cur = rest;

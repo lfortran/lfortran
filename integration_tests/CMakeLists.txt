@@ -6503,6 +6503,10 @@ RUN(NAME cpp_pre_150 LABELS gfortran llvm
     GFORTRAN_ARGS -cpp -DA -UA -UB -DB=2 -DC=3 -U C "-DF(a)=a" -UF
         -DD=1 -UD -DD=4 -U__GFORTRAN__)
 
+RUN(NAME cpp_pre_155 LABELS gfortran llvm
+    EXTRA_ARGS --cpp
+    GFORTRAN_ARGS -cpp)
+
 RUN(NAME cpp_pre_160 LABELS gfortran llvm
     EXTRA_ARGS --cpp
     GFORTRAN_ARGS -cpp)
@@ -6518,6 +6522,15 @@ RUN(NAME cpp_pre_136 LABELS gfortran llvm
 RUN(NAME cpp_pre_137 LABELS gfortran llvm_omp
     EXTRA_ARGS --cpp
     GFORTRAN_ARGS -cpp -fopenmp)
+
+RUN(NAME cpp_pre_180 LABELS gfortran llvm
+    EXTRA_ARGS --cpp
+    GFORTRAN_ARGS -cpp)
+
+# No gfortran label: gfortran -cpp runs a traditional-mode preprocessor,
+# which has neither the `##` nor the `#` operator
+RUN(NAME cpp_pre_181 LABELS llvm
+    EXTRA_ARGS --cpp)
 
 RUN(NAME dabs_01 LABELS gfortran llvmImplicit)
 
