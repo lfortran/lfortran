@@ -6,6 +6,7 @@
 #include <lfortran/ast_kind.h>
 #include <lfortran/parser/parser.h>
 #include <lfortran/parser/parser.tab.hh>
+#include <lfortran/parser/preprocessor.h>
 #include <libasr/diagnostics.h>
 #include <libasr/string_utils.h>
 #include <lfortran/parser/parser_exception.h>
@@ -473,39 +474,9 @@ bool is_line_marker(const std::string &s, size_t pos) {
     return is_line_marker((const unsigned char*)&s[pos]);
 }
 
-// Only used in free-form. The line from `pos` to the `\n` at `end` of the
-// original code `s`, which `file` describes, is a C preprocessor directive
-// that was not preprocessed. It is reported as ignored with the warning the
-// tokenizer gives for such a line. The line has no prescanned code, so the
-// warning is located in the original code, whose `\n` before `pos` are
-// already in `file.in_newlines`.
-void report_ignored_directive_line(const std::string &s, size_t pos,
-    size_t end, const LocationManager::FileLocations &file,
-    diag::Diagnostics &diagnostics)
-{
-    std::string line = s.substr(pos, end + 1 - pos);
-    Allocator al(1024);
-    Tokenizer t;
-    t.set_string(line);
-    diag::Diagnostics line_diagnostics;
-    YYSTYPE yylval;
-    Location loc;
-    t.lex(al, yylval, loc, line_diagnostics, false);
-    for (auto &d : line_diagnostics.diagnostics) {
-        for (auto &label : d.labels) {
-            for (auto &span : label.spans) {
-                LocationManager::file_pos_to_linecol(file.in_newlines,
-                    pos + span.loc.first, span.first_line,
-                    span.first_column);
-                LocationManager::file_pos_to_linecol(file.in_newlines,
-                    pos + span.loc.last, span.last_line, span.last_column);
-                span.filename = file.in_filename;
-                span.located = true;
-            }
-        }
-        diagnostics.diagnostics.push_back(d);
-    }
-}
+void report_ignored_directive(const std::string &s, size_t pos,
+    const LocationManager::FileLocations &file,
+    diag::Diagnostics &diagnostics);
 
 void cont1(
     const std::string &s,
@@ -519,15 +490,14 @@ void cont1(
     ws_or_comment = true;
     if (s[pos-1] == '\n' && s[pos] == '#') {
         // A line marker between continuation lines is skipped like a
-        // comment line, even inside a character literal. So is a directive
-        // line that was not preprocessed (without `--cpp`), with a warning.
+        // comment line, even inside a character literal. So is any other
+        // directive line left in the code, with a warning: one that was not
+        // preprocessed (without `--cpp`), or one such as `#pragma` that the
+        // C preprocessor keeps.
         size_t end = s.find('\n', pos);
-        bool line_marker = is_line_marker(s, pos);
-        if (end != std::string::npos
-                && (line_marker || !file.preprocessor)) {
-            if (!line_marker) {
-                report_ignored_directive_line(s, pos, end, file,
-                    diagnostics);
+        if (end != std::string::npos) {
+            if (!is_line_marker(s, pos)) {
+                report_ignored_directive(s, pos, file, diagnostics);
             }
             pos = end + 1;
             return;
@@ -637,7 +607,7 @@ LineType determine_line_type(const unsigned char *pos)
     }
 }
 
-// Only used in fixed-form. Converts the position `pos` in the code being
+// Converts the position `pos` in the code being
 // prescanned, which `file` describes, to a line and column in the original
 // code of `filename`, which is a file read by the C preprocessor's
 // `#include` if `pos` is in its code, see `output_to_input_pos` for
@@ -670,12 +640,13 @@ void prescan_input_pos_to_linecol(const LocationManager::FileLocations &file,
     }
 }
 
-// Only used in fixed-form. The line starting at `pos` is a C preprocessor
-// directive (`#` in column 1, not a line marker) that was not preprocessed:
-// without `--cpp`, or one such as `#pragma` that the C preprocessor keeps.
-// It is skipped like a comment line, and is reported as ignored just like
-// in free form, by the free-form tokenizer. The line has no prescanned code,
-// so the warnings are located in the original code.
+// The line starting at `pos` is a C preprocessor directive (`#` in column
+// 1, not a line marker) that was not preprocessed: without `--cpp`, or one
+// such as `#pragma` that the C preprocessor keeps. The prescanner skips it
+// like a comment line (in free form only between continuation lines, the
+// tokenizer ignores it elsewhere). It is reported as ignored by the
+// free-form tokenizer. The line has no prescanned code, so the warnings are
+// located in the original code.
 void report_ignored_directive(const std::string &s, size_t pos,
     const LocationManager::FileLocations &file,
     diag::Diagnostics &diagnostics)
@@ -1397,6 +1368,33 @@ std::string enable_omp_conditional_lines(const std::string &s)
     return r;
 }
 
+// Records the line directives of the original code `s` of the file `fl` (see
+// `FileLocations::line_directives`), which the C preprocessor did not read:
+// the line markers and `#line` lines that start in column 1
+static void record_line_directives(const std::string &s,
+        LocationManager::FileLocations &fl)
+{
+    std::string filename = fl.in_filename;
+    uint32_t line = 1;
+    for (size_t pos = 0; pos < s.size(); line++) {
+        size_t end = s.find('\n', pos);
+        if (end == std::string::npos) end = s.size();
+        if (is_line_marker(s, pos)) {
+            size_t start = pos + 1;
+            while (s[start] == ' ' || s[start] == '\t') start++;
+            bool marker = std::isdigit(static_cast<unsigned char>(s[start]));
+            if (!marker) start += 4;
+            uint32_t logical_line;
+            if (parse_line_control(s.substr(start, end - start), marker,
+                    logical_line, filename)) {
+                fl.line_directives.push_back({line + 1, logical_line,
+                    filename});
+            }
+        }
+        pos = end + 1;
+    }
+}
+
 // Prescans `s` into `out`. Returns false on an error, with the code
 // prescanned before it in `out`.
 bool prescan_into(std::string &out, const std::string &s, LocationManager &lm,
@@ -1404,6 +1402,9 @@ bool prescan_into(std::string &out, const std::string &s, LocationManager &lm,
         std::vector<std::filesystem::path> &include_dirs,
         diag::Diagnostics &diagnostics)
 {
+    if (!lm.files.back().preprocessor) {
+        record_line_directives(s, lm.files.back());
+    }
     if (openmp && !fixed_form) {
         return prescan_impl(out, enable_omp_conditional_lines(s), lm,
             fixed_form, openmp, include_dirs, diagnostics);

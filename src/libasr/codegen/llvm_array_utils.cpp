@@ -34,6 +34,20 @@ namespace LCompilers {
             return builder.CreateCall(fn, {allocator, arg_size});
         }
 
+        llvm::Value* lfortran_arena_alloc(llvm::LLVMContext &context, llvm::Module &module,
+                llvm::IRBuilder<> &builder, llvm::Value* arg_size) {
+            std::string func_name = "_lfortran_arena_alloc";
+            llvm::Type* i8_ptr_type = llvm::Type::getInt8Ty(context)->getPointerTo();
+            llvm::Type* i64_type = llvm::Type::getInt64Ty(context);
+            llvm::Function *fn = LLVM::get_or_declare_function(module, func_name,
+                    i8_ptr_type, {i64_type});
+            fn->setDoesNotThrow();
+            if (arg_size->getType() != i64_type) {
+                arg_size = builder.CreateSExt(arg_size, i64_type);
+            }
+            return builder.CreateCall(fn, {arg_size});
+        }
+
         llvm::Value* lfortran_realloc(llvm::LLVMContext &context, llvm::Module &module,
                 llvm::IRBuilder<> &builder, llvm::Value* ptr, llvm::Value* arg_size) {
             std::string func_name = "_lfortran_realloc_alloc";
@@ -370,7 +384,7 @@ namespace LCompilers {
         void SimpleCMODescriptor::fill_array_details(
         llvm::Type* arr_ty, llvm::Value* arr, llvm::Type* llvm_data_type, int n_dims,
         std::vector<std::pair<llvm::Value*, llvm::Value*>>& llvm_dims,
-        llvm::Module* module, bool reserve_data_memory) {
+        llvm::Module* module, bool reserve_data_memory, bool use_arena) {
             unsigned index_bit_width = index_type->getIntegerBitWidth();
             llvm::Value* offset_val = llvm_utils->create_gep2(arr_ty, arr, FIELD_OFFSET);
             builder->CreateStore(llvm::ConstantInt::get(context, llvm::APInt(index_bit_width, 0)), offset_val);
@@ -409,8 +423,10 @@ namespace LCompilers {
                 builder->CreateStore(builder->CreateMul(
                     llvm_utils->CreateLoad2(index_type, llvm_size),
                     llvm::ConstantInt::get(context, llvm::APInt(index_bit_width, size))), llvm_size);
-                llvm::Value* arr_first_i8 = lfortran_malloc(
-                    context, *module, *builder, llvm_utils->CreateLoad2(index_type, llvm_size));
+                llvm::Value* alloc_bytes = llvm_utils->CreateLoad2(index_type, llvm_size);
+                llvm::Value* arr_first_i8 = use_arena
+                    ? lfortran_arena_alloc(context, *module, *builder, alloc_bytes)
+                    : lfortran_malloc(context, *module, *builder, alloc_bytes);
                 arr_first = builder->CreateBitCast(
                     arr_first_i8, llvm_data_type->getPointerTo());
             } else {

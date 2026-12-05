@@ -1221,10 +1221,39 @@ class ASRToLLVMVisitor;
                 return false;
             }
             int64_t len = 0;
-            if (!ASRUtils::extract_value(st->m_len, len) || len <= 0 || st->m_kind <= 0) {
+            if (!ASRUtils::extract_value(st->m_len, len) || len < 0 || st->m_kind <= 0) {
                 return false;
             }
             return len <= 4096 / st->m_kind;
+        }
+
+        static bool is_arena_allocated_variable(const ASR::Variable_t* v,
+                const CompilerOptions &co) {
+            if (co.po.stack_arrays || LLVM::use_memory_debug()) {
+                return false;
+            }
+            if (v->m_storage != ASR::storage_typeType::Default ||
+                v->m_intent != ASR::intentType::Local ||
+                !ASRUtils::has_own_storage(*v)) {
+                return false;
+            }
+            if (!v->m_parent_symtab || !v->m_parent_symtab->asr_owner) {
+                return false;
+            }
+            ASR::symbol_t *owner = ASR::down_cast<ASR::symbol_t>(
+                v->m_parent_symtab->asr_owner);
+            if (!ASR::is_a<ASR::Function_t>(*owner) &&
+                !ASR::is_a<ASR::Program_t>(*owner) &&
+                !ASR::is_a<ASR::Block_t>(*owner) &&
+                !ASR::is_a<ASR::AssociateBlock_t>(*owner)) {
+                return false;
+            }
+            if (!ASR::is_a<ASR::Array_t>(*v->m_type)) {
+                return false;
+            }
+            ASR::ttype_t* element = ASRUtils::extract_type(v->m_type);
+            return ASRUtils::is_integer(*element) || ASRUtils::is_real(*element) ||
+                   ASRUtils::is_complex(*element) || ASRUtils::is_logical(*element);
         }
 
     private:
@@ -1253,6 +1282,7 @@ class ASRToLLVMVisitor;
         void finalize_variable(ASR::Variable_t* const v){
             if(not_finalizable_variable(v)) return;
             if (is_stack_allocated_fixed_string(v)) return;
+            if (is_arena_allocated_variable(v, llvm_utils_->compiler_options)) return;
             if (llvm_utils_->compiler_options.po.stack_arrays &&
                     ASR::is_a<ASR::Array_t>(*v->m_type)) {
                 ASR::ttype_t* element = ASRUtils::extract_type(v->m_type);

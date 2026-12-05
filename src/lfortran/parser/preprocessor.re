@@ -137,6 +137,8 @@ std::string quote_line_filename(const std::string &filename) {
     return quoted + "\"";
 }
 
+} // namespace
+
 bool parse_line_control(const std::string &text, bool marker,
         uint32_t &line, std::string &filename) {
     const char *cur = text.data(), *end = cur + text.size();
@@ -165,8 +167,6 @@ bool parse_line_control(const std::string &text, bool marker,
     filename = new_filename;
     return true;
 }
-
-} // namespace
 
 // This exception is only used internally for the preprocessor, nowhere else.
 
@@ -1106,17 +1106,41 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
         while (*p == ' ' || *p == '\t' || *p == '\v' || *p == '\f') p++;
         return *p == '#';
     };
+    // A comment line may come between the continuation lines of a character
+    // literal: in free form, `!` after blanks; in fixed form, `c`, `C` or `*`
+    // in column 1, or `!` in a column other than 6 (a continuation mark)
+    auto comment_line_at = [&](unsigned char *p) {
+        if (fixed_form_comments && (*p == 'c' || *p == 'C' || *p == '*')) {
+            return true;
+        }
+        unsigned char *q = p;
+        while (*q == ' ' || *q == '\t') q++;
+        bool column_6 = q - p == 5
+            && std::all_of(p, q, [](unsigned char c) { return c == ' '; });
+        return *q == '!' && !(fixed_form_comments && column_6);
+    };
     // Scans the character literal delimited by `quote` from `p` to after its
-    // closing quote (returns true), or to the end of a line that a directive
-    // line follows (returns false)
+    // closing quote (returns true), or to the start of a directive line
+    // (returns false). Comment lines are skipped, so that a quote in them
+    // does not close the literal.
     auto scan_literal = [&](unsigned char *&p, unsigned char quote) {
+        bool line_start = p > string_start && p[-1] == '\n';
         while (*p != '\0') {
+            if (line_start) {
+                line_start = false;
+                if (directive_line_at(p)) return false;
+                if (comment_line_at(p)) {
+                    while (*p != '\n' && *p != '\0') p++;
+                    if (*p == '\n') p++;
+                    line_start = true;
+                    continue;
+                }
+            }
             if (*p == quote) {
                 p++;
                 if (*p != quote) return true;
-            } else if (*p == '\n' && directive_line_at(p + 1)) {
-                p++;
-                return false;
+            } else if (*p == '\n') {
+                line_start = true;
             }
             p++;
         }
@@ -1319,18 +1343,26 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                     }
                     LocationManager lm_tmp = nested_location_manager(lm,
                         logical_line_at(control_start));
+                    size_t n_diagnostics = diagnostics.diagnostics.size();
                     Result<std::string> res = run_spliced(token(control_start, control_end),
                         lm_tmp, macro_definitions, diagnostics, true,
                         &control_newlines, logical_filename,
                         CPPTokenMode::LineControl);
+                    // The nested run locates its diagnostics in the operands
+                    shift_diagnostics(diagnostics, n_diagnostics, start);
                     if (!res.ok) return fail();
                     expanded = res.result;
                 }
                 uint32_t line;
                 std::string next_filename = logical_filename;
                 if (parse_line_control(expanded, marker, line, next_filename)) {
-                    line_offset = static_cast<int64_t>(line) - physical_line_at(cur);
+                    uint32_t next_line = physical_line_at(cur);
+                    line_offset = static_cast<int64_t>(line) - next_line;
                     logical_filename = next_filename;
+                    if (!macro_expansion) {
+                        lm.files.back().line_directives.push_back(
+                            {next_line, line, next_filename});
+                    }
                 }
                 std::string directive = (marker ? "# " : "#line") + expanded + "\n";
                 if (directive == token(tok, cur)) {

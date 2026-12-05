@@ -5,10 +5,10 @@ target datalayout = "..."
 @0 = private unnamed_addr constant [2 x i8] c"a\00", align 1
 @1 = private unnamed_addr constant [46 x i8] c"tests/../integration_tests/arrays_01_real.f90\00", align 1
 @2 = private unnamed_addr constant [1 x i8] zeroinitializer, align 1
-@3 = private unnamed_addr constant [1 x { i8*, i32, i32, i32, i32 }] [{ i8*, i32, i32, i32, i32 } { i8* getelementptr inbounds ([46 x i8], [46 x i8]* @1, i32 0, i32 0), i32 6, i32 5, i32 6, i32 8 }]
+@3 = private unnamed_addr constant [1 x { i8*, i32, i32, i32, i32, i8*, i32 }] [{ i8*, i32, i32, i32, i32, i8*, i32 } { i8* getelementptr inbounds ([46 x i8], [46 x i8]* @1, i32 0, i32 0), i32 6, i32 5, i32 6, i32 8, i8* getelementptr inbounds ([46 x i8], [46 x i8]* @1, i32 0, i32 0), i32 6 }]
 @4 = private unnamed_addr constant [118 x i8] c"Runtime error: Array '%s' index out of bounds. Tried to access index %d of dimension %d, but valid range is %d to %d.\00", align 1
-@5 = private unnamed_addr constant [1 x { i8, i8*, { i8*, i32, i32, i32, i32 }*, i32 }] [{ i8, i8*, { i8*, i32, i32, i32, i32 }*, i32 } { i8 1, i8* getelementptr inbounds ([1 x i8], [1 x i8]* @2, i32 0, i32 0), { i8*, i32, i32, i32, i32 }* getelementptr inbounds ([1 x { i8*, i32, i32, i32, i32 }], [1 x { i8*, i32, i32, i32, i32 }]* @3, i32 0, i32 0), i32 1 }]
-@6 = private unnamed_addr constant { i8*, { i8, i8*, { i8*, i32, i32, i32, i32 }*, i32 }*, i32 } { i8* getelementptr inbounds ([118 x i8], [118 x i8]* @4, i32 0, i32 0), { i8, i8*, { i8*, i32, i32, i32, i32 }*, i32 }* getelementptr inbounds ([1 x { i8, i8*, { i8*, i32, i32, i32, i32 }*, i32 }], [1 x { i8, i8*, { i8*, i32, i32, i32, i32 }*, i32 }]* @5, i32 0, i32 0), i32 1 }
+@5 = private unnamed_addr constant [1 x { i8, i8*, { i8*, i32, i32, i32, i32, i8*, i32 }*, i32 }] [{ i8, i8*, { i8*, i32, i32, i32, i32, i8*, i32 }*, i32 } { i8 1, i8* getelementptr inbounds ([1 x i8], [1 x i8]* @2, i32 0, i32 0), { i8*, i32, i32, i32, i32, i8*, i32 }* getelementptr inbounds ([1 x { i8*, i32, i32, i32, i32, i8*, i32 }], [1 x { i8*, i32, i32, i32, i32, i8*, i32 }]* @3, i32 0, i32 0), i32 1 }]
+@6 = private unnamed_addr constant { i8*, { i8, i8*, { i8*, i32, i32, i32, i32, i8*, i32 }*, i32 }*, i32 } { i8* getelementptr inbounds ([118 x i8], [118 x i8]* @4, i32 0, i32 0), { i8, i8*, { i8*, i32, i32, i32, i32, i8*, i32 }*, i32 }* getelementptr inbounds ([1 x { i8, i8*, { i8*, i32, i32, i32, i32, i8*, i32 }*, i32 }], [1 x { i8, i8*, { i8*, i32, i32, i32, i32, i8*, i32 }*, i32 }]* @5, i32 0, i32 0), i32 1 }
 @"ERROR STOP" = private unnamed_addr constant [11 x i8] c"ERROR STOP\00", align 1
 @7 = private unnamed_addr constant [2 x i8] c"\0A\00", align 1
 @8 = private unnamed_addr constant [5 x i8] c"%s%s\00", align 1
@@ -17,9 +17,9 @@ target datalayout = "..."
 @11 = private unnamed_addr constant [2 x i8] c"\0A\00", align 1
 @12 = private unnamed_addr constant [5 x i8] c"%s%s\00", align 1
 @13 = private unnamed_addr constant [2 x i8] c"b\00", align 1
-@14 = private unnamed_addr constant [1 x { i8*, i32, i32, i32, i32 }] [{ i8*, i32, i32, i32, i32 } { i8* getelementptr inbounds ([46 x i8], [46 x i8]* @1, i32 0, i32 0), i32 13, i32 5, i32 13, i32 11 }]
-@15 = private unnamed_addr constant [1 x { i8, i8*, { i8*, i32, i32, i32, i32 }*, i32 }] [{ i8, i8*, { i8*, i32, i32, i32, i32 }*, i32 } { i8 1, i8* getelementptr inbounds ([1 x i8], [1 x i8]* @2, i32 0, i32 0), { i8*, i32, i32, i32, i32 }* getelementptr inbounds ([1 x { i8*, i32, i32, i32, i32 }], [1 x { i8*, i32, i32, i32, i32 }]* @14, i32 0, i32 0), i32 1 }]
-@16 = private unnamed_addr constant { i8*, { i8, i8*, { i8*, i32, i32, i32, i32 }*, i32 }*, i32 } { i8* getelementptr inbounds ([118 x i8], [118 x i8]* @4, i32 0, i32 0), { i8, i8*, { i8*, i32, i32, i32, i32 }*, i32 }* getelementptr inbounds ([1 x { i8, i8*, { i8*, i32, i32, i32, i32 }*, i32 }], [1 x { i8, i8*, { i8*, i32, i32, i32, i32 }*, i32 }]* @15, i32 0, i32 0), i32 1 }
+@14 = private unnamed_addr constant [1 x { i8*, i32, i32, i32, i32, i8*, i32 }] [{ i8*, i32, i32, i32, i32, i8*, i32 } { i8* getelementptr inbounds ([46 x i8], [46 x i8]* @1, i32 0, i32 0), i32 13, i32 5, i32 13, i32 11, i8* getelementptr inbounds ([46 x i8], [46 x i8]* @1, i32 0, i32 0), i32 13 }]
+@15 = private unnamed_addr constant [1 x { i8, i8*, { i8*, i32, i32, i32, i32, i8*, i32 }*, i32 }] [{ i8, i8*, { i8*, i32, i32, i32, i32, i8*, i32 }*, i32 } { i8 1, i8* getelementptr inbounds ([1 x i8], [1 x i8]* @2, i32 0, i32 0), { i8*, i32, i32, i32, i32, i8*, i32 }* getelementptr inbounds ([1 x { i8*, i32, i32, i32, i32, i8*, i32 }], [1 x { i8*, i32, i32, i32, i32, i8*, i32 }]* @14, i32 0, i32 0), i32 1 }]
+@16 = private unnamed_addr constant { i8*, { i8, i8*, { i8*, i32, i32, i32, i32, i8*, i32 }*, i32 }*, i32 } { i8* getelementptr inbounds ([118 x i8], [118 x i8]* @4, i32 0, i32 0), { i8, i8*, { i8*, i32, i32, i32, i32, i8*, i32 }*, i32 }* getelementptr inbounds ([1 x { i8, i8*, { i8*, i32, i32, i32, i32, i8*, i32 }*, i32 }], [1 x { i8, i8*, { i8*, i32, i32, i32, i32, i8*, i32 }*, i32 }]* @15, i32 0, i32 0), i32 1 }
 @17 = private unnamed_addr constant [2 x i8] c"\0A\00", align 1
 @18 = private unnamed_addr constant [5 x i8] c"%s%s\00", align 1
 @19 = private unnamed_addr constant [2 x i8] c"\0A\00", align 1
@@ -28,12 +28,12 @@ target datalayout = "..."
 @22 = private unnamed_addr constant [5 x i8] c"%s%s\00", align 1
 @23 = private unnamed_addr constant [2 x i8] c"\0A\00", align 1
 @24 = private unnamed_addr constant [5 x i8] c"%s%s\00", align 1
-@25 = private unnamed_addr constant [1 x { i8*, i32, i32, i32, i32 }] [{ i8*, i32, i32, i32, i32 } { i8* getelementptr inbounds ([46 x i8], [46 x i8]* @1, i32 0, i32 0), i32 21, i32 5, i32 21, i32 8 }]
-@26 = private unnamed_addr constant [1 x { i8, i8*, { i8*, i32, i32, i32, i32 }*, i32 }] [{ i8, i8*, { i8*, i32, i32, i32, i32 }*, i32 } { i8 1, i8* getelementptr inbounds ([1 x i8], [1 x i8]* @2, i32 0, i32 0), { i8*, i32, i32, i32, i32 }* getelementptr inbounds ([1 x { i8*, i32, i32, i32, i32 }], [1 x { i8*, i32, i32, i32, i32 }]* @25, i32 0, i32 0), i32 1 }]
-@27 = private unnamed_addr constant { i8*, { i8, i8*, { i8*, i32, i32, i32, i32 }*, i32 }*, i32 } { i8* getelementptr inbounds ([118 x i8], [118 x i8]* @4, i32 0, i32 0), { i8, i8*, { i8*, i32, i32, i32, i32 }*, i32 }* getelementptr inbounds ([1 x { i8, i8*, { i8*, i32, i32, i32, i32 }*, i32 }], [1 x { i8, i8*, { i8*, i32, i32, i32, i32 }*, i32 }]* @26, i32 0, i32 0), i32 1 }
-@28 = private unnamed_addr constant [1 x { i8*, i32, i32, i32, i32 }] [{ i8*, i32, i32, i32, i32 } { i8* getelementptr inbounds ([46 x i8], [46 x i8]* @1, i32 0, i32 0), i32 21, i32 12, i32 21, i32 15 }]
-@29 = private unnamed_addr constant [1 x { i8, i8*, { i8*, i32, i32, i32, i32 }*, i32 }] [{ i8, i8*, { i8*, i32, i32, i32, i32 }*, i32 } { i8 1, i8* getelementptr inbounds ([1 x i8], [1 x i8]* @2, i32 0, i32 0), { i8*, i32, i32, i32, i32 }* getelementptr inbounds ([1 x { i8*, i32, i32, i32, i32 }], [1 x { i8*, i32, i32, i32, i32 }]* @28, i32 0, i32 0), i32 1 }]
-@30 = private unnamed_addr constant { i8*, { i8, i8*, { i8*, i32, i32, i32, i32 }*, i32 }*, i32 } { i8* getelementptr inbounds ([118 x i8], [118 x i8]* @4, i32 0, i32 0), { i8, i8*, { i8*, i32, i32, i32, i32 }*, i32 }* getelementptr inbounds ([1 x { i8, i8*, { i8*, i32, i32, i32, i32 }*, i32 }], [1 x { i8, i8*, { i8*, i32, i32, i32, i32 }*, i32 }]* @29, i32 0, i32 0), i32 1 }
+@25 = private unnamed_addr constant [1 x { i8*, i32, i32, i32, i32, i8*, i32 }] [{ i8*, i32, i32, i32, i32, i8*, i32 } { i8* getelementptr inbounds ([46 x i8], [46 x i8]* @1, i32 0, i32 0), i32 21, i32 5, i32 21, i32 8, i8* getelementptr inbounds ([46 x i8], [46 x i8]* @1, i32 0, i32 0), i32 21 }]
+@26 = private unnamed_addr constant [1 x { i8, i8*, { i8*, i32, i32, i32, i32, i8*, i32 }*, i32 }] [{ i8, i8*, { i8*, i32, i32, i32, i32, i8*, i32 }*, i32 } { i8 1, i8* getelementptr inbounds ([1 x i8], [1 x i8]* @2, i32 0, i32 0), { i8*, i32, i32, i32, i32, i8*, i32 }* getelementptr inbounds ([1 x { i8*, i32, i32, i32, i32, i8*, i32 }], [1 x { i8*, i32, i32, i32, i32, i8*, i32 }]* @25, i32 0, i32 0), i32 1 }]
+@27 = private unnamed_addr constant { i8*, { i8, i8*, { i8*, i32, i32, i32, i32, i8*, i32 }*, i32 }*, i32 } { i8* getelementptr inbounds ([118 x i8], [118 x i8]* @4, i32 0, i32 0), { i8, i8*, { i8*, i32, i32, i32, i32, i8*, i32 }*, i32 }* getelementptr inbounds ([1 x { i8, i8*, { i8*, i32, i32, i32, i32, i8*, i32 }*, i32 }], [1 x { i8, i8*, { i8*, i32, i32, i32, i32, i8*, i32 }*, i32 }]* @26, i32 0, i32 0), i32 1 }
+@28 = private unnamed_addr constant [1 x { i8*, i32, i32, i32, i32, i8*, i32 }] [{ i8*, i32, i32, i32, i32, i8*, i32 } { i8* getelementptr inbounds ([46 x i8], [46 x i8]* @1, i32 0, i32 0), i32 21, i32 12, i32 21, i32 15, i8* getelementptr inbounds ([46 x i8], [46 x i8]* @1, i32 0, i32 0), i32 21 }]
+@29 = private unnamed_addr constant [1 x { i8, i8*, { i8*, i32, i32, i32, i32, i8*, i32 }*, i32 }] [{ i8, i8*, { i8*, i32, i32, i32, i32, i8*, i32 }*, i32 } { i8 1, i8* getelementptr inbounds ([1 x i8], [1 x i8]* @2, i32 0, i32 0), { i8*, i32, i32, i32, i32, i8*, i32 }* getelementptr inbounds ([1 x { i8*, i32, i32, i32, i32, i8*, i32 }], [1 x { i8*, i32, i32, i32, i32, i8*, i32 }]* @28, i32 0, i32 0), i32 1 }]
+@30 = private unnamed_addr constant { i8*, { i8, i8*, { i8*, i32, i32, i32, i32, i8*, i32 }*, i32 }*, i32 } { i8* getelementptr inbounds ([118 x i8], [118 x i8]* @4, i32 0, i32 0), { i8, i8*, { i8*, i32, i32, i32, i32, i8*, i32 }*, i32 }* getelementptr inbounds ([1 x { i8, i8*, { i8*, i32, i32, i32, i32, i8*, i32 }*, i32 }], [1 x { i8, i8*, { i8*, i32, i32, i32, i32, i8*, i32 }*, i32 }]* @29, i32 0, i32 0), i32 1 }
 @31 = private unnamed_addr constant [2 x i8] c"\0A\00", align 1
 @32 = private unnamed_addr constant [5 x i8] c"%s%s\00", align 1
 @33 = private unnamed_addr constant [2 x i8] c"\0A\00", align 1
@@ -45,9 +45,9 @@ target datalayout = "..."
 @39 = private unnamed_addr constant [2 x i8] c"\0A\00", align 1
 @40 = private unnamed_addr constant [5 x i8] c"%s%s\00", align 1
 @41 = private unnamed_addr constant [2 x i8] c"c\00", align 1
-@42 = private unnamed_addr constant [1 x { i8*, i32, i32, i32, i32 }] [{ i8*, i32, i32, i32, i32 } { i8* getelementptr inbounds ([46 x i8], [46 x i8]* @1, i32 0, i32 0), i32 35, i32 9, i32 35, i32 15 }]
-@43 = private unnamed_addr constant [1 x { i8, i8*, { i8*, i32, i32, i32, i32 }*, i32 }] [{ i8, i8*, { i8*, i32, i32, i32, i32 }*, i32 } { i8 1, i8* getelementptr inbounds ([1 x i8], [1 x i8]* @2, i32 0, i32 0), { i8*, i32, i32, i32, i32 }* getelementptr inbounds ([1 x { i8*, i32, i32, i32, i32 }], [1 x { i8*, i32, i32, i32, i32 }]* @42, i32 0, i32 0), i32 1 }]
-@44 = private unnamed_addr constant { i8*, { i8, i8*, { i8*, i32, i32, i32, i32 }*, i32 }*, i32 } { i8* getelementptr inbounds ([118 x i8], [118 x i8]* @4, i32 0, i32 0), { i8, i8*, { i8*, i32, i32, i32, i32 }*, i32 }* getelementptr inbounds ([1 x { i8, i8*, { i8*, i32, i32, i32, i32 }*, i32 }], [1 x { i8, i8*, { i8*, i32, i32, i32, i32 }*, i32 }]* @43, i32 0, i32 0), i32 1 }
+@42 = private unnamed_addr constant [1 x { i8*, i32, i32, i32, i32, i8*, i32 }] [{ i8*, i32, i32, i32, i32, i8*, i32 } { i8* getelementptr inbounds ([46 x i8], [46 x i8]* @1, i32 0, i32 0), i32 35, i32 9, i32 35, i32 15, i8* getelementptr inbounds ([46 x i8], [46 x i8]* @1, i32 0, i32 0), i32 35 }]
+@43 = private unnamed_addr constant [1 x { i8, i8*, { i8*, i32, i32, i32, i32, i8*, i32 }*, i32 }] [{ i8, i8*, { i8*, i32, i32, i32, i32, i8*, i32 }*, i32 } { i8 1, i8* getelementptr inbounds ([1 x i8], [1 x i8]* @2, i32 0, i32 0), { i8*, i32, i32, i32, i32, i8*, i32 }* getelementptr inbounds ([1 x { i8*, i32, i32, i32, i32, i8*, i32 }], [1 x { i8*, i32, i32, i32, i32, i8*, i32 }]* @42, i32 0, i32 0), i32 1 }]
+@44 = private unnamed_addr constant { i8*, { i8, i8*, { i8*, i32, i32, i32, i32, i8*, i32 }*, i32 }*, i32 } { i8* getelementptr inbounds ([118 x i8], [118 x i8]* @4, i32 0, i32 0), { i8, i8*, { i8*, i32, i32, i32, i32, i8*, i32 }*, i32 }* getelementptr inbounds ([1 x { i8, i8*, { i8*, i32, i32, i32, i32, i8*, i32 }*, i32 }], [1 x { i8, i8*, { i8*, i32, i32, i32, i32, i8*, i32 }*, i32 }]* @43, i32 0, i32 0), i32 1 }
 @45 = private unnamed_addr constant [2 x i8] c"\0A\00", align 1
 @46 = private unnamed_addr constant [5 x i8] c"%s%s\00", align 1
 @47 = private unnamed_addr constant [2 x i8] c"\0A\00", align 1
@@ -80,7 +80,7 @@ do_loop.body:                                     ; preds = %do_loop.head, %.ent
   br i1 %9, label %then, label %ifcont
 
 then:                                             ; preds = %do_loop.body
-  call void (i8*, ...) @_lcompilers_runtime_error_exit(i8* bitcast ({ i8*, { i8, i8*, { i8*, i32, i32, i32, i32 }*, i32 }*, i32 }* @6 to i8*), i8* getelementptr inbounds ([2 x i8], [2 x i8]* @0, i32 0, i32 0), i64 %3, i32 1, i64 1, i64 3)
+  call void (i8*, ...) @_lcompilers_runtime_error_exit(i8* bitcast ({ i8*, { i8, i8*, { i8*, i32, i32, i32, i32, i8*, i32 }*, i32 }*, i32 }* @6 to i8*), i8* getelementptr inbounds ([2 x i8], [2 x i8]* @0, i32 0, i32 0), i64 %3, i32 1, i64 1, i64 3)
   unreachable
 
 ifcont:                                           ; preds = %do_loop.body
@@ -160,7 +160,7 @@ do_loop.body9:                                    ; preds = %do_loop.head12, %if
   br i1 %34, label %then10, label %ifcont11
 
 then10:                                           ; preds = %do_loop.body9
-  call void (i8*, ...) @_lcompilers_runtime_error_exit(i8* bitcast ({ i8*, { i8, i8*, { i8*, i32, i32, i32, i32 }*, i32 }*, i32 }* @16 to i8*), i8* getelementptr inbounds ([2 x i8], [2 x i8]* @13, i32 0, i32 0), i64 %28, i32 1, i64 1, i64 4)
+  call void (i8*, ...) @_lcompilers_runtime_error_exit(i8* bitcast ({ i8*, { i8, i8*, { i8*, i32, i32, i32, i32, i8*, i32 }*, i32 }*, i32 }* @16 to i8*), i8* getelementptr inbounds ([2 x i8], [2 x i8]* @13, i32 0, i32 0), i64 %28, i32 1, i64 1, i64 4)
   unreachable
 
 ifcont11:                                         ; preds = %do_loop.body9
@@ -253,7 +253,7 @@ do_loop.body26:                                   ; preds = %do_loop.head31, %if
   br i1 %60, label %then27, label %ifcont28
 
 then27:                                           ; preds = %do_loop.body26
-  call void (i8*, ...) @_lcompilers_runtime_error_exit(i8* bitcast ({ i8*, { i8, i8*, { i8*, i32, i32, i32, i32 }*, i32 }*, i32 }* @27 to i8*), i8* getelementptr inbounds ([2 x i8], [2 x i8]* @13, i32 0, i32 0), i64 %54, i32 1, i64 1, i64 4)
+  call void (i8*, ...) @_lcompilers_runtime_error_exit(i8* bitcast ({ i8*, { i8, i8*, { i8*, i32, i32, i32, i32, i8*, i32 }*, i32 }*, i32 }* @27 to i8*), i8* getelementptr inbounds ([2 x i8], [2 x i8]* @13, i32 0, i32 0), i64 %54, i32 1, i64 1, i64 4)
   unreachable
 
 ifcont28:                                         ; preds = %do_loop.body26
@@ -269,7 +269,7 @@ ifcont28:                                         ; preds = %do_loop.body26
   br i1 %69, label %then29, label %ifcont30
 
 then29:                                           ; preds = %ifcont28
-  call void (i8*, ...) @_lcompilers_runtime_error_exit(i8* bitcast ({ i8*, { i8, i8*, { i8*, i32, i32, i32, i32 }*, i32 }*, i32 }* @30 to i8*), i8* getelementptr inbounds ([2 x i8], [2 x i8]* @0, i32 0, i32 0), i64 %63, i32 1, i64 1, i64 3)
+  call void (i8*, ...) @_lcompilers_runtime_error_exit(i8* bitcast ({ i8*, { i8, i8*, { i8*, i32, i32, i32, i32, i8*, i32 }*, i32 }*, i32 }* @30 to i8*), i8* getelementptr inbounds ([2 x i8], [2 x i8]* @0, i32 0, i32 0), i64 %63, i32 1, i64 1, i64 3)
   unreachable
 
 ifcont30:                                         ; preds = %ifcont28
@@ -399,7 +399,7 @@ do_loop.body49:                                   ; preds = %do_loop.head54, %do
   br i1 %114, label %then50, label %ifcont51
 
 then50:                                           ; preds = %do_loop.body49
-  call void (i8*, ...) @_lcompilers_runtime_error_exit(i8* bitcast ({ i8*, { i8, i8*, { i8*, i32, i32, i32, i32 }*, i32 }*, i32 }* @44 to i8*), i8* getelementptr inbounds ([2 x i8], [2 x i8]* @41, i32 0, i32 0), i64 %108, i32 1, i64 1, i64 2)
+  call void (i8*, ...) @_lcompilers_runtime_error_exit(i8* bitcast ({ i8*, { i8, i8*, { i8*, i32, i32, i32, i32, i8*, i32 }*, i32 }*, i32 }* @44 to i8*), i8* getelementptr inbounds ([2 x i8], [2 x i8]* @41, i32 0, i32 0), i64 %108, i32 1, i64 1, i64 2)
   unreachable
 
 ifcont51:                                         ; preds = %do_loop.body49
@@ -413,7 +413,7 @@ ifcont51:                                         ; preds = %do_loop.body49
   br i1 %121, label %then52, label %ifcont53
 
 then52:                                           ; preds = %ifcont51
-  call void (i8*, ...) @_lcompilers_runtime_error_exit(i8* bitcast ({ i8*, { i8, i8*, { i8*, i32, i32, i32, i32 }*, i32 }*, i32 }* @44 to i8*), i8* getelementptr inbounds ([2 x i8], [2 x i8]* @41, i32 0, i32 0), i64 %115, i32 2, i64 1, i64 2)
+  call void (i8*, ...) @_lcompilers_runtime_error_exit(i8* bitcast ({ i8*, { i8, i8*, { i8*, i32, i32, i32, i32, i8*, i32 }*, i32 }*, i32 }* @44 to i8*), i8* getelementptr inbounds ([2 x i8], [2 x i8]* @41, i32 0, i32 0), i64 %115, i32 2, i64 1, i64 2)
   unreachable
 
 ifcont53:                                         ; preds = %ifcont51
