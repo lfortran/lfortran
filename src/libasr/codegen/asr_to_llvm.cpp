@@ -12874,6 +12874,84 @@ public:
             }
             llvm_symtab_fn[h] = F;
 
+            // Under --fast (alias_info_enabled), attach nocapture and readonly
+            // parameter attributes to known Fortran interfaces (definitions and
+            // module-imported declarations) so callers preserve non-escaping
+            // and read-only guarantees across separate compilation boundaries.
+            if (alias_info_enabled() &&
+                    ftype->m_exec_space == ASR::exec_spaceType::Host &&
+                    x.m_gpu == nullptr &&
+                    (ftype->m_abi == ASR::abiType::Source ||
+                     ftype->m_abi == ASR::abiType::LFortranModule ||
+                     (ftype->m_abi == ASR::abiType::ExternalUndefined &&
+                      x.m_symtab->parent != nullptr &&
+                      x.m_symtab->parent->asr_owner != nullptr &&
+                      ASR::is_a<ASR::symbol_t>(*x.m_symtab->parent->asr_owner) &&
+                      ASR::is_a<ASR::Module_t>(*ASR::down_cast<ASR::symbol_t>(
+                          x.m_symtab->parent->asr_owner)) &&
+                      ASR::down_cast<ASR::Module_t>(
+                          ASR::down_cast<ASR::symbol_t>(
+                              x.m_symtab->parent->asr_owner))->m_loaded_from_mod))) {
+                bool has_win_sret =
+                    compiler_options.platform == Platform::Windows &&
+                    x.m_return_var != nullptr &&
+                    ASR::is_a<ASR::Complex_t>(*ASRUtils::expr_type(x.m_return_var)) &&
+                    ASRUtils::extract_kind_from_ttype_t(
+                        ASRUtils::expr_type(x.m_return_var)) == 8 &&
+                    F->getReturnType()->isVoidTy() &&
+                    F->arg_size() == x.n_args + 1;
+                size_t llvm_arg_offset = has_win_sret ? 1 : 0;
+                if (F->arg_size() >= x.n_args + llvm_arg_offset) {
+                    auto arg_it = F->arg_begin();
+                    if (has_win_sret) {
+                        ++arg_it;
+                    }
+                    for (size_t i = 0; i < x.n_args; ++i, ++arg_it) {
+                        llvm::Argument *llvm_arg = &*arg_it;
+                        if (!llvm_arg->getType()->isPointerTy()) {
+                            continue;
+                        }
+                        if (!ASR::is_a<ASR::Var_t>(*x.m_args[i])) {
+                            continue;
+                        }
+                        ASR::symbol_t *s = ASRUtils::symbol_get_past_external(
+                            ASR::down_cast<ASR::Var_t>(x.m_args[i])->m_v);
+                        if (!ASR::is_a<ASR::Variable_t>(*s)) {
+                            continue;
+                        }
+                        ASR::Variable_t *arg = ASR::down_cast<ASR::Variable_t>(s);
+                        if (is_function_variable(*arg) ||
+                                ASR::is_a<ASR::FunctionType_t>(*arg->m_type)) {
+                            continue;
+                        }
+                        if (arg->m_storage != ASR::storage_typeType::ResultArgument &&
+                                !arg->m_target_attr &&
+                                !arg->m_is_volatile &&
+                                !arg->m_is_asynchronous &&
+                                arg->n_codims == 0 &&
+                                !ASRUtils::is_pointer(arg->m_type) &&
+                                !ASR::is_a<ASR::CPtr_t>(*arg->m_type)) {
+#if LLVM_VERSION_MAJOR >= 21
+                            llvm_arg->addAttr(llvm::Attribute::getWithCaptureInfo(
+                                context, llvm::CaptureInfo::none()));
+#else
+                            llvm_arg->addAttr(llvm::Attribute::NoCapture);
+#endif
+                            if (arg->m_intent == ASRUtils::intent_in &&
+                                    !arg->m_value_attr) {
+                                ASR::ttype_t *elem_t =
+                                    ASRUtils::type_get_past_array(
+                                        ASRUtils::type_get_past_allocatable(arg->m_type));
+                                if (!ASRUtils::is_struct(*elem_t) &&
+                                        !ASR::is_a<ASR::UnionType_t>(*elem_t)) {
+                                    llvm_arg->addAttr(llvm::Attribute::ReadOnly);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             // Instantiate (pre-declare) all nested interfaces
             for (auto &item : x.m_symtab->get_scope()) {
                 if (is_a<ASR::Function_t>(*item.second)) {
