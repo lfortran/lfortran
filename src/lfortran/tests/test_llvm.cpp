@@ -3725,6 +3725,75 @@ end module
     CHECK(!memset_in_loop);
 }
 
+TEST_CASE("LLVM --fast uses glibc libmvec only with fast-math") {
+    // libmvec is less accurate than libm, so --no-fast-math must keep the
+    // scalar libm calls.
+    std::string source = R"(module libmvec_test
+implicit none
+contains
+subroutine exp_all(x, y, n)
+    integer, intent(in) :: n
+    real(8), intent(in) :: x(n)
+    real(8), intent(out) :: y(n)
+    integer :: i
+    do i = 1, n
+        y(i) = exp(x(i))
+    end do
+end subroutine
+end module
+)";
+    auto libmvec_calls = [&](bool no_fast_math) {
+        Allocator al(64*1024);
+        LCompilers::diag::Diagnostics diagnostics;
+        CompilerOptions co;
+        co.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
+        co.platform = LCompilers::get_platform();
+        co.po.fast = true;
+        co.po.no_fast_math = no_fast_math;
+        co.po.bounds_checking = false;
+        co.po.strict_bounds_checking = false;
+        LCompilers::LFortran::AST::TranslationUnit_t* tu = TRY(
+            LCompilers::LFortran::parse(al, source, diagnostics, co));
+        LCompilers::LocationManager lm;
+        LCompilers::LocationManager::FileLocations file;
+        file.in_filename = "libmvec_test.f90";
+        lm.files.push_back(file);
+        lm.file_ends.push_back(
+            LCompilers::LFortran::source_offset(source.size()));
+        LCompilers::ASR::TranslationUnit_t* asr = TRY(
+            LCompilers::LFortran::ast_to_asr(al, *tu, diagnostics, nullptr,
+                false, co, lm));
+        LCompilers::LLVMEvaluator e(co);
+        LCompilers::PassManager lpm;
+        lpm.use_default_passes();
+        LCompilers::Result<std::unique_ptr<LCompilers::LLVMModule>>
+            res = LCompilers::asr_to_llvm(*asr, diagnostics, e.get_context(),
+                e.get_target_config(), al, lpm, co, "", "", "", lm);
+        REQUIRE(res.ok);
+        e.opt(*res.result->m_m);
+        int calls = 0;
+        for (llvm::Function &f : *res.result->m_m) {
+            for (llvm::BasicBlock &bb : f) {
+                for (llvm::Instruction &inst : bb) {
+                    auto *call = llvm::dyn_cast<llvm::CallInst>(&inst);
+                    llvm::Function *callee = call
+                        ? call->getCalledFunction() : nullptr;
+                    if (callee &&
+                            callee->getName().str().rfind("_ZGV", 0) == 0) {
+                        calls++;
+                    }
+                }
+            }
+        }
+        return calls;
+    };
+    CHECK(libmvec_calls(true) == 0);
+#if LLVM_VERSION_MAJOR >= 17 && defined(__linux__) && defined(__GLIBC__) \
+        && defined(__x86_64__)
+    CHECK(libmvec_calls(false) > 0);
+#endif
+}
+
 #endif // __EMSCRIPTEN__
 
 TEST_CASE("FortranEvaluator 1") {
