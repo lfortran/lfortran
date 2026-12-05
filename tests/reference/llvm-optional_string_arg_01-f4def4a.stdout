@@ -268,7 +268,8 @@ declare void @_lfortran_internal_alloc_finalize()
 
 declare void @exit(i32)
 
-declare i32 @str_compare(i8*, i64, i8*, i64)
+; Function Attrs: nounwind readonly willreturn
+declare i32 @str_compare(i8*, i64, i8*, i64) #0
 
 declare void @_lpython_call_initial_functions(i32, i8**)
 
@@ -277,14 +278,15 @@ declare i8* @_lfortran_malloc_alloc(i8*, i64)
 declare i8* @_lfortran_get_default_allocator()
 
 ; Function Attrs: argmemonly nounwind willreturn
-declare void @llvm.memmove.p0i8.p0i8.i64(i8* nocapture, i8* nocapture readonly, i64, i1 immarg) #0
+declare void @llvm.memmove.p0i8.p0i8.i64(i8* nocapture, i8* nocapture readonly, i64, i1 immarg) #1
 
 ; Function Attrs: argmemonly nounwind willreturn writeonly
-declare void @llvm.memset.p0i8.i64(i8* nocapture writeonly, i8, i64, i1 immarg) #1
+declare void @llvm.memset.p0i8.i64(i8* nocapture writeonly, i8, i64, i1 immarg) #2
 
 declare void @_lfortran_strcpy_alloc(i8*, i8**, i64*, i8, i8, i8*, i64, i32)
 
 declare void @_lfortran_free_alloc(i8*, i8*)
 
-attributes #0 = { argmemonly nounwind willreturn }
-attributes #1 = { argmemonly nounwind willreturn writeonly }
+attributes #0 = { nounwind readonly willreturn }
+attributes #1 = { argmemonly nounwind willreturn }
+attributes #2 = { argmemonly nounwind willreturn writeonly }

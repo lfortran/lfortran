@@ -267,6 +267,10 @@ namespace LCompilers {
                 {character_type, character_type, llvm::Type::getInt1Ty(context)}, false);
             struct_copy_functype = fnTy;  // void (i8*, i8*, i1)
             string_descriptor = llvm::StructType::create(context,string_descriptor_members, "string_descriptor");
+            llvm::Type* i8Ty = llvm::Type::getInt8Ty(context);
+            cfi_scalar_descriptor = llvm::StructType::create(context, {
+                character_type, llvm::Type::getInt64Ty(context), i32Ty,
+                i8Ty, i8Ty, i8Ty, i8Ty}, "cfi_scalar_descriptor");
         }
 
     llvm::Value* LLVMUtils::lfortran_free(llvm::Value* ptr) {
@@ -450,7 +454,7 @@ namespace LCompilers {
         // These mirror `Span`, `lfortran_runtime_error_label` and
         // `lfortran_runtime_error_info` in lfortran_intrinsics.h
         llvm::StructType* span_type = llvm::StructType::get(context,
-            {i8_ptr, i32, i32, i32, i32});
+            {i8_ptr, i32, i32, i32, i32, i8_ptr, i32});
         llvm::StructType* label_type = llvm::StructType::get(context,
             {llvm::Type::getInt8Ty(context), i8_ptr, span_type->getPointerTo(), i32});
         llvm::StructType* info_type = llvm::StructType::get(context,
@@ -478,6 +482,8 @@ namespace LCompilers {
         struct SpanLineCol {
             std::string filename;
             uint32_t start_l, start_c, last_l, last_c;
+            std::string source_filename;
+            uint32_t source_l;
         };
         std::vector<std::vector<SpanLineCol>> label_spans;
         // Identical runtime errors (e.g. repeated checks of one expression)
@@ -494,18 +500,34 @@ namespace LCompilers {
             info_key += std::string(1, '\0') + (label.primary ? "1" : "0")
                 + std::to_string(label.spans.size()) + std::string(1, '\0') + label.message;
             for (const diag::Span &span : label.spans) {
+                // The location is reported at the logical line and file set
+                // by the line directives, as diagnostics are, but the text
+                // shown is that of the code that was compiled
                 SpanLineCol s;
                 std::string last_filename;
-                lm.output_pos_to_linecol(span.loc.first, false, s.start_l, s.start_c, s.filename);
-                lm.output_pos_to_linecol(span.loc.last, true, s.last_l, s.last_c, last_filename);
-                if (last_filename != s.filename) {
-                    s.last_l = s.start_l;
+                const LocationManager::FileLocations *file = lm.output_pos_to_linecol(
+                    span.loc.first, false, s.source_l, s.start_c, s.source_filename);
+                const LocationManager::FileLocations *last_file = lm.output_pos_to_linecol(
+                    span.loc.last, true, s.last_l, s.last_c, last_filename);
+                const LocationManager::FileLocations::LineDirective *directive
+                    = file->line_directive_at(s.source_l);
+                if (last_filename != s.source_filename
+                        || last_file->line_directive_at(s.last_l) != directive) {
+                    s.last_l = s.source_l;
                     s.last_c = s.start_c;
                 }
-                if (s.filename.empty()) s.filename = infile;
+                if (s.source_filename.empty()) s.source_filename = infile;
+                s.start_l = s.source_l;
+                s.filename = s.source_filename;
+                if (directive != nullptr) {
+                    s.start_l = directive->logical(s.source_l);
+                    s.last_l = directive->logical(s.last_l);
+                    s.filename = directive->filename;
+                }
                 info_key += std::string(1, '\0') + s.filename + ":" + std::to_string(s.start_l)
                     + ":" + std::to_string(s.start_c) + ":" + std::to_string(s.last_l)
-                    + ":" + std::to_string(s.last_c);
+                    + ":" + std::to_string(s.last_c) + ":" + s.source_filename
+                    + ":" + std::to_string(s.source_l);
                 label_spans.back().push_back(s);
             }
             call_args.insert(call_args.end(), label.args.begin(), label.args.end());
@@ -522,7 +544,9 @@ namespace LCompilers {
                         llvm::ConstantInt::get(i32, s.start_l),
                         llvm::ConstantInt::get(i32, s.start_c),
                         llvm::ConstantInt::get(i32, s.last_l),
-                        llvm::ConstantInt::get(i32, s.last_c)}));
+                        llvm::ConstantInt::get(i32, s.last_c),
+                        get_runtime_error_string(s.source_filename),
+                        llvm::ConstantInt::get(i32, s.source_l)}));
                 }
                 label_values.push_back(llvm::ConstantStruct::get(label_type, {
                     llvm::ConstantInt::get(llvm::Type::getInt8Ty(context), labels[i].primary),
@@ -1413,7 +1437,11 @@ namespace LCompilers {
                     // For bind(c) array dummies, handle
                     // based on the physical type specified in the ASR.
                     ASR::array_physical_typeType phys_type = ASRUtils::extract_physical_type(arg->m_type);
-                    if (phys_type == ASR::array_physical_typeType::DescriptorArray ||
+                    if (ASRUtils::is_bindc_string_dummy_with_descriptor(
+                            *ASRUtils::get_FunctionType(x), *arg)) {
+                        // The callee reads only the C descriptor's header.
+                        type = cfi_scalar_descriptor->getPointerTo();
+                    } else if (phys_type == ASR::array_physical_typeType::DescriptorArray ||
                         phys_type == ASR::array_physical_typeType::AssumedRankArray) {
                         // DescriptorArray / AssumedRankArray: pass pointer to descriptor struct
                         type = type_original->getPointerTo();
@@ -1427,6 +1455,9 @@ namespace LCompilers {
                     is_array_type = false;
                 } else if (is_array_type) {
                     type = type_original->getPointerTo();
+                } else if (ASRUtils::is_bindc_string_dummy_with_descriptor(
+                        *ASRUtils::get_FunctionType(x), *arg)) {
+                    type = cfi_scalar_descriptor->getPointerTo();
                 } else if (LLVM::is_value_dummy_passed_by_value(*arg)) {
                     type = get_type_from_ttype_t_util(x.m_args[i], arg->m_type, module);
                 } else if (ASRUtils::is_string_dummy_with_hidden_length(

@@ -1,0 +1,5 @@
+semantic error: Type mismatch in assignment, the types must be compatible
+  --> foo.f90:43:1
+   |
+43 | x = 'a'
+   | ^   ^^^ type mismatch (integer and string)

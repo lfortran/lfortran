@@ -54,6 +54,7 @@ define internal void @finalize_02.ss(i32* %nang) {
 .entry:
   %0 = call i8* @_lfortran_get_default_allocator()
   %1 = call i8* @_lfortran_get_default_allocator()
+  %arena_mark = alloca { i8*, i8* }, align 8
   %arr_desc_str_desc5 = alloca %string_descriptor, align 8
   %arr_desc4 = alloca %array.1.1, align 8
   %arr_07 = alloca %string_descriptor, align 8
@@ -64,118 +65,129 @@ define internal void @finalize_02.ss(i32* %nang) {
   %arr_desc1 = alloca %array.1.0, align 8
   %arr_desc = alloca %array.1, align 8
   %__libasr_extent_arr_09_1 = alloca i32, align 4
-  %2 = load i32, i32* %nang, align 1
-  %3 = icmp sgt i32 0, %2
-  %4 = select i1 %3, i32 0, i32 %2
-  store i32 %4, i32* %__libasr_extent_arr_09_1, align 4
+  %2 = bitcast { i8*, i8* }* %arena_mark to i8*
+  call void @_lfortran_arena_save(i8* %2)
+  %3 = load i32, i32* %nang, align 1
+  %4 = icmp sgt i32 0, %3
+  %5 = select i1 %4, i32 0, i32 %3
+  store i32 %5, i32* %__libasr_extent_arr_09_1, align 4
   %arr_01 = alloca %array.1*, align 8
   store %array.1* null, %array.1** %arr_01, align 8
-  %5 = getelementptr %array.1, %array.1* %arr_desc, i32 0, i32 8
-  %6 = getelementptr [1 x %dimension_descriptor], [1 x %dimension_descriptor]* %5, i32 0, i32 0
-  %7 = getelementptr inbounds %dimension_descriptor, %dimension_descriptor* %6, i32 0
-  %8 = getelementptr %dimension_descriptor, %dimension_descriptor* %7, i32 0, i32 0
-  store i64 1, i64* %8, align 8
-  %9 = getelementptr %dimension_descriptor, %dimension_descriptor* %7, i32 0, i32 1
+  %6 = getelementptr %array.1, %array.1* %arr_desc, i32 0, i32 8
+  %7 = getelementptr [1 x %dimension_descriptor], [1 x %dimension_descriptor]* %6, i32 0, i32 0
+  %8 = getelementptr inbounds %dimension_descriptor, %dimension_descriptor* %7, i32 0
+  %9 = getelementptr %dimension_descriptor, %dimension_descriptor* %8, i32 0, i32 0
   store i64 1, i64* %9, align 8
-  %10 = getelementptr %dimension_descriptor, %dimension_descriptor* %7, i32 0, i32 2
-  store i64 0, i64* %10, align 8
-  %11 = getelementptr %array.1, %array.1* %arr_desc, i32 0, i32 3
-  store i8 1, i8* %11, align 1
-  %12 = getelementptr %array.1, %array.1* %arr_desc, i32 0, i32 0
-  store %tt.4* null, %tt.4** %12, align 8
+  %10 = getelementptr %dimension_descriptor, %dimension_descriptor* %8, i32 0, i32 1
+  store i64 1, i64* %10, align 8
+  %11 = getelementptr %dimension_descriptor, %dimension_descriptor* %8, i32 0, i32 2
+  store i64 0, i64* %11, align 8
+  %12 = getelementptr %array.1, %array.1* %arr_desc, i32 0, i32 3
+  store i8 1, i8* %12, align 1
+  %13 = getelementptr %array.1, %array.1* %arr_desc, i32 0, i32 7
+  store i64 0, i64* %13, align 8
+  %14 = getelementptr %array.1, %array.1* %arr_desc, i32 0, i32 0
+  store %tt.4* null, %tt.4** %14, align 8
   store %array.1* %arr_desc, %array.1** %arr_01, align 8
   %arr_02 = alloca %array.1.0*, align 8
   store %array.1.0* null, %array.1.0** %arr_02, align 8
-  %13 = getelementptr %array.1.0, %array.1.0* %arr_desc1, i32 0, i32 8
-  %14 = getelementptr [1 x %dimension_descriptor], [1 x %dimension_descriptor]* %13, i32 0, i32 0
-  %15 = getelementptr inbounds %dimension_descriptor, %dimension_descriptor* %14, i32 0
-  %16 = getelementptr %dimension_descriptor, %dimension_descriptor* %15, i32 0, i32 0
-  store i64 1, i64* %16, align 8
-  %17 = getelementptr %dimension_descriptor, %dimension_descriptor* %15, i32 0, i32 1
-  store i64 1, i64* %17, align 8
-  %18 = getelementptr %dimension_descriptor, %dimension_descriptor* %15, i32 0, i32 2
-  store i64 0, i64* %18, align 8
-  %19 = getelementptr %array.1.0, %array.1.0* %arr_desc1, i32 0, i32 3
-  store i8 1, i8* %19, align 1
-  %20 = getelementptr %array.1.0, %array.1.0* %arr_desc1, i32 0, i32 0
-  store i32* null, i32** %20, align 8
+  %15 = getelementptr %array.1.0, %array.1.0* %arr_desc1, i32 0, i32 8
+  %16 = getelementptr [1 x %dimension_descriptor], [1 x %dimension_descriptor]* %15, i32 0, i32 0
+  %17 = getelementptr inbounds %dimension_descriptor, %dimension_descriptor* %16, i32 0
+  %18 = getelementptr %dimension_descriptor, %dimension_descriptor* %17, i32 0, i32 0
+  store i64 1, i64* %18, align 8
+  %19 = getelementptr %dimension_descriptor, %dimension_descriptor* %17, i32 0, i32 1
+  store i64 1, i64* %19, align 8
+  %20 = getelementptr %dimension_descriptor, %dimension_descriptor* %17, i32 0, i32 2
+  store i64 0, i64* %20, align 8
+  %21 = getelementptr %array.1.0, %array.1.0* %arr_desc1, i32 0, i32 3
+  store i8 1, i8* %21, align 1
+  %22 = getelementptr %array.1.0, %array.1.0* %arr_desc1, i32 0, i32 7
+  store i64 0, i64* %22, align 8
+  %23 = getelementptr %array.1.0, %array.1.0* %arr_desc1, i32 0, i32 0
+  store i32* null, i32** %23, align 8
   store %array.1.0* %arr_desc1, %array.1.0** %arr_02, align 8
   %arr_03 = alloca i32*, align 8
   store i32* null, i32** %arr_03, align 8
   %arr_04 = alloca %array.1.1*, align 8
   store %array.1.1* null, %array.1.1** %arr_04, align 8
-  %21 = getelementptr %string_descriptor, %string_descriptor* %arr_desc_str_desc, i32 0, i32 0
-  store i8* null, i8** %21, align 8
-  %22 = getelementptr %string_descriptor, %string_descriptor* %arr_desc_str_desc, i32 0, i32 1
-  store i64 0, i64* %22, align 8
-  %23 = getelementptr %array.1.1, %array.1.1* %arr_desc2, i32 0, i32 0
-  store %string_descriptor* %arr_desc_str_desc, %string_descriptor** %23, align 8
-  %24 = getelementptr %array.1.1, %array.1.1* %arr_desc2, i32 0, i32 8
-  %25 = getelementptr [1 x %dimension_descriptor], [1 x %dimension_descriptor]* %24, i32 0, i32 0
-  %26 = getelementptr inbounds %dimension_descriptor, %dimension_descriptor* %25, i32 0
-  %27 = getelementptr %dimension_descriptor, %dimension_descriptor* %26, i32 0, i32 0
-  store i64 1, i64* %27, align 8
-  %28 = getelementptr %dimension_descriptor, %dimension_descriptor* %26, i32 0, i32 1
-  store i64 1, i64* %28, align 8
-  %29 = getelementptr %dimension_descriptor, %dimension_descriptor* %26, i32 0, i32 2
-  store i64 0, i64* %29, align 8
-  %30 = getelementptr %array.1.1, %array.1.1* %arr_desc2, i32 0, i32 3
-  store i8 1, i8* %30, align 1
-  store %array.1.1* %arr_desc2, %array.1.1** %arr_04, align 8
-  %31 = getelementptr %string_descriptor, %string_descriptor* %arr_05, i32 0, i32 0
-  store i8* null, i8** %31, align 8
-  %32 = getelementptr %string_descriptor, %string_descriptor* %arr_05, i32 0, i32 1
+  %24 = getelementptr %string_descriptor, %string_descriptor* %arr_desc_str_desc, i32 0, i32 0
+  store i8* null, i8** %24, align 8
+  %25 = getelementptr %string_descriptor, %string_descriptor* %arr_desc_str_desc, i32 0, i32 1
+  store i64 0, i64* %25, align 8
+  %26 = getelementptr %array.1.1, %array.1.1* %arr_desc2, i32 0, i32 0
+  store %string_descriptor* %arr_desc_str_desc, %string_descriptor** %26, align 8
+  %27 = getelementptr %array.1.1, %array.1.1* %arr_desc2, i32 0, i32 8
+  %28 = getelementptr [1 x %dimension_descriptor], [1 x %dimension_descriptor]* %27, i32 0, i32 0
+  %29 = getelementptr inbounds %dimension_descriptor, %dimension_descriptor* %28, i32 0
+  %30 = getelementptr %dimension_descriptor, %dimension_descriptor* %29, i32 0, i32 0
+  store i64 1, i64* %30, align 8
+  %31 = getelementptr %dimension_descriptor, %dimension_descriptor* %29, i32 0, i32 1
+  store i64 1, i64* %31, align 8
+  %32 = getelementptr %dimension_descriptor, %dimension_descriptor* %29, i32 0, i32 2
   store i64 0, i64* %32, align 8
-  %33 = getelementptr %string_descriptor, %string_descriptor* %arr_05, i32 0, i32 1
-  store i64 20, i64* %33, align 8
-  %34 = call i8* @_lfortran_get_default_allocator()
-  %35 = call i8* @_lfortran_malloc_alloc(i8* %34, i64 100)
-  %36 = getelementptr %string_descriptor, %string_descriptor* %arr_05, i32 0, i32 0
-  store i8* %35, i8** %36, align 8
+  %33 = getelementptr %array.1.1, %array.1.1* %arr_desc2, i32 0, i32 3
+  store i8 1, i8* %33, align 1
+  %34 = getelementptr %array.1.1, %array.1.1* %arr_desc2, i32 0, i32 7
+  store i64 0, i64* %34, align 8
+  store %array.1.1* %arr_desc2, %array.1.1** %arr_04, align 8
+  %35 = getelementptr %string_descriptor, %string_descriptor* %arr_05, i32 0, i32 0
+  store i8* null, i8** %35, align 8
+  %36 = getelementptr %string_descriptor, %string_descriptor* %arr_05, i32 0, i32 1
+  store i64 0, i64* %36, align 8
+  %37 = getelementptr %string_descriptor, %string_descriptor* %arr_05, i32 0, i32 1
+  store i64 20, i64* %37, align 8
+  %38 = call i8* @_lfortran_get_default_allocator()
+  %39 = call i8* @_lfortran_malloc_alloc(i8* %38, i64 100)
+  %40 = getelementptr %string_descriptor, %string_descriptor* %arr_05, i32 0, i32 0
+  store i8* %39, i8** %40, align 8
   %arr_06 = alloca %array.1.0*, align 8
   store %array.1.0* null, %array.1.0** %arr_06, align 8
-  %37 = getelementptr %array.1.0, %array.1.0* %arr_desc3, i32 0, i32 8
-  %38 = getelementptr [1 x %dimension_descriptor], [1 x %dimension_descriptor]* %37, i32 0, i32 0
-  %39 = getelementptr inbounds %dimension_descriptor, %dimension_descriptor* %38, i32 0
-  %40 = getelementptr %dimension_descriptor, %dimension_descriptor* %39, i32 0, i32 0
-  store i64 1, i64* %40, align 8
-  %41 = getelementptr %dimension_descriptor, %dimension_descriptor* %39, i32 0, i32 1
-  store i64 1, i64* %41, align 8
-  %42 = getelementptr %dimension_descriptor, %dimension_descriptor* %39, i32 0, i32 2
-  store i64 0, i64* %42, align 8
-  %43 = getelementptr %array.1.0, %array.1.0* %arr_desc3, i32 0, i32 3
-  store i8 1, i8* %43, align 1
-  %44 = getelementptr %array.1.0, %array.1.0* %arr_desc3, i32 0, i32 0
-  store i32* null, i32** %44, align 8
+  %41 = getelementptr %array.1.0, %array.1.0* %arr_desc3, i32 0, i32 8
+  %42 = getelementptr [1 x %dimension_descriptor], [1 x %dimension_descriptor]* %41, i32 0, i32 0
+  %43 = getelementptr inbounds %dimension_descriptor, %dimension_descriptor* %42, i32 0
+  %44 = getelementptr %dimension_descriptor, %dimension_descriptor* %43, i32 0, i32 0
+  store i64 1, i64* %44, align 8
+  %45 = getelementptr %dimension_descriptor, %dimension_descriptor* %43, i32 0, i32 1
+  store i64 1, i64* %45, align 8
+  %46 = getelementptr %dimension_descriptor, %dimension_descriptor* %43, i32 0, i32 2
+  store i64 0, i64* %46, align 8
+  %47 = getelementptr %array.1.0, %array.1.0* %arr_desc3, i32 0, i32 3
+  store i8 1, i8* %47, align 1
+  %48 = getelementptr %array.1.0, %array.1.0* %arr_desc3, i32 0, i32 7
+  store i64 0, i64* %48, align 8
+  %49 = getelementptr %array.1.0, %array.1.0* %arr_desc3, i32 0, i32 0
+  store i32* null, i32** %49, align 8
   store %array.1.0* %arr_desc3, %array.1.0** %arr_06, align 8
   store %string_descriptor zeroinitializer, %string_descriptor* %arr_07, align 8
   %arr_08 = alloca %array.1.1*, align 8
   store %array.1.1* null, %array.1.1** %arr_08, align 8
-  %45 = getelementptr %string_descriptor, %string_descriptor* %arr_desc_str_desc5, i32 0, i32 0
-  store i8* null, i8** %45, align 8
-  %46 = getelementptr %string_descriptor, %string_descriptor* %arr_desc_str_desc5, i32 0, i32 1
-  store i64 0, i64* %46, align 8
-  %47 = getelementptr %array.1.1, %array.1.1* %arr_desc4, i32 0, i32 0
-  store %string_descriptor* %arr_desc_str_desc5, %string_descriptor** %47, align 8
-  %48 = getelementptr %array.1.1, %array.1.1* %arr_desc4, i32 0, i32 8
-  %49 = getelementptr [1 x %dimension_descriptor], [1 x %dimension_descriptor]* %48, i32 0, i32 0
-  %50 = getelementptr inbounds %dimension_descriptor, %dimension_descriptor* %49, i32 0
-  %51 = getelementptr %dimension_descriptor, %dimension_descriptor* %50, i32 0, i32 0
-  store i64 1, i64* %51, align 8
-  %52 = getelementptr %dimension_descriptor, %dimension_descriptor* %50, i32 0, i32 1
-  store i64 1, i64* %52, align 8
-  %53 = getelementptr %dimension_descriptor, %dimension_descriptor* %50, i32 0, i32 2
-  store i64 0, i64* %53, align 8
-  %54 = getelementptr %array.1.1, %array.1.1* %arr_desc4, i32 0, i32 3
-  store i8 1, i8* %54, align 1
+  %50 = getelementptr %string_descriptor, %string_descriptor* %arr_desc_str_desc5, i32 0, i32 0
+  store i8* null, i8** %50, align 8
+  %51 = getelementptr %string_descriptor, %string_descriptor* %arr_desc_str_desc5, i32 0, i32 1
+  store i64 0, i64* %51, align 8
+  %52 = getelementptr %array.1.1, %array.1.1* %arr_desc4, i32 0, i32 0
+  store %string_descriptor* %arr_desc_str_desc5, %string_descriptor** %52, align 8
+  %53 = getelementptr %array.1.1, %array.1.1* %arr_desc4, i32 0, i32 8
+  %54 = getelementptr [1 x %dimension_descriptor], [1 x %dimension_descriptor]* %53, i32 0, i32 0
+  %55 = getelementptr inbounds %dimension_descriptor, %dimension_descriptor* %54, i32 0
+  %56 = getelementptr %dimension_descriptor, %dimension_descriptor* %55, i32 0, i32 0
+  store i64 1, i64* %56, align 8
+  %57 = getelementptr %dimension_descriptor, %dimension_descriptor* %55, i32 0, i32 1
+  store i64 1, i64* %57, align 8
+  %58 = getelementptr %dimension_descriptor, %dimension_descriptor* %55, i32 0, i32 2
+  store i64 0, i64* %58, align 8
+  %59 = getelementptr %array.1.1, %array.1.1* %arr_desc4, i32 0, i32 3
+  store i8 1, i8* %59, align 1
+  %60 = getelementptr %array.1.1, %array.1.1* %arr_desc4, i32 0, i32 7
+  store i64 0, i64* %60, align 8
   store %array.1.1* %arr_desc4, %array.1.1** %arr_08, align 8
-  %55 = load i32, i32* %__libasr_extent_arr_09_1, align 4
-  %56 = mul i32 1, %55
-  %57 = mul i32 %56, 4
-  %58 = sext i32 %57 to i64
-  %59 = call i8* @_lfortran_get_default_allocator()
-  %60 = call i8* @_lfortran_malloc_alloc(i8* %59, i64 %58)
-  %61 = bitcast i8* %60 to i32*
+  %61 = load i32, i32* %__libasr_extent_arr_09_1, align 4
+  %62 = mul i32 1, %61
+  %63 = mul i32 %62, 4
+  %64 = sext i32 %63 to i64
+  %65 = call i8* @_lfortran_arena_alloc(i64 %64)
+  %66 = bitcast i8* %65 to i32*
   br label %return
 
 return:                                           ; preds = %.entry
@@ -185,33 +197,33 @@ FINALIZE_SYMTABLE_ss:                             ; preds = %return
   br label %Finalize_Variable_arr_01
 
 Finalize_Variable_arr_01:                         ; preds = %FINALIZE_SYMTABLE_ss
-  %62 = load %array.1*, %array.1** %arr_01, align 8
-  call void @finalize_allocatable__Array_1_StructType__tt_4(%array.1* %62)
+  %67 = load %array.1*, %array.1** %arr_01, align 8
+  call void @finalize_allocatable__Array_1_StructType__tt_4(%array.1* %67)
   br label %Finalize_Variable_arr_02
 
 Finalize_Variable_arr_02:                         ; preds = %Finalize_Variable_arr_01
-  %63 = load %array.1.0*, %array.1.0** %arr_02, align 8
-  call void @finalize_allocatable__Array_1_i32(%array.1.0* %63)
+  %68 = load %array.1.0*, %array.1.0** %arr_02, align 8
+  call void @finalize_allocatable__Array_1_i32(%array.1.0* %68)
   br label %Finalize_Variable_arr_03
 
 Finalize_Variable_arr_03:                         ; preds = %Finalize_Variable_arr_02
-  %64 = load i32*, i32** %arr_03, align 8
-  %65 = bitcast i32* %64 to i8*
-  call void @_lfortran_free_alloc(i8* %1, i8* %65)
+  %69 = load i32*, i32** %arr_03, align 8
+  %70 = bitcast i32* %69 to i8*
+  call void @_lfortran_free_alloc(i8* %1, i8* %70)
   br label %Finalize_Variable_arr_04
 
 Finalize_Variable_arr_04:                         ; preds = %Finalize_Variable_arr_03
-  %66 = load %array.1.1*, %array.1.1** %arr_04, align 8
-  call void @finalize_allocatable__Array_1_str(%array.1.1* %66)
+  %71 = load %array.1.1*, %array.1.1** %arr_04, align 8
+  call void @finalize_allocatable__Array_1_str(%array.1.1* %71)
   br label %Finalize_Variable_arr_05
 
 Finalize_Variable_arr_05:                         ; preds = %Finalize_Variable_arr_04
-  %67 = getelementptr %string_descriptor, %string_descriptor* %arr_05, i32 0, i32 0
-  %68 = load i8*, i8** %67, align 8
-  call void @_lfortran_free_alloc(i8* %0, i8* %68)
-  %69 = ptrtoint %string_descriptor* %arr_05 to i64
-  %70 = icmp ne i64 %69, 0
-  br i1 %70, label %then, label %else
+  %72 = getelementptr %string_descriptor, %string_descriptor* %arr_05, i32 0, i32 0
+  %73 = load i8*, i8** %72, align 8
+  call void @_lfortran_free_alloc(i8* %0, i8* %73)
+  %74 = ptrtoint %string_descriptor* %arr_05 to i64
+  %75 = icmp ne i64 %74, 0
+  br i1 %75, label %then, label %else
 
 then:                                             ; preds = %Finalize_Variable_arr_05
   br label %ifcont
@@ -223,41 +235,33 @@ ifcont:                                           ; preds = %else, %then
   br label %Finalize_Variable_arr_06
 
 Finalize_Variable_arr_06:                         ; preds = %ifcont
-  %71 = load %array.1.0*, %array.1.0** %arr_06, align 8
-  call void @finalize_allocatable__Array_1_i32(%array.1.0* %71)
+  %76 = load %array.1.0*, %array.1.0** %arr_06, align 8
+  call void @finalize_allocatable__Array_1_i32(%array.1.0* %76)
   br label %Finalize_Variable_arr_07
 
 Finalize_Variable_arr_07:                         ; preds = %Finalize_Variable_arr_06
-  %72 = getelementptr %string_descriptor, %string_descriptor* %arr_07, i32 0, i32 0
-  %73 = load i8*, i8** %72, align 8
-  call void @_lfortran_free_alloc(i8* %0, i8* %73)
+  %77 = getelementptr %string_descriptor, %string_descriptor* %arr_07, i32 0, i32 0
+  %78 = load i8*, i8** %77, align 8
+  call void @_lfortran_free_alloc(i8* %0, i8* %78)
   br label %Finalize_Variable_arr_08
 
 Finalize_Variable_arr_08:                         ; preds = %Finalize_Variable_arr_07
-  %74 = load %array.1.1*, %array.1.1** %arr_08, align 8
-  call void @finalize_allocatable__Array_1_str(%array.1.1* %74)
-  br label %Finalize_Variable_arr_09
-
-Finalize_Variable_arr_09:                         ; preds = %Finalize_Variable_arr_08
-  %75 = ptrtoint i32* %61 to i64
-  %76 = icmp ne i64 %75, 0
-  br i1 %76, label %then6, label %else7
-
-then6:                                            ; preds = %Finalize_Variable_arr_09
-  %77 = bitcast i32* %61 to i8*
-  call void @_lfortran_free_alloc(i8* %0, i8* %77)
-  br label %ifcont8
-
-else7:                                            ; preds = %Finalize_Variable_arr_09
-  br label %ifcont8
-
-ifcont8:                                          ; preds = %else7, %then6
+  %79 = load %array.1.1*, %array.1.1** %arr_08, align 8
+  call void @finalize_allocatable__Array_1_str(%array.1.1* %79)
+  %80 = bitcast { i8*, i8* }* %arena_mark to i8*
+  call void @_lfortran_arena_restore(i8* %80)
   ret void
 }
 
 declare i8* @_lfortran_malloc_alloc(i8*, i64)
 
 declare i8* @_lfortran_get_default_allocator()
+
+; Function Attrs: nounwind
+declare void @_lfortran_arena_save(i8*) #0
+
+; Function Attrs: nounwind
+declare i8* @_lfortran_arena_alloc(i64) #0
 
 define internal void @finalize_allocatable__Array_1_StructType__tt_4(%array.1* %0) {
 entry:
@@ -439,6 +443,11 @@ ifcont:                                           ; preds = %else, %then
   ret void
 }
 
+; Function Attrs: nounwind
+declare void @_lfortran_arena_restore(i8*) #0
+
 declare void @_lpython_call_initial_functions(i32, i8**)
 
 declare void @_lfortran_internal_alloc_finalize()
+
+attributes #0 = { nounwind }

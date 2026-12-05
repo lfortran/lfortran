@@ -48,6 +48,37 @@ class ReplaceIntrinsicFunctions: public ASR::BaseExprReplacer<ReplaceIntrinsicFu
         index_kind(index_kind_) {}
 
 
+    static ASR::expr_t* strip_redundant_string_trim(ASR::expr_t* expr) {
+        while (expr != nullptr && ASR::is_a<ASR::IntrinsicElementalFunction_t>(*expr)) {
+            auto* fn = ASR::down_cast<ASR::IntrinsicElementalFunction_t>(expr);
+            if (fn->m_intrinsic_id == static_cast<int64_t>(ASRUtils::IntrinsicElementalFunctions::StringTrim)
+                    && fn->n_args == 1
+                    && fn->m_args[0] != nullptr) {
+                ASR::ttype_t* arg_type = ASRUtils::expr_type(fn->m_args[0]);
+                // Restrict to kind=1 characters: StringCompare lowering
+                // ignores trailing 1-byte ASCII blanks, not multi-byte
+                // (e.g. kind=4 UCS-4) blanks.
+                if (ASRUtils::is_character(*arg_type)
+                        && ASRUtils::extract_kind_from_ttype_t(arg_type) == 1
+                        && !ASRUtils::is_unlimited_polymorphic_type(fn->m_args[0])) {
+                    expr = fn->m_args[0];
+                    continue;
+                }
+            }
+            break;
+        }
+        return expr;
+    }
+
+    void replace_StringCompare(ASR::StringCompare_t* x) {
+        // Fortran character relational comparisons ignore trailing blanks
+        // (F2018 10.1.5.5.1), so trim() on either operand is redundant and
+        // stripping it avoids allocating temporary trimmed strings.
+        x->m_left = strip_redundant_string_trim(x->m_left);
+        x->m_right = strip_redundant_string_trim(x->m_right);
+        ASR::BaseExprReplacer<ReplaceIntrinsicFunctions>::replace_StringCompare(x);
+    }
+
     void replace_IntrinsicImpureFunction(ASR::IntrinsicImpureFunction_t* x) {
         ASRUtils::instantiate_impure_function instantiate_function =
             ASRUtils::IntrinsicImpureFunctionRegistry::get_instantiate_function(

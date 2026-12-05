@@ -542,6 +542,11 @@ filename = "errors/cpp8.f90"
 asr_preprocess = true
 
 [[test]]
+filename = "errors/cpp9.f90"
+options = "--cpp"
+continue_compilation = true
+
+[[test]]
 filename = "errors/cpp_err1.f90"
 asr_preprocess = true
 
@@ -709,6 +714,33 @@ filename = "errors/cpp_err45.f90"
 asr_preprocess = true
 
 [[test]]
+filename = "errors/cpp_err40.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "errors/line_directive_01.f90"
+asr = true
+asr_preprocess = true
+
+[[test]]
+filename = "errors/line_directive_02.f90"
+options = "--continue-compilation"
+asr = true
+asr_preprocess = true
+
+[[test]]
+filename = "errors/line_directive_03.f90"
+run = true
+
+[[test]]
+filename = "errors/line_directive_04.f90"
+run = true
+
+[[test]]
+filename = "errors/line_directive_05.f90"
+run_with_dbg = true
+
+[[test]]
 filename = "warnings/cpp_warn1.f90"
 asr_preprocess = true
 
@@ -722,6 +754,11 @@ asr_preprocess = true
 
 [[test]]
 filename = "warnings/cpp_warn4.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "../integration_tests/cpp_pre_100.f90"
+ast = true
 asr_preprocess = true
 
 [[test]]
@@ -758,6 +795,21 @@ options = "-E"
 filename = "warnings/cpp_preprocess_only_warn2.f90"
 run = true
 options = "-E --no-warnings"
+
+[[test]]
+filename = "cpp_preprocess_only_lines1.F90"
+run = true
+options = "-E"
+
+[[test]]
+filename = "cpp_preprocess_only_lines2.F90"
+run = true
+options = "-E"
+
+[[test]]
+filename = "cpp_preprocess_only_lines3.F"
+run = true
+options = "--fixed-form -E"
 
 [[test]]
 filename = "warnings/cpp_include_warn1.f90"

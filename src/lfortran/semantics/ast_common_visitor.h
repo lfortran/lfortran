@@ -9537,9 +9537,10 @@ public:
         ASR::ttype_t* array = nullptr;
         if (array_type->m_physical_type ==
                 ASR::array_physical_typeType::AssumedRankArray) {
-            array = ASRUtils::TYPE(ASR::make_Array_t(al, loc, element_type,
-                nullptr, 0, ASR::array_physical_typeType::AssumedRankArray,
-                array_type->m_memory_space));
+            array = ASRUtils::make_Array_t_util(al, loc, element_type,
+                nullptr, 0, abi, is_argument,
+                ASR::array_physical_typeType::AssumedRankArray, true, false,
+                true, array_type->m_memory_space);
         } else {
             // An assumed-size array is the only array without its last
             // extent that is not a descriptor.
@@ -15437,9 +15438,9 @@ public:
             }
 
             if (is_assumed_rank) {
-                type = ASRUtils::TYPE(ASR::make_Array_t(al, loc, type,
-                    nullptr, 0,
-                    ASR::array_physical_typeType::AssumedRankArray, ASR::memory_spaceType::Global));
+                type = ASRUtils::make_Array_t_util(
+                    al, loc, type, nullptr, 0, abi, is_argument,
+                    ASR::array_physical_typeType::AssumedRankArray);
             } else {
                 type = ASRUtils::make_Array_t_util(
                     al, loc, type, dims.p, dims.size(), abi, is_argument,
@@ -32166,6 +32167,17 @@ public:
             if (ASRUtils::extract_value(str->m_len, len) && len == 1) {
                 str->m_physical_type = ASR::CChar;
             }
+        }
+        // An assumed-length or deferred-length (allocatable or pointer)
+        // dummy of a BIND(C) procedure is passed as a C descriptor that
+        // carries its length (ASRUtils::is_bindc_string_dummy_with_descriptor
+        // for a scalar, an explicit-shape or an assumed-size array; the
+        // array descriptor for the others), so its characters are a
+        // DescriptorString like any other such dummy's.
+        if (is_argument && abi == ASR::BindC &&
+                (str->m_len_kind == ASR::AssumedLength ||
+                 str->m_len_kind == ASR::DeferredLength)) {
+            str->m_physical_type = ASR::DescriptorString;
         }
 
     // Check CChar length

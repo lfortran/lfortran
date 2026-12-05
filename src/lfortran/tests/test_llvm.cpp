@@ -1407,6 +1407,53 @@ end module
         }, false, true);
 }
 
+TEST_CASE("LLVM gives unexported private module procedures internal linkage under --fast") {
+    std::string source = R"(module priv_linkage_m
+implicit none
+private
+public :: pub_fn, gen_iface
+
+interface gen_iface
+    module procedure exported_priv_fn
+end interface
+
+contains
+    integer function helper_priv_fn(x) result(y)
+        integer, intent(in) :: x
+        y = x * 2 + 1
+    end function
+
+    integer function exported_priv_fn(x) result(y)
+        integer, intent(in) :: x
+        y = helper_priv_fn(x) + 3
+    end function
+
+    integer function pub_fn(x) result(y)
+        integer, intent(in) :: x
+        y = helper_priv_fn(x) + exported_priv_fn(x)
+    end function
+end module
+)";
+    std::vector<std::pair<std::string, std::string>> procedures = {
+        {"helper_priv_fn", "_priv_linkage_m_helper_priv_fn"},
+        {"exported_priv_fn", "_priv_linkage_m_exported_priv_fn"},
+        {"pub_fn", "_priv_linkage_m_pub_fn"}};
+    inspect_definitions(source, true, procedures,
+        [&](const std::string &procedure, llvm::Function &fn) {
+            CAPTURE(procedure);
+            if (procedure == "helper_priv_fn") {
+                CHECK(fn.hasInternalLinkage());
+            } else {
+                CHECK(fn.hasExternalLinkage());
+            }
+        });
+    inspect_definitions(source, false, procedures,
+        [&](const std::string &procedure, llvm::Function &fn) {
+            CAPTURE(procedure);
+            CHECK(fn.hasExternalLinkage());
+        });
+}
+
 TEST_CASE("LLVM rank-one SIZE avoids a runtime rank loop") {
     std::string source = R"(module size_calls
 implicit none
@@ -1710,6 +1757,60 @@ end module
         "mvbits:frompos mvbits:len mvbits:topos ";
     CHECK(noalias_parameters(source, true, procedures) == expected);
     CHECK(noalias_parameters(source, false, procedures).empty());
+}
+
+TEST_CASE("LLVM nocapture and readonly dummy arguments under --fast") {
+    std::string source = R"(module nocapture_readonly_ir_m
+implicit none
+contains
+subroutine work(x_in, x_out, x_tgt)
+    integer, intent(in) :: x_in
+    integer, intent(out) :: x_out
+    integer, intent(in), target :: x_tgt
+    x_out = x_in + x_tgt
+end subroutine
+end module
+)";
+    auto has_nocapture = [](const llvm::Argument &arg) {
+#if LLVM_VERSION_MAJOR >= 21
+        return arg.hasAttribute(llvm::Attribute::Captures) &&
+            arg.getAttribute(llvm::Attribute::Captures).getCaptureInfo() ==
+                llvm::CaptureInfo::none();
+#else
+        return arg.hasNoCaptureAttr();
+#endif
+    };
+    const std::vector<std::pair<std::string, std::string>> procedures = {
+        {"work", "work"},
+    };
+    for (bool fast : {true, false}) {
+        CAPTURE(fast);
+        bool saw_x_in = false;
+        bool saw_x_out = false;
+        bool saw_x_tgt = false;
+        inspect_definitions(source, fast, procedures,
+            [&](const std::string &, llvm::Function &fn) {
+                for (llvm::Argument &arg : fn.args()) {
+                    std::string name = arg.getName().str();
+                    if (name == "x_in") {
+                        saw_x_in = true;
+                        CHECK(has_nocapture(arg) == fast);
+                        CHECK(arg.hasAttribute(llvm::Attribute::ReadOnly) == fast);
+                    } else if (name == "x_out") {
+                        saw_x_out = true;
+                        CHECK(has_nocapture(arg) == fast);
+                        CHECK(!arg.hasAttribute(llvm::Attribute::ReadOnly));
+                    } else if (name == "x_tgt") {
+                        saw_x_tgt = true;
+                        CHECK(!has_nocapture(arg));
+                        CHECK(!arg.hasAttribute(llvm::Attribute::ReadOnly));
+                    }
+                }
+            });
+        CHECK(saw_x_in);
+        CHECK(saw_x_out);
+        CHECK(saw_x_tgt);
+    }
 }
 
 static void enable_fast_safe(CompilerOptions &co) {
@@ -2779,6 +2880,118 @@ end module
         }, false, true);
 }
 
+TEST_CASE("LLVM TBAA descriptor pointer slots hoist out of loops under --fast") {
+    std::string source = R"(module tbaa_ptr_slots_m
+implicit none
+type :: box_t
+    real(8), pointer :: arr(:) => null()
+    real(8) :: scale
+end type
+type(box_t), pointer :: gbox => null()
+contains
+subroutine add_ptr_dummy(p, x, n)
+    integer, intent(in) :: n
+    real(8), pointer, intent(inout) :: p(:)
+    real(8), intent(in) :: x(n)
+    integer :: i
+    do i = 1, n
+        p(i) = p(i) + x(i)
+    end do
+end subroutine
+
+subroutine add_alloc_dummy(a, x, n)
+    integer, intent(in) :: n
+    real(8), allocatable, intent(inout) :: a(:)
+    real(8), intent(in) :: x(n)
+    integer :: i
+    do i = 1, n
+        a(i) = a(i) + x(i)
+    end do
+end subroutine
+
+subroutine add_struct_ptr_dummy(b, x, n)
+    integer, intent(in) :: n
+    type(box_t), pointer, intent(inout) :: b
+    real(8), intent(in) :: x(n)
+    integer :: i
+    do i = 1, n
+        b%arr(i) = b%arr(i) + b%scale * x(i)
+    end do
+end subroutine
+
+subroutine add_local_ptr(tgt, x, n)
+    integer, intent(in) :: n
+    real(8), target, intent(inout) :: tgt(n)
+    real(8), intent(in) :: x(n)
+    real(8), pointer :: lp(:)
+    integer :: i
+    lp => tgt
+    do i = 1, n
+        lp(i) = lp(i) + x(i)
+    end do
+end subroutine
+
+subroutine add_global_struct_ptr(x, n)
+    integer, intent(in) :: n
+    real(8), intent(in) :: x(n)
+    integer :: i
+    do i = 1, n
+        gbox%arr(i) = gbox%arr(i) + gbox%scale * x(i)
+    end do
+end subroutine
+end module
+)";
+    std::vector<std::pair<std::string, std::string>> procedures = {
+        {"add_ptr_dummy", "_m_add_ptr_dummy"},
+        {"add_alloc_dummy", "_m_add_alloc_dummy"},
+        {"add_struct_ptr_dummy", "_m_add_struct_ptr_dummy"},
+        {"add_local_ptr", "_m_add_local_ptr"},
+        {"add_global_struct_ptr", "_m_add_global_struct_ptr"}};
+
+    std::string accesses = tbaa_accesses(source, true, procedures);
+    for (const auto &entry: procedures) {
+        INFO(entry.first);
+        CHECK(accesses.find(entry.first + ":load pointer:descriptor;") !=
+            std::string::npos);
+    }
+    CHECK(tbaa_accesses(source, false, procedures).empty());
+
+    inspect_definitions(source, true, procedures,
+        [&](const std::string &procedure, llvm::Function &fn) {
+            llvm::DominatorTree dominators(fn);
+            llvm::LoopInfo loops(dominators);
+            size_t descriptor_loads = 0;
+            size_t loop_stores = 0;
+            for (llvm::BasicBlock &block: fn) {
+                for (llvm::Instruction &inst: block) {
+                    if (auto *store = llvm::dyn_cast<llvm::StoreInst>(&inst)) {
+                        if (loops.getLoopFor(&block) &&
+                                store->getValueOperand()->getType()->isFPOrFPVectorTy()) {
+                            loop_stores++;
+                        }
+                    }
+                    auto *load = llvm::dyn_cast<llvm::LoadInst>(&inst);
+                    if (!load) continue;
+                    llvm::MDNode *tag = load->getMetadata(
+                        llvm::LLVMContext::MD_tbaa);
+                    if (!tag) continue;
+                    auto *type = llvm::cast<llvm::MDNode>(tag->getOperand(1));
+                    auto *name = llvm::cast<llvm::MDString>(type->getOperand(0));
+                    if (name->getString() == "descriptor") {
+                        descriptor_loads++;
+                        INFO(procedure);
+                        CHECK(loops.getLoopFor(load->getParent()) == nullptr);
+                    }
+                }
+            }
+            INFO(procedure);
+            CHECK(loop_stores > 0);
+            if (procedure != "add_local_ptr") {
+                CHECK(descriptor_loads > 0);
+            }
+        }, false, true);
+}
+
 TEST_CASE("LLVM private array function result slots") {
     std::string source = R"(module private_result_m
 implicit none
@@ -3055,6 +3268,7 @@ std::string noalias_allocators(const std::string &source, bool fast,
     inspect_definitions(source, fast, {procedure},
         [&](const std::string &, llvm::Function &fn) {
             for (const char *name: {"_lfortran_malloc_alloc",
+                    "_lfortran_arena_alloc",
                     "_lfortran_realloc_alloc",
                     "_lfortran_get_default_allocator"}) {
                 llvm::Function *f = fn.getParent()->getFunction(name);
@@ -3201,6 +3415,7 @@ end module
     std::string expected =
         "automatic:load float:data; "
         "automatic:store float:data; "
+        "equivalenced:load pointer:descriptor; "
         "equivalenced:store i32:data; "
         "equivalenced:store i64:descriptor; "
         "equivalenced:store i8:descriptor; "
@@ -3208,7 +3423,7 @@ end module
         "fixed:load i32:data; "
         "fixed:store i32:data; ";
     std::string expected_shape_load = expected;
-    expected_shape_load.insert(expected_shape_load.find("equivalenced:store"),
+    expected_shape_load.insert(expected_shape_load.find("equivalenced:load pointer"),
         "equivalenced:load i32:data; ");
     std::string accesses = tbaa_accesses(source, true, procedures);
     CHECK((accesses == expected || accesses == expected_shape_load));
@@ -3273,10 +3488,10 @@ end module
                 CHECK(shape_stores == 1);
             });
     }
-    // The storage of an automatic array comes from _lfortran_malloc_alloc,
+    // The storage of an automatic array comes from _lfortran_arena_alloc,
     // which returns fresh memory; realloc may return its argument.
     CHECK(noalias_allocators(source, true, procedures[0]) ==
-        "_lfortran_malloc_alloc ");
+        "_lfortran_arena_alloc ");
     CHECK(noalias_allocators(source, false, procedures[0]).empty());
 }
 
@@ -11443,7 +11658,186 @@ end module
     }
 #endif
 }
+
+TEST_CASE("Real math intrinsics lower to LLVM intrinsics and CSE under --fast") {
+    const std::string source = R"(
+module math_intr_mod
+    implicit none
+contains
+    subroutine eval_r4(x, a, b, c, d, e)
+        real(4), intent(in) :: x
+        real(4), intent(out) :: a, b, c, d, e
+        a = log(x)
+        b = log10(x) + log10(x)
+        c = sin(x)
+        d = cos(x)
+        e = trunc(x)
+    end subroutine
+
+    subroutine eval_r8(x, a, b, c, d, e)
+        real(8), intent(in) :: x
+        real(8), intent(out) :: a, b, c, d, e
+        a = log(x)
+        b = log10(x) + log10(x)
+        c = sin(x)
+        d = cos(x)
+        e = trunc(x)
+    end subroutine
+end module
+)";
+    auto compile_and_check = [&](bool fast) {
+        Allocator al(64*1024);
+        LCompilers::diag::Diagnostics diagnostics;
+        CompilerOptions co;
+        co.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
+        co.platform = LCompilers::get_platform();
+        co.po.fast = fast;
+        LCompilers::LFortran::AST::TranslationUnit_t* tu = TRY(
+            LCompilers::LFortran::parse(al, source, diagnostics, co));
+        LCompilers::LocationManager lm;
+        LCompilers::LocationManager::FileLocations file;
+        file.in_filename = "math_intr_mod.f90";
+        lm.files.push_back(file);
+        lm.file_ends.push_back(LCompilers::LFortran::source_offset(source.size()));
+        LCompilers::ASR::TranslationUnit_t* asr = TRY(
+            LCompilers::LFortran::ast_to_asr(al, *tu, diagnostics, nullptr, false,
+                co, lm));
+        LCompilers::LLVMEvaluator e(co);
+        LCompilers::PassManager lpm;
+        lpm.use_default_passes();
+        LCompilers::Result<std::unique_ptr<LCompilers::LLVMModule>>
+            res = LCompilers::asr_to_llvm(*asr, diagnostics, e.get_context(),
+                e.get_target_config(), al, lpm, co, "", "", "", lm);
+        REQUIRE(res.ok);
+        if (fast) {
+            e.opt(*res.result->m_m);
+        }
+
+        auto check_fn = [&](const std::string &suffix) {
+            llvm::Function *fn = nullptr;
+            for (llvm::Function &f : *res.result->m_m) {
+                std::string name = f.getName().str();
+                if (!f.isDeclaration() && name.size() >= suffix.size()
+                        && name.compare(name.size() - suffix.size(), suffix.size(), suffix) == 0) {
+                    fn = &f;
+                }
+            }
+            REQUIRE(fn != nullptr);
+            int n_log = 0, n_log10 = 0, n_sin = 0, n_cos = 0, n_trunc = 0, n_rt = 0;
+            for (llvm::BasicBlock &bb : *fn) {
+                for (llvm::Instruction &inst : bb) {
+                    if (auto *call = llvm::dyn_cast<llvm::CallInst>(&inst)) {
+                        if (llvm::Function *callee = call->getCalledFunction()) {
+                            auto id = callee->getIntrinsicID();
+                            if (id == llvm::Intrinsic::log) n_log++;
+                            else if (id == llvm::Intrinsic::log10) n_log10++;
+                            else if (id == llvm::Intrinsic::sin) n_sin++;
+                            else if (id == llvm::Intrinsic::cos) n_cos++;
+                            else if (id == llvm::Intrinsic::trunc) n_trunc++;
+                            else if (callee->getName().str().rfind("_lfortran_", 0) == 0
+                                    || callee->getName().str().rfind("_lcompilers_", 0) == 0) {
+                                n_rt++;
+                            }
+                        }
+                    }
+                }
+            }
+            CAPTURE(fast);
+            CAPTURE(suffix);
+            CHECK(n_log == 1);
+            CHECK(n_log10 == (fast ? 1 : 2));
+            CHECK(n_sin == 1);
+            CHECK(n_cos == 1);
+            CHECK(n_trunc == 1);
+            CHECK(n_rt == 0);
+        };
+        check_fn("eval_r4");
+        check_fn("eval_r8");
+    };
+    compile_and_check(false);
+    compile_and_check(true);
+}
 #endif
+
+TEST_CASE("LLVM stack-allocates zero-length fixed strings and marks str_compare readonly") {
+    std::string source = R"(module string_zero_len_opt_m
+implicit none
+contains
+integer function zero_len_local() result(r)
+    character(len=0) :: empty
+    r = len(empty)
+end function
+integer function compare_strings(a, b) result(r)
+    character(len=*), intent(in) :: a, b
+    if (a == b) then
+        r = 1
+    else
+        r = 0
+    end if
+end function
+end module
+)";
+    Allocator al(64*1024);
+    LCompilers::diag::Diagnostics diagnostics;
+    CompilerOptions co;
+    co.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
+    co.platform = LCompilers::get_platform();
+    LCompilers::LFortran::AST::TranslationUnit_t* tu = TRY(
+        LCompilers::LFortran::parse(al, source, diagnostics, co));
+    LCompilers::LocationManager lm;
+    LCompilers::LocationManager::FileLocations file;
+    file.in_filename = "string_zero_len_opt.f90";
+    lm.files.push_back(file);
+    lm.file_ends.push_back(LCompilers::LFortran::source_offset(source.size()));
+    LCompilers::ASR::TranslationUnit_t* asr = TRY(
+        LCompilers::LFortran::ast_to_asr(al, *tu, diagnostics, nullptr, false,
+            co, lm));
+    LCompilers::LLVMEvaluator e(co);
+    LCompilers::PassManager lpm;
+    lpm.use_default_passes();
+    LCompilers::Result<std::unique_ptr<LCompilers::LLVMModule>>
+        res = LCompilers::asr_to_llvm(*asr, diagnostics, e.get_context(),
+            e.get_target_config(), al, lpm, co, "", "", "", lm);
+    REQUIRE(res.ok);
+
+    llvm::Module &mod = *res.result->m_m;
+    llvm::Function *zero_len_fn = nullptr;
+    for (llvm::Function &f : mod) {
+        std::string name = f.getName().str();
+        if (!f.isDeclaration() && name.size() >= 14
+                && name.compare(name.size() - 14, 14, "zero_len_local") == 0) {
+            zero_len_fn = &f;
+        }
+    }
+    REQUIRE(zero_len_fn != nullptr);
+
+    unsigned malloc_calls = 0;
+    unsigned free_calls = 0;
+    for (llvm::BasicBlock &bb : *zero_len_fn) {
+        for (llvm::Instruction &inst : bb) {
+            auto *call = llvm::dyn_cast<llvm::CallInst>(&inst);
+            if (!call) continue;
+            llvm::Function *callee = call->getCalledFunction();
+            if (!callee) continue;
+            std::string callee_name = callee->getName().str();
+            if (callee_name.rfind("_lfortran_malloc", 0) == 0) {
+                malloc_calls++;
+            } else if (callee_name.rfind("_lfortran_free", 0) == 0) {
+                free_calls++;
+            }
+        }
+    }
+    CHECK(malloc_calls == 0);
+    CHECK(free_calls == 0);
+
+    llvm::Function *strcmp_fn = mod.getFunction("str_compare");
+    REQUIRE(strcmp_fn != nullptr);
+    CHECK(strcmp_fn->onlyReadsMemory());
+    CHECK(strcmp_fn->doesNotThrow());
+#if LLVM_VERSION_MAJOR >= 9
+    CHECK(strcmp_fn->hasFnAttribute(llvm::Attribute::WillReturn));
+#endif
+}
 #endif // __EMSCRIPTEN__
 
 TEST_CASE("FortranEvaluator a procedure cell allocates a notebook array") {

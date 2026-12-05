@@ -543,6 +543,25 @@ static inline void verify_args(const ASR::IntrinsicElementalFunction_t& x,
         loc, diagnostics);
 }
 
+static inline ASR::expr_t* instantiate_llvm_real_intrinsic_or_runtime(
+        Allocator &al, const Location &loc, SymbolTable *scope,
+        IntrinsicElementalFunctions intrinsic_id, const std::string &lc_rt_name,
+        ASR::ttype_t *arg_type, ASR::ttype_t *return_type,
+        Vec<ASR::call_arg_t> &new_args, int64_t overload_id, int index_kind) {
+    if (is_real(*arg_type)) {
+        int kind = ASRUtils::extract_kind_from_ttype_t(arg_type);
+        if (kind == 4 || kind == 8) {
+            Vec<ASR::expr_t *> args; args.reserve(al, 1);
+            args.push_back(al, new_args[0].m_value);
+            return EXPR(ASR::make_IntrinsicElementalFunction_t(al, loc,
+                static_cast<int64_t>(intrinsic_id),
+                args.p, 1, overload_id, return_type, nullptr));
+        }
+    }
+    return instantiate_functions(al, loc, scope,
+        lc_rt_name, arg_type, return_type, new_args, overload_id, index_kind);
+}
+
 } // namespace UnaryIntrinsicFunction
 
 // MSVC long double is double and its CRT has no erfl/tgammal/lgammal/log10l.
@@ -589,7 +608,7 @@ inline long double host_log10l(long double x) {
 // `eval_X` is the name of the function in the `std` namespace for compile
 //  numerical time evaluation
 // `lc_rt_name` is the name that we use in the C runtime library
-#define create_unary_function(X, eval_X, lc_rt_name)                            \
+#define create_unary_function(X, eval_X, lc_rt_name, use_llvm_intrinsic)        \
 namespace X {                                                                   \
     static inline ASR::expr_t *eval_##X(Allocator &al, const Location &loc,     \
             ASR::ttype_t *t, Vec<ASR::expr_t*> &args,                           \
@@ -648,17 +667,23 @@ namespace X {                                                                   
             Vec<ASR::ttype_t*> &arg_types, ASR::ttype_t *return_type,           \
             Vec<ASR::call_arg_t> &new_args, int64_t overload_id,                \
             int index_kind) {                                                   \
-        return UnaryIntrinsicFunction::instantiate_functions(al, loc, scope,    \
-            #lc_rt_name, arg_types[0], return_type, new_args, overload_id,      \
-            index_kind);                                                        \
+        if constexpr (use_llvm_intrinsic) {                                     \
+            return UnaryIntrinsicFunction::instantiate_llvm_real_intrinsic_or_runtime( \
+                al, loc, scope, IntrinsicElementalFunctions::X, #lc_rt_name,    \
+                arg_types[0], return_type, new_args, overload_id, index_kind);  \
+        } else {                                                                \
+            return UnaryIntrinsicFunction::instantiate_functions(al, loc, scope,\
+                #lc_rt_name, arg_types[0], return_type, new_args, overload_id,  \
+                index_kind);                                                    \
+        }                                                                       \
     }                                                                           \
 } // namespace X
 
-create_unary_function(Trunc, trunc, trunc)
-create_unary_function(Gamma, tgamma, gamma)
-create_unary_function(LogGamma, lgamma, log_gamma)
-create_unary_function(Log10, log10, log10)
-create_unary_function(Erf, erf, erf)
+create_unary_function(Trunc, trunc, trunc, true)
+create_unary_function(Gamma, tgamma, gamma, false)
+create_unary_function(LogGamma, lgamma, log_gamma, false)
+create_unary_function(Log10, log10, log10, true)
+create_unary_function(Erf, erf, erf, false)
 
 namespace Erfc {
     static inline ASR::expr_t *eval_Erfc(Allocator &al, const Location &loc,
@@ -827,7 +852,7 @@ namespace Fix {
 // `lcompilers_name` is the name that we use in the C runtime library
 // Kind 10 stores a pointer in RealConstant::m_r: it is folded with the long
 // double variant of `stdeval`.
-#define create_trig(X, stdeval, lcompilers_name)                                \
+#define create_trig(X, stdeval, lcompilers_name, use_llvm_intrinsic)            \
 namespace X {                                                                   \
     static inline ASR::expr_t *eval_##X(Allocator &al, const Location &loc,     \
             ASR::ttype_t *t, Vec<ASR::expr_t*>& args,                           \
@@ -877,24 +902,30 @@ namespace X {                                                                   
             Vec<ASR::call_arg_t>& new_args,int64_t overload_id,                 \
             int index_kind)  {                                                  \
         ASR::ttype_t* arg_type = arg_types[0];                                  \
-        return UnaryIntrinsicFunction::instantiate_functions(al, loc, scope,    \
-            #lcompilers_name, arg_type, return_type, new_args, overload_id,     \
-            index_kind);                                                        \
+        if constexpr (use_llvm_intrinsic) {                                     \
+            return UnaryIntrinsicFunction::instantiate_llvm_real_intrinsic_or_runtime( \
+                al, loc, scope, IntrinsicElementalFunctions::X, #lcompilers_name, \
+                arg_type, return_type, new_args, overload_id, index_kind);      \
+        } else {                                                                \
+            return UnaryIntrinsicFunction::instantiate_functions(al, loc, scope,\
+                #lcompilers_name, arg_type, return_type, new_args, overload_id, \
+                index_kind);                                                    \
+        }                                                                       \
     }                                                                           \
 } // namespace X
 
-create_trig(Sin, sin, sin)
-create_trig(Cos, cos, cos)
-create_trig(Tan, tan, tan)
-create_trig(Asin, asin, asin)
-create_trig(Acos, acos, acos)
-create_trig(Atan, atan, atan)
-create_trig(Sinh, sinh, sinh)
-create_trig(Cosh, cosh, cosh)
-create_trig(Tanh, tanh, tanh)
-create_trig(Asinh, asinh, asinh)
-create_trig(Acosh, acosh, acosh)
-create_trig(Atanh, atanh, atanh)
+create_trig(Sin, sin, sin, true)
+create_trig(Cos, cos, cos, true)
+create_trig(Tan, tan, tan, false)
+create_trig(Asin, asin, asin, false)
+create_trig(Acos, acos, acos, false)
+create_trig(Atan, atan, atan, false)
+create_trig(Sinh, sinh, sinh, false)
+create_trig(Cosh, cosh, cosh, false)
+create_trig(Tanh, tanh, tanh, false)
+create_trig(Asinh, asinh, asinh, false)
+create_trig(Acosh, acosh, acosh, false)
+create_trig(Atanh, atanh, atanh, false)
 
 namespace Log {
     static inline ASR::expr_t *eval_Log(Allocator &al, const Location &loc,
@@ -966,10 +997,9 @@ namespace Log {
             Vec<ASR::ttype_t*>& arg_types, ASR::ttype_t *return_type,
             Vec<ASR::call_arg_t>& new_args,int64_t overload_id,
             int index_kind)  {
-        ASR::ttype_t* arg_type = arg_types[0];
-        return UnaryIntrinsicFunction::instantiate_functions(al, loc, scope,
-            "log", arg_type, return_type, new_args, overload_id,
-            index_kind);
+        return UnaryIntrinsicFunction::instantiate_llvm_real_intrinsic_or_runtime(
+            al, loc, scope, IntrinsicElementalFunctions::Log, "log",
+            arg_types[0], return_type, new_args, overload_id, index_kind);
     }
 }
 
