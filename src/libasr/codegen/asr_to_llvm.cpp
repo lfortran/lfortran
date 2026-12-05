@@ -18039,10 +18039,19 @@ public:
             bool is_dest_allocatable = ASRUtils::is_allocatable(asr_target_type)
                 || (ASR::is_a<ASR::StructInstanceMember_t>(*x.m_target)
                     && !ASRUtils::is_inline_character_struct_member(x.m_target));
+            bool dest_always_nonnull = false;
+            if (!is_dest_allocatable && ASR::is_a<ASR::Var_t>(*x.m_target)) {
+                ASR::symbol_t* sym = ASRUtils::symbol_get_past_external(
+                    ASR::down_cast<ASR::Var_t>(x.m_target)->m_v);
+                if (ASR::is_a<ASR::Variable_t>(*sym)) {
+                    dest_always_nonnull = LLVMFinalize::is_stack_allocated_fixed_string(
+                        ASR::down_cast<ASR::Variable_t>(sym));
+                }
+            }
             llvm_utils->lfortran_str_copy(target, value,
                 ASR::down_cast<ASR::String_t>(ASRUtils::extract_type(asr_target_type)),
                 ASR::down_cast<ASR::String_t>(ASRUtils::extract_type(asr_value_type)),
-                is_dest_allocatable);
+                is_dest_allocatable, dest_always_nonnull);
             tmp = nullptr;
             return;
         }
