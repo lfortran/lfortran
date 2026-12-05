@@ -6,8 +6,8 @@ program intrinsics_isnan_01
     integer, parameter :: sp = kind(1.0)
     integer, parameter :: dp = kind(1.0d0)
 
-    real(sp) :: s_qnan, s_snan, s_pinf, s_ninf, s_zero, s_nzero, s_norm
-    real(dp) :: d_qnan, d_snan, d_pinf, d_ninf, d_zero, d_nzero, d_norm
+    real(sp) :: s_qnan, s_snan, s_pinf, s_ninf, s_zero, s_nzero, s_norm, s_neg
+    real(dp) :: d_qnan, d_snan, d_pinf, d_ninf, d_zero, d_nzero, d_norm, d_neg
     real(sp) :: s_arr(5)
     real(dp) :: d_arr(5)
     logical :: mask(5)
@@ -15,6 +15,7 @@ program intrinsics_isnan_01
     s_zero = 0.0_sp
     s_nzero = -0.0_sp
     s_norm = 3.25_sp
+    s_neg = -1.0_sp
     s_pinf = ieee_value(0.0_sp, ieee_positive_inf)
     s_ninf = ieee_value(0.0_sp, ieee_negative_inf)
     s_qnan = ieee_value(0.0_sp, ieee_quiet_nan)
@@ -23,6 +24,7 @@ program intrinsics_isnan_01
     d_zero = 0.0_dp
     d_nzero = -0.0_dp
     d_norm = -42.5_dp
+    d_neg = -1.0_dp
     d_pinf = ieee_value(0.0_dp, ieee_positive_inf)
     d_ninf = ieee_value(0.0_dp, ieee_negative_inf)
     d_qnan = ieee_value(0.0_dp, ieee_quiet_nan)
@@ -77,6 +79,12 @@ program intrinsics_isnan_01
     if (.not. all(mask .eqv. [.false., .true., .false., .false., .true.])) error stop 31
     mask = ieee_is_nan(d_arr)
     if (.not. all(mask .eqv. [.false., .true., .false., .false., .true.])) error stop 32
+
+    ! NaN produced by fast-math-eligible operations (e.g. sqrt of negative)
+    if (.not. isnan(sqrt(s_neg))) error stop 33
+    if (.not. ieee_is_nan(sqrt(s_neg))) error stop 34
+    if (.not. isnan(sqrt(d_neg))) error stop 35
+    if (.not. ieee_is_nan(sqrt(d_neg))) error stop 36
 
     print *, "ok"
 
