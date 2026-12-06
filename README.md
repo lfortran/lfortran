@@ -58,6 +58,19 @@ Inspect the saved test logs. **Reference tests and updates require LLVM 11**;
 the `tests` task verifies the compiler's LLVM version before running. For a
 focused test, append `-t <pattern>` to `tests` or `integration_tests`.
 
+To run a coarray program on multiple images (Linux and macOS), build the
+Caffeine runtime once, then compile and run with `caf_run`. With
+`--coarray=false` (the default), it runs on a single image without Caffeine:
+
+```bash
+pixi run caffeine > caffeine.log 2>&1
+pixi run caf_run -n 4 integration_tests/coarrays_54.f90 --coarray=true
+pixi run caf_run integration_tests/coarrays_02.f90 --coarray=false
+```
+
+See [Run coarray programs on multiple images](doc/src/installation.md#run-coarray-programs-on-multiple-images)
+for details.
+
 Other Pixi configurations build separately under `build/<environment>`:
 
 ```bash
