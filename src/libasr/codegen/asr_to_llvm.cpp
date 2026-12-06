@@ -15358,7 +15358,8 @@ public:
 
     // Check if the expression is a component array: an array formed by
     // accessing a scalar struct member across an array of structs
-    // e.g., token%first where token is array of structs and first is scalar member
+    // e.g., token%first where token is array of structs and first is scalar member,
+    // or one element of an array member, e.g. table%cells(2)
     bool is_component_array_expr(ASR::expr_t* expr) {
         if (!expr) {
             return false;
@@ -15367,11 +15368,16 @@ public:
         if (ASR::is_a<ASR::ArrayPhysicalCast_t>(*expr)) {
             expr = ASR::down_cast<ASR::ArrayPhysicalCast_t>(expr)->m_arg;
         }
+        bool is_element = false;
+        if (ASR::ArrayItem_t* item = get_component_element_item(expr)) {
+            expr = item->m_v;
+            is_element = true;
+        }
         if (!ASR::is_a<ASR::StructInstanceMember_t>(*expr)) {
             return false;
         }
         ASR::StructInstanceMember_t* sim = ASR::down_cast<ASR::StructInstanceMember_t>(expr);
-        if (!ASRUtils::is_array(sim->m_type)) {
+        if (!is_element && !ASRUtils::is_array(sim->m_type)) {
             return false;
         }
         ASR::ttype_t* base_type = ASRUtils::type_get_past_pointer(
@@ -15379,7 +15385,21 @@ public:
         ASR::ttype_t* member_type = ASRUtils::symbol_type(sim->m_m);
         member_type = ASRUtils::type_get_past_pointer(
             ASRUtils::type_get_past_allocatable(member_type));
-        return ASRUtils::is_array(base_type) && !ASRUtils::is_array(member_type);
+        return ASRUtils::is_array(base_type) && ASRUtils::is_array(member_type) == is_element;
+    }
+
+    // The item `x` when it selects one element of an array member out of
+    // every element of an array of structs, as in table%cells(2), else nullptr.
+    ASR::ArrayItem_t* get_component_element_item(ASR::expr_t* x) {
+        if (!ASR::is_a<ASR::ArrayItem_t>(*x)) {
+            return nullptr;
+        }
+        ASR::ArrayItem_t* item = ASR::down_cast<ASR::ArrayItem_t>(x);
+        if (!ASRUtils::is_array(item->m_type) || ASRUtils::is_character(*item->m_type) ||
+                ASRUtils::struct_base_lending_shape(item) == nullptr) {
+            return nullptr;
+        }
+        return item;
     }
 
     // Handle associate statement where the value is a component array
@@ -15391,6 +15411,10 @@ public:
         // Look past ArrayPhysicalCast
         if (ASR::is_a<ASR::ArrayPhysicalCast_t>(*value_expr)) {
             value_expr = ASR::down_cast<ASR::ArrayPhysicalCast_t>(value_expr)->m_arg;
+        }
+        ASR::ArrayItem_t* element_item = get_component_element_item(value_expr);
+        if (element_item) {
+            value_expr = element_item->m_v;
         }
         ASR::StructInstanceMember_t* sim = ASR::down_cast<ASR::StructInstanceMember_t>(value_expr);
         ASR::Variable_t* member = ASR::down_cast<ASR::Variable_t>(
@@ -15407,6 +15431,27 @@ public:
         ASR::ttype_t* component_elem_type = ASRUtils::type_get_past_array(
             ASRUtils::type_get_past_pointer(target_type));
 
+        bool is_section_base = ASR::is_a<ASR::ArraySection_t>(*sim->m_v) &&
+            ASRUtils::extract_physical_type(base_struct_array_type) ==
+                ASR::array_physical_typeType::DescriptorArray &&
+            !ASRUtils::is_array_indexed_with_array_indices(
+                ASR::down_cast<ASR::ArraySection_t>(sim->m_v));
+        std::string new_form = element_item ?
+            "an element of an array component of an array of derived type" :
+            "a component of a section of an array of derived type";
+        if (is_section_base && ASRUtils::is_character(*component_elem_type)) {
+            throw CodeGenError("an associate name or a pointer for a character "
+                "component of a section of an array of derived type is not supported yet",
+                x.base.base.loc);
+        }
+        if ((element_item || is_section_base) &&
+                !is_local_to_current_procedure(x.m_target)) {
+            // The descriptor built below is on the stack of this procedure (#17246).
+            throw CodeGenError("a pointer to " + new_form + " is not supported yet "
+                "when the pointer is not a local variable of this procedure, or has the "
+                "save attribute", x.base.base.loc);
+        }
+
         // Visit target (the pointer variable)
         int64_t ptr_loads_copy = ptr_loads;
         ptr_loads = 0;
@@ -15414,18 +15459,27 @@ public:
         llvm::Value* target_ptr = tmp;
         ptr_loads = ptr_loads_copy;
 
-        // Visit the base struct array
-        ptr_loads_copy = ptr_loads;
-        ptr_loads = 1 - !LLVM::is_llvm_pointer(*base_type);
-        visit_expr(*sim->m_v);
-        llvm::Value* base_array_desc = tmp;
-        ptr_loads = ptr_loads_copy;
+        llvm::Type* base_array_llvm_type = llvm_utils->get_type_from_ttype_t_util(
+            sim->m_v, base_struct_array_type, module.get());
+        llvm::Value* base_array_desc = nullptr;
+        if (is_section_base) {
+            // A section of the base, as in a(2:4)%x, gets a descriptor of its own.
+            base_array_desc = arr_descr->create_descriptor_alloca(
+                base_array_llvm_type, "component_array_base_section");
+            fill_array_section_descriptor(sim->m_v, base_array_desc,
+                base_array_llvm_type, base_struct_array_type);
+        } else {
+            // Visit the base struct array
+            ptr_loads_copy = ptr_loads;
+            ptr_loads = 1 - !LLVM::is_llvm_pointer(*base_type);
+            visit_expr(*sim->m_v);
+            base_array_desc = tmp;
+            ptr_loads = ptr_loads_copy;
+        }
 
         // Get LLVM types
         llvm::Type* target_desc_type = llvm_utils->get_type_from_ttype_t_util(
             x.m_target, ASRUtils::type_get_past_pointer(target_type), module.get());
-        llvm::Type* base_array_llvm_type = llvm_utils->get_type_from_ttype_t_util(
-            sim->m_v, base_struct_array_type, module.get());
         llvm::Type* struct_llvm_type = llvm_utils->get_type_from_ttype_t_util(
             sim->m_v, struct_elem_type, module.get());
         llvm::Type* component_llvm_type = llvm_utils->get_type_from_ttype_t_util(
@@ -15451,6 +15505,14 @@ public:
             current_type_name = dertype2parent[current_type_name];
         }
         member_idx = name2memidx[current_type_name][member_name];
+        // The member address below does not step into the parent part (#14403).
+        if ((element_item || is_section_base) && current_type_name != struct_name) {
+            throw CodeGenError(element_item ?
+                "an associate name or a pointer for an element of an inherited array "
+                "component of an array of derived type is not supported yet" :
+                "an associate name or a pointer for an inherited component of a section "
+                "of an array of derived type is not supported yet", x.base.base.loc);
+        }
 
         // Get the base array data pointer (pointer to first struct)
         ASR::array_physical_typeType base_ptype = ASRUtils::extract_physical_type(base_struct_array_type);
@@ -15480,6 +15542,10 @@ public:
         // Get pointer to the first struct's member
         llvm::Value* first_member_ptr = llvm_utils->create_gep2(
             struct_llvm_type, base_data_ptr, member_idx);
+        if (element_item) {
+            first_member_ptr = get_pointer_to_member_element(*element_item,
+                ASRUtils::symbol_type(sim->m_m), first_member_ptr);
+        }
 
         // Store data pointer (pointing to first element's member)
         builder->CreateStore(first_member_ptr,
@@ -15505,6 +15571,11 @@ public:
     
         LCOMPILERS_ASSERT(component_size > 0);
 
+        if ((element_item || is_section_base) && struct_size % component_size != 0) {
+            throw CodeGenError("an associate name or a pointer for " + new_form +
+                " is not supported yet when the size of the derived type is not a "
+                "multiple of the size of the component", x.base.base.loc);
+        }
         uint64_t stride_multiplier = struct_size / component_size;
 
         if (base_ptype == ASR::array_physical_typeType::DescriptorArray) {
@@ -15583,6 +15654,72 @@ public:
 
         // Store the new descriptor to the target pointer
         builder->CreateStore(new_desc, target_ptr);
+    }
+
+    // The scope of the procedure or main program that `scope` belongs to.
+    SymbolTable* get_procedure_scope(SymbolTable* scope) {
+        while (scope && scope->asr_owner && ASR::is_a<ASR::symbol_t>(*scope->asr_owner) &&
+                (ASR::is_a<ASR::Block_t>(*ASR::down_cast<ASR::symbol_t>(scope->asr_owner)) ||
+                 ASR::is_a<ASR::AssociateBlock_t>(*ASR::down_cast<ASR::symbol_t>(scope->asr_owner)))) {
+            scope = scope->parent;
+        }
+        return scope;
+    }
+
+    // Whether `x` is a variable of the main program, or a local variable without
+    // SAVE of the procedure being lowered, so it cannot be used after that procedure returns.
+    bool is_local_to_current_procedure(ASR::expr_t* x) {
+        if (!ASR::is_a<ASR::Var_t>(*x) ||
+                !ASR::is_a<ASR::Variable_t>(*ASR::down_cast<ASR::Var_t>(x)->m_v)) {
+            return false;
+        }
+        ASR::Variable_t* v = ASR::down_cast<ASR::Variable_t>(ASR::down_cast<ASR::Var_t>(x)->m_v);
+        SymbolTable* owner = get_procedure_scope(v->m_parent_symtab);
+        if (owner == nullptr || owner != get_procedure_scope(current_scope) ||
+                owner->asr_owner == nullptr || !ASR::is_a<ASR::symbol_t>(*owner->asr_owner)) {
+            return false;
+        }
+        if (ASR::is_a<ASR::Program_t>(*ASR::down_cast<ASR::symbol_t>(owner->asr_owner))) {
+            return true;
+        }
+        return ASR::is_a<ASR::Function_t>(*ASR::down_cast<ASR::symbol_t>(owner->asr_owner)) &&
+            v->m_intent == ASRUtils::intent_local &&
+            v->m_storage == ASR::storage_typeType::Default;
+    }
+
+    // The address of the element that `item` selects in the fixed-size array
+    // member of type `member_type` stored at `member_ptr`.
+    llvm::Value* get_pointer_to_member_element(const ASR::ArrayItem_t& item,
+            ASR::ttype_t* member_type, llvm::Value* member_ptr) {
+        ASR::dimension_t* dims = nullptr;
+        int n_dims = ASRUtils::extract_dimensions_from_ttype(member_type, dims);
+        LCOMPILERS_ASSERT(n_dims == (int) item.n_args);
+        LCOMPILERS_ASSERT(ASRUtils::is_fixed_size_array(member_type));
+        llvm::Type* index_type = arr_descr->get_index_type();
+        std::vector<llvm::Value*> indices;
+        Vec<llvm::Value*> llvm_diminfo;
+        llvm_diminfo.reserve(al, 2 * n_dims);
+        int64_t ptr_loads_copy = ptr_loads;
+        ptr_loads = 2;
+        for (int i = 0; i < n_dims; i++) {
+            visit_expr_wrapper(item.m_args[i].m_right, true);
+            indices.push_back(tmp);
+            llvm::Value* lb = llvm::ConstantInt::get(index_type, 1);
+            if (dims[i].m_start) {
+                visit_expr_wrapper(dims[i].m_start, true);
+                lb = tmp;
+            }
+            llvm_diminfo.push_back(al, lb);
+            visit_expr_wrapper(dims[i].m_length, true);
+            llvm_diminfo.push_back(al, tmp);
+        }
+        ptr_loads = ptr_loads_copy;
+        llvm::Type* member_llvm_type = llvm_utils->get_type_from_ttype_t_util(
+            item.m_v, ASRUtils::type_get_past_allocatable_pointer(member_type), module.get());
+        return arr_descr->get_single_element(member_llvm_type, member_ptr, indices, n_dims,
+            member_type, item.m_v, location_manager, nullptr, false, true, llvm_diminfo.p,
+            false, nullptr, false, compiler_options.po.bounds_checking && !item.m_in_bounds,
+            get_expr_name_for_runtime_message(item.m_v), infile);
     }
 
     /*
