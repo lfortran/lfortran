@@ -188,10 +188,11 @@ bool may_call_final_procedure(ASR::ttype_t *type, ASR::symbol_t *type_decl,
     return false;
 }
 
-// Whether the procedure finalizes a variable implicitly: a local variable or
-// the result at its end, or an INTENT(OUT) dummy argument on entry. The
-// backend and later passes emit these FINAL procedure calls, so they are not
-// in the body that FunctionPurityAnalyzer visits.
+// Whether calling the procedure finalizes a variable implicitly: a local
+// variable at its end, an INTENT(OUT) dummy argument on entry, or the result
+// after the statement of the caller that uses it. The backend and later passes
+// emit these FINAL procedure calls, so they are not in the body that
+// FunctionPurityAnalyzer visits.
 bool has_implicitly_finalized_vars(const SymbolTable *st) {
     if (st == nullptr) return false;
     for (auto &item : st->get_scope()) {
