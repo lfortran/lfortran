@@ -122,7 +122,7 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_5_20gpu_
     int __gpu_bc_i;
     int __gpu_sec_b;
     int __gpu_sec_i7;
-    int* __libasr_created__array_bound_v = ((__workspace_extent) > 0) ? (__workspace_4 + ((long)(blockIdx.x * blockDim.x + threadIdx.x)) * __workspace_extent) : nullptr;
+    int* __libasr_created__array_bound_v = ((__workspace_extent) > 0) ? (__workspace_4 + ((int64_t)(blockIdx.x * blockDim.x + threadIdx.x)) * __workspace_extent) : nullptr;
     int* __libasr_created__array_section_pointer_;
     int __libasr_index_0_;
     int __libasr_index_0_1;
