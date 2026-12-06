@@ -8867,6 +8867,8 @@ RUN(NAME optional_22 LABELS gfortran llvm)
 
 RUN(NAME associate_72 LABELS gfortran llvm)
 
+RUN(NAME select_type_73 LABELS gfortran llvm)
+
 if (LFORTRAN_SMOKE)
     get_property(smoke_tests DIRECTORY PROPERTY TESTS)
     list(LENGTH smoke_tests smoke_count)
