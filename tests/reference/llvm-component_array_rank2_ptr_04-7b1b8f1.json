@@ -1,0 +1,13 @@
+{
+    "basename": "llvm-component_array_rank2_ptr_04-7b1b8f1",
+    "cmd": "lfortran --no-color --show-llvm {infile} -o {outfile}",
+    "infile": "tests/errors/component_array_rank2_ptr_04.f90",
+    "infile_hash": "9ee964c92d2a03a230bc07709964e386b27c1794fadb7a2ed7da0e8c",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "llvm-component_array_rank2_ptr_04-7b1b8f1.stderr",
+    "stderr_hash": "0ee05e28fed9fb64387dba312c4f4a7bc653993155e9f9efbbbfeff7",
+    "returncode": 1
+}

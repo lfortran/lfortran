@@ -15356,6 +15356,40 @@ public:
         tmp = llvm_utils->CreateLoad2(llvm::Type::getInt1Ty(context), res);
     }
 
+    // True if `ptr` is a local variable without save of the procedure or program being compiled.
+    bool is_pointer_local_to_current_scope(ASR::expr_t* ptr) {
+        if (!ASR::is_a<ASR::Var_t>(*ptr)) {
+            return false;
+        }
+        ASR::symbol_t* sym = ASRUtils::symbol_get_past_external(
+            ASR::down_cast<ASR::Var_t>(ptr)->m_v);
+        if (!ASR::is_a<ASR::Variable_t>(*sym)) {
+            return false;
+        }
+        ASR::Variable_t* var = ASR::down_cast<ASR::Variable_t>(sym);
+        if (var->m_intent != ASR::intentType::Local) {
+            return false;
+        }
+        // BLOCK and ASSOCIATE are lowered inline, so look past them to the procedure.
+        auto frame_owner = [](SymbolTable* s) -> ASR::symbol_t* {
+            for (; s != nullptr; s = s->parent) {
+                if (s->asr_owner && ASR::is_a<ASR::symbol_t>(*s->asr_owner)) {
+                    ASR::symbol_t* owner = ASR::down_cast<ASR::symbol_t>(s->asr_owner);
+                    if (ASR::is_a<ASR::Function_t>(*owner) || ASR::is_a<ASR::Program_t>(*owner)) {
+                        return owner;
+                    }
+                }
+            }
+            return nullptr;
+        };
+        ASR::symbol_t* owner = frame_owner(var->m_parent_symtab);
+        if (owner == nullptr || owner != frame_owner(current_scope)) {
+            return false;
+        }
+        return ASR::is_a<ASR::Program_t>(*owner) ||
+            var->m_storage == ASR::storage_typeType::Default;
+    }
+
     // Check if the expression is a component array: an array formed by
     // accessing a scalar struct member across an array of structs
     // e.g., token%first where token is array of structs and first is scalar member
@@ -15495,8 +15529,6 @@ public:
         // Get rank from base array
         int n_dims = ASRUtils::extract_n_dims_from_ttype(base_struct_array_type);
 
-        LCOMPILERS_ASSERT(n_dims == 1 );
-
         // Compute the stride multiplier: sizeof(struct) / sizeof(component)
         // This is the number of component-sized elements between consecutive struct elements
         llvm::DataLayout data_layout(module->getDataLayout());
@@ -15506,6 +15538,31 @@ public:
         LCOMPILERS_ASSERT(component_size > 0);
 
         uint64_t stride_multiplier = struct_size / component_size;
+
+        // These cases give wrong values for rank 1 (#14403, #17245, #17247), so stop at rank 2 and more.
+        if (n_dims > 1 && current_type_name != struct_name) {
+            throw CodeGenError("an associate name or a pointer for an inherited component "
+                "of an array of derived type of rank 2 or more is not supported yet",
+                x.base.base.loc);
+        }
+        if (n_dims > 1 && ASRUtils::is_character(*component_elem_type)) {
+            throw CodeGenError("an associate name or a pointer for a character component "
+                "of an array of derived type of rank 2 or more is not supported yet",
+                x.base.base.loc);
+        }
+        if (n_dims > 1 && struct_size % component_size != 0) {
+            throw CodeGenError("an associate name or a pointer for a component of an array "
+                "of derived type of rank 2 or more is not supported yet when the size of "
+                "the derived type is not a multiple of the size of the component",
+                x.base.base.loc);
+        }
+        // new_desc is on this procedure's stack, so a pointer that outlives it would dangle (#17246).
+        if (n_dims > 1 && !is_pointer_local_to_current_scope(x.m_target)) {
+            throw CodeGenError("a pointer to a component of an array of derived type "
+                "of rank 2 or more is not supported yet when the pointer is not a local "
+                "variable of this procedure, or has the save attribute",
+                x.base.base.loc);
+        }
 
         if (base_ptype == ASR::array_physical_typeType::DescriptorArray) {
             // Initialize descriptor using the base descriptor, then adjust strides
