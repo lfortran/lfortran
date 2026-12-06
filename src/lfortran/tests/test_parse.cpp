@@ -1635,3 +1635,46 @@ TEST_CASE("cpp: -D and -U options apply in command line order") {
     CHECK(cpp.macro_definitions["__TIME__"].expansion == "12");
     CHECK(cpp.macro_definitions.count("__VERSION__") == 1);
 }
+
+TEST_CASE("cpp: unified macro expander and directive edge cases") {
+    auto preprocess = [](const std::string &source,
+            const std::vector<LCompilers::CPreprocessorMacroOption> &opts = {}) {
+        LCompilers::CompilerOptions compiler_options;
+        compiler_options.c_preprocessor_macro_options = opts;
+        LCompilers::LFortran::CPreprocessor cpp(compiler_options);
+        LCompilers::LocationManager lm;
+        LCompilers::LocationManager::FileLocations fl;
+        fl.in_filename = "input.F90";
+        lm.files.push_back(fl);
+        lm.file_ends.push_back(source.size());
+        LCompilers::diag::Diagnostics diagnostics;
+        Result<std::string> res = cpp.run(source, lm, diagnostics);
+        return std::make_pair(res, diagnostics);
+    };
+
+    // Object-like macro with ## pastes in #if expressions as well as source text
+    {
+        auto [res, diag] = preprocess(
+            "#define ab 42\n#define CAT a ## b\n#if CAT == 42\nx = CAT\n#endif\n");
+        REQUIRE(res.ok);
+        CHECK(res.result.find("x = 42") != std::string::npos);
+    }
+
+    // Zero-parameter function-like macro accepts form feed / vertical tab in ()
+    {
+        auto [res, diag] = preprocess("#define Z() 7\nx = Z(\f\v)\n");
+        REQUIRE(res.ok);
+        CHECK(res.result.find("x = 7") != std::string::npos);
+    }
+
+    // -D and -U report unterminated comments
+    {
+        auto [res_d, diag_d] = preprocess("end\n", {{false, "/* unterminated"}});
+        CHECK(!res_d.ok);
+        CHECK(!diag_d.diagnostics.empty());
+
+        auto [res_u, diag_u] = preprocess("end\n", {{true, "/* unterminated"}});
+        CHECK(!res_u.ok);
+        CHECK(!diag_u.diagnostics.empty());
+    }
+}
