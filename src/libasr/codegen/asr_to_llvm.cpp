@@ -8991,6 +8991,13 @@ public:
                     is_descriptor_pointer_slot_type(x.m_type)) {
                 descriptor_pointer_slots.insert(ptr->stripPointerCasts());
             }
+            bool is_static_allocatable_array = ASRUtils::is_array(x.m_type) &&
+                ASRUtils::is_allocatable(x.m_type) &&
+                !ASRUtils::is_character(*x.m_type) &&
+                !ASRUtils::non_unlimited_polymorphic_class(x.m_type) &&
+                !ASRUtils::is_unlimited_polymorphic_type(x.m_type) &&
+                x.m_abi != ASR::abiType::BindC &&
+                !compiler_options.interactive;
             if (ASRUtils::is_array(x.m_type)) {  // memorize arrays only.
                 // For array pointers/allocatables, an init from null() is a
                 // bare element-pointer constant whose LLVM type doesn't match
@@ -8999,13 +9006,15 @@ public:
                 if (init_value && init_value->getType() != x_ptr) {
                     init_value = nullptr;
                 }
-                allocatable_array_details.push_back(
-                    { const_cast<ASR::Variable_t*>(&x),
-                      ptr,
-                      type_,
-                      x.m_type,
-                      ASRUtils::extract_dimensions_from_ttype(x.m_type, m_dims),
-                      nullptr });
+                if (!is_static_allocatable_array || init_value) {
+                    allocatable_array_details.push_back(
+                        { const_cast<ASR::Variable_t*>(&x),
+                          ptr,
+                          type_,
+                          x.m_type,
+                          ASRUtils::extract_dimensions_from_ttype(x.m_type, m_dims),
+                          nullptr });
+                }
             } else if (ASRUtils::is_character(*x.m_type) && !init_value) {
                 // set all members of string_descriptor to null and zeroes.
                 init_value = llvm::ConstantAggregateZero::get(string_descriptor);
@@ -9025,9 +9034,13 @@ public:
                     llvm::GlobalVariable *descriptor =
                         create_null_array_descriptor_global(type_,
                             llvm_var_name + "_descriptor__", x.m_type);
-                    module->getNamedGlobal(llvm_var_name)->setInitializer(
-                            descriptor);
-                    allocatable_array_details.back().descriptor = descriptor;
+                    llvm::GlobalVariable *gv = module->getNamedGlobal(llvm_var_name);
+                    gv->setInitializer(descriptor);
+                    if (is_static_allocatable_array) {
+                        gv->setConstant(true);
+                    } else {
+                        allocatable_array_details.back().descriptor = descriptor;
+                    }
                 } else {
                     module->getNamedGlobal(llvm_var_name)->setInitializer(
                             llvm::ConstantPointerNull::get(
@@ -9035,6 +9048,8 @@ public:
                             );
                     set_global_variable_linkage_as_common(ptr, x);
                 }
+            } else if (is_static_allocatable_array && !init_value) {
+                module->getNamedGlobal(llvm_var_name)->setConstant(true);
             }
             llvm_symtab[h] = ptr;
         } else if (x.m_type->type == ASR::ttypeType::List) {
