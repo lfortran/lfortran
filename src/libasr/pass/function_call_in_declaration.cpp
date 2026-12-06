@@ -897,6 +897,10 @@ public:
     Vec<ASR::stmt_t*> pass_result;
     ASR::TranslationUnit_t &tt;
     std::map<ASR::symbol_t*, CapturedArrayBounds> captured;
+    // Set when only the procedures defined elsewhere that this translation
+    // unit uses need their declarations rewritten, see
+    // PassUtils::procedures_defined_elsewhere_used.
+    const std::set<const ASR::Function_t*>* used_defined_elsewhere = nullptr;
 
 
 
@@ -1101,6 +1105,13 @@ public:
 /*  Construct Visitors Mustn't Visit The Body  */
 
     void visit_Function(const ASR::Function_t &x) { // NO Body Visiting
+        // A procedure defined elsewhere that this translation unit never
+        // uses only gets declared here, which needs no helper function.
+        if (used_defined_elsewhere && ASRUtils::is_defined_elsewhere(x)
+                && used_defined_elsewhere->find(&x)
+                    == used_defined_elsewhere->end()) {
+            return;
+        }
         SymbolTable* current_scope_copy = current_scope;
         current_scope = x.m_symtab;
         if (capture_array_bounds(x.m_symtab,
@@ -1435,8 +1446,14 @@ static void rewrite_enclosing_unit_signatures(FunctionTypeVisitor &v,
 }
 
 void pass_replace_function_call_in_declaration(Allocator &al, ASR::TranslationUnit_t &unit,
-                        const LCompilers::PassOptions& /*pass_options*/) {
+                        const LCompilers::PassOptions& pass_options) {
     FunctionTypeVisitor v(al, unit);
+    std::set<const ASR::Function_t*> used_defined_elsewhere;
+    if (pass_options.skip_bodies_defined_elsewhere) {
+        used_defined_elsewhere =
+            PassUtils::procedures_defined_elsewhere_used(unit);
+        v.used_defined_elsewhere = &used_defined_elsewhere;
+    }
     PassUtils::make_new_tu_functions_private(unit, [&]() {
         v.visit_TranslationUnit(unit);
         rewrite_enclosing_unit_signatures(v, unit);

@@ -9304,6 +9304,27 @@ public:
         return true;
     }
 
+    // Under separate compilation the procedures of a module loaded from its
+    // module file are defined in the module's own translation unit, so one
+    // that this translation unit defines there was added by a pass for code
+    // compiled here, such as the helper that evaluates the result length of
+    // a procedure called here. Every translation unit that needs it defines
+    // its own, possibly under the same name, so it is not exported either.
+    // The procedures of an intrinsic module, compiled into every unit that
+    // uses it, are merged by the linker instead (define_function_entry).
+    bool is_added_to_loaded_module(const ASR::Function_t &x) const {
+        if (!compiler_options.separate_compilation
+                || ASRUtils::get_FunctionType(x)->m_abi != ASR::abiType::Source
+                || ASRUtils::is_intrinsic_symbol(&x.base)) {
+            return false;
+        }
+        ASR::asr_t *owner = x.m_symtab->parent->asr_owner;
+        return owner != nullptr && ASR::is_a<ASR::symbol_t>(*owner)
+            && ASR::is_a<ASR::Module_t>(*ASR::down_cast<ASR::symbol_t>(owner))
+            && ASR::down_cast<ASR::Module_t>(
+                ASR::down_cast<ASR::symbol_t>(owner))->m_loaded_from_mod;
+    }
+
     void visit_PointerNullConstant(const ASR::PointerNullConstant_t& x){
         llvm::Type* value_type;
 
@@ -13064,7 +13085,8 @@ public:
                             && fn_name.rfind("_lcompiler_", 0) != 0
                             && ftype->m_abi == ASR::abiType::Source
                             && !ASRUtils::is_intrinsic_symbol(&x.base)
-                            && is_unexported_private_module_procedure(x)))
+                            && is_unexported_private_module_procedure(x))
+                        || is_added_to_loaded_module(x))
                     && ftype->m_deftype == ASR::deftypeType::Implementation) {
                 F->setLinkage(llvm::Function::InternalLinkage);
             }
