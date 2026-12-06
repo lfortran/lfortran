@@ -8870,6 +8870,22 @@ RUN(NAME arrays_reshape_66 LABELS gfortran llvm)
 RUN(NAME arrays_reshape_67 LABELS gfortran llvm)
 RUN(NAME select_type_74 LABELS gfortran llvm EXTRA_ARGS --realloc-lhs-arrays)
 
+RUN(NAME modules_98 LABELS gfortran llvm)
+
+RUN(NAME derived_types_array_default_init_01 LABELS gfortran llvm)
+
+RUN(NAME derived_types_vector_subscript_03 LABELS gfortran llvm)
+
+RUN(NAME allocate_source_poly_to_mono_01 LABELS gfortran llvm)
+
+RUN(NAME pointer_remap_struct_comp_01 LABELS gfortran llvm)
+
+RUN(NAME bindc_char_array_01 LABELS gfortran llvm)
+
+RUN(NAME derived_types_array_const_item_01 LABELS gfortran llvm)
+
+RUN(NAME pointer_intent_in_comp_01 LABELS gfortran llvm)
+
 if (LFORTRAN_SMOKE)
     get_property(smoke_tests DIRECTORY PROPERTY TESTS)
     list(LENGTH smoke_tests smoke_count)
