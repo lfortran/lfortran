@@ -1628,13 +1628,41 @@ namespace LCompilers {
                     });
                 is_source_gathered = true;
             } else if (!has_order) {
-                llvm::DataLayout data_layout(module->getDataLayout());
-                uint64_t size = data_layout.getTypeAllocSize(llvm_data_type);
-                llvm::Value* llvm_size = llvm::ConstantInt::get(context, llvm::APInt(32, size));
-                llvm::Value* total_size = builder->CreateMul(num_elements, llvm_size);
-                builder->CreateMemCpy(llvm_utils->CreateLoad2(llvm_data_type->getPointerTo(), first_ptr), llvm::MaybeAlign(),
-                                      llvm_utils->CreateLoad2(llvm_data_type->getPointerTo(), ptr2firstptr), llvm::MaybeAlign(),
-                                      total_size);
+                int src_rank = array_expr != nullptr
+                    ? ASRUtils::extract_n_dims_from_ttype(ASRUtils::expr_type(array_expr))
+                    : 0;
+                if (array_expr != nullptr && src_rank > 0 &&
+                        (asr_data_type == nullptr || !ASRUtils::is_character(*asr_data_type))) {
+                    llvm::Value* dest_data = llvm_utils->CreateLoad2(
+                        llvm_data_type->getPointerTo(), first_ptr);
+                    llvm::Value* limit = builder->CreateSExtOrTrunc(num_elements, index_type);
+                    for_each_element_of_descriptor(arr_type, array, llvm_data_type,
+                        src_rank, "reshape_copy",
+                        [&](llvm::Value* iter, llvm::Value* src_elem) {
+                            auto copy_elem = [&]() {
+                                llvm::Value* dest_elem = builder->CreateInBoundsGEP(
+                                    llvm_data_type, dest_data, iter);
+                                llvm::Value* val = llvm_utils->CreateLoad2(llvm_data_type, src_elem);
+                                builder->CreateStore(val, dest_elem);
+                            };
+                            if (result) {
+                                llvm_utils->create_if_else(
+                                    builder->CreateICmpSLT(iter, limit),
+                                    copy_elem, []() {});
+                            } else {
+                                copy_elem();
+                            }
+                        });
+                    is_source_gathered = true;
+                } else {
+                    llvm::DataLayout data_layout(module->getDataLayout());
+                    uint64_t size = data_layout.getTypeAllocSize(llvm_data_type);
+                    llvm::Value* llvm_size = llvm::ConstantInt::get(context, llvm::APInt(32, size));
+                    llvm::Value* total_size = builder->CreateMul(num_elements, llvm_size);
+                    builder->CreateMemCpy(llvm_utils->CreateLoad2(llvm_data_type->getPointerTo(), first_ptr), llvm::MaybeAlign(),
+                                          llvm_utils->CreateLoad2(llvm_data_type->getPointerTo(), ptr2firstptr), llvm::MaybeAlign(),
+                                          total_size);
+                }
             }
 
             builder->CreateStore(
