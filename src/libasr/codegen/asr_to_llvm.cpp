@@ -30474,6 +30474,20 @@ public:
                         tmp = value;
                     }
                 }
+                if (orig_arg &&
+                    LLVM::is_llvm_pointer(*orig_arg->m_type) &&
+                    !LLVM::is_llvm_pointer(*arg_type) &&
+                    !ASRUtils::is_array(arg_type) &&
+                    !ASRUtils::is_character(*arg_type) &&
+                    !ASRUtils::is_class_type(ASRUtils::type_get_past_allocatable_pointer(orig_arg->m_type)) &&
+                    !(ASRUtils::is_assumed_rank_array(orig_arg->m_type) &&
+                      !ASRUtils::is_array(arg_type)) &&
+                    (ASR::is_a<ASR::StructInstanceMember_t>(*x.m_args[i].m_value) ||
+                     ASR::is_a<ASR::ArrayItem_t>(*x.m_args[i].m_value))) {
+                    llvm::AllocaInst *ptr_to_tmp = get_call_arg_alloca(tmp->getType());
+                    builder->CreateStore(tmp, ptr_to_tmp);
+                    tmp = ptr_to_tmp;
+                }
             }
 
             llvm::Value* scalar_assumed_rank_desc = nullptr;
