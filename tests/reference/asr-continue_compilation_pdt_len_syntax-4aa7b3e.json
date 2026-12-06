@@ -1,0 +1,13 @@
+{
+    "basename": "asr-continue_compilation_pdt_len_syntax-4aa7b3e",
+    "cmd": "lfortran --semantics-only --continue-compilation --no-color {infile}",
+    "infile": "tests/errors/continue_compilation_pdt_len_syntax.f90",
+    "infile_hash": "a677c05e477d69c6f9f37f6ebf321e59fe24ae3c8a7319d489d6789f",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "asr-continue_compilation_pdt_len_syntax-4aa7b3e.stderr",
+    "stderr_hash": "f41b9b8181cbae501c544b2fd8833f9f1bc184daa673fa7b1f14ee19",
+    "returncode": 2
+}
