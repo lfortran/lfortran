@@ -1068,9 +1068,11 @@ class ReplaceFunctionCallsWithOptionalArguments: public ASR::BaseExprReplacer<Re
     {}
 
     void replace_FunctionCall(ASR::FunctionCall_t* x) {
+        if( new_func_calls.find(*current_expr) != new_func_calls.end() ) {
+            return ;
+        }
         Vec<ASR::call_arg_t> new_args;
-        if( !fill_new_args(new_args, al, *x, current_scope, sym2optionalargidx, pass_result) ||
-            new_func_calls.find(*current_expr) != new_func_calls.end() ) {
+        if( !fill_new_args(new_args, al, *x, current_scope, sym2optionalargidx, pass_result) ) {
             return ;
         }
         *current_expr = ASRUtils::EXPR(ASRUtils::make_FunctionCall_t_util(al,
