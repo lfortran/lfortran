@@ -10912,7 +10912,7 @@ _lfortran_open(int32_t unit_num,
     } else if (streql(status_c, "replace") || streql(status_c, "scratch")) {
         access_mode = "w+";
     } else if (streql(status_c, "unknown")) {
-        if (!*file_exists && !already_open) {
+        if (!*file_exists && !already_open && !streql(action_c, "read")) {
             FILE* fd = fopen(f_name_c, "w");
             if (fd) {
                 fclose(fd);
@@ -11025,6 +11025,9 @@ _lfortran_open(int32_t unit_num,
         read_access = false;
     } else if (streql(action_c, "read")) {
         write_access = false;
+        if (access_mode != NULL && strcmp(access_mode, "r+") == 0) {
+            access_mode = "r";
+        }
     } else {
         if (iostat != NULL) {
             *iostat = 5002;
@@ -11128,11 +11131,18 @@ _lfortran_open(int32_t unit_num,
         FILE* fd = NULL;
 #ifdef LFORTRAN_READAHEAD
         if (access_id == 1 && read_access && !write_access
-                && strcmp(access_mode, "r+") == 0) {
+                && strcmp(access_mode, "r") == 0) {
             fd = open_read_ahead(f_name_c);
         }
 #endif
         if (!fd) fd = fopen(f_name_c, access_mode);
+        if (!fd && !ini_action && strcmp(access_mode, "r+") == 0
+                && (errno == EACCES || errno == EROFS || errno == EPERM)) {
+            fd = fopen(f_name_c, "r");
+            if (fd) {
+                write_access = false;
+            }
+        }
         if (!fd) {
             if (iostat == NULL) {
                 printf("Runtime error: Error in opening the file!\n");
