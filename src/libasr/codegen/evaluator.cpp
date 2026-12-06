@@ -1435,6 +1435,71 @@ auto add_glibc_libmvec_impl(T &tlii, const llvm::Triple &triple, long)
 }
 #endif
 
+#if LLVM_VERSION_MAJOR >= 17 && defined(__linux__) && defined(__GLIBC__)
+void add_glibc_libmvec(llvm::TargetLibraryInfoImpl &tlii,
+        const llvm::Triple &triple) {
+#if LLVM_VERSION_MAJOR >= 19 && \
+    (__GLIBC__ < 2 || (__GLIBC__ == 2 && __GLIBC_MINOR__ < 35))
+    // LLVM 19+ maps tan to libmvec on x86, but glibc only added the libmvec
+    // tan variants in 2.35. Programs are linked against the glibc LFortran is
+    // built with (e.g. the 2.28 sysroot of conda), so with an older glibc the
+    // x86 entries LLVM uses are registered without tan.
+    if (triple.isX86()) {
+        static const llvm::VecDesc glibc_2_22_libmvec_x86[] = {
+            {"sin", "_ZGVbN2v_sin", llvm::ElementCount::getFixed(2), false, "_ZGV_LLVM_N2v", std::nullopt},
+            {"sin", "_ZGVdN4v_sin", llvm::ElementCount::getFixed(4), false, "_ZGV_LLVM_N4v", std::nullopt},
+            {"sinf", "_ZGVbN4v_sinf", llvm::ElementCount::getFixed(4), false, "_ZGV_LLVM_N4v", std::nullopt},
+            {"sinf", "_ZGVdN8v_sinf", llvm::ElementCount::getFixed(8), false, "_ZGV_LLVM_N8v", std::nullopt},
+            {"llvm.sin.f64", "_ZGVbN2v_sin", llvm::ElementCount::getFixed(2), false, "_ZGV_LLVM_N2v", std::nullopt},
+            {"llvm.sin.f64", "_ZGVdN4v_sin", llvm::ElementCount::getFixed(4), false, "_ZGV_LLVM_N4v", std::nullopt},
+            {"llvm.sin.f32", "_ZGVbN4v_sinf", llvm::ElementCount::getFixed(4), false, "_ZGV_LLVM_N4v", std::nullopt},
+            {"llvm.sin.f32", "_ZGVdN8v_sinf", llvm::ElementCount::getFixed(8), false, "_ZGV_LLVM_N8v", std::nullopt},
+            {"cos", "_ZGVbN2v_cos", llvm::ElementCount::getFixed(2), false, "_ZGV_LLVM_N2v", std::nullopt},
+            {"cos", "_ZGVdN4v_cos", llvm::ElementCount::getFixed(4), false, "_ZGV_LLVM_N4v", std::nullopt},
+            {"cosf", "_ZGVbN4v_cosf", llvm::ElementCount::getFixed(4), false, "_ZGV_LLVM_N4v", std::nullopt},
+            {"cosf", "_ZGVdN8v_cosf", llvm::ElementCount::getFixed(8), false, "_ZGV_LLVM_N8v", std::nullopt},
+            {"llvm.cos.f64", "_ZGVbN2v_cos", llvm::ElementCount::getFixed(2), false, "_ZGV_LLVM_N2v", std::nullopt},
+            {"llvm.cos.f64", "_ZGVdN4v_cos", llvm::ElementCount::getFixed(4), false, "_ZGV_LLVM_N4v", std::nullopt},
+            {"llvm.cos.f32", "_ZGVbN4v_cosf", llvm::ElementCount::getFixed(4), false, "_ZGV_LLVM_N4v", std::nullopt},
+            {"llvm.cos.f32", "_ZGVdN8v_cosf", llvm::ElementCount::getFixed(8), false, "_ZGV_LLVM_N8v", std::nullopt},
+            {"pow", "_ZGVbN2vv_pow", llvm::ElementCount::getFixed(2), false, "_ZGV_LLVM_N2vv", std::nullopt},
+            {"pow", "_ZGVdN4vv_pow", llvm::ElementCount::getFixed(4), false, "_ZGV_LLVM_N4vv", std::nullopt},
+            {"powf", "_ZGVbN4vv_powf", llvm::ElementCount::getFixed(4), false, "_ZGV_LLVM_N4vv", std::nullopt},
+            {"powf", "_ZGVdN8vv_powf", llvm::ElementCount::getFixed(8), false, "_ZGV_LLVM_N8vv", std::nullopt},
+            {"llvm.pow.f64", "_ZGVbN2vv_pow", llvm::ElementCount::getFixed(2), false, "_ZGV_LLVM_N2vv", std::nullopt},
+            {"llvm.pow.f64", "_ZGVdN4vv_pow", llvm::ElementCount::getFixed(4), false, "_ZGV_LLVM_N4vv", std::nullopt},
+            {"llvm.pow.f32", "_ZGVbN4vv_powf", llvm::ElementCount::getFixed(4), false, "_ZGV_LLVM_N4vv", std::nullopt},
+            {"llvm.pow.f32", "_ZGVdN8vv_powf", llvm::ElementCount::getFixed(8), false, "_ZGV_LLVM_N8vv", std::nullopt},
+            {"exp", "_ZGVbN2v_exp", llvm::ElementCount::getFixed(2), false, "_ZGV_LLVM_N2v", std::nullopt},
+            {"exp", "_ZGVdN4v_exp", llvm::ElementCount::getFixed(4), false, "_ZGV_LLVM_N4v", std::nullopt},
+            {"expf", "_ZGVbN4v_expf", llvm::ElementCount::getFixed(4), false, "_ZGV_LLVM_N4v", std::nullopt},
+            {"expf", "_ZGVdN8v_expf", llvm::ElementCount::getFixed(8), false, "_ZGV_LLVM_N8v", std::nullopt},
+            {"llvm.exp.f64", "_ZGVbN2v_exp", llvm::ElementCount::getFixed(2), false, "_ZGV_LLVM_N2v", std::nullopt},
+            {"llvm.exp.f64", "_ZGVdN4v_exp", llvm::ElementCount::getFixed(4), false, "_ZGV_LLVM_N4v", std::nullopt},
+            {"llvm.exp.f32", "_ZGVbN4v_expf", llvm::ElementCount::getFixed(4), false, "_ZGV_LLVM_N4v", std::nullopt},
+            {"llvm.exp.f32", "_ZGVdN8v_expf", llvm::ElementCount::getFixed(8), false, "_ZGV_LLVM_N8v", std::nullopt},
+            {"log", "_ZGVbN2v_log", llvm::ElementCount::getFixed(2), false, "_ZGV_LLVM_N2v", std::nullopt},
+            {"log", "_ZGVdN4v_log", llvm::ElementCount::getFixed(4), false, "_ZGV_LLVM_N4v", std::nullopt},
+            {"logf", "_ZGVbN4v_logf", llvm::ElementCount::getFixed(4), false, "_ZGV_LLVM_N4v", std::nullopt},
+            {"logf", "_ZGVdN8v_logf", llvm::ElementCount::getFixed(8), false, "_ZGV_LLVM_N8v", std::nullopt},
+            {"llvm.log.f64", "_ZGVbN2v_log", llvm::ElementCount::getFixed(2), false, "_ZGV_LLVM_N2v", std::nullopt},
+            {"llvm.log.f64", "_ZGVdN4v_log", llvm::ElementCount::getFixed(4), false, "_ZGV_LLVM_N4v", std::nullopt},
+            {"llvm.log.f32", "_ZGVbN4v_logf", llvm::ElementCount::getFixed(4), false, "_ZGV_LLVM_N4v", std::nullopt},
+            {"llvm.log.f32", "_ZGVdN8v_logf", llvm::ElementCount::getFixed(8), false, "_ZGV_LLVM_N8v", std::nullopt},
+        };
+        tlii.addVectorizableFunctions(glibc_2_22_libmvec_x86);
+        return;
+    }
+#endif
+#if LLVM_VERSION_MAJOR >= 22
+    tlii.addVectorizableFunctionsFromVecLib(
+        llvm::VectorLibrary::LIBMVEC, triple);
+#else
+    add_glibc_libmvec_impl(tlii, triple, 0);
+#endif
+}
+#endif
+
 void LLVMEvaluator::opt(llvm::Module &m) {
     configure_module(m);
 #if LLVM_VERSION_MAJOR >= 13
@@ -1471,12 +1536,7 @@ void LLVMEvaluator::opt(llvm::Module &m) {
         }
         if (use_libmvec) {
             llvm::TargetLibraryInfoImpl TLII(triple);
-#if LLVM_VERSION_MAJOR >= 22
-            TLII.addVectorizableFunctionsFromVecLib(
-                llvm::VectorLibrary::LIBMVEC, triple);
-#else
-            add_glibc_libmvec_impl(TLII, triple, 0);
-#endif
+            add_glibc_libmvec(TLII, triple);
 #if LLVM_VERSION_MAJOR >= 21
             if (triple.isX86()
                     && get_mc_subtarget_info(*TM)->checkFeatures("+avx512f")) {

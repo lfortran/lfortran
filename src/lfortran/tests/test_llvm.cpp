@@ -3788,9 +3788,19 @@ subroutine exp_all(x, y, n)
         y(i) = exp(x(i))
     end do
 end subroutine
+subroutine tan_all(x, y, n)
+    integer, intent(in) :: n
+    real(8), intent(in) :: x(n)
+    real(8), intent(out) :: y(n)
+    integer :: i
+    do i = 1, n
+        y(i) = tan(x(i))
+    end do
+end subroutine
 end module
 )";
-    auto libmvec_calls = [&](bool no_fast_math) {
+    // Counts the calls of libmvec functions whose name ends with `suffix`
+    auto libmvec_calls = [&](bool no_fast_math, const std::string &suffix) {
         Allocator al(64*1024);
         LCompilers::diag::Diagnostics diagnostics;
         CompilerOptions co;
@@ -3826,8 +3836,12 @@ end module
                     auto *call = llvm::dyn_cast<llvm::CallInst>(&inst);
                     llvm::Function *callee = call
                         ? call->getCalledFunction() : nullptr;
-                    if (callee &&
-                            callee->getName().str().rfind("_ZGV", 0) == 0) {
+                    std::string name = callee
+                        ? callee->getName().str() : "";
+                    if (name.rfind("_ZGV", 0) == 0 &&
+                            name.size() >= suffix.size() &&
+                            name.compare(name.size() - suffix.size(),
+                                suffix.size(), suffix) == 0) {
                         calls++;
                     }
                 }
@@ -3835,10 +3849,14 @@ end module
         }
         return calls;
     };
-    CHECK(libmvec_calls(true) == 0);
+    CHECK(libmvec_calls(true, "") == 0);
 #if LLVM_VERSION_MAJOR >= 17 && defined(__linux__) && defined(__GLIBC__) \
         && defined(__x86_64__)
-    CHECK(libmvec_calls(false) > 0);
+    CHECK(libmvec_calls(false, "_exp") > 0);
+#if __GLIBC__ == 2 && __GLIBC_MINOR__ < 35
+    // glibc added the libmvec tan variants in 2.35
+    CHECK(libmvec_calls(false, "_tan") == 0);
+#endif
 #endif
 }
 
