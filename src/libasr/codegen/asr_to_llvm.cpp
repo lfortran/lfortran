@@ -14480,6 +14480,7 @@ public:
                     case ASRUtils::IntrinsicElementalFunctions::Abs:
                     case ASRUtils::IntrinsicElementalFunctions::Max:
                     case ASRUtils::IntrinsicElementalFunctions::Min:
+                    case ASRUtils::IntrinsicElementalFunctions::Isnan:
                         break;
                     default:
                         return false;
