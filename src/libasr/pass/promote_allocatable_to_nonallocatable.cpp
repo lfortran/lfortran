@@ -590,10 +590,17 @@ class PromoteAllocatableToNonAllocatable:
                         ASRUtils::is_dimension_dependent_only_on_arguments(
                             alloc_arg.m_dims, alloc_arg.n_dims, false,
                             false)) &&
-                    std::find(scope2var[current_scope].begin(),
-                        scope2var[current_scope].end(),
+                    // A disqualifying use in any scope blocks the promotion:
+                    // the pushes from a use in a nested scope (e.g. one
+                    // select type branch's realloc and another branch's
+                    // allocation) all land in the symbol's own scope, but not
+                    // necessarily in the scope of this allocation, so the
+                    // symbol's own scope is the one place that sees every
+                    // use.
+                    std::find(scope2var[ASRUtils::symbol_parent_symtab(var_sym)].begin(),
+                        scope2var[ASRUtils::symbol_parent_symtab(var_sym)].end(),
                         ASR::down_cast<ASR::Var_t>(alloc_arg.m_a)->m_v) ==
-                        scope2var[current_scope].end() ) {
+                        scope2var[ASRUtils::symbol_parent_symtab(var_sym)].end() ) {
                     ASR::Variable_t* alloc_variable = ASR::down_cast<ASR::Variable_t>(
                         ASR::down_cast<ASR::Var_t>(alloc_arg.m_a)->m_v);
                     ASR::ttype_t* array_type /*Array's type*/  = ASRUtils::duplicate_type(al,

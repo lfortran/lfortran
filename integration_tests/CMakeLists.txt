@@ -3995,6 +3995,8 @@ RUN(NAME realloc_lhs_33 LABELS gfortran llvm
     EXTRA_ARGS --realloc-lhs-arrays) # allocatable function result defined by intrinsic assignment from an array expression (#3299)
 RUN(NAME realloc_lhs_34 LABELS gfortran llvm
     EXTRA_ARGS --realloc-lhs-arrays) # vector-subscripted allocatable LHS is not reallocated, a(i) = a(i) + 1 (#19487)
+RUN(NAME realloc_lhs_35 LABELS gfortran llvm
+    EXTRA_ARGS --realloc-lhs-arrays) # promotion sees a ReAlloc in a sibling select type branch (#19958)
 
 RUN(NAME automatic_allocation_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc EXTRA_ARGS --std=f23)
 RUN(NAME automatic_allocation_02 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc EXTRA_ARGS --std=f23)
