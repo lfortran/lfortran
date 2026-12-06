@@ -98,7 +98,7 @@ ifcont6:                                          ; preds = %else5, %then4
   br label %ifcont8
 
 else7:                                            ; preds = %.entry
-  call void @_lfortran_strcpy_alloc(i8* %2, i8** %16, i64* %17, i8 0, i8 0, i8* %18, i64 10, i32 1)
+  call void @_lfortran_strcpy_alloc(i8* %2, i8** %16, i64* %17, i8 0, i8 0, i8* %18, i64 10, i32 1) #3
   br label %ifcont8
 
 ifcont8:                                          ; preds = %else7, %ifcont6
@@ -290,3 +290,4 @@ declare void @_lfortran_free_alloc(i8*, i8*)
 attributes #0 = { nounwind readonly willreturn }
 attributes #1 = { argmemonly nounwind willreturn }
 attributes #2 = { argmemonly nounwind willreturn writeonly }
+attributes #3 = { cold }

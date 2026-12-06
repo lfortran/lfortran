@@ -15,6 +15,7 @@
 #include <lfortran/semantics/asr_implicit_cast_rules.h>
 #include <lfortran/semantics/ast_common_visitor.h>
 #include <lfortran/semantics/ast_to_asr.h>
+#include <lfortran/semantics/ast_to_asr.h>
 #include <lfortran/semantics/pure_checks.h>
 #include <lfortran/parser/parser_stype.h>
 #include <libasr/string_utils.h>
@@ -8505,6 +8506,7 @@ public:
         body.push_back(al, stmt);
         entry_function->m_body = body.p;
         entry_function->n_body = body.size();
+        analyze_function_purity_local(*entry_function);
 
         // add master function to dependencies of entry function
         SetChar entry_function_dependencies;
@@ -8806,6 +8808,7 @@ public:
         zero_alternate_return(master_function_body, loc);
         master_function->m_body = master_function_body.p;
         master_function->n_body = master_function_body.size();
+        analyze_function_purity_local(*master_function);
         ElementalChecks::check_body(*master_function, diag, compiler_options);
 
         master_function->m_dependencies = current_function_dependencies.p;
@@ -8870,6 +8873,9 @@ public:
         v->n_dependencies = func_deps.size();
         v->m_deterministic = current_function_deterministic;
         v->m_side_effect_free = current_function_side_effect_free;
+        analyze_function_purity_local(*v);
+        if (!current_function_deterministic) v->m_deterministic = false;
+        if (!current_function_side_effect_free) v->m_side_effect_free = false;
         if (!is_template) {
             PureChecks::check_definition(*v, diag, compiler_options,
                 implicit_call_procedures);
@@ -8983,6 +8989,9 @@ public:
         v->n_dependencies = func_deps.size();
         v->m_deterministic = current_function_deterministic;
         v->m_side_effect_free = current_function_side_effect_free;
+        analyze_function_purity_local(*v);
+        if (!current_function_deterministic) v->m_deterministic = false;
+        if (!current_function_side_effect_free) v->m_side_effect_free = false;
         if (!is_template) {
             PureChecks::check_definition(*v, diag, compiler_options,
                 implicit_call_procedures);
@@ -9088,6 +9097,9 @@ public:
         v->n_dependencies = func_deps.size();
         v->m_deterministic = current_function_deterministic;
         v->m_side_effect_free = current_function_side_effect_free;
+        analyze_function_purity_local(*v);
+        if (!current_function_deterministic) v->m_deterministic = false;
+        if (!current_function_side_effect_free) v->m_side_effect_free = false;
         if (!is_template) {
             PureChecks::check_definition(*v, diag, compiler_options,
                 implicit_call_procedures);
@@ -9477,6 +9489,7 @@ public:
         ASR::Function_t* fn = ASR::down_cast<ASR::Function_t>(fn_sym);
         fn->m_body = body.p;
         fn->n_body = body.n;
+        analyze_function_purity_local(*fn);
         fn->m_dependencies = current_function_dependencies.p;
         fn->n_dependencies = current_function_dependencies.n;
         current_function_dependencies.clear(al);

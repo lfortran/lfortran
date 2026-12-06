@@ -1237,8 +1237,8 @@ Result<std::string> FortranEvaluator::get_prescan(
                             compiler_options.po.include_dirs.begin(),
                             compiler_options.po.include_dirs.end());
         Result<std::string> prescan_res = LFortran::prescan(*code, lm,
-            compiler_options.fixed_form, compiler_options.openmp, include_dirs,
-            diagnostics);
+            compiler_options.fixed_form, compiler_options.openmp,
+            compiler_options.c_preprocessor, include_dirs, diagnostics);
         if (prescan_res.ok) {
             tmp = prescan_res.result;
         } else {

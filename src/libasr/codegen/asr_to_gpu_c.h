@@ -7543,6 +7543,34 @@ public:
             src << "cos(";
             visit_expr(f->m_args[0]);
             src << ")";
+        } else if (id == static_cast<int64_t>(IEF::Tan)) {
+            src << "tan(";
+            visit_expr(f->m_args[0]);
+            src << ")";
+        } else if (id == static_cast<int64_t>(IEF::Asin)) {
+            src << "asin(";
+            visit_expr(f->m_args[0]);
+            src << ")";
+        } else if (id == static_cast<int64_t>(IEF::Acos)) {
+            src << "acos(";
+            visit_expr(f->m_args[0]);
+            src << ")";
+        } else if (id == static_cast<int64_t>(IEF::Atan)) {
+            src << "atan(";
+            visit_expr(f->m_args[0]);
+            src << ")";
+        } else if (id == static_cast<int64_t>(IEF::Sinh)) {
+            src << "sinh(";
+            visit_expr(f->m_args[0]);
+            src << ")";
+        } else if (id == static_cast<int64_t>(IEF::Cosh)) {
+            src << "cosh(";
+            visit_expr(f->m_args[0]);
+            src << ")";
+        } else if (id == static_cast<int64_t>(IEF::Tanh)) {
+            src << "tanh(";
+            visit_expr(f->m_args[0]);
+            src << ")";
         } else if (id == static_cast<int64_t>(IEF::Exp)) {
             src << "exp(";
             visit_expr(f->m_args[0]);

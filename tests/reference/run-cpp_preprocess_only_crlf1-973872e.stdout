@@ -1,0 +1,12 @@
+! --cpp -E: a #define body in a file with CRLF line endings does not keep
+! the carriage return (this file must keep its CRLF line endings)
+
+
+
+
+
+program cpp_preprocess_only_crlf1
+integer :: i
+i = 1 + 2 + 1 + 2 + 1 + 2  + 3 +   4 + 0
+print *, i
+end program

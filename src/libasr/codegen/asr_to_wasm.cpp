@@ -3048,6 +3048,26 @@ class ASRToWASMVisitor : public ASR::BaseVisitor<ASRToWASMVisitor> {
                 }
                 break;
             }
+            case static_cast<int64_t>(ASRUtils::IntrinsicElementalFunctions::Isnan): {
+                LCOMPILERS_ASSERT(x.n_args == 1);
+                ASR::ttype_t *arg_type = ASRUtils::expr_type(x.m_args[0]);
+                int kind = ASRUtils::extract_kind_from_ttype_t(arg_type);
+                this->visit_expr(*x.m_args[0]);
+                if (kind == 4) {
+                    m_wa.emit_global_set(m_compiler_globals[tmp_reg_f32]);
+                    m_wa.emit_global_get(m_compiler_globals[tmp_reg_f32]);
+                    m_wa.emit_global_get(m_compiler_globals[tmp_reg_f32]);
+                    m_wa.emit_f32_ne();
+                } else if (kind == 8) {
+                    m_wa.emit_global_set(m_compiler_globals[tmp_reg_f64]);
+                    m_wa.emit_global_get(m_compiler_globals[tmp_reg_f64]);
+                    m_wa.emit_global_get(m_compiler_globals[tmp_reg_f64]);
+                    m_wa.emit_f64_ne();
+                } else {
+                    throw CodeGenError("Isnan: Unsupported real kind");
+                }
+                break;
+            }
             case static_cast<int64_t>(ASRUtils::IntrinsicElementalFunctions::Max): {
                 LCOMPILERS_ASSERT(x.n_args >= 2);
                 ASR::ttype_t *arg_type = ASRUtils::expr_type(x.m_args[0]);

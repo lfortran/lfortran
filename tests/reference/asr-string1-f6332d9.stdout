@@ -397,8 +397,8 @@
                                     []
                                     (Var 17 s)
                                     Public
-                                    .true.
-                                    .true.
+                                    .false.
+                                    .false.
                                     ()
                                 ),
                             f_string~genericprocedure:
@@ -496,8 +496,8 @@
                                     []
                                     (Var 14 f_string)
                                     Public
-                                    .true.
-                                    .true.
+                                    .false.
+                                    .false.
                                     ()
                                 ),
                             string_t:

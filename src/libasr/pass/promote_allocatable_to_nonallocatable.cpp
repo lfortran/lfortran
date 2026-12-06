@@ -572,6 +572,16 @@ class PromoteAllocatableToNonAllocatable:
                     ? ASRUtils::get_asr_owner(var_sym) : nullptr;
                 bool is_global = owner == nullptr
                     || ASR::is_a<ASR::Module_t>(*owner);
+                SymbolTable* var_scope = (var_sym != nullptr)
+                    ? ASRUtils::symbol_parent_symtab(var_sym) : nullptr;
+                bool var_disqualified = var_sym != nullptr && (
+                    std::find(scope2var[current_scope].begin(),
+                        scope2var[current_scope].end(), var_sym) !=
+                        scope2var[current_scope].end() ||
+                    (var_scope != nullptr &&
+                     std::find(scope2var[var_scope].begin(),
+                        scope2var[var_scope].end(), var_sym) !=
+                        scope2var[var_scope].end()));
                 if( var_sym != nullptr &&
                     is_allocatable_array &&
                     !is_deferred_len_character_array &&
@@ -590,10 +600,7 @@ class PromoteAllocatableToNonAllocatable:
                         ASRUtils::is_dimension_dependent_only_on_arguments(
                             alloc_arg.m_dims, alloc_arg.n_dims, false,
                             false)) &&
-                    std::find(scope2var[current_scope].begin(),
-                        scope2var[current_scope].end(),
-                        ASR::down_cast<ASR::Var_t>(alloc_arg.m_a)->m_v) ==
-                        scope2var[current_scope].end() ) {
+                    !var_disqualified ) {
                     ASR::Variable_t* alloc_variable = ASR::down_cast<ASR::Variable_t>(
                         ASR::down_cast<ASR::Var_t>(alloc_arg.m_a)->m_v);
                     ASR::ttype_t* array_type /*Array's type*/  = ASRUtils::duplicate_type(al,

@@ -25,10 +25,15 @@ def build_parser():
 
     preprocessing_group.add_argument("-E", action="store_true")
     preprocessing_group.add_argument("-cpp", action="store_true")
+    # -D and -U apply in command line order, so keep them in one list
     preprocessing_group.add_argument(
-        "-D", metavar="macro[=defn]", action="append", default=[]
+        "-D", metavar="macro[=defn]", action="append", dest="macros",
+        type=lambda macro: "-D" + macro, default=[]
     )
-    preprocessing_group.add_argument("-U", metavar="macro", default=[])
+    preprocessing_group.add_argument(
+        "-U", metavar="macro", action="append", dest="macros",
+        type=lambda macro: "-U" + macro
+    )
 
     ##
 
@@ -89,10 +94,7 @@ def build_lfortran_command(args):
         lfortran_args.append("-E")
     if args.cpp:
         lfortran_args.append("--cpp")
-    for define in args.D:
-        lfortran_args.append("-D" + define)
-    for undefine in args.U:
-        lfortran_args.append("-U" + undefine)
+    lfortran_args.extend(args.macros)
     if args.g:
         lfortran_args.append("-g")
     for include in args.I:

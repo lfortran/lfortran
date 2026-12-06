@@ -12716,6 +12716,29 @@ ASR::expr_t* externalize_struct_refs_in_init(Allocator& al,
             return ASRUtils::EXPR(ASR::make_PointerNullConstant_t(
                 al, init_expr->base.loc, pnc_type, nullptr));
         }
+    } else if (ASR::is_a<ASR::ArrayBroadcast_t>(*init_expr)) {
+        ASR::ArrayBroadcast_t* ab = ASR::down_cast<ASR::ArrayBroadcast_t>(init_expr);
+        ASR::expr_t* new_array = externalize_struct_refs_in_init(al, ab->m_array, scope);
+        ASR::expr_t* new_value = externalize_struct_refs_in_init(al, ab->m_value, scope);
+        if (new_array != ab->m_array || new_value != ab->m_value) {
+            return ASRUtils::EXPR(ASR::make_ArrayBroadcast_t(al, init_expr->base.loc,
+                new_array, ab->m_shape, ab->m_type, new_value));
+        }
+    } else if (ASR::is_a<ASR::ArrayConstructor_t>(*init_expr)) {
+        ASR::ArrayConstructor_t* ac = ASR::down_cast<ASR::ArrayConstructor_t>(init_expr);
+        Vec<ASR::expr_t*> new_args;
+        new_args.reserve(al, ac->n_args);
+        bool changed = false;
+        for (size_t i = 0; i < ac->n_args; i++) {
+            ASR::expr_t* na = externalize_struct_refs_in_init(al, ac->m_args[i], scope);
+            if (na != ac->m_args[i]) changed = true;
+            new_args.push_back(al, na);
+        }
+        ASR::expr_t* new_value = externalize_struct_refs_in_init(al, ac->m_value, scope);
+        if (changed || new_value != ac->m_value) {
+            return ASRUtils::EXPR(ASR::make_ArrayConstructor_t(al, init_expr->base.loc,
+                new_args.p, new_args.size(), ac->m_type, new_value, ac->m_storage_format, ac->m_struct_var));
+        }
     }
 
     // For other expression types, return as-is (they don't contain struct references in their construction)

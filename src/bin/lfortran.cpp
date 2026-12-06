@@ -278,6 +278,10 @@ void section(const std::string &s)
     std::cout << color(LCompilers::style::bold) << color(LCompilers::fg::blue) << s << color(LCompilers::style::reset) << color(LCompilers::fg::reset) << std::endl;
 }
 
+// Used by the prompt to see if a cell is complete. The tokenizer's diagnostics
+// are not printed: the kernel reports the cell's diagnostics when it compiles
+// it, with its own options (a prompt that joined a kernel does not know
+// whether it preprocesses the cell, for example).
 int emit_tokens2(const std::string &input, std::vector<std::string>
     &tok_strings, std::vector<int> &toks, std::vector<LCompilers::LFortran::YYSTYPE>
     &stypes)
@@ -288,20 +292,6 @@ int emit_tokens2(const std::string &input, std::vector<std::string>
     Allocator al(64*1024*1024);
     LCompilers::diag::Diagnostics diagnostics;
     auto res = LCompilers::LFortran::tokens(al, input, diagnostics, &stypes, nullptr, false);
-    LCompilers::LocationManager lm;
-    {
-        LCompilers::LocationManager::FileLocations fl;
-        fl.in_filename = "input";
-        // The text is only quoted by the error rendering, which takes it from
-        // here; writing it to a file would clobber any `input` in the user's
-        // directory.
-        fl.source = input;
-        lm.files.push_back(fl);
-        lm.init_simple(input);
-        lm.file_ends.push_back(LCompilers::LFortran::source_offset(input.size()));
-    }
-    LCompilers::CompilerOptions cu;
-    std::cerr << diagnostics.render(lm, cu);
     if (res.ok) {
         toks = res.result;
     } else {
@@ -582,7 +572,8 @@ int emit_tokens(const std::string &infile, bool line_numbers, CompilerOptions &c
         lm.init_simple(input);
     }
     auto res = LCompilers::LFortran::tokens(al, input, diagnostics, &stypes, &locations,
-        compiler_options.fixed_form, compiler_options.continue_compilation);
+        compiler_options.fixed_form, compiler_options.continue_compilation,
+        compiler_options.c_preprocessor);
     std::cerr << diagnostics.render(lm, compiler_options);
     if (res.ok) {
         toks = res.result;

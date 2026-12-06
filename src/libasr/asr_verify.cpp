@@ -1328,6 +1328,186 @@ public:
         }
     }
 
+    static bool is_symtab_inside(const SymbolTable *st,
+            const SymbolTable *root) {
+        while (st != nullptr) {
+            if (st == root) return true;
+            st = st->parent;
+        }
+        return false;
+    }
+
+    static bool is_mutable_nonlocal(const ASR::Variable_t *v,
+            const SymbolTable *fn_symtab) {
+        if (v->m_storage == ASR::storage_typeType::Parameter) {
+            return false;
+        }
+        return !is_symtab_inside(v->m_parent_symtab, fn_symtab) ||
+            v->m_storage == ASR::storage_typeType::Save ||
+            v->m_storage == ASR::storage_typeType::Threadprivate ||
+            v->m_common_block != nullptr;
+    }
+
+    static const ASR::Var_t *unwrap_assignment_root_var(const ASR::expr_t *e) {
+        while (e != nullptr) {
+            switch (e->type) {
+                case ASR::exprType::Var:
+                    return ASR::down_cast<ASR::Var_t>(e);
+                case ASR::exprType::ArrayItem:
+                    e = ASR::down_cast<ASR::ArrayItem_t>(e)->m_v;
+                    break;
+                case ASR::exprType::ArraySection:
+                    e = ASR::down_cast<ASR::ArraySection_t>(e)->m_v;
+                    break;
+                case ASR::exprType::ArrayPhysicalCast:
+                    e = ASR::down_cast<ASR::ArrayPhysicalCast_t>(e)->m_arg;
+                    break;
+                case ASR::exprType::StructInstanceMember:
+                    e = ASR::down_cast<ASR::StructInstanceMember_t>(e)->m_v;
+                    break;
+                case ASR::exprType::UnionInstanceMember:
+                    e = ASR::down_cast<ASR::UnionInstanceMember_t>(e)->m_v;
+                    break;
+                case ASR::exprType::StringSection:
+                    e = ASR::down_cast<ASR::StringSection_t>(e)->m_arg;
+                    break;
+                case ASR::exprType::StringItem:
+                    e = ASR::down_cast<ASR::StringItem_t>(e)->m_arg;
+                    break;
+                case ASR::exprType::ComplexRe:
+                    e = ASR::down_cast<ASR::ComplexRe_t>(e)->m_arg;
+                    break;
+                case ASR::exprType::ComplexIm:
+                    e = ASR::down_cast<ASR::ComplexIm_t>(e)->m_arg;
+                    break;
+                default:
+                    return nullptr;
+            }
+        }
+        return nullptr;
+    }
+
+    void verify_purity_symtab(const SymbolTable *st, const std::string &func_name) {
+        if (st == nullptr) return;
+        for (auto &item : st->get_scope()) {
+            if (ASR::is_a<ASR::Variable_t>(*item.second)) {
+                ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(item.second);
+                require_with_loc_id(
+                    v->m_storage != ASR::storage_typeType::Save &&
+                    v->m_storage != ASR::storage_typeType::Threadprivate &&
+                    v->m_common_block == nullptr,
+                    "asr.verify.function.purity_persistent_var",
+                    "Function '" + func_name + "' marked deterministic or "
+                    "side_effect_free cannot contain SAVE, THREADPRIVATE, or "
+                    "COMMON variable '" + std::string(v->m_name) + "'",
+                    v->base.base.loc);
+            } else if (ASR::is_a<ASR::Block_t>(*item.second)) {
+                verify_purity_symtab(
+                    ASR::down_cast<ASR::Block_t>(item.second)->m_symtab,
+                    func_name);
+            } else if (ASR::is_a<ASR::AssociateBlock_t>(*item.second)) {
+                verify_purity_symtab(
+                    ASR::down_cast<ASR::AssociateBlock_t>(item.second)->m_symtab,
+                    func_name);
+            }
+        }
+    }
+
+    void verify_purity_flags(const Function_t &x) {
+        if (!x.m_deterministic && !x.m_side_effect_free) return;
+        if (ASRUtils::is_defined_elsewhere(x) || x.n_body == 0) return;
+        if (is_in_template(x.m_symtab)) return;
+        ASR::FunctionType_t *ftype = ASRUtils::get_FunctionType(x);
+        if (ftype->m_deftype != ASR::deftypeType::Implementation ||
+                ftype->m_abi != ASR::abiType::Source) {
+            return;
+        }
+        std::string func_name = x.m_name;
+        verify_purity_symtab(x.m_symtab, func_name);
+
+        struct PurityVerifier : ASRUtils::BlockBodyWalkVisitor<PurityVerifier> {
+            VerifyVisitor &verifier;
+            const Function_t &fn;
+            std::string func_name;
+            PurityVerifier(VerifyVisitor &v, const Function_t &f)
+                : verifier(v), fn(f), func_name(f.m_name) {}
+
+            void fail_stmt(const Location &loc, const char *kind) {
+                ASRUtils::require_impl(false,
+                    "asr.verify.function.purity_forbidden_stmt",
+                    "Function '" + func_name + "' marked deterministic or "
+                    "side_effect_free cannot contain " + std::string(kind),
+                    loc, verifier.diagnostics);
+            }
+
+            void visit_Print(const ASR::Print_t &s) { fail_stmt(s.base.base.loc, "Print"); }
+            void visit_FileOpen(const ASR::FileOpen_t &s) { fail_stmt(s.base.base.loc, "FileOpen"); }
+            void visit_FileClose(const ASR::FileClose_t &s) { fail_stmt(s.base.base.loc, "FileClose"); }
+            void visit_FileRead(const ASR::FileRead_t &s) { fail_stmt(s.base.base.loc, "FileRead"); }
+            void visit_FileWrite(const ASR::FileWrite_t &s) { fail_stmt(s.base.base.loc, "FileWrite"); }
+            void visit_FileBackspace(const ASR::FileBackspace_t &s) { fail_stmt(s.base.base.loc, "FileBackspace"); }
+            void visit_FileRewind(const ASR::FileRewind_t &s) { fail_stmt(s.base.base.loc, "FileRewind"); }
+            void visit_FileEndfile(const ASR::FileEndfile_t &s) { fail_stmt(s.base.base.loc, "FileEndfile"); }
+            void visit_FileInquire(const ASR::FileInquire_t &s) { fail_stmt(s.base.base.loc, "FileInquire"); }
+            void visit_Flush(const ASR::Flush_t &s) { fail_stmt(s.base.base.loc, "Flush"); }
+            void visit_Stop(const ASR::Stop_t &s) { fail_stmt(s.base.base.loc, "Stop"); }
+
+            void visit_ArraySize(const ASR::ArraySize_t &s) {
+                if (s.m_value != nullptr) return;
+                BlockBodyWalkVisitor::visit_ArraySize(s);
+            }
+            void visit_ArrayBound(const ASR::ArrayBound_t &s) {
+                if (s.m_value != nullptr) return;
+                BlockBodyWalkVisitor::visit_ArrayBound(s);
+            }
+            void visit_StringLen(const ASR::StringLen_t &s) {
+                if (s.m_value != nullptr) return;
+                BlockBodyWalkVisitor::visit_StringLen(s);
+            }
+
+            void visit_Var(const ASR::Var_t &s) {
+                if (!fn.m_deterministic) return;
+                ASR::symbol_t *sym = ASRUtils::symbol_get_past_external(s.m_v);
+                if (sym && ASR::is_a<ASR::Variable_t>(*sym)) {
+                    ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(sym);
+                    if (is_mutable_nonlocal(v, fn.m_symtab)) {
+                        ASRUtils::require_impl(false,
+                            "asr.verify.function.deterministic_nonlocal_var",
+                            "Function '" + func_name + "' marked deterministic "
+                            "cannot reference mutable non-local variable '" +
+                            std::string(v->m_name) + "'",
+                            s.base.base.loc, verifier.diagnostics);
+                    }
+                }
+            }
+
+            void visit_Assignment(const ASR::Assignment_t &s) {
+                if (fn.m_side_effect_free) {
+                    if (const ASR::Var_t *rv = unwrap_assignment_root_var(s.m_target)) {
+                        ASR::symbol_t *sym = ASRUtils::symbol_get_past_external(rv->m_v);
+                        if (sym && ASR::is_a<ASR::Variable_t>(*sym)) {
+                            ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(sym);
+                            if (is_mutable_nonlocal(v, fn.m_symtab)) {
+                                ASRUtils::require_impl(false,
+                                    "asr.verify.function.side_effect_free_nonlocal_write",
+                                    "Function '" + func_name + "' marked side_effect_free "
+                                    "cannot assign to mutable non-local variable '" +
+                                    std::string(v->m_name) + "'",
+                                    s.base.base.loc, verifier.diagnostics);
+                            }
+                        }
+                    }
+                }
+                BlockBodyWalkVisitor::visit_Assignment(s);
+            }
+        };
+
+        PurityVerifier pv(*this, x);
+        for (size_t i = 0; i < x.n_body; i++) {
+            pv.visit_stmt(*x.m_body[i]);
+        }
+    }
+
     void visit_Function(const Function_t &x) {
         bool check_intrinsic_function_copy = check_intrinsic_function;
         if (skip_bodies_defined_elsewhere
@@ -1387,6 +1567,7 @@ public:
         verify_argument_memory_spaces(x);
         verify_bindc_string_descriptor_dummies(x);
         verify_frames_bound(x.m_symtab, x.m_body, x.n_body);
+        verify_purity_flags(x);
         if (check_string_length_arguments) verify_hidden_string_lengths(x);
         if (x.m_gpu) verify_gpu_kernel_layout(x);
         require_id(!x.m_interface_body

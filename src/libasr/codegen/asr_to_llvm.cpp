@@ -3390,7 +3390,8 @@ public:
                     }
                     bool m_source_is_class = source_underlying_type && ASRUtils::is_class_type(source_underlying_type);
 
-                    if (m_source && m_source_is_class) {
+                    bool target_is_class = ASRUtils::is_class_type(curr_arg_m_a_type);
+                    if (m_source && m_source_is_class && target_is_class) {
                         llvm::Value* target_addr = x_arr;
 
                         int64_t saved_ptr_loads = ptr_loads;
@@ -3480,7 +3481,7 @@ public:
                     bool source_is_allocatable_or_pointer = m_source
                         && (ASRUtils::is_allocatable(m_source)
                             || ASRUtils::is_pointer(ASRUtils::expr_type(m_source)));
-                    if (m_source && !m_source_is_class && source_is_allocatable_or_pointer) {
+                    if (m_source && source_is_allocatable_or_pointer) {
                         llvm::Value* source_ptr = visit_allocatable_or_pointer_source(m_source);
 
                         llvm::Value* is_source_not_allocated = builder->CreateICmpEQ(
@@ -3512,15 +3513,35 @@ public:
                                 ASRUtils::symbol_get_past_external(ASRUtils::get_struct_sym_from_struct_expr(tmp_expr))),
                             x_arr,
                             curr_arg_m_a_type);
-                        if (m_source && !m_source_is_class && !curr_arg.m_type) {
-                            if (source_is_allocatable_or_pointer) {
-                                tmp = visit_allocatable_or_pointer_source(m_source);
+                        if (m_source && !curr_arg.m_type) {
+                            if (m_source_is_class) {
+                                int64_t saved_ptr_loads = ptr_loads;
+                                ptr_loads = 0;
+                                this->visit_expr(*m_source);
+                                llvm::Value* source_handle = tmp;
+                                ptr_loads = saved_ptr_loads;
+                                tmp = nullptr;
+                                if (source_expr_type && LLVM::is_llvm_pointer(*source_expr_type)) {
+                                    llvm::Type* source_wrapper_type = llvm_utils->get_type_from_ttype_t_util(
+                                        m_source, ASRUtils::extract_type(source_expr_type), module.get());
+                                    source_handle = llvm_utils->CreateLoad2(
+                                        source_wrapper_type->getPointerTo(), source_handle);
+                                }
+                                llvm_utils->deepcopy(m_source, source_handle, x_arr,
+                                    curr_arg_m_a_type,
+                                    ASRUtils::type_get_past_allocatable_pointer(source_expr_type),
+                                    module.get(),
+                                    false, llvm::ConstantInt::getFalse(context));
                             } else {
-                                this->visit_expr_load_wrapper(m_source, 0);
-                            }
+                                if (source_is_allocatable_or_pointer) {
+                                    tmp = visit_allocatable_or_pointer_source(m_source);
+                                } else {
+                                    this->visit_expr_load_wrapper(m_source, 0);
+                                }
 
-                            llvm_utils->deepcopy(m_source, tmp, x_arr, ASRUtils::expr_type(m_source), curr_arg_m_a_type, module.get(),
-                                false, llvm::ConstantInt::getFalse(context));
+                                llvm_utils->deepcopy(m_source, tmp, x_arr, ASRUtils::expr_type(m_source), curr_arg_m_a_type, module.get(),
+                                    false, llvm::ConstantInt::getFalse(context));
+                            }
                         }
                     } else {
                         ASR::ttype_t* dest_asr_type = curr_arg.m_type;
@@ -4180,6 +4201,8 @@ public:
                 // data pointer stays NULL when passed on by address.
                 builder->CreateStore(llvm::ConstantInt::get(llvm::Type::getInt64Ty(context), 0),
                     arr_descr->get_offset(tp, target_, false));
+                builder->CreateStore(llvm::ConstantInt::get(llvm::Type::getInt64Ty(context), 0),
+                    arr_descr->get_folded_offset(tp, target_, false));
             } else if(ASRUtils::is_string_only(ASRUtils::expr_type(x.m_vars[i]))) {
                 llvm::Value* np = llvm::ConstantPointerNull::get(llvm::Type::getInt8Ty(context)->getPointerTo());
                 llvm::Value* data_target = llvm_utils->create_gep2(llvm_utils->get_type_from_ttype_t_util(x.m_vars[i],
@@ -5067,6 +5090,23 @@ public:
 #endif
     }
 
+#if LLVM_VERSION_MAJOR < 19
+    void generate_unary_libm_call(ASR::expr_t* m_arg,
+            const char *f32_name, const char *f64_name) {
+        llvm::Value *item = get_math_intrinsic_arg_value(m_arg);
+        llvm::Type *type = item->getType();
+        const char *fn_name = type->isFloatTy() ? f32_name : f64_name;
+        llvm::Function *fn = LLVM::get_or_declare_function(*module, fn_name,
+            type, {type});
+        fn->setDoesNotAccessMemory();
+        fn->setDoesNotThrow();
+#if LLVM_VERSION_MAJOR >= 9
+        fn->addFnAttr(llvm::Attribute::WillReturn);
+#endif
+        tmp = builder->CreateCall(fn, {item});
+    }
+#endif
+
     void generate_Expm1(ASR::expr_t* m_arg) {
         llvm::Value *item = get_math_intrinsic_arg_value(m_arg);
         if (item->getType()->isFP128Ty()) {
@@ -5422,6 +5462,132 @@ public:
                 }
                 break ;
             }
+            case ASRUtils::IntrinsicElementalFunctions::Tan: {
+                switch (x.m_overload_id) {
+                    case 0: {
+#if LLVM_VERSION_MAJOR >= 19
+                        generate_unary_math_intrinsic(x.m_args[0],
+                            llvm::Intrinsic::tan);
+#else
+                        generate_unary_libm_call(x.m_args[0], "tanf", "tan");
+#endif
+                        break ;
+                    }
+                    default: {
+                        throw CodeGenError("tan() only accepts one argument",
+                                            x.base.base.loc);
+                    }
+                }
+                break ;
+            }
+            case ASRUtils::IntrinsicElementalFunctions::Asin: {
+                switch (x.m_overload_id) {
+                    case 0: {
+#if LLVM_VERSION_MAJOR >= 19
+                        generate_unary_math_intrinsic(x.m_args[0],
+                            llvm::Intrinsic::asin);
+#else
+                        generate_unary_libm_call(x.m_args[0], "asinf", "asin");
+#endif
+                        break ;
+                    }
+                    default: {
+                        throw CodeGenError("asin() only accepts one argument",
+                                            x.base.base.loc);
+                    }
+                }
+                break ;
+            }
+            case ASRUtils::IntrinsicElementalFunctions::Acos: {
+                switch (x.m_overload_id) {
+                    case 0: {
+#if LLVM_VERSION_MAJOR >= 19
+                        generate_unary_math_intrinsic(x.m_args[0],
+                            llvm::Intrinsic::acos);
+#else
+                        generate_unary_libm_call(x.m_args[0], "acosf", "acos");
+#endif
+                        break ;
+                    }
+                    default: {
+                        throw CodeGenError("acos() only accepts one argument",
+                                            x.base.base.loc);
+                    }
+                }
+                break ;
+            }
+            case ASRUtils::IntrinsicElementalFunctions::Atan: {
+                switch (x.m_overload_id) {
+                    case 0: {
+#if LLVM_VERSION_MAJOR >= 19
+                        generate_unary_math_intrinsic(x.m_args[0],
+                            llvm::Intrinsic::atan);
+#else
+                        generate_unary_libm_call(x.m_args[0], "atanf", "atan");
+#endif
+                        break ;
+                    }
+                    default: {
+                        throw CodeGenError("atan() only accepts one argument",
+                                            x.base.base.loc);
+                    }
+                }
+                break ;
+            }
+            case ASRUtils::IntrinsicElementalFunctions::Sinh: {
+                switch (x.m_overload_id) {
+                    case 0: {
+#if LLVM_VERSION_MAJOR >= 19
+                        generate_unary_math_intrinsic(x.m_args[0],
+                            llvm::Intrinsic::sinh);
+#else
+                        generate_unary_libm_call(x.m_args[0], "sinhf", "sinh");
+#endif
+                        break ;
+                    }
+                    default: {
+                        throw CodeGenError("sinh() only accepts one argument",
+                                            x.base.base.loc);
+                    }
+                }
+                break ;
+            }
+            case ASRUtils::IntrinsicElementalFunctions::Cosh: {
+                switch (x.m_overload_id) {
+                    case 0: {
+#if LLVM_VERSION_MAJOR >= 19
+                        generate_unary_math_intrinsic(x.m_args[0],
+                            llvm::Intrinsic::cosh);
+#else
+                        generate_unary_libm_call(x.m_args[0], "coshf", "cosh");
+#endif
+                        break ;
+                    }
+                    default: {
+                        throw CodeGenError("cosh() only accepts one argument",
+                                            x.base.base.loc);
+                    }
+                }
+                break ;
+            }
+            case ASRUtils::IntrinsicElementalFunctions::Tanh: {
+                switch (x.m_overload_id) {
+                    case 0: {
+#if LLVM_VERSION_MAJOR >= 19
+                        generate_unary_math_intrinsic(x.m_args[0],
+                            llvm::Intrinsic::tanh);
+#else
+                        generate_unary_libm_call(x.m_args[0], "tanhf", "tanh");
+#endif
+                        break ;
+                    }
+                    default: {
+                        throw CodeGenError("tanh() only accepts one argument",
+                                            x.base.base.loc);
+                    }
+                }
+                break ;
+            }
             case ASRUtils::IntrinsicElementalFunctions::Trunc: {
                 switch (x.m_overload_id) {
                     case 0: {
@@ -5433,6 +5599,37 @@ public:
                         throw CodeGenError("trunc() only accepts one argument",
                                             x.base.base.loc);
                     }
+                }
+                break ;
+            }
+            case ASRUtils::IntrinsicElementalFunctions::Isnan: {
+                this->visit_expr_wrapper(x.m_args[0], true);
+                llvm::Value *val = tmp;
+                if (compiler_options.po.fast && val->getType()->isFloatTy()) {
+                    // Under `--fast`, LLVM's isKnownNeverNaN can fold
+                    // `fcmp uno` on results of `nnan` instructions (e.g.
+                    // `sqrt(neg)`) to `false` even without fast-math flags
+                    // on the `fcmp` itself. Check the IEEE-754 bit pattern.
+                    llvm::Type *i32 = llvm::Type::getInt32Ty(context);
+                    llvm::Value *bits = builder->CreateBitCast(val, i32);
+                    llvm::Value *abs_bits = builder->CreateAnd(
+                        bits, llvm::ConstantInt::get(i32, 0x7fffffffU));
+                    tmp = builder->CreateICmpUGT(
+                        abs_bits, llvm::ConstantInt::get(i32, 0x7f800000U));
+                } else if (compiler_options.po.fast &&
+                           val->getType()->isDoubleTy()) {
+                    llvm::Type *i64 = llvm::Type::getInt64Ty(context);
+                    llvm::Value *bits = builder->CreateBitCast(val, i64);
+                    llvm::Value *abs_bits = builder->CreateAnd(
+                        bits, llvm::ConstantInt::get(i64, 0x7fffffffffffffffULL));
+                    tmp = builder->CreateICmpUGT(
+                        abs_bits, llvm::ConstantInt::get(i64, 0x7ff0000000000000ULL));
+                } else {
+                    // Clear fast-math flags for this unordered comparison so
+                    // `--fast` (`nnan`) does not fold `fcmp uno` to `false`.
+                    llvm::IRBuilder<>::FastMathFlagGuard fmf_guard(*builder);
+                    builder->setFastMathFlags(llvm::FastMathFlags());
+                    tmp = builder->CreateFCmpUNO(val, val);
                 }
                 break ;
             }
@@ -5866,7 +6063,12 @@ public:
                 array = llvm_utils->CreateLoad2(array_type, array);
             } else if (array_t->m_physical_type == ASR::array_physical_typeType::UnboundedPointerArray &&
                        !LLVM::is_llvm_pointer(*x_mv_type) &&
+                       ASR::is_a<ASR::Var_t>(*x.m_v) &&
                        llvm::isa<llvm::GlobalVariable>(array)) {
+                // A global variable of this type holds the pointer to the
+                // data. Any other expression, such as a cast of a fixed-size
+                // global array, already is the pointer to the data, even
+                // where it folds to the global itself.
                 llvm::Type *array_type = llvm_utils->get_type_from_ttype_t_util(x.m_v, x_mv_type_, module.get());
                 array = llvm_utils->CreateLoad2(array_type, array);
             }
@@ -5929,7 +6131,10 @@ public:
                                                     false, false, array_name, infile);
             } else {
                 llvm::Type* type;
-                bool is_fixed_size = (array_t->m_physical_type == ASR::array_physical_typeType::FixedSizeArray ||
+                bool is_array_const_ptr = ASR::is_a<ASR::ArrayConstant_t>(*x.m_v) &&
+                    !ASRUtils::is_character(*x_mv_type);
+                bool is_fixed_size = !is_array_const_ptr && (
+                    array_t->m_physical_type == ASR::array_physical_typeType::FixedSizeArray ||
                     array_t->m_physical_type == ASR::array_physical_typeType::SIMDArray ||
                     (
                         array_t->m_physical_type == ASR::array_physical_typeType::StringArraySinglePointer &&
@@ -5944,6 +6149,7 @@ public:
                 }
                 tmp = arr_descr->get_single_element(type, array, indices, checked_integer_cast<int>(x.n_args), ASRUtils::expr_type(x.m_v), x.m_v, location_manager,
                                                     selector_type_decl,
+                                                    is_array_const_ptr ||
                                                     array_t->m_physical_type == ASR::array_physical_typeType::PointerArray ||
                                                     array_t->m_physical_type == ASR::array_physical_typeType::StringArraySinglePointer,
                                                     is_fixed_size, llvm_diminfo.p, is_polymorphic,
@@ -8810,6 +9016,13 @@ public:
                     is_descriptor_pointer_slot_type(x.m_type)) {
                 descriptor_pointer_slots.insert(ptr->stripPointerCasts());
             }
+            bool is_static_allocatable_array = ASRUtils::is_array(x.m_type) &&
+                ASRUtils::is_allocatable(x.m_type) &&
+                !ASRUtils::is_character(*x.m_type) &&
+                !ASRUtils::non_unlimited_polymorphic_class(x.m_type) &&
+                !ASRUtils::is_unlimited_polymorphic_type(x.m_type) &&
+                x.m_abi != ASR::abiType::BindC &&
+                !compiler_options.interactive;
             if (ASRUtils::is_array(x.m_type)) {  // memorize arrays only.
                 // For array pointers/allocatables, an init from null() is a
                 // bare element-pointer constant whose LLVM type doesn't match
@@ -8818,13 +9031,15 @@ public:
                 if (init_value && init_value->getType() != x_ptr) {
                     init_value = nullptr;
                 }
-                allocatable_array_details.push_back(
-                    { const_cast<ASR::Variable_t*>(&x),
-                      ptr,
-                      type_,
-                      x.m_type,
-                      ASRUtils::extract_dimensions_from_ttype(x.m_type, m_dims),
-                      nullptr });
+                if (!is_static_allocatable_array || init_value) {
+                    allocatable_array_details.push_back(
+                        { const_cast<ASR::Variable_t*>(&x),
+                          ptr,
+                          type_,
+                          x.m_type,
+                          ASRUtils::extract_dimensions_from_ttype(x.m_type, m_dims),
+                          nullptr });
+                }
             } else if (ASRUtils::is_character(*x.m_type) && !init_value) {
                 // set all members of string_descriptor to null and zeroes.
                 init_value = llvm::ConstantAggregateZero::get(string_descriptor);
@@ -8844,9 +9059,13 @@ public:
                     llvm::GlobalVariable *descriptor =
                         create_null_array_descriptor_global(type_,
                             llvm_var_name + "_descriptor__", x.m_type);
-                    module->getNamedGlobal(llvm_var_name)->setInitializer(
-                            descriptor);
-                    allocatable_array_details.back().descriptor = descriptor;
+                    llvm::GlobalVariable *gv = module->getNamedGlobal(llvm_var_name);
+                    gv->setInitializer(descriptor);
+                    if (is_static_allocatable_array) {
+                        gv->setConstant(true);
+                    } else {
+                        allocatable_array_details.back().descriptor = descriptor;
+                    }
                 } else {
                     module->getNamedGlobal(llvm_var_name)->setInitializer(
                             llvm::ConstantPointerNull::get(
@@ -8854,6 +9073,8 @@ public:
                             );
                     set_global_variable_linkage_as_common(ptr, x);
                 }
+            } else if (is_static_allocatable_array && !init_value) {
+                module->getNamedGlobal(llvm_var_name)->setConstant(true);
             }
             llvm_symtab[h] = ptr;
         } else if (x.m_type->type == ASR::ttypeType::List) {
@@ -9013,6 +9234,87 @@ public:
                 || ASR::is_a<ASR::Program_t>(*ASR::down_cast<ASR::symbol_t>(host)));
     }
 
+    // A private module procedure is externally visible (and must keep external
+    // linkage in its defining module) if it is exported through any generic
+    // interface, custom operator, type-bound binding, finalizer, or derived-
+    // type default initializer in the module. Shared between InternalLinkage
+    // selection (when compiling the defining module) and available_externally
+    // eligibility (when compiling a caller that loaded the module from .mod)
+    // so both sides always agree on whether the defining module exports the
+    // symbol.
+    static bool is_private_procedure_externally_visible(
+            const ASR::Module_t &mod, const ASR::Function_t &x) {
+        const std::string fn_name_str(x.m_name);
+        auto matches_name = [&](const char *name) -> bool {
+            if (name == nullptr) return false;
+            const std::string pn(name);
+            if (fn_name_str == pn) return true;
+            return fn_name_str.size() > pn.size() + 1
+                && fn_name_str.compare(0, pn.size(), pn) == 0
+                && fn_name_str[pn.size()] == '_';
+        };
+        auto matches_proc = [&](ASR::symbol_t *sym) -> bool {
+            if (sym == nullptr) return false;
+            ASR::symbol_t *p = ASRUtils::symbol_get_past_external(sym);
+            if (p == &x.base) return true;
+            if (ASR::is_a<ASR::Function_t>(*p)) {
+                return matches_name(ASR::down_cast<ASR::Function_t>(p)->m_name);
+            }
+            return false;
+        };
+        for (const auto &item : mod.m_symtab->get_scope()) {
+            ASR::symbol_t *s = item.second;
+            if (ASR::is_a<ASR::GenericProcedure_t>(*s)) {
+                const ASR::GenericProcedure_t *gp = ASR::down_cast<ASR::GenericProcedure_t>(s);
+                for (size_t i = 0; i < gp->n_procs; i++) {
+                    if (matches_proc(gp->m_procs[i])) return true;
+                }
+            } else if (ASR::is_a<ASR::CustomOperator_t>(*s)) {
+                const ASR::CustomOperator_t *co = ASR::down_cast<ASR::CustomOperator_t>(s);
+                for (size_t i = 0; i < co->n_procs; i++) {
+                    if (matches_proc(co->m_procs[i])) return true;
+                }
+            } else if (ASR::is_a<ASR::Struct_t>(*s)) {
+                const ASR::Struct_t *st = ASR::down_cast<ASR::Struct_t>(s);
+                for (size_t i = 0; i < st->n_member_functions; i++) {
+                    if (matches_name(st->m_member_functions[i])) return true;
+                }
+                for (size_t i = 0; i < st->n_initializers; i++) {
+                    ASR::expr_t *val = st->m_initializers[i].m_value;
+                    if (val != nullptr && ASR::is_a<ASR::Var_t>(*val)) {
+                        if (matches_proc(ASR::down_cast<ASR::Var_t>(val)->m_v)) {
+                            return true;
+                        }
+                    }
+                }
+                for (const auto &st_item : st->m_symtab->get_scope()) {
+                    ASR::symbol_t *ms = st_item.second;
+                    if (ASR::is_a<ASR::StructMethodDeclaration_t>(*ms)) {
+                        const ASR::StructMethodDeclaration_t *sm =
+                            ASR::down_cast<ASR::StructMethodDeclaration_t>(ms);
+                        if (matches_proc(sm->m_proc)) return true;
+                    } else if (ASR::is_a<ASR::GenericProcedure_t>(*ms)) {
+                        const ASR::GenericProcedure_t *gp =
+                            ASR::down_cast<ASR::GenericProcedure_t>(ms);
+                        for (size_t i = 0; i < gp->n_procs; i++) {
+                            if (matches_proc(gp->m_procs[i])) return true;
+                        }
+                    } else if (ASR::is_a<ASR::Variable_t>(*ms)) {
+                        const ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(ms);
+                        for (ASR::expr_t *init : {v->m_symbolic_value, v->m_value}) {
+                            if (init != nullptr && ASR::is_a<ASR::Var_t>(*init)) {
+                                if (matches_proc(ASR::down_cast<ASR::Var_t>(init)->m_v)) {
+                                    return true;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
     // A private module procedure that is not exported through any generic
     // interface, custom operator, type-bound binding, finalizer, or derived-
     // type default initializer (and whose module has no submodules and is not
@@ -9037,75 +9339,7 @@ public:
                 || mod->m_has_submodules || mod->m_parent_module != nullptr) {
             return false;
         }
-        const std::string fn_name_str(x.m_name);
-        auto matches_name = [&](const char *name) -> bool {
-            if (name == nullptr) return false;
-            const std::string pn(name);
-            if (fn_name_str == pn) return true;
-            return fn_name_str.size() > pn.size() + 1
-                && fn_name_str.compare(0, pn.size(), pn) == 0
-                && fn_name_str[pn.size()] == '_';
-        };
-        auto matches_proc = [&](ASR::symbol_t *sym) -> bool {
-            if (sym == nullptr) return false;
-            ASR::symbol_t *p = ASRUtils::symbol_get_past_external(sym);
-            if (p == &x.base) return true;
-            if (ASR::is_a<ASR::Function_t>(*p)) {
-                return matches_name(ASR::down_cast<ASR::Function_t>(p)->m_name);
-            }
-            return false;
-        };
-        for (const auto &item : mod->m_symtab->get_scope()) {
-            ASR::symbol_t *s = item.second;
-            if (ASR::is_a<ASR::GenericProcedure_t>(*s)) {
-                const ASR::GenericProcedure_t *gp = ASR::down_cast<ASR::GenericProcedure_t>(s);
-                for (size_t i = 0; i < gp->n_procs; i++) {
-                    if (matches_proc(gp->m_procs[i])) return false;
-                }
-            } else if (ASR::is_a<ASR::CustomOperator_t>(*s)) {
-                const ASR::CustomOperator_t *co = ASR::down_cast<ASR::CustomOperator_t>(s);
-                for (size_t i = 0; i < co->n_procs; i++) {
-                    if (matches_proc(co->m_procs[i])) return false;
-                }
-            } else if (ASR::is_a<ASR::Struct_t>(*s)) {
-                const ASR::Struct_t *st = ASR::down_cast<ASR::Struct_t>(s);
-                for (size_t i = 0; i < st->n_member_functions; i++) {
-                    if (matches_name(st->m_member_functions[i])) return false;
-                }
-                for (size_t i = 0; i < st->n_initializers; i++) {
-                    ASR::expr_t *val = st->m_initializers[i].m_value;
-                    if (val != nullptr && ASR::is_a<ASR::Var_t>(*val)) {
-                        if (matches_proc(ASR::down_cast<ASR::Var_t>(val)->m_v)) {
-                            return false;
-                        }
-                    }
-                }
-                for (const auto &st_item : st->m_symtab->get_scope()) {
-                    ASR::symbol_t *ms = st_item.second;
-                    if (ASR::is_a<ASR::StructMethodDeclaration_t>(*ms)) {
-                        const ASR::StructMethodDeclaration_t *sm =
-                            ASR::down_cast<ASR::StructMethodDeclaration_t>(ms);
-                        if (matches_proc(sm->m_proc)) return false;
-                    } else if (ASR::is_a<ASR::GenericProcedure_t>(*ms)) {
-                        const ASR::GenericProcedure_t *gp =
-                            ASR::down_cast<ASR::GenericProcedure_t>(ms);
-                        for (size_t i = 0; i < gp->n_procs; i++) {
-                            if (matches_proc(gp->m_procs[i])) return false;
-                        }
-                    } else if (ASR::is_a<ASR::Variable_t>(*ms)) {
-                        const ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(ms);
-                        for (ASR::expr_t *init : {v->m_symbolic_value, v->m_value}) {
-                            if (init != nullptr && ASR::is_a<ASR::Var_t>(*init)) {
-                                if (matches_proc(ASR::down_cast<ASR::Var_t>(init)->m_v)) {
-                                    return false;
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        return true;
+        return !is_private_procedure_externally_visible(*mod, x);
     }
 
     void visit_PointerNullConstant(const ASR::PointerNullConstant_t& x){
@@ -12334,6 +12568,10 @@ public:
     // it calls through the default or the memory-debugging allocator of the
     // runtime, it returns storage that no other live pointer reaches.
     // _lfortran_realloc_alloc may return its argument and is not marked.
+    // _lfortran_arena_alloc is not marked either: after _lfortran_arena_restore
+    // it returns storage that an earlier call returned, so two of its results
+    // may share storage, and LLVM may then move an access to the earlier
+    // storage past a store to the later one.
     void mark_fresh_allocations_noalias() {
         if (!alias_info_enabled()) {
             return;
@@ -12342,7 +12580,6 @@ public:
             f->setReturnDoesNotAlias();
         }
         if (llvm::Function *f = module->getFunction("_lfortran_arena_alloc")) {
-            f->setReturnDoesNotAlias();
             f->setDoesNotThrow();
         }
     }
@@ -12872,12 +13109,27 @@ public:
                     && ftype->m_deftype == ASR::deftypeType::Implementation) {
                 F->setLinkage(llvm::Function::InternalLinkage);
             }
+            if (compiler_options.po.fast && !compiler_options.interactive &&
+                    !prototype_only &&
+                    ftype->m_exec_space == ASR::exec_spaceType::Host &&
+                    x.m_gpu == nullptr &&
+                    ftype->m_deftype == ASR::deftypeType::Implementation &&
+                    ftype->m_abi == ASR::abiType::Source &&
+                    fn_name != "main" &&
+                    fn_name.rfind("_lcompiler_", 0) != 0 &&
+                    fn_name.rfind("__libasr_", 0) != 0 &&
+                    fn_name.rfind("_copy_", 0) != 0 &&
+                    fn_name.rfind("_allocate_", 0) != 0 &&
+                    fn_name.rfind("finalize_", 0) != 0) {
+                F->setDSOLocal(true);
+            }
             llvm_symtab_fn[h] = F;
 
-            // Under --fast (alias_info_enabled), attach nocapture and readonly
-            // parameter attributes to known Fortran interfaces (definitions and
-            // module-imported declarations) so callers preserve non-escaping
-            // and read-only guarantees across separate compilation boundaries.
+            // Under --fast (alias_info_enabled), attach nocapture, readonly,
+            // nonnull, and dereferenceable parameter attributes to known
+            // Fortran interfaces (definitions and module-imported declarations)
+            // so callers and callees preserve non-escaping, read-only, and
+            // valid-pointer guarantees across separate compilation boundaries.
             if (alias_info_enabled() &&
                     ftype->m_exec_space == ASR::exec_spaceType::Host &&
                     x.m_gpu == nullptr &&
@@ -12954,6 +13206,104 @@ public:
                                 }
                             }
                         }
+                        // transform_optional_argument_functions makes an
+                        // optional dummy required and passes its presence
+                        // in the next argument; an absent one is still null.
+                        bool has_presence_arg = false;
+                        if (i + 1 < x.n_args &&
+                                ASR::is_a<ASR::Var_t>(*x.m_args[i + 1])) {
+                            ASR::symbol_t *next = ASRUtils::symbol_get_past_external(
+                                ASR::down_cast<ASR::Var_t>(x.m_args[i + 1])->m_v);
+                            if (ASR::is_a<ASR::Variable_t>(*next)) {
+                                ASR::Variable_t *next_var =
+                                    ASR::down_cast<ASR::Variable_t>(next);
+                                std::string next_name = next_var->m_name;
+                                std::string prefix = "__libasr_is_present_";
+                                has_presence_arg =
+                                    next_name.rfind(prefix, 0) == 0 &&
+                                    next_name.size() > prefix.size() &&
+                                    ASR::is_a<ASR::Logical_t>(*next_var->m_type);
+                            }
+                        }
+                        if (arg->m_presence != ASR::presenceType::Optional &&
+                                !has_presence_arg &&
+                                !arg->m_value_attr &&
+                                arg->m_storage != ASR::storage_typeType::ResultArgument &&
+                                !ASRUtils::is_pointer(arg->m_type) &&
+                                !ASRUtils::is_allocatable(arg->m_type) &&
+                                !ASRUtils::is_unlimited_polymorphic_type(arg->m_type) &&
+                                !ASR::is_a<ASR::CPtr_t>(*arg->m_type)) {
+                            llvm::Type *pointee_ty = nullptr;
+                            if (ASRUtils::is_struct(*arg->m_type) &&
+                                    !ASRUtils::is_array(arg->m_type)) {
+                                pointee_ty = llvm_utils->get_type_from_ttype_t_util(
+                                    arg->m_type, arg->m_type_declaration,
+                                    module.get(), arg->m_abi);
+                            } else if (ASRUtils::is_array(arg->m_type) &&
+                                    ASRUtils::extract_physical_type(arg->m_type) ==
+                                        ASR::array_physical_typeType::DescriptorArray) {
+                                pointee_ty = llvm_utils->get_type_from_ttype_t_util(
+                                    arg->m_type, arg->m_type_declaration,
+                                    module.get(), arg->m_abi);
+                            } else if (ASR::is_a<ASR::Integer_t>(*arg->m_type) ||
+                                    ASR::is_a<ASR::UnsignedInteger_t>(*arg->m_type) ||
+                                    ASR::is_a<ASR::Real_t>(*arg->m_type) ||
+                                    ASR::is_a<ASR::Complex_t>(*arg->m_type) ||
+                                    ASR::is_a<ASR::Logical_t>(*arg->m_type)) {
+                                pointee_ty = llvm_utils->get_type_from_ttype_t_util(
+                                    arg->m_type, arg->m_type_declaration,
+                                    module.get(), arg->m_abi);
+                            }
+                            if (pointee_ty && pointee_ty->isSized()) {
+                                uint64_t bytes =
+                                    module->getDataLayout().getTypeAllocSize(pointee_ty);
+                                if (bytes > 0) {
+                                    llvm_arg->addAttr(llvm::Attribute::NonNull);
+                                    llvm_arg->addAttr(
+                                        llvm::Attribute::getWithDereferenceableBytes(
+                                            context, bytes));
+                                }
+                            }
+                        }
+                    }
+                }
+                // Under --fast, attach memory effects to side-effect-free
+                // (and deterministic) Fortran procedures with scalar
+                // non-pointer arguments so callers can hoist invariant loads
+                // (e.g. array descriptors) across calls. AST->ASR and
+                // asr_verify enforce that procedures with m_deterministic or
+                // m_side_effect_free have no SAVE/THREADPRIVATE/COMMON state.
+                auto is_plain_scalar = [](ASR::ttype_t* t) {
+                    return ASR::is_a<ASR::Integer_t>(*t) ||
+                           ASR::is_a<ASR::UnsignedInteger_t>(*t) ||
+                           ASR::is_a<ASR::Real_t>(*t) ||
+                           ASR::is_a<ASR::Complex_t>(*t) ||
+                           ASR::is_a<ASR::Logical_t>(*t);
+                };
+                bool all_scalar_plain_args = (x.m_return_var == nullptr ||
+                    is_plain_scalar(ASRUtils::expr_type(x.m_return_var)));
+                for (size_t i = 0; i < x.n_args && all_scalar_plain_args; ++i) {
+                    if (!is_plain_scalar(ASRUtils::expr_type(x.m_args[i]))) {
+                        all_scalar_plain_args = false;
+                    }
+                }
+                if (all_scalar_plain_args) {
+                    if (x.m_deterministic && x.m_side_effect_free) {
+                        F->setDoesNotThrow();
+#if LLVM_VERSION_MAJOR >= 16
+                        F->setMemoryEffects(llvm::MemoryEffects::argMemOnly());
+#else
+                        F->addFnAttr(llvm::Attribute::ArgMemOnly);
+#endif
+                    } else if (x.m_side_effect_free) {
+                        F->setDoesNotThrow();
+#if LLVM_VERSION_MAJOR >= 16
+                        F->setMemoryEffects(
+                            llvm::MemoryEffects(llvm::MemoryEffects::Location::ArgMem,
+                                                llvm::ModRefInfo::ModRef) |
+                            llvm::MemoryEffects(llvm::MemoryEffects::Location::Other,
+                                                llvm::ModRefInfo::Ref));
+#endif
                     }
                 }
             }
@@ -13948,11 +14298,14 @@ public:
         }
     }
 
-    inline void define_function_exit(const ASR::Function_t& x) {
+    inline void define_function_exit(const ASR::Function_t& x,
+            bool skip_finalize_symtab = false) {
         if (compiler_options.emit_debug_info) debug_emit_loc(x);
         if (x.m_return_var) {
             start_new_block(proc_return);
-            llvm_symtab_finalizer.finalize_symtab(x.m_symtab);
+            if (!skip_finalize_symtab) {
+                llvm_symtab_finalizer.finalize_symtab(x.m_symtab);
+            }
             finalize_list_call_arg_allocas();
             free_heap_fixed_size_arrays();
             restore_function_arena();
@@ -14031,7 +14384,9 @@ public:
             builder->CreateRet(ret_val2);
         } else {
             start_new_block(proc_return);
-            llvm_symtab_finalizer.finalize_symtab(x.m_symtab);
+            if (!skip_finalize_symtab) {
+                llvm_symtab_finalizer.finalize_symtab(x.m_symtab);
+            }
             finalize_list_call_arg_allocas();
             free_heap_fixed_size_arrays();
             restore_function_arena();
@@ -14051,14 +14406,232 @@ public:
     Example: `class_65.f90`
     */
 
+    bool is_scalar_plain_type_for_avail_ext(ASR::ttype_t *t) {
+        if (!t) return false;
+        switch (t->type) {
+            case ASR::ttypeType::Integer:
+            case ASR::ttypeType::UnsignedInteger:
+            case ASR::ttypeType::Logical:
+                return true;
+            case ASR::ttypeType::Real: {
+                int kind = ASR::down_cast<ASR::Real_t>(t)->m_kind;
+                return kind == 4 || kind == 8;
+            }
+            default:
+                return false;
+        }
+    }
+
+    bool is_expr_eligible_for_avail_ext(ASR::expr_t *e, SymbolTable *fn_symtab) {
+        if (!e) return true;
+        if (!is_scalar_plain_type_for_avail_ext(ASRUtils::expr_type(e))) return false;
+        switch (e->type) {
+            case ASR::exprType::IntegerConstant:
+            case ASR::exprType::UnsignedIntegerConstant:
+            case ASR::exprType::RealConstant:
+            case ASR::exprType::LogicalConstant:
+                return true;
+            case ASR::exprType::Var: {
+                ASR::symbol_t *s = ASRUtils::symbol_get_past_external(
+                    ASR::down_cast<ASR::Var_t>(e)->m_v);
+                if (!ASR::is_a<ASR::Variable_t>(*s)) return false;
+                ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(s);
+                if (!is_scalar_plain_type_for_avail_ext(v->m_type)) return false;
+                if (v->m_storage == ASR::storage_typeType::Parameter && v->m_value != nullptr) {
+                    return is_expr_eligible_for_avail_ext(v->m_value, fn_symtab);
+                }
+                if (v->m_parent_symtab == fn_symtab) return true;
+                if (v->m_access == ASR::accessType::Private) return false;
+                return llvm_symtab.find(get_hash((ASR::asr_t*)v)) != llvm_symtab.end();
+            }
+            case ASR::exprType::IntegerBinOp: {
+                auto *b = ASR::down_cast<ASR::IntegerBinOp_t>(e);
+                return is_expr_eligible_for_avail_ext(b->m_left, fn_symtab) &&
+                       is_expr_eligible_for_avail_ext(b->m_right, fn_symtab);
+            }
+            case ASR::exprType::UnsignedIntegerBinOp: {
+                auto *b = ASR::down_cast<ASR::UnsignedIntegerBinOp_t>(e);
+                return is_expr_eligible_for_avail_ext(b->m_left, fn_symtab) &&
+                       is_expr_eligible_for_avail_ext(b->m_right, fn_symtab);
+            }
+            case ASR::exprType::RealBinOp: {
+                auto *b = ASR::down_cast<ASR::RealBinOp_t>(e);
+                return is_expr_eligible_for_avail_ext(b->m_left, fn_symtab) &&
+                       is_expr_eligible_for_avail_ext(b->m_right, fn_symtab);
+            }
+            case ASR::exprType::IntegerUnaryMinus:
+                return is_expr_eligible_for_avail_ext(
+                    ASR::down_cast<ASR::IntegerUnaryMinus_t>(e)->m_arg, fn_symtab);
+            case ASR::exprType::RealUnaryMinus:
+                return is_expr_eligible_for_avail_ext(
+                    ASR::down_cast<ASR::RealUnaryMinus_t>(e)->m_arg, fn_symtab);
+            case ASR::exprType::LogicalNot:
+                return is_expr_eligible_for_avail_ext(
+                    ASR::down_cast<ASR::LogicalNot_t>(e)->m_arg, fn_symtab);
+            case ASR::exprType::LogicalBinOp: {
+                auto *b = ASR::down_cast<ASR::LogicalBinOp_t>(e);
+                return is_expr_eligible_for_avail_ext(b->m_left, fn_symtab) &&
+                       is_expr_eligible_for_avail_ext(b->m_right, fn_symtab);
+            }
+            case ASR::exprType::IntegerCompare: {
+                auto *c = ASR::down_cast<ASR::IntegerCompare_t>(e);
+                return is_expr_eligible_for_avail_ext(c->m_left, fn_symtab) &&
+                       is_expr_eligible_for_avail_ext(c->m_right, fn_symtab);
+            }
+            case ASR::exprType::RealCompare: {
+                auto *c = ASR::down_cast<ASR::RealCompare_t>(e);
+                return is_expr_eligible_for_avail_ext(c->m_left, fn_symtab) &&
+                       is_expr_eligible_for_avail_ext(c->m_right, fn_symtab);
+            }
+            case ASR::exprType::LogicalCompare: {
+                auto *c = ASR::down_cast<ASR::LogicalCompare_t>(e);
+                return is_expr_eligible_for_avail_ext(c->m_left, fn_symtab) &&
+                       is_expr_eligible_for_avail_ext(c->m_right, fn_symtab);
+            }
+            case ASR::exprType::Cast: {
+                auto *c = ASR::down_cast<ASR::Cast_t>(e);
+                return is_expr_eligible_for_avail_ext(c->m_arg, fn_symtab);
+            }
+            case ASR::exprType::IfExp: {
+                auto *ie = ASR::down_cast<ASR::IfExp_t>(e);
+                return is_expr_eligible_for_avail_ext(ie->m_test, fn_symtab) &&
+                       is_expr_eligible_for_avail_ext(ie->m_body, fn_symtab) &&
+                       is_expr_eligible_for_avail_ext(ie->m_orelse, fn_symtab);
+            }
+            case ASR::exprType::IntrinsicElementalFunction: {
+                auto *f = ASR::down_cast<ASR::IntrinsicElementalFunction_t>(e);
+                auto id = static_cast<ASRUtils::IntrinsicElementalFunctions>(f->m_intrinsic_id);
+                // Restrict to call-free inline CPU intrinsics so inlining into
+                // large straight-line callers does not introduce register-clobbering
+                // libm calls or excessive vector spills.
+                switch (id) {
+                    case ASRUtils::IntrinsicElementalFunctions::Trunc:
+                    case ASRUtils::IntrinsicElementalFunctions::Abs:
+                    case ASRUtils::IntrinsicElementalFunctions::Max:
+                    case ASRUtils::IntrinsicElementalFunctions::Min:
+                    case ASRUtils::IntrinsicElementalFunctions::Isnan:
+                        break;
+                    default:
+                        return false;
+                }
+                for (size_t i = 0; i < f->n_args; i++) {
+                    if (!is_expr_eligible_for_avail_ext(f->m_args[i], fn_symtab)) return false;
+                }
+                return true;
+            }
+            default:
+                return false;
+        }
+    }
+
+    bool is_stmt_eligible_for_avail_ext(ASR::stmt_t *s, SymbolTable *fn_symtab, int &stmt_count) {
+        if (!s || ++stmt_count > 10) return false;
+        switch (s->type) {
+            case ASR::stmtType::Assignment: {
+                auto *a = ASR::down_cast<ASR::Assignment_t>(s);
+                if (a->m_overloaded != nullptr || a->m_move_allocation) return false;
+                return is_expr_eligible_for_avail_ext(a->m_target, fn_symtab) &&
+                       is_expr_eligible_for_avail_ext(a->m_value, fn_symtab);
+            }
+            case ASR::stmtType::If: {
+                auto *i = ASR::down_cast<ASR::If_t>(s);
+                if (!is_expr_eligible_for_avail_ext(i->m_test, fn_symtab)) return false;
+                for (size_t k = 0; k < i->n_body; k++) {
+                    if (!is_stmt_eligible_for_avail_ext(i->m_body[k], fn_symtab, stmt_count)) return false;
+                }
+                for (size_t k = 0; k < i->n_orelse; k++) {
+                    if (!is_stmt_eligible_for_avail_ext(i->m_orelse[k], fn_symtab, stmt_count)) return false;
+                }
+                return true;
+            }
+            case ASR::stmtType::Return:
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    bool is_eligible_for_available_externally(const ASR::Function_t &x) {
+        if (!compiler_options.po.fast || compiler_options.interactive ||
+                compiler_options.emit_debug_info || prototype_only) {
+            return false;
+        }
+        ASR::FunctionType_t *ft = ASRUtils::get_FunctionType(x);
+        if (ft->m_abi != ASR::abiType::ExternalUndefined ||
+                ft->m_deftype != ASR::deftypeType::Implementation ||
+                ft->m_exec_space != ASR::exec_spaceType::Host ||
+                x.m_gpu != nullptr || x.n_body == 0 || x.n_body > 10) {
+            return false;
+        }
+        if (!x.m_symtab || !x.m_symtab->parent || !x.m_symtab->parent->asr_owner ||
+                !ASR::is_a<ASR::symbol_t>(*x.m_symtab->parent->asr_owner) ||
+                !ASR::is_a<ASR::Module_t>(*ASR::down_cast<ASR::symbol_t>(
+                    x.m_symtab->parent->asr_owner))) {
+            return false;
+        }
+        const ASR::Module_t *mod = ASR::down_cast<ASR::Module_t>(
+            ASR::down_cast<ASR::symbol_t>(x.m_symtab->parent->asr_owner));
+        if (!mod->m_loaded_from_mod || mod->m_intrinsic ||
+                mod->m_has_submodules || mod->m_parent_module != nullptr) {
+            return false;
+        }
+        if (x.m_access == ASR::accessType::Private &&
+                !is_private_procedure_externally_visible(*mod, x)) {
+            return false;
+        }
+        uint64_t h = get_hash((ASR::asr_t*)&x);
+        auto fn_it = llvm_symtab_fn.find(h);
+        if (fn_it == llvm_symtab_fn.end() || !fn_it->second->isDeclaration()) {
+            return false;
+        }
+        for (auto &item : x.m_symtab->get_scope()) {
+            if (ASR::is_a<ASR::ExternalSymbol_t>(*item.second)) continue;
+            if (!ASR::is_a<ASR::Variable_t>(*item.second)) return false;
+            ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(item.second);
+            if (v->m_storage == ASR::storage_typeType::Save ||
+                    v->m_storage == ASR::storage_typeType::Threadprivate ||
+                    v->m_common_block != nullptr ||
+                    v->m_presence == ASR::presenceType::Optional) {
+                return false;
+            }
+            if (!is_scalar_plain_type_for_avail_ext(v->m_type)) return false;
+            if (v->m_value && !is_expr_eligible_for_avail_ext(v->m_value, x.m_symtab)) {
+                return false;
+            }
+            if (v->m_symbolic_value && !is_expr_eligible_for_avail_ext(v->m_symbolic_value, x.m_symtab)) {
+                return false;
+            }
+        }
+        int stmt_count = 0;
+        for (size_t i = 0; i < x.n_body; i++) {
+            if (!is_stmt_eligible_for_avail_ext(x.m_body[i], x.m_symtab, stmt_count)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     void generate_function(const ASR::Function_t &x) {
         bool interactive = (ASRUtils::get_FunctionType(x)->m_abi == ASR::abiType::ExternalUndefined);
         if (ASRUtils::get_FunctionType(x)->m_deftype == ASR::deftypeType::Implementation ) {
-
-            if (interactive) return;
+            bool emit_avail_ext = false;
+            if (interactive) {
+                if (is_eligible_for_available_externally(x)) {
+                    emit_avail_ext = true;
+                } else {
+                    return;
+                }
+            }
 
             if (!prototype_only) {
                 define_function_entry(x);
+                if (emit_avail_ext) {
+                    llvm::Function *F = llvm_symtab_fn[get_hash((ASR::asr_t*)&x)];
+                    if (F->hasComdat()) {
+                        F->setComdat(nullptr);
+                    }
+                    F->setLinkage(llvm::GlobalValue::AvailableExternallyLinkage);
+                }
                 predeclare_goto_targets(builder->GetInsertBlock()->getParent(), x.m_body, x.n_body);
                 // Before the body, so a request stops a call before it works.
                 // The generated lbound/ubound bodies are not user procedures
@@ -14069,7 +14642,7 @@ public:
                     this->visit_stmt(*x.m_body[i]);
                 }
                 
-                define_function_exit(x);
+                define_function_exit(x, emit_avail_ext);
             }
         } else if( ASRUtils::get_FunctionType(x)->m_abi == ASR::abiType::Intrinsic &&
                    ASRUtils::get_FunctionType(x)->m_deftype == ASR::deftypeType::Interface ) {
@@ -14412,6 +14985,7 @@ public:
             builder->CreateStore(llvm_cptr, fptr_data);
 
             llvm::Value* prod = llvm::ConstantInt::get(context, llvm::APInt(idx_bit_width, 1));
+            llvm::Value* folded = llvm::ConstantInt::get(context, llvm::APInt(idx_bit_width, 0));
             for( int i = 0; i < fptr_rank; i++ ) {
                 llvm::Value* curr_dim = llvm::ConstantInt::get(context, llvm::APInt(32, i));
                 llvm::Value* desi = arr_descr->get_pointer_to_dimension_descriptor(fptr_des, curr_dim);
@@ -14448,8 +15022,10 @@ public:
                 }
                 builder->CreateStore(new_lb, desi_lb);
                 builder->CreateStore(new_size, desi_size);
+                folded = builder->CreateSub(folded, builder->CreateMul(new_lb, prod));
                 prod = builder->CreateMul(prod, new_size);
             }
+            builder->CreateStore(folded, arr_descr->get_folded_offset(llvm_fptr_type, llvm_fptr, false));
         } else {
             int64_t ptr_loads_copy = ptr_loads;
             ptr_loads = 1 - reduce_loads;
@@ -14990,6 +15566,7 @@ public:
                 builder->CreateStore(llvm::ConstantInt::get(arr_descr->get_index_type(), 1),
                     arr_descr->get_lower_bound(target_dim_des, false));
             }
+            arr_descr->update_folded_offset(target_desc_type, new_desc, n_dims);
         } else {
             // Set offset to 0
             unsigned index_bit_width = arr_descr->get_index_type()->getIntegerBitWidth();
@@ -15042,6 +15619,7 @@ public:
                 }
                 builder->CreateStore(stride, arr_descr->get_stride(target_dim_des, false));
             }
+            arr_descr->update_folded_offset(target_desc_type, new_desc, n_dims);
         }
 
         // Store the new descriptor to the target pointer
@@ -15060,8 +15638,9 @@ public:
     void handle_pointer_section_target(const ASR::Associate_t& x) {
         ASR::ArraySection_t* target_section = ASR::down_cast<ASR::ArraySection_t>(x.m_target);
 
-        // Get the base pointer variable from the target section
-        ASR::Variable_t* ptr_var = ASRUtils::EXPR2VAR(target_section->m_v);
+        // Get the base pointer variable from the target section (null for struct components)
+        ASR::Variable_t* ptr_var = ASR::is_a<ASR::Var_t>(*target_section->m_v)
+            ? ASRUtils::EXPR2VAR(target_section->m_v) : nullptr;
         ASR::ttype_t* value_type = ASRUtils::expr_type(x.m_value);
 
         // Get the llvm values
@@ -15180,8 +15759,8 @@ public:
         // For other non-local pointers, heap-allocate so the descriptor
         // survives after the function returns.
         llvm::Value* new_desc;
-        bool target_is_local = (ptr_var->m_intent == ASR::intentType::Local);
-        bool target_is_dummy = ASRUtils::is_arg_dummy(ptr_var->m_intent);
+        bool target_is_local = ptr_var && (ptr_var->m_intent == ASR::intentType::Local);
+        bool target_is_dummy = ptr_var && ASRUtils::is_arg_dummy(ptr_var->m_intent);
         if (target_is_local || target_is_dummy) {
             llvm::Value* current_desc_ptr = llvm_utils->CreateLoad2(
                 target_type_llvm->getPointerTo(), target_desc);
@@ -15198,10 +15777,19 @@ public:
                 new_desc = builder->CreateSelect(is_null, stack_desc, current_desc_ptr);
             }
         } else {
-            // Allocate descriptor on the heap so it survives after this
-            // function returns (the caller holds a pointer).
-            new_desc = arr_descr->allocate_descriptor_on_heap(
-                target_type_llvm);
+            // Reuse existing heap descriptor if present, else allocate on the heap
+            // so it survives after this function returns (e.g. struct components or module pointers).
+            llvm::Value* current_desc_ptr = llvm_utils->CreateLoad2(
+                target_type_llvm->getPointerTo(), target_desc);
+            llvm::Value* desc_slot = llvm_utils->CreateAlloca(
+                *builder, target_type_llvm->getPointerTo());
+            builder->CreateStore(current_desc_ptr, desc_slot);
+            llvm_utils->create_if_else(builder->CreateIsNull(current_desc_ptr), [&]() {
+                builder->CreateStore(
+                    arr_descr->allocate_descriptor_on_heap(target_type_llvm),
+                    desc_slot);
+            }, [](){});
+            new_desc = llvm_utils->CreateLoad2(target_type_llvm->getPointerTo(), desc_slot);
         }
         // Fill the descriptor with the value's data and the target's bounds
         // Dims are inline at FIELD_DIMS - get pointer to first dim element
@@ -15266,6 +15854,7 @@ public:
             builder->CreateStore(sizes.p[i], arr_descr->get_dimension_size(dim_des, false));
             current_stride = builder->CreateMul(current_stride, sizes.p[i]);
         }
+        arr_descr->update_folded_offset(target_type_llvm, new_desc, target_rank);
 
         // Store the new descriptor to the target pointer
         builder->CreateStore(new_desc, target_desc);
@@ -16209,6 +16798,9 @@ public:
                                     builder->CreateStore(
                                         llvm_utils->CreateLoad2(arr_descr->get_index_type(), src_offset),
                                         target_offset);
+                                    builder->CreateStore(
+                                        arr_descr->get_folded_offset(src_array_desc_type, llvm_value, true),
+                                        arr_descr->get_folded_offset(llvm_target_type, llvm_target_, false));
                                 }
 
                                 llvm_value = llvm_target_;
@@ -16340,6 +16932,9 @@ public:
                                     llvm::Value* src_offset = arr_descr->get_offset(value_array_desc_type, llvm_value);
                                     builder->CreateStore(src_offset,
                                         arr_descr->get_offset(target_array_desc_type, llvm_target_, false));
+                                    builder->CreateStore(
+                                        arr_descr->get_folded_offset(value_array_desc_type, llvm_value),
+                                        arr_descr->get_folded_offset(target_array_desc_type, llvm_target_, false));
                                     // Other fields of the array descriptor should be already set.
                                     return;
                             } else if( ASRUtils::extract_physical_type(value_type) == ASR::array_physical_typeType::FixedSizeArray ) {
@@ -17935,10 +18530,19 @@ public:
             bool is_dest_allocatable = ASRUtils::is_allocatable(asr_target_type)
                 || (ASR::is_a<ASR::StructInstanceMember_t>(*x.m_target)
                     && !ASRUtils::is_inline_character_struct_member(x.m_target));
+            bool dest_always_nonnull = false;
+            if (!is_dest_allocatable && ASR::is_a<ASR::Var_t>(*x.m_target)) {
+                ASR::symbol_t* sym = ASRUtils::symbol_get_past_external(
+                    ASR::down_cast<ASR::Var_t>(x.m_target)->m_v);
+                if (ASR::is_a<ASR::Variable_t>(*sym)) {
+                    dest_always_nonnull = LLVMFinalize::is_stack_allocated_fixed_string(
+                        ASR::down_cast<ASR::Variable_t>(sym));
+                }
+            }
             llvm_utils->lfortran_str_copy(target, value,
                 ASR::down_cast<ASR::String_t>(ASRUtils::extract_type(asr_target_type)),
                 ASR::down_cast<ASR::String_t>(ASRUtils::extract_type(asr_value_type)),
-                is_dest_allocatable);
+                is_dest_allocatable, dest_always_nonnull);
             tmp = nullptr;
             return;
         }
@@ -19195,20 +19799,26 @@ public:
         // Associate nodes in the body and set the pointer correctly;
         // those are skipped.
         {
-            // Collect variables that are targets of Associate nodes
-            // (simple associations that will be set up correctly).
+            // Collect variables that are targets of Associate nodes anywhere
+            // in the block (simple associations and pass-generated pointer
+            // associations, including those inside If statements).
+            struct AssocTargetCollector : public ASR::BaseWalkVisitor<AssocTargetCollector> {
+                std::set<uint64_t> &vars;
+                AssocTargetCollector(std::set<uint64_t> &v) : vars(v) {}
+                void visit_Associate(const ASR::Associate_t &assoc) {
+                    if (ASR::is_a<ASR::Var_t>(*assoc.m_target)) {
+                        ASR::symbol_t *sym = ASR::down_cast<ASR::Var_t>(
+                            assoc.m_target)->m_v;
+                        vars.insert(
+                            get_hash((ASR::asr_t*)ASRUtils::symbol_get_past_external(sym)));
+                    }
+                    ASR::BaseWalkVisitor<AssocTargetCollector>::visit_Associate(assoc);
+                }
+            };
             std::set<uint64_t> simple_assoc_vars;
+            AssocTargetCollector collector(simple_assoc_vars);
             for (size_t i = 0; i < associate_block->n_body; i++) {
-                if (!ASR::is_a<ASR::Associate_t>(
-                        *associate_block->m_body[i]))
-                    continue;
-                ASR::Associate_t *assoc = ASR::down_cast<
-                    ASR::Associate_t>(associate_block->m_body[i]);
-                if (!ASR::is_a<ASR::Var_t>(*assoc->m_target)) continue;
-                ASR::symbol_t *sym = ASR::down_cast<ASR::Var_t>(
-                    assoc->m_target)->m_v;
-                simple_assoc_vars.insert(
-                    get_hash((ASR::asr_t*)ASRUtils::symbol_get_past_external(sym)));
+                collector.visit_stmt(*associate_block->m_body[i]);
             }
             // Allocate backing storage for Pointer-typed variables
             // NOT covered by Associate nodes (expression associates).
@@ -19217,10 +19827,12 @@ public:
                 ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(
                     item.second);
                 if (!ASR::is_a<ASR::Pointer_t>(*v->m_type)) continue;
+                if (ASRUtils::is_compiler_generated_name(v->m_name)) continue;
                 ASR::ttype_t *pointee_type =
                     ASR::down_cast<ASR::Pointer_t>(v->m_type)->m_type;
                 if (ASR::is_a<ASR::FunctionType_t>(*pointee_type)) continue;
                 if (ASRUtils::is_array(pointee_type)) continue;
+                if (ASRUtils::is_class_type(pointee_type)) continue;
                 uint64_t h = get_hash((ASR::asr_t*)v);
                 if (simple_assoc_vars.count(h)) continue;
                 if (llvm_symtab.find(h) == llvm_symtab.end()) continue;
@@ -21555,6 +22167,69 @@ public:
                             exponent_type = llvm::Type::getInt32Ty(context);
                         }
                     } else if (ASRUtils::is_real(*ASRUtils::expr_type(x.m_right))) {
+                        if (compiler_options.po.fast && !compiler_options.po.no_fast_math
+                                && (return_kind == 4 || return_kind == 8)
+                                && left_val->getType() == base_type) {
+                            bool has_const_exp = false;
+                            double exp_val = 0.0;
+                            if (auto *cfp = llvm::dyn_cast<llvm::ConstantFP>(right_val)) {
+                                if (return_kind == 4 && cfp->getType()->isFloatTy()) {
+                                    exp_val = cfp->getValueAPF().convertToFloat();
+                                    has_const_exp = true;
+                                } else if (return_kind == 8 && cfp->getType()->isDoubleTy()) {
+                                    exp_val = cfp->getValueAPF().convertToDouble();
+                                    has_const_exp = true;
+                                }
+                            } else {
+                                // Also handle Fortran PARAMETER exponents whose
+                                // LLVM value is loaded from a global constant.
+                                ASR::expr_t *exp_expr = ASRUtils::expr_value(x.m_right);
+                                if (exp_expr == nullptr && ASR::is_a<ASR::Var_t>(*x.m_right)) {
+                                    ASR::Variable_t *v = ASRUtils::EXPR2VAR(x.m_right);
+                                    if (v->m_storage == ASR::storage_typeType::Parameter
+                                            && v->m_value != nullptr) {
+                                        exp_expr = ASRUtils::expr_value(v->m_value);
+                                    }
+                                }
+                                if (exp_expr != nullptr && ASR::is_a<ASR::RealConstant_t>(*exp_expr)) {
+                                    int exp_kind = ASRUtils::extract_kind_from_ttype_t(
+                                        ASRUtils::expr_type(exp_expr));
+                                    if (exp_kind == return_kind) {
+                                        exp_val = ASR::down_cast<ASR::RealConstant_t>(exp_expr)->m_r;
+                                        has_const_exp = true;
+                                    }
+                                }
+                            }
+                            if (has_const_exp) {
+                                bool is_cbrt = false;
+                                bool is_inv_cbrt = false;
+                                if (return_kind == 4) {
+                                    float v = static_cast<float>(exp_val);
+                                    is_cbrt = (v == 1.0f / 3.0f);
+                                    is_inv_cbrt = (v == -1.0f / 3.0f);
+                                } else {
+                                    is_cbrt = (exp_val == 1.0 / 3.0);
+                                    is_inv_cbrt = (exp_val == -1.0 / 3.0);
+                                }
+                                if (is_cbrt || is_inv_cbrt) {
+                                    // Standard Fortran prohibits a negative real base
+                                    // with a real exponent (F2018 10.1.5.2.4), so cbrt
+                                    // is valid for all conforming inputs under --fast.
+                                    std::string cbrt_name = (return_kind == 4) ? "cbrtf" : "cbrt";
+                                    llvm::Function *fn_cbrt = LLVM::get_or_declare_function(
+                                        *module, cbrt_name, base_type, { base_type });
+                                    fn_cbrt->setDoesNotThrow();
+                                    fn_cbrt->setDoesNotAccessMemory();
+                                    llvm::Value *res = builder->CreateCall(fn_cbrt, {left_val});
+                                    if (is_inv_cbrt) {
+                                        res = builder->CreateFDiv(
+                                            llvm::ConstantFP::get(base_type, 1.0), res);
+                                    }
+                                    tmp = res;
+                                    break;
+                                }
+                            }
+                        }
                         // lf_powq is binary128. An x86_fp80 payload is not a
                         // quad value; passing it there returns NaN. Unlike
                         // llvm.powi, llvm.pow is not overloaded on an integer
@@ -22553,6 +23228,7 @@ public:
                 llvm::ConstantInt::get(context, llvm::APInt(idx_bits, 2)));
             builder->CreateStore(doubled_stride, arr_descr->get_stride(dim_des_real_arr_idx, false));
         }
+        arr_descr->update_folded_offset(des_real_type, des_real_arr, n_dims);
         tmp = des_real_arr;
     }
 
@@ -23520,10 +24196,18 @@ public:
                 // type-rewritten, so is_unlimited_polymorphic_type is always false.
                 // The else branch is kept for the !new_classes legacy path.
                 if (!ASRUtils::is_unlimited_polymorphic_type(cast->m_arg)) {
-                    LCOMPILERS_ASSERT(ASRUtils::is_character_phsyical_types_matched(
-                              ASRUtils::extract_type(expr_type(cast->m_arg))
-                            , ASRUtils::extract_type(cast->m_type)))
-                    tmp = string_llvm;
+                    ASR::String_t* target_str = ASRUtils::get_string_type(cast->m_type);
+                    ASR::String_t* arg_str = ASRUtils::get_string_type(cast->m_arg);
+                    if (target_str && arg_str &&
+                            target_str->m_physical_type == ASR::string_physical_typeType::CChar &&
+                            arg_str->m_physical_type != ASR::string_physical_typeType::CChar) {
+                        tmp = llvm_utils->get_string_data(arg_str, string_llvm);
+                    } else {
+                        LCOMPILERS_ASSERT(ASRUtils::is_character_phsyical_types_matched(
+                                  ASRUtils::extract_type(expr_type(cast->m_arg))
+                                , ASRUtils::extract_type(cast->m_type)))
+                        tmp = string_llvm;
+                    }
                 } else {
                     tmp = string_llvm;
                 }
@@ -29814,6 +30498,20 @@ public:
                         tmp = value;
                     }
                 }
+                if (orig_arg &&
+                    LLVM::is_llvm_pointer(*orig_arg->m_type) &&
+                    !LLVM::is_llvm_pointer(*arg_type) &&
+                    !ASRUtils::is_array(arg_type) &&
+                    !ASRUtils::is_character(*arg_type) &&
+                    !ASRUtils::is_class_type(ASRUtils::type_get_past_allocatable_pointer(orig_arg->m_type)) &&
+                    !(ASRUtils::is_assumed_rank_array(orig_arg->m_type) &&
+                      !ASRUtils::is_array(arg_type)) &&
+                    (ASR::is_a<ASR::StructInstanceMember_t>(*x.m_args[i].m_value) ||
+                     ASR::is_a<ASR::ArrayItem_t>(*x.m_args[i].m_value))) {
+                    llvm::AllocaInst *ptr_to_tmp = get_call_arg_alloca(tmp->getType());
+                    builder->CreateStore(tmp, ptr_to_tmp);
+                    tmp = ptr_to_tmp;
+                }
             }
 
             llvm::Value* scalar_assumed_rank_desc = nullptr;
@@ -30714,6 +31412,9 @@ public:
                 llvm::Value* src_rank = arr_descr->get_rank(src_arr_type, class_value);
                 // Deep-copy dimension descriptors into destination inlined storage
                 arr_descr->fill_dimension_descriptor(dest_llvm_type, new_descriptor, 0);
+                builder->CreateStore(
+                    arr_descr->get_folded_offset(src_arr_type, class_value),
+                    arr_descr->get_folded_offset(dest_llvm_type, new_descriptor, false));
                 arr_descr->set_rank(dest_llvm_type, new_descriptor, src_rank);
                 llvm::Value* src_dim_ptr = arr_descr->get_pointer_to_dimension_descriptor_array(src_arr_type, class_value);
                 llvm::Value* new_dim_ptr = arr_descr->get_pointer_to_dimension_descriptor_array(dest_llvm_type, new_descriptor);
@@ -31240,6 +31941,9 @@ public:
                     llvm::Value* actual_offset = arr_descr->get_offset(actual_array_type, dt, true);
                     builder->CreateStore(actual_offset,
                         arr_descr->get_offset(target_array_type, class_array, false));
+                    builder->CreateStore(
+                        arr_descr->get_folded_offset(actual_array_type, dt, true),
+                        arr_descr->get_folded_offset(target_array_type, class_array, false));
                     
                     llvm::Value* actual_rank = arr_descr->get_rank(actual_array_type, dt, false);
                     arr_descr->set_rank(target_array_type, class_array, actual_rank);
@@ -31507,6 +32211,9 @@ public:
                 llvm::Value* actual_offset = arr_descr->get_offset(actual_array_type, dt, true);
                 builder->CreateStore(actual_offset,
                     arr_descr->get_offset(target_array_type, class_array, false));
+                builder->CreateStore(
+                    arr_descr->get_folded_offset(actual_array_type, dt, true),
+                    arr_descr->get_folded_offset(target_array_type, class_array, false));
                 
                 llvm::Value* actual_rank = arr_descr->get_rank(actual_array_type, dt, false);
                 arr_descr->set_rank(target_array_type, class_array, actual_rank);
@@ -31860,6 +32567,19 @@ public:
                         next_arg_is_presence = var_name.size() > prefix.size() &&
                             var_name.substr(0, prefix.size()) == prefix &&
                             ASR::is_a<ASR::Logical_t>(*var_type);
+                    }
+                    if (!next_arg_is_presence && presence_index < function->n_args &&
+                        function->m_args[presence_index] != nullptr &&
+                        ASR::is_a<ASR::Var_t>(*function->m_args[presence_index]) &&
+                        ASR::is_a<ASR::Variable_t>(*ASRUtils::symbol_get_past_external(
+                            ASR::down_cast<ASR::Var_t>(function->m_args[presence_index])->m_v))) {
+                        ASR::Variable_t* formal_next_var = ASRUtils::EXPR2VAR(function->m_args[presence_index]);
+                        std::string formal_name = std::string(formal_next_var->m_name);
+                        ASR::ttype_t* formal_type = ASRUtils::type_get_past_pointer(formal_next_var->m_type);
+                        std::string prefix = "__libasr_is_present_";
+                        next_arg_is_presence = formal_name.size() > prefix.size() &&
+                            formal_name.substr(0, prefix.size()) == prefix &&
+                            ASR::is_a<ASR::Logical_t>(*formal_type);
                     }
                     if (next_arg_is_presence) {
                         this->visit_expr_wrapper(next_arg, true);

@@ -16,6 +16,8 @@ subroutine array_op_same_element_section(scores, visible, total)
     integer(4) :: __libasr_created__array_section_subscript_
     integer(4) :: __libasr_created__array_section_subscript_1
     integer(4) :: __libasr_created__array_section_subscript_2
+    integer(4) :: __libasr_created__array_section_subscript_3
+    integer(4) :: __libasr_created__array_section_subscript_4
     real(4), dimension(:), pointer :: __libasr_created__intrinsic_array_function_MaxVal
     real(4), dimension(:), allocatable :: __libasr_created__intrinsic_elemental_function_Exp
     integer(4) :: __libasr_created__result_metadata_
@@ -30,6 +32,8 @@ subroutine array_op_same_element_section(scores, visible, total)
     integer(4) :: __libasr_index_0_5
     integer(4) :: __libasr_index_0_6
     integer(4) :: __libasr_index_0_7
+    integer(4) :: __libasr_index_0_8
+    integer(4) :: __libasr_index_0_9
     real(4) :: m
     real(4), dimension(:), intent(inout) :: scores
     real(4), intent(in) :: total
@@ -56,25 +60,37 @@ subroutine array_op_same_element_section(scores, visible, total)
         scores(__libasr_index_0_2) = halve(__libasr_created_real_binop_left_1(__libasr_index_0_3)/total)
         __libasr_index_0_3 = __libasr_index_0_3 + 1
     end do
-    deallocate(__libasr_created__intrinsic_elemental_function_Exp)
-    allocate(__libasr_created__intrinsic_elemental_function_Exp((visible - 1 - 1)/1 + 1))
-    __libasr_created__array_section_pointer_ => scores(1:visible - 1)
-    ! CheckBounds LHS = __libasr_created__intrinsic_elemental_function_Exp,&
+    if (int(visible, kind=8) < int(1, kind=8) .or. int(visible - 1, kind=8) < int(2, kind=8)) then
+        __libasr_created__array_section_subscript_2 = visible - 1
+        __libasr_created__array_section_subscript_3 = visible
+        ! CheckBounds LHS = scores(2:__libasr_created__array_section_subscript_3),&
+         RHS = scores(1:__libasr_created__array_section_subscript_2), 
+        __libasr_index_0_5 = 1
+        do __libasr_index_0_4 = 2, __libasr_created__array_section_subscript_3
+            scores(__libasr_index_0_4) = Exp(scores(__libasr_index_0_5))
+            __libasr_index_0_5 = __libasr_index_0_5 + 1
+        end do
+    else
+        deallocate(__libasr_created__intrinsic_elemental_function_Exp)
+        allocate(__libasr_created__intrinsic_elemental_function_Exp((visible - 1 - 1)/1 + 1))
+        __libasr_created__array_section_pointer_ => scores(1:visible - 1)
+        ! CheckBounds LHS = __libasr_created__intrinsic_elemental_function_Exp,&
          RHS = __libasr_created__array_section_pointer_, 
-    __libasr_index_0_5 = lbound(__libasr_created__array_section_pointer_, 1)
-    do __libasr_index_0_4 = lbound(__libasr_created__intrinsic_elemental_function_Exp, 1),&
+        __libasr_index_0_7 = lbound(__libasr_created__array_section_pointer_, 1)
+        do __libasr_index_0_6 = lbound(__libasr_created__intrinsic_elemental_function_Exp, 1),&
          ubound(__libasr_created__intrinsic_elemental_function_Exp, 1)
-        __libasr_created__intrinsic_elemental_function_Exp(__libasr_index_0_4) = __libasr_created__array_section_pointer&
-        _(__libasr_index_0_5)
-        __libasr_index_0_5 = __libasr_index_0_5 + 1
-    end do
-    __libasr_created__array_section_subscript_2 = visible
-    ! CheckBounds LHS = scores(2:__libasr_created__array_section_subscript_2),&
+            __libasr_created__intrinsic_elemental_function_Exp(__libasr_index_0_6) = __libasr_created__array_section_poi&
+        nter_(__libasr_index_0_7)
+            __libasr_index_0_7 = __libasr_index_0_7 + 1
+        end do
+        __libasr_created__array_section_subscript_4 = visible
+        ! CheckBounds LHS = scores(2:__libasr_created__array_section_subscript_4),&
          RHS = __libasr_created__intrinsic_elemental_function_Exp, 
-    __libasr_index_0_7 = lbound(__libasr_created__intrinsic_elemental_function_Exp, 1)
-    do __libasr_index_0_6 = 2, __libasr_created__array_section_subscript_2
-        scores(__libasr_index_0_6) = Exp(__libasr_created__intrinsic_elemental_function_Exp(__libasr_index_0_7))
-        __libasr_index_0_7 = __libasr_index_0_7 + 1
-    end do
+        __libasr_index_0_9 = lbound(__libasr_created__intrinsic_elemental_function_Exp, 1)
+        do __libasr_index_0_8 = 2, __libasr_created__array_section_subscript_4
+            scores(__libasr_index_0_8) = Exp(__libasr_created__intrinsic_elemental_function_Exp(__libasr_index_0_9))
+            __libasr_index_0_9 = __libasr_index_0_9 + 1
+        end do
+    end if
 end subroutine array_op_same_element_section
 

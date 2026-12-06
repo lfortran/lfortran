@@ -1,0 +1,5 @@
+C preprocessor error: operator '+' has no right operand
+   --> logical.h:300:8
+    |
+300 | #if 1 +
+    |        ^ 

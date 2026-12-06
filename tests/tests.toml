@@ -726,6 +726,19 @@ filename = "errors/cpp_err79.f90"
 asr_preprocess = true
 
 [[test]]
+filename = "errors/cpp_err80.f90"
+asr_preprocess = true
+options = "-U1X -U '' -U'/* c */' -U'(X)'"
+
+[[test]]
+filename = "errors/cpp_err105.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "errors/cpp_err106.f90"
+asr_preprocess = true
+
+[[test]]
 filename = "errors/cpp_err50.f90"
 asr_preprocess = true
 
@@ -736,6 +749,45 @@ asr_preprocess = true
 [[test]]
 filename = "errors/cpp_err40.f90"
 asr_preprocess = true
+
+# A directive line produced by macro expansion is ignored by the tokenizer
+# without suggesting --cpp, which is already on.
+[[test]]
+filename = "errors/cpp_err110.F90"
+asr = true
+tokens = true
+options = "--cpp"
+
+# Without --cpp an ignored directive line suggests --cpp.
+[[test]]
+filename = "errors/cpp_err111.f90"
+asr = true
+
+# A directive line produced by macro expansion between continuation lines is
+# skipped by the prescanner without suggesting --cpp.
+[[test]]
+filename = "errors/cpp_err112.F90"
+asr = true
+options = "--cpp"
+
+# Without --cpp a directive line skipped by the prescanner suggests --cpp.
+[[test]]
+filename = "errors/cpp_err113.f90"
+asr = true
+
+# With --cpp, directive lines in a file read by Fortran INCLUDE, also between
+# continuation lines, are ignored without suggesting --cpp.
+[[test]]
+filename = "errors/cpp_err114.F90"
+asr = true
+options = "--cpp"
+
+# The same in fixed form, for a directive line produced by macro expansion
+# between continuation lines and for directive lines in an INCLUDE file.
+[[test]]
+filename = "errors/cpp_err115.F"
+asr = true
+options = "--cpp --fixed-form"
 
 [[test]]
 filename = "errors/line_directive_01.f90"
@@ -759,6 +811,16 @@ run = true
 [[test]]
 filename = "errors/line_directive_05.f90"
 run_with_dbg = true
+
+[[test]]
+filename = "errors/line_directive_06.f90"
+asr = true
+asr_preprocess = true
+
+[[test]]
+filename = "errors/line_directive_07.f90"
+asr = true
+asr_preprocess = true
 
 [[test]]
 filename = "warnings/cpp_warn1.f90"
@@ -799,6 +861,18 @@ asr_preprocess = true
 
 [[test]]
 filename = "errors/cpp_include_err5.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "errors/cpp_err100.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "errors/cpp_err101.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "errors/cpp_err102.f90"
 asr_preprocess = true
 
 [[test]]
@@ -850,6 +924,16 @@ options = "-E"
 filename = "cpp_preprocess_only_lines3.F"
 run = true
 options = "--fixed-form -E"
+
+[[test]]
+filename = "cpp_preprocess_only_crlf1.f90"
+run = true
+options = "--cpp -E"
+
+[[test]]
+filename = "cpp_preprocess_only_lines4.F90"
+run = true
+options = "-E"
 
 [[test]]
 filename = "warnings/cpp_include_warn1.f90"

@@ -2008,6 +2008,13 @@ public:
         if (!captured.empty()) {
             frame = make_frame(host_sym, captured, prologue);
         }
+        if (!thunks.empty() || !pools.empty()) {
+            if (ASR::is_a<ASR::Function_t>(*host_sym)) {
+                ASR::Function_t *host_fn = ASR::down_cast<ASR::Function_t>(host_sym);
+                host_fn->m_deterministic = false;
+                host_fn->m_side_effect_free = false;
+            }
+        }
         // The frame slot that the thunks read
         ASR::symbol_t *slot = nullptr;
         if (!thunks.empty()) {

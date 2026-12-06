@@ -41,6 +41,12 @@ using CPPStringTokens = std::map<size_t, size_t>;
 bool parse_line_control(const std::string &text, bool marker,
         uint32_t &line, std::string &filename);
 
+// The size of the UTF-8 byte order mark (EF BB BF) that starts `text`, or 0
+// when `text` does not start with one
+inline size_t utf8_bom_size(const std::string &text) {
+    return text.compare(0, 3, "\xEF\xBB\xBF") == 0 ? 3 : 0;
+}
+
 class CPreprocessor
 {
 public:
@@ -65,7 +71,7 @@ public:
     }
 
 private:
-    // The errors in the `-D` options, which `run` reports
+    // The errors in the `-D` and `-U` options, which `run` reports
     std::vector<std::string> define_errors;
 
     // Preprocess `input` in which backslash-newline sequences have already
