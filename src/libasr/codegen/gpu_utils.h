@@ -446,7 +446,7 @@ inline std::string gpu_referenced_declarations(
 // element offsets in (GpuDeviceCapabilities::offset_kind).
 inline std::string gpu_offset_type(int offset_kind) {
     LCOMPILERS_ASSERT(offset_kind == 4 || offset_kind == 8);
-    return offset_kind == 8 ? "long" : "int";
+    return offset_kind == 8 ? "int64_t" : "int";
 }
 
 // The offset `sub - lb` of a subscript of integer kind `subscript_kind`
