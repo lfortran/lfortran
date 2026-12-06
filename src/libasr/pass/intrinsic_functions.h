@@ -6059,7 +6059,9 @@ namespace Nearest {
         body.push_back(al, b.If(b.Eq(args[0], b.f_t(0.0, arg_types[0])), {
             b.Assignment(ix, b.i_t(1, int_type)),
             b.If(b.Lt(args[1], b.f_t(0.0, arg_types[1])), {
-                b.Assignment(ix, b.i_t(-1, int_type))
+                b.Assignment(ix, b.i_t(kind == 8
+                    ? (std::numeric_limits<int64_t>::min() + 1)
+                    : static_cast<int64_t>(std::numeric_limits<int32_t>::min() + 1), int_type))
             }, {}),
             b.Assignment(result, EXPR(ASR::make_BitCast_t(al, loc, ix, zero, nullptr, arg_types[0], nullptr))),
             b.Return(),
@@ -6120,11 +6122,27 @@ namespace Spacing {
         }
         if (kind == 4) {
             float x = static_cast<float>(ASR::down_cast<ASR::RealConstant_t>(args[0])->m_r);
-            float result = std::fabs(std::nextafterf(x, std::numeric_limits<float>::infinity()) - x);
+            if (!std::isfinite(x)) {
+                return nullptr;
+            }
+            int exponent = -126 + 24;
+            if (x != 0.0f) {
+                std::frexpf(x, &exponent);
+            }
+            int power = std::max(exponent - 24, -126);
+            float result = std::ldexpf(1.0f, power);
             return ASRUtils::make_RealConstant_util(al, loc, result, t1);
         } else {
             double x = ASR::down_cast<ASR::RealConstant_t>(args[0])->m_r;
-            double result = std::fabs(std::nextafter(x, std::numeric_limits<double>::infinity()) - x);
+            if (!std::isfinite(x)) {
+                return nullptr;
+            }
+            int exponent = -1022 + 53;
+            if (x != 0.0) {
+                std::frexp(x, &exponent);
+            }
+            int power = std::max(exponent - 53, -1022);
+            double result = std::ldexp(1.0, power);
             return ASRUtils::make_RealConstant_util(al, loc, result, t1);
         }
     }
@@ -6135,7 +6153,8 @@ namespace Spacing {
         declare_basic_variables("_lcompilers_spacing_" + type_to_str_python_expr(arg_types[0], new_args[0].m_value));
         fill_func_arg("x", arg_types[0]);
         auto result = declare(fn_name, arg_types[0], ReturnVar);
-        if (ASRUtils::extract_kind_from_ttype_t(arg_types[0]) == 16) {
+        int kind = ASRUtils::extract_kind_from_ttype_t(arg_types[0]);
+        if (kind == 16) {
             call_real16_runtime(al, loc, fn_symtab, dep, body, b,
                 "_lfortran_spacing_f128", {args[0]}, result);
             ASR::symbol_t *f_sym = make_ASR_Function_t(fn_name, fn_symtab, dep, args,
@@ -6143,15 +6162,32 @@ namespace Spacing {
             scope->add_symbol(fn_name, f_sym);
             return b.Call(f_sym, new_args, return_type, nullptr);
         }
-        /*
-        function spacing(x) result(result)
-            real :: x
-            real :: result
-            result = nearest(x, 1.0) - x
-        end function
-        */
-        ASR::expr_t* nearest_expr = Nearest::NEAREST(b, args[0], b.f_t(1, arg_types[0]), scope);
-        body.push_back(al, b.Assignment(result, b.Sub(nearest_expr, args[0])));
+        if (kind == 4 || kind == 8) {
+            int digits = (kind == 4) ? 24 : 53;
+            int min_pow = (kind == 4) ? -126 : -1022;
+            double tiny_val = std::ldexp(1.0, min_pow);
+            ASR::expr_t *exp_x = declare("exp_x", int32, Local);
+            ASR::expr_t *p = declare("p", int32, Local);
+            ASR::expr_t* func_call_exponent = b.CallIntrinsic(scope, {arg_types[0]}, {args[0]}, int32, 0, Exponent::instantiate_Exponent);
+            ASR::expr_t* func_call_scale = b.CallIntrinsic(scope, {arg_types[0], int32}, {b.f_t(1.0, arg_types[0]), p}, arg_types[0], 0, Scale::instantiate_Scale);
+            body.push_back(al, b.If(b.Eq(args[0], b.f_t(0.0, arg_types[0])), {
+                b.Assignment(result, b.f_t(tiny_val, arg_types[0]))
+            }, {
+                b.Assignment(exp_x, func_call_exponent),
+                b.If(b.Eq(exp_x, b.i32(std::numeric_limits<int32_t>::max())), {
+                    b.Assignment(result, b.Sub(args[0], args[0]))
+                }, {
+                    b.Assignment(p, b.Sub(exp_x, b.i32(digits))),
+                    b.If(b.Lt(p, b.i32(min_pow)), {
+                        b.Assignment(p, b.i32(min_pow))
+                    }, {}),
+                    b.Assignment(result, func_call_scale)
+                })
+            }));
+        } else {
+            ASR::expr_t* nearest_expr = Nearest::NEAREST(b, args[0], b.f_t(1, arg_types[0]), scope);
+            body.push_back(al, b.Assignment(result, b.Sub(nearest_expr, args[0])));
+        }
         ASR::symbol_t *f_sym = make_ASR_Function_t(fn_name, fn_symtab, dep, args,
             body, result, ASR::abiType::Source, ASR::deftypeType::Implementation, nullptr);
         scope->add_symbol(fn_name, f_sym);
