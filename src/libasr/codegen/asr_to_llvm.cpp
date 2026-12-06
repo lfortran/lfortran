@@ -31610,7 +31610,14 @@ public:
                     }
                     return dt;
                 }
-                if (ASRUtils::is_array(arg_type)) {
+                // An explicit-shape dummy is the address of one class(*)
+                // wrapper whose data points to the actual's contiguous
+                // elements, which the call already passes as a data pointer.
+                // It is boxed below like a scalar, with the element type.
+                bool is_explicit_shape_dummy = ASRUtils::is_array(s_m_args0_type) &&
+                    ASRUtils::extract_physical_type(s_m_args0_type) ==
+                        ASR::array_physical_typeType::PointerArray;
+                if (ASRUtils::is_array(arg_type) && !is_explicit_shape_dummy) {
                     llvm::Type* actual_array_type = llvm_utils->get_type_from_ttype_t_util(
                         arg_expr, arg_type, module.get());
                     // Use the array element *storage* type (e.g. logical arrays are i8-backed).
@@ -31719,8 +31726,12 @@ public:
                     }
                     return unlimited_polymorphic_type_array;
                 } else {
-                    llvm::Type* unlimited_polymorphic_type = llvm_utils->get_type_from_ttype_t_util(
+                    llvm::Type* unlimited_polymorphic_type = is_explicit_shape_dummy ?
+                        llvm_utils->get_el_type(nullptr, ASRUtils::extract_type(s_m_args0_type),
+                            module.get(), dummy->m_type_declaration) :
+                        llvm_utils->get_type_from_ttype_t_util(
                             s_m_args0_type, dummy->m_type_declaration, module.get());
+                    arg_type = ASRUtils::extract_type(arg_type);
                     llvm::Value* unlimited_polymorphic_struct = llvm_utils->CreateAlloca(unlimited_polymorphic_type);
                     llvm::Value* data_ptr = llvm_utils->create_gep2(unlimited_polymorphic_type, unlimited_polymorphic_struct, 1);
 
