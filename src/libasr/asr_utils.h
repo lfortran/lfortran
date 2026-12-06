@@ -4367,7 +4367,6 @@ class CheckSymbolReplacer: public ASR::BaseExprReplacer<CheckSymbolReplacer> {
         ADD_ASR_DEPENDENCIES(current_scope, x->m_name, current_function_dependencies);
         if (x->m_original_name) {
             x->m_original_name = handle_symbol(x->m_original_name);
-            ADD_ASR_DEPENDENCIES(current_scope, x->m_original_name, current_function_dependencies);
         }
     }
 
