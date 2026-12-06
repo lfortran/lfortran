@@ -31480,7 +31480,9 @@ public:
                 bool is_default_needed = true;
                 if( ASR::is_a<ASR::Variable_t>(*arg_sym) ) {
                     ASR::Variable_t* arg_var = ASR::down_cast<ASR::Variable_t>(arg_sym);
-                    default_init = is_kind_param ? arg_var->m_symbolic_value : arg_var->m_value;
+                    default_init = is_kind_param ? arg_var->m_symbolic_value
+                        : (arg_var->m_value ? arg_var->m_value
+                            : (!ASRUtils::is_pointer(arg_var->m_type) ? arg_var->m_symbolic_value : nullptr));
                     if( ASRUtils::is_allocatable(arg_var->m_type) ) {
                         is_default_needed = false;
                     }
