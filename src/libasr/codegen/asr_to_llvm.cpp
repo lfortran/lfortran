@@ -23625,6 +23625,29 @@ public:
                 break;
             }
             case (ASR::cast_kindType::StringToString) : {
+                ASR::String_t* src_str_type = ASRUtils::get_string_type(ASRUtils::expr_type(x.m_arg));
+                ASR::String_t* dest_str_type = ASRUtils::get_string_type(x.m_type);
+                if (src_str_type->m_kind != dest_str_type->m_kind) {
+                    tmp = inline_char_member_as_string_descriptor(
+                        x.m_arg, tmp, "inline_char_member_cast");
+                    llvm::Value* src_data = nullptr;
+                    llvm::Value* src_len = nullptr;
+                    if (src_str_type->m_physical_type == ASR::CChar) {
+                        src_data = tmp;
+                        src_len = llvm_utils->get_string_length(src_str_type, tmp);
+                    } else {
+                        std::tie(src_data, src_len) = llvm_utils->get_string_length_data(
+                            src_str_type, tmp);
+                    }
+                    llvm::Value* dest_data = llvm_utils->lfortran_str_convert_kind(
+                        src_data, src_len,
+                        checked_integer_cast<int32_t>(src_str_type->m_kind),
+                        checked_integer_cast<int32_t>(dest_str_type->m_kind));
+                    llvm::Value* dest_str = llvm_utils->create_string_descriptor(
+                        dest_data, src_len, "StringToStringCast");
+                    tmp = dest_str;
+                    strings_to_be_deallocated.push_back(al, tmp);
+                }
                 break;
             }
             case (ASR::cast_kindType::RealToInteger) : {

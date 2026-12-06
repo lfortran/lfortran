@@ -8465,6 +8465,37 @@ LFORTRAN_API void _lfortran_strcpy_alloc(
     }
 }
 
+LFORTRAN_API char* _lfortran_str_convert_kind(
+    lfortran_allocator_t* al,
+    const char* src, int64_t src_len,
+    int32_t src_kind, int32_t dest_kind) {
+    if (src_len < 0) src_len = 0;
+    int64_t alloc_len = MAX(src_len, 1);
+    char* dest = (char*)ALLOCATOR_ALLOC(al, (size_t)alloc_len * (size_t)dest_kind);
+    if (src_len == 0) {
+        return dest;
+    }
+    lfortran_assert(src != NULL, "Run-time Error : Converting from unallocated string.");
+    if (src_kind == dest_kind) {
+        memcpy(dest, src, (size_t)src_len * (size_t)dest_kind);
+    } else if (src_kind == 1 && dest_kind == 4) {
+        const uint8_t* s = (const uint8_t*)src;
+        uint32_t* d = (uint32_t*)dest;
+        for (int64_t i = 0; i < src_len; i++) {
+            d[i] = (uint32_t)s[i];
+        }
+    } else if (src_kind == 4 && dest_kind == 1) {
+        const uint32_t* s = (const uint32_t*)src;
+        uint8_t* d = (uint8_t*)dest;
+        for (int64_t i = 0; i < src_len; i++) {
+            d[i] = (uint8_t)(s[i] & 0xFFu);
+        }
+    } else {
+        lfortran_error("Run-time Error : Unsupported character kind conversion.");
+    }
+    return dest;
+}
+
 
 
 LFORTRAN_API int str_compare(char *s1, int64_t s1_len, char *s2, int64_t s2_len){
