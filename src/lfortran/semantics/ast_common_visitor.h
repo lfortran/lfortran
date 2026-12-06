@@ -31661,7 +31661,10 @@ public:
                     al, loc, ASRUtils::EXPR(tmp), tmp2_m_m_ext, tmp2_mem_type, value);
                 make_ArrayItem_from_struct_m_args(
                     x_m_member[i].m_args, x_m_member[i].n_args, ASRUtils::EXPR(tmp), tmp, loc);
-                if( ASR::is_a<ASR::ArraySection_t>(*ASRUtils::EXPR(tmp)) ) {
+                if( ASR::is_a<ASR::ArraySection_t>(*ASRUtils::EXPR(tmp)) ||
+                    (ASR::is_a<ASR::ArrayItem_t>(*ASRUtils::EXPR(tmp)) &&
+                     ASRUtils::is_array_indexed_with_array_indices(
+                         ASR::down_cast<ASR::ArrayItem_t>(ASRUtils::EXPR(tmp)))) ) {
                     if( is_tmp_array ) {
                         diag.add(Diagnostic(
                             "The expression with derived types contains two or more arrays.", Level::Error, Stage::Semantic, {Label("", {loc})}));
@@ -31750,7 +31753,19 @@ public:
             ASR::StructInstanceMember_t* tmp2 = nullptr;
             bool check_m_m = true;
             if(ASR::is_a<ASR::ArrayItem_t>(*ASRUtils::EXPR(tmp_copy))){
-                tmp2 = ASR::down_cast<ASR::StructInstanceMember_t>(ASR::down_cast<ASR::ArrayItem_t>(ASRUtils::EXPR(tmp_copy))->m_v);
+                ASR::ArrayItem_t* ai = ASR::down_cast<ASR::ArrayItem_t>(ASRUtils::EXPR(tmp_copy));
+                if (ASRUtils::is_array_indexed_with_array_indices(ai)) {
+                    if (array_found) {
+                        diag.add(Diagnostic(
+                            "The expression with derived types contains two or more arrays.",
+                            Level::Error, Stage::Semantic, {Label("", {loc})}));
+                        throw SemanticAbort();
+                    }
+                    array_found = true;
+                    array_type = ASRUtils::duplicate_type(al, ai->m_type);
+                    array_is_whole = (tmp_copy == tmp);
+                }
+                tmp2 = ASR::down_cast<ASR::StructInstanceMember_t>(ai->m_v);
                 check_m_m = false;
             } else if (ASR::is_a<ASR::StructInstanceMember_t>(*ASRUtils::EXPR(tmp_copy))) {
                 tmp2 = ASR::down_cast<ASR::StructInstanceMember_t>(ASRUtils::EXPR(tmp_copy));
