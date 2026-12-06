@@ -1978,15 +1978,24 @@ namespace Scale {
                 ldexpl(value_X, static_cast<int>(value_I)), arg_type);
         }
         double value_X = ASR::down_cast<ASR::RealConstant_t>(args[0])->m_r;
-        double result = value_X * std::pow(2, value_I);
+        int clamped_I = (value_I > 100000) ? 100000 : ((value_I < -100000) ? -100000 : static_cast<int>(value_I));
         ASRUtils::ASRBuilder b(al, loc);
+        if (kind == 4) {
+            float result = std::ldexpf(static_cast<float>(value_X), clamped_I);
+            return b.f_t(result, arg_type);
+        }
+        double result = std::ldexp(value_X, clamped_I);
         return b.f_t(result, arg_type);
     }
 
     static inline ASR::expr_t* instantiate_Scale(Allocator &al, const Location &loc,
             SymbolTable *scope, Vec<ASR::ttype_t*>& arg_types, ASR::ttype_t *return_type,
             Vec<ASR::call_arg_t>& new_args, int64_t /*overload_id*/, int /*index_kind*/) {
-        declare_basic_variables("_lcompilers_scale_" + type_to_str_python_expr(arg_types[0], new_args[0].m_value));
+        std::string scale_suffix = type_to_str_python_expr(arg_types[0], new_args[0].m_value);
+        if (ASRUtils::extract_kind_from_ttype_t(arg_types[1]) != 4) {
+            scale_suffix += "_" + type_to_str_python_expr(arg_types[1], new_args[1].m_value);
+        }
+        declare_basic_variables("_lcompilers_scale_" + scale_suffix);
         fill_func_arg("x", arg_types[0]);
         fill_func_arg("i", arg_types[1]);
         auto result = declare(fn_name, return_type, ReturnVar);
@@ -1994,11 +2003,50 @@ namespace Scale {
         * r = scale(x, y)
         * r = x * 2**y
         */
-
-       //TODO: Radix for most of the device is 2, so we can use the b.i2r_t(2, real32) instead of args[1]. Fix (find a way to get the radix of the device and use it here)
-        // The exponentiation must be done in floating point: `i` may be negative,
-        // and integer 2**i truncates to 0 for any i < 0.
-        body.push_back(al, b.Assignment(result, b.Mul(args[0], b.Pow(b.f_t(2.0, return_type), b.i2r_t(args[1], return_type)))));
+        int kind = ASRUtils::extract_kind_from_ttype_t(arg_types[0]);
+        if (kind == 4 || kind == 8) {
+            ASR::expr_t *i32_arg = args[1];
+            int i_kind = ASRUtils::extract_kind_from_ttype_t(arg_types[1]);
+            if (i_kind < 4) {
+                i32_arg = b.i2i_t(args[1], int32);
+            } else if (i_kind > 4) {
+                ASR::expr_t *i_clamped = declare("i_clamped", int32, Local);
+                body.push_back(al, b.If(b.Gt(args[1], b.i_t(100000, arg_types[1])), {
+                    b.Assignment(i_clamped, b.i32(100000))
+                }, {
+                    b.If(b.Lt(args[1], b.i_t(-100000, arg_types[1])), {
+                        b.Assignment(i_clamped, b.i32(-100000))
+                    }, {
+                        b.Assignment(i_clamped, b.i2i_t(args[1], int32))
+                    })
+                }));
+                i32_arg = i_clamped;
+            }
+            std::string c_name = (kind == 4) ? "ldexpf" : "ldexp";
+            SymbolTable *fn_symtab_1 = al.make_new<SymbolTable>(fn_symtab);
+            Vec<ASR::expr_t*> args_1;
+            args_1.reserve(al, 2);
+            args_1.push_back(al, b.Variable(fn_symtab_1, "x", arg_types[0],
+                ASR::intentType::In, nullptr, ASR::abiType::BindC, true));
+            args_1.push_back(al, b.Variable(fn_symtab_1, "n", int32,
+                ASR::intentType::In, nullptr, ASR::abiType::BindC, true));
+            ASR::expr_t *return_var_1 = b.Variable(fn_symtab_1, c_name,
+                return_type, ASRUtils::intent_return_var, nullptr, ASR::abiType::BindC, false);
+            SetChar dep_1; dep_1.reserve(al, 1);
+            Vec<ASR::stmt_t*> body_1; body_1.reserve(al, 1);
+            ASR::symbol_t *c_sym = make_ASR_Function_t(c_name, fn_symtab_1, dep_1, args_1,
+                body_1, return_var_1, ASR::abiType::BindC, ASR::deftypeType::Interface,
+                s2c(al, c_name));
+            fn_symtab->add_symbol(c_name, c_sym);
+            dep.push_back(al, s2c(al, c_name));
+            Vec<ASR::expr_t*> call_args;
+            call_args.reserve(al, 2);
+            call_args.push_back(al, args[0]);
+            call_args.push_back(al, i32_arg);
+            body.push_back(al, b.Assignment(result, b.Call(c_sym, call_args, return_type)));
+        } else {
+            body.push_back(al, b.Assignment(result, b.Mul(args[0], b.Pow(b.f_t(2.0, return_type), b.i2r_t(args[1], return_type)))));
+        }
         ASR::symbol_t *f_sym = make_ASR_Function_t(fn_name, fn_symtab, dep, args, body, result, ASR::abiType::Source, ASR::deftypeType::Implementation, nullptr);
         scope->add_symbol(fn_name, f_sym);
         return b.Call(f_sym, new_args, return_type, nullptr);
@@ -4492,17 +4540,15 @@ namespace Exponent {
         }
         if (kind == 4) {
             float x = static_cast<float>(ASR::down_cast<ASR::RealConstant_t>(args[0])->m_r);
-            if (x == 0.0) {
+            if (x == 0.0f) {
                 return make_ConstantWithType(make_IntegerConstant_t, 0, arg_type, loc);
             }
-            int32_t ix;
-            std::memcpy(&ix, &x, sizeof(ix));
-            int32_t exponent_bits = (ix >> 23) & 0xff;
-            if (exponent_bits == 0xff) {
+            if (!std::isfinite(x)) {
                 return make_ConstantWithType(make_IntegerConstant_t,
                     std::numeric_limits<int32_t>::max(), arg_type, loc);
             }
-            int32_t exponent = exponent_bits - 126;
+            int exponent = 0;
+            std::frexpf(x, &exponent);
             return make_ConstantWithType(make_IntegerConstant_t, exponent, arg_type, loc);
         }
         else if (kind == 8) {
@@ -4510,14 +4556,12 @@ namespace Exponent {
             if (x == 0.0) {
                 return make_ConstantWithType(make_IntegerConstant_t, 0, arg_type, loc);
             }
-            int64_t ix;
-            std::memcpy(&ix, &x, sizeof(ix));
-            int64_t exponent_bits = (ix >> 52) & 0x7ff;
-            if (exponent_bits == 0x7ff) {
+            if (!std::isfinite(x)) {
                 return make_ConstantWithType(make_IntegerConstant_t,
                     std::numeric_limits<int32_t>::max(), arg_type, loc);
             }
-            int64_t exponent = exponent_bits - 1022;
+            int exponent = 0;
+            std::frexp(x, &exponent);
             return make_ConstantWithType(make_IntegerConstant_t, exponent, arg_type, loc);
         }
         return nullptr;
@@ -4539,24 +4583,25 @@ namespace Exponent {
             scope->add_symbol(fn_name, f_sym);
             return b.Call(f_sym, new_args, return_type, nullptr);
         }
-        /*
-            if (x == 0.0) then
-                result = 0
-            else
-                result = iand(shiftr(transfer(x, 0), 23), int(Z'0FF', kind=4)) - 126 ! for real kind = 4
-                result = iand(shiftr(transfer(x, 0), 52), int(Z'7FF', kind=8)) - 1022 ! for real kind = 8
-            end if
-        */
         if (kind == 8) {
-                body.push_back(al, b.If(b.Eq(args[0], b.f_t(0.0, arg_types[0])), {
+            ASR::expr_t *exp_bits = declare("exp_bits", int64, Local);
+            ASR::expr_t *x_norm = declare("x_norm", arg_types[0], Local);
+            body.push_back(al, b.If(b.Eq(args[0], b.f_t(0.0, arg_types[0])), {
                 b.Assignment(result, b.i32(0))
             }, {
-                b.If(b.Eq(b.And(b.BitRshift(ASRUtils::EXPR(ASR::make_BitCast_t(al, loc, args[0], b.i64(0), nullptr, int64, nullptr)),
-                    b.i64(52), int64), b.i64(0x7FF)), b.i64(0x7FF)), {
+                b.Assignment(exp_bits, b.And(b.BitRshift(ASRUtils::EXPR(ASR::make_BitCast_t(al, loc, args[0], b.i64(0), nullptr, int64, nullptr)),
+                    b.i64(52), int64), b.i64(0x7FF))),
+                b.If(b.Eq(exp_bits, b.i64(0x7FF)), {
                     b.Assignment(result, b.i32(std::numeric_limits<int32_t>::max()))
                 }, {
-                    b.Assignment(result, b.i2i_t(b.Sub(b.And(b.BitRshift(ASRUtils::EXPR(ASR::make_BitCast_t(al, loc, args[0], b.i64(0), nullptr, int64, nullptr)),
-                        b.i64(52), int64), b.i64(0x7FF)), b.i64(1022)), int32))
+                    b.If(b.Eq(exp_bits, b.i64(0)), {
+                        b.Assignment(x_norm, b.Mul(args[0], b.f_t(18014398509481984.0, arg_types[0]))),
+                        b.Assignment(exp_bits, b.And(b.BitRshift(ASRUtils::EXPR(ASR::make_BitCast_t(al, loc, x_norm, b.i64(0), nullptr, int64, nullptr)),
+                            b.i64(52), int64), b.i64(0x7FF))),
+                        b.Assignment(result, b.i2i_t(b.Sub(exp_bits, b.i64(1076)), int32))
+                    }, {
+                        b.Assignment(result, b.i2i_t(b.Sub(exp_bits, b.i64(1022)), int32))
+                    })
                 })
             }));
 #if !defined(__APPLE__)
@@ -4585,15 +4630,24 @@ namespace Exponent {
             body.push_back(al, b.Assignment(result, b.Call(c_sym, call_args, int32)));
 #endif
         } else {
-                body.push_back(al, b.If(b.Eq(args[0], b.f_t(0.0, arg_types[0])), {
+            ASR::expr_t *exp_bits = declare("exp_bits", int32, Local);
+            ASR::expr_t *x_norm = declare("x_norm", arg_types[0], Local);
+            body.push_back(al, b.If(b.Eq(args[0], b.f_t(0.0, arg_types[0])), {
                 b.Assignment(result, b.i32(0))
             }, {
-                b.If(b.Eq(b.And(b.BitRshift(ASRUtils::EXPR(ASR::make_BitCast_t(al, loc, args[0], b.i32(0), nullptr, int32, nullptr)),
-                    b.i32(23), int32), b.i32(0x0FF)), b.i32(0x0FF)), {
+                b.Assignment(exp_bits, b.And(b.BitRshift(ASRUtils::EXPR(ASR::make_BitCast_t(al, loc, args[0], b.i32(0), nullptr, int32, nullptr)),
+                    b.i32(23), int32), b.i32(0x0FF))),
+                b.If(b.Eq(exp_bits, b.i32(0x0FF)), {
                     b.Assignment(result, b.i32(std::numeric_limits<int32_t>::max()))
                 }, {
-                    b.Assignment(result, b.Sub(b.And(b.BitRshift(ASRUtils::EXPR(ASR::make_BitCast_t(al, loc, args[0], b.i32(0), nullptr, int32, nullptr)),
-                        b.i32(23), int32), b.i32(0x0FF)), b.i32(126)))
+                    b.If(b.Eq(exp_bits, b.i32(0)), {
+                        b.Assignment(x_norm, b.Mul(args[0], b.f_t(33554432.0, arg_types[0]))),
+                        b.Assignment(exp_bits, b.And(b.BitRshift(ASRUtils::EXPR(ASR::make_BitCast_t(al, loc, x_norm, b.i32(0), nullptr, int32, nullptr)),
+                            b.i32(23), int32), b.i32(0x0FF))),
+                        b.Assignment(result, b.Sub(exp_bits, b.i32(151)))
+                    }, {
+                        b.Assignment(result, b.Sub(exp_bits, b.i32(126)))
+                    })
                 })
             }));
         }
@@ -4625,35 +4679,27 @@ namespace Fraction {
         }
         if (kind == 4) {
             float x = static_cast<float>(ASR::down_cast<ASR::RealConstant_t>(args[0])->m_r);
-            int32_t exponent;
-            if (x == 0.0) {
-                exponent = 0;
-                float result = static_cast<float>(x * std::pow((2), (-1*(exponent))));
-                return ASRUtils::make_RealConstant_util(al, loc, result, arg_type);
+            if (!std::isfinite(x)) {
+                return nullptr;
             }
-            else{
-                int32_t ix;
-                std::memcpy(&ix, &x, sizeof(ix));
-                exponent = ((ix >> 23) & 0xff) - 126;
-                float result = static_cast<float>(x * std::pow((2), (-1*(exponent))));
-                return ASRUtils::make_RealConstant_util(al, loc, result, arg_type);
+            if (x == 0.0f) {
+                return ASRUtils::make_RealConstant_util(al, loc, x, arg_type);
             }
+            int exponent = 0;
+            float result = std::frexpf(x, &exponent);
+            return ASRUtils::make_RealConstant_util(al, loc, result, arg_type);
         }
         else if (kind == 8) {
             double x = ASR::down_cast<ASR::RealConstant_t>(args[0])->m_r;
-            int64_t exponent;
+            if (!std::isfinite(x)) {
+                return nullptr;
+            }
             if (x == 0.0) {
-                exponent = 0;
-                double result =  x * std::pow((2), (-1*(exponent)));
-                return ASRUtils::make_RealConstant_util(al, loc, result, arg_type);
+                return ASRUtils::make_RealConstant_util(al, loc, x, arg_type);
             }
-            else{
-                int64_t ix;
-                std::memcpy(&ix, &x, sizeof(ix));
-                exponent = ((ix >> 52) & 0x7ff) - 1022;
-                double result =  x * std::pow((2), (-1*(exponent)));
-                return ASRUtils::make_RealConstant_util(al, loc, result, arg_type);
-            }
+            int exponent = 0;
+            double result = std::frexp(x, &exponent);
+            return ASRUtils::make_RealConstant_util(al, loc, result, arg_type);
         }
         return nullptr;
     }
@@ -4673,11 +4719,22 @@ namespace Fraction {
             return b.Call(f_sym, new_args, return_type, nullptr);
         }
         /*
-        * r = fraction(x, y)
-        * r = x * radix(x)**(-exp(x))
+        * r = fraction(x)
+        * r = scale(x, -exponent(x))
         */
+        ASR::expr_t *exp_x = declare("exp_x", int32, Local);
         ASR::expr_t* func_call_exponent = b.CallIntrinsic(scope, {arg_types[0]}, {args[0]}, int32, 0, Exponent::instantiate_Exponent);
-        body.push_back(al, b.Assignment(result, b.Mul(args[0], b.Pow(b.i2r_t(b.i32(2),return_type), b.Mul(b.i2r_t(b.i32(-1), return_type),b.i2r_t(func_call_exponent, return_type))))));
+        ASR::expr_t* func_call_scale = b.CallIntrinsic(scope, {arg_types[0], int32}, {args[0], b.Sub(b.i32(0), exp_x)}, return_type, 0, Scale::instantiate_Scale);
+        body.push_back(al, b.If(b.Eq(args[0], b.f_t(0.0, arg_types[0])), {
+            b.Assignment(result, args[0])
+        }, {
+            b.Assignment(exp_x, func_call_exponent),
+            b.If(b.Eq(exp_x, b.i32(std::numeric_limits<int32_t>::max())), {
+                b.Assignment(result, b.Sub(args[0], args[0]))
+            }, {
+                b.Assignment(result, func_call_scale)
+            })
+        }));
         ASR::symbol_t *f_sym = make_ASR_Function_t(fn_name, fn_symtab, dep, args, body, result, ASR::abiType::Source, ASR::deftypeType::Implementation, nullptr);
         scope->add_symbol(fn_name, f_sym);
         return b.Call(f_sym, new_args, return_type, nullptr);
@@ -4707,38 +4764,32 @@ namespace SetExponent {
         if (kind == 4) {
             float x = static_cast<float>(ASR::down_cast<ASR::RealConstant_t>(args[0])->m_r);
             int64_t I = ASR::down_cast<ASR::IntegerConstant_t>(args[1])->m_n;
-            int32_t exponent;
-            if (x == 0.0) {
-                exponent = 0;
-                float result1 = static_cast<float>(x * std::pow((2), (-1*(exponent))));
-                float result = static_cast<float>(result1 * std::pow((2), I));
-                return ASRUtils::make_RealConstant_util(al, loc, result, arg_type);
-            } else {
-                int32_t ix;
-                std::memcpy(&ix, &x, sizeof(ix));
-                exponent = ((ix >> 23) & 0xff) - 126;
-                float result1 = static_cast<float>(x * std::pow((2), (-1*(exponent))));
-                float result = static_cast<float>(result1 * std::pow((2), I));
-                return ASRUtils::make_RealConstant_util(al, loc, result, arg_type);
+            if (!std::isfinite(x)) {
+                return nullptr;
             }
+            if (x == 0.0f) {
+                return ASRUtils::make_RealConstant_util(al, loc, x, arg_type);
+            }
+            int exponent = 0;
+            float frac = std::frexpf(x, &exponent);
+            int clamped_I = (I > 100000) ? 100000 : ((I < -100000) ? -100000 : static_cast<int>(I));
+            float result = std::ldexpf(frac, clamped_I);
+            return ASRUtils::make_RealConstant_util(al, loc, result, arg_type);
         }
         else if (kind == 8) {
             double x = ASR::down_cast<ASR::RealConstant_t>(args[0])->m_r;
             int64_t I = ASR::down_cast<ASR::IntegerConstant_t>(args[1])->m_n;
-            int64_t exponent;
-            if (x == 0.0) {
-                exponent = 0;
-                double result1 =  x * std::pow((2), (-1*(exponent)));
-                double result = result1 * std::pow((2), I);
-                return ASRUtils::make_RealConstant_util(al, loc, result, arg_type);
-            } else {
-                int64_t ix;
-                std::memcpy(&ix, &x, sizeof(ix));
-                exponent = ((ix >> 52) & 0x7ff) - 1022;
-                double result1 =  x * std::pow((2), (-1*(exponent)));
-                double result = result1 * std::pow((2), I);
-                return ASRUtils::make_RealConstant_util(al, loc, result, arg_type);
+            if (!std::isfinite(x)) {
+                return nullptr;
             }
+            if (x == 0.0) {
+                return ASRUtils::make_RealConstant_util(al, loc, x, arg_type);
+            }
+            int exponent = 0;
+            double frac = std::frexp(x, &exponent);
+            int clamped_I = (I > 100000) ? 100000 : ((I < -100000) ? -100000 : static_cast<int>(I));
+            double result = std::ldexp(frac, clamped_I);
+            return ASRUtils::make_RealConstant_util(al, loc, result, arg_type);
         }
         return nullptr;
     }
@@ -4746,7 +4797,11 @@ namespace SetExponent {
     static inline ASR::expr_t* instantiate_SetExponent(Allocator &al, const Location &loc,
             SymbolTable *scope, Vec<ASR::ttype_t*>& arg_types, ASR::ttype_t *return_type,
             Vec<ASR::call_arg_t>& new_args, int64_t /*overload_id*/, int /*index_kind*/) {
-        declare_basic_variables("_lcompilers_setexponent_" + type_to_str_python_expr(arg_types[0], new_args[0].m_value));
+        std::string se_suffix = type_to_str_python_expr(arg_types[0], new_args[0].m_value);
+        if (ASRUtils::extract_kind_from_ttype_t(arg_types[1]) != 4) {
+            se_suffix += "_" + type_to_str_python_expr(arg_types[1], new_args[1].m_value);
+        }
+        declare_basic_variables("_lcompilers_setexponent_" + se_suffix);
         fill_func_arg("x", arg_types[0]);
         fill_func_arg("i", arg_types[1]);
         auto result = declare(fn_name, return_type, ReturnVar);
@@ -4762,11 +4817,12 @@ namespace SetExponent {
             return b.Call(f_sym, new_args, return_type, nullptr);
         }
         /*
-        * r = setexponent(x, I)
-        * r = fraction(x) * radix(x)**(I)
+        * r = set_exponent(x, I)
+        * r = scale(fraction(x), I)
         */
         ASR::expr_t* func_call_fraction = b.CallIntrinsic(scope, {arg_types[0]}, {args[0]}, return_type, 0, Fraction::instantiate_Fraction);
-        body.push_back(al, b.Assignment(result, b.Mul(func_call_fraction, b.Pow(b.i2r_t(b.i32(2),return_type),b.i2r_t(args[1], return_type)))));
+        ASR::expr_t* func_call_scale = b.CallIntrinsic(scope, {return_type, arg_types[1]}, {func_call_fraction, args[1]}, return_type, 0, Scale::instantiate_Scale);
+        body.push_back(al, b.Assignment(result, func_call_scale));
         ASR::symbol_t *f_sym = make_ASR_Function_t(fn_name, fn_symtab, dep, args, body, result, ASR::abiType::Source, ASR::deftypeType::Implementation, nullptr);
         scope->add_symbol(fn_name, f_sym);
         return b.Call(f_sym, new_args, return_type, nullptr);
