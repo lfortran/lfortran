@@ -4,6 +4,7 @@
 #include <fstream>
 
 #include <libasr/diagnostics.h>
+#include <libasr/utils.h>
 #include <lfortran/parser/parser.h>
 #include <lfortran/parser/source_offset.h>
 
@@ -22,6 +23,8 @@ using LCompilers::diag::Stage;
 using LCompilers::diag::Label;
 using LCompilers::Location;
 using LCompilers::LocationManager;
+using LCompilers::CompilerOptions;
+using LCompilers::diag::Diagnostics;
 
 TEST_CASE("Error Render: no labels") {
     std::string out, ref;
@@ -386,4 +389,53 @@ warning: Warning with a help
   = help: a help
 )""");
     CHECK(out == ref);
+}
+
+TEST_CASE("Error Render: short format warning and style filtering") {
+    LocationManager lm;
+    Diagnostics diags;
+    diags.add(Diagnostic("Error msg", Level::Error, Stage::Semantic));
+    diags.add(Diagnostic("Warning msg", Level::Warning, Stage::Semantic));
+    diags.add(Diagnostic("Style msg", Level::Style, Stage::Semantic));
+
+    CompilerOptions opts;
+    opts.error_format = "short";
+
+    // Both enabled
+    opts.show_warnings = true;
+    opts.show_style_suggestions = true;
+    CHECK(diags.render(lm, opts) == S(R"""(
+semantic error: Error msg
+warning: Warning msg
+style suggestion: Style msg
+)"""));
+
+    // Suppress warnings only
+    opts.show_warnings = false;
+    opts.show_style_suggestions = true;
+    CHECK(diags.render(lm, opts) == S(R"""(
+semantic error: Error msg
+style suggestion: Style msg
+)"""));
+
+    // Suppress style suggestions only
+    opts.show_warnings = true;
+    opts.show_style_suggestions = false;
+    CHECK(diags.render(lm, opts) == S(R"""(
+semantic error: Error msg
+warning: Warning msg
+)"""));
+
+    // Suppress both (only error remains)
+    opts.show_warnings = false;
+    opts.show_style_suggestions = false;
+    CHECK(diags.render(lm, opts) == S(R"""(
+semantic error: Error msg
+)"""));
+
+    // Suppress both when there are no errors (empty output)
+    Diagnostics non_errors;
+    non_errors.add(Diagnostic("Warning msg", Level::Warning, Stage::Semantic));
+    non_errors.add(Diagnostic("Style msg", Level::Style, Stage::Semantic));
+    CHECK(non_errors.render(lm, opts) == "");
 }

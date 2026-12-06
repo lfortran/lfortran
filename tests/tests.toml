@@ -817,6 +817,26 @@ run = true
 options = "-E --no-warnings"
 
 [[test]]
+filename = "warnings/short_format_warn1.F90"
+obj = true
+options = "--cpp --error-format short"
+
+[[test]]
+filename = "warnings/short_format_no_warn1.F90"
+obj = true
+options = "--cpp --error-format short --no-warnings"
+
+[[test]]
+filename = "warnings/short_format_style1.f90"
+obj = true
+options = "--error-format short"
+
+[[test]]
+filename = "warnings/short_format_no_style1.f90"
+obj = true
+options = "--error-format short --no-style-suggestions"
+
+[[test]]
 filename = "cpp_preprocess_only_lines1.F90"
 run = true
 options = "-E"

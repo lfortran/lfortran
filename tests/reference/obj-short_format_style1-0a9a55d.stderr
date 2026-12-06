@@ -1,0 +1,1 @@
+tests/warnings/short_format_style1.f90:4-4:6-9: style suggestion: Use '==' instead of '.eq.'
