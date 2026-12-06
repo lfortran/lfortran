@@ -1203,6 +1203,7 @@ RUN(NAME array_reshape_pad_03 LABELS gfortran llvm) # pad= of run-time size with
 RUN(NAME array_reshape_pad_04 LABELS gfortran llvm) # pad= starts from its first element when size(source) is not a multiple of size(pad)
 RUN(NAME array_reshape_pad_05 LABELS gfortran llvm) # explicit-shape pad= with run-time bounds
 RUN(NAME array_reshape_pad_06 LABELS gfortran llvm) # pad= with a source not stored inline or of a derived type with allocatable components
+RUN(NAME array_reshape_pad_07 LABELS gfortran llvm) # pad= with a character source of run-time length (#17235)
 RUN(NAME arrays_elemental_15 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc llvmStackArray fortran)
 RUN(NAME arrays_elemental_16 LABELS gfortran llvm)
 RUN(NAME arrays_03_func LABELS gfortran cpp llvm llvm_wasm llvm_wasm_emcc llvmStackArray wasm)
