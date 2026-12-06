@@ -1,7 +1,7 @@
 #include <stdint.h>
 
 struct leaf_t {
-    long m_;
+    int64_t m_;
 };
 
 // The lanes of an iteration are consecutive threads of a warp, or,
@@ -143,7 +143,7 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_0_13gpu_
         {
             float acc;
             int k;
-            float* w = ((__workspace_extent) > 0) ? (__workspace_6 + ((long)(blockIdx.x * __gpu_iteration_block + __gpu_iteration_thread)) * __workspace_extent) : nullptr;
+            float* w = ((__workspace_extent) > 0) ? (__workspace_6 + ((int64_t)(blockIdx.x * __gpu_iteration_block + __gpu_iteration_thread)) * __workspace_extent) : nullptr;
             const int __lfortran_end_0 = (__sizes_c_m_[(((int)(i__dc) - (1))) * 4 + 0] * __sizes_c_m_[(((int)(i__dc) - (1))) * 4 + 1]);
             k = (1 + (((int)__gpu_lane) * 1));
             const int __lfortran_trips_1 = __lfortran_end_0 >= k ? (int)((unsigned)(__lfortran_end_0 - k) / (unsigned)((1 * ((int)__gpu_lanes)))) + 1 : 0;
@@ -180,7 +180,7 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_0_13gpu_
         {
             float acc;
             int k;
-            float* w = ((__workspace_extent) > 0) ? (__workspace_6 + ((long)(blockIdx.x * __gpu_iteration_block + __gpu_iteration_thread)) * __workspace_extent) : nullptr;
+            float* w = ((__workspace_extent) > 0) ? (__workspace_6 + ((int64_t)(blockIdx.x * __gpu_iteration_block + __gpu_iteration_thread)) * __workspace_extent) : nullptr;
             const int __lfortran_end_0 = (__sizes_c_m_[(((int)(i__dc) - (1))) * 4 + 0] * __sizes_c_m_[(((int)(i__dc) - (1))) * 4 + 1]);
             k = (1 + (((int)__gpu_lane) * 1));
             const int __lfortran_trips_1 = __lfortran_end_0 >= k ? (int)((unsigned)(__lfortran_end_0 - k) / (unsigned)((1 * ((int)__gpu_lanes)))) + 1 : 0;

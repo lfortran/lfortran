@@ -1,7 +1,7 @@
 #include <stdint.h>
 
 struct g_t {
-    long w;
+    int64_t w;
     int c[300];
 };
 

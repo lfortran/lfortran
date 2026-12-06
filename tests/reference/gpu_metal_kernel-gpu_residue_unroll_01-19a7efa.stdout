@@ -220,7 +220,7 @@ kernel void __lfortran_gpu_kernel_1_23gpu_residue_unroll_01_m7project(
         int16_t __libasr_section_first_element__gpu;
         float __libasr_section_last_element_1_gpu;
         int16_t __libasr_section_last_element__gpu;
-        device int16_t* codes_gpu = ((__workspace_extent_gpu) > 0) ? (__workspace_4 + ((long)__thread_id) * __workspace_extent_gpu) : nullptr;
+        device int16_t* codes_gpu = ((__workspace_extent_gpu) > 0) ? (__workspace_4 + ((int64_t)__thread_id) * __workspace_extent_gpu) : nullptr;
         int d__dc_gpu;
         int g__dc_gpu;
         if (((k_gpu - 1) >= 3)) {

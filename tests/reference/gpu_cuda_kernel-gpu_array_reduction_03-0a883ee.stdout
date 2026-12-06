@@ -131,7 +131,7 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_0_22gpu_
     float* __restrict__ mx,
     float* __restrict__ ss,
     float* __restrict__ x,
-    long* __restrict__ __gpu_reduce_scratch,
+    int64_t* __restrict__ __gpu_reduce_scratch,
     __ScalarArgs___lfortran_gpu_kernel_0_22gpu_array_reduction_03 __scalar_args)
 {
     int __flat_idx;
