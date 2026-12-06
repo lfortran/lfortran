@@ -12377,6 +12377,131 @@ end module
     compile_and_check(false);
     compile_and_check(true);
 }
+
+TEST_CASE("Pow by +-1/3 lowers to cbrt/cbrtf under --fast") {
+    std::string source = R"(
+module pow_cbrt_mod
+    implicit none
+    real(4), parameter :: onet4 = 1.0_4 / 3.0_4
+    real(8), parameter :: onet8 = 1.0_8 / 3.0_8
+contains
+    real(4) function cbrt4_lit(x)
+        real(4), intent(in) :: x
+        cbrt4_lit = x**(1.0_4 / 3.0_4)
+    end function
+
+    real(4) function inv_cbrt4_lit(x)
+        real(4), intent(in) :: x
+        inv_cbrt4_lit = x**(-1.0_4 / 3.0_4)
+    end function
+
+    real(4) function cbrt4_param(x)
+        real(4), intent(in) :: x
+        cbrt4_param = x**onet4
+    end function
+
+    real(4) function inv_cbrt4_param(x)
+        real(4), intent(in) :: x
+        inv_cbrt4_param = x**(-onet4)
+    end function
+
+    real(8) function cbrt8_lit(x)
+        real(8), intent(in) :: x
+        cbrt8_lit = x**(1.0_8 / 3.0_8)
+    end function
+
+    real(8) function inv_cbrt8_lit(x)
+        real(8), intent(in) :: x
+        inv_cbrt8_lit = x**(-1.0_8 / 3.0_8)
+    end function
+
+    real(8) function cbrt8_param(x)
+        real(8), intent(in) :: x
+        cbrt8_param = x**onet8
+    end function
+
+    real(8) function inv_cbrt8_param(x)
+        real(8), intent(in) :: x
+        inv_cbrt8_param = x**(-onet8)
+    end function
+end module
+)";
+    for (bool fast : {false, true}) {
+        CAPTURE(fast);
+        Allocator al(64*1024);
+        LCompilers::diag::Diagnostics diagnostics;
+        CompilerOptions co;
+        co.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
+        co.platform = LCompilers::get_platform();
+        co.po.fast = fast;
+        LCompilers::LFortran::AST::TranslationUnit_t* tu = TRY(
+            LCompilers::LFortran::parse(al, source, diagnostics, co));
+        LCompilers::LocationManager lm;
+        LCompilers::LocationManager::FileLocations file;
+        file.in_filename = "pow_cbrt_mod.f90";
+        lm.files.push_back(file);
+        lm.file_ends.push_back(LCompilers::LFortran::source_offset(source.size()));
+        LCompilers::ASR::TranslationUnit_t* asr = TRY(
+            LCompilers::LFortran::ast_to_asr(al, *tu, diagnostics, nullptr, false,
+                co, lm));
+        LCompilers::LLVMEvaluator e(co);
+        LCompilers::PassManager lpm;
+        lpm.use_default_passes();
+        LCompilers::Result<std::unique_ptr<LCompilers::LLVMModule>>
+            res = LCompilers::asr_to_llvm(*asr, diagnostics, e.get_context(),
+                e.get_target_config(), al, lpm, co, "", "", "", lm);
+        REQUIRE(res.ok);
+
+        auto count_calls = [](llvm::Function &fn, const std::string &target) {
+            unsigned count = 0;
+            for (llvm::BasicBlock &bb : fn) {
+                for (llvm::Instruction &inst : bb) {
+                    auto *call = llvm::dyn_cast<llvm::CallInst>(&inst);
+                    if (!call || !call->getCalledFunction()) continue;
+                    if (call->getCalledFunction()->getName() == target) {
+                        count++;
+                    }
+                }
+            }
+            return count;
+        };
+
+        auto find_fn = [&](const std::string &substr) -> llvm::Function* {
+            for (llvm::Function &f : *res.result->m_m) {
+                if (f.isDeclaration()) continue;
+                if (f.getName().str().find(substr) != std::string::npos) {
+                    return &f;
+                }
+            }
+            return nullptr;
+        };
+
+        for (const char *name : {"cbrt4_lit", "inv_cbrt4_lit", "cbrt4_param", "inv_cbrt4_param"}) {
+            CAPTURE(name);
+            llvm::Function *fn = find_fn(name);
+            REQUIRE(fn != nullptr);
+            if (fast) {
+                CHECK(count_calls(*fn, "cbrtf") == 1);
+                CHECK(count_calls(*fn, "llvm.pow.f32") == 0);
+            } else {
+                CHECK(count_calls(*fn, "cbrtf") == 0);
+                CHECK(count_calls(*fn, "llvm.pow.f32") == 1);
+            }
+        }
+        for (const char *name : {"cbrt8_lit", "inv_cbrt8_lit", "cbrt8_param", "inv_cbrt8_param"}) {
+            CAPTURE(name);
+            llvm::Function *fn = find_fn(name);
+            REQUIRE(fn != nullptr);
+            if (fast) {
+                CHECK(count_calls(*fn, "cbrt") == 1);
+                CHECK(count_calls(*fn, "llvm.pow.f64") == 0);
+            } else {
+                CHECK(count_calls(*fn, "cbrt") == 0);
+                CHECK(count_calls(*fn, "llvm.pow.f64") == 1);
+            }
+        }
+    }
+}
 #endif // __EMSCRIPTEN__
 
 TEST_CASE("FortranEvaluator a procedure cell allocates a notebook array") {
