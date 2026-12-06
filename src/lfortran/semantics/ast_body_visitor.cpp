@@ -10799,57 +10799,71 @@ public:
             ASR::GenericProcedure_t* f3 = ASR::down_cast<ASR::GenericProcedure_t>(f2);
             bool function_found = false;
             bool is_nopass = false;
-            bool is_class_procedure = false;
-            for (size_t i = 0; i < f3->n_procs && !function_found; i++) {
-                ASR::symbol_t* f4 = ASRUtils::symbol_get_past_external(f3->m_procs[i]);
-                if (ASR::is_a<ASR::StructMethodDeclaration_t>(*f4)) {
-                    ASR::StructMethodDeclaration_t* f5 = ASR::down_cast<ASR::StructMethodDeclaration_t>(f4);
-                    f4 = ASRUtils::symbol_get_past_external(f5->m_proc);
-                    is_nopass = f5->m_is_nopass;
-                    is_class_procedure = true;
-                }
-                if (!ASR::is_a<ASR::Function_t>(*f4)) {
-                    diag.add(Diagnostic(
-                        std::string(ASRUtils::symbol_name(f4)) + " is not a function/subroutine.",
-                        Level::Error, Stage::Semantic, {
-                            Label("", {x.base.base.loc})
-                        }));
-                    throw SemanticAbort();
-                }
-
-                if (x.n_keywords > 0) {
-                    ASR::Function_t* f = ASR::down_cast<ASR::Function_t>(f4);
-                    diag::Diagnostics diags;
-                    Vec<ASR::call_arg_t> args_;
-                    args_.from_pointer_n_copy(al, args.p, args.size());
-                    visit_kwargs(args_, x.m_keywords, x.n_keywords,
-                                 f->m_args, f->n_args, x.base.base.loc, f,
-                                 diags, x.n_member, is_nopass);
-                    if (is_class_procedure && !is_nopass) {
-                        ASR::call_arg_t this_arg;
-                        this_arg.loc = x.m_member[0].loc;
-                        this_arg.m_value = v_expr;
-                        args_.push_front(al, this_arg);
+            // F2023 15.5.5.2: try non-elemental specifics before elemental ones
+            // so a matching non-elemental specific with omitted optional dummies
+            // wins over an earlier-declared elemental specific.
+            for (bool want_elemental : {false, true}) {
+                for (size_t i = 0; i < f3->n_procs && !function_found; i++) {
+                    if (ASRUtils::is_elemental(f3->m_procs[i]) != want_elemental) {
+                        continue;
                     }
-                    if (!diags.has_error()) {
-                        if (static_cast<size_t>(ASRUtils::select_generic_procedure(args_, *f3, x.base.base.loc,
-                            [&](const std::string& msg, const Location& loc) {
-                                diag.add(Diagnostic(
-                                    msg,
-                                    Level::Error, Stage::Semantic, {
-                                        Label("", {loc})
-                                    }));
-                                throw SemanticAbort();
-                            }, false, false, &pending_implicit_dummy_procedure)) == i) {
-                            function_found = true;
-                            args.n = 0;
-                            if (is_class_procedure && !is_nopass) {
-                                args.from_pointer_n_copy(al, args_.p + 1, args_.size() - 1);
-                            } else {
-                                args.from_pointer_n_copy(al, args_.p, args_.size());
+                    bool proc_is_nopass = false;
+                    bool is_class_procedure = false;
+                    ASR::symbol_t* f4 = ASRUtils::symbol_get_past_external(f3->m_procs[i]);
+                    if (ASR::is_a<ASR::StructMethodDeclaration_t>(*f4)) {
+                        ASR::StructMethodDeclaration_t* f5 = ASR::down_cast<ASR::StructMethodDeclaration_t>(f4);
+                        f4 = ASRUtils::symbol_get_past_external(f5->m_proc);
+                        proc_is_nopass = f5->m_is_nopass;
+                        is_class_procedure = true;
+                        is_nopass = proc_is_nopass;
+                    }
+                    if (!ASR::is_a<ASR::Function_t>(*f4)) {
+                        diag.add(Diagnostic(
+                            std::string(ASRUtils::symbol_name(f4)) + " is not a function/subroutine.",
+                            Level::Error, Stage::Semantic, {
+                                Label("", {x.base.base.loc})
+                            }));
+                        throw SemanticAbort();
+                    }
+
+                    if (x.n_keywords > 0) {
+                        ASR::Function_t* f = ASR::down_cast<ASR::Function_t>(f4);
+                        diag::Diagnostics diags;
+                        Vec<ASR::call_arg_t> args_;
+                        args_.from_pointer_n_copy(al, args.p, args.size());
+                        visit_kwargs(args_, x.m_keywords, x.n_keywords,
+                                     f->m_args, f->n_args, x.base.base.loc, f,
+                                     diags, x.n_member, proc_is_nopass);
+                        if (is_class_procedure && !proc_is_nopass) {
+                            ASR::call_arg_t this_arg;
+                            this_arg.loc = x.m_member[0].loc;
+                            this_arg.m_value = v_expr;
+                            args_.push_front(al, this_arg);
+                        }
+                        if (!diags.has_error()) {
+                            if (static_cast<size_t>(ASRUtils::select_generic_procedure(args_, *f3, x.base.base.loc,
+                                [&](const std::string& msg, const Location& loc) {
+                                    diag.add(Diagnostic(
+                                        msg,
+                                        Level::Error, Stage::Semantic, {
+                                            Label("", {loc})
+                                        }));
+                                    throw SemanticAbort();
+                                }, false, false, &pending_implicit_dummy_procedure)) == i) {
+                                function_found = true;
+                                is_nopass = proc_is_nopass;
+                                args.n = 0;
+                                if (is_class_procedure && !proc_is_nopass) {
+                                    args.from_pointer_n_copy(al, args_.p + 1, args_.size() - 1);
+                                } else {
+                                    args.from_pointer_n_copy(al, args_.p, args_.size());
+                                }
                             }
                         }
                     }
+                }
+                if (function_found) {
+                    break;
                 }
             }
             if (!function_found && x.n_keywords > 0) {
