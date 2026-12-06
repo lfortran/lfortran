@@ -1749,7 +1749,7 @@ TEST_CASE("cpp: unified macro expander and directive edge cases") {
         std::filesystem::path tmp_dir = std::filesystem::temp_directory_path();
         std::filesystem::path hdr = tmp_dir / "lfortran_cpp_arg_inc_test.h";
         {
-            std::ofstream out(hdr);
+            std::ofstream out(hdr, std::ios::binary);
             out << "40 + 2\n";
         }
         LCompilers::CompilerOptions compiler_options;
@@ -1799,7 +1799,7 @@ TEST_CASE("cpp: unified macro expander and directive edge cases") {
         std::filesystem::path tmp_dir = std::filesystem::temp_directory_path();
         std::filesystem::path hdr = tmp_dir / "lfortran_cpp_arg_err_test.h";
         {
-            std::ofstream out(hdr);
+            std::ofstream out(hdr, std::ios::binary);
             out << "#error boom_in_arg\n";
         }
         LCompilers::CompilerOptions compiler_options;
