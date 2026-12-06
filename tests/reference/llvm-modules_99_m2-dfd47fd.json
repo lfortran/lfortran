@@ -1,0 +1,13 @@
+{
+    "basename": "llvm-modules_99_m2-dfd47fd",
+    "cmd": "lfortran --no-color --show-llvm {infile} -o {outfile}",
+    "infile": "tests/../integration_tests/modules_99_m2.f90",
+    "infile_hash": "e5a1feba204744e7fdb508cb18237b995f9487f18eb984e9049a6f9f",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": "llvm-modules_99_m2-dfd47fd.stdout",
+    "stdout_hash": "05e0e50cfb1753a1f3e8df55441201f6def698d835fb172cd835eb3d",
+    "stderr": null,
+    "stderr_hash": null,
+    "returncode": 0
+}

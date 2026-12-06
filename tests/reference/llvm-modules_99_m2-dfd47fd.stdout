@@ -1,0 +1,25 @@
+; ModuleID = 'LFortran'
+source_filename = "LFortran"
+target datalayout = "..."
+
+declare void @__module_modules_99_m1_fill(i8*, i8*, i64, i64)
+
+declare void @__module_modules_99_m1_ones(i8*, i32*, i64)
+
+declare void @__module_modules_99_m1_trimmed(i8*, i8*, i64, i64)
+
+define i32 @__module_modules_99_m2_twice(i32* %n) {
+.entry:
+  %twice = alloca i32, align 4
+  %0 = load i32, i32* %n, align 1
+  %1 = mul i32 2, %0
+  store i32 %1, i32* %twice, align 4
+  br label %return
+
+return:                                           ; preds = %.entry
+  br label %FINALIZE_SYMTABLE_twice
+
+FINALIZE_SYMTABLE_twice:                          ; preds = %return
+  %2 = load i32, i32* %twice, align 4
+  ret i32 %2
+}
