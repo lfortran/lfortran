@@ -493,11 +493,11 @@ public:
     // Emits a macro replacement or rewritten line directive.
     void emit_replacement(const unsigned char *src_start,
             const unsigned char *src_end, const std::string &replacement,
-            size_t input_interval_len) {
+            size_t input_interval_len, bool sync_newlines = true) {
         interval_end_type_0(output_.size(), src_start - string_start_);
         size_t output_start = output_.size();
         output_.append(replacement);
-        add_pending_newlines(src_start, src_end, output_start);
+        if (sync_newlines) add_pending_newlines(src_start, src_end, output_start);
         interval_end(output_.size(), src_end - string_start_,
             input_interval_len, 1);
     }
@@ -769,7 +769,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
 
     auto at_line_start = [&](const unsigned char *p) {
         while (p > first_line_start && is_directive_blank(p[-1])) p--;
-        return p == first_line_start || p[-1] == '\n';
+        return p == first_line_start || (p > string_start && p[-1] == '\n');
     };
 
     auto directive_line_at = [&](const unsigned char *p) {
@@ -981,7 +981,8 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 if (dir == slice(hash, cur)) {
                     writer.append_verbatim(hash, cur);
                 } else {
-                    writer.emit_replacement(hash, cur, dir, cur - hash);
+                    writer.emit_replacement(hash, cur, dir, cur - hash,
+                        /*sync_newlines=*/false);
                 }
             }
             return true;
@@ -1025,7 +1026,8 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 if (dir == slice(hash, cur)) {
                     writer.append_verbatim(hash, cur);
                 } else {
-                    writer.emit_replacement(hash, cur, dir, cur - hash);
+                    writer.emit_replacement(hash, cur, dir, cur - hash,
+                        /*sync_newlines=*/false);
                 }
             }
             return true;
@@ -1244,6 +1246,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
     // -----------------------------------------------------------------------
     uint32_t current_macro_line = 1;
     bool include_failed_in_arg = false;
+    bool arg_in_bang_comment = false;
 
     SourceTokenPuller puller;
     puller.push_back = [&](PPToken tok) {
@@ -1257,6 +1260,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 return t;
             }
             if (*cur == '\0') {
+                arg_in_bang_comment = false;
                 PPToken eof;
                 eof.kind = PPTokenKind::Eof;
                 eof.loc.first = source_offset(cur - string_start);
@@ -1269,6 +1273,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
             //   (`#if`, `#ifdef`, `#warning`, etc.) and pass unknown ones (`#pragma`)
             //   through as tokens on their own line.
             if (*cur == '#' && at_line_start(cur)) {
+                arg_in_bang_comment = false;
                 if (!inside_args) {
                     PPToken eof;
                     eof.kind = PPTokenKind::Eof;
@@ -1297,8 +1302,28 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 continue;
             }
             if (!conditionals.is_enabled()) {
-                // Skip disabled lines inside an `#ifdef` within macro arguments
-                while (*cur != '\n' && *cur != '\0') cur++;
+                arg_in_bang_comment = false;
+                // Skip leading blanks so indented directives (`  #else`,
+                // `  #endif`, nested `  #if`) are recognized on the next iteration.
+                if (at_line_start(cur)) {
+                    skip_blanks(cur);
+                    if (*cur == '#') continue;
+                }
+                while (*cur != '\n' && *cur != '\0') {
+                    if (cur[0] == '/' && cur[1] == '*') {
+                        const unsigned char *comment_start = cur;
+                        cur += 2;
+                        while (*cur != '\0' && !(cur[0] == '*' && cur[1] == '/')) cur++;
+                        if (*cur == '\0') {
+                            Location loc{source_offset(comment_start - string_start),
+                                         source_offset(comment_start - string_start)};
+                            throw PreprocessorError("Unterminated comment", loc);
+                        }
+                        cur += 2;
+                        continue;
+                    }
+                    cur++;
+                }
                 if (*cur == '\n') cur++;
                 continue;
             }
@@ -1325,9 +1350,24 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 t.loc.last = source_offset(cur - 1 - string_start);
                 return t;
             }
+            // Inside a Fortran `!` comment within macro arguments, do not treat
+            // `/*` as starting a C comment (matches `origin/main`).
+            if (inside_args && arg_in_bang_comment && cur[0] == '/' && cur[1] == '*') {
+                const unsigned char *tok = cur++;
+                PPToken t;
+                t.kind = PPTokenKind::Other;
+                t.text = "/";
+                t.loc.first = source_offset(tok - string_start);
+                t.loc.last = t.loc.first;
+                return t;
+            }
             const unsigned char *tok_start = cur;
             PPToken t = lex_next_pp_token(string_start, cur, PPTokenMode::Fortran);
-            if (t.kind == PPTokenKind::RParen) {
+            if (t.kind == PPTokenKind::Newline) {
+                arg_in_bang_comment = false;
+            } else if (t.kind == PPTokenKind::Other && t.text == "!") {
+                arg_in_bang_comment = true;
+            } else if (t.kind == PPTokenKind::RParen) {
                 current_macro_line = logical_line_at(tok_start);
             }
             return t;
@@ -1362,7 +1402,8 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
             }
 
             // Fixed-form comment line (`c`, `C`, `*` in column 1)
-            if (fixed_form && (cur == first_line_start || cur[-1] == '\n')
+            if (fixed_form && (cur == first_line_start
+                        || (cur > string_start && cur[-1] == '\n'))
                     && (*cur == 'c' || *cur == 'C' || *cur == '*')) {
                 const unsigned char *tok = cur;
                 while (*cur != '\n' && *cur != '\0') cur++;
@@ -1470,6 +1511,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
 
                 size_t n_diagnostics = diagnostics.diagnostics.size();
                 include_failed_in_arg = false;
+                arg_in_bang_comment = false;
                 std::vector<PPToken> expanded;
                 try {
                     expanded = expand_pp_tokens(
@@ -1477,6 +1519,10 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                         PPTokenMode::Fortran, inv_builtin,
                         /*join_free_form_args=*/!fixed_form, &puller);
                 } catch (PreprocessorError &e) {
+                    if (include_failed_in_arg) {
+                        pushed_back.clear();
+                        return fail();
+                    }
                     if (e.in_replacement) {
                         if (!pushed_back.empty() && !pushed_back.front().from_include) {
                             cur = string_start + pushed_back.front().loc.first;

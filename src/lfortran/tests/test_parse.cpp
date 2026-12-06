@@ -1776,4 +1776,73 @@ TEST_CASE("cpp: unified macro expander and directive edge cases") {
             CHECK(in_starts[i] >= in_starts[i - 1]);
         }
     }
+
+    // Indented conditionals inside macro arguments
+    {
+        auto r = preprocess(
+            "#define F(x) (x)\n"
+            "x = F(\n"
+            "#if 0\n"
+            "  /* comment\n"
+            "  #endif\n"
+            "  */\n"
+            "  #else\n"
+            "  42\n"
+            "  #endif\n"
+            ")\n");
+        REQUIRE(r.first.ok);
+        CHECK(r.first.result.find("42") != std::string::npos);
+    }
+
+    // Failed #include inside macro arguments reports only the header error
+    {
+        std::filesystem::path tmp_dir = std::filesystem::temp_directory_path();
+        std::filesystem::path hdr = tmp_dir / "lfortran_cpp_arg_err_test.h";
+        {
+            std::ofstream out(hdr);
+            out << "#error boom_in_arg\n";
+        }
+        LCompilers::CompilerOptions compiler_options;
+        compiler_options.po.include_dirs.push_back(tmp_dir);
+        LCompilers::LFortran::CPreprocessor cpp(compiler_options);
+        std::string source =
+            "#define F(x) (x)\n"
+            "x = F(\n"
+            "#include \"lfortran_cpp_arg_err_test.h\"\n"
+            ")\n";
+        LCompilers::LocationManager lm;
+        LCompilers::LocationManager::FileLocations fl;
+        fl.in_filename = "input.F90";
+        lm.files.push_back(fl);
+        lm.file_ends.push_back(source.size());
+        LCompilers::diag::Diagnostics diagnostics;
+        Result<std::string> res = cpp.run(source, lm, diagnostics);
+        std::error_code ec;
+        std::filesystem::remove(hdr, ec);
+        CHECK(!res.ok);
+        REQUIRE(diagnostics.diagnostics.size() == 1);
+        CHECK(diagnostics.diagnostics[0].message.find("boom_in_arg") != std::string::npos);
+    }
+
+    // '/*' inside Fortran '!' comment in macro argument is not a C comment
+    {
+        auto r = preprocess(
+            "#define F(x) (x)\n"
+            "x = F(1 & ! /* not a C comment\n"
+            "      + 2)\n");
+        REQUIRE(r.first.ok);
+        CHECK(r.first.result.find("! /* not a C comment") != std::string::npos);
+    }
+
+    // Rewritten multiline #line does not inject spurious pending newlines into -E
+    {
+        auto r = preprocess(
+            "#line /*\n"
+            "comment\n"
+            "*/ 100 \"foo.f90\"\n"
+            "integer :: a = 1\n"
+            "integer :: b = 2\n");
+        REQUIRE(r.first.ok);
+        CHECK(r.first.result.find("integer :: a = 1\ninteger :: b = 2\n") != std::string::npos);
+    }
 }
