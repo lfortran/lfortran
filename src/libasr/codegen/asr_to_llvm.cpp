@@ -15618,8 +15618,9 @@ public:
     void handle_pointer_section_target(const ASR::Associate_t& x) {
         ASR::ArraySection_t* target_section = ASR::down_cast<ASR::ArraySection_t>(x.m_target);
 
-        // Get the base pointer variable from the target section
-        ASR::Variable_t* ptr_var = ASRUtils::EXPR2VAR(target_section->m_v);
+        // Get the base pointer variable from the target section (null for struct components)
+        ASR::Variable_t* ptr_var = ASR::is_a<ASR::Var_t>(*target_section->m_v)
+            ? ASRUtils::EXPR2VAR(target_section->m_v) : nullptr;
         ASR::ttype_t* value_type = ASRUtils::expr_type(x.m_value);
 
         // Get the llvm values
@@ -15738,8 +15739,8 @@ public:
         // For other non-local pointers, heap-allocate so the descriptor
         // survives after the function returns.
         llvm::Value* new_desc;
-        bool target_is_local = (ptr_var->m_intent == ASR::intentType::Local);
-        bool target_is_dummy = ASRUtils::is_arg_dummy(ptr_var->m_intent);
+        bool target_is_local = ptr_var && (ptr_var->m_intent == ASR::intentType::Local);
+        bool target_is_dummy = ptr_var && ASRUtils::is_arg_dummy(ptr_var->m_intent);
         if (target_is_local || target_is_dummy) {
             llvm::Value* current_desc_ptr = llvm_utils->CreateLoad2(
                 target_type_llvm->getPointerTo(), target_desc);
@@ -15756,10 +15757,19 @@ public:
                 new_desc = builder->CreateSelect(is_null, stack_desc, current_desc_ptr);
             }
         } else {
-            // Allocate descriptor on the heap so it survives after this
-            // function returns (the caller holds a pointer).
-            new_desc = arr_descr->allocate_descriptor_on_heap(
-                target_type_llvm);
+            // Reuse existing heap descriptor if present, else allocate on the heap
+            // so it survives after this function returns (e.g. struct components or module pointers).
+            llvm::Value* current_desc_ptr = llvm_utils->CreateLoad2(
+                target_type_llvm->getPointerTo(), target_desc);
+            llvm::Value* desc_slot = llvm_utils->CreateAlloca(
+                *builder, target_type_llvm->getPointerTo());
+            builder->CreateStore(current_desc_ptr, desc_slot);
+            llvm_utils->create_if_else(builder->CreateIsNull(current_desc_ptr), [&]() {
+                builder->CreateStore(
+                    arr_descr->allocate_descriptor_on_heap(target_type_llvm),
+                    desc_slot);
+            }, [](){});
+            new_desc = llvm_utils->CreateLoad2(target_type_llvm->getPointerTo(), desc_slot);
         }
         // Fill the descriptor with the value's data and the target's bounds
         // Dims are inline at FIELD_DIMS - get pointer to first dim element
