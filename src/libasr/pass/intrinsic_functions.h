@@ -159,6 +159,7 @@ enum class IntrinsicElementalFunctions : int64_t {
     CommandArgumentCount,
     ThisImage,
     NumImages,
+    GetTeam,
     LCoBound,
     UCoBound,
     SignFromValue,
@@ -2730,6 +2731,51 @@ namespace NumImages {
     }
 
 } // namespace NumImages
+
+namespace GetTeam {
+    static inline void verify_args(const ASR::IntrinsicElementalFunction_t& x, diag::Diagnostics& diagnostics) {
+        ASRUtils::require_impl(x.n_args >= 1 && x.n_args <= 2,
+            "get_team() expects a hidden team_type argument and an optional level",
+            x.base.base.loc, diagnostics);
+        // The semantics replaces the placeholder type of create_GetTeam() with
+        // iso_fortran_env's team_type; make sure it never leaks out.
+        ASRUtils::require_impl(ASR::is_a<ASR::StructType_t>(*ASRUtils::extract_type(x.m_type)),
+            "get_team() must return iso_fortran_env's team_type",
+            x.base.base.loc, diagnostics);
+        if (x.n_args == 2) {
+            ASR::ttype_t *lt = ASRUtils::expr_type(x.m_args[1]);
+            ASRUtils::require_impl(ASRUtils::is_integer(*lt) && !ASRUtils::is_array(lt),
+                "get_team() level must be a scalar integer",
+                x.base.base.loc, diagnostics);
+        }
+    }
+    static ASR::expr_t *eval_GetTeam(Allocator &, const Location &,
+            ASR::ttype_t *, Vec<ASR::expr_t*> &, diag::Diagnostics &) {
+        return nullptr; // never constant-folded; lowered to a PRIF call
+    }
+    // TODO: the return type (iso_fortran_env team_type) needs a scope, which
+    // this signature does not carry; the node is built in the semantics.
+    static inline ASR::asr_t* create_GetTeam(Allocator &al, const Location &loc,
+            Vec<ASR::expr_t*> &args, diag::Diagnostics &diag) {
+        for (size_t i = 0; i < args.n; i++) {
+            if (args[i] == nullptr) continue; // absent optional `level`
+            ASR::ttype_t *t = ASRUtils::expr_type(args[i]);
+            if (!ASRUtils::is_integer(*t) || ASRUtils::is_array(t)) {
+                diag.add(diag::Diagnostic(
+                    "The `level` argument of `get_team` must be a scalar integer",
+                    diag::Level::Error, diag::Stage::Semantic,
+                    {diag::Label("", {args[i]->base.loc})}));
+                return nullptr;
+            }
+        }
+        // Placeholder type: the semantics replaces it with the team_type
+        // of iso_fortran_env (this signature has no scope to look it up).
+        ASR::ttype_t *return_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
+        return ASR::make_IntrinsicElementalFunction_t(al, loc,
+            static_cast<int64_t>(IntrinsicElementalFunctions::GetTeam),
+            args.p, args.n, 0, return_type, nullptr);
+    }
+} // namespace GetTeam
 
 namespace Sign {
 
