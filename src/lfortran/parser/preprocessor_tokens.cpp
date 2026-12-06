@@ -158,10 +158,6 @@ bool is_ident_start(unsigned char c) {
     return std::isalpha(c) || c == '_';
 }
 
-bool is_ident_cont(unsigned char c) {
-    return std::isalnum(c) || c == '_';
-}
-
 bool is_oct_digit(unsigned char c) { return c >= '0' && c <= '7'; }
 bool is_bin_digit(unsigned char c) { return c == '0' || c == '1'; }
 

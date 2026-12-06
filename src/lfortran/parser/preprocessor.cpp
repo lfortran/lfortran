@@ -941,7 +941,6 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 directive_end(string_start, p, cur);
                 return true;
             }
-            const unsigned char *control_start = p;
             std::string control;
             while (*p != '\n' && *p != '\0') {
                 if (!consume_line_control_token(control, string_start, p)) {
