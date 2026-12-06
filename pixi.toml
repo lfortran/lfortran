@@ -14,6 +14,14 @@ integration_tests = {cmd = 'python run_tests.py --build-dir "$LFORTRAN_BUILD_DIR
 # imported from the source tree instead of being installed with pip.
 lsp_tests = {cmd = 'pytest tests/server', env = {PYTHONPATH = "$PIXI_PROJECT_ROOT/src/server/tests/src:$PIXI_PROJECT_ROOT/tests/server/src", LFORTRAN_PATH = "$LFORTRAN_BUILD_DIR/src/bin/lfortran"}, default-environment = "llvm11"}
 
+[feature.test.target.unix.tasks]
+# Coarray runs: build Caffeine once into $LFORTRAN_BUILD_DIR/caffeine
+# (`caffeine --force` rebuilds it), then `caf_run [-n images] file.f90
+# --coarray=true` runs on several images; --coarray=false runs on one, without
+# Caffeine.
+caffeine = {cmd = 'bash ci/caffeine_build.sh', default-environment = "llvm11"}
+caf_run = {cmd = 'bash ci/caffeine_run.sh', default-environment = "llvm11"}
+
 [feature.coarray-reference]
 platforms = ["osx-arm64", "linux-64"]
 
