@@ -1,0 +1,5 @@
+warning: #define ignored
+ --> tests/errors/cpp_err113.f90:6:1
+  |
+6 | #define Y 1
+  | ^^^^^^^^^^^^ help: use the '--cpp' command line option to preprocess it

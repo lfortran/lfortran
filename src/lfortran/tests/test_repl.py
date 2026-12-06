@@ -73,8 +73,7 @@ def check_keeps_files_in_cwd(lfortran):
         path = os.path.join(cwd, "input")
         with open(path, "wb") as f:
             f.write(sentinel)
-        # The incomplete cells make the prompt quote them in a diagnostic,
-        # the unterminated string already when it checks for completeness.
+        # The incomplete cells make the prompt quote them in a diagnostic.
         code, out = run_repl(lfortran, cwd, ["integer :: trial_seed = 41",
             "trial_seed + 1", "integer :: x = ", 'x = "abc', "trial_seed",
             "'shared evaluation'", ".true.", "1.2345678901234567_8"])
@@ -120,6 +119,70 @@ def check_cell_output(lfortran):
                 or "Return type" in out:
             sys.exit("unexpected verbose output of an inspection cell "
                 "(code %d):\n%s" % (code, out))
+
+
+@contextlib.contextmanager
+def kernel_prompt(lfortran, cwd, args=(), timeout=120):
+    """A prompt with its own kernel, started with `args`, which others can
+    join: yields its connection file. The prompt exits when it is left."""
+    p = subprocess.Popen([lfortran, "--no-color", *args], cwd=cwd,
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    timer = threading.Timer(timeout, p.kill)
+    timer.start()
+    out = []
+    try:
+        while True:
+            line = p.stdout.readline()
+            out.append(line)
+            if not line:
+                sys.exit("the prompt exited before its kernel started:\n%s"
+                    % b"".join(out).decode(errors="replace"))
+            connection = re.search(rb"lfortran --connect (\S+)`", line)
+            if connection:
+                break
+        # The prompt's output is read on, so that it never blocks on it.
+        reader = threading.Thread(target=lambda: out.append(p.stdout.read()))
+        reader.start()
+        yield connection.group(1).decode()
+        p.stdin.write(CTRL_D)
+        p.stdin.close()
+        reader.join()
+        p.wait()
+    finally:
+        timer.cancel()
+        if p.poll() is None:
+            p.kill()
+            p.wait()
+        p.stdout.close()
+    if p.returncode != 0:
+        sys.exit("the prompt with the kernel did not exit cleanly "
+            "(code %d):\n%s" % (p.returncode,
+                b"".join(out).decode(errors="replace")))
+
+
+def check_cpp_directive(lfortran):
+    # The prompt does not report diagnostics itself when it checks whether a
+    # cell is complete: the kernel reports them once, with its own options.
+    # So with --cpp a directive line, which the kernel preprocesses, gets no
+    # warning, and in particular no suggestion to use --cpp, also in a
+    # prompt without --cpp that joined the kernel (#19851).
+    cells = ["#define X 1", 'x = "abc', "print *, 1"]
+    def run(args, warnings):
+        code, out = run_repl(lfortran, cwd, cells, args=args)
+        if code != 0 or "Exiting." not in out \
+                or not re.search(r"^1\r?$", out, re.M):
+            sys.exit("the prompt did not run the cells (code %d):\n%s"
+                % (code, out))
+        if out.count("#define ignored") != warnings:
+            sys.exit("expected %d warnings about the directive:\n%s"
+                % (warnings, out))
+        if len(re.findall(r'^1 \| x = "abc\r?$', out, re.M)) != 1:
+            sys.exit("expected the error in a cell once:\n%s" % out)
+    with working_directory() as cwd:
+        run(["--cpp"], 0)
+        run([], 1)
+        with kernel_prompt(lfortran, cwd, ["--cpp"]) as connection:
+            run(["--connect", connection], 0)
 
 
 def check_all_tokens(lfortran):
@@ -542,6 +605,7 @@ def main():
     args = parser.parse_args()
     check_keeps_files_in_cwd(os.path.abspath(args.lfortran))
     check_cell_output(os.path.abspath(args.lfortran))
+    check_cpp_directive(os.path.abspath(args.lfortran))
     check_all_tokens(os.path.abspath(args.lfortran))
     check_read_from_terminal(os.path.abspath(args.lfortran))
     check_interrupt_at_prompt(os.path.abspath(args.lfortran))

@@ -1,0 +1,35 @@
+warning: #define ignored
+ --> tests/errors/cpp_err111.f90:3:1
+  |
+3 | #define X 1
+  | ^^^^^^^^^^^^ help: use the '--cpp' command line option to preprocess it
+
+warning: #include ignored
+ --> tests/errors/cpp_err111.f90:4:1
+  |
+4 | #include "x.h"
+  | ^^^^^^^^^^^^^^^ help: use the '--cpp' command line option to preprocess it
+
+warning: #ifdef ignored
+ --> tests/errors/cpp_err111.f90:5:1
+  |
+5 | #ifdef X
+  | ^^^^^^^^^ help: use the '--cpp' command line option to preprocess it
+
+warning: #elif ignored
+ --> tests/errors/cpp_err111.f90:6:1
+  |
+6 | #elif X
+  | ^^^^^^^^ help: use the '--cpp' command line option to preprocess it
+
+warning: #else ignored
+ --> tests/errors/cpp_err111.f90:7:1
+  |
+7 | #else
+  | ^^^^^^ help: use the '--cpp' command line option to preprocess it
+
+warning: #endif ignored
+ --> tests/errors/cpp_err111.f90:8:1
+  |
+8 | #endif
+  | ^^^^^^^ help: use the '--cpp' command line option to preprocess it

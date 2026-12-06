@@ -1,0 +1,13 @@
+{
+    "basename": "asr-cpp_err110-02c3a74",
+    "cmd": "lfortran --show-asr --no-color {infile} -o {outfile}",
+    "infile": "tests/errors/cpp_err110.F90",
+    "infile_hash": "5d5569690a78f6d1e252f598ade0f8df1fc68dde8eb720d0db88b894",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": "asr-cpp_err110-02c3a74.stdout",
+    "stdout_hash": "4a11b024588b886bee093b6ea24ccb5123d0bf29fb56a9a56cd82f50",
+    "stderr": "asr-cpp_err110-02c3a74.stderr",
+    "stderr_hash": "4bed273a7db18c11d0b101874e53ed25beb5038e969373cd0809ce86",
+    "returncode": 0
+}
