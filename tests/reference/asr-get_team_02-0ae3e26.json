@@ -1,0 +1,13 @@
+{
+    "basename": "asr-get_team_02-0ae3e26",
+    "cmd": "lfortran --show-asr --no-color {infile} -o {outfile}",
+    "infile": "tests/errors/get_team_02.f90",
+    "infile_hash": "e4959ee5b9e232af3d95b7ef5093fa8eb3def3b8e3ef50df2c48ca28",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "asr-get_team_02-0ae3e26.stderr",
+    "stderr_hash": "49e8ebc520772be98e8301e45d5890b60ffefb9de672eec02e15de41",
+    "returncode": 2
+}
