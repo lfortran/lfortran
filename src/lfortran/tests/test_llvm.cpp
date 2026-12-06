@@ -12509,7 +12509,10 @@ TEST_CASE("LLVM available_externally for small scalar .mod functions under --fas
     real(8), public :: b_coeff = -1.2d0
     real(8) :: priv_scale = 3.0d0
     real(8), parameter :: priv_offset = 2.0d0
-    public :: clamp_scaled, isnan_wrapper, exp_rate, uses_private_var, uses_private_fn
+    public :: clamp_scaled, isnan_wrapper, my_is_nan, exp_rate, uses_private_var, uses_private_fn
+    interface my_is_nan
+        module procedure priv_isnan_dble
+    end interface
 contains
     real(8) function clamp_scaled(temp) result(res)
         real(8), intent(in) :: temp
@@ -12520,6 +12523,11 @@ contains
         real(8), intent(in) :: x
         res = isnan(x)
     end function isnan_wrapper
+
+    logical function priv_isnan_dble(x) result(res)
+        real(8), intent(in) :: x
+        res = isnan(x)
+    end function priv_isnan_dble
 
     real(8) function exp_rate(x) result(res)
         real(8), intent(in) :: x
@@ -12563,12 +12571,12 @@ end module avail_ext_test_mod
     }
 
     const char *callersrc = R"(module avail_ext_caller_mod
-    use avail_ext_test_mod, only: clamp_scaled, isnan_wrapper, exp_rate, uses_private_var, uses_private_fn
+    use avail_ext_test_mod, only: clamp_scaled, isnan_wrapper, my_is_nan, exp_rate, uses_private_var, uses_private_fn
     implicit none
 contains
     real(8) function eval_all(t) result(r)
         real(8), intent(in) :: t
-        if (isnan_wrapper(t)) then
+        if (isnan_wrapper(t) .or. my_is_nan(t)) then
             r = 0.0d0
         else
             r = clamp_scaled(t) + exp_rate(t) + uses_private_var(t) + uses_private_fn(t)
@@ -12614,11 +12622,15 @@ end module avail_ext_caller_mod
 
         llvm::Function *clamp_scaled = find_fn("clamp_scaled");
         llvm::Function *isnan_wrapper = find_fn("isnan_wrapper");
+        llvm::Function *priv_isnan_dble = find_fn("priv_isnan_dble");
+        llvm::Function *priv_helper = find_fn("priv_helper");
         llvm::Function *exp_rate = find_fn("exp_rate");
         llvm::Function *uses_priv_var = find_fn("uses_private_var");
         llvm::Function *uses_priv_fn = find_fn("uses_private_fn");
         REQUIRE(clamp_scaled != nullptr);
         REQUIRE(isnan_wrapper != nullptr);
+        REQUIRE(priv_isnan_dble != nullptr);
+        REQUIRE(priv_helper != nullptr);
         REQUIRE(exp_rate != nullptr);
         REQUIRE(uses_priv_var != nullptr);
         REQUIRE(uses_priv_fn != nullptr);
@@ -12628,6 +12640,9 @@ end module avail_ext_caller_mod
             CHECK(clamp_scaled->hasAvailableExternallyLinkage());
             CHECK(!isnan_wrapper->isDeclaration());
             CHECK(isnan_wrapper->hasAvailableExternallyLinkage());
+            CHECK(!priv_isnan_dble->isDeclaration());
+            CHECK(priv_isnan_dble->hasAvailableExternallyLinkage());
+            CHECK(priv_helper->isDeclaration());
             CHECK(exp_rate->isDeclaration());
             CHECK(uses_priv_var->isDeclaration());
             CHECK(uses_priv_fn->isDeclaration());
@@ -12642,7 +12657,8 @@ end module avail_ext_caller_mod
                     if (!call || !call->getCalledFunction()) continue;
                     std::string cname = call->getCalledFunction()->getName().str();
                     if (cname.find("clamp_scaled") != std::string::npos ||
-                        cname.find("isnan_wrapper") != std::string::npos) {
+                        cname.find("isnan_wrapper") != std::string::npos ||
+                        cname.find("priv_isnan_dble") != std::string::npos) {
                         direct_calls++;
                     }
                 }
@@ -12651,6 +12667,8 @@ end module avail_ext_caller_mod
         } else {
             CHECK(clamp_scaled->isDeclaration());
             CHECK(isnan_wrapper->isDeclaration());
+            CHECK(priv_isnan_dble->isDeclaration());
+            CHECK(priv_helper->isDeclaration());
             CHECK(exp_rate->isDeclaration());
             CHECK(uses_priv_var->isDeclaration());
             CHECK(uses_priv_fn->isDeclaration());

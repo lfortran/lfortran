@@ -9234,6 +9234,87 @@ public:
                 || ASR::is_a<ASR::Program_t>(*ASR::down_cast<ASR::symbol_t>(host)));
     }
 
+    // A private module procedure is externally visible (and must keep external
+    // linkage in its defining module) if it is exported through any generic
+    // interface, custom operator, type-bound binding, finalizer, or derived-
+    // type default initializer in the module. Shared between InternalLinkage
+    // selection (when compiling the defining module) and available_externally
+    // eligibility (when compiling a caller that loaded the module from .mod)
+    // so both sides always agree on whether the defining module exports the
+    // symbol.
+    static bool is_private_procedure_externally_visible(
+            const ASR::Module_t &mod, const ASR::Function_t &x) {
+        const std::string fn_name_str(x.m_name);
+        auto matches_name = [&](const char *name) -> bool {
+            if (name == nullptr) return false;
+            const std::string pn(name);
+            if (fn_name_str == pn) return true;
+            return fn_name_str.size() > pn.size() + 1
+                && fn_name_str.compare(0, pn.size(), pn) == 0
+                && fn_name_str[pn.size()] == '_';
+        };
+        auto matches_proc = [&](ASR::symbol_t *sym) -> bool {
+            if (sym == nullptr) return false;
+            ASR::symbol_t *p = ASRUtils::symbol_get_past_external(sym);
+            if (p == &x.base) return true;
+            if (ASR::is_a<ASR::Function_t>(*p)) {
+                return matches_name(ASR::down_cast<ASR::Function_t>(p)->m_name);
+            }
+            return false;
+        };
+        for (const auto &item : mod.m_symtab->get_scope()) {
+            ASR::symbol_t *s = item.second;
+            if (ASR::is_a<ASR::GenericProcedure_t>(*s)) {
+                const ASR::GenericProcedure_t *gp = ASR::down_cast<ASR::GenericProcedure_t>(s);
+                for (size_t i = 0; i < gp->n_procs; i++) {
+                    if (matches_proc(gp->m_procs[i])) return true;
+                }
+            } else if (ASR::is_a<ASR::CustomOperator_t>(*s)) {
+                const ASR::CustomOperator_t *co = ASR::down_cast<ASR::CustomOperator_t>(s);
+                for (size_t i = 0; i < co->n_procs; i++) {
+                    if (matches_proc(co->m_procs[i])) return true;
+                }
+            } else if (ASR::is_a<ASR::Struct_t>(*s)) {
+                const ASR::Struct_t *st = ASR::down_cast<ASR::Struct_t>(s);
+                for (size_t i = 0; i < st->n_member_functions; i++) {
+                    if (matches_name(st->m_member_functions[i])) return true;
+                }
+                for (size_t i = 0; i < st->n_initializers; i++) {
+                    ASR::expr_t *val = st->m_initializers[i].m_value;
+                    if (val != nullptr && ASR::is_a<ASR::Var_t>(*val)) {
+                        if (matches_proc(ASR::down_cast<ASR::Var_t>(val)->m_v)) {
+                            return true;
+                        }
+                    }
+                }
+                for (const auto &st_item : st->m_symtab->get_scope()) {
+                    ASR::symbol_t *ms = st_item.second;
+                    if (ASR::is_a<ASR::StructMethodDeclaration_t>(*ms)) {
+                        const ASR::StructMethodDeclaration_t *sm =
+                            ASR::down_cast<ASR::StructMethodDeclaration_t>(ms);
+                        if (matches_proc(sm->m_proc)) return true;
+                    } else if (ASR::is_a<ASR::GenericProcedure_t>(*ms)) {
+                        const ASR::GenericProcedure_t *gp =
+                            ASR::down_cast<ASR::GenericProcedure_t>(ms);
+                        for (size_t i = 0; i < gp->n_procs; i++) {
+                            if (matches_proc(gp->m_procs[i])) return true;
+                        }
+                    } else if (ASR::is_a<ASR::Variable_t>(*ms)) {
+                        const ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(ms);
+                        for (ASR::expr_t *init : {v->m_symbolic_value, v->m_value}) {
+                            if (init != nullptr && ASR::is_a<ASR::Var_t>(*init)) {
+                                if (matches_proc(ASR::down_cast<ASR::Var_t>(init)->m_v)) {
+                                    return true;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
     // A private module procedure that is not exported through any generic
     // interface, custom operator, type-bound binding, finalizer, or derived-
     // type default initializer (and whose module has no submodules and is not
@@ -9258,75 +9339,7 @@ public:
                 || mod->m_has_submodules || mod->m_parent_module != nullptr) {
             return false;
         }
-        const std::string fn_name_str(x.m_name);
-        auto matches_name = [&](const char *name) -> bool {
-            if (name == nullptr) return false;
-            const std::string pn(name);
-            if (fn_name_str == pn) return true;
-            return fn_name_str.size() > pn.size() + 1
-                && fn_name_str.compare(0, pn.size(), pn) == 0
-                && fn_name_str[pn.size()] == '_';
-        };
-        auto matches_proc = [&](ASR::symbol_t *sym) -> bool {
-            if (sym == nullptr) return false;
-            ASR::symbol_t *p = ASRUtils::symbol_get_past_external(sym);
-            if (p == &x.base) return true;
-            if (ASR::is_a<ASR::Function_t>(*p)) {
-                return matches_name(ASR::down_cast<ASR::Function_t>(p)->m_name);
-            }
-            return false;
-        };
-        for (const auto &item : mod->m_symtab->get_scope()) {
-            ASR::symbol_t *s = item.second;
-            if (ASR::is_a<ASR::GenericProcedure_t>(*s)) {
-                const ASR::GenericProcedure_t *gp = ASR::down_cast<ASR::GenericProcedure_t>(s);
-                for (size_t i = 0; i < gp->n_procs; i++) {
-                    if (matches_proc(gp->m_procs[i])) return false;
-                }
-            } else if (ASR::is_a<ASR::CustomOperator_t>(*s)) {
-                const ASR::CustomOperator_t *co = ASR::down_cast<ASR::CustomOperator_t>(s);
-                for (size_t i = 0; i < co->n_procs; i++) {
-                    if (matches_proc(co->m_procs[i])) return false;
-                }
-            } else if (ASR::is_a<ASR::Struct_t>(*s)) {
-                const ASR::Struct_t *st = ASR::down_cast<ASR::Struct_t>(s);
-                for (size_t i = 0; i < st->n_member_functions; i++) {
-                    if (matches_name(st->m_member_functions[i])) return false;
-                }
-                for (size_t i = 0; i < st->n_initializers; i++) {
-                    ASR::expr_t *val = st->m_initializers[i].m_value;
-                    if (val != nullptr && ASR::is_a<ASR::Var_t>(*val)) {
-                        if (matches_proc(ASR::down_cast<ASR::Var_t>(val)->m_v)) {
-                            return false;
-                        }
-                    }
-                }
-                for (const auto &st_item : st->m_symtab->get_scope()) {
-                    ASR::symbol_t *ms = st_item.second;
-                    if (ASR::is_a<ASR::StructMethodDeclaration_t>(*ms)) {
-                        const ASR::StructMethodDeclaration_t *sm =
-                            ASR::down_cast<ASR::StructMethodDeclaration_t>(ms);
-                        if (matches_proc(sm->m_proc)) return false;
-                    } else if (ASR::is_a<ASR::GenericProcedure_t>(*ms)) {
-                        const ASR::GenericProcedure_t *gp =
-                            ASR::down_cast<ASR::GenericProcedure_t>(ms);
-                        for (size_t i = 0; i < gp->n_procs; i++) {
-                            if (matches_proc(gp->m_procs[i])) return false;
-                        }
-                    } else if (ASR::is_a<ASR::Variable_t>(*ms)) {
-                        const ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(ms);
-                        for (ASR::expr_t *init : {v->m_symbolic_value, v->m_value}) {
-                            if (init != nullptr && ASR::is_a<ASR::Var_t>(*init)) {
-                                if (matches_proc(ASR::down_cast<ASR::Var_t>(init)->m_v)) {
-                                    return false;
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        return true;
+        return !is_private_procedure_externally_visible(*mod, x);
     }
 
     void visit_PointerNullConstant(const ASR::PointerNullConstant_t& x){
@@ -14544,8 +14557,7 @@ public:
             return false;
         }
         ASR::FunctionType_t *ft = ASRUtils::get_FunctionType(x);
-        if (x.m_access == ASR::accessType::Private ||
-                ft->m_abi != ASR::abiType::ExternalUndefined ||
+        if (ft->m_abi != ASR::abiType::ExternalUndefined ||
                 ft->m_deftype != ASR::deftypeType::Implementation ||
                 ft->m_exec_space != ASR::exec_spaceType::Host ||
                 x.m_gpu != nullptr || x.n_body == 0 || x.n_body > 10) {
@@ -14561,6 +14573,10 @@ public:
             ASR::down_cast<ASR::symbol_t>(x.m_symtab->parent->asr_owner));
         if (!mod->m_loaded_from_mod || mod->m_intrinsic ||
                 mod->m_has_submodules || mod->m_parent_module != nullptr) {
+            return false;
+        }
+        if (x.m_access == ASR::accessType::Private &&
+                !is_private_procedure_externally_visible(*mod, x)) {
             return false;
         }
         uint64_t h = get_hash((ASR::asr_t*)&x);

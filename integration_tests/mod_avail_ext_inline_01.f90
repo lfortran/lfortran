@@ -2,7 +2,7 @@ program mod_avail_ext_inline_01
     use iso_fortran_env, only: dp => real64
     use, intrinsic :: ieee_arithmetic, only: ieee_value, ieee_quiet_nan
     use mod_avail_ext_inline_01_mod, only: a_coeff, b_coeff, arrhenius_rate, &
-        isnan_wrapper, uses_private_var, uses_private_fn
+        isnan_wrapper, my_is_nan, uses_private_var, uses_private_fn
     implicit none
 
     real(dp) :: val, expected, total, nan_val
@@ -31,6 +31,8 @@ program mod_avail_ext_inline_01
     nan_val = ieee_value(0.0_dp, ieee_quiet_nan)
     if (.not. isnan_wrapper(nan_val)) error stop 4
     if (isnan_wrapper(1.0_dp)) error stop 5
+    if (.not. my_is_nan(nan_val)) error stop 6
+    if (my_is_nan(1.0_dp)) error stop 7
 
     print *, "ok"
 end program mod_avail_ext_inline_01
