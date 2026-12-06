@@ -12530,6 +12530,10 @@ public:
     // it calls through the default or the memory-debugging allocator of the
     // runtime, it returns storage that no other live pointer reaches.
     // _lfortran_realloc_alloc may return its argument and is not marked.
+    // _lfortran_arena_alloc is not marked either: after _lfortran_arena_restore
+    // it returns storage that an earlier call returned, so two of its results
+    // may share storage, and LLVM may then move an access to the earlier
+    // storage past a store to the later one.
     void mark_fresh_allocations_noalias() {
         if (!alias_info_enabled()) {
             return;
@@ -12538,7 +12542,6 @@ public:
             f->setReturnDoesNotAlias();
         }
         if (llvm::Function *f = module->getFunction("_lfortran_arena_alloc")) {
-            f->setReturnDoesNotAlias();
             f->setDoesNotThrow();
         }
     }
