@@ -1197,6 +1197,10 @@ RUN(NAME arrays_reshape_62 LABELS gfortran llvm) # reshape of a large explicit-s
 RUN(NAME arrays_reshape_63 LABELS gfortran llvm) # reshape of a character array with order= (#17234)
 RUN(NAME arrays_reshape_64 LABELS gfortran llvm llvm_integer_8) # reshape with order= and an integer(8) shape (#17234)
 RUN(NAME arrays_reshape_65 LABELS gfortran llvm) # reshape of an explicit-shape derived-type dummy copies allocatable components (#13796)
+RUN(NAME arrays_reshape_66 LABELS gfortran llvm) # reshape of a constant source with a run-time order= (#14262)
+RUN(NAME arrays_reshape_67 LABELS gfortran llvm) # reshape with order= deep copies derived-type elements (#14262)
+RUN(NAME arrays_reshape_68 LABELS gfortran llvm) # reshape with both pad= and order= (#14260)
+RUN(NAME arrays_reshape_70 LABELS llvm) # reshape with an absent optional order= (#14262); GFortran reads it as zeros
 RUN(NAME array_reshape_pad_01 LABELS gfortran llvm)
 RUN(NAME array_reshape_pad_02 LABELS gfortran llvm) # pad= of another rank, or allocatable/pointer unlike source (#14279)
 RUN(NAME array_reshape_pad_03 LABELS gfortran llvm) # pad= of run-time size with a fixed-size source (#14279)
@@ -8772,6 +8776,7 @@ if (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "x86_6
     RUN(NAME complex10_param_fold_01 LABELS gfortran llvm)
     RUN(NAME complex10_param_fold_02 LABELS gfortran llvm)
     RUN(NAME complex10_param_fold_03 LABELS gfortran llvm)
+    RUN(NAME arrays_reshape_69 LABELS gfortran llvm) # reshape with order= of an array constructor in an initialization (#14262)
     RUN(NAME real10_elemental_scalar_fold_01 LABELS gfortran llvm)
     RUN(NAME real10_kind_conversion_scalar_fold_01 LABELS gfortran llvm)
     RUN(NAME real10_cmplx_scalar_fold_01 LABELS gfortran llvm)

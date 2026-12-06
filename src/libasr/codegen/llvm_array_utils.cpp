@@ -1877,6 +1877,25 @@ namespace LCompilers {
                             llvm_utils->get_string_element_in_array_(
                                 ordered_string_type, src_data, source_index),
                             llvm::MaybeAlign(), string_elem_size);
+                    } else if (is_struct_type && !is_class_elem && array_expr != nullptr) {
+                        // A derived-type element gets its own member storage
+                        // and is deep copied, as without `order` above.
+                        llvm::Value* src_ptr = llvm_utils->create_ptr_gep2(llvm_data_type, src_data, source_index);
+                        llvm::Value* dst_ptr = llvm_utils->create_ptr_gep2(llvm_data_type, dest_data, idx_val);
+                        llvm::DataLayout data_layout(module->getDataLayout());
+                        builder->CreateMemSet(dst_ptr,
+                            llvm::ConstantInt::get(context, llvm::APInt(8, 0)),
+                            llvm::ConstantInt::get(context, llvm::APInt(32,
+                                data_layout.getTypeAllocSize(llvm_data_type))),
+                            llvm::MaybeAlign());
+                        ASR::ttype_t* elem_type = ASRUtils::extract_type(asr_data_type);
+                        ASR::Struct_t* elem_struct_sym = ASR::down_cast<ASR::Struct_t>(
+                            ASRUtils::symbol_get_past_external(
+                                ASRUtils::get_struct_sym_from_struct_expr(array_expr)));
+                        llvm_utils->struct_api->allocate_struct_members(
+                            elem_struct_sym, dst_ptr, elem_type);
+                        llvm_utils->deepcopy(array_expr, src_ptr, dst_ptr,
+                            elem_type, elem_type, module);
                     } else {
                         llvm::Value* src_ptr = llvm_utils->create_ptr_gep2(llvm_data_type, src_data, source_index);
                         llvm::Value* val = llvm_utils->CreateLoad2(llvm_data_type, src_ptr);
