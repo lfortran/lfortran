@@ -1280,7 +1280,7 @@ static void copy_in(void *device, const void *host, size_t size) {
         if (upload_pending[b]) {
             check(cudaEventSynchronize(upload_event[b]), "cudaEventSynchronize");
         }
-        size_t n = size - done < UPLOAD_BYTES ? size - done : UPLOAD_BYTES;
+        size_t n = size - done < UPLOAD_BYTES ? size - done : (size_t)UPLOAD_BYTES;
         memcpy(upload_buffer[b], (const char *)host + done, n);
         check(cudaMemcpyAsync((char *)device + done, upload_buffer[b], n,
             cudaMemcpyHostToDevice, 0), "cudaMemcpyAsync H2D");
