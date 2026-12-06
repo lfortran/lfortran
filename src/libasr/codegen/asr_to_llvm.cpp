@@ -32487,6 +32487,19 @@ public:
                             var_name.substr(0, prefix.size()) == prefix &&
                             ASR::is_a<ASR::Logical_t>(*var_type);
                     }
+                    if (!next_arg_is_presence && presence_index < function->n_args &&
+                        function->m_args[presence_index] != nullptr &&
+                        ASR::is_a<ASR::Var_t>(*function->m_args[presence_index]) &&
+                        ASR::is_a<ASR::Variable_t>(*ASRUtils::symbol_get_past_external(
+                            ASR::down_cast<ASR::Var_t>(function->m_args[presence_index])->m_v))) {
+                        ASR::Variable_t* formal_next_var = ASRUtils::EXPR2VAR(function->m_args[presence_index]);
+                        std::string formal_name = std::string(formal_next_var->m_name);
+                        ASR::ttype_t* formal_type = ASRUtils::type_get_past_pointer(formal_next_var->m_type);
+                        std::string prefix = "__libasr_is_present_";
+                        next_arg_is_presence = formal_name.size() > prefix.size() &&
+                            formal_name.substr(0, prefix.size()) == prefix &&
+                            ASR::is_a<ASR::Logical_t>(*formal_type);
+                    }
                     if (next_arg_is_presence) {
                         this->visit_expr_wrapper(next_arg, true);
                         is_present_flag = tmp;
