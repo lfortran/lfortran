@@ -386,6 +386,13 @@ public:
         BlockBodyWalkVisitor::visit_Associate(x);
     }
 
+    void visit_Nullify(const ASR::Nullify_t &x) {
+        for (size_t i = 0; i < x.n_vars; i++) {
+            check_write_target(x.m_vars[i]);
+        }
+        BlockBodyWalkVisitor::visit_Nullify(x);
+    }
+
     void visit_DoLoop(const ASR::DoLoop_t &x) {
         if (x.m_head.m_v) {
             check_write_target(x.m_head.m_v);
