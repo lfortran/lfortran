@@ -8871,6 +8871,8 @@ RUN(NAME allocate_source_poly_to_mono_01 LABELS gfortran llvm)
 
 RUN(NAME pointer_remap_struct_comp_01 LABELS gfortran llvm)
 
+RUN(NAME bindc_char_array_01 LABELS gfortran llvm)
+
 if (LFORTRAN_SMOKE)
     get_property(smoke_tests DIRECTORY PROPERTY TESTS)
     list(LENGTH smoke_tests smoke_count)

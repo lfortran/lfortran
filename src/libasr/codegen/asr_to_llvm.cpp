@@ -24168,10 +24168,18 @@ public:
                 // type-rewritten, so is_unlimited_polymorphic_type is always false.
                 // The else branch is kept for the !new_classes legacy path.
                 if (!ASRUtils::is_unlimited_polymorphic_type(cast->m_arg)) {
-                    LCOMPILERS_ASSERT(ASRUtils::is_character_phsyical_types_matched(
-                              ASRUtils::extract_type(expr_type(cast->m_arg))
-                            , ASRUtils::extract_type(cast->m_type)))
-                    tmp = string_llvm;
+                    ASR::String_t* target_str = ASRUtils::get_string_type(cast->m_type);
+                    ASR::String_t* arg_str = ASRUtils::get_string_type(cast->m_arg);
+                    if (target_str && arg_str &&
+                            target_str->m_physical_type == ASR::string_physical_typeType::CChar &&
+                            arg_str->m_physical_type != ASR::string_physical_typeType::CChar) {
+                        tmp = llvm_utils->get_string_data(arg_str, string_llvm);
+                    } else {
+                        LCOMPILERS_ASSERT(ASRUtils::is_character_phsyical_types_matched(
+                                  ASRUtils::extract_type(expr_type(cast->m_arg))
+                                , ASRUtils::extract_type(cast->m_type)))
+                        tmp = string_llvm;
+                    }
                 } else {
                     tmp = string_llvm;
                 }
