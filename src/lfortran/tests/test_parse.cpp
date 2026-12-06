@@ -1654,27 +1654,27 @@ TEST_CASE("cpp: unified macro expander and directive edge cases") {
 
     // Object-like macro with ## pastes in #if expressions as well as source text
     {
-        auto [res, diag] = preprocess(
+        auto r = preprocess(
             "#define ab 42\n#define CAT a ## b\n#if CAT == 42\nx = CAT\n#endif\n");
-        REQUIRE(res.ok);
-        CHECK(res.result.find("x = 42") != std::string::npos);
+        REQUIRE(r.first.ok);
+        CHECK(r.first.result.find("x = 42") != std::string::npos);
     }
 
     // Zero-parameter function-like macro accepts form feed / vertical tab in ()
     {
-        auto [res, diag] = preprocess("#define Z() 7\nx = Z(\f\v)\n");
-        REQUIRE(res.ok);
-        CHECK(res.result.find("x = 7") != std::string::npos);
+        auto r = preprocess("#define Z() 7\nx = Z(\f\v)\n");
+        REQUIRE(r.first.ok);
+        CHECK(r.first.result.find("x = 7") != std::string::npos);
     }
 
     // -D and -U report unterminated comments
     {
-        auto [res_d, diag_d] = preprocess("end\n", {{false, "/* unterminated"}});
-        CHECK(!res_d.ok);
-        CHECK(!diag_d.diagnostics.empty());
+        auto r_d = preprocess("end\n", {{false, "/* unterminated"}});
+        CHECK(!r_d.first.ok);
+        CHECK(!r_d.second.diagnostics.empty());
 
-        auto [res_u, diag_u] = preprocess("end\n", {{true, "/* unterminated"}});
-        CHECK(!res_u.ok);
-        CHECK(!diag_u.diagnostics.empty());
+        auto r_u = preprocess("end\n", {{true, "/* unterminated"}});
+        CHECK(!r_u.first.ok);
+        CHECK(!r_u.second.diagnostics.empty());
     }
 }
