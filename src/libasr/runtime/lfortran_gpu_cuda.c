@@ -14,6 +14,56 @@
 
 #include "lfortran_gpu_runtime.h"
 
+// What GCC and Clang spell as attributes and builtins, for MSVC (a Windows
+// program, whose runtime the driver compiles with cl):
+// * LFORTRAN_GPU_TLS: a variable each thread has its own copy of.
+// * LFORTRAN_GPU_CONSTRUCTOR(f): defines `static void f(void)`, called before
+//   the program, as __attribute__((constructor)) does. MSVC has the C runtime
+//   call it from the .CRT$XCU table, as it calls the constructors of C++
+//   statics. The table entry has external linkage, and /include keeps it:
+//   nothing refers to it, so an optimizing link would otherwise drop it.
+// * The spin locks: a test and set as __sync_lock_test_and_set, a release as
+//   __sync_lock_release.
+#if defined(__GNUC__)
+#define LFORTRAN_GPU_TLS __thread
+#define LFORTRAN_GPU_CONSTRUCTOR(f) \
+    __attribute__((constructor)) static void f(void)
+typedef volatile int lfortran_gpu_lock_word;
+static int lfortran_gpu_try_lock(lfortran_gpu_lock_word *w) {
+    return !__sync_lock_test_and_set(w, 1);
+}
+static void lfortran_gpu_release(lfortran_gpu_lock_word *w) {
+    __sync_lock_release(w);
+}
+#define LFORTRAN_GPU_HAVE_LOCKS 1
+#elif defined(_MSC_VER)
+#include <intrin.h>
+#define LFORTRAN_GPU_TLS __declspec(thread)
+#pragma section(".CRT$XCU", read)
+#ifdef __cplusplus
+#define LFORTRAN_GPU_EXTERN_C extern "C"
+#else
+#define LFORTRAN_GPU_EXTERN_C
+#endif
+#define LFORTRAN_GPU_CONSTRUCTOR(f) \
+    static void f(void); \
+    __pragma(comment(linker, "/include:lfortran_gpu_ctor_" #f)) \
+    LFORTRAN_GPU_EXTERN_C __declspec(allocate(".CRT$XCU")) \
+        void (*lfortran_gpu_ctor_##f)(void) = f; \
+    static void f(void)
+typedef volatile long lfortran_gpu_lock_word;
+static int lfortran_gpu_try_lock(lfortran_gpu_lock_word *w) {
+    return !_InterlockedExchange(w, 1);
+}
+static void lfortran_gpu_release(lfortran_gpu_lock_word *w) {
+    _InterlockedExchange(w, 0);
+}
+#define LFORTRAN_GPU_HAVE_LOCKS 1
+#else
+#define LFORTRAN_GPU_TLS
+typedef volatile int lfortran_gpu_lock_word;
+#endif
+
 #define MAX_ARGS 32
 
 typedef void (*kernel_func_t)(void);
@@ -169,13 +219,13 @@ static size_t n_managed = 0, managed_capacity = 0;
 
 // The allocations are made and freed by host code, which may run on several
 // threads at once.
-#if defined(__GNUC__)
-static volatile int managed_lock_word = 0;
+#if defined(LFORTRAN_GPU_HAVE_LOCKS)
+static lfortran_gpu_lock_word managed_lock_word = 0;
 static void managed_lock(void) {
-    while (__sync_lock_test_and_set(&managed_lock_word, 1)) {}
+    while (!lfortran_gpu_try_lock(&managed_lock_word)) {}
 }
 static void managed_unlock(void) {
-    __sync_lock_release(&managed_lock_word);
+    lfortran_gpu_release(&managed_lock_word);
 }
 #else
 static void managed_lock(void) {}
@@ -335,13 +385,13 @@ typedef int64_t (*lfortran_gpu_fill_t)(void *context, char *buffer,
 enum { STAGE_BUFFERS = 4, STAGE_BYTES = 32 << 20 };
 static char *stage_buffer[STAGE_BUFFERS];
 static cudaEvent_t stage_event[STAGE_BUFFERS];
-static volatile int stage_lock_word = 0;
-#if defined(__GNUC__)
+static lfortran_gpu_lock_word stage_lock_word = 0;
+#if defined(LFORTRAN_GPU_HAVE_LOCKS)
 static void stage_lock(void) {
-    while (__sync_lock_test_and_set(&stage_lock_word, 1)) {}
+    while (!lfortran_gpu_try_lock(&stage_lock_word)) {}
 }
 static void stage_unlock(void) {
-    __sync_lock_release(&stage_lock_word);
+    lfortran_gpu_release(&stage_lock_word);
 }
 #else
 static void stage_lock(void) {}
@@ -1123,11 +1173,7 @@ static void managed_cache_flush(void) {
 // the host's reads would fault each page over from the device, and the next
 // launch's writes fault it back (a dot product of POT3D took 400 microseconds
 // instead of 40), while the copy model copies the slots back in one go.
-#if defined(__GNUC__)
-static __thread int host_allocations = 0;
-#else
-static int host_allocations = 0;
-#endif
+static LFORTRAN_GPU_TLS int host_allocations = 0;
 
 void lfortran_gpu_begin_host_allocations(void) {
     host_allocations++;
@@ -1223,12 +1269,26 @@ static void* managed_realloc(void *context, void *ptr, int64_t size) {
     return p;
 }
 
-#if defined(__GNUC__)
+#if defined(__GNUC__) || defined(_MSC_VER)
 // The program's allocator, which a program links from the LFortran runtime
 // library; a unit test of this file links none, so it is looked up rather
 // than referenced. A Mach-O link does not accept an undefined weak
-// reference, so on macOS the dynamic linker finds it.
-#if defined(__APPLE__)
+// reference, so on macOS the dynamic linker finds it. MSVC has no weak
+// reference: /alternatename names a function the linker takes instead when
+// the program defines none, and the program's reads of a file are not
+// filled through the GPU runtime (_lfortran_set_gpu_fill is Linux only).
+#if defined(_MSC_VER) && !defined(__GNUC__)
+LFORTRAN_GPU_EXTERN_C host_allocator *_lfortran_get_default_allocator(void);
+// External: the linker resolves an alternate name among external symbols.
+LFORTRAN_GPU_EXTERN_C host_allocator *lfortran_gpu_no_allocator(void) {
+    return NULL;
+}
+#pragma comment(linker, "/alternatename:_lfortran_get_default_allocator" \
+    "=lfortran_gpu_no_allocator")
+static host_allocator *program_allocator(void) {
+    return _lfortran_get_default_allocator();
+}
+#elif defined(__APPLE__)
 #include <dlfcn.h>
 static host_allocator *program_allocator(void) {
     void *get = dlsym(RTLD_DEFAULT, "_lfortran_get_default_allocator");
@@ -1247,7 +1307,8 @@ static host_allocator *program_allocator(void) {
 
 // Only a program on Linux reads a file through the stream that calls it, and
 // a Mach-O link does not accept an undefined weak reference.
-#if !defined(__APPLE__)
+#if defined(__GNUC__) && !defined(__APPLE__)
+#define LFORTRAN_GPU_FILL_HOOK 1
 #ifdef __cplusplus
 extern "C"
 #endif
@@ -1256,10 +1317,10 @@ void _lfortran_set_gpu_fill(int64_t (*function)(void *, int64_t,
     __attribute__((weak));
 #endif
 
-__attribute__((constructor)) static void install_managed_allocator(void) {
+LFORTRAN_GPU_CONSTRUCTOR(install_managed_allocator) {
     host_allocator *a = program_allocator();
     if (!a || a->alloc == managed_alloc) return;
-#if !defined(__APPLE__)
+#if defined(LFORTRAN_GPU_FILL_HOOK)
     if (_lfortran_set_gpu_fill) {
         _lfortran_set_gpu_fill(lfortran_gpu_fill_managed);
     }
@@ -1280,7 +1341,7 @@ __attribute__((constructor)) static void enable_xnack(void) {
 }
 #endif
 
-#if defined(__GNUC__) && !defined(LFORTRAN_GPU_HIP) \
+#if (defined(__GNUC__) || defined(_MSC_VER)) && !defined(LFORTRAN_GPU_HIP) \
     && !defined(LFORTRAN_CUDA_CPU_EMULATION) && !defined(LFORTRAN_GPU_LAZY_INIT)
 // Before the program: the CUDA context of the device is created at the first
 // CUDA call, which costs 0.25-0.3 s on an H200. Made lazily, it is the first
@@ -1292,7 +1353,7 @@ __attribute__((constructor)) static void enable_xnack(void) {
 // is done, and the first use reports the error. A program linked with
 // `--gpu-lazy-init` (LFORTRAN_GPU_LAZY_INIT) leaves the context to the first
 // use.
-__attribute__((constructor)) static void create_context_early(void) {
+LFORTRAN_GPU_CONSTRUCTOR(create_context_early) {
     if (cudaSetDevice(0) == cudaSuccess) (void)cudaFree(0);
 }
 #endif

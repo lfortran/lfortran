@@ -29,6 +29,11 @@ bool hip_toolkit_dirs(const std::string &device_compiler,
 // The host C compiler needs it to compile the CUDA GPU runtime.
 std::string cuda_toolkit_include_dir(const std::string &device_compiler);
 
+// The directory holding `cudart_static.lib` of that CUDA toolkit on Windows
+// (<toolkit>\lib\x64), or "" if it is not found. link.exe, which links a
+// Windows program, needs it for the CUDA runtime library.
+std::string cuda_toolkit_lib_dir(const std::string &device_compiler);
+
 bool resolve_linker_library(
     const std::string &library_name,
     const std::vector<std::string> &lib_dirs,
