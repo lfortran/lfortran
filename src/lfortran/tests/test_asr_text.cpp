@@ -420,6 +420,7 @@ module purity_test_mod
     implicit none
     integer, parameter :: k = 3
     integer :: g = 0
+    integer, pointer :: gp => null()
 contains
     integer function leaf_math(x, y) result(r)
         integer, intent(in) :: x, y
@@ -467,6 +468,10 @@ contains
         integer, intent(in) :: x
         call do_print(x)
     end subroutine call_print
+
+    subroutine nullify_global()
+        nullify(gp)
+    end subroutine nullify_global
 end module purity_test_mod
 )";
     namespace ASR = LCompilers::ASR;
@@ -530,6 +535,10 @@ end module purity_test_mod
     auto *call_print = get_fn("call_print");
     CHECK(call_print->m_deterministic == false);
     CHECK(call_print->m_side_effect_free == false);
+
+    auto *nullify_global = get_fn("nullify_global");
+    CHECK(nullify_global->m_deterministic == false);
+    CHECK(nullify_global->m_side_effect_free == false);
 
     // ASR verification must reject falsely marking read_global as deterministic.
     read_global->m_deterministic = true;

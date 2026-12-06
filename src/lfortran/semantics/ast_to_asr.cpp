@@ -1,5 +1,6 @@
 #include <fstream>
 #include <map>
+#include <set>
 #include <string>
 #include <cmath>
 #include <unordered_map>
@@ -140,6 +141,80 @@ bool has_persistent_local_vars(const SymbolTable *st) {
             }
         } else if (ASR::is_a<ASR::AssociateBlock_t>(*item.second)) {
             if (has_persistent_local_vars(
+                    ASR::down_cast<ASR::AssociateBlock_t>(item.second)->m_symtab)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+// Whether finalizing an object of type `type` (declared by `type_decl`) may
+// call a FINAL procedure, directly or through a parent type or a
+// non-pointer component. A polymorphic object may have any extension of its
+// declared type as dynamic type, so it may always need finalization.
+bool may_call_final_procedure(ASR::ttype_t *type, ASR::symbol_t *type_decl,
+        std::set<ASR::Struct_t*> &visited) {
+    if (ASRUtils::is_class_type(ASRUtils::type_get_past_array(
+            ASRUtils::type_get_past_allocatable_pointer(type)))) {
+        return true;
+    }
+    if (!ASR::is_a<ASR::StructType_t>(*ASRUtils::type_get_past_array(
+            ASRUtils::type_get_past_allocatable_pointer(type))) ||
+            type_decl == nullptr) {
+        return false;
+    }
+    ASR::symbol_t *sym = ASRUtils::symbol_get_past_external(type_decl);
+    if (!ASR::is_a<ASR::Struct_t>(*sym)) return false;
+    for (ASR::Struct_t *level = ASR::down_cast<ASR::Struct_t>(sym);
+            level != nullptr; ) {
+        if (!visited.insert(level).second) return false;
+        if (level->n_member_functions > 0) return true;
+        for (auto &m : level->m_symtab->get_scope()) {
+            if (!ASR::is_a<ASR::Variable_t>(*m.second)) continue;
+            ASR::Variable_t *member = ASR::down_cast<ASR::Variable_t>(m.second);
+            if (!ASRUtils::is_pointer(member->m_type) &&
+                    may_call_final_procedure(member->m_type,
+                        member->m_type_declaration, visited)) {
+                return true;
+            }
+        }
+        if (level->m_parent == nullptr) break;
+        ASR::symbol_t *parent = ASRUtils::symbol_get_past_external(
+            level->m_parent);
+        level = ASR::is_a<ASR::Struct_t>(*parent)
+            ? ASR::down_cast<ASR::Struct_t>(parent) : nullptr;
+    }
+    return false;
+}
+
+// Whether calling the procedure finalizes a variable implicitly: a local
+// variable at its end, an INTENT(OUT) dummy argument on entry, or the result
+// after the statement of the caller that uses it. The backend and later passes
+// emit these FINAL procedure calls, so they are not in the body that
+// FunctionPurityAnalyzer visits.
+bool has_implicitly_finalized_vars(const SymbolTable *st) {
+    if (st == nullptr) return false;
+    for (auto &item : st->get_scope()) {
+        if (ASR::is_a<ASR::Variable_t>(*item.second)) {
+            ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(item.second);
+            if ((v->m_intent == ASR::intentType::Local ||
+                    v->m_intent == ASR::intentType::ReturnVar ||
+                    v->m_intent == ASR::intentType::Out) &&
+                    !ASRUtils::is_pointer(v->m_type)) {
+                std::set<ASR::Struct_t*> visited;
+                if (may_call_final_procedure(v->m_type,
+                        v->m_type_declaration, visited)) {
+                    return true;
+                }
+            }
+        } else if (ASR::is_a<ASR::Block_t>(*item.second)) {
+            if (has_implicitly_finalized_vars(
+                    ASR::down_cast<ASR::Block_t>(item.second)->m_symtab)) {
+                return true;
+            }
+        } else if (ASR::is_a<ASR::AssociateBlock_t>(*item.second)) {
+            if (has_implicitly_finalized_vars(
                     ASR::down_cast<ASR::AssociateBlock_t>(item.second)->m_symtab)) {
                 return true;
             }
@@ -311,6 +386,13 @@ public:
         BlockBodyWalkVisitor::visit_Associate(x);
     }
 
+    void visit_Nullify(const ASR::Nullify_t &x) {
+        for (size_t i = 0; i < x.n_vars; i++) {
+            check_write_target(x.m_vars[i]);
+        }
+        BlockBodyWalkVisitor::visit_Nullify(x);
+    }
+
     void visit_DoLoop(const ASR::DoLoop_t &x) {
         if (x.m_head.m_v) {
             check_write_target(x.m_head.m_v);
@@ -390,7 +472,8 @@ void compute_function_purity_flags(ASR::TranslationUnit_t &tu) {
         }
 
         FunctionPurityAnalyzer analyzer(fn->m_symtab);
-        if (has_persistent_local_vars(fn->m_symtab)) {
+        if (has_persistent_local_vars(fn->m_symtab) ||
+                has_implicitly_finalized_vars(fn->m_symtab)) {
             analyzer.mark_impure();
         }
         for (size_t i = 0; i < fn->n_body; i++) {
@@ -439,7 +522,8 @@ void analyze_function_purity_local(ASR::Function_t &fn) {
         return;
     }
     FunctionPurityAnalyzer analyzer(fn.m_symtab);
-    if (has_persistent_local_vars(fn.m_symtab)) {
+    if (has_persistent_local_vars(fn.m_symtab) ||
+            has_implicitly_finalized_vars(fn.m_symtab)) {
         analyzer.mark_impure();
     }
     for (size_t i = 0; i < fn.n_body; i++) {
