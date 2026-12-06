@@ -8863,6 +8863,8 @@ RUN(NAME arrays_target_inplace_01 LABELS gfortran llvm)
 
 RUN(NAME arrays_reshape_66 LABELS gfortran llvm)
 
+RUN(NAME arrays_reshape_67 LABELS gfortran llvm)
+
 if (LFORTRAN_SMOKE)
     get_property(smoke_tests DIRECTORY PROPERTY TESTS)
     list(LENGTH smoke_tests smoke_count)

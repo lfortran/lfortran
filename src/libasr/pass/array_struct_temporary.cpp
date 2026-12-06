@@ -4791,10 +4791,12 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
             }
         }
         // The reshaped value is a contiguous buffer, which codegen copies
-        // into the target's data as is. An array section target (such as
-        // `m(:, ::2)`) is not contiguous in general: it is assigned from a
-        // temporary, element by element.
-        if (ASR::is_a<ASR::ArraySection_t>(*xx.m_target) &&
+        // into the target's data as is. A target that is an array section
+        // (such as `m(:, ::2)`) or not simply contiguous (such as a
+        // non-contiguous assumed-shape dummy or array pointer) must be
+        // assigned from a temporary, element by element.
+        if ((ASR::is_a<ASR::ArraySection_t>(*xx.m_target) ||
+             !ASRUtils::is_simply_contiguous(xx.m_target)) &&
                 ASR::is_a<ASR::ArrayReshape_t>(*xx.m_value)) {
             std::string name_hint = "_reshape_temp_";
             xx.m_value = call_create_and_allocate_temporary_variable(
