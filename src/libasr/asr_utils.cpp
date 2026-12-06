@@ -557,6 +557,13 @@ ASR::symbol_t* get_struct_sym_from_struct_expr(ASR::expr_t* expression)
             return nullptr;
         }
         case ASR::exprType::IntrinsicElementalFunction: {
+            if (ASR::down_cast<ASR::IntrinsicElementalFunction_t>(expression)->m_intrinsic_id
+                        == static_cast<int64_t>(ASRUtils::IntrinsicElementalFunctions::GetTeam)
+                    && ASR::down_cast<ASR::IntrinsicElementalFunction_t>(expression)->n_args >= 1) {
+                // m_args[0] is a hidden Var naming iso_fortran_env's team_type
+                return ASRUtils::get_struct_sym_from_struct_expr(
+                    ASR::down_cast<ASR::IntrinsicElementalFunction_t>(expression)->m_args[0]);
+            }
             ASR::IntrinsicElementalFunction_t* intrinsic_elemental_function = ASR::down_cast<ASR::IntrinsicElementalFunction_t>(expression);
             for (size_t i = 0; i < intrinsic_elemental_function->n_args; i++) {
                 ASR::expr_t* arg = intrinsic_elemental_function->m_args[i];
