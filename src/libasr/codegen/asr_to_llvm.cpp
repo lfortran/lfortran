@@ -13226,10 +13226,12 @@ public:
                         }
                     }
                 }
-                // Under --fast, attach memory effects to deterministic
-                // side-effect-free and PURE Fortran procedures with scalar
+                // Under --fast, attach memory effects to side-effect-free
+                // (and deterministic) Fortran procedures with scalar
                 // non-pointer arguments so callers can hoist invariant loads
-                // (e.g. array descriptors) across calls.
+                // (e.g. array descriptors) across calls. AST->ASR and
+                // asr_verify enforce that procedures with m_deterministic or
+                // m_side_effect_free have no SAVE/THREADPRIVATE/COMMON state.
                 auto is_plain_scalar = [](ASR::ttype_t* t) {
                     return ASR::is_a<ASR::Integer_t>(*t) ||
                            ASR::is_a<ASR::UnsignedInteger_t>(*t) ||
@@ -13244,21 +13246,7 @@ public:
                         all_scalar_plain_args = false;
                     }
                 }
-                bool has_save_or_common = false;
-                if (x.m_symtab) {
-                    for (auto &item : x.m_symtab->get_scope()) {
-                        if (ASR::is_a<ASR::Variable_t>(*item.second)) {
-                            ASR::Variable_t* v = ASR::down_cast<ASR::Variable_t>(item.second);
-                            if (v->m_storage == ASR::storage_typeType::Save ||
-                                    v->m_storage == ASR::storage_typeType::Threadprivate ||
-                                    v->m_common_block != nullptr) {
-                                has_save_or_common = true;
-                                break;
-                            }
-                        }
-                    }
-                }
-                if (all_scalar_plain_args && !has_save_or_common) {
+                if (all_scalar_plain_args) {
                     if (x.m_deterministic && x.m_side_effect_free) {
                         F->setDoesNotThrow();
 #if LLVM_VERSION_MAJOR >= 16
@@ -13266,7 +13254,7 @@ public:
 #else
                         F->addFnAttr(llvm::Attribute::ArgMemOnly);
 #endif
-                    } else if (ftype->m_pure) {
+                    } else if (x.m_side_effect_free) {
                         F->setDoesNotThrow();
 #if LLVM_VERSION_MAJOR >= 16
                         F->setMemoryEffects(
