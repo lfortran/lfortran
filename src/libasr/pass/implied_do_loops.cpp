@@ -930,14 +930,76 @@ class ReplaceArrayConstant: public ASR::BaseExprReplacer<ReplaceArrayConstant> {
                 current_expr = &(x->m_args[i]);
                 self().replace_expr(x->m_args[i]);
                 current_expr = temp;
+            } else if (ASR::is_a<ASR::StructConstructor_t>(*x->m_args[i])) {
+                replace_struct_constructor_args(
+                    ASR::down_cast<ASR::StructConstructor_t>(x->m_args[i]));
             }
         }
         LCOMPILERS_ASSERT(result_var != nullptr);
         Vec<ASR::stmt_t*>* result_vec = &pass_result;
+        size_t n_pass_result = pass_result.size();
         PassUtils::ReplacerUtils::replace_ArrayConstructor_(al, x, result_var,
             result_vec, current_scope, false, ASR::cast_kindType::IntegerToInteger,
             nullptr);
+        size_t n_new_pass_result = pass_result.size();
+        for (size_t i = n_pass_result; i < n_new_pass_result; i++) {
+            if (ASR::is_a<ASR::DoLoop_t>(*pass_result[i])) {
+                replace_struct_constructor_args_in_loop(
+                    ASR::down_cast<ASR::DoLoop_t>(pass_result[i]));
+            }
+        }
         result_var = result_var_copy;
+    }
+
+    // Lowers the array constructors among the arguments of the structure
+    // constructor `x`, and of the structure constructors in them. The
+    // statements go to pass_result, in front of the use of `x`.
+    void replace_struct_constructor_args(ASR::StructConstructor_t* x) {
+        for (size_t i = 0; i < x->n_args; i++) {
+            ASR::expr_t* arg = x->m_args[i].m_value;
+            if (arg == nullptr) {
+                continue;
+            }
+            if (ASR::is_a<ASR::StructConstructor_t>(*arg)) {
+                replace_struct_constructor_args(
+                    ASR::down_cast<ASR::StructConstructor_t>(arg));
+            } else if (ASR::is_a<ASR::ArrayConstructor_t>(
+                    *ASRUtils::get_past_array_physical_cast(arg))) {
+                ASR::expr_t** current_expr_copy = current_expr;
+                current_expr = &(x->m_args[i].m_value);
+                replace_expr(x->m_args[i].m_value);
+                current_expr = current_expr_copy;
+            }
+        }
+    }
+
+    // A loop made for an implied-do loop assigns each structure constructor
+    // value in its body. The array constructors in their arguments may use
+    // the loop variable, so they are lowered inside the body, in front of
+    // the assignment.
+    void replace_struct_constructor_args_in_loop(ASR::DoLoop_t* loop) {
+        Vec<ASR::stmt_t*> body;
+        body.reserve(al, loop->n_body);
+        for (size_t i = 0; i < loop->n_body; i++) {
+            ASR::stmt_t* stmt = loop->m_body[i];
+            if (ASR::is_a<ASR::DoLoop_t>(*stmt)) {
+                replace_struct_constructor_args_in_loop(
+                    ASR::down_cast<ASR::DoLoop_t>(stmt));
+            } else if (ASR::is_a<ASR::Assignment_t>(*stmt) &&
+                    ASR::is_a<ASR::StructConstructor_t>(
+                        *ASR::down_cast<ASR::Assignment_t>(stmt)->m_value)) {
+                size_t n_pass_result = pass_result.size();
+                replace_struct_constructor_args(ASR::down_cast<ASR::StructConstructor_t>(
+                    ASR::down_cast<ASR::Assignment_t>(stmt)->m_value));
+                for (size_t j = n_pass_result; j < pass_result.size(); j++) {
+                    body.push_back(al, pass_result[j]);
+                }
+                pass_result.n = n_pass_result;
+            }
+            body.push_back(al, stmt);
+        }
+        loop->m_body = body.p;
+        loop->n_body = body.size();
     }
 
     void replace_StructConstant(ASR::StructConstant_t* /*x*/) {
