@@ -6131,7 +6131,10 @@ public:
                                                     false, false, array_name, infile);
             } else {
                 llvm::Type* type;
-                bool is_fixed_size = (array_t->m_physical_type == ASR::array_physical_typeType::FixedSizeArray ||
+                bool is_array_const_ptr = ASR::is_a<ASR::ArrayConstant_t>(*x.m_v) &&
+                    !ASRUtils::is_character(*x_mv_type);
+                bool is_fixed_size = !is_array_const_ptr && (
+                    array_t->m_physical_type == ASR::array_physical_typeType::FixedSizeArray ||
                     array_t->m_physical_type == ASR::array_physical_typeType::SIMDArray ||
                     (
                         array_t->m_physical_type == ASR::array_physical_typeType::StringArraySinglePointer &&
@@ -6146,6 +6149,7 @@ public:
                 }
                 tmp = arr_descr->get_single_element(type, array, indices, checked_integer_cast<int>(x.n_args), ASRUtils::expr_type(x.m_v), x.m_v, location_manager,
                                                     selector_type_decl,
+                                                    is_array_const_ptr ||
                                                     array_t->m_physical_type == ASR::array_physical_typeType::PointerArray ||
                                                     array_t->m_physical_type == ASR::array_physical_typeType::StringArraySinglePointer,
                                                     is_fixed_size, llvm_diminfo.p, is_polymorphic,
