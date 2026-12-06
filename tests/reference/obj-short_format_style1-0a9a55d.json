@@ -1,0 +1,13 @@
+{
+    "basename": "obj-short_format_style1-0a9a55d",
+    "cmd": "lfortran --no-color -c {infile} -o output.o",
+    "infile": "tests/warnings/short_format_style1.f90",
+    "infile_hash": "d276a0e480bf3757edcad8bc0c3191601c684930fcb156e3da1832e4",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "obj-short_format_style1-0a9a55d.stderr",
+    "stderr_hash": "2b1c44ca0842ff55e5c636bc659e63c485cb9cc8afbe54bd09153d87",
+    "returncode": 0
+}
