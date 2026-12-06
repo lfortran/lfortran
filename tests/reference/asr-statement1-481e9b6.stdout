@@ -134,7 +134,7 @@
                                     )]
                                     (Var 4 dfloat_return_var_name)
                                     Public
-                                    .false.
+                                    .true.
                                     .true.
                                     ()
                                 ),
@@ -320,7 +320,7 @@
                                     )]
                                     (Var 5 ifloat_return_var_name)
                                     Public
-                                    .false.
+                                    .true.
                                     .true.
                                     ()
                                 ),
@@ -477,7 +477,7 @@
                                     )]
                                     (Var 3 sfloat_return_var_name)
                                     Public
-                                    .false.
+                                    .true.
                                     .true.
                                     ()
                                 ),

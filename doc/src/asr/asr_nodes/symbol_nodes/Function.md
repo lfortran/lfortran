@@ -26,8 +26,8 @@ Function(symbol_table symtab, identifier name,
 | `body` | the statements of the procedure. Empty for an interface (`deftype=Interface`) and for an external procedure. |
 | `return_var` | the result variable of a function, as a `Var`; `nil` for a subroutine. |
 | `access` | `Public` or `Private`, from the module's access specification. |
-| `deterministic` | `true` when the procedure returns the same result for the same arguments. Reserved for optimizations that need to duplicate or eliminate calls. |
-| `side_effect_free` | `true` when a call has no effect other than its result. Reserved for the same optimizations. |
+| `deterministic` | `true` when the procedure returns the same result and outputs for the same arguments: no reads or writes of mutable non-local, module, host-associated, `Save`, `Threadprivate`, or `CommonBlock` state, no I/O, no `Stop`/`ErrorStop`, no `Allocate`/`Deallocate`, and no non-deterministic or impure calls. |
+| `side_effect_free` | `true` when a call has no observable effects outside its return value and non-`Intent(In)` dummy arguments: no writes to mutable non-local, `Save`, `Threadprivate`, or `CommonBlock` state, no I/O, no `Stop`/`ErrorStop`, no `Allocate`/`Deallocate`, and no impure calls. |
 | `module_file` | the module file the procedure was loaded from, when it was; `nil` otherwise. |
 | `gpu` | the finalized GPU kernel layout, or `nil`. Records buffer and scalar bindings, workspace extents and parameters, and the device call graph. |
 | `interface_body` | facts about an interface body (`deftype=Interface`), or `nil`. See [interface_body](../helper_nodes/interface_body.md). |
@@ -63,9 +63,15 @@ requires every such dummy to have its hidden dummy and every call to pass it.
 `ASRUtils::is_string_dummy_with_hidden_length()` says which dummies these are;
 a code generator passes them as their data pointer alone.
 
-`deterministic` and `side_effect_free` are declarations about the procedure,
-not consequences of its body. A frontend that cannot prove them must leave
-them `false`.
+`deterministic` and `side_effect_free` are computed by the frontend during
+AST-to-ASR translation (including fixed-point propagation across direct calls)
+and carried across module boundaries in `.mod` files. For interfaces, external
+procedures, or any procedure whose body cannot be proved to satisfy these
+properties, the frontend must leave `deterministic` as `false` (and
+`side_effect_free` as `false` unless declared `pure`/`elemental`). ASR
+verification enforces that `Implementation` procedures with `deterministic` or
+`side_effect_free` set do not contain contradicting persistent storage, I/O,
+`Stop`, or forbidden non-local accesses.
 
 Only a kernel may own `gpu` metadata. It is produced after shared array and
 procedure lowering, before host launch expansion. Runtime workspace extents

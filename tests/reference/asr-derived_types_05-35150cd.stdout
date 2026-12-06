@@ -582,7 +582,7 @@
                                     []
                                     (Var 9 new)
                                     Public
-                                    .true.
+                                    .false.
                                     .true.
                                     ()
                                 ),
@@ -689,7 +689,7 @@
                                     []
                                     (Var 10 new)
                                     Public
-                                    .true.
+                                    .false.
                                     .true.
                                     ()
                                 ),
@@ -796,7 +796,7 @@
                                     []
                                     (Var 11 new)
                                     Public
-                                    .true.
+                                    .false.
                                     .true.
                                     ()
                                 ),
@@ -903,7 +903,7 @@
                                     []
                                     (Var 12 new)
                                     Public
-                                    .true.
+                                    .false.
                                     .true.
                                     ()
                                 ),

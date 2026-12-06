@@ -91,10 +91,12 @@ public:
         symbol_t* sym = ASRUtils::symbol_get_past_external(name);
         std::string proc_name;
         if (is_a<Function_t>(*sym)) {
-            if (down_cast<Function_t>(sym)->m_side_effect_free) {
+            Function_t *fn = down_cast<Function_t>(sym);
+            FunctionType_t *ft = ASRUtils::get_FunctionType(*fn);
+            if (fn->m_side_effect_free || ft->m_pure || ft->m_elemental) {
                 return false;
             }
-            proc_name = down_cast<Function_t>(sym)->m_name;
+            proc_name = fn->m_name;
         } else {
             if (implicit_interface_procedures == nullptr) {
                 return false;

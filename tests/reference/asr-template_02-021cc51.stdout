@@ -449,8 +449,8 @@
                                     )]
                                     (Var 12 mask)
                                     Public
-                                    .true.
-                                    .true.
+                                    .false.
+                                    .false.
                                     ()
                                 ),
                             change_positions_int:
@@ -895,8 +895,8 @@
                                     )]
                                     (Var 10 mask)
                                     Public
-                                    .true.
-                                    .true.
+                                    .false.
+                                    .false.
                                     ()
                                 ),
                             change_positions_tmpl:
@@ -1744,8 +1744,8 @@
                                                     )]
                                                     (Var 7 mask)
                                                     Public
-                                                    .true.
-                                                    .true.
+                                                    .false.
+                                                    .false.
                                                     ()
                                                 ),
                                             ne:

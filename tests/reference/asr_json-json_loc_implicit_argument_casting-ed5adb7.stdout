@@ -205,8 +205,8 @@
                         "body": [],
                         "return_var": [],
                         "access": "Public",
-                        "deterministic": true,
-                        "side_effect_free": true,
+                        "deterministic": false,
+                        "side_effect_free": false,
                         "module_file": []
                     },
                     "loc": {

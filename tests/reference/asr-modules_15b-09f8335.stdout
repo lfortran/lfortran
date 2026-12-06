@@ -3366,8 +3366,8 @@
                                     )]
                                     (Var 60 r)
                                     Public
-                                    .true.
-                                    .true.
+                                    .false.
+                                    .false.
                                     ()
                                 ),
                             fortran_f32_value:
@@ -3466,8 +3466,8 @@
                                     )]
                                     (Var 61 r)
                                     Public
-                                    .true.
-                                    .true.
+                                    .false.
+                                    .false.
                                     ()
                                 ),
                             fortran_f64:
@@ -3566,8 +3566,8 @@
                                     )]
                                     (Var 62 r)
                                     Public
-                                    .true.
-                                    .true.
+                                    .false.
+                                    .false.
                                     ()
                                 ),
                             fortran_f64_value:
@@ -3666,8 +3666,8 @@
                                     )]
                                     (Var 63 r)
                                     Public
-                                    .true.
-                                    .true.
+                                    .false.
+                                    .false.
                                     ()
                                 ),
                             fortran_i32:
@@ -3763,8 +3763,8 @@
                                     )]
                                     (Var 56 r)
                                     Public
-                                    .true.
-                                    .true.
+                                    .false.
+                                    .false.
                                     ()
                                 ),
                             fortran_i32_value:
@@ -3860,8 +3860,8 @@
                                     )]
                                     (Var 57 r)
                                     Public
-                                    .true.
-                                    .true.
+                                    .false.
+                                    .false.
                                     ()
                                 ),
                             fortran_i64:
@@ -3963,8 +3963,8 @@
                                     )]
                                     (Var 58 r)
                                     Public
-                                    .true.
-                                    .true.
+                                    .false.
+                                    .false.
                                     ()
                                 ),
                             fortran_i64_value:
@@ -4066,8 +4066,8 @@
                                     )]
                                     (Var 59 r)
                                     Public
-                                    .true.
-                                    .true.
+                                    .false.
+                                    .false.
                                     ()
                                 ),
                             sub_int_double:
