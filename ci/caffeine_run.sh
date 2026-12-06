@@ -2,7 +2,7 @@
 # Compile a coarray program with this Pixi environment's LFortran and run it.
 # Arguments after the source file (extra files, flags) go to LFortran.
 #
-# With --coarray=true (or --coarray), the program is linked with the Caffeine
+# With --coarray=true, the program is linked with the Caffeine
 # built by `pixi run caffeine` and runs on `-n` images (default $CAF_IMAGES,
 # or 2). Without it, or with --coarray=false, LFortran compiles coarrays for a
 # single image, so the program runs directly and `-n` must be 1.
@@ -29,10 +29,12 @@ shift
 coarray=false
 for arg in "$@"; do
   case "$arg" in
-    --coarray|--coarray=true|--coarray=1|--coarray=on|--coarray=yes)
-      coarray=true ;;
-    --coarray=false|--coarray=0|--coarray=off|--coarray=no)
-      coarray=false ;;
+    --coarray=true) coarray=true ;;
+    --coarray=false) coarray=false ;;
+    --coarray*)
+      echo "invalid option: $arg" >&2
+      echo "allowed parameters: --coarray=true, --coarray=false" >&2
+      exit 2 ;;
   esac
 done
 
