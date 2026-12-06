@@ -193,6 +193,7 @@ class ImpliedDoLoopValuesVisitor : public ASR::BaseWalkVisitor<ImpliedDoLoopValu
         switch (x.type) {
             case ASR::exprType::Var:
             case ASR::exprType::ArrayItem:
+            case ASR::exprType::ArraySection:
             case ASR::exprType::IntegerCompare:
             case ASR::exprType::RealCompare:
             case ASR::exprType::IntegerConstant:
@@ -273,6 +274,84 @@ class ImpliedDoLoopValuesVisitor : public ASR::BaseWalkVisitor<ImpliedDoLoopValu
         }
         if (!ASRUtils::is_array_constant_element_type(x.m_type)) {
             throw ImpliedDoLoopNotEvaluated();
+        }
+        value = ASRUtils::fold_ArrayItem_value(al, x.m_v, indices.p,
+            indices.size());
+        if (value == nullptr) {
+            throw ImpliedDoLoopNotEvaluated();
+        }
+    }
+
+    // The number of elements `start:end:step` selects; throws if a bound
+    // is not a constant
+    int64_t section_extent(const ASR::array_index_t &index, int64_t &start,
+            int64_t &step) {
+        start = evaluate_constant_of<ASR::IntegerConstant_t>(*index.m_left)->m_n;
+        int64_t end = evaluate_constant_of<ASR::IntegerConstant_t>(*index.m_right)->m_n;
+        step = evaluate_constant_of<ASR::IntegerConstant_t>(*index.m_step)->m_n;
+        if (step == 0) {
+            throw ImpliedDoLoopNotEvaluated();
+        }
+        return std::max((int64_t)0, (end - start + step) / step);
+    }
+
+    // The number of elements of the section `x` of a named constant array
+    int64_t section_size(const ASR::ArraySection_t &x) {
+        int64_t size = 1;
+        for (size_t k = 0; k < x.n_args; k++) {
+            const ASR::array_index_t &index = x.m_args[k];
+            if (index.m_step == nullptr) {
+                if (index.m_left != nullptr || index.m_right == nullptr
+                        || ASRUtils::is_array(ASRUtils::expr_type(index.m_right))) {
+                    throw ImpliedDoLoopNotEvaluated();
+                }
+                continue;
+            }
+            if (index.m_left == nullptr || index.m_right == nullptr) {
+                throw ImpliedDoLoopNotEvaluated();
+            }
+            int64_t start = 0, step = 0;
+            size *= section_extent(index, start, step);
+        }
+        return size;
+    }
+
+    // The element `element_idx`, in array element order, of the section
+    // `p(...)` of a named constant array `p`, or the whole section
+    void visit_ArraySection(const ASR::ArraySection_t &x) {
+        if (element_idx < 0) {
+            ASR::expr_t* x_value = ASRUtils::expr_value(
+                const_cast<ASR::expr_t*>(&x.base));
+            if (x_value == nullptr || !ASRUtils::is_value_constant(x_value)) {
+                throw ImpliedDoLoopNotEvaluated();
+            }
+            this->visit_expr(*x_value);
+            return;
+        }
+        if (section_size(x) <= element_idx
+                || !ASRUtils::is_array_constant_element_type(
+                    ASRUtils::type_get_past_array(
+                        ASRUtils::type_get_past_allocatable(x.m_type)))) {
+            throw ImpliedDoLoopNotEvaluated();
+        }
+        int64_t position = element_idx;
+        Vec<ASR::array_index_t> indices;
+        indices.reserve(al, x.n_args);
+        for (size_t k = 0; k < x.n_args; k++) {
+            ASR::array_index_t index = x.m_args[k];
+            if (index.m_step == nullptr) {
+                index.m_right = evaluate_constant(*index.m_right);
+            } else {
+                int64_t start = 0, step = 0;
+                int64_t extent = section_extent(index, start, step);
+                index.m_right = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al,
+                    index.m_right->base.loc, start + (position % extent) * step,
+                    ASRUtils::expr_type(index.m_right)));
+                position /= extent;
+                index.m_left = nullptr;
+                index.m_step = nullptr;
+            }
+            indices.push_back(al, index);
         }
         value = ASRUtils::fold_ArrayItem_value(al, x.m_v, indices.p,
             indices.size());
@@ -18755,6 +18834,9 @@ public:
     // when all loop bounds are compile-time constants. Returns -1 if
     // the size cannot be determined.
     static int64_t compute_implied_do_element_count(ASR::ImpliedDoLoop_t* idl) {
+        if (idl->m_value && ASR::is_a<ASR::ArrayConstant_t>(*idl->m_value)) {
+            return ASRUtils::get_fixed_size_of_array(ASRUtils::expr_type(idl->m_value));
+        }
         int64_t start_val = 0, end_val = 0, step_val = 1;
         bool bounds_constant =
             ASRUtils::extract_value(idl->m_start, start_val) &&
@@ -18783,6 +18865,8 @@ public:
                            ASRUtils::expr_type(idl->m_values[i]))) {
                 elements_per_iter += ASRUtils::get_fixed_size_of_array(
                     ASRUtils::expr_type(idl->m_values[i]));
+            } else if (ASRUtils::is_array(ASRUtils::expr_type(idl->m_values[i]))) {
+                return -1;
             } else {
                 elements_per_iter += 1;
             }
@@ -27002,10 +27086,23 @@ public:
                     populate_compiletime_array_for_idl(ASR::down_cast<ASR::ImpliedDoLoop_t>(idl->m_values[i]), array, loop_vars, loop_indices, curr_nesting_level, itr);
                 } else if (ASRUtils::is_array(ASRUtils::expr_type(idl->m_values[i]))) {
                     int64_t n_elements = ASRUtils::get_fixed_size_of_array(ASRUtils::expr_type(idl->m_values[i]));
-                    if (n_elements <= 0) {
+                    if (n_elements < 0) {
+                        // `p(i:i+1)`: the size of the section depends on the loop indices
+                        try {
+                            if (!ASR::is_a<ASR::ArraySection_t>(*idl->m_values[i])) {
+                                throw ImpliedDoLoopNotEvaluated();
+                            }
+                            ImpliedDoLoopValuesVisitor visitor(al, loop_vars, loop_indices, nullptr, idl->m_type);
+                            n_elements = visitor.section_size(
+                                *ASR::down_cast<ASR::ArraySection_t>(idl->m_values[i]));
+                        } catch (const ImpliedDoLoopNotEvaluated&) {
+                            idl_not_evaluated = true;
+                            n_elements = 0;
+                        }
+                    } else if (n_elements == 0) {
                         n_elements = 1;
                     }
-                    
+
                     for (int64_t element_idx = 0; element_idx < n_elements; ++element_idx) {
                         ImpliedDoLoopValuesVisitor visitor(al, loop_vars, loop_indices, nullptr, idl->m_type);
                         visitor.element_idx = element_idx;
