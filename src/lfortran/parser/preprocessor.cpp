@@ -121,9 +121,6 @@ std::string parse_define_body(const unsigned char *cur,
     } else if (cur < body_end) {
         if (is_directive_blank(*cur)) {
             skip_blanks(cur);
-        } else if (std::isalnum(*cur) || *cur == '_') {
-            err_pos = cur;
-            return "whitespace required after macro name";
         }
         // Otherwise (e.g. `#define X+1`, `#define X=1`, `#define X/**/2`),
         // the body starts immediately at `cur`.
@@ -854,9 +851,15 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
         }
     };
 
+    // Buffered tokens for the pull-based macro expander: tokens pushed back
+    // after a failed `(` peek (`from_include == false`) or tokens injected by
+    // `#include` inside a macro argument list (`from_include == true`).
+    std::deque<PPToken> pushed_back;
+
     // Includes `inc_filename` for `#include` starting at `dir_start`, ending at `cur`.
     auto include_file = [&](std::string inc_filename, bool quoted,
-            const Location &name_loc, const unsigned char *dir_start) -> bool {
+            const Location &name_loc, const unsigned char *dir_start,
+            bool inside_macro_arg) -> bool {
         std::vector<std::filesystem::path> include_dirs;
         std::string main_dir = parent_path(lm.files.back().in_filename);
         if (quoted && current_dir != main_dir) {
@@ -901,6 +904,21 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
             lm_tmp.files.back().line_directives);
         if (!res.ok) return false;
 
+        if (inside_macro_arg) {
+            // Lex included text into tokens and feed them to the macro argument
+            // collector instead of writing directly to `writer` mid-invocation.
+            Location inc_loc{source_offset(dir_start - string_start),
+                             source_offset(cur - 1 - string_start)};
+            std::vector<PPToken> inc_tokens = lex_pp_string(res.result,
+                PPTokenMode::Fortran, false);
+            for (auto it = inc_tokens.rbegin(); it != inc_tokens.rend(); ++it) {
+                it->loc = inc_loc;
+                it->from_include = true;
+                pushed_back.push_front(std::move(*it));
+            }
+            return true;
+        }
+
         lm_tmp.files.back().in_filename = inc_filename;
         writer.emit_include(dir_start, cur, res.result,
             std::move(lm_tmp.files.back()));
@@ -922,8 +940,8 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
             throw PreprocessorError("Unterminated comment", loc);
         }
 
-        // Null directive: `#` followed only by blanks, `//`, `/* */`, and `\n`
-        if (*p == '\n' || (*p == '/' && p[1] == '/')) {
+        // Null directive: `#` followed only by blanks, `//`, `/* */`, and `\n` or EOF
+        if (*p == '\n' || *p == '\0' || (*p == '/' && p[1] == '/')) {
             if (*p == '/' && p[1] == '/') {
                 while (*p != '\n' && *p != '\0') p++;
             }
@@ -1180,9 +1198,9 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 while (close < operand_end && *close != close_ch) close++;
                 if (close < operand_end) {
                     Location loc{source_offset(operand + 1 - string_start),
-                                 source_offset(close - 1 - string_start)};
+                                 source_offset((close > operand + 1 ? close - 1 : operand) - string_start)};
                     return include_file(slice(operand + 1, close),
-                        *operand == '"', loc, hash);
+                        *operand == '"', loc, hash, inside_macro_arg);
                 }
             }
 
@@ -1210,7 +1228,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                     "#include expects \"FILENAME\" or <FILENAME>", loc);
             }
             return include_file(expanded.substr(first + 1, close - first - 1),
-                expanded[first] == '"', loc, hash);
+                expanded[first] == '"', loc, hash, inside_macro_arg);
         }
 
         // Unknown directive (e.g. `#pragma`, `# 1`?): pass `#` through verbatim
@@ -1224,23 +1242,20 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
     // -----------------------------------------------------------------------
     // Pull-based token feeder for macro expansion from source text
     // -----------------------------------------------------------------------
-    std::deque<PPToken> pushed_back;
     uint32_t current_macro_line = 1;
     bool include_failed_in_arg = false;
 
     SourceTokenPuller puller;
-    puller.current_logical_line = [&]() { return current_macro_line; };
-    puller.current_logical_filename = [&]() { return logical_filename; };
     puller.push_back = [&](PPToken tok) {
         pushed_back.push_front(std::move(tok));
     };
     puller.pull = [&](bool inside_args) -> PPToken {
-        if (!pushed_back.empty()) {
-            PPToken t = std::move(pushed_back.front());
-            pushed_back.pop_front();
-            return t;
-        }
         for (;;) {
+            if (!pushed_back.empty()) {
+                PPToken t = std::move(pushed_back.front());
+                pushed_back.pop_front();
+                return t;
+            }
             if (*cur == '\0') {
                 PPToken eof;
                 eof.kind = PPTokenKind::Eof;
@@ -1324,19 +1339,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
     // -----------------------------------------------------------------------
     try {
         for (;;) {
-            // Replay any tokens pushed back during a failed `(` peek
-            if (!pushed_back.empty()) {
-                // Should never happen for non-macro text because we only enter
-                // macro expansion when a macro is matched, and we flush pushed_back
-                // immediately after expansion.
-                while (!pushed_back.empty()) {
-                    PPToken t = std::move(pushed_back.front());
-                    pushed_back.pop_front();
-                    if (conditionals.is_enabled()) {
-                        for (char c : t.text) writer.append_char(c);
-                    }
-                }
-            }
+            LCOMPILERS_ASSERT(pushed_back.empty());
 
             writer.flush_pending_if_at_newline(cur);
 
@@ -1359,7 +1362,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
             }
 
             // Fixed-form comment line (`c`, `C`, `*` in column 1)
-            if (fixed_form && (cur == string_start || cur[-1] == '\n')
+            if (fixed_form && (cur == first_line_start || cur[-1] == '\n')
                     && (*cur == 'c' || *cur == 'C' || *cur == '*')) {
                 const unsigned char *tok = cur;
                 while (*cur != '\n' && *cur != '\0') cur++;
@@ -1429,10 +1432,21 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                     writer.append_verbatim(tok, cur);
                     continue;
                 }
-                // Function-like macro not followed by `(`: emit verbatim
+                // Function-like macro not followed by `(`: emit verbatim.
+                // Skip blanks, newlines, and /* */ comments per C11 6.10.3p10.
                 if (it->second.function_like) {
                     const unsigned char *next = cur;
-                    while (is_directive_blank(*next) || *next == '\n') next++;
+                    for (;;) {
+                        while (is_directive_blank(*next) || *next == '\n') next++;
+                        if (next[0] == '/' && next[1] == '*') {
+                            next += 2;
+                            while (*next != '\0' && !(next[0] == '*' && next[1] == '/')) next++;
+                            if (*next == '\0') break;
+                            next += 2;
+                            continue;
+                        }
+                        break;
+                    }
                     if (*next != '(') {
                         writer.append_verbatim(tok, cur);
                         continue;
@@ -1464,10 +1478,10 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                         /*join_free_form_args=*/!fixed_form, &puller);
                 } catch (PreprocessorError &e) {
                     if (e.in_replacement) {
-                        if (!pushed_back.empty()) {
+                        if (!pushed_back.empty() && !pushed_back.front().from_include) {
                             cur = string_start + pushed_back.front().loc.first;
-                            pushed_back.clear();
                         }
+                        pushed_back.clear();
                         Location inv_loc{source_offset(tok - string_start),
                                          source_offset(cur - 1 - string_start)};
                         for (auto &label : e.d.labels) {
@@ -1481,7 +1495,13 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
 
                 // If the expander peeked past the invocation and pushed back
                 // source tokens, rewind `cur` to the start of the first pushed-back
-                // token so it stays in the source stream!
+                // token so it stays in the source stream. Any leftover tokens from
+                // an `#include` that closed `)` mid-file are appended after.
+                std::string leftover_include;
+                while (!pushed_back.empty() && pushed_back.front().from_include) {
+                    leftover_include.append(pushed_back.front().text);
+                    pushed_back.pop_front();
+                }
                 if (!pushed_back.empty()) {
                     cur = string_start + pushed_back.front().loc.first;
                     pushed_back.clear();
@@ -1492,8 +1512,8 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 locate_in_invocation(diagnostics, n_diagnostics, inv_loc);
                 if (include_failed_in_arg) return fail();
 
-                writer.emit_replacement(tok, cur, tokens_to_string(expanded),
-                    name_size);
+                writer.emit_replacement(tok, cur,
+                    tokens_to_string(expanded) + leftover_include, name_size);
                 continue;
             }
 

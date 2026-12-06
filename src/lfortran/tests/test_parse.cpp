@@ -9,6 +9,7 @@
 
 #include <lfortran/parser/parser.h>
 #include <lfortran/parser/parser.tab.hh>
+#include <fstream>
 #include <lfortran/parser/preprocessor.h>
 #include <libasr/bigint.h>
 
@@ -1676,5 +1677,103 @@ TEST_CASE("cpp: unified macro expander and directive edge cases") {
         auto r_u = preprocess("end\n", {{true, "/* unterminated"}});
         CHECK(!r_u.first.ok);
         CHECK(!r_u.second.diagnostics.empty());
+    }
+
+    // #line with __LINE__ inside a macro body uses the directive's line, not body offset
+    {
+        auto r = preprocess(
+            "#define X(a, b) b\n"
+            "#define L X(1234567890, __LINE__)\n"
+            "#line L\n"
+            "x = __LINE__\n");
+        REQUIRE(r.first.ok);
+        CHECK(r.first.result.find("#line  3\n") != std::string::npos);
+        CHECK(r.first.result.find("x = 3") != std::string::npos);
+    }
+
+    // Macros inside Fortran `!` comments in macro arguments are not expanded
+    {
+        auto r = preprocess(
+            "#define F(x) x\n"
+            "#define BAR 999\n"
+            "#define M(y) y\n"
+            "x = F(1 & ! BAR\n"
+            "      + 2)\n"
+            "y = F(1 & ! comment M\n"
+            "      + (2))\n");
+        REQUIRE(r.first.ok);
+        CHECK(r.first.result.find("! BAR") != std::string::npos);
+        CHECK(r.first.result.find("999") == std::string::npos);
+        CHECK(r.first.result.find("! comment M") != std::string::npos);
+    }
+
+    // /* comment */ between function-like macro name and '(' is skipped
+    {
+        auto r = preprocess(
+            "#define F(x) (x + 1)\n"
+            "#define ID F\n"
+            "x = F /* comment */ (1)\n"
+            "y = ID /* comment */ (1)\n");
+        REQUIRE(r.first.ok);
+        CHECK(r.first.result.find("x = (1 + 1)") != std::string::npos);
+        CHECK(r.first.result.find("y = (1 + 1)") != std::string::npos);
+    }
+
+    // Null directive '#' at EOF without trailing newline is dropped
+    {
+        auto r = preprocess("x = 1\n#");
+        REQUIRE(r.first.ok);
+        CHECK(r.first.result.find('#') == std::string::npos);
+    }
+
+    // Fixed-form column-1 comment on line 1 after a UTF-8 BOM
+    {
+        LCompilers::CompilerOptions compiler_options;
+        compiler_options.fixed_form = true;
+        LCompilers::LFortran::CPreprocessor cpp(compiler_options);
+        std::string source = "\xEF\xBB\xBF" "C don't expand\n      x = 1\n";
+        LCompilers::LocationManager lm;
+        LCompilers::LocationManager::FileLocations fl;
+        fl.in_filename = "input.F";
+        lm.files.push_back(fl);
+        lm.file_ends.push_back(source.size());
+        LCompilers::diag::Diagnostics diagnostics;
+        Result<std::string> res = cpp.run(source, lm, diagnostics);
+        REQUIRE(res.ok);
+        CHECK(res.result.find("C don't expand") != std::string::npos);
+    }
+
+    // #include inside macro arguments feeds included tokens into the argument
+    // and keeps LocationManager intervals monotonic
+    {
+        std::filesystem::path tmp_dir = std::filesystem::temp_directory_path();
+        std::filesystem::path hdr = tmp_dir / "lfortran_cpp_arg_inc_test.h";
+        {
+            std::ofstream out(hdr);
+            out << "40 + 2\n";
+        }
+        LCompilers::CompilerOptions compiler_options;
+        compiler_options.po.include_dirs.push_back(tmp_dir);
+        LCompilers::LFortran::CPreprocessor cpp(compiler_options);
+        std::string source =
+            "#define F(x) (x)\n"
+            "x = F(\n"
+            "#include \"lfortran_cpp_arg_inc_test.h\"\n"
+            ")\n";
+        LCompilers::LocationManager lm;
+        LCompilers::LocationManager::FileLocations fl;
+        fl.in_filename = "input.F90";
+        lm.files.push_back(fl);
+        lm.file_ends.push_back(source.size());
+        LCompilers::diag::Diagnostics diagnostics;
+        Result<std::string> res = cpp.run(source, lm, diagnostics);
+        std::error_code ec;
+        std::filesystem::remove(hdr, ec);
+        REQUIRE(res.ok);
+        CHECK(res.result.find("x = ( 40 + 2 )") != std::string::npos);
+        const auto &in_starts = lm.files.back().in_start0;
+        for (size_t i = 1; i < in_starts.size(); i++) {
+            CHECK(in_starts[i] >= in_starts[i - 1]);
+        }
     }
 }

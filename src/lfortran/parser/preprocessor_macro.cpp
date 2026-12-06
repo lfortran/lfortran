@@ -149,8 +149,13 @@ std::vector<PPToken> substitute_macro(
         PPTokenMode mode,
         const CPPBuiltinExpansion &builtin_expansion,
         bool join_free_form_args,
+        const Location &invocation_loc,
         uint32_t invocation_end_offset = 0) {
     std::vector<PPToken> body = lex_pp_string(m.expansion, mode, false);
+    for (auto &b : body) {
+        b.loc = invocation_loc;
+        b.ws_first = invocation_loc.first;
+    }
     std::vector<PPToken> result;
 
     // For function-like macros, `__LINE__` inside arguments evaluates at the
@@ -216,8 +221,9 @@ std::vector<PPToken> substitute_macro(
             std::vector<PPToken> pasted = lex_pp_string(combined, mode, false);
             std::set<std::string> pasted_hs = intersect_hidesets(left.hideset, right.hideset);
             for (auto &pt : pasted) {
+                pt.loc = invocation_loc;
+                pt.ws_first = invocation_loc.first;
                 pt.hideset = pasted_hs;
-                pt.opaque = false;
                 result.push_back(std::move(pt));
             }
         }
@@ -259,7 +265,8 @@ std::vector<PPToken> substitute_macro(
                     PPToken str_tok;
                     str_tok.kind = PPTokenKind::String;
                     str_tok.text = stringize_macro_argument(tokens_to_string(raw_args[p]));
-                    str_tok.opaque = true;
+                    str_tok.loc = invocation_loc;
+                    str_tok.ws_first = invocation_loc.first;
                     k = j;
                     emit_operand({std::move(str_tok)});
                     continue;
@@ -293,24 +300,33 @@ std::vector<PPToken> expand_pp_tokens(
         PPTokenMode mode,
         const CPPBuiltinExpansion &builtin_expansion,
         bool join_free_form_args,
-        const SourceTokenPuller *puller,
-        const std::set<std::string> *extra_hideset) {
+        const SourceTokenPuller *puller) {
     std::deque<PPToken> queue;
     for (auto &t : tokens) {
-        if (extra_hideset) {
-            t.hideset.insert(extra_hideset->begin(), extra_hideset->end());
-        }
         queue.push_back(std::move(t));
     }
 
-    // Track whether the current front token came from `puller` (source) vs `queue`.
-    // When `queue` is non-empty, we always pop from `queue` first; when empty,
-    // we can pull from `puller` if present.
     std::vector<PPToken> output;
+    bool in_fortran_comment = false;
 
     while (!queue.empty()) {
         PPToken t = std::move(queue.front());
         queue.pop_front();
+
+        // In Fortran mode, do not expand macros inside `!` comments (e.g. inside
+        // multiline macro arguments).
+        if (mode == PPTokenMode::Fortran) {
+            if (in_fortran_comment) {
+                if (t.kind == PPTokenKind::Newline) in_fortran_comment = false;
+                output.push_back(std::move(t));
+                continue;
+            }
+            if (t.kind == PPTokenKind::Other && t.text == "!") {
+                in_fortran_comment = true;
+                output.push_back(std::move(t));
+                continue;
+            }
+        }
 
         if (t.kind != PPTokenKind::Name) {
             output.push_back(std::move(t));
@@ -479,7 +495,7 @@ std::vector<PPToken> expand_pp_tokens(
             try {
                 replacement = substitute_macro(m, raw_args, macro_definitions,
                     mode, builtin_expansion, join_free_form_args,
-                    rparen_tok.loc.first);
+                    t.loc, rparen_tok.loc.first);
             } catch (PreprocessorError &e) {
                 e.in_replacement = true;
                 throw;
@@ -490,16 +506,21 @@ std::vector<PPToken> expand_pp_tokens(
                 PPToken file_tok;
                 file_tok.kind = PPTokenKind::String;
                 file_tok.text = std::move(val);
-                file_tok.opaque = true;
+                file_tok.loc = t.loc;
+                file_tok.ws_first = t.loc.first;
                 replacement.push_back(std::move(file_tok));
             } else {
                 replacement = lex_pp_string(val, mode, false);
+                for (auto &r : replacement) {
+                    r.loc = t.loc;
+                    r.ws_first = t.loc.first;
+                }
             }
         } else {
             // Object-like macro (also handles `##` pasting uniformly in all modes!)
             std::vector<std::vector<PPToken>> no_args;
             replacement = substitute_macro(m, no_args, macro_definitions,
-                mode, builtin_expansion, join_free_form_args);
+                mode, builtin_expansion, join_free_form_args, t.loc);
         }
 
         hideset.insert(t.text);
@@ -508,8 +529,6 @@ std::vector<PPToken> expand_pp_tokens(
             if (mode == PPTokenMode::Expr) {
                 r.loc = t.loc;
                 r.ws_first = t.loc.first;
-            } else {
-                if (r.loc.first == 0 && r.loc.last == 0) r.loc = t.loc;
             }
             r.hideset.insert(hideset.begin(), hideset.end());
         }

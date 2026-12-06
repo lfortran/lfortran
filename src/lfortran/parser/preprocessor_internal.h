@@ -145,9 +145,8 @@ struct PPToken {
     std::string macro;
     // Macros that must not replace this token (Prosser's hideset, C11 6.10.3.4p2)
     std::set<std::string> hideset;
-    // True for macro-generated C strings (__FILE__, #arg) so they never merge
-    // with adjacent Fortran quotes.
-    bool opaque = false;
+    // True when injected from `#include` inside a macro argument list
+    bool from_include = false;
 };
 
 // Lex the next token starting at `cur` in `mode`.
@@ -188,10 +187,6 @@ struct SourceTokenPuller {
     std::function<PPToken(bool inside_args)> pull;
     // Push back a token that was pulled while peeking for `(` and wasn't `(`.
     std::function<void(PPToken)> push_back;
-    // Returns the logical line number at the closing `)` (or current position).
-    std::function<uint32_t()> current_logical_line;
-    // Returns the logical filename.
-    std::function<std::string()> current_logical_filename;
 };
 
 void check_macro_argument_count(const std::string &macro_name,
@@ -211,8 +206,7 @@ std::vector<PPToken> expand_pp_tokens(
         PPTokenMode mode,
         const CPPBuiltinExpansion &builtin_expansion,
         bool join_free_form_args = false,
-        const SourceTokenPuller *puller = nullptr,
-        const std::set<std::string> *extra_hideset = nullptr);
+        const SourceTokenPuller *puller = nullptr);
 
 // ---------------------------------------------------------------------------
 // #if / #elif expression evaluator (preprocessor_expr.cpp)
