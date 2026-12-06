@@ -1,7 +1,7 @@
 #include <stdint.h>
 
 struct u {
-    long w;
+    int64_t w;
     int k;
     int last;
 };

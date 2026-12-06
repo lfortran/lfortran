@@ -322,7 +322,7 @@ extern "C" __global__ void __launch_bounds__(64, 14) __lfortran_gpu_kernel_0_20g
     float* __restrict__ v,
     int* __restrict__ w,
     float* __restrict__ x,
-    long* __restrict__ __gpu_reduce_scratch,
+    int64_t* __restrict__ __gpu_reduce_scratch,
     __ScalarArgs___lfortran_gpu_kernel_0_20gpu_lanes_split_02_m10gemv_count __scalar_args)
 {
     int __dim_b_0 = __scalar_args.__dim_b_0;
@@ -628,7 +628,7 @@ extern "C" __global__ void __launch_bounds__(64, 16) __lfortran_gpu_kernel_0_20g
     float* __restrict__ v,
     int* __restrict__ w,
     float* __restrict__ x,
-    long* __restrict__ __gpu_reduce_scratch,
+    int64_t* __restrict__ __gpu_reduce_scratch,
     __ScalarArgs___lfortran_gpu_kernel_0_20gpu_lanes_split_02_m10gemv_count __scalar_args)
 {
     int __dim_b_0 = __scalar_args.__dim_b_0;
