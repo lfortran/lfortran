@@ -1022,6 +1022,16 @@ class ReplaceFunctionCallWithSubroutineCallVisitor:
                     case ASR::exprType::ArrayPhysicalCast:
                         e = ASR::down_cast<ASR::ArrayPhysicalCast_t>(e)->m_arg;
                         break;
+                    case ASR::exprType::Cast: {
+                        ASR::Cast_t *c = ASR::down_cast<ASR::Cast_t>(e);
+                        if (c->m_kind == ASR::cast_kindType::ClassToStruct ||
+                            c->m_kind == ASR::cast_kindType::ClassToClass ||
+                            c->m_kind == ASR::cast_kindType::ClassToIntrinsic) {
+                            e = c->m_arg;
+                            break;
+                        }
+                        return nullptr;
+                    }
                     default:
                         return nullptr;
                 }
@@ -1078,6 +1088,16 @@ class ReplaceFunctionCallWithSubroutineCallVisitor:
                     case ASR::exprType::ArrayPhysicalCast:
                         e = ASR::down_cast<ASR::ArrayPhysicalCast_t>(e)->m_arg;
                         break;
+                    case ASR::exprType::Cast: {
+                        ASR::Cast_t *c = ASR::down_cast<ASR::Cast_t>(e);
+                        if (c->m_kind == ASR::cast_kindType::ClassToStruct ||
+                            c->m_kind == ASR::cast_kindType::ClassToClass ||
+                            c->m_kind == ASR::cast_kindType::ClassToIntrinsic) {
+                            e = c->m_arg;
+                            break;
+                        }
+                        return false;
+                    }
                     default:
                         return false;
                 }
@@ -1099,6 +1119,16 @@ class ReplaceFunctionCallWithSubroutineCallVisitor:
                     case ASR::exprType::StructInstanceMember:
                         e = ASR::down_cast<ASR::StructInstanceMember_t>(e)->m_v;
                         break;
+                    case ASR::exprType::Cast: {
+                        ASR::Cast_t *c = ASR::down_cast<ASR::Cast_t>(e);
+                        if (c->m_kind == ASR::cast_kindType::ClassToStruct ||
+                            c->m_kind == ASR::cast_kindType::ClassToClass ||
+                            c->m_kind == ASR::cast_kindType::ClassToIntrinsic) {
+                            e = c->m_arg;
+                            break;
+                        }
+                        return false;
+                    }
                     default:
                         return false;
                 }

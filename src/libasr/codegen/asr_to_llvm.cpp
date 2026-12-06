@@ -19748,20 +19748,26 @@ public:
         // Associate nodes in the body and set the pointer correctly;
         // those are skipped.
         {
-            // Collect variables that are targets of Associate nodes
-            // (simple associations that will be set up correctly).
+            // Collect variables that are targets of Associate nodes anywhere
+            // in the block (simple associations and pass-generated pointer
+            // associations, including those inside If statements).
+            struct AssocTargetCollector : public ASR::BaseWalkVisitor<AssocTargetCollector> {
+                std::set<uint64_t> &vars;
+                AssocTargetCollector(std::set<uint64_t> &v) : vars(v) {}
+                void visit_Associate(const ASR::Associate_t &assoc) {
+                    if (ASR::is_a<ASR::Var_t>(*assoc.m_target)) {
+                        ASR::symbol_t *sym = ASR::down_cast<ASR::Var_t>(
+                            assoc.m_target)->m_v;
+                        vars.insert(
+                            get_hash((ASR::asr_t*)ASRUtils::symbol_get_past_external(sym)));
+                    }
+                    ASR::BaseWalkVisitor<AssocTargetCollector>::visit_Associate(assoc);
+                }
+            };
             std::set<uint64_t> simple_assoc_vars;
+            AssocTargetCollector collector(simple_assoc_vars);
             for (size_t i = 0; i < associate_block->n_body; i++) {
-                if (!ASR::is_a<ASR::Associate_t>(
-                        *associate_block->m_body[i]))
-                    continue;
-                ASR::Associate_t *assoc = ASR::down_cast<
-                    ASR::Associate_t>(associate_block->m_body[i]);
-                if (!ASR::is_a<ASR::Var_t>(*assoc->m_target)) continue;
-                ASR::symbol_t *sym = ASR::down_cast<ASR::Var_t>(
-                    assoc->m_target)->m_v;
-                simple_assoc_vars.insert(
-                    get_hash((ASR::asr_t*)ASRUtils::symbol_get_past_external(sym)));
+                collector.visit_stmt(*associate_block->m_body[i]);
             }
             // Allocate backing storage for Pointer-typed variables
             // NOT covered by Associate nodes (expression associates).
@@ -19770,10 +19776,12 @@ public:
                 ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(
                     item.second);
                 if (!ASR::is_a<ASR::Pointer_t>(*v->m_type)) continue;
+                if (ASRUtils::is_compiler_generated_name(v->m_name)) continue;
                 ASR::ttype_t *pointee_type =
                     ASR::down_cast<ASR::Pointer_t>(v->m_type)->m_type;
                 if (ASR::is_a<ASR::FunctionType_t>(*pointee_type)) continue;
                 if (ASRUtils::is_array(pointee_type)) continue;
+                if (ASRUtils::is_class_type(pointee_type)) continue;
                 uint64_t h = get_hash((ASR::asr_t*)v);
                 if (simple_assoc_vars.count(h)) continue;
                 if (llvm_symtab.find(h) == llvm_symtab.end()) continue;
@@ -32486,6 +32494,19 @@ public:
                         next_arg_is_presence = var_name.size() > prefix.size() &&
                             var_name.substr(0, prefix.size()) == prefix &&
                             ASR::is_a<ASR::Logical_t>(*var_type);
+                    }
+                    if (!next_arg_is_presence && presence_index < function->n_args &&
+                        function->m_args[presence_index] != nullptr &&
+                        ASR::is_a<ASR::Var_t>(*function->m_args[presence_index]) &&
+                        ASR::is_a<ASR::Variable_t>(*ASRUtils::symbol_get_past_external(
+                            ASR::down_cast<ASR::Var_t>(function->m_args[presence_index])->m_v))) {
+                        ASR::Variable_t* formal_next_var = ASRUtils::EXPR2VAR(function->m_args[presence_index]);
+                        std::string formal_name = std::string(formal_next_var->m_name);
+                        ASR::ttype_t* formal_type = ASRUtils::type_get_past_pointer(formal_next_var->m_type);
+                        std::string prefix = "__libasr_is_present_";
+                        next_arg_is_presence = formal_name.size() > prefix.size() &&
+                            formal_name.substr(0, prefix.size()) == prefix &&
+                            ASR::is_a<ASR::Logical_t>(*formal_type);
                     }
                     if (next_arg_is_presence) {
                         this->visit_expr_wrapper(next_arg, true);
