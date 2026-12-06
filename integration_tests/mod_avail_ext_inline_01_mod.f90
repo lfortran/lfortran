@@ -8,7 +8,7 @@ module mod_avail_ext_inline_01_mod
     real(dp) :: priv_scale = 3.0_dp
     real(dp), parameter :: priv_offset = 2.0_dp
 
-    public :: rate_helper, arrhenius_rate, uses_private_var, uses_private_fn
+    public :: rate_helper, arrhenius_rate, isnan_wrapper, uses_private_var, uses_private_fn
 
 contains
 
@@ -21,6 +21,11 @@ contains
         real(dp), intent(in) :: temp
         res = a_coeff * rate_helper(b_coeff / temp)
     end function arrhenius_rate
+
+    logical function isnan_wrapper(x) result(res)
+        real(dp), intent(in) :: x
+        res = isnan(x)
+    end function isnan_wrapper
 
     real(dp) function priv_helper(x) result(res)
         real(dp), intent(in) :: x
