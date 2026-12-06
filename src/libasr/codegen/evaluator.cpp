@@ -843,6 +843,12 @@ LLVMTargetConfig resolve_llvm_target_config(
         config.cpu = "x86-64";
     }
 #endif
+#if LLVM_VERSION_MAJOR >= 19
+    if (compiler_options.po.fast && triple.getArch() == llvm::Triple::x86_64) {
+        features.push_back("+prefer-no-gather");
+        features.push_back("+prefer-no-scatter");
+    }
+#endif
     config.features = join_features(features);
     std::unique_ptr<llvm::TargetMachine> machine
         = create_target_machine(config);
@@ -1387,6 +1393,36 @@ private:
 };
 #endif
 
+#if LLVM_VERSION_MAJOR >= 17
+// Raise SimpleLoopUnswitch's cost threshold and the locally-hot (loop-nested)
+// callsite inlining threshold during optimization without inflating cold or
+// top-level callsite inlining. LLVM has no per-pass settings for these in
+// PassBuilder, only command line options, which the destructor resets.
+class LoopUnswitchThresholdGuard {
+public:
+    LoopUnswitchThresholdGuard() {
+        auto &options = llvm::cl::getRegisteredOptions();
+        auto set_opt = [&](const char *name, const char *val,
+                           llvm::cl::Option *&slot) {
+            auto it = options.find(name);
+            if (it != options.end() && it->second->getNumOccurrences() == 0) {
+                slot = it->second;
+                slot->addOccurrence(0, name, val);
+            }
+        };
+        set_opt("unswitch-threshold", "200", unswitch_option);
+        set_opt("locally-hot-callsite-threshold", "800", hot_inline_option);
+    }
+    ~LoopUnswitchThresholdGuard() {
+        if (unswitch_option) unswitch_option->reset();
+        if (hot_inline_option) hot_inline_option->reset();
+    }
+private:
+    llvm::cl::Option *unswitch_option = nullptr;
+    llvm::cl::Option *hot_inline_option = nullptr;
+};
+#endif
+
 #if LLVM_VERSION_MAJOR < 9
 // IndVarSimplify in LLVM 7 and 8 can mark the increment of a loop counter
 // that starts at -1 (a DO loop starting at 0) as `nuw`. Unrolling an inner
@@ -1442,6 +1478,7 @@ void LLVMEvaluator::opt(llvm::Module &m) {
 #endif
 
 #if LLVM_VERSION_MAJOR >= 17
+    LoopUnswitchThresholdGuard unswitch_threshold_guard;
     llvm::LoopAnalysisManager LAM;
     llvm::FunctionAnalysisManager FAM;
     llvm::CGSCCAnalysisManager CGAM;

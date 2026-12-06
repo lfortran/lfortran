@@ -231,7 +231,17 @@ TEST_CASE("LLVM target configuration") {
         = LCompilers::resolve_llvm_target_config(generic_options);
     CHECK(generic_config.cpu == "generic");
     CHECK(generic_config.emit_cpu_attribute);
+#if LLVM_VERSION_MAJOR >= 19
+    if (llvm::Triple(generic_config.triple).getArch()
+            == llvm::Triple::x86_64) {
+        CHECK(generic_config.features
+            == "+prefer-no-gather,+prefer-no-scatter");
+    } else {
+        CHECK(generic_config.features.empty());
+    }
+#else
     CHECK(generic_config.features.empty());
+#endif
 
     CompilerOptions tune_options;
     tune_options.mtune = "generic";
@@ -2560,6 +2570,50 @@ exit:
     // The limit lasts only while the module is optimized.
     CHECK(llvm::cl::getRegisteredOptions()["slp-max-reg-size"]
         ->getNumOccurrences() == 0);
+}
+#endif
+
+#if LLVM_VERSION_MAJOR >= 17
+TEST_CASE("LLVM loop unswitch threshold resets after opt") {
+    CompilerOptions co;
+    co.po.fast = true;
+    LCompilers::LLVMEvaluator e(co);
+    const std::string source = R"""(
+define i64 @id(i64 %x) {
+entry:
+  ret i64 %x
+}
+)""";
+    for (int i = 0; i < 2; i++) {
+        std::unique_ptr<LCompilers::LLVMModule> m = e.parse_module2(source, "");
+        e.opt(*m->m_m);
+        auto &options = llvm::cl::getRegisteredOptions();
+        auto it = options.find("unswitch-threshold");
+        if (it != options.end()) {
+            CHECK(it->second->getNumOccurrences() == 0);
+        }
+    }
+}
+#endif
+
+#if defined(HAVE_TARGET_X86) && LLVM_VERSION_MAJOR >= 19
+TEST_CASE("LLVM --fast prefers no gather/scatter on x86_64") {
+    CompilerOptions fast_options;
+    fast_options.po.fast = true;
+    fast_options.target = "x86_64-unknown-linux-gnu";
+    fast_options.mcpu = "generic";
+    LCompilers::LLVMTargetConfig fast_config
+        = LCompilers::resolve_llvm_target_config(fast_options);
+    CHECK(fast_config.features.find("+prefer-no-gather") != std::string::npos);
+    CHECK(fast_config.features.find("+prefer-no-scatter") != std::string::npos);
+
+    CompilerOptions default_options;
+    default_options.target = "x86_64-unknown-linux-gnu";
+    default_options.mcpu = "generic";
+    LCompilers::LLVMTargetConfig default_config
+        = LCompilers::resolve_llvm_target_config(default_options);
+    CHECK(default_config.features.find("prefer-no-gather") == std::string::npos);
+    CHECK(default_config.features.find("prefer-no-scatter") == std::string::npos);
 }
 #endif
 
