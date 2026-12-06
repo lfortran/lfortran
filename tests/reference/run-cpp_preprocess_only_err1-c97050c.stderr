@@ -1,0 +1,5 @@
+C preprocessor error: #error boom
+ --> tests/errors/cpp_preprocess_only_err1.f90:7:1
+  |
+7 | #error boom
+  | ^^^^^^^^^^^^ 

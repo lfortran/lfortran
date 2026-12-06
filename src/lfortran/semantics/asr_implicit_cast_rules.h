@@ -181,16 +181,8 @@ public:
     ASR::ttype_t *dest_type2 = ASRUtils::extract_type(dest_type);
     if (source_type2->type == dest_type2->type ||
         ASRUtils::is_same_type_pointer(source_type, dest_type)) {
-      bool is_source_pointer = ASRUtils::is_pointer(source_type);
-      bool is_dest_pointer = ASRUtils::is_pointer(dest_type);
-      if (is_source_pointer && !is_dest_pointer) {
-        ASR::ttype_t *temp = source_type;
-        source_type = dest_type;
-        dest_type = temp;
-      }
-      int source_kind = 0, dest_kind = 1;
-      source_kind = ASRUtils::extract_kind_from_ttype_t(source_type);
-      dest_kind = ASRUtils::extract_kind_from_ttype_t(dest_type);
+      int source_kind = ASRUtils::extract_kind_from_ttype_t(source_type2);
+      int dest_kind = ASRUtils::extract_kind_from_ttype_t(dest_type2);
       if (source_kind == dest_kind) {
         return;
       }
@@ -807,9 +799,9 @@ public:
       if( !ASRUtils::is_array(source_type) ) {
           dest_type = dest_type2;
       } else {
-          // The converted value is not itself a pointer, even when the
-          // entity it is converted for (e.g. an associate name) is one.
-          dest_type = ASRUtils::type_get_past_pointer(dest_type);
+          // The converted value is not itself a pointer or allocatable, even
+          // when the entity it is converted for (e.g. an associate name) is one.
+          dest_type = ASRUtils::type_get_past_allocatable_pointer(dest_type);
       }
       if( ASRUtils::is_array(source_type) && !ASRUtils::is_array(dest_type) ) {
           ASR::dimension_t* m_dims = nullptr;

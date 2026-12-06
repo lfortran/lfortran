@@ -1,0 +1,5 @@
+runtime error: Runtime error: Array 'x' index out of bounds. Tried to access index 4 of dimension 1, but valid range is 1 to 3.
+   --> virtual.f90:100:1
+    |
+100 | x(i) = 1
+    | ^^^^

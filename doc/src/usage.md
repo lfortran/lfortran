@@ -289,6 +289,9 @@ builtin macro values, not parser diagnostic remapping.
 ### Other inputs
 
 * `-D <macro>=<value>` Define a macro (or 1 if <value> omitted)
+* `-U <macro>` Undefine a macro, including a predefined one such as
+  `__LFORTRAN__`; `-D` and `-U` options apply in command line order, so
+  `-DX -UX` leaves `X` undefined and `-UX -DX` defines it
 * `-I <value>`, Include path for `include` statements
 * `-L <value>`, Library path for shared libraries
 * `-l <value>`, Link library naming a linkable shared library

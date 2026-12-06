@@ -1,0 +1,7 @@
+C preprocessor error: invalid -U option '1X': macro names must be identifiers
+
+C preprocessor error: invalid -U option '': no macro name given
+
+C preprocessor error: invalid -U option '/* c */': no macro name given
+
+C preprocessor error: invalid -U option '(X)': macro names must be identifiers

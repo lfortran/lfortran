@@ -443,8 +443,8 @@
                                     )]
                                     ()
                                     Public
-                                    .true.
-                                    .true.
+                                    .false.
+                                    .false.
                                     ()
                                 ),
                             module_bound:
@@ -1021,8 +1021,8 @@
                                     )]
                                     ()
                                     Public
-                                    .true.
-                                    .true.
+                                    .false.
+                                    .false.
                                     ()
                                 ),
                             extent:
@@ -1307,8 +1307,8 @@
                                     )]
                                     ()
                                     Public
-                                    .true.
-                                    .true.
+                                    .false.
+                                    .false.
                                     ()
                                 ),
                             shared:
@@ -1834,8 +1834,8 @@
                     )]
                     ()
                     Public
-                    .true.
-                    .true.
+                    .false.
+                    .false.
                     ()
                 )
         })

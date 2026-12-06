@@ -18,6 +18,10 @@ namespace LCompilers::LFortran {
         CompilerOptions &compiler_options, LCompilers::LocationManager &lm,
         std::map<std::string, ASR::ttype_t*> *interactive_implicit_types = nullptr);
 
+    // Compute local deterministic and side_effect_free flags for a single
+    // Function whose body was just populated during body_visitor.
+    void analyze_function_purity_local(ASR::Function_t &fn);
+
 } // namespace LCompilers::LFortran
 
 #endif // LFORTRAN_AST_TO_ASR_H

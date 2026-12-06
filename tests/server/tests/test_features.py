@@ -136,6 +136,29 @@ def test_rename(client: LFortranLspTestClient) -> None:
         "end module module_function_call1",
     ]) + "\n"
 
+def test_goto_definition_and_rename_cpp(client: LFortranLspTestClient) -> None:
+    # With --cpp the client's positions refer to the original text, not to
+    # the preprocessed one, which lacks the lines of the #ifdef block
+    client.config["LFortran"]["compiler"]["flags"] = ["--cpp"]
+    path = Path(__file__).absolute().parent.parent / "cpp_ifdef1.F90"
+    doc = client.open_document("fortran", path)
+    assert client.await_validation(doc.uri, doc.version) is not None
+    doc.cursor = 7, 10
+    doc.goto_definition()
+    assert (doc.line, doc.column) == (2, 12)
+    doc.cursor = 7, 10
+    doc.rename("z")
+    assert doc.text == "\n".join([
+        "program p",
+        "integer :: z",
+        "#ifdef FOO",
+        "x = 1",
+        "#endif",
+        "z = 2",
+        "print *, z",
+        "end program",
+    ]) + "\n"
+
 def test_document_highlight(client: LFortranLspTestClient) -> None:
     path = Path(__file__).absolute().parent.parent.parent.parent / "examples" / "expr2.f90"
     doc = client.open_document("fortran", path)

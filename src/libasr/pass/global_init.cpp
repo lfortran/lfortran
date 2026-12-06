@@ -463,7 +463,7 @@ class GlobalInitVisitor {
                 ASR::symbol_t *sym = unit.m_symtab->get_symbol(name);
                 if (sym == nullptr || !ASR::is_a<ASR::Module_t>(*sym)) continue;
                 ASR::Module_t *m = ASR::down_cast<ASR::Module_t>(sym);
-                if (separate_compilation && m->m_loaded_from_mod) {
+                if (ASRUtils::is_module_defined_separately(*m, separate_compilation)) {
                     // The module's own object file initializes it. Name the
                     // initializer so it can be called from here, but leave
                     // the one definition where it is.

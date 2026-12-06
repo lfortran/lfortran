@@ -1,0 +1,37 @@
+(TranslationUnit
+    [(Program
+        fixed_form_directive1
+        ()
+        [(Declaration
+            (AttrType
+                TypeInteger
+                []
+                ()
+                ()
+                None
+            )
+            []
+            [(i
+            []
+            []
+            ()
+            ()
+            None
+            ())]
+            ()
+        )
+        (Assignment
+            0
+            i
+            (+ 1 2)
+            ()
+        )
+        (Print
+            0
+            ()
+            [i]
+            ()
+        )]
+        []
+    )]
+)

@@ -1,0 +1,13 @@
+{
+    "basename": "run-cpp9-f9ffb78",
+    "cmd": "lfortran --continue-compilation --no-color {infile}",
+    "infile": "tests/errors/cpp9.f90",
+    "infile_hash": "7dec8f04282af2639a4c4a1a67ae61cb397ee6b697f806c9ca04fa60",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "run-cpp9-f9ffb78.stderr",
+    "stderr_hash": "5dea81e1853f00bf3fbd039160b89122b5f7fe8d5609905131fddf1c",
+    "returncode": 1
+}

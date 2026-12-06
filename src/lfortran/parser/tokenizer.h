@@ -22,6 +22,10 @@ public:
     uint32_t loc_offset=0;
     bool fixed_form=false;
     bool openmp_enabled=false;
+    // The C preprocessor ran on the input (with --cpp), so a directive line
+    // that reaches the tokenizer was not processed by it, for example one
+    // produced by macro expansion or read by a Fortran INCLUDE.
+    bool c_preprocessor=false;
 
     int last_token=-1;
 
@@ -131,6 +135,16 @@ public:
     }
     void add_rel_warning(diag::Diagnostics &diagnostics, bool fixed_form, int rel_token) const;
 
+    // The label of the warning for an ignored directive line
+    std::string ignored_directive_label() const
+    {
+        if (c_preprocessor) {
+            return "illegal preprocessor directive: the C preprocessor did "
+                "not process it";
+        }
+        return "help: use the '--cpp' command line option to preprocess it";
+    }
+
     // Lex an OpenMP directive whose first line spans `tok` to `cur` (which
     // points to the newline). Free-form continuation lines (`&` at the end
     // of a line followed by a line starting with `!$omp`) are consumed and
@@ -146,6 +160,11 @@ void lex_int_large(Allocator &al, const unsigned char *s,
 void lex_format(unsigned char *&cur, Location &loc,
         unsigned char *&start, diag::Diagnostics &diagnostics, bool continue_compilation,
         unsigned char *&string_start, uint32_t loc_offset=0);
+
+// Returns true if the NUL-terminated text at `p` starts with a preprocessor
+// line marker (`# 3 "file"` or `#line 3 "file"`), as written by cpp. Used to
+// skip markers between continuation lines.
+bool is_line_marker(const unsigned char *p);
 
 
 } // namespace LCompilers::LFortran

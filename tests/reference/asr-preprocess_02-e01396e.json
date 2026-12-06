@@ -1,0 +1,13 @@
+{
+    "basename": "asr-preprocess_02-e01396e",
+    "cmd": "lfortran --show-asr --no-color {infile} -o {outfile}",
+    "infile": "tests/warnings/preprocess_02.f90",
+    "infile_hash": "a80300804bfabca0d8f21fdcf23c02d9fe3def19f25254f1ab55714d",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": "asr-preprocess_02-e01396e.stdout",
+    "stdout_hash": "19d7b30fc634ecd26ca92858ef2f30130a6a703cc37f4fa836ef9dd6",
+    "stderr": "asr-preprocess_02-e01396e.stderr",
+    "stderr_hash": "c741748ab1a49faedaa05df342d9c1b0c775543d50998cbf0db61604",
+    "returncode": 0
+}

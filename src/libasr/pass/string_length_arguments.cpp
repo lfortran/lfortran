@@ -61,6 +61,14 @@ is moved to a temporary before the statement, to be evaluated only once.
 Shared result-length expressions materialize it at the first evaluated length
 use. Physical casts are normalized across all uses after the rewriting.
 
+A BIND(C) procedure passes an explicit-shape assumed-length character array
+dummy (`character(len=*) :: s(n)`) as a C descriptor instead
+(ASRUtils::is_bindc_string_dummy_with_descriptor), whose extents are the
+dummy's declared extents with the actuals of the call substituted. The code
+generators evaluate them in addition to the actuals, so a call with a side
+effect in an actual such an extent refers to is moved to a temporary before
+the statement too.
+
 The pass runs after the other lowering passes, so that every call is in place,
 and after the .mod files are written, so they keep the argument lists as
 declared: every translation unit applies it to the procedures it reads from
@@ -434,6 +442,66 @@ public:
     void visit_ttype(const ASR::ttype_t &/*x*/) {}
 };
 
+// The procedure a call to `name` goes to, also through a procedure pointer,
+// a dummy procedure or a type-bound procedure, or null if unknown.
+ASR::Function_t* called_procedure(ASR::symbol_t *name) {
+    ASR::symbol_t *s = ASRUtils::symbol_get_past_external(name);
+    if (is_a<ASR::Variable_t>(*s)) {
+        s = down_cast<ASR::Variable_t>(s)->m_type_declaration;
+    } else if (is_a<ASR::StructMethodDeclaration_t>(*s)) {
+        s = down_cast<ASR::StructMethodDeclaration_t>(s)->m_proc;
+    }
+    if (s == nullptr) return nullptr;
+    s = ASRUtils::symbol_get_past_external(s);
+    return is_a<ASR::Function_t>(*s) ? down_cast<ASR::Function_t>(s) : nullptr;
+}
+
+// The arguments the extents of the `i`-th dummy of `fn` refer to, if it is
+// an array passed as a C descriptor whose extents are made at the call
+// (ASRUtils::is_bindc_string_dummy_with_descriptor).
+std::set<size_t> bindc_string_extent_arguments(const ASR::Function_t &fn,
+        size_t i) {
+    class CollectFunctionParams: public ASR::BaseWalkVisitor<CollectFunctionParams> {
+    public:
+        std::set<size_t> params;
+        void visit_FunctionParam(const ASR::FunctionParam_t &x) {
+            params.insert(x.m_param_number);
+        }
+    };
+    CollectFunctionParams c;
+    ASR::FunctionType_t *ft = ASRUtils::get_FunctionType(fn);
+    if (ft->m_abi != ASR::abiType::BindC || i >= ft->n_arg_types ||
+            i >= fn.n_args || !is_a<ASR::Var_t>(*fn.m_args[i])) {
+        return c.params;
+    }
+    ASR::symbol_t *s = down_cast<ASR::Var_t>(fn.m_args[i])->m_v;
+    if (!is_a<ASR::Variable_t>(*s) ||
+            !ASRUtils::is_array(ft->m_arg_types[i]) ||
+            !ASRUtils::is_bindc_string_dummy_with_descriptor(*ft,
+                *down_cast<ASR::Variable_t>(s))) {
+        return c.params;
+    }
+    ASR::dimension_t *dims = nullptr;
+    size_t n_dims = ASRUtils::extract_dimensions_from_ttype(
+        ft->m_arg_types[i], dims);
+    for (size_t d = 0; d < n_dims; d++) {
+        if (dims[d].m_length) c.visit_expr(*dims[d].m_length);
+    }
+    return c.params;
+}
+
+// Whether a procedure of `procedures` has a dummy that
+// bindc_string_extent_arguments() gives arguments for.
+bool has_bindc_string_extent_arguments(
+        const std::vector<ASR::Function_t*> &procedures) {
+    for (ASR::Function_t *fn : procedures) {
+        for (size_t i = 0; i < fn->n_args; i++) {
+            if (!bindc_string_extent_arguments(*fn, i).empty()) return true;
+        }
+    }
+    return false;
+}
+
 // Appends the lengths of the character actuals to every call of a procedure
 // that got hidden length dummies.
 class AddHiddenLengthActuals: public ASR::ASRPassBaseWalkVisitor<AddHiddenLengthActuals> {
@@ -506,13 +574,9 @@ public:
 
     // The procedure a call goes to, if the pass transformed it.
     ASR::Function_t* callee(ASR::symbol_t *name) {
-        ASR::symbol_t *s = ASRUtils::symbol_get_past_external(name);
-        if (is_a<ASR::Variable_t>(*s)) {
-            s = down_cast<ASR::Variable_t>(s)->m_type_declaration;
-        } else if (is_a<ASR::StructMethodDeclaration_t>(*s)) {
-            s = down_cast<ASR::StructMethodDeclaration_t>(s)->m_proc;
-        }
-        s = transformed_procedure(s, transformed);
+        ASR::Function_t *fn = called_procedure(name);
+        ASR::symbol_t *s = transformed_procedure(
+            fn ? &fn->base : nullptr, transformed);
         return s ? down_cast<ASR::Function_t>(s) : nullptr;
     }
 
@@ -602,13 +666,30 @@ public:
         x.n_args = args.size();
     }
 
+    // The extents of a character array dummy passed as a C descriptor are
+    // evaluated in addition to the actuals they refer to.
+    template <typename T>
+    void hoist_bindc_string_extent_actuals(T &x) {
+        ASR::Function_t *fn = called_procedure(x.m_name);
+        if (fn == nullptr) return;
+        for (size_t i = 0; i < x.n_args; i++) {
+            for (size_t j : bindc_string_extent_arguments(*fn, i)) {
+                if (j < x.n_args && x.m_args[j].m_value) {
+                    hoist_impure_calls(x.m_args[j].m_value);
+                }
+            }
+        }
+    }
+
     void visit_SubroutineCall(const ASR::SubroutineCall_t &x) {
         ASR::ASRPassBaseWalkVisitor<AddHiddenLengthActuals>::visit_SubroutineCall(x);
+        hoist_bindc_string_extent_actuals(const_cast<ASR::SubroutineCall_t&>(x));
         add_actuals(const_cast<ASR::SubroutineCall_t&>(x));
     }
 
     void visit_FunctionCall(const ASR::FunctionCall_t &x) {
         ASR::ASRPassBaseWalkVisitor<AddHiddenLengthActuals>::visit_FunctionCall(x);
+        hoist_bindc_string_extent_actuals(const_cast<ASR::FunctionCall_t&>(x));
         add_actuals(const_cast<ASR::FunctionCall_t&>(x));
     }
 };
@@ -647,12 +728,17 @@ void pass_string_length_arguments(Allocator &al, ASR::TranslationUnit_t &unit,
     for (ASR::Function_t *fn : procedures) {
         add_hidden_length_dummies(al, fn, transformed);
     }
-    if (transformed.empty()) return;
+    if (transformed.empty() &&
+            !has_bindc_string_extent_arguments(procedures)) {
+        return;
+    }
 
-    UpdateProcedureTypes u(al, transformed);
-    for (SymbolTable *s : scopes) {
-        for (auto &item : s->get_scope()) {
-            u.visit_symbol(*item.second);
+    if (!transformed.empty()) {
+        UpdateProcedureTypes u(al, transformed);
+        for (SymbolTable *s : scopes) {
+            for (auto &item : s->get_scope()) {
+                u.visit_symbol(*item.second);
+            }
         }
     }
     AddHiddenLengthActuals a(al, transformed);

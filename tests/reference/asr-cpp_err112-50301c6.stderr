@@ -1,0 +1,5 @@
+warning: #define ignored
+ --> tests/errors/cpp_err112.F90:7:1
+  |
+7 | D
+  | ^^ illegal preprocessor directive: the C preprocessor did not process it

@@ -1,0 +1,13 @@
+{
+    "basename": "run-cpp_preprocess_only_crlf1-973872e",
+    "cmd": "lfortran --no-color {infile}",
+    "infile": "tests/cpp_preprocess_only_crlf1.f90",
+    "infile_hash": "62ae7c4a9ecbc0e7aa368ab3dfa4f357d20eb2915c16ff048e67e27f",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": "run-cpp_preprocess_only_crlf1-973872e.stdout",
+    "stdout_hash": "5241c2fabafe1138b69cc498087b3bb521ee16c395332c5e17c9b6b7",
+    "stderr": null,
+    "stderr_hash": null,
+    "returncode": 0
+}

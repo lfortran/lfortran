@@ -157,7 +157,7 @@ void GpuProcedureImplementations::load_submodule_deps(ASR::TranslationUnit_t &su
         // As `load_module` does: with separate compilation the module's own
         // object file defines its procedures and variables, so this
         // translation unit must only declare them.
-        if (pass_options.separate_compilation &&
+        if (ASRUtils::is_module_defined_separately(*dep_mod, pass_options.separate_compilation) &&
                 !startswith(dep_mod->m_name, "lfortran_intrinsic")) {
             dep_mod->m_symtab->mark_all_variables_external(al);
         }

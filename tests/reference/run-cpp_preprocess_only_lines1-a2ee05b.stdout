@@ -1,0 +1,25 @@
+! The -E output keeps the lines of the source: a directive line, each
+! continuation line of a directive and each line of a skipped group
+! become a blank line
+
+
+
+
+
+program cpp_preprocess_only_lines1
+
+
+
+
+
+
+
+implicit none
+
+integer :: i
+i = ((7) +      ( 3))
+
+
+if (i /= 10) error stop
+print *, i
+end program

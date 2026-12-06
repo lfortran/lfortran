@@ -1,5 +1,7 @@
 # Possible tests:
 # tokens ... run the Lexer and output tokens, compare against reference version
+# prescan ... run the C preprocessor (with --cpp) and the prescanner, output the
+#             resulting source, compare against reference version
 # ast ... run the Parser and output AST, compare against reference version
 # asr ... run the Semantics and output ASR, compare against reference version
 # bin ... run the CodeGen and output bin, compare against reference bin
@@ -540,6 +542,11 @@ filename = "errors/cpp8.f90"
 asr_preprocess = true
 
 [[test]]
+filename = "errors/cpp9.f90"
+options = "--cpp"
+continue_compilation = true
+
+[[test]]
 filename = "errors/cpp_err1.f90"
 asr_preprocess = true
 
@@ -664,6 +671,158 @@ filename = "errors/cpp_err31.f90"
 asr_preprocess = true
 
 [[test]]
+filename = "errors/cpp_err32.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "errors/cpp_err33.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "errors/cpp_err34.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "errors/cpp_err35.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "errors/cpp_err36.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "errors/cpp_err55.f90"
+options = "--cpp"
+continue_compilation = true
+
+[[test]]
+filename = "errors/cpp_err56.f90"
+run = true
+options = "--cpp"
+
+[[test]]
+filename = "errors/cpp_err70.f90"
+asr_preprocess = true
+options = "-D'F(1)=x' -D'G(a,a)=a' -D'H(a=1' -D'K(a,)=a' -D'1X'"
+
+[[test]]
+filename = "errors/cpp_err75.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "errors/cpp_err76.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "errors/cpp_err77.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "errors/cpp_err78.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "errors/cpp_err79.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "errors/cpp_err80.f90"
+asr_preprocess = true
+options = "-U1X -U '' -U'/* c */' -U'(X)'"
+
+[[test]]
+filename = "errors/cpp_err105.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "errors/cpp_err106.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "errors/cpp_err50.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "errors/cpp_err45.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "errors/cpp_err40.f90"
+asr_preprocess = true
+
+# A directive line produced by macro expansion is ignored by the tokenizer
+# without suggesting --cpp, which is already on.
+[[test]]
+filename = "errors/cpp_err110.F90"
+asr = true
+tokens = true
+options = "--cpp"
+
+# Without --cpp an ignored directive line suggests --cpp.
+[[test]]
+filename = "errors/cpp_err111.f90"
+asr = true
+
+# A directive line produced by macro expansion between continuation lines is
+# skipped by the prescanner without suggesting --cpp.
+[[test]]
+filename = "errors/cpp_err112.F90"
+asr = true
+options = "--cpp"
+
+# Without --cpp a directive line skipped by the prescanner suggests --cpp.
+[[test]]
+filename = "errors/cpp_err113.f90"
+asr = true
+
+# With --cpp, directive lines in a file read by Fortran INCLUDE, also between
+# continuation lines, are ignored without suggesting --cpp.
+[[test]]
+filename = "errors/cpp_err114.F90"
+asr = true
+options = "--cpp"
+
+# The same in fixed form, for a directive line produced by macro expansion
+# between continuation lines and for directive lines in an INCLUDE file.
+[[test]]
+filename = "errors/cpp_err115.F"
+asr = true
+options = "--cpp --fixed-form"
+
+[[test]]
+filename = "errors/line_directive_01.f90"
+asr = true
+asr_preprocess = true
+
+[[test]]
+filename = "errors/line_directive_02.f90"
+options = "--continue-compilation"
+asr = true
+asr_preprocess = true
+
+[[test]]
+filename = "errors/line_directive_03.f90"
+run = true
+
+[[test]]
+filename = "errors/line_directive_04.f90"
+run = true
+
+[[test]]
+filename = "errors/line_directive_05.f90"
+run_with_dbg = true
+
+[[test]]
+filename = "errors/line_directive_06.f90"
+asr = true
+asr_preprocess = true
+
+[[test]]
+filename = "errors/line_directive_07.f90"
+asr = true
+asr_preprocess = true
+
+[[test]]
 filename = "warnings/cpp_warn1.f90"
 asr_preprocess = true
 
@@ -673,6 +832,15 @@ asr_preprocess = true
 
 [[test]]
 filename = "warnings/cpp_warn3.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "warnings/cpp_warn4.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "../integration_tests/cpp_pre_100.f90"
+ast = true
 asr_preprocess = true
 
 [[test]]
@@ -696,7 +864,68 @@ filename = "errors/cpp_include_err5.f90"
 asr_preprocess = true
 
 [[test]]
+filename = "errors/cpp_err100.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "errors/cpp_err101.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "errors/cpp_err102.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "errors/cpp_preprocess_only_err1.f90"
+run = true
+options = "-E"
+
+[[test]]
+filename = "warnings/cpp_preprocess_only_warn1.f90"
+run = true
+options = "-E"
+
+[[test]]
+filename = "warnings/cpp_preprocess_only_warn2.f90"
+run = true
+options = "-E --no-warnings"
+
+[[test]]
+filename = "cpp_preprocess_only_lines1.F90"
+run = true
+options = "-E"
+
+[[test]]
+filename = "cpp_preprocess_only_lines2.F90"
+run = true
+options = "-E"
+
+[[test]]
+filename = "cpp_preprocess_only_lines3.F"
+run = true
+options = "--fixed-form -E"
+
+[[test]]
+filename = "cpp_preprocess_only_crlf1.f90"
+run = true
+options = "--cpp -E"
+
+[[test]]
+filename = "cpp_preprocess_only_lines4.F90"
+run = true
+options = "-E"
+
+[[test]]
 filename = "warnings/cpp_include_warn1.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "warnings/cpp_include_warn2.f"
+asr_preprocess = true
+options = "--fixed-form"
+
+[[test]]
+filename = "warnings/cpp_include_warn3.f90"
 asr_preprocess = true
 
 [[test]]
@@ -749,6 +978,10 @@ asr = true
 
 [[test]]
 filename = "warnings/preprocess_01.f90"
+asr = true
+
+[[test]]
+filename = "warnings/preprocess_02.f90"
 asr = true
 
 [[test]]
@@ -1693,6 +1926,35 @@ tokens = true
 [[test]]
 filename = "show_tokens_01.f90"
 tokens = true
+
+# A #ifdef/#endif on the last lines: the warnings point at the original lines.
+[[test]]
+filename = "show_tokens_02.f90"
+tokens = true
+
+# A warning after a Fortran include points at the original line.
+[[test]]
+filename = "show_tokens_03.f90"
+tokens = true
+
+# --show-tokens and --show-prescan preprocess with --cpp, like --show-ast.
+[[test]]
+filename = "show_tokens_cpp_01.F90"
+tokens = true
+prescan = true
+options = "--cpp"
+
+[[test]]
+filename = "show_tokens_cpp_02.F"
+tokens = true
+prescan = true
+options = "--fixed-form --cpp"
+
+# The error after macro expansion points at the original line and column.
+[[test]]
+filename = "show_tokens_cpp_03.F90"
+tokens = true
+options = "--cpp"
 
 [[test]]
 filename = "derived_type1.f90"
@@ -3520,6 +3782,14 @@ filename = "fixed_form_line_limit.f"
 ast = true
 
 [[test]]
+filename = "fixed_form_directive1.f"
+ast = true
+
+[[test]]
+filename = "../integration_tests/fixed_form_directive_02.f90"
+ast_fixed_form = true
+
+[[test]]
 filename = "../integration_tests/format_03.f"
 ast = true
 
@@ -3915,7 +4185,7 @@ options = "--implicit-interface --implicit-typing"
 [[test]]
 filename = "errors/implicit_none_host_01.f90"
 semantics_only_cc = true
-options = "--implicit-typing"
+options = "--std=f23"
 
 [[test]]
 filename = "errors/namelist_implicit_type_01.f90"
@@ -6986,6 +7256,12 @@ line = 3
 column = 15
 options = "--fixed-form"
 
+[[test]]
+filename = "collect_occurence7.f90"
+rename_symbol = true
+line = 1
+column = 43
+
 
 [[test]]
 filename = "../integration_tests/multiple_objects_args.f90"
@@ -7053,6 +7329,29 @@ filename = "lookup_name4.f90"
 lookup_name = true
 line = 22
 column = 18
+
+[[test]]
+filename = "lookup_name5.F90"
+lookup_name = true
+rename_symbol = true
+line = 7
+column = 10
+options = "--cpp"
+
+[[test]]
+filename = "lookup_name6.F90"
+lookup_name = true
+rename_symbol = true
+line = 5
+column = 10
+options = "--cpp"
+
+[[test]]
+filename = "lookup_name7.F90"
+lookup_name = true
+line = 4
+column = 11
+options = "--cpp -DYY=y"
 
 [[test]]
 filename = "errors/func_parameter_type.f90"
@@ -7202,6 +7501,14 @@ asr_preprocess = true
 
 [[test]]
 filename = "errors/unterminated_comment_03.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "errors/unterminated_comment_04.f90"
+asr_preprocess = true
+
+[[test]]
+filename = "errors/unterminated_comment_05.f90"
 asr_preprocess = true
 
 [[test]]

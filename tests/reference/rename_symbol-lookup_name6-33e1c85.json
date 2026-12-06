@@ -1,0 +1,13 @@
+{
+    "basename": "rename_symbol-lookup_name6-33e1c85",
+    "cmd": "lfortran --rename-symbol --no-color {infile} -o {outfile}",
+    "infile": "tests/lookup_name6.F90",
+    "infile_hash": "317f4189e5d3f46cfe08e0aa12d1f28cf295dafcbcc3af551161fe05",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": "rename_symbol-lookup_name6-33e1c85.stdout",
+    "stdout_hash": "5f99b0ebc94cf4f0b073067cba1bca1ce8afbe9a054cb00706019432",
+    "stderr": null,
+    "stderr_hash": null,
+    "returncode": 0
+}

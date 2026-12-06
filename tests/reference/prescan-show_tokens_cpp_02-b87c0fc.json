@@ -1,0 +1,13 @@
+{
+    "basename": "prescan-show_tokens_cpp_02-b87c0fc",
+    "cmd": "lfortran --no-color --show-prescan {infile} -o {outfile}",
+    "infile": "tests/show_tokens_cpp_02.F",
+    "infile_hash": "7c81b501c11b2bad59ff95603b0a662cf166e15570e024b01887b1dc",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": "prescan-show_tokens_cpp_02-b87c0fc.stdout",
+    "stdout_hash": "c7cc5ffb3fd11adc127470a3f8217c861fe62f8be08742e0bdf2e032",
+    "stderr": null,
+    "stderr_hash": null,
+    "returncode": 0
+}

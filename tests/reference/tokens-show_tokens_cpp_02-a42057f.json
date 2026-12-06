@@ -1,0 +1,13 @@
+{
+    "basename": "tokens-show_tokens_cpp_02-a42057f",
+    "cmd": "lfortran --no-color --show-tokens {infile} -o {outfile}",
+    "infile": "tests/show_tokens_cpp_02.F",
+    "infile_hash": "7c81b501c11b2bad59ff95603b0a662cf166e15570e024b01887b1dc",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": "tokens-show_tokens_cpp_02-a42057f.stdout",
+    "stdout_hash": "d533ddbc7f1a1d31e1523190d95e13ceaf7a748012adf0b38fb7a255",
+    "stderr": null,
+    "stderr_hash": null,
+    "returncode": 0
+}

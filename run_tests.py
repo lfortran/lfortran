@@ -33,6 +33,7 @@ def single_test(test: Dict, verbose: bool, no_llvm: bool, skip_run_with_dbg: boo
     filename = test["filename"]
     show_verbose = "" if not verbose else "-v"
     tokens = is_included("tokens")
+    prescan = is_included("prescan")
     ast = is_included("ast")
     ast_indent = is_included("ast_indent")
     ast_disable_style_suggestion = is_included("ast_disable_style_suggestion")
@@ -174,6 +175,15 @@ def single_test(test: Dict, verbose: bool, no_llvm: bool, skip_run_with_dbg: boo
             filename,
             "tokens",
             "lfortran --no-color --show-tokens {infile} -o {outfile}",
+            filename,
+            update_reference,
+            verify_hash,
+            extra_args)
+    if prescan:
+        run_test(
+            filename,
+            "prescan",
+            "lfortran --no-color --show-prescan {infile} -o {outfile}",
             filename,
             update_reference,
             verify_hash,

@@ -1,0 +1,13 @@
+{
+    "basename": "lookup_name-lookup_name6-ae6722b",
+    "cmd": "lfortran --lookup-name --no-color {infile} -o {outfile}",
+    "infile": "tests/lookup_name6.F90",
+    "infile_hash": "317f4189e5d3f46cfe08e0aa12d1f28cf295dafcbcc3af551161fe05",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": "lookup_name-lookup_name6-ae6722b.stdout",
+    "stdout_hash": "945738ead470a239faa6e330a10997aeadc5a96b45633181c3b1ce4e",
+    "stderr": null,
+    "stderr_hash": null,
+    "returncode": 0
+}

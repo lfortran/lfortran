@@ -30,9 +30,11 @@ namespace LCompilers {
         * in the entry block of its function, where a recursive procedure
         * pays for it in every invocation.
         */
-        constexpr uint64_t MAX_STACK_ARRAY_SIZE = 4 * 1024 - 1;
+        constexpr uint64_t MAX_STACK_ARRAY_SIZE = 32 * 1024;
 
         llvm::Value* lfortran_malloc(llvm::LLVMContext &context, llvm::Module &module,
+                llvm::IRBuilder<> &builder, llvm::Value* arg_size);
+        llvm::Value* lfortran_arena_alloc(llvm::LLVMContext &context, llvm::Module &module,
                 llvm::IRBuilder<> &builder, llvm::Value* arg_size);
         llvm::Value* lfortran_realloc(llvm::LLVMContext &context, llvm::Module &module,
                 llvm::IRBuilder<> &builder, llvm::Value* ptr, llvm::Value* arg_size);
@@ -149,7 +151,8 @@ namespace LCompilers {
                 void fill_array_details(
                     llvm::Type* arr_ty, llvm::Value* arr, llvm::Type* llvm_data_type, int n_dims,
                     std::vector<std::pair<llvm::Value*, llvm::Value*>>& llvm_dims,
-                    llvm::Module* module, bool reserve_data_memory=true) = 0;
+                    llvm::Module* module, bool reserve_data_memory=true,
+                    bool use_arena=false) = 0;
 
                 virtual
                 void fill_array_details(ASR::expr_t* src_expr, ASR::symbol_t* dest_type_declaration,
@@ -256,6 +259,15 @@ namespace LCompilers {
                 */
                 virtual
                 llvm::Value* get_offset(llvm::Type* type, llvm::Value* dim_des, bool load=true) = 0;
+
+                virtual
+                llvm::Value* get_folded_offset(llvm::Type* type, llvm::Value* arr, bool load=true) = 0;
+
+                virtual
+                void update_folded_offset(llvm::Type* type, llvm::Value* arr, int n_dims) = 0;
+
+                virtual
+                void update_folded_offset_dynamic(llvm::Type* type, llvm::Value* arr, llvm::Value* n_dims) = 0;
 
                 /*
                 * Returns lower bound in the input
@@ -457,8 +469,9 @@ namespace LCompilers {
                 static constexpr int FIELD_TYPE        = 4;  // i8
                 static constexpr int FIELD_ATTRIBUTE   = 5;  // i8
                 static constexpr int FIELD_EXTRA       = 6;  // i8 (reserved)
-                static constexpr int FIELD_OFFSET      = 7;  // i64
-                static constexpr int FIELD_DIMS        = 8;  // [rank x {i64,i64,i64}]
+                static constexpr int FIELD_OFFSET        = 7;  // i64
+                static constexpr int FIELD_FOLDED_OFFSET = 8;  // i64: offset - sum(lbound_k * stride_k)
+                static constexpr int FIELD_DIMS          = 9;  // [rank x {i64,i64,i64}]
 
                 llvm::Type* index_type;  // always i64 for descriptor indices
                 llvm::StructType* dim_des;
@@ -528,7 +541,8 @@ namespace LCompilers {
                 void fill_array_details(
                     llvm::Type* arr_ty, llvm::Value* arr, llvm::Type* llvm_data_type, int n_dims,
                     std::vector<std::pair<llvm::Value*, llvm::Value*>>& llvm_dims,
-                    llvm::Module* module, bool reserve_data_memory=true);
+                    llvm::Module* module, bool reserve_data_memory=true,
+                    bool use_arena=false);
 
                 virtual
                 void fill_array_details(ASR::expr_t* src_expr, ASR::symbol_t* dest_type_declaration,
@@ -609,6 +623,15 @@ namespace LCompilers {
 
                 virtual
                 llvm::Value* get_offset(llvm::Type* type, llvm::Value* dim_des, bool load=true);
+
+                virtual
+                llvm::Value* get_folded_offset(llvm::Type* type, llvm::Value* arr, bool load=true);
+
+                virtual
+                void update_folded_offset(llvm::Type* type, llvm::Value* arr, int n_dims);
+
+                virtual
+                void update_folded_offset_dynamic(llvm::Type* type, llvm::Value* arr, llvm::Value* n_dims);
 
                 virtual
                 llvm::Value* get_lower_bound(llvm::Value* dim_des, bool load=true);

@@ -375,13 +375,16 @@ void associate_maybe_absent_target_with_pointer(Allocator& al,
         return;
     }
     ASR::expr_t* target = ASRUtils::get_past_array_physical_cast(call_arg.m_value);
-    // `is_present` is the presence of the optional dummy the actual names
-    LCOMPILERS_ASSERT(ASR::is_a<ASR::Var_t>(*target));
+    // Only an array target is handled. A scalar one may be wrapped in
+    // another cast, such as the physical cast of a character dummy of a
+    // bind(C) procedure, and the pointer dummy is associated with it as is.
     ASR::ttype_t* target_type = ASRUtils::expr_type(target);
     if( !ASRUtils::is_array(target_type) || ASRUtils::is_pointer(target_type) ||
             ASRUtils::is_allocatable(target_type) ) {
         return;
     }
+    // `is_present` is the presence of the optional dummy the actual names
+    LCOMPILERS_ASSERT(ASR::is_a<ASR::Var_t>(*target));
     const Location& loc = call_arg.loc;
     // An assumed-length `character(len=*)` target gives the local temporary
     // a deferred length instead
@@ -405,6 +408,66 @@ void associate_maybe_absent_target_with_pointer(Allocator& al,
         {ASRUtils::STMT(ASR::make_Associate_t(al, loc, pointer_variable, target,
             ASR::pointer_bounds_formType::NoPointerBounds))},
         absent_body));
+    call_arg.m_value = pointer_variable;
+}
+
+// An absent optional dummy of a bind(C) procedure is a null pointer, and
+// there is no storage behind it. A scalar dummy that the call reads by value
+// (a VALUE dummy, or an intent(in) type(c_ptr) dummy without TARGET) would
+// be read through that pointer before the call, so `call_arg`, which names
+// the optional dummy of the bind(C) procedure, is replaced by a temporary
+// pointer that is associated with it when it is present and with a local
+// placeholder otherwise:
+//     if (is_present) then
+//         tmp => x
+//     else
+//         tmp => placeholder
+//     end if
+// The call reads `x` through `tmp` at each evaluation. As in
+// associate_maybe_absent_target_with_pointer, the association depends only
+// on `x`, so it can precede the statement, even one that evaluates the call
+// several times, such as a DO WHILE whose condition calls it. The callee
+// does not reference the placeholder when the dummy is absent.
+void associate_maybe_absent_bindc_dummy_for_value(Allocator& al,
+        ASR::call_arg_t& call_arg, ASR::Variable_t* dummy,
+        ASR::expr_t* is_present, SymbolTable* scope,
+        Vec<ASR::stmt_t*>& pass_result) {
+    ASR::ttype_t* dummy_type = dummy->m_type;
+    bool is_read_by_value = dummy->m_value_attr ||
+        (ASR::is_a<ASR::CPtr_t>(*dummy_type) &&
+         dummy->m_intent == ASR::intentType::In && !dummy->m_target_attr);
+    if( call_arg.m_value == nullptr || !is_read_by_value ||
+            ASRUtils::is_array(dummy_type) || ASRUtils::is_pointer(dummy_type) ||
+            ASRUtils::is_allocatable(dummy_type) ||
+            !ASR::is_a<ASR::Var_t>(*call_arg.m_value) ) {
+        return;
+    }
+    ASR::expr_t* target = call_arg.m_value;
+    ASR::ttype_t* target_type = ASRUtils::expr_type(target);
+    if( ASRUtils::is_array(target_type) || ASRUtils::is_pointer(target_type) ||
+            ASRUtils::is_allocatable(target_type) ||
+            ASRUtils::is_character(*target_type) ) {
+        return;
+    }
+    const Location& loc = call_arg.loc;
+    ASR::symbol_t* type_declaration = ASRUtils::EXPR2VAR(target)->m_type_declaration;
+    std::string pointer_name = scope->get_unique_name(
+        "__libasr_created_optional_value_pointer_");
+    ASR::expr_t* pointer_variable = PassUtils::create_auxiliary_variable(loc,
+        pointer_name, al, scope, ASRUtils::make_Pointer_t_util(al, loc,
+            ASRUtils::duplicate_type(al, target_type)),
+        ASR::intentType::Local, type_declaration, target);
+    std::string placeholder_name = scope->get_unique_name(
+        "__libasr_created_optional_value_placeholder_");
+    ASR::expr_t* placeholder = PassUtils::create_auxiliary_variable(loc,
+        placeholder_name, al, scope, ASRUtils::duplicate_type(al, target_type),
+        ASR::intentType::Local, type_declaration, target);
+    ASRUtils::ASRBuilder builder(al, loc);
+    pass_result.push_back(al, builder.If(is_present,
+        {ASRUtils::STMT(ASR::make_Associate_t(al, loc, pointer_variable, target,
+            ASR::pointer_bounds_formType::NoPointerBounds))},
+        {ASRUtils::STMT(ASR::make_Associate_t(al, loc, pointer_variable, placeholder,
+            ASR::pointer_bounds_formType::NoPointerBounds))}));
     call_arg.m_value = pointer_variable;
 }
 
@@ -689,6 +752,8 @@ bool fill_new_args(Vec<ASR::call_arg_t>& new_args, Allocator& al,
             // Whether `is_present` is the presence of an optional dummy of
             // an owning function, which the actual names
             bool is_present_of_owning_dummy = false;
+            // Whether that dummy is an optional dummy of a bind(C) procedure
+            bool is_present_of_bindc_dummy = false;
             if( i >= (int)x.n_args || x.m_args[i].m_value == nullptr ) {
                 is_present = ASRUtils::EXPR(ASR::make_LogicalConstant_t(
                     al, x.m_args[0].loc, false, logical_t));
@@ -698,6 +763,13 @@ bool fill_new_args(Vec<ASR::call_arg_t>& new_args, Allocator& al,
                     bool k_found = false;
                     ASR::expr_t* original_expr =
                         forwarded_optional_base(x.m_args[i].m_value);
+                    // A character dummy of a bind(C) procedure is passed on
+                    // to a character dummy of another procedure through a
+                    // physical cast
+                    if( ASR::is_a<ASR::StringPhysicalCast_t>(*original_expr) ) {
+                        original_expr = ASR::down_cast<ASR::StringPhysicalCast_t>(
+                            original_expr)->m_arg;
+                    }
                     for( k = 0; k < owning_function->n_args; k++ ) {
                         if( ASR::is_a<ASR::Var_t>(*original_expr) && ASR::down_cast<ASR::Var_t>(owning_function->m_args[k])->m_v ==
                             ASR::down_cast<ASR::Var_t>(original_expr)->m_v ) {
@@ -711,6 +783,27 @@ bool fill_new_args(Vec<ASR::call_arg_t>& new_args, Allocator& al,
                                 != sym2optionalargidx[&(owning_function->base)].end() ) {
                         is_present = owning_function->m_args[k + 1];
                         is_present_of_owning_dummy = true;
+                    } else if( k_found &&
+                            ASRUtils::get_FunctionType(owning_function)->m_abi ==
+                                ASR::abiType::BindC &&
+                            ASR::is_a<ASR::Variable_t>(*ASR::down_cast<ASR::Var_t>(
+                                owning_function->m_args[k])->m_v) &&
+                            ASRUtils::EXPR2VAR(owning_function->m_args[k])->m_presence ==
+                                ASR::presenceType::Optional ) {
+                        // An optional dummy of a bind(c) procedure has no
+                        // presence argument: it is absent when its pointer
+                        // is null, which present() checks.
+                        Vec<ASR::expr_t*> present_args;
+                        present_args.reserve(al, 1);
+                        present_args.push_back(al, ASRUtils::EXPR(ASR::make_Var_t(al,
+                            x.m_args[i].loc, ASR::down_cast<ASR::Var_t>(
+                                owning_function->m_args[k])->m_v)));
+                        is_present = ASRUtils::EXPR(ASR::make_IntrinsicElementalFunction_t(
+                            al, x.m_args[i].loc,
+                            static_cast<int64_t>(ASRUtils::IntrinsicElementalFunctions::Present),
+                            present_args.p, present_args.n, 0, logical_t, nullptr));
+                        is_present_of_owning_dummy = true;
+                        is_present_of_bindc_dummy = true;
                     }
                     if( k_found ) {
                         break;
@@ -742,6 +835,10 @@ bool fill_new_args(Vec<ASR::call_arg_t>& new_args, Allocator& al,
             }
             if( is_present_of_owning_dummy ) {
                 associate_maybe_absent_target_with_pointer(al, new_args.p[new_args.n - 1],
+                    func_arg_j, is_present, scope, pass_result);
+            }
+            if( is_present_of_bindc_dummy ) {
+                associate_maybe_absent_bindc_dummy_for_value(al, new_args.p[new_args.n - 1],
                     func_arg_j, is_present, scope, pass_result);
             }
             ASR::call_arg_t present_arg;

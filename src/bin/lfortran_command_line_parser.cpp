@@ -275,6 +275,8 @@ namespace LCompilers::CommandLineInterface {
         bool disable_error_banner = false;
         bool disable_realloc_lhs = false;
         std::string fpe_traps_str;
+        std::vector<std::string> defines;
+        std::vector<std::string> undefines;
 
         // Standard options compatible with gfortran, gcc or clang
         // We follow the established conventions
@@ -295,7 +297,8 @@ namespace LCompilers::CommandLineInterface {
         app.add_option("-I", compiler_options.po.include_dirs, "Include path")->allow_extra_args(false);
         app.add_option("-J", compiler_options.po.mod_files_dir, "Where to save mod files");
         app.add_flag("-g", compiler_options.emit_debug_info, "Compile with debugging information");
-        app.add_option("-D", compiler_options.c_preprocessor_defines, "Define <macro>=<value> (or 1 if <value> omitted)")->allow_extra_args(false);
+        CLI::Option *define_option = app.add_option("-D", defines, "Define <macro>=<value> (or 1 if <value> omitted)")->allow_extra_args(false);
+        CLI::Option *undefine_option = app.add_option("-U", undefines, "Undefine <macro>; -D and -U options apply in command line order")->allow_extra_args(false);
         app.add_flag("--version", opts.arg_version, "Display compiler version information");
         app.add_option("-W", opts.linker_flags, "Linker flags")->allow_extra_args(false);
         app.add_option("-f", opts.f_flags, "All `-f*` flags (only -fPIC, -fPIE, -fdefault-integer-8, -fdefault-real-8 & -fdefault-double-8 supported for now)")->allow_extra_args(false);
@@ -480,6 +483,20 @@ namespace LCompilers::CommandLineInterface {
             app.parse(argc, argv);
         } else {
             app.parse(args);
+        }
+
+        // Keep the -D and -U options in command line order, which the
+        // parse order has: one entry per option value
+        size_t n_defines = 0;
+        size_t n_undefines = 0;
+        for (const CLI::Option *option : app.parse_order()) {
+            if (option == define_option) {
+                compiler_options.c_preprocessor_macro_options.push_back(
+                    {false, defines[n_defines++]});
+            } else if (option == undefine_option) {
+                compiler_options.c_preprocessor_macro_options.push_back(
+                    {true, undefines[n_undefines++]});
+            }
         }
 
         if (!opts.emscripten_settings.empty()

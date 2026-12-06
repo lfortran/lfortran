@@ -34,6 +34,20 @@ namespace LCompilers {
             return builder.CreateCall(fn, {allocator, arg_size});
         }
 
+        llvm::Value* lfortran_arena_alloc(llvm::LLVMContext &context, llvm::Module &module,
+                llvm::IRBuilder<> &builder, llvm::Value* arg_size) {
+            std::string func_name = "_lfortran_arena_alloc";
+            llvm::Type* i8_ptr_type = llvm::Type::getInt8Ty(context)->getPointerTo();
+            llvm::Type* i64_type = llvm::Type::getInt64Ty(context);
+            llvm::Function *fn = LLVM::get_or_declare_function(module, func_name,
+                    i8_ptr_type, {i64_type});
+            fn->setDoesNotThrow();
+            if (arg_size->getType() != i64_type) {
+                arg_size = builder.CreateSExt(arg_size, i64_type);
+            }
+            return builder.CreateCall(fn, {arg_size});
+        }
+
         llvm::Value* lfortran_realloc(llvm::LLVMContext &context, llvm::Module &module,
                 llvm::IRBuilder<> &builder, llvm::Value* ptr, llvm::Value* arg_size) {
             std::string func_name = "_lfortran_realloc_alloc";
@@ -231,8 +245,9 @@ namespace LCompilers {
             // 4: type        (i8)            - CFI_type_t
             // 5: attribute   (i8)            - CFI_attribute_t
             // 6: extra       (i8)            - reserved byte
-            // 7: offset      (i64)           - linear offset
-            // 8: dim[n_dims] ([n_dims x {i64,i64,i64}]) - rank-sized trailing array
+            // 7: offset        (i64)           - linear offset
+            // 8: folded_offset (i64)           - offset - sum(lbound_k * stride_k)
+            // 9: dim[n_dims]   ([n_dims x {i64,i64,i64}]) - rank-sized trailing array
             array_type_vec = {  el_type->getPointerTo(),                        // 0: base_addr
                                 llvm::Type::getInt64Ty(context),                // 1: elem_len
                                 llvm::Type::getInt32Ty(context),                // 2: version
@@ -241,7 +256,8 @@ namespace LCompilers {
                                 llvm::Type::getInt8Ty(context),                 // 5: attribute
                                 llvm::Type::getInt8Ty(context),                 // 6: extra
                                 llvm::Type::getInt64Ty(context),                // 7: offset
-                                llvm::ArrayType::get(dim_des, n_dims)  };       // 8: dim[n_dims]
+                                llvm::Type::getInt64Ty(context),                // 8: folded_offset
+                                llvm::ArrayType::get(dim_des, n_dims)  };       // 9: dim[n_dims]
             llvm::StructType* new_array_type = llvm::StructType::create(
                 context, array_type_vec, "array." + std::to_string(n_dims));
             tkr2array[array_key] = std::make_pair(new_array_type, el_type);
@@ -276,7 +292,8 @@ namespace LCompilers {
                 llvm::Type::getInt8Ty(context),                 // 5: attribute
                 llvm::Type::getInt8Ty(context),                 // 6: extra
                 llvm::Type::getInt64Ty(context),                // 7: offset
-                llvm::ArrayType::get(dim_des, n_dims)           // 8: dim[n_dims]
+                llvm::Type::getInt64Ty(context),                // 8: folded_offset
+                llvm::ArrayType::get(dim_des, n_dims)           // 9: dim[n_dims]
             };
             llvm::StructType* new_type = llvm::StructType::create(
                 context, array_type_vec, "array." + std::to_string(n_dims));
@@ -370,13 +387,14 @@ namespace LCompilers {
         void SimpleCMODescriptor::fill_array_details(
         llvm::Type* arr_ty, llvm::Value* arr, llvm::Type* llvm_data_type, int n_dims,
         std::vector<std::pair<llvm::Value*, llvm::Value*>>& llvm_dims,
-        llvm::Module* module, bool reserve_data_memory) {
+        llvm::Module* module, bool reserve_data_memory, bool use_arena) {
             unsigned index_bit_width = index_type->getIntegerBitWidth();
             llvm::Value* offset_val = llvm_utils->create_gep2(arr_ty, arr, FIELD_OFFSET);
             builder->CreateStore(llvm::ConstantInt::get(context, llvm::APInt(index_bit_width, 0)), offset_val);
             set_rank(arr_ty, arr, llvm::ConstantInt::get(context, llvm::APInt(32, n_dims)));
             llvm::Value* dim_des_val = get_pointer_to_dimension_descriptor_array(arr_ty, arr);
             llvm::Value* prod = llvm::ConstantInt::get(context, llvm::APInt(index_bit_width, 1));
+            llvm::Value* folded = llvm::ConstantInt::get(context, llvm::APInt(index_bit_width, 0));
             for( int r = 0; r < n_dims; r++ ) {
                 llvm::Value* dim_val = llvm_utils->create_ptr_gep2(dim_des, dim_des_val, r);
                 llvm::Value* s_val = llvm_utils->create_gep2(dim_des, dim_val, DIM_STRIDE);
@@ -391,8 +409,10 @@ namespace LCompilers {
                 builder->CreateStore(prod, s_val);
                 builder->CreateStore(first, l_val);
                 builder->CreateStore(dim_size, dim_size_ptr);
+                folded = builder->CreateSub(folded, builder->CreateMul(first, prod));
                 prod = builder->CreateMul(prod, dim_size);
             }
+            builder->CreateStore(folded, get_folded_offset(arr_ty, arr, false));
 
             if( !reserve_data_memory ) {
                 return ;
@@ -409,8 +429,10 @@ namespace LCompilers {
                 builder->CreateStore(builder->CreateMul(
                     llvm_utils->CreateLoad2(index_type, llvm_size),
                     llvm::ConstantInt::get(context, llvm::APInt(index_bit_width, size))), llvm_size);
-                llvm::Value* arr_first_i8 = lfortran_malloc(
-                    context, *module, *builder, llvm_utils->CreateLoad2(index_type, llvm_size));
+                llvm::Value* alloc_bytes = llvm_utils->CreateLoad2(index_type, llvm_size);
+                llvm::Value* arr_first_i8 = use_arena
+                    ? lfortran_arena_alloc(context, *module, *builder, alloc_bytes)
+                    : lfortran_malloc(context, *module, *builder, alloc_bytes);
                 arr_first = builder->CreateBitCast(
                     arr_first_i8, llvm_data_type->getPointerTo());
             } else {
@@ -433,6 +455,8 @@ namespace LCompilers {
 
             llvm::Value* source_offset_val = this->get_offset(source_array_type, source);
             builder->CreateStore(source_offset_val, this->get_offset(dest_array_type, destination, false));
+            llvm::Value* source_folded_val = this->get_folded_offset(source_array_type, source);
+            builder->CreateStore(source_folded_val, this->get_folded_offset(dest_array_type, destination, false));
 
             llvm::Value* source_rank = this->get_rank(source_array_type, source, false);
             this->set_rank(dest_array_type, destination, source_rank);
@@ -479,6 +503,7 @@ namespace LCompilers {
             set_rank(arr_type, arr, llvm::ConstantInt::get(context, llvm::APInt(32, n_dims)));
             llvm::Value* dim_des_val = get_pointer_to_dimension_descriptor_array(arr_type, arr);
             llvm::Value* prod = llvm::ConstantInt::get(context, llvm::APInt(index_bit_width, 1));
+            llvm::Value* folded = llvm::ConstantInt::get(context, llvm::APInt(index_bit_width, 0));
             for( int r = 0; r < n_dims; r++ ) {
                 llvm::Value* dim_val = llvm_utils->create_ptr_gep2(dim_des, dim_des_val, r);
                 llvm::Value* s_val = llvm_utils->create_gep2(dim_des, dim_val, DIM_STRIDE);
@@ -493,8 +518,10 @@ namespace LCompilers {
                 builder->CreateStore(prod, s_val);
                 builder->CreateStore(first, l_val);
                 builder->CreateStore(dim_size, dim_size_ptr);
+                folded = builder->CreateSub(folded, builder->CreateMul(first, prod));
                 prod = builder->CreateMul(prod, dim_size);
             }
+            builder->CreateStore(folded, get_folded_offset(arr_type, arr, false));
             llvm::Value* ptr2firstptr = get_pointer_to_data(arr_type, arr);
 
             // Handle special allocation for strings. All Other types are handled the same.
@@ -587,6 +614,8 @@ namespace LCompilers {
             }
 
             set_rank(type, arr, llvm::ConstantInt::get(context, llvm::APInt(32, n_dims)));
+            builder->CreateStore(llvm::ConstantInt::get(context, llvm::APInt(index_bit_width, 0)),
+                get_folded_offset(type, arr, false));
         }
 
         void SimpleCMODescriptor::reset_array_details(
@@ -599,6 +628,7 @@ namespace LCompilers {
             set_rank(type, arr, llvm::ConstantInt::get(context, llvm::APInt(32, n_dims)));
             llvm::Value* dim_des_val = this->get_pointer_to_dimension_descriptor_array(type, arr);
             llvm::Value* source_dim_des_arr = this->get_pointer_to_dimension_descriptor_array(type, source_arr);
+            llvm::Value* folded = llvm::ConstantInt::get(context, llvm::APInt(index_bit_width, 0));
             for( int r = 0; r < n_dims; r++ ) {
                 llvm::Value* dim_val = llvm_utils->create_ptr_gep2(dim_des, dim_des_val, r);
                 llvm::Value* s_val = llvm_utils->create_gep2(dim_des, dim_val, DIM_STRIDE);
@@ -608,11 +638,14 @@ namespace LCompilers {
                 builder->CreateStore(stride, s_val);
                 llvm::Value* l_val = llvm_utils->create_gep2(dim_des, dim_val, DIM_LOWER_BOUND);
                 llvm::Value* dim_size_ptr = llvm_utils->create_gep2(dim_des, dim_val, DIM_EXTENT);
+                llvm::Value* lb_val = nullptr;
                 if( lbs[r] == nullptr ) {
-                    builder->CreateStore(llvm::ConstantInt::get(context, llvm::APInt(index_bit_width, 1)), l_val);
+                    lb_val = llvm::ConstantInt::get(context, llvm::APInt(index_bit_width, 1));
                 } else {
-                    builder->CreateStore(builder->CreateSExtOrTrunc(load_if_pointer(lbs[r], index_type, builder, llvm_utils), index_type), l_val);
+                    lb_val = builder->CreateSExtOrTrunc(load_if_pointer(lbs[r], index_type, builder, llvm_utils), index_type);
                 }
+                builder->CreateStore(lb_val, l_val);
+                folded = builder->CreateSub(folded, builder->CreateMul(lb_val, stride));
                 if( lengths[r] == nullptr ) {
                     llvm::Value* dim_size = this->get_dimension_size(
                     this->get_pointer_to_dimension_descriptor(source_dim_des_arr,
@@ -622,6 +655,7 @@ namespace LCompilers {
                     builder->CreateStore(builder->CreateSExtOrTrunc(load_if_pointer(lengths[r], index_type, builder, llvm_utils), index_type), dim_size_ptr);
                 }
             }
+            builder->CreateStore(folded, get_folded_offset(type, arr, false));
         }
 
         void SimpleCMODescriptor::reset_array_details(llvm::Type* type, llvm::Value* arr, llvm::Type* const source_arr_type, llvm::Value* source_arr, int n_dims) {
@@ -631,6 +665,7 @@ namespace LCompilers {
             set_rank(type, arr, llvm::ConstantInt::get(context, llvm::APInt(32, n_dims)));
             llvm::Value* dim_des_val = get_pointer_to_dimension_descriptor_array(type, arr);
             llvm::Value* source_dim_des_arr = this->get_pointer_to_dimension_descriptor_array(source_arr_type, source_arr);
+            llvm::Value* folded = llvm::ConstantInt::get(context, llvm::APInt(index_bit_width, 0));
             for( int r = 0; r < n_dims; r++ ) {
                 llvm::Value* dim_val = llvm_utils->create_ptr_gep2(dim_des, dim_des_val, r);
                 llvm::Value* s_val = llvm_utils->create_gep2(dim_des, dim_val, DIM_STRIDE);
@@ -646,9 +681,11 @@ namespace LCompilers {
                 // an assumed-shape array was forwarded through a chain of calls.
                 llvm::Value* lower_bound = this->get_lower_bound(source_dim_des);
                 builder->CreateStore(lower_bound, l_val);
+                folded = builder->CreateSub(folded, builder->CreateMul(lower_bound, stride));
                 llvm::Value* dim_size = this->get_dimension_size(source_dim_des);
                 builder->CreateStore(dim_size, dim_size_ptr);
             }
+            builder->CreateStore(folded, get_folded_offset(type, arr, false));
         }
 
         llvm::Value* SimpleCMODescriptor::get_array_section_base(
@@ -737,6 +774,7 @@ namespace LCompilers {
                 get_offset(target_type_llvm, target, false));
             llvm::Value* value_dim_des_array = get_pointer_to_dimension_descriptor_array(value_type_llvm, value_desc);
             llvm::Value* target_dim_des_array = get_pointer_to_dimension_descriptor_array(target_type_llvm, target);
+            llvm::Value* folded = llvm::ConstantInt::get(context, llvm::APInt(index_bit_width, 0));
             int j = 0;
             for( int i = 0; i < value_rank; i++ ) {
                 if( ds[i] != nullptr ) {
@@ -761,13 +799,15 @@ namespace LCompilers {
                     llvm::Value* target_dim_des = llvm_utils->create_ptr_gep2(dim_des, target_dim_des_array, j);
                     llvm::Value* value_stride = get_stride(value_dim_des, true);
                     llvm::Value* target_stride = get_stride(target_dim_des, false);
-                    builder->CreateStore(builder->CreateMul(value_stride, builder->CreateSExtOrTrunc(
-                        load_if_pointer(ds[i], index_type, builder, llvm_utils), index_type)), target_stride);
+                    llvm::Value* new_stride = builder->CreateMul(value_stride, builder->CreateSExtOrTrunc(
+                        load_if_pointer(ds[i], index_type, builder, llvm_utils), index_type));
+                    builder->CreateStore(new_stride, target_stride);
                     // Diverges from LPython, 0 should be stored there.
                     builder->CreateStore(llvm::ConstantInt::get(context, llvm::APInt(index_bit_width, 1)),
                                          get_lower_bound(target_dim_des, false));
                     builder->CreateStore(dim_length,
                                          get_dimension_size(target_dim_des, false));
+                    folded = builder->CreateSub(folded, new_stride);
                     j++;
                     }
                 }
@@ -776,6 +816,7 @@ namespace LCompilers {
             set_rank(target_type_llvm, target,
                 llvm::ConstantInt::get(llvm::Type::getInt32Ty(context),
                                        llvm::APInt(32, target_rank)));
+            builder->CreateStore(folded, get_folded_offset(target_type_llvm, target, false));
         }
 
         void SimpleCMODescriptor::fill_descriptor_for_array_section_data_only(
@@ -831,6 +872,7 @@ namespace LCompilers {
                 get_offset(target_type_llvm,target, false));
 
             llvm::Value* target_dim_des_array = get_pointer_to_dimension_descriptor_array(target_type_llvm, target);
+            llvm::Value* folded = llvm::ConstantInt::get(context, llvm::APInt(index_bit_width, 0));
             int j = 0, r = 1;
             llvm::Value* stride = llvm::ConstantInt::get(context, llvm::APInt(index_bit_width, 1));
             for( int i = 0; i < value_rank; i++ ) {
@@ -853,12 +895,14 @@ namespace LCompilers {
                     llvm::Value* use_zero = builder->CreateOr(pos_step_empty, neg_step_empty);
                     llvm::Value* dim_length = builder->CreateSelect(use_zero, zero, raw_dim_length);
                     llvm::Value* target_dim_des = llvm_utils->create_ptr_gep2(dim_des, target_dim_des_array, j);
-                    builder->CreateStore(builder->CreateMul(stride, builder->CreateSExtOrTrunc(
-                        load_if_pointer(ds[i], index_type, builder, llvm_utils), index_type)), get_stride(target_dim_des, false));
+                    llvm::Value* new_stride = builder->CreateMul(stride, builder->CreateSExtOrTrunc(
+                        load_if_pointer(ds[i], index_type, builder, llvm_utils), index_type));
+                    builder->CreateStore(new_stride, get_stride(target_dim_des, false));
                     builder->CreateStore(llvm::ConstantInt::get(context, llvm::APInt(index_bit_width, 1)),
                                          get_lower_bound(target_dim_des, false));
                     builder->CreateStore(dim_length,
                                          get_dimension_size(target_dim_des, false));
+                    folded = builder->CreateSub(folded, new_stride);
                     j++;
                     }
                 }
@@ -871,6 +915,7 @@ namespace LCompilers {
             set_rank(target_type_llvm, target,
                 llvm::ConstantInt::get(llvm::Type::getInt32Ty(context),
                                        llvm::APInt(32, target_rank)));
+            builder->CreateStore(folded, get_folded_offset(target_type_llvm, target, false));
         }
 
         llvm::Value* SimpleCMODescriptor::get_pointer_to_dimension_descriptor(llvm::Value* dim_des_arr,
@@ -895,6 +940,58 @@ namespace LCompilers {
                 return offset;
             }
             return llvm_utils->CreateLoad2(llvm::Type::getInt64Ty(context), offset);
+        }
+
+        llvm::Value* SimpleCMODescriptor::get_folded_offset(llvm::Type* type, llvm::Value* arr, bool load) {
+            llvm::Value* folded = llvm_utils->create_gep2(type, arr, FIELD_FOLDED_OFFSET);
+            if( !load ) {
+                return folded;
+            }
+            return llvm_utils->CreateLoad2(llvm::Type::getInt64Ty(context), folded);
+        }
+
+        void SimpleCMODescriptor::update_folded_offset(llvm::Type* type, llvm::Value* arr, int n_dims) {
+            llvm::Value* folded = this->get_offset(type, arr, true);
+            if (n_dims > 0) {
+                llvm::Value* dim_des_arr_ptr = get_pointer_to_dimension_descriptor_array(type, arr);
+                for (int r = 0; r < n_dims; r++) {
+                    llvm::Value* dim_ptr = llvm_utils->create_ptr_gep2(dim_des, dim_des_arr_ptr, r);
+                    llvm::Value* lb = llvm_utils->CreateLoad2(index_type,
+                        llvm_utils->create_gep2(dim_des, dim_ptr, DIM_LOWER_BOUND));
+                    llvm::Value* st = llvm_utils->CreateLoad2(index_type,
+                        llvm_utils->create_gep2(dim_des, dim_ptr, DIM_STRIDE));
+                    folded = builder->CreateSub(folded, builder->CreateMul(lb, st));
+                }
+            }
+            builder->CreateStore(folded, this->get_folded_offset(type, arr, false));
+        }
+
+        void SimpleCMODescriptor::update_folded_offset_dynamic(llvm::Type* type, llvm::Value* arr, llvm::Value* n_dims) {
+            llvm::Value* dim_des_arr_ptr = get_pointer_to_dimension_descriptor_array(type, arr);
+            llvm::Value* folded_alloca = llvm_utils->CreateAlloca(index_type);
+            builder->CreateStore(this->get_offset(type, arr, true), folded_alloca);
+            llvm::Value* r_alloca = llvm_utils->CreateAlloca(llvm_utils->getIntType(4));
+            builder->CreateStore(llvm::ConstantInt::get(context, llvm::APInt(32, 0)), r_alloca);
+            llvm::Value* n_dims_i32 = builder->CreateZExtOrTrunc(n_dims, llvm_utils->getIntType(4));
+            llvm::BasicBlock *loophead = llvm::BasicBlock::Create(context, "fold.head");
+            llvm::BasicBlock *loopbody = llvm::BasicBlock::Create(context, "fold.body");
+            llvm::BasicBlock *loopend = llvm::BasicBlock::Create(context, "fold.end");
+            llvm_utils->start_new_block(loophead);
+            llvm::Value* r_val = llvm_utils->CreateLoad2(llvm_utils->getIntType(4), r_alloca);
+            builder->CreateCondBr(builder->CreateICmpSLT(r_val, n_dims_i32), loopbody, loopend);
+            llvm_utils->start_new_block(loopbody);
+            llvm::Value* dim_ptr = llvm_utils->create_ptr_gep2(dim_des, dim_des_arr_ptr, r_val);
+            llvm::Value* lb = llvm_utils->CreateLoad2(index_type,
+                llvm_utils->create_gep2(dim_des, dim_ptr, DIM_LOWER_BOUND));
+            llvm::Value* st = llvm_utils->CreateLoad2(index_type,
+                llvm_utils->create_gep2(dim_des, dim_ptr, DIM_STRIDE));
+            llvm::Value* cur = llvm_utils->CreateLoad2(index_type, folded_alloca);
+            builder->CreateStore(builder->CreateSub(cur, builder->CreateMul(lb, st)), folded_alloca);
+            builder->CreateStore(builder->CreateAdd(r_val, llvm::ConstantInt::get(context, llvm::APInt(32, 1))), r_alloca);
+            builder->CreateBr(loophead);
+            llvm_utils->start_new_block(loopend);
+            builder->CreateStore(llvm_utils->CreateLoad2(index_type, folded_alloca),
+                this->get_folded_offset(type, arr, false));
         }
 
         llvm::Value* SimpleCMODescriptor::get_lower_bound(llvm::Value* dims, bool load) {
@@ -929,6 +1026,31 @@ namespace LCompilers {
             llvm::Value* dim_des_arr_ptr = get_pointer_to_dimension_descriptor_array(type, arr);
             llvm::Value* idx = llvm::ConstantInt::get(context, llvm::APInt(index_bit_width, 0));
             llvm::Value* first_idx = nullptr;
+            if (!check_for_bounds) {
+                // Fast path: use pre-folded offset = offset - sum(lbound_k * stride_k)
+                // so element indexing needs no lbound loads or subtractions.
+                llvm::Value* folded_offset = this->get_folded_offset(type, arr);
+                for (int r = 0; r < n_args; r++) {
+                    llvm::Value* req_idx = builder->CreateSExtOrTrunc(m_args[r], index_type);
+                    if (r == 0 && unit_first_stride) {
+                        first_idx = req_idx;
+                        continue;
+                    }
+                    llvm::Value* dim_des_ptr = llvm_utils->create_ptr_gep2(dim_des, dim_des_arr_ptr, r);
+                    llvm::Value* stride = llvm_utils->CreateLoad2(index_type, llvm_utils->create_gep2(dim_des, dim_des_ptr, DIM_STRIDE));
+                    idx = builder->CreateAdd(idx, builder->CreateMul(stride, req_idx));
+                }
+                if (first_idx == nullptr) {
+                    return builder->CreateAdd(idx, folded_offset);
+                }
+                bool nsw = co.po.assume_no_runtime_errors();
+                llvm::Value* rest = builder->CreateAdd(folded_offset, idx, "", false, nsw);
+                if (invariant_part != nullptr) {
+                    *invariant_part = rest;
+                    return first_idx;
+                }
+                return builder->CreateAdd(first_idx, rest, "", false, nsw);
+            }
             llvm::Value* first_lbound = nullptr;
             for( int r = 0; r < n_args; r++ ) {
                 llvm::Value* req_idx = m_args[r];
@@ -1584,6 +1706,7 @@ namespace LCompilers {
 
                 // end
                 llvm_utils->start_new_block(loopend);
+                update_folded_offset_dynamic(result_type, reshaped, n_dims);
 
                 if (has_order) {
                     int64_t rank = ASRUtils::get_fixed_size_of_array(asr_shape_type);
@@ -1844,6 +1967,7 @@ namespace LCompilers {
                 llvm_utils->start_new_block(loopend);
 
                 this->set_rank(dest_ty, dest, n_dims);
+                this->update_folded_offset_dynamic(dest_ty, dest, n_dims);
             }, []() {});
         }
 
@@ -1924,6 +2048,12 @@ namespace LCompilers {
             llvm_utils->start_new_block(loopend);
 
             this->set_rank(dest_ty, dest, n_dims);
+            if (reset_lower_bound) {
+                update_folded_offset_dynamic(dest_ty, dest, n_dims);
+            } else {
+                llvm::Value* src_folded = this->get_folded_offset(dest_ty, src);
+                builder->CreateStore(src_folded, this->get_folded_offset(dest_ty, dest, false));
+            }
         }
 
         void SimpleCMODescriptor::copy_array_data_only(llvm::Value* src, llvm::Value* dest,
@@ -2025,16 +2155,12 @@ namespace LCompilers {
         }
 
         llvm::StructType* SimpleCMODescriptor::get_cfi_type(llvm::Type* /*el_type*/, int n_dims) {
-            std::vector<llvm::Type*> cfi_vec = {
-                llvm::Type::getInt8Ty(context)->getPointerTo(), // 0: base_addr (void*)
-                llvm::Type::getInt64Ty(context),                // 1: elem_len
-                llvm::Type::getInt32Ty(context),                // 2: version
-                llvm::Type::getInt8Ty(context),                 // 3: rank
-                llvm::Type::getInt8Ty(context),                 // 4: type
-                llvm::Type::getInt8Ty(context),                 // 5: attribute
-                llvm::Type::getInt8Ty(context),                 // 6: extra
-                llvm::ArrayType::get(dim_des, n_dims)           // 7: dim[n_dims]
-            };
+            // The fields before CFI_FIELD_DIMS are those of a rank-0 C
+            // descriptor, followed by dim[n_dims].
+            llvm::StructType* header = llvm_utils->cfi_scalar_descriptor;
+            std::vector<llvm::Type*> cfi_vec(header->element_begin(),
+                header->element_end());
+            cfi_vec.push_back(llvm::ArrayType::get(dim_des, n_dims));
             return llvm::StructType::create(context, cfi_vec, "cfi_array");
         }
 
@@ -2236,6 +2362,10 @@ namespace LCompilers {
                     llvm_utils->create_gep2(internal_type, internal, FIELD_ELEM_LEN));
                 cfi_to_internal_string(internal_type, el_type, cfi_desc, n_dims,
                     internal);
+            } else if (rank) {
+                update_folded_offset_dynamic(internal_type, internal, rank);
+            } else {
+                update_folded_offset(internal_type, internal, n_dims);
             }
 
             return internal;
@@ -2310,6 +2440,11 @@ namespace LCompilers {
                 } else {
                     copy_dim();
                 }
+            }
+            if (rank) {
+                update_folded_offset_dynamic(internal_type, internal_desc, rank);
+            } else {
+                update_folded_offset(internal_type, internal_desc, n_dims);
             }
         }
 

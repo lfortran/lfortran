@@ -1,0 +1,8 @@
+(KEYWORD "print")
+(TOKEN "*")
+(TOKEN ",")
+(TOKEN "integer" 1)
+(NEWLINE)
+(KEYWORD "end")
+(NEWLINE)
+(EOF)

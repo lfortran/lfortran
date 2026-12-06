@@ -1,0 +1,5 @@
+C preprocessor error: duplicate macro parameter 'a'
+ --> tests/errors/cpp_err75.f90:2:13
+  |
+2 | #define F(a,a) a
+  |             ^ 

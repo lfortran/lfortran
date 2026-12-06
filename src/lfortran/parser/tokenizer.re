@@ -201,7 +201,8 @@ int Tokenizer::lex_omp_directive(Allocator &al, YYSTYPE &yylval,
     // `&`, the directive continues on the next line, which must start with
     // the `!$omp` sentinel, optionally followed by `&`. With the `&` the text
     // continues right after it, otherwise after the following blanks. Blank
-    // lines and comment lines may appear between the continued lines.
+    // lines, comment lines and line markers may appear between the continued
+    // lines.
     std::string joined;
     bool continued = false;
     const unsigned char *line_start = tok;
@@ -213,7 +214,8 @@ int Tokenizer::lex_omp_directive(Allocator &al, YYSTYPE &yylval,
         unsigned int skipped_lines = 0;
         while (true) {
             while (is_omp_blank(*p)) p++;
-            if (*p != '\n' && !is_omp_comment_line(p)) break;
+            if (*p != '\n' && !is_omp_comment_line(p)
+                    && !is_line_marker(p)) break;
             while (*p != '\n' && *p != '\0') p++;
             if (*p != '\n') break;
             p++;
@@ -829,46 +831,48 @@ int Tokenizer::lex(Allocator &al, YYSTYPE &yylval, Location &loc, diag::Diagnost
             }
 
             "#" whitespace? "line" whitespace ignore_till_newline { line_num++; cur_line=cur; continue; }
+            // cpp line marker: `# N "file" flags` or `# N`
+            "#" whitespace? digit+ (whitespace ignore_till_newline | newline) { line_num++; cur_line=cur; continue; }
             "#" whitespace? "ifdef" whitespace ignore_till_newline {
                 Location loc; token_loc(loc);
                 diagnostics.tokenizer_warning_label(
                     "#ifdef ignored", {loc},
-                    "help: use the '--cpp' command line option to preprocess it");
+                    ignored_directive_label());
                 line_num++; cur_line=cur; continue;
             }
             "#" whitespace? "elif" whitespace ignore_till_newline {
                 Location loc; token_loc(loc);
                 diagnostics.tokenizer_warning_label(
                     "#elif ignored", {loc},
-                    "help: use the '--cpp' command line option to preprocess it");
+                    ignored_directive_label());
                 line_num++; cur_line=cur; continue;
             }
             "#" whitespace? "else" whitespace? newline {
                 Location loc; token_loc(loc);
                 diagnostics.tokenizer_warning_label(
                     "#else ignored", {loc},
-                    "help: use the '--cpp' command line option to preprocess it");
+                    ignored_directive_label());
                 line_num++; cur_line=cur; continue;
             }
             "#" whitespace? "endif" whitespace? newline {
                 Location loc; token_loc(loc);
                 diagnostics.tokenizer_warning_label(
                     "#endif ignored", {loc},
-                    "help: use the '--cpp' command line option to preprocess it");
+                    ignored_directive_label());
                 line_num++; cur_line=cur; continue;
             }
             "#" whitespace? "define" whitespace ignore_till_newline {
                 Location loc; token_loc(loc);
                 diagnostics.tokenizer_warning_label(
                     "#define ignored", {loc},
-                    "help: use the '--cpp' command line option to preprocess it");
+                    ignored_directive_label());
                 line_num++; cur_line=cur; continue;
             }
             "#" whitespace? "include" whitespace ignore_till_newline {
                 Location loc; token_loc(loc);
                 diagnostics.tokenizer_warning_label(
                     "#include ignored", {loc},
-                    "help: use the '--cpp' command line option to preprocess it");
+                    ignored_directive_label());
                 line_num++; cur_line=cur; continue;
             }
             // Rest of the Macros are ignored with warning:

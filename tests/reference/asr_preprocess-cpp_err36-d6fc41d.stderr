@@ -1,0 +1,9 @@
+C preprocessor error: macro 'K' requires 2 arguments, but 1 given
+  --> tests/errors/cpp_err36.f90:8:10 - 10:3
+   |
+ 8 |    print *, F(1 + &
+   |             ^^^^^^^...
+...
+   |
+10 |      )
+   | ...^^^ 

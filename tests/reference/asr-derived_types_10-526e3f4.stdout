@@ -82,8 +82,8 @@
                                     []
                                     ()
                                     Public
-                                    .true.
-                                    .true.
+                                    .false.
+                                    .false.
                                     ()
                                 ),
                             my_super_type:
@@ -405,7 +405,7 @@
                                     []
                                     (Var 9 plus)
                                     Public
-                                    .true.
+                                    .false.
                                     .true.
                                     ()
                                 ),
@@ -800,7 +800,7 @@
                                     []
                                     (Var 8 unary)
                                     Public
-                                    .true.
+                                    .false.
                                     .true.
                                     ()
                                 )

@@ -187,8 +187,8 @@
                                     []
                                     (Var 3 r)
                                     Public
-                                    .true.
-                                    .true.
+                                    .false.
+                                    .false.
                                     ()
                                 ),
                             merger32:
@@ -362,8 +362,8 @@
                                     []
                                     (Var 4 r)
                                     Public
-                                    .true.
-                                    .true.
+                                    .false.
+                                    .false.
                                     ()
                                 ),
                             merger64:
@@ -537,8 +537,8 @@
                                     []
                                     (Var 5 r)
                                     Public
-                                    .true.
-                                    .true.
+                                    .false.
+                                    .false.
                                     ()
                                 )
                         })

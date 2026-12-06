@@ -3938,6 +3938,179 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
             }
         }
 
+        // Under --fast without bounds checking, flatten whole-array scalar fills
+        // on multi-dimensional DescriptorArray targets into a single 1D loop over
+        // a flat pointer view. This eliminates nested loop overhead and lets LLVM's
+        // LoopIdiomRecognize turn zero-fills into a single llvm.memset call.
+        // For statically contiguous targets (e.g. allocatables), emit the flat
+        // loop unconditionally; for possibly non-contiguous DescriptorArray targets
+        // (e.g. pointer or non-CONTIGUOUS assumed-shape arrays), guard the flat
+        // loop with a runtime ArrayIsContiguous check and fall back to the strided
+        // nested loop otherwise.
+        if (pass_options.fast && !bounds_checking &&
+                xx.m_overloaded == nullptr &&
+                !is_target_assumed_rank &&
+                !is_target_section_indexed_through_base &&
+                vars.size() == 1 &&
+                !ASRUtils::is_array(ASRUtils::expr_type(xx.m_value)) &&
+                !ASR::is_a<ASR::BitCast_t>(*xx.m_value)) {
+            bool on_device = false;
+            for (SymbolTable* scope = current_scope; scope; scope = scope->parent) {
+                if (scope->asr_owner && ASR::is_a<ASR::symbol_t>(*scope->asr_owner) &&
+                        ASRUtils::runs_on_device(
+                            ASR::down_cast<ASR::symbol_t>(scope->asr_owner))) {
+                    on_device = true;
+                    break;
+                }
+            }
+            ASR::ttype_t* target_type = ASRUtils::expr_type(xx.m_target);
+            size_t target_rank = ASRUtils::extract_n_dims_from_ttype(target_type);
+            ASR::ttype_t* element = ASRUtils::extract_type(target_type);
+            ASR::array_physical_typeType phys =
+                ASRUtils::extract_physical_type(target_type);
+            bool has_array_struct_base = false;
+            ASR::expr_t* base = xx.m_target;
+            while (ASR::is_a<ASR::StructInstanceMember_t>(*base)) {
+                base = ASR::down_cast<ASR::StructInstanceMember_t>(base)->m_v;
+                if (ASRUtils::is_array(ASRUtils::expr_type(base))) {
+                    has_array_struct_base = true;
+                    break;
+                }
+            }
+            bool statically_contiguous =
+                ASRUtils::is_contiguous_array_designator(xx.m_target);
+            bool runtime_contiguous_candidate = !statically_contiguous &&
+                (ASR::is_a<ASR::Var_t>(*xx.m_target) ||
+                 ASR::is_a<ASR::StructInstanceMember_t>(*xx.m_target));
+            if (!on_device &&
+                    !has_array_struct_base &&
+                    target_rank >= 2 &&
+                    ASR::is_a<ASR::Var_t>(*base) &&
+                    phys == ASR::array_physical_typeType::DescriptorArray &&
+                    (statically_contiguous || runtime_contiguous_candidate) &&
+                    (ASR::is_a<ASR::Integer_t>(*element) ||
+                     ASR::is_a<ASR::UnsignedInteger_t>(*element) ||
+                     ASR::is_a<ASR::Real_t>(*element) ||
+                     ASR::is_a<ASR::Complex_t>(*element) ||
+                     ASR::is_a<ASR::Logical_t>(*element))) {
+                ASRUtils::ASRBuilder b(al, loc);
+                ASRUtils::ExprStmtDuplicator duplicator(al);
+                ASR::expr_t* target_for_size = statically_contiguous
+                    ? xx.m_target : duplicator.duplicate_expr(xx.m_target);
+                ASR::expr_t* target_for_flat = statically_contiguous
+                    ? xx.m_target : duplicator.duplicate_expr(xx.m_target);
+                ASR::expr_t* value_for_flat = statically_contiguous
+                    ? xx.m_value : duplicator.duplicate_expr(xx.m_value);
+                ASR::ttype_t* i64_type = ASRUtils::TYPE(
+                    ASR::make_Integer_t(al, loc, 8));
+                ASR::expr_t* total_size = ASRUtils::EXPR(ASR::make_ArraySize_t(
+                    al, loc, target_for_size, nullptr, i64_type, nullptr));
+                std::string size_name = current_scope->get_unique_name(
+                    "__libasr_flat_size_");
+                ASR::stmt_t* size_assign = nullptr;
+                ASR::expr_t* total_size_var =
+                    PassUtils::create_auxiliary_variable_for_expr(
+                        total_size, size_name, al, current_scope, size_assign);
+
+                Vec<ASR::dimension_t> flat_dims;
+                flat_dims.reserve(al, 1);
+                ASR::dimension_t flat_dim;
+                flat_dim.loc = loc;
+                flat_dim.m_start = b.i64(0);
+                flat_dim.m_length = nullptr;
+                flat_dims.push_back(al, flat_dim);
+
+                ASR::array_physical_typeType flat_phys =
+                    ASR::array_physical_typeType::UnboundedPointerArray;
+                ASR::ttype_t* flat_type = ASRUtils::duplicate_type(al,
+                    ASRUtils::type_get_past_allocatable_pointer(target_type),
+                    &flat_dims, flat_phys, true);
+                ASR::expr_t* flat_target = ASRUtils::EXPR(
+                    ASRUtils::make_ArrayPhysicalCast_t_util(
+                        al, loc, target_for_flat, phys, flat_phys,
+                        flat_type, nullptr));
+
+                std::string idx_name = current_scope->get_unique_name(
+                    "__libasr_flat_idx_");
+                ASR::expr_t* flat_idx = PassUtils::create_auxiliary_variable(
+                    loc, idx_name, al, current_scope, i64_type);
+
+                Vec<ASR::array_index_t> flat_args;
+                flat_args.reserve(al, 1);
+                ASR::array_index_t flat_arg;
+                flat_arg.loc = loc;
+                flat_arg.m_left = nullptr;
+                flat_arg.m_right = flat_idx;
+                flat_arg.m_step = nullptr;
+                flat_args.push_back(al, flat_arg);
+
+                ASR::expr_t* flat_item = ASRUtils::EXPR(
+                    ASR::make_ArrayItem_t(
+                        al, loc, flat_target, flat_args.p, flat_args.size(),
+                        ASRUtils::duplicate_type(al, element),
+                        ASR::arraystorageType::ColMajor, nullptr, true));
+                ASR::stmt_t* elem_assign = ASRUtils::STMT(
+                    ASRUtils::make_Assignment_t_util(
+                        al, loc, flat_item, value_for_flat, nullptr, false, false));
+
+                Vec<ASR::stmt_t*> loop_body;
+                loop_body.reserve(al, 1);
+                loop_body.push_back(al, elem_assign);
+
+                ASR::do_loop_head_t head;
+                head.loc = loc;
+                head.m_v = flat_idx;
+                head.m_start = b.i64(0);
+                head.m_end = b.Sub(total_size_var, b.i64(1));
+                head.m_increment = b.i64(1);
+
+                ASR::stmt_t* flat_loop = ASRUtils::STMT(
+                    ASRUtils::make_DoLoop_t_util(
+                        al, loc, nullptr, head, loop_body.p, loop_body.size(),
+                        nullptr, 0));
+
+                if (statically_contiguous) {
+                    pass_result.push_back(al, size_assign);
+                    pass_result.push_back(al, flat_loop);
+                    return;
+                }
+
+                // Runtime contiguity check: flat 1D loop when contiguous,
+                // normal strided nested loop otherwise.
+                ASR::ttype_t* logical_type = ASRUtils::TYPE(
+                    ASR::make_Logical_t(al, loc, 4));
+                ASR::expr_t* is_contig = ASRUtils::EXPR(
+                    ASR::make_ArrayIsContiguous_t(
+                        al, loc, duplicator.duplicate_expr(xx.m_target),
+                        logical_type, nullptr));
+
+                Vec<ASR::stmt_t*> then_body;
+                then_body.reserve(al, 2);
+                then_body.push_back(al, size_assign);
+                then_body.push_back(al, flat_loop);
+
+                size_t saved_size = pass_result.size();
+                Vec<ASR::expr_t**> fix_type_args;
+                fix_type_args.reserve(al, 2);
+                fix_type_args.push_back(al, const_cast<ASR::expr_t**>(&(xx.m_target)));
+                fix_type_args.push_back(al, const_cast<ASR::expr_t**>(&(xx.m_value)));
+                generate_loop(x, vars, fix_type_args, loc, nullptr, &conforming_operands);
+
+                Vec<ASR::stmt_t*> else_body;
+                else_body.reserve(al, pass_result.size() - saved_size);
+                for (size_t i = saved_size; i < pass_result.size(); i++) {
+                    else_body.push_back(al, pass_result[i]);
+                }
+                pass_result.n = saved_size;
+
+                pass_result.push_back(al, ASRUtils::STMT(
+                    ASR::make_If_t(al, loc, nullptr, is_contig,
+                        then_body.p, then_body.size(),
+                        else_body.p, else_body.size())));
+                return;
+            }
+        }
+
         Vec<ASR::expr_t**> fix_type_args;
         fix_type_args.reserve(al, 2);
         fix_type_args.push_back(al, const_cast<ASR::expr_t**>(&(xx.m_target)));

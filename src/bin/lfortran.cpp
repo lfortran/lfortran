@@ -278,6 +278,10 @@ void section(const std::string &s)
     std::cout << color(LCompilers::style::bold) << color(LCompilers::fg::blue) << s << color(LCompilers::style::reset) << color(LCompilers::fg::reset) << std::endl;
 }
 
+// Used by the prompt to see if a cell is complete. The tokenizer's diagnostics
+// are not printed: the kernel reports the cell's diagnostics when it compiles
+// it, with its own options (a prompt that joined a kernel does not know
+// whether it preprocesses the cell, for example).
 int emit_tokens2(const std::string &input, std::vector<std::string>
     &tok_strings, std::vector<int> &toks, std::vector<LCompilers::LFortran::YYSTYPE>
     &stypes)
@@ -288,20 +292,6 @@ int emit_tokens2(const std::string &input, std::vector<std::string>
     Allocator al(64*1024*1024);
     LCompilers::diag::Diagnostics diagnostics;
     auto res = LCompilers::LFortran::tokens(al, input, diagnostics, &stypes, nullptr, false);
-    LCompilers::LocationManager lm;
-    {
-        LCompilers::LocationManager::FileLocations fl;
-        fl.in_filename = "input";
-        // The text is only quoted by the error rendering, which takes it from
-        // here; writing it to a file would clobber any `input` in the user's
-        // directory.
-        fl.source = input;
-        lm.files.push_back(fl);
-        lm.init_simple(input);
-        lm.file_ends.push_back(LCompilers::LFortran::source_offset(input.size()));
-    }
-    LCompilers::CompilerOptions cu;
-    std::cerr << diagnostics.render(lm, cu);
     if (res.ok) {
         toks = res.result;
     } else {
@@ -533,32 +523,26 @@ int prompt(bool verbose, const std::string &connect,
 int emit_prescan(const std::string &infile, CompilerOptions &compiler_options)
 {
     std::string input = read_file_ok(infile);
+    LCompilers::FortranEvaluator fe(compiler_options);
     LCompilers::LocationManager lm;
+    LCompilers::diag::Diagnostics diagnostics;
     {
         LCompilers::LocationManager::FileLocations fl;
         fl.in_filename = infile;
         lm.files.push_back(fl);
         lm.file_ends.push_back(LCompilers::LFortran::source_offset(input.size()));
     }
-
-    std::vector<std::filesystem::path> include_dirs;
-    include_dirs.push_back(LCompilers::parent_path(lm.files.back().in_filename));
-    include_dirs.insert(include_dirs.end(),
-                          compiler_options.po.include_dirs.begin(),
-                          compiler_options.po.include_dirs.end());
-    LCompilers::diag::Diagnostics diagnostics;
-    LCompilers::Result<std::string> prescan_res = LCompilers::LFortran::prescan(input, lm,
-        compiler_options.fixed_form, compiler_options.openmp, include_dirs,
-        diagnostics);
-    if (!prescan_res.ok) {
-        std::cerr << diagnostics.render(lm, compiler_options);
+    LCompilers::Result<std::string> r = fe.get_prescan(input, lm, diagnostics);
+    std::cerr << diagnostics.render(lm, compiler_options);
+    if (!r.ok) {
+        LCOMPILERS_ASSERT(diagnostics.has_error())
         return 1;
     }
-    std::cout << prescan_res.result << std::endl;
+    std::cout << r.result << std::endl;
     return 0;
 }
 
-int emit_tokens(const std::string &infile, bool line_numbers, const CompilerOptions &compiler_options)
+int emit_tokens(const std::string &infile, bool line_numbers, CompilerOptions &compiler_options)
 {
     std::string input = read_file_ok(infile);
     // Src -> Tokens
@@ -566,32 +550,30 @@ int emit_tokens(const std::string &infile, bool line_numbers, const CompilerOpti
     std::vector<int> toks;
     std::vector<LCompilers::LFortran::YYSTYPE> stypes;
     std::vector<LCompilers::Location> locations;
+    LCompilers::FortranEvaluator fe(compiler_options);
     LCompilers::diag::Diagnostics diagnostics;
     LCompilers::LocationManager lm;
     {
         LCompilers::LocationManager::FileLocations fl;
         fl.in_filename = infile;
         lm.files.push_back(fl);
+        lm.file_ends.push_back(LCompilers::LFortran::source_offset(input.size()));
     }
-    if (compiler_options.prescan || compiler_options.fixed_form) {
-        std::vector<std::filesystem::path> include_dirs;
-        include_dirs.push_back(LCompilers::parent_path(lm.files.back().in_filename));
-        include_dirs.insert(include_dirs.end(),
-                            compiler_options.po.include_dirs.begin(),
-                            compiler_options.po.include_dirs.end());
-        LCompilers::Result<std::string> prescan_res = LCompilers::LFortran::prescan(input, lm,
-            compiler_options.fixed_form, compiler_options.openmp, include_dirs,
-            diagnostics);
-        if (!prescan_res.ok) {
-            std::cerr << diagnostics.render(lm, compiler_options);
-            return 1;
-        }
-        input = prescan_res.result;
+    LCompilers::Result<std::string> prescan_res = fe.get_prescan(input, lm,
+        diagnostics);
+    if (!prescan_res.ok) {
+        std::cerr << diagnostics.render(lm, compiler_options);
+        return 1;
+    }
+    input = prescan_res.result;
+    if (lm.files.back().out_start.empty()) {
+        // Neither the C preprocessor nor the prescanner ran, so the tokens are
+        // read from the original text.
+        lm.init_simple(input);
     }
     auto res = LCompilers::LFortran::tokens(al, input, diagnostics, &stypes, &locations,
-        compiler_options.fixed_form, compiler_options.continue_compilation);
-    lm.init_simple(input);
-    lm.file_ends.push_back(LCompilers::LFortran::source_offset(input.size()));
+        compiler_options.fixed_form, compiler_options.continue_compilation,
+        compiler_options.c_preprocessor);
     std::cerr << diagnostics.render(lm, compiler_options);
     if (res.ok) {
         toks = res.result;
@@ -2797,17 +2779,15 @@ int emit_c_preprocessor(const std::string &infile, CompilerOptions &compiler_opt
     }
     LCompilers::diag::Diagnostics diagnostics;
     LCompilers::Result<std::string> res = cpp.run(input, lm, cpp.macro_definitions, diagnostics);
-    std::string s;
-    if (res.ok) {
-        s = res.result;
-    } else {
-        s = diagnostics.render(lm, compiler_options);
+    std::cerr << diagnostics.render(lm, compiler_options);
+    if (!res.ok) {
+        return 1;
     }
     if(!compiler_options.arg_o.empty()) {
         std::ofstream fout(compiler_options.arg_o);
-        fout << s;
+        fout << res.result;
     } else {
-        std::cout << s;
+        std::cout << res.result;
     }
     return 0;
 }

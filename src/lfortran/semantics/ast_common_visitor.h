@@ -2744,6 +2744,23 @@ public:
     bool current_function_side_effect_free = true;
     ASR::ttype_t* current_variable_type_;
     ASR::expr_t* current_struct_type_var_expr = nullptr; // used for setting the struct symbol in `PointerNullConstant`
+    struct NullContextScope {
+        CommonVisitor& visitor;
+        ASR::ttype_t* prev_variable_type;
+        ASR::expr_t* prev_struct_type_var_expr;
+        NullContextScope(CommonVisitor& v, ASR::ttype_t* var_type,
+                ASR::expr_t* struct_var_expr)
+            : visitor(v),
+              prev_variable_type(v.current_variable_type_),
+              prev_struct_type_var_expr(v.current_struct_type_var_expr) {
+            visitor.current_variable_type_ = var_type;
+            visitor.current_struct_type_var_expr = struct_var_expr;
+        }
+        ~NullContextScope() {
+            visitor.current_variable_type_ = prev_variable_type;
+            visitor.current_struct_type_var_expr = prev_struct_type_var_expr;
+        }
+    };
     // The subscripts of the data pointer object of a pointer assignment,
     // whose bounds are checked by the pointer assignment.
     AST::fnarg_t* pointer_bounds_args = nullptr;
@@ -3535,7 +3552,15 @@ public:
                     return ASR::make_Var_t(al, loc, v);
                 }
             }
-            if (compiler_options.implicit_typing) {
+            bool implicit_typing_active = compiler_options.implicit_typing;
+            if (implicit_typing_active) {
+                std::string first_letter = std::string(1, var_name[0]);
+                auto it = implicit_dictionary.find(first_letter);
+                if (it != implicit_dictionary.end() && it->second == nullptr) {
+                    implicit_typing_active = false;
+                }
+            }
+            if (implicit_typing_active) {
                 // If inside a statement function body, declare implicit
                 // variables in the parent (enclosing) scope so they are
                 // shared with the host scope, matching Fortran semantics.
@@ -3547,12 +3572,6 @@ public:
                 std::string first_letter = std::string(1,var_name[0]);
                 if (implicit_dictionary.find(first_letter) != implicit_dictionary.end()) {
                     ASR::ttype_t *t = implicit_dictionary[first_letter];
-                    if (t == nullptr) {
-                        diag.semantic_error_label("Variable '" + var_name
-                            + "' is not declared", {loc},
-                            "'" + var_name + "' is undeclared");
-                        throw SemanticAbort();
-                    }
                     ASR::intentType intent;
                     if (std::find(current_procedure_args.begin(),
                             current_procedure_args.end(), var_name) !=
@@ -3576,7 +3595,7 @@ public:
                 if (saved_scope) {
                     current_scope = saved_scope;
                 }
-            } else if (_processing_dimensions && !v) {
+            } else if (_processing_dimensions && !v && !compiler_options.std_f23_conformance) {
                 // Declare an implicit variable with integer type
                 ASR::ttype_t *type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, compiler_options.po.default_integer_kind));
                 SetChar variable_dependencies_vec;
@@ -9518,9 +9537,10 @@ public:
         ASR::ttype_t* array = nullptr;
         if (array_type->m_physical_type ==
                 ASR::array_physical_typeType::AssumedRankArray) {
-            array = ASRUtils::TYPE(ASR::make_Array_t(al, loc, element_type,
-                nullptr, 0, ASR::array_physical_typeType::AssumedRankArray,
-                array_type->m_memory_space));
+            array = ASRUtils::make_Array_t_util(al, loc, element_type,
+                nullptr, 0, abi, is_argument,
+                ASR::array_physical_typeType::AssumedRankArray, true, false,
+                true, array_type->m_memory_space);
         } else {
             // An assumed-size array is the only array without its last
             // extent that is not a descriptor.
@@ -9567,8 +9587,7 @@ public:
 
     void visit_DeclarationUtil(const AST::Declaration_t &x) {
         _declaring_variable = true;
-        current_variable_type_ = nullptr;
-        current_struct_type_var_expr = nullptr;
+        NullContextScope null_ctx(*this, nullptr, nullptr);
 
         if (is_deferred_const_decl(x)) {
             check_deferred_const_decl(x);
@@ -15419,9 +15438,9 @@ public:
             }
 
             if (is_assumed_rank) {
-                type = ASRUtils::TYPE(ASR::make_Array_t(al, loc, type,
-                    nullptr, 0,
-                    ASR::array_physical_typeType::AssumedRankArray, ASR::memory_spaceType::Global));
+                type = ASRUtils::make_Array_t_util(
+                    al, loc, type, nullptr, 0, abi, is_argument,
+                    ASR::array_physical_typeType::AssumedRankArray);
             } else {
                 type = ASRUtils::make_Array_t_util(
                     al, loc, type, dims.p, dims.size(), abi, is_argument,
@@ -23759,8 +23778,15 @@ public:
         handle_intrinsic_node_args(x, args, kwarg_names, 0, 1, "null");
         ASR::expr_t *mold_ = args[0];
         ASR::ttype_t* null_ptr_type_ = nullptr;
+        ASR::expr_t* null_var_expr_ = nullptr;
         if( mold_ ) {
             null_ptr_type_ = ASRUtils::expr_type(mold_);
+            ASR::ttype_t* base_type = ASRUtils::extract_type(null_ptr_type_);
+            if (ASR::is_a<ASR::StructType_t>(*base_type) ||
+                    ASR::is_a<ASR::FunctionType_t>(*base_type) ||
+                    ASR::is_a<ASR::CPtr_t>(*base_type)) {
+                null_var_expr_ = mold_;
+            }
         } else {
             if (current_variable_type_ == nullptr) {
                 diag.add(Diagnostic(
@@ -23771,11 +23797,32 @@ public:
                 throw SemanticAbort();
             }
             null_ptr_type_ = current_variable_type_;
+            null_var_expr_ = current_struct_type_var_expr;
         }
-        return ASR::make_PointerNullConstant_t(al, x.base.base.loc, null_ptr_type_, current_struct_type_var_expr);
+        return ASR::make_PointerNullConstant_t(al, x.base.base.loc, null_ptr_type_, null_var_expr_);
     }
 
     ASR::asr_t* create_Associated(const AST::FuncCallOrArray_t& x) {
+        // F2018 16.9.16: NULL() without MOLD has no pointer context here, so
+        // reject it as TARGET= before visiting arguments.
+        AST::expr_t* target_ast = nullptr;
+        if (x.n_args >= 2 && x.m_args[1].m_end != nullptr) {
+            target_ast = x.m_args[1].m_end;
+        } else {
+            for (size_t i = 0; i < x.n_keywords; i++) {
+                if (to_lower(x.m_keywords[i].m_arg) == "target") {
+                    target_ast = x.m_keywords[i].m_value;
+                    break;
+                }
+            }
+        }
+        if (target_ast != nullptr && is_bare_null_intrinsic(target_ast)) {
+            diag.add(diag::Diagnostic(
+                "NULL() is not permitted as the TARGET= argument to 'associated'",
+                diag::Level::Error, diag::Stage::Semantic, {
+                    diag::Label("", {x.base.base.loc})}));
+            throw SemanticAbort();
+        }
         Vec<ASR::expr_t*> args;
         std::vector<std::string> kwarg_names = {"pointer", "target"};
         handle_intrinsic_node_args(x, args, kwarg_names, 1, 2, "associated");
@@ -30764,6 +30811,40 @@ public:
         return ASR::down_cast<ASR::Variable_t>(dummy);
     }
 
+    // Visit an actual argument expression `ast_arg` whose corresponding dummy
+    // argument (if known) is `dummy`. Sets the context for a bare `NULL()`
+    // actual argument, and returns `nullptr` when `NULL()` represents an
+    // absent non-pointer non-allocatable optional dummy argument (F2018
+    // 15.5.2.13).
+    ASR::expr_t* visit_call_arg_expr(AST::expr_t* ast_arg, ASR::Variable_t* dummy) {
+        ASR::Variable_t* null_dummy = nullptr;
+        if( is_bare_null_intrinsic(ast_arg) ) {
+            null_dummy = dummy;
+        }
+        if( null_dummy != nullptr &&
+            null_dummy->m_presence == ASR::presenceType::Optional &&
+            !ASRUtils::is_pointer(null_dummy->m_type) &&
+            !ASRUtils::is_allocatable(null_dummy->m_type) ) {
+            // F2018 15.5.2.13: a `NULL()` actual argument corresponding to a
+            // non-pointer non-allocatable optional dummy argument means that
+            // the dummy argument is not present.
+            return nullptr;
+        }
+        ASR::ttype_t* prev_variable_type = current_variable_type_;
+        ASR::expr_t* prev_struct_type_var_expr = current_struct_type_var_expr;
+        if( null_dummy != nullptr ) {
+            // Otherwise `NULL()` is a disassociated pointer of the type of
+            // the dummy argument it is passed to.
+            ASRUtils::set_null_context_from_variable(al,
+                ast_arg->base.loc, current_scope, null_dummy,
+                current_variable_type_, current_struct_type_var_expr);
+        }
+        this->visit_expr(*ast_arg);
+        current_variable_type_ = prev_variable_type;
+        current_struct_type_var_expr = prev_struct_type_var_expr;
+        return ASRUtils::EXPR(tmp);
+    }
+
     // `proc` is the procedure being called (if already resolved) and
     // `dummy_offset` the number of its leading dummy arguments that `ast_list`
     // does not supply (the passed object of a type bound call). Both are only
@@ -30783,36 +30864,15 @@ public:
                 call_args.push_back(al, nil_arg);
                 continue;
             }
-            ASR::Variable_t* null_dummy = nullptr;
-            if( is_bare_null_intrinsic(ast_list[i].m_end) ) {
-                null_dummy = get_dummy_argument(proc, i + dummy_offset);
-            }
-            if( null_dummy != nullptr &&
-                null_dummy->m_presence == ASR::presenceType::Optional &&
-                !ASRUtils::is_pointer(null_dummy->m_type) &&
-                !ASRUtils::is_allocatable(null_dummy->m_type) ) {
-                // F2018 15.5.2.13: a `NULL()` actual argument corresponding to a
-                // non-pointer non-allocatable optional dummy argument means that
-                // the dummy argument is not present.
+            ASR::Variable_t* dummy = get_dummy_argument(proc, i + dummy_offset);
+            ASR::expr_t *expr = visit_call_arg_expr(ast_list[i].m_end, dummy);
+            if (expr == nullptr) {
                 ASR::call_arg_t call_arg;
                 call_arg.loc = ast_list[i].m_end->base.loc;
                 call_arg.m_value = nullptr;
                 call_args.push_back(al, call_arg);
                 continue;
             }
-            ASR::ttype_t* prev_variable_type = current_variable_type_;
-            ASR::expr_t* prev_struct_type_var_expr = current_struct_type_var_expr;
-            if( null_dummy != nullptr ) {
-                // Otherwise `NULL()` is a disassociated pointer of the type of
-                // the dummy argument it is passed to.
-                ASRUtils::set_null_context_from_variable(al,
-                    ast_list[i].m_end->base.loc, current_scope, null_dummy,
-                    current_variable_type_, current_struct_type_var_expr);
-            }
-            this->visit_expr(*ast_list[i].m_end);
-            current_variable_type_ = prev_variable_type;
-            current_struct_type_var_expr = prev_struct_type_var_expr;
-            ASR::expr_t *expr = ASRUtils::EXPR(tmp);
             if (ASR::is_a<ASR::Var_t>(*expr) &&
                     ASRUtils::is_assumed_rank_array(ASRUtils::expr_type(expr))) {
                 std::string var_name = ASRUtils::symbol_name(
@@ -30911,15 +30971,8 @@ public:
         // The indices whose argument carries no value because the consequent
         // chosen for them is `.nil.`, as opposed to not being supplied at all.
         std::vector<int> nil_args_idx;
+        std::vector<bool> kwarg_specified(args.size(), false);
         for (int i = 0; i < (int)n; i++) {
-            // `.nil.` leaves the argument with no value, which is how an
-            // absent optional argument is carried (15.5.2.3)
-            bool is_nil = AST::is_a<AST::Nil_t>(*kwargs[i].m_value);
-            ASR::expr_t *expr = nullptr;
-            if (!is_nil) {
-                this->visit_expr(*kwargs[i].m_value);
-                expr = ASRUtils::EXPR(tmp);
-            }
             std::string name = to_lower(kwargs[i].m_arg);
             auto search = std::find(fn_args2.begin(), fn_args2.end(), name);
             if (search == fn_args2.end()) {
@@ -30930,7 +30983,8 @@ public:
                 return ;
             }
 
-            int idx = static_cast<int>(std::distance(fn_args2.begin(), search)) - (int)is_method;
+            size_t dummy_idx = static_cast<size_t>(std::distance(fn_args2.begin(), search));
+            int idx = static_cast<int>(dummy_idx) - (int)is_method;
             if (idx < n_args) {
                 diag.semantic_error_label(
                     "Keyword argument '" + name + "' is already specified as a positional argument",
@@ -30938,16 +30992,32 @@ public:
                     "keyword argument '" + name + "' is already specified");
                 return ;
             }
-            if (args[idx].m_value != nullptr) {
+            if (args[idx].m_value != nullptr || kwarg_specified[idx]) {
                 diag.semantic_error_label(
                     "Keyword argument " + name + " is already specified",
                     {loc},
                     name + " keyword argument is already specified.");
                 return ;
             }
-            args.p[idx].loc = is_nil ? kwargs[i].m_value->base.loc
+            // `.nil.` leaves the argument with no value, which is how an
+            // absent optional argument is carried (15.5.2.3)
+            bool is_nil = AST::is_a<AST::Nil_t>(*kwargs[i].m_value);
+            ASR::expr_t *expr = nullptr;
+            if (!is_nil) {
+                ASR::Variable_t* dummy = nullptr;
+                if (ASR::is_a<ASR::Var_t>(*fn_args[dummy_idx])) {
+                    ASR::symbol_t* dummy_sym = ASRUtils::symbol_get_past_external(
+                        ASR::down_cast<ASR::Var_t>(fn_args[dummy_idx])->m_v);
+                    if (ASR::is_a<ASR::Variable_t>(*dummy_sym)) {
+                        dummy = ASR::down_cast<ASR::Variable_t>(dummy_sym);
+                    }
+                }
+                expr = visit_call_arg_expr(kwargs[i].m_value, dummy);
+            }
+            args.p[idx].loc = expr == nullptr ? kwargs[i].m_value->base.loc
                 : expr->base.loc;
             args.p[idx].m_value = expr;
+            kwarg_specified[idx] = true;
             if (is_nil) {
                 nil_args_idx.push_back(idx);
             }
@@ -32102,6 +32172,17 @@ public:
             if (ASRUtils::extract_value(str->m_len, len) && len == 1) {
                 str->m_physical_type = ASR::CChar;
             }
+        }
+        // An assumed-length or deferred-length (allocatable or pointer)
+        // dummy of a BIND(C) procedure is passed as a C descriptor that
+        // carries its length (ASRUtils::is_bindc_string_dummy_with_descriptor
+        // for a scalar, an explicit-shape or an assumed-size array; the
+        // array descriptor for the others), so its characters are a
+        // DescriptorString like any other such dummy's.
+        if (is_argument && abi == ASR::BindC &&
+                (str->m_len_kind == ASR::AssumedLength ||
+                 str->m_len_kind == ASR::DeferredLength)) {
+            str->m_physical_type = ASR::DescriptorString;
         }
 
     // Check CChar length

@@ -1,0 +1,13 @@
+{
+    "basename": "run-cpp_preprocess_only_warn1-29150ed",
+    "cmd": "lfortran --no-color {infile}",
+    "infile": "tests/warnings/cpp_preprocess_only_warn1.f90",
+    "infile_hash": "896402aca7d1969dc79912f9b2ccddb383b0851bac22f2d286f21aef",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": "run-cpp_preprocess_only_warn1-29150ed.stdout",
+    "stdout_hash": "8e27ba2feaccc3407a0d8a5fcac70c53a1e57f61cc41edd306c9b331",
+    "stderr": "run-cpp_preprocess_only_warn1-29150ed.stderr",
+    "stderr_hash": "46d771906026c370563528f540b92ee6a2ef687d6976a4eb38d4280b",
+    "returncode": 0
+}

@@ -1,6 +1,8 @@
 #include <algorithm>
 #include <cctype>
 #include <charconv>
+#include <cstring>
+#include <functional>
 #include <iostream>
 #include <iterator>
 #include <limits>
@@ -35,12 +37,6 @@ bool consume_expanded_string(std::string &text, unsigned char *string_start,
     text.append(reinterpret_cast<char *>(cur), token->second);
     cur += token->second;
     return true;
-}
-
-// The size of the UTF-8 byte order mark (EF BB BF) that starts `text`, or 0
-// when `text` does not start with one
-size_t utf8_bom_size(const std::string &text) {
-    return text.compare(0, 3, "\xEF\xBB\xBF") == 0 ? 3 : 0;
 }
 
 std::tm get_local_tm(std::time_t when) {
@@ -136,6 +132,8 @@ std::string quote_line_filename(const std::string &filename) {
     return quoted + "\"";
 }
 
+} // namespace
+
 bool parse_line_control(const std::string &text, bool marker,
         uint32_t &line, std::string &filename) {
     const char *cur = text.data(), *end = cur + text.size();
@@ -165,8 +163,6 @@ bool parse_line_control(const std::string &text, bool marker,
     return true;
 }
 
-} // namespace
-
 // This exception is only used internally for the preprocessor, nowhere else.
 
 class PreprocessorError
@@ -183,6 +179,11 @@ public:
     PreprocessorError(const diag::Diagnostic &d) : d{d} { }
 };
 
+
+std::string define_command_line_macro(cpp_symtab &macro_definitions,
+    const std::string &option);
+std::string undefine_command_line_macro(cpp_symtab &macro_definitions,
+    const std::string &option);
 
 CPreprocessor::CPreprocessor(CompilerOptions &compiler_options)
     : compiler_options{compiler_options} {
@@ -249,17 +250,6 @@ CPreprocessor::CPreprocessor(CompilerOptions &compiler_options)
     macro_definitions["__i386__"] = md;
 #endif
 #endif
-    for (auto &d : compiler_options.c_preprocessor_defines) {
-        std::size_t idx = d.find("=");
-        if (idx != std::string::npos) {
-            md.expansion = d.substr(idx+1);
-            d = d.substr(0, idx);
-        } else {
-            md.expansion = "1";
-        }
-        macro_definitions[d] = md;
-    }
-
     md.expansion = "\"\"";
     macro_definitions["__FILE__"] = md;
     md.expansion = "0";
@@ -270,28 +260,59 @@ CPreprocessor::CPreprocessor(CompilerOptions &compiler_options)
     macro_definitions["__DATE__"] = md;
     md.expansion = "\"" + format_time(tm) + "\"";
     macro_definitions["__TIME__"] = md;
+    // After the predefined macros, which -U can undefine
+    for (const CPreprocessorMacroOption &option
+            : compiler_options.c_preprocessor_macro_options) {
+        std::string error = option.undefine
+            ? undefine_command_line_macro(macro_definitions, option.text)
+            : define_command_line_macro(macro_definitions, option.text);
+        if (!error.empty()) {
+            define_errors.push_back(std::string("invalid ")
+                + (option.undefine ? "-U" : "-D") + " option '"
+                + option.text + "': " + error);
+        }
+    }
 }
 std::string CPreprocessor::token(unsigned char *tok, unsigned char* cur) const
 {
     return std::string((char *)tok, cur - tok);
 }
 
-// Skips the blanks (`whitespace`) at `cur`
-void skip_blanks(unsigned char *&cur) {
-    while (*cur == ' ' || *cur == '\t' || *cur == '\v' || *cur == '\r') cur++;
+// The blanks that separate the parts of a directive (`blank`)
+constexpr const char *directive_blanks = " \t\v\f\r";
+
+bool is_directive_blank(unsigned char c) {
+    return c != '\0' && std::strchr(directive_blanks, c) != nullptr;
 }
 
-// Skips the blanks and /* */ comments (`directive_space`) at `cur`
-void skip_directive_space(unsigned char *&cur) {
+// Skips the blanks (`whitespace`) at `cur`
+void skip_blanks(unsigned char *&cur) {
+    while (is_directive_blank(*cur)) cur++;
+}
+
+// Returns the end of the text from `start` to `end` without its trailing
+// blanks, including the carriage return of a CRLF line ending: the line
+// terminator is not part of the text (e.g. of a #define body)
+unsigned char *trim_trailing_blanks(unsigned char *start, unsigned char *end) {
+    while (end > start && is_directive_blank(end[-1])) end--;
+    return end;
+}
+
+// Skips the blanks and /* */ comments (`directive_space`) at `cur`. Returns
+// the start of a comment that is not terminated (`cur` is then at the end of
+// the input), or nullptr.
+unsigned char *skip_directive_space(unsigned char *&cur) {
     for (;;) {
-        if (*cur == ' ' || *cur == '\t' || *cur == '\v' || *cur == '\r') {
+        if (is_directive_blank(*cur)) {
             cur++;
         } else if (cur[0] == '/' && cur[1] == '*') {
+            unsigned char *comment = cur;
             cur += 2;
             while (*cur != '\0' && !(cur[0] == '*' && cur[1] == '/')) cur++;
-            if (*cur != '\0') cur += 2;
+            if (*cur == '\0') return comment;
+            cur += 2;
         } else {
-            return;
+            return nullptr;
         }
     }
 }
@@ -302,6 +323,93 @@ unsigned char *identifier_end(unsigned char *name) {
     if (!(std::isalpha(*name) || *name == '_')) return name;
     while (std::isalnum(*name) || *name == '_') name++;
     return name;
+}
+
+// Parses the parameter list of a function-like macro definition, which
+// starts at `cur` just after its `(`, into `args` as cpp does: a
+// comma-separated list of distinct identifiers, separated by blanks and
+// comments. Returns "" with `cur` just after the closing `)`, or the error in
+// the list with `cur` at the offending parameter, character or comment.
+std::string parse_macro_parameters(unsigned char *&cur,
+        std::vector<std::string> &args) {
+    // Skips the directive space at `cur`, or moves `cur` to the start of an
+    // unterminated comment there and returns false
+    auto skip_space = [&cur]() {
+        unsigned char *comment = skip_directive_space(cur);
+        if (comment != nullptr) cur = comment;
+        return comment == nullptr;
+    };
+    if (!skip_space()) return "Unterminated comment";
+    while (*cur != ')') {
+        unsigned char *arg_end = identifier_end(cur);
+        if (arg_end == cur) return "syntax error in macro parameter list";
+        std::string arg((char *)cur, arg_end - cur);
+        if (std::find(args.begin(), args.end(), arg) != args.end()) {
+            return "duplicate macro parameter '" + arg + "'";
+        }
+        args.push_back(arg);
+        cur = arg_end;
+        if (!skip_space()) return "Unterminated comment";
+        if (*cur == ',') {
+            cur++;
+            if (!skip_space()) return "Unterminated comment";
+            if (*cur == ')') return "syntax error in macro parameter list";
+        } else if (*cur != ')') {
+            return "syntax error in macro parameter list";
+        }
+    }
+    cur++;
+    return "";
+}
+
+// Defines the macro of the `-D` command line `option` as cpp does: as the
+// directive `#define NAME 1` for `-DNAME`, or `#define NAME body` for
+// `-DNAME=body`, where NAME may be followed by a parameter list, as in
+// `-D'F(a,b)=a+b'`. Blanks and comments may precede NAME, as after `#define`.
+// Returns the error in `option`, or "" if there is none.
+std::string define_command_line_macro(cpp_symtab &macro_definitions,
+        const std::string &option) {
+    std::string text = option;
+    std::size_t idx = text.find('=');
+    if (idx != std::string::npos) {
+        text[idx] = ' ';
+    } else {
+        text += " 1";
+    }
+    unsigned char *start = (unsigned char *)&text[0];
+    skip_directive_space(start);
+    unsigned char *cur = identifier_end(start);
+    if (cur == start) return "macro names must be identifiers";
+    std::string name((char *)start, cur - start);
+    CPPMacro md;
+    if (*cur == '(') {
+        md.function_like = true;
+        cur++;
+        std::string error = parse_macro_parameters(cur, md.args);
+        if (!error.empty()) return error;
+    }
+    skip_blanks(cur);
+    md.expansion = std::string((char *)cur);
+    macro_definitions[name] = md;
+    return "";
+}
+
+// Undefines the macro of the `-U` command line `option` as cpp does: as the
+// directive `#undef option`, so blanks and comments may surround the macro
+// name, and text after it is ignored. Returns the error in `option`, or "" if
+// there is none.
+std::string undefine_command_line_macro(cpp_symtab &macro_definitions,
+        const std::string &option) {
+    std::string text = option;
+    unsigned char *start = (unsigned char *)&text[0];
+    skip_directive_space(start);
+    unsigned char *end = identifier_end(start);
+    if (end == start) {
+        if (*start == '\0') return "no macro name given";
+        return "macro names must be identifiers";
+    }
+    macro_definitions.erase(std::string((char *)start, end - start));
+    return "";
 }
 
 // Reports the missing or invalid macro name at `name` (after the blanks and
@@ -316,23 +424,6 @@ unsigned char *identifier_end(unsigned char *name) {
             + " directive", loc);
     }
     throw PreprocessorError("macro names must be identifiers", loc);
-}
-
-// Parse a macro declaration argument, e.g. in:
-// f(a,b, c,  d /* e */ )
-std::string parse_argument(unsigned char *string_start, unsigned char *old_cur, unsigned char *&cur) {
-    skip_directive_space(cur);
-    unsigned char *start = cur;
-    while (std::isalnum(*cur) || *cur == '_') cur++;
-    std::string arg((char *)start, cur - start);
-    skip_directive_space(cur);
-    if (*cur == '\0') {
-        Location loc;
-        loc.first = source_offset(old_cur - string_start);
-        loc.last = loc.first;
-        throw PreprocessorError("Argument list is not closed with ')'", loc);
-    }
-    return arg;
 }
 
 void consume_string_literal(std::string &arg, unsigned char *&cur,
@@ -472,8 +563,7 @@ std::string parse_argument2(unsigned char *string_start, unsigned char *old_cur,
 }
 
 std::vector<std::string> parse_arguments(unsigned char *string_start,
-        unsigned char *&cur, bool skip_spaces,
-        CPPTokenMode token_mode=CPPTokenMode::Fortran,
+        unsigned char *&cur, CPPTokenMode token_mode=CPPTokenMode::Fortran,
         const CPPStringTokens *input_tokens=nullptr,
         std::vector<CPPStringTokens> *argument_tokens=nullptr) {
     std::vector<std::string> args;
@@ -484,12 +574,8 @@ std::vector<std::string> parse_arguments(unsigned char *string_start,
     // `M()` has one (empty) argument and `M(a,)` has two.
     for (;;) {
         CPPStringTokens tokens;
-        if (skip_spaces) {
-            args.push_back(parse_argument(string_start, old_cur, cur));
-        } else {
-            args.push_back(parse_argument2(string_start, old_cur, cur, token_mode,
-                input_tokens, &tokens));
-        }
+        args.push_back(parse_argument2(string_start, old_cur, cur, token_mode,
+            input_tokens, &tokens));
         if (argument_tokens) argument_tokens->push_back(std::move(tokens));
         if (*cur != ',') break;
         cur++;
@@ -570,6 +656,103 @@ void join_argument_lines(std::string &arg) {
     }
 }
 
+// Joins each of the last `n_join` lines of the free-form Fortran text that a
+// macro replacement wrote to `output` from `start` with the line after it, as
+// the prescanner joins a continuation line, or removes it if it is a blank or
+// comment line. A replacement that uses an argument continued over lines more
+// than once keeps more newlines than its invocation spans; the last lines of
+// the replacement are joined, whichever argument they come from, so the lines
+// that come first, including those of the first copy of an argument, keep
+// their continuations. The prescanner drops the `&`, the rest of the line, the
+// newline and the leading blanks of the next line, and a leading `&` there,
+// and so does the join. A line that cannot be joined is kept:
+// one that does not end with a `&` continuation, that a blank, comment or
+// directive line follows, or that ends in a character literal continued
+// without a leading `&`. A directive line (its first nonblank character is
+// `#`, outside a character literal) is kept on its own line, as
+// `join_argument_lines()` keeps it. A comment line starting with the `!$`
+// sentinel is kept, because with OpenMP a conditional compilation line (`!$`
+// and a blank) is code. Fixed form is not joined: that would need the
+// prescanner's line rules (comment lines, the tab form, column 72).
+void join_surplus_lines(std::string &output, size_t start, size_t n_join) {
+    struct Line {
+        // The line is [begin, end), followed by a newline
+        size_t begin, end;
+        // Its last nonblank character, which is not in a comment, and the
+        // start of a comment
+        size_t last, comment;
+        // The character literal open at its start and at its end
+        char begin_quote, quote;
+        // Whether it is a directive line
+        bool directive;
+    };
+    const size_t none = std::string::npos;
+    std::vector<Line> lines;
+    size_t begin = start;
+    while (begin > 0 && output[begin - 1] != '\n') begin--;
+    Line line = {begin, 0, none, none, 0, 0, false};
+    char quote = 0;
+    bool leading = false;
+    // No nonblank character precedes on the line
+    bool first = output.find_first_not_of(" \t", begin) >= start;
+    for (size_t i = start; i < output.size(); i++) {
+        char c = output[i];
+        if (c == '\n') {
+            line.end = i;
+            line.quote = quote;
+            lines.push_back(line);
+            line = {i + 1, 0, none, none, quote, 0, false};
+            leading = true;
+            first = true;
+            continue;
+        }
+        if (line.comment != none || line.directive || c == ' ' || c == '\t'
+                || c == '\r') {
+            continue;
+        }
+        bool first_char = first;
+        first = false;
+        if (first_char && quote == 0 && c == '#') {
+            line.directive = true;
+        } else if (leading && c == '&') {
+            leading = false;
+        } else if (quote == 0 && c == '!') {
+            line.comment = i;
+        } else {
+            leading = false;
+            line.last = i;
+            if (quote != 0) {
+                // A doubled quote closes and reopens the literal
+                if (c == quote) quote = 0;
+            } else if (c == '"' || c == '\'') {
+                quote = c;
+            }
+        }
+    }
+    LCOMPILERS_ASSERT(n_join <= lines.size())
+    for (size_t k = lines.size(); k-- > lines.size() - n_join;) {
+        const Line &l = lines[k];
+        if (l.directive) continue;
+        size_t next = l.end + 1;
+        size_t next_end = std::min(output.find('\n', next), output.size());
+        bool sentinel = l.comment != none
+            && output.compare(l.comment, 2, "!$") == 0;
+        if (l.begin >= start && l.begin_quote == 0 && l.last == none
+                && !sentinel) {
+            output.erase(l.begin, next - l.begin);
+        } else if (l.last != none && output[l.last] == '&') {
+            size_t q = std::min(output.find_first_not_of(" \t\r", next),
+                output.size());
+            if (q < next_end && output[q] == '&') {
+                output.erase(l.last, q + 1 - l.last);
+            } else if (l.quote == 0 && q < next_end && output[q] != '!'
+                    && output[q] != '#') {
+                output.erase(l.last, q - l.last);
+            }
+        }
+    }
+}
+
 // Reports a call of the function-like macro `macro_name` with `n_args`
 // arguments if it has a different number `n_params` of parameters.
 void check_macro_argument_count(const std::string &macro_name,
@@ -611,6 +794,23 @@ void interval_end_type_0(LocationManager &lm, size_t output_len,
                 size_t input_len) {
     size_t input_interval_len = output_len - lm.files.back().out_start0.back();
     interval_end(lm, output_len, input_len, input_interval_len, 0);
+}
+
+// Ends the 1:1 interval where the output drops the input up to `input_end`:
+// a directive and the lines of a skipped group before it. Like cpp, the
+// output keeps each dropped newline, mapped to it, so that the output lines
+// stay the lines of the input.
+void drop_input(LocationManager &lm, std::string &output,
+        const std::string &input, size_t input_end) {
+    const LocationManager::FileLocations &fl = lm.files.back();
+    size_t pos = fl.in_start0.back() + (output.size() - fl.out_start0.back());
+    for (; pos < input_end; pos++) {
+        if (input[pos] == '\n') {
+            interval_end_type_0(lm, output.size(), pos);
+            output += '\n';
+        }
+    }
+    interval_end_type_0(lm, output.size(), input_end);
 }
 
 enum class DirectiveType {
@@ -667,8 +867,14 @@ struct ConditionalDirective {
 
 namespace {
 
+// The replacement of the builtin macro `__LINE__` or `__FILE__` (the name)
+// at an offset in the text of an #if or #elif expression
+using CPPBuiltinExpansion = std::function<std::string(const std::string &,
+    uint32_t)>;
+
 bool evaluate_expression(unsigned char *string_start, unsigned char *&cur,
-    const cpp_symtab &macro_definitions, const std::string &directive);
+    const cpp_symtab &macro_definitions, const std::string &directive,
+    const CPPBuiltinExpansion &builtin_expansion);
 
 unsigned char *directive_end(unsigned char *string_start, unsigned char *rest,
     unsigned char *&cur, std::string *text=nullptr);
@@ -764,11 +970,14 @@ void unsplice_location(Location &loc, const SpliceMap &splices) {
 }
 
 // Locate the diagnostics from index `first` on, raised while preprocessing
-// the text `text` of the file `filename` read by `#include`, in that file.
-// The location manager only knows the file that includes it, so the
-// positions in `text` cannot be left for it to resolve.
+// the text `text` of the file `filename` read by `#include`, in that file,
+// whose line directives are `line_directives`. The location manager only
+// knows the file that includes it, so the positions in `text` cannot be left
+// for it to resolve.
 void locate_in_include(diag::Diagnostics &diagnostics, size_t first,
-        const std::string &text, const std::string &filename) {
+        const std::string &text, const std::string &filename,
+        const std::vector<LocationManager::FileLocations::LineDirective>
+            &line_directives) {
     std::vector<uint32_t> newlines;
     for (uint32_t pos = 0; pos < text.size(); pos++) {
         if (text[pos] == '\n') newlines.push_back(pos);
@@ -789,7 +998,25 @@ void locate_in_include(diag::Diagnostics &diagnostics, size_t first,
                     span.last_column = span.first_column;
                 }
                 span.filename = filename;
+                span.line_directives = line_directives;
                 span.located = true;
+            }
+        }
+    }
+}
+
+// Locate the diagnostics from index `first` on, raised while preprocessing
+// an argument or the expansion of the macro invocation at `invocation`, at
+// that invocation: their positions are relative to the preprocessed text,
+// not to the input that contains the invocation.
+void locate_in_invocation(diag::Diagnostics &diagnostics, size_t first,
+        const Location &invocation) {
+    for (size_t i = first; i < diagnostics.diagnostics.size(); i++) {
+        for (auto &label : diagnostics.diagnostics[i].labels) {
+            for (auto &span : label.spans) {
+                // Already located in a file included by the text
+                if (span.located) continue;
+                span.loc = invocation;
             }
         }
     }
@@ -815,6 +1042,15 @@ Result<std::string> CPreprocessor::run(const std::string &input, LocationManager
         cpp_symtab &macro_definitions, diag::Diagnostics &diagnostics,
         bool macro_expansion, const std::string *logical_filename,
         CPPTokenMode token_mode) const {
+    if (!define_errors.empty()) {
+        for (const std::string &error : define_errors) {
+            diagnostics.add(diag::Diagnostic(error, diag::Level::Error,
+                diag::Stage::CPreprocessor));
+        }
+        lm.init_simple(input);
+        lm.files.back().preprocessor = false;
+        return Error();
+    }
     const std::string &filename = logical_filename
         ? *logical_filename : lm.files.back().in_filename;
     std::string spliced;
@@ -945,6 +1181,11 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
         return macro_expansion && !source_fragment ? lm.files.back().current_line
             : static_cast<uint32_t>(physical_line_at(pos) + line_offset);
     };
+    auto builtin_expansion = [&](const std::string &name, uint32_t offset) {
+        return name == "__LINE__"
+            ? std::to_string(logical_line_at(string_start + offset))
+            : quote_line_filename(logical_filename);
+    };
     // The files read by `#include`, see `FileLocations::cpp_includes`
     std::vector<uint32_t> include_starts;
     std::vector<LocationManager::FileLocations> includes;
@@ -991,8 +1232,218 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 || p[-1] == '\v' || p[-1] == '\f')) p--;
         return p == first_line_start || p[-1] == '\n';
     };
+    // As in cpp, which processes each line that starts with `#` as a
+    // directive, a character literal continued across lines is interrupted
+    // by a directive line. `open_quote` is the quote of the literal that
+    // continues after it (0 if none).
+    unsigned char open_quote = 0;
+    auto directive_line_at = [&](unsigned char *p) {
+        while (*p == ' ' || *p == '\t' || *p == '\v' || *p == '\f') p++;
+        return *p == '#';
+    };
+    // A comment line may come between the continuation lines of a character
+    // literal: in free form, `!` after blanks; in fixed form, `c`, `C` or `*`
+    // in column 1, or `!` in a column other than 6 (a continuation mark)
+    auto comment_line_at = [&](unsigned char *p) {
+        if (fixed_form_comments && (*p == 'c' || *p == 'C' || *p == '*')) {
+            return true;
+        }
+        unsigned char *q = p;
+        while (*q == ' ' || *q == '\t') q++;
+        bool column_6 = q - p == 5
+            && std::all_of(p, q, [](unsigned char c) { return c == ' '; });
+        return *q == '!' && !(fixed_form_comments && column_6);
+    };
+    // Scans the character literal delimited by `quote` from `p` to after its
+    // closing quote (returns true), or to the start of a directive line
+    // (returns false). Comment lines are skipped, so that a quote in them
+    // does not close the literal.
+    auto scan_literal = [&](unsigned char *&p, unsigned char quote) {
+        bool line_start = p > string_start && p[-1] == '\n';
+        while (*p != '\0') {
+            if (line_start) {
+                line_start = false;
+                if (directive_line_at(p)) return false;
+                if (comment_line_at(p)) {
+                    while (*p != '\n' && *p != '\0') p++;
+                    if (*p == '\n') p++;
+                    line_start = true;
+                    continue;
+                }
+            }
+            if (*p == quote) {
+                p++;
+                if (*p != quote) return true;
+            } else if (*p == '\n') {
+                line_start = true;
+            }
+            p++;
+        }
+        return false;
+    };
+    // Like the spliced newlines (`splice_lines()`), the newlines that a
+    // comment or a macro invocation spanning lines drops are emitted after
+    // the end of the output line, which they do not split, so that the
+    // following lines keep their line numbers. The input [start, cur) was
+    // replaced by the output from `output_start`; the newlines that the
+    // replacement kept (such as after a `&` continuation in an argument) are
+    // not dropped, and the newlines still pending follow the first of them.
+    // The surplus newlines that the replacement keeps in addition when it
+    // uses a continued argument more than once, the last ones of the
+    // replacement, are joined in free form (`join_surplus_lines()`); in fixed
+    // form they stay as extra lines.
+    size_t pending_newlines = 0;
+    size_t pending_start = 0;
+    auto add_pending_newlines = [&](unsigned char *start, size_t output_start) {
+        if (macro_expansion) return;
+        size_t n = std::count(start, cur, '\n');
+        size_t kept = std::count(output.begin() + output_start, output.end(), '\n');
+        if (kept > n && !compiler_options.fixed_form) {
+            join_surplus_lines(output, output_start, kept - n);
+            kept = std::count(output.begin() + output_start, output.end(), '\n');
+        }
+        if (pending_newlines > 0 && kept > 0) {
+            output.insert(output.find('\n', output_start) + 1,
+                pending_newlines, '\n');
+            pending_newlines = 0;
+        }
+        if (n <= kept) return;
+        if (pending_newlines == 0) pending_start = output.size();
+        pending_newlines += n - kept;
+    };
+    auto emit_pending_newlines = [&](size_t input_pos) {
+        interval_end_type_0(lm, output.size(), input_pos);
+        output.append(pending_newlines, '\n');
+        interval_end_type_0(lm, output.size(), input_pos);
+        pending_newlines = 0;
+    };
+    // A character literal continued over lines: the pending newlines follow
+    // its first newline
+    auto append_literal = [&](unsigned char *start) {
+        unsigned char *newline = std::find(start, cur, '\n');
+        if (pending_newlines == 0 || newline == cur) {
+            output.append(token(start, cur));
+            return;
+        }
+        output.append(token(start, newline + 1));
+        emit_pending_newlines(newline + 1 - string_start);
+        output.append(token(newline + 1, cur));
+    };
+    // A directive must end with a newline outside of comments. Rescanned
+    // macro expansion text has none, so a directive there whose only
+    // newline is in a comment is not taken as one (as in cpp, the result of
+    // a macro expansion is never a directive): its `#` at `hash` stays text.
+    // `rest` is where the directive's rest starts, see `directive_end()`.
+    auto not_directive = [&](unsigned char *hash, unsigned char *rest) {
+        unsigned char *end = rest;
+        if (*directive_end(string_start, rest, end) == '\n') return false;
+        cur = hash + 1;
+        if (branch_enabled) output += '#';
+        return true;
+    };
+    // Macro-expands the operands [control_start, control_end) of a #line
+    // directive or of a computed #include, which use C quoting and comments
+    auto expand_operands = [&](unsigned char *control_start,
+            unsigned char *control_end) {
+        // Keep original operand offsets until expansion; removing
+        // comments here would lose builtin locations after them.
+        std::vector<uint32_t> control_newlines;
+        uint32_t start = source_offset(control_start - string_start);
+        uint32_t end = source_offset(control_end - string_start);
+        for (auto it = std::lower_bound(newlines->begin(), newlines->end(), start);
+                it != newlines->end() && *it < end; ++it) {
+            control_newlines.push_back(*it - start);
+        }
+        LocationManager lm_tmp = nested_location_manager(lm,
+            logical_line_at(control_start));
+        size_t n_diagnostics = diagnostics.diagnostics.size();
+        Result<std::string> res = run_spliced(token(control_start, control_end),
+            lm_tmp, macro_definitions, diagnostics, true,
+            &control_newlines, logical_filename,
+            CPPTokenMode::LineControl);
+        // The nested run locates its diagnostics in the operands
+        shift_diagnostics(diagnostics, n_diagnostics, start);
+        return res;
+    };
+    // Includes the file `filename` named at `name_loc` by the #include
+    // directive that starts at `directive` and ends at `cur`. A `quoted`
+    // name ("file") is searched first in the directory of the file that
+    // contains the directive. Returns false if preprocessing the file fails.
+    auto include_file = [&](std::string filename, bool quoted,
+            const Location &name_loc, unsigned char *directive) {
+        std::vector<std::filesystem::path> include_dirs;
+        std::string main_dir = parent_path(lm.files.back().in_filename);
+        if (quoted && current_dir != main_dir) {
+            include_dirs.push_back(current_dir);
+        }
+        include_dirs.push_back(main_dir);
+        include_dirs.insert(include_dirs.end(),
+                            compiler_options.po.include_dirs.begin(),
+                            compiler_options.po.include_dirs.end());
+        bool file_found = false;
+        std::string include = "";
+        if (is_relative_path(filename)) {
+            for (auto &path:include_dirs) {
+                std::string filepath = join_paths({path.generic_string(), filename});
+                file_found = read_file(filepath, include);
+                if (file_found) {
+                    filename = filepath;
+                    break;
+                }
+            }
+        } else {
+            file_found = read_file(filename, include);
+        }
+
+        if (!file_found) {
+            throw PreprocessorError("Include file '" + filename + "' not found. If an include path is available, please use the `-I` option to specify it.", name_loc);
+        }
+        // A byte order mark that starts the included file is not
+        // part of its text, which goes into the middle of the output
+        include.erase(0, utf8_bom_size(include));
+
+        // The included file gets locations of its own. While it is
+        // preprocessed it keeps the name of the file being compiled,
+        // in whose directory the files it includes are searched too.
+        LocationManager lm_tmp;
+        lm_tmp.files.emplace_back();
+        lm_tmp.files.back().in_filename = lm.files.back().in_filename;
+        if (include.size() == 0 || include[include.size()-1] != '\n') {
+            include.append("\n");
+        }
+        size_t n_diagnostics = diagnostics.diagnostics.size();
+        Result<std::string> res = run(include, lm_tmp, macro_definitions,
+            diagnostics, false, &filename);
+        locate_in_include(diagnostics, n_diagnostics, include, filename,
+            lm_tmp.files.back().line_directives);
+        if (res.ok) {
+            include = res.result;
+        } else {
+            return false;
+        }
+        if (!include.empty()) {
+            lm_tmp.files.back().in_filename = filename;
+            include_starts.push_back(source_offset(output.size()));
+            includes.push_back(std::move(lm_tmp.files.back()));
+        }
+
+        // Prepare the start of the interval
+        interval_end_type_0(lm, output.size(), directive-string_start);
+
+        // Include
+        output.append(include);
+
+        // Prepare the end of the interval
+        interval_end(lm, output.size(), cur-string_start,
+            token(directive, cur).size()-1, 1);
+        return true;
+    };
     try {
     for (;;) {
+        if (pending_newlines > 0 && output.size() > pending_start
+                && output.back() == '\n') {
+            emit_pending_newlines(cur - string_start);
+        }
         unsigned char *tok = cur;
         unsigned char *mar;
         unsigned char *t1, *t2, *t3, *t4, *t5;
@@ -1020,6 +1471,18 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
             if (*cur != '\0') cur++;
             if (!branch_enabled) continue;
             output.append(literal);
+            continue;
+        }
+        if (open_quote != 0 && *cur != '\0'
+                && !(at_line_start(cur) && directive_line_at(cur))) {
+            if (!branch_enabled) {
+                // A skipped line does not change the open literal
+                while (*cur != '\n' && *cur != '\0') cur++;
+                if (*cur == '\n') cur++;
+                continue;
+            }
+            if (scan_literal(cur, open_quote)) open_quote = 0;
+            output.append(token(tok, cur));
             continue;
         }
         if (fixed_form_comments && (cur == string_start || cur[-1] == '\n')
@@ -1053,7 +1516,9 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
             multi_line_comment = "/*" ([^*\x00] | "*"+[^*/\x00])* "*"+"/";
             unterminated_multi_line_comment = "/*" ([^*\x00] | "*"+[^*/\x00])* "*"* "\x00";
             comment = (single_line_comment | multi_line_comment);
-            whitespace = [ \t\v\r]+;
+            // Keep in sync with `directive_blanks`
+            blank = [ \t\v\f\r];
+            whitespace = blank+;
             // The rest of a physical directive line after a keyword or a
             // name: empty or starting with a character that cannot continue
             // the name. `directive_end()` finds where the directive ends.
@@ -1099,10 +1564,10 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
             // C-style comments) has no effect.
             "#" whitespace? (comment whitespace?)* newline {
                 if (!branch_enabled) continue;
-                output.append("\n");
+                drop_input(lm, output, input, cur-string_start);
                 continue;
             }
-            line_control_space = [ \t\v\f\r] | multi_line_comment;
+            line_control_space = blank | multi_line_comment;
             "#" line_control_space* @t1 ("line" line_control_space | digits) {
                 if (!branch_enabled) {
                     directive_end(string_start, cur, cur);
@@ -1121,29 +1586,21 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 if (*cur == '\n') cur++;
                 std::string expanded = control;
                 if (!marker) {
-                    // Keep original operand offsets until expansion; removing
-                    // comments here would lose builtin locations after them.
-                    std::vector<uint32_t> control_newlines;
-                    uint32_t start = source_offset(control_start - string_start);
-                    uint32_t end = source_offset(control_end - string_start);
-                    for (auto it = std::lower_bound(newlines->begin(), newlines->end(), start);
-                            it != newlines->end() && *it < end; ++it) {
-                        control_newlines.push_back(*it - start);
-                    }
-                    LocationManager lm_tmp = nested_location_manager(lm,
-                        logical_line_at(control_start));
-                    Result<std::string> res = run_spliced(token(control_start, control_end),
-                        lm_tmp, macro_definitions, diagnostics, true,
-                        &control_newlines, logical_filename,
-                        CPPTokenMode::LineControl);
+                    Result<std::string> res = expand_operands(control_start,
+                        control_end);
                     if (!res.ok) return fail();
                     expanded = res.result;
                 }
                 uint32_t line;
                 std::string next_filename = logical_filename;
                 if (parse_line_control(expanded, marker, line, next_filename)) {
-                    line_offset = static_cast<int64_t>(line) - physical_line_at(cur);
+                    uint32_t next_line = physical_line_at(cur);
+                    line_offset = static_cast<int64_t>(line) - next_line;
                     logical_filename = next_filename;
+                    if (!macro_expansion) {
+                        lm.files.back().line_directives.push_back(
+                            {next_line, line, next_filename});
+                    }
                 }
                 std::string directive = (marker ? "# " : "#line") + expanded + "\n";
                 if (directive == token(tok, cur)) {
@@ -1162,10 +1619,12 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
             // X+1` defines X as `+1`, `#define X=1` as `=1`. A comment
             // there (`#define X/**/2`) stays in the body, and macro
             // expansion removes it.
-            "#" directive_space* "define" directive_space+ @t1 name @t2 (whitespace? | whitespace @t3 [^\n\x00]* | @t5 [^a-zA-Z0-9_( \t\v\r\n\x00] [^\n\x00]* ) newline  {
+            "#" directive_space* "define" directive_space+ @t1 name @t2 (whitespace? | whitespace @t3 [^\n\x00]* | @t5 ([^\n\x00] \ (blank | [a-zA-Z0-9_(])) [^\n\x00]* ) newline  {
+                if (not_directive(tok, t2)) continue;
                 if (t5 != nullptr) t3 = t5;
                 if (t3 != nullptr) {
-                    t4 = directive_end(string_start, t3, cur);
+                    t4 = trim_trailing_blanks(t3,
+                        directive_end(string_start, t3, cur));
                 }
                 if (!branch_enabled) continue;
                 std::string macro_name = token(t1, t2), macro_subs;
@@ -1176,38 +1635,49 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 fn.expansion = macro_subs;
                 macro_definitions[macro_name] = fn;
 
-                interval_end_type_0(lm, output.size(), cur-string_start);
+                drop_input(lm, output, input, cur-string_start);
                 continue;
             }
-            "#" directive_space* "define" directive_space+ @t1 name @t2 '(' directive_space* ')' whitespace? @t3 [^\n\x00]* @t4 newline  {
-                t4 = directive_end(string_start, t3, cur);
-                if (!branch_enabled) continue;
-                std::string macro_name = token(t1, t2),
-                        macro_subs = token(t3, t4);
+            // A function-like macro: its parameter list is parsed here, so
+            // that an invalid one is reported instead of being left to the
+            // Fortran tokenizer
+            "#" directive_space* "define" directive_space+ @t1 name @t2 '(' {
+                unsigned char *params = cur;
+                if (not_directive(tok, params)) continue;
+                if (!branch_enabled) {
+                    directive_end(string_start, params, cur);
+                    continue;
+                }
+                std::string macro_name = token(t1, t2);
                 CPPMacro fn;
                 fn.function_like = true;
-                fn.args = {};
-                fn.expansion = macro_subs;
-                macro_definitions[macro_name] = fn;
-                interval_end_type_0(lm, output.size(), cur-string_start);
-                continue;
-            }
-            "#" directive_space* "define" directive_space+ @t1 name @t2 '(' directive_space* name directive_space* (',' directive_space* name directive_space*)* ')' whitespace? @t3 [^\n\x00]* @t4 newline  {
-                t4 = directive_end(string_start, t3, cur);
-                if (!branch_enabled) continue;
-                std::string macro_name = token(t1, t2),
-                        macro_subs = token(t3, t4);
-                std::vector<std::string> args = parse_arguments(string_start, t2, true);
-                CPPMacro fn;
-                fn.function_like = true;
-                fn.args = args;
-                fn.expansion = macro_subs;
+                unsigned char *body = params;
+                std::string error = parse_macro_parameters(body, fn.args);
+                if (!error.empty() && body[0] == '.' && body[1] == '.'
+                        && body[2] == '.') {
+                    // Variadic macros are not supported yet: as before,
+                    // the directive is left to the Fortran tokenizer, which
+                    // warns that it is ignored
+                    cur = tok + 1;
+                    output += '#';
+                    continue;
+                }
+                if (!error.empty()) {
+                    Location loc;
+                    loc.first = source_offset(body - string_start);
+                    loc.last = loc.first;
+                    throw PreprocessorError(error, loc);
+                }
+                skip_blanks(body);
+                fn.expansion = token(body, trim_trailing_blanks(body,
+                    directive_end(string_start, body, cur)));
                 macro_definitions[macro_name] = fn;
 
-                interval_end_type_0(lm, output.size(), cur-string_start);
+                drop_input(lm, output, input, cur-string_start);
                 continue;
             }
             "#" directive_space* "undef" directive_space+ @t1 name @t2 directive_rest newline  {
+                if (not_directive(tok, t2)) continue;
                 directive_end(string_start, t2, cur);
                 if (!branch_enabled) continue;
                 std::string macro_name = token(t1, t2);
@@ -1216,10 +1686,11 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                     macro_definitions.erase(search);
                 }
 
-                interval_end_type_0(lm, output.size(), cur-string_start);
+                drop_input(lm, output, input, cur-string_start);
                 continue;
             }
             "#" directive_space* "ifdef" directive_space+ @t1 name @t2 [^\n\x00]* newline {
+                if (not_directive(tok, t2)) continue;
                 directive_end(string_start, t2, cur);
                 ConditionalDirective ifdef;
                 ifdef.active = branch_enabled;
@@ -1243,10 +1714,11 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 ConditionalDirective_stack.push_back(ifdef);
                 if (!ifdef.active) continue;
 
-                interval_end_type_0(lm, output.size(), cur-string_start);
+                drop_input(lm, output, input, cur-string_start);
                 continue;
             }
             "#" directive_space* "ifndef" directive_space+ @t1 name @t2 [^\n\x00]* newline {
+                if (not_directive(tok, t2)) continue;
                 directive_end(string_start, t2, cur);
                 ConditionalDirective ifndef;
                 ifndef.active = branch_enabled;
@@ -1270,12 +1742,13 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 ConditionalDirective_stack.push_back(ifndef);
                 if (!ifndef.active) continue;
 
-                interval_end_type_0(lm, output.size(), cur-string_start);
+                drop_input(lm, output, input, cur-string_start);
                 continue;
             }
             // An #ifdef or #ifndef not followed by a name is an error, but
             // in a skipped group it still opens a group (C11 6.10.1p6)
             "#" directive_space* @t2 ("ifdef" | "ifndef") @t1 directive_rest newline {
+                if (not_directive(tok, t1)) continue;
                 directive_end(string_start, t1, cur);
                 std::string directive_name = token(t2, t1);
                 if (branch_enabled) {
@@ -1296,6 +1769,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 continue;
             }
             "#" directive_space* "if" @t1 directive_rest newline {
+                if (not_directive(tok, t1)) continue;
                 ConditionalDirective if_directive;
                 if_directive.active = branch_enabled;
                 if_directive.type = DirectiveType::If;
@@ -1308,7 +1782,8 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                     // following lines, which the directive then includes
                     unsigned char *expression_end = t1;
                     bool test_true = evaluate_expression(string_start,
-                        expression_end, macro_definitions, "#if");
+                        expression_end, macro_definitions, "#if",
+                        builtin_expansion);
                     if (expression_end > cur) cur = expression_end;
                     if (test_true) {
                         if_directive.branch_enabled = true;
@@ -1324,15 +1799,16 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 ConditionalDirective_stack.push_back(if_directive);
                 if (!if_directive.active) continue;
 
-                interval_end_type_0(lm, output.size(), cur-string_start);
+                drop_input(lm, output, input, cur-string_start);
                 continue;
             }
             "#" directive_space* "else" @t1 directive_rest newline  {
+                if (not_directive(tok, t1)) continue;
                 directive_end(string_start, t1, cur);
                 if (ConditionalDirective_stack.size() == 0) {
                     Location loc;
-                    loc.first = source_offset(cur - string_start);
-                    loc.last = loc.first;
+                    loc.first = source_offset(tok - string_start);
+                    loc.last = source_offset(t1 - string_start) - 1;
                     throw PreprocessorError("#else encountered outside of #ifdef or #ifndef", loc);
                 }
                 if (ConditionalDirective_stack.back().else_seen) {
@@ -1355,17 +1831,18 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                     continue;
                 }
 
-                interval_end_type_0(lm, output.size(), cur-string_start);
+                drop_input(lm, output, input, cur-string_start);
                 continue;
             }
             // #elifdef NAME and #elifndef NAME (C23) are #elif defined(NAME)
             // and #elif !defined(NAME)
             "#" directive_space* @t2 ("elif" | "elifdef" | "elifndef") @t1 directive_rest newline  {
+                if (not_directive(tok, t1)) continue;
                 std::string directive_name = token(t2, t1);
                 if (ConditionalDirective_stack.size() == 0) {
                     Location loc;
-                    loc.first = source_offset(cur - string_start);
-                    loc.last = loc.first;
+                    loc.first = source_offset(tok - string_start);
+                    loc.last = source_offset(t1 - string_start) - 1;
                     throw PreprocessorError("#" + directive_name + " encountered outside of #ifdef or #ifndef", loc);
                 }
                 ConditionalDirective ifdef = ConditionalDirective_stack[ConditionalDirective_stack.size()-1];
@@ -1380,7 +1857,8 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                         if (directive_name == "elif") {
                             unsigned char *expression_end = t1;
                             test_true = evaluate_expression(string_start,
-                                expression_end, macro_definitions, "#elif");
+                                expression_end, macro_definitions, "#elif",
+                                builtin_expansion);
                             if (expression_end > cur) cur = expression_end;
                         } else {
                             unsigned char *name = t1;
@@ -1412,15 +1890,16 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                     continue;
                 }
 
-                interval_end_type_0(lm, output.size(), cur-string_start);
+                drop_input(lm, output, input, cur-string_start);
                 continue;
             }
             "#" directive_space* "endif" @t1 directive_rest newline  {
+                if (not_directive(tok, t1)) continue;
                 directive_end(string_start, t1, cur);
                 if (ConditionalDirective_stack.size() == 0) {
                     Location loc;
-                    loc.first = source_offset(cur - string_start);
-                    loc.last = loc.first;
+                    loc.first = source_offset(tok - string_start);
+                    loc.last = source_offset(t1 - string_start) - 1;
                     throw PreprocessorError("#endif encountered outside of #ifdef or #ifndef", loc);
                 }
                 ConditionalDirective ifdef = ConditionalDirective_stack[ConditionalDirective_stack.size()-1];
@@ -1431,10 +1910,11 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                     continue;
                 }
 
-                interval_end_type_0(lm, output.size(), cur-string_start);
+                drop_input(lm, output, input, cur-string_start);
                 continue;
             }
             "#" directive_space* "warning" @t1 directive_rest newline {
+                if (not_directive(tok, t1)) continue;
                 skip_blanks(t1);
                 std::string msg;
                 directive_end(string_start, t1, cur, &msg);
@@ -1446,10 +1926,11 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                     "#warning " + msg, diag::Level::Warning,
                     diag::Stage::CPreprocessor,
                     { diag::Label("", {loc}) }));
-                interval_end_type_0(lm, output.size(), cur-string_start);
+                drop_input(lm, output, input, cur-string_start);
                 continue;
             }
             "#" directive_space* "error" @t1 directive_rest newline {
+                if (not_directive(tok, t1)) continue;
                 skip_blanks(t1);
                 std::string msg;
                 directive_end(string_start, t1, cur, &msg);
@@ -1463,76 +1944,59 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                     { diag::Label("", {loc}) }));
             }
             "#" directive_space* "include" directive_space* ["<] @t1 [^">\x00]* @t2 [">] [^\n\x00]* newline {
+                if (not_directive(tok, t2 + 1)) continue;
                 directive_end(string_start, t2 + 1, cur);
                 if (!branch_enabled) continue;
-                std::string filename = token(t1, t2);
-                std::vector<std::filesystem::path> include_dirs;
-                std::string main_dir = parent_path(lm.files.back().in_filename);
-                if (t1[-1] == '"' && current_dir != main_dir) {
-                    include_dirs.push_back(current_dir);
-                }
-                include_dirs.push_back(main_dir);
-                include_dirs.insert(include_dirs.end(),
-                                    compiler_options.po.include_dirs.begin(),
-                                    compiler_options.po.include_dirs.end());
-                bool file_found = false;
-                std::string include = "";
-                if (is_relative_path(filename)) {
-                    for (auto &path:include_dirs) {
-                        std::string filepath = join_paths({path.generic_string(), filename});
-                        file_found = read_file(filepath, include);
-                        if (file_found) {
-                            filename = filepath;
-                            break;
-                        }
-                    }
-                } else {
-                    file_found = read_file(filename, include);
-                }
-
-                if (!file_found) {
-                    Location loc;
-                    loc.first = source_offset(t1 - string_start);
-                    loc.last = source_offset(t2-1 - string_start);
-                    throw PreprocessorError("Include file '" + filename + "' not found. If an include path is available, please use the `-I` option to specify it.", loc);
-                }
-                // A byte order mark that starts the included file is not
-                // part of its text, which goes into the middle of the output
-                include.erase(0, utf8_bom_size(include));
-
-                // The included file gets locations of its own. While it is
-                // preprocessed it keeps the name of the file being compiled,
-                // in whose directory the files it includes are searched too.
-                LocationManager lm_tmp;
-                lm_tmp.files.emplace_back();
-                lm_tmp.files.back().in_filename = lm.files.back().in_filename;
-                if (include.size() == 0 || include[include.size()-1] != '\n') {
-                    include.append("\n");
-                }
-                size_t n_diagnostics = diagnostics.diagnostics.size();
-                Result<std::string> res = run(include, lm_tmp, macro_definitions,
-                    diagnostics, false, &filename);
-                locate_in_include(diagnostics, n_diagnostics, include, filename);
-                if (res.ok) {
-                    include = res.result;
-                } else {
+                Location loc;
+                loc.first = source_offset(t1 - string_start);
+                loc.last = source_offset(t2-1 - string_start);
+                if (!include_file(token(t1, t2), t1[-1] == '"', loc, tok)) {
                     return fail();
                 }
-                if (!include.empty()) {
-                    lm_tmp.files.back().in_filename = filename;
-                    include_starts.push_back(source_offset(output.size()));
-                    includes.push_back(std::move(lm_tmp.files.back()));
+                continue;
+            }
+            // Any other operand is macro-expanded as the operands of #line
+            // are, and must then be a "file" or <file> (C11 6.10.2p4). As
+            // with the form above, the text after the name is ignored.
+            "#" directive_space* "include" @t1 directive_rest newline {
+                if (not_directive(tok, t1)) continue;
+                unsigned char *operand_end = directive_end(string_start, t1, cur);
+                if (!branch_enabled) continue;
+                unsigned char *operand = t1;
+                skip_directive_space(operand);
+                while (operand_end > operand && (operand_end[-1] == ' '
+                        || operand_end[-1] == '\t' || operand_end[-1] == '\v'
+                        || operand_end[-1] == '\r')) operand_end--;
+                Location loc;
+                if (operand == operand_end) {
+                    loc.first = source_offset(tok - string_start);
+                    loc.last = source_offset(t1 - 1 - string_start);
+                } else {
+                    loc.first = source_offset(operand - string_start);
+                    loc.last = source_offset(operand_end - 1 - string_start);
                 }
-
-                // Prepare the start of the interval
-                interval_end_type_0(lm, output.size(), tok-string_start);
-
-                // Include
-                output.append(include);
-
-                // Prepare the end of the interval
-                interval_end(lm, output.size(), cur-string_start,
-                    token(tok, cur).size()-1, 1);
+                std::string expanded;
+                // The form above takes a "file" that is closed
+                if (*operand != '"') {
+                    Result<std::string> res = expand_operands(t1, operand_end);
+                    if (!res.ok) return fail();
+                    expanded = res.result;
+                }
+                size_t first = expanded.find_first_not_of(" \t\v\f\r");
+                size_t close = std::string::npos;
+                if (first != std::string::npos
+                        && (expanded[first] == '"' || expanded[first] == '<')) {
+                    close = expanded.find(expanded[first] == '"' ? '"' : '>',
+                        first + 1);
+                }
+                if (close == std::string::npos) {
+                    throw PreprocessorError(
+                        "#include expects \"FILENAME\" or <FILENAME>", loc);
+                }
+                if (!include_file(expanded.substr(first + 1, close - first - 1),
+                        expanded[first] == '"', loc, tok)) {
+                    return fail();
+                }
                 continue;
             }
             name {
@@ -1554,8 +2018,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                     // that intervenes, whose `#` ends the search.
                     auto skip_to_arguments = [&](unsigned char *p) {
                         for (;;) {
-                            while (*p == ' ' || *p == '\t' || *p == '\r'
-                                    || *p == '\n'
+                            while (is_directive_blank(*p) || *p == '\n'
                                     || (token_mode == CPPTokenMode::LineControl
                                         && std::isspace(*p))) p++;
                             if (token_mode != CPPTokenMode::LineControl
@@ -1594,12 +2057,23 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
 
                     // Prepare the start of the interval
                     interval_end_type_0(lm, output.size(), tok-string_start);
+                    size_t replacement_start = output.size();
 
                     size_t name_size = t.size();
                     Location name_loc;
                     name_loc.first = source_offset(tok - string_start);
                     name_loc.last = source_offset(tok - string_start + t.size() - 1);
                     uint32_t macro_line = logical_line_at(tok);
+                    // The invocation, from its name to the text read so far
+                    // (`name_loc` moves to an argument list that follows a
+                    // replacement, so the start is kept here)
+                    uint32_t invocation_first = name_loc.first;
+                    auto invocation_loc = [&]() {
+                        Location loc;
+                        loc.first = invocation_first;
+                        loc.last = source_offset(cur - 1 - string_start);
+                        return loc;
+                    };
                     // The argument list, from `(` to `)`, of an invocation
                     // that a replacement left open, completed with the text
                     // before `cur`
@@ -1614,7 +2088,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                             std::vector<CPPStringTokens> argument_tokens;
                             if (open_args.empty()) {
                                 cur = skip_to_arguments(cur);
-                                args = parse_arguments(string_start, cur, false, token_mode,
+                                args = parse_arguments(string_start, cur, token_mode,
                                     &input_string_tokens, &argument_tokens);
                                 if (*cur != ')') {
                                     Location loc;
@@ -1627,7 +2101,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                             } else {
                                 unsigned char *args_start = (unsigned char *)&open_args[0];
                                 unsigned char *args_cur = args_start;
-                                args = parse_arguments(args_start, args_cur, false, token_mode,
+                                args = parse_arguments(args_start, args_cur, token_mode,
                                     &open_args_tokens, &argument_tokens);
                                 LCOMPILERS_ASSERT(args_cur + 1 == args_start + open_args.size())
                                 open_args.clear();
@@ -1643,9 +2117,14 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                             for (size_t i = 0; i < args.size(); i++) {
                                 LocationManager lm_tmp = nested_location_manager(lm,
                                     macro_line);
+                                size_t n_diagnostics = diagnostics.diagnostics.size();
                                 Result<std::string> res = run_spliced(expanded_args[i], lm_tmp,
                                     macro_definitions, diagnostics, true, nullptr, logical_filename,
                                     token_mode, &expanded_tokens[i], hideset);
+                                // Also a `#warning` in an argument that
+                                // spans lines
+                                locate_in_invocation(diagnostics, n_diagnostics,
+                                    invocation_loc());
                                 if (res.ok) {
                                     expanded_args[i] = res.result;
                                 } else {
@@ -1690,9 +2169,12 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                         size_t open = std::string::npos;
                         LocationManager lm_tmp = nested_location_manager(lm,
                             macro_line);
+                        size_t n_diagnostics = diagnostics.diagnostics.size();
                         Result<std::string> res = run_spliced(expansion, lm_tmp,
                             macro_definitions, diagnostics, true, nullptr, logical_filename,
                             token_mode, &expansion_tokens, &expansion_hideset, &open);
+                        locate_in_invocation(diagnostics, n_diagnostics,
+                            invocation_loc());
                         if (res.ok) {
                             expansion = res.result;
                         } else {
@@ -1802,6 +2284,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                         LCOMPILERS_ASSERT(macro_definitions[t].function_like);
                     }
 
+                    add_pending_newlines(tok, replacement_start);
                     // Prepare the end of the interval
                     interval_end(lm, output.size(), cur-string_start,
                         name_size, 1);
@@ -1810,14 +2293,12 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 }
                 continue;
             }
-            '"' ('""'|[^"\x00])* '"' {
+            '"' ('""'|[^"\x00])* '"' | "'" ("''"|[^'\x00])* "'" {
+                cur = tok + 1;
+                bool closed = scan_literal(cur, *tok);
                 if (!branch_enabled) continue;
-                output.append(token(tok, cur));
-                continue;
-            }
-            "'" ("''"|[^'\x00])* "'" {
-                if (!branch_enabled) continue;
-                output.append(token(tok, cur));
+                if (!closed) open_quote = *tok;
+                append_literal(tok);
                 continue;
             }
             "/*" {
@@ -1830,6 +2311,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 cur++;
                 if (!branch_enabled) continue;
                 interval_end_type_0(lm, output.size(), cur-string_start);
+                add_pending_newlines(tok, output.size());
                 continue;
             }
         */
@@ -1838,6 +2320,7 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
         diagnostics.add(e.d);
         return fail();
     }
+    if (pending_newlines > 0) emit_pending_newlines(input.size());
     lm.files.back().out_start0.push_back(source_offset(output.size()));
     lm.files.back().in_start0.push_back(source_offset(input.size()));
     // The just created interval ID:
@@ -1980,19 +2463,17 @@ std::string function_like_macro_expansion(
 
             "##" {
                 if (!placemarker) {
-                    while (!output.empty() && (output.back() == ' ' || output.back() == '\t')) {
+                    while (!output.empty() && is_directive_blank(output.back())) {
                         output.pop_back();
                     }
                 }
                 paste = true;
-                while (*cur == ' ' || *cur == '\t') {
-                    cur++;
-                }
+                skip_blanks(cur);
                 continue;
             }
-            "#" [ \t]* name {
+            "#" blank* name {
                 unsigned char *param = tok + 1;
-                while (*param == ' ' || *param == '\t') param++;
+                skip_blanks(param);
                 std::string t = token(param, cur);
                 auto search = std::find(def_args.begin(), def_args.end(), t);
                 if (search != def_args.end()) {
@@ -2004,7 +2485,7 @@ std::string function_like_macro_expansion(
                 append_operand(t, 0, t.size(), nullptr);
                 continue;
             }
-            [ \t] {
+            blank {
                 output.append(token(tok, cur));
                 continue;
             }
@@ -2025,7 +2506,7 @@ std::string function_like_macro_expansion(
                 }
                 size_t i = std::distance(def_args.begin(), search);
                 unsigned char *next = cur;
-                while (*next == ' ' || *next == '\t') next++;
+                skip_blanks(next);
                 if (paste || (next[0] == '#' && next[1] == '#')) {
                     const std::string &arg = call_args[i];
                     size_t first = 0, last = arg.size();
@@ -2238,7 +2719,7 @@ the blanks around it replaced by one blank and without trailing blanks.
 unsigned char *directive_end(unsigned char *string_start, unsigned char *rest,
         unsigned char *&cur, std::string *text) {
     auto finish = [&](unsigned char *rest_end) {
-        if (text) text->erase(text->find_last_not_of(" \t\v\r") + 1);
+        if (text) text->erase(text->find_last_not_of(directive_blanks) + 1);
         return rest_end;
     };
     cur = rest;
@@ -2285,7 +2766,8 @@ std::vector<CPPExprToken> lex_macro_body(const std::string &body) {
 }
 
 std::vector<CPPExprToken> expand_expression(std::vector<CPPExprToken> tokens,
-        const cpp_symtab &macro_definitions);
+        const cpp_symtab &macro_definitions,
+        const CPPBuiltinExpansion &builtin_expansion);
 
 /*
 Collects the arguments of the invocation of the function-like macro `m`
@@ -2332,7 +2814,8 @@ placemarkers give a placemarker.
 */
 std::vector<CPPExprToken> substitute_macro_arguments(const CPPMacro &m,
         const std::vector<std::vector<CPPExprToken>> &args,
-        const cpp_symtab &macro_definitions) {
+        const cpp_symtab &macro_definitions,
+        const CPPBuiltinExpansion &builtin_expansion) {
     std::vector<CPPExprToken> body = lex_macro_body(m.expansion);
     std::vector<CPPExprToken> output;
     // Whether the previous token is "##", and whether the operand before
@@ -2353,7 +2836,8 @@ std::vector<CPPExprToken> substitute_macro_arguments(const CPPMacro &m,
             part = arg;
             if (!paste && body[k + 1].type != CPPTokenType::TK_HASHHASH) {
                 part.push_back(body.back());
-                part = expand_expression(part, macro_definitions);
+                part = expand_expression(part, macro_definitions,
+                    builtin_expansion);
                 part.pop_back();
             }
         } else {
@@ -2387,7 +2871,8 @@ replaced (C11 6.10.3.4p2). Each token carries the set of such macros (its
 ends up as an identifier instead of being replaced forever.
 */
 std::vector<CPPExprToken> expand_expression(std::vector<CPPExprToken> tokens,
-        const cpp_symtab &macro_definitions) {
+        const cpp_symtab &macro_definitions,
+        const CPPBuiltinExpansion &builtin_expansion) {
     std::vector<CPPExprToken> output;
     size_t i = 0;
     while (i < tokens.size()) {
@@ -2424,7 +2909,8 @@ std::vector<CPPExprToken> expand_expression(std::vector<CPPExprToken> tokens,
         if (m.function_like) {
             std::vector<std::vector<CPPExprToken>> args;
             end = collect_macro_arguments(tokens, i + 1, t.spelling, m, args);
-            replacement = substitute_macro_arguments(m, args, macro_definitions);
+            replacement = substitute_macro_arguments(m, args, macro_definitions,
+                builtin_expansion);
             // The macros hiding both the name and the closing ")"
             const std::set<std::string> &rparen_hideset = tokens[end - 1].hideset;
             for (auto it = hideset.begin(); it != hideset.end();) {
@@ -2434,6 +2920,10 @@ std::vector<CPPExprToken> expand_expression(std::vector<CPPExprToken> tokens,
                     ++it;
                 }
             }
+        } else if (t.spelling == "__LINE__" || t.spelling == "__FILE__") {
+            replacement = lex_macro_body(builtin_expansion(t.spelling,
+                t.loc.first));
+            replacement.pop_back();
         } else {
             replacement = lex_macro_body(m.expansion);
             replacement.pop_back();
@@ -2840,9 +3330,15 @@ is a following line if a comment continues there. `directive` ("#if" or
 "#elif") is used in the error for an empty expression.
 */
 bool evaluate_expression(unsigned char *string_start, unsigned char *&cur,
-        const cpp_symtab &macro_definitions, const std::string &directive) {
+        const cpp_symtab &macro_definitions, const std::string &directive,
+        const CPPBuiltinExpansion &builtin_expansion) {
+    // Report a comment that does not end, as in a skipped group, before the
+    // expression lexer splits its "/*" into operators
+    unsigned char *directive_cur;
+    directive_end(string_start, cur, directive_cur);
     std::vector<CPPExprToken> tokens = expand_expression(
-        lex_expression(string_start, cur), macro_definitions);
+        lex_expression(string_start, cur), macro_definitions,
+        builtin_expansion);
     if (tokens[0].type == CPPTokenType::TK_EOF) {
         Location loc;
         loc.first = tokens[0].ws_first;

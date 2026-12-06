@@ -1,0 +1,13 @@
+{
+    "basename": "run_dbg-line_directive_05-78f7e50",
+    "cmd": "lfortran {infile} -g --no-color",
+    "infile": "tests/errors/line_directive_05.f90",
+    "infile_hash": "4c0499a567d3e3e5d430be64e2260e7e20ed1abaf7f1056bf170315c",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "run_dbg-line_directive_05-78f7e50.stderr",
+    "stderr_hash": "445189dba242be0e6b196c4cae7a17c0e392b2b3b931ce513803159e",
+    "returncode": 1
+}

@@ -100,7 +100,7 @@
                                     )]
                                     (Var 4 fpoint_return_var_name)
                                     Public
-                                    .false.
+                                    .true.
                                     .true.
                                     ()
                                 )
@@ -126,8 +126,8 @@
                     []
                     ()
                     Public
-                    .true.
-                    .true.
+                    .false.
+                    .false.
                     ()
                 ),
             statement_02:

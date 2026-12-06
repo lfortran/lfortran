@@ -1,0 +1,5 @@
+tokenizer error: Token '$' is not recognized
+ --> tests/show_tokens_cpp_03.F90:3:23
+  |
+3 | print *, X + LONGNAME $
+  |                       ^ token not recognized

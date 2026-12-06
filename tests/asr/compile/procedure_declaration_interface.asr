@@ -87,7 +87,7 @@
                 (SymbolRef 2 "my_fun")
               )
               :Public
-              true
+              false
               true
               nil
             )
