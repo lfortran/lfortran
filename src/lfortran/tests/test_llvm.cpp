@@ -3240,12 +3240,10 @@ end module
                 update_loops++;
                 CHECK(found.descriptor_loads == 0);
                 REQUIRE(loop->getParentLoop() != nullptr);
-#if LLVM_VERSION_MAJOR >= 18
-                // LLVM 17's non-trivial unswitching leaves these descriptor
-                // loads guarded inside the parent loop, so LICM cannot hoist
-                // them.
-                CHECK(accesses(loop->getParentLoop()).descriptor_loads == 0);
-#endif
+                // Hoisting these descriptor loads out of the parent loop as
+                // well needs the storage of the automatic array dw to be
+                // noalias, which _lfortran_arena_alloc no longer is (it
+                // reuses storage); see #19929.
             }
             CHECK(update_loops > 0);
         }, false, true);
