@@ -31,7 +31,7 @@ kernel void __lfortran_gpu_kernel_0_13gpu_metal_7101s(
         int __gpu_loop_end_gpu;
         int __gpu_loop_group_gpu;
         int __gpu_loop_start_gpu;
-        device float* t_gpu = ((__workspace_extent_gpu) > 0) ? (__workspace_2 + ((long)__thread_id) * __workspace_extent_gpu) : nullptr;
+        device float* t_gpu = ((__workspace_extent_gpu) > 0) ? (__workspace_2 + ((int64_t)__thread_id) * __workspace_extent_gpu) : nullptr;
         __gpu_loop_start_gpu = (1 + (((int)__gpu_lane) * 1));
         __gpu_loop_end_gpu = max(0, m_gpu);
         __gpu_bc_i_gpu = __gpu_loop_start_gpu;
@@ -119,7 +119,7 @@ kernel void __lfortran_gpu_kernel_1_13gpu_metal_7101s(
         int __gpu_loop_end_gpu;
         int __gpu_loop_group_gpu;
         int __gpu_loop_start_gpu;
-        device float* u_gpu = ((__workspace_extent_gpu * __workspace_extent1_gpu) > 0) ? (__workspace_2 + ((long)__thread_id) * __workspace_extent_gpu * __workspace_extent1_gpu) : nullptr;
+        device float* u_gpu = ((__workspace_extent_gpu * __workspace_extent1_gpu) > 0) ? (__workspace_2 + ((int64_t)__thread_id) * __workspace_extent_gpu * __workspace_extent1_gpu) : nullptr;
         __gpu_lane_trips_gpu = (((max(0, m_gpu) - 1) / 1) + 1);
         if ((__gpu_lane_trips_gpu < 0)) {
             __gpu_lane_trips_gpu = 0;

@@ -270,8 +270,23 @@ static char *input_gets(char *buffer, int size, FILE *file)
 static int64_t ra_big_read(FILE *file, void *buffer, size_t bytes);
 #endif
 
+// Set by the GPU runtime of a program that has one, when it starts. It is
+// told about memory the runtime is about to read a file into: with host
+// access tracking that memory may be protected, and a read() or ReadFile()
+// into a protected page fails instead of faulting.
+static void (*gpu_host_write)(const void *p, size_t n) = NULL;
+
+LFORTRAN_API void _lfortran_set_gpu_host_write(
+    void (*function)(const void *p, size_t n))
+{
+    gpu_host_write = function;
+}
+
 static size_t input_read(void *buffer, size_t size, size_t count, FILE *file)
 {
+    if (gpu_host_write && size && count <= SIZE_MAX / size) {
+        gpu_host_write(buffer, size * count);
+    }
 #ifdef LFORTRAN_READAHEAD
     if (size && count <= SIZE_MAX / size && size * count >= (1u << 20)) {
         int64_t got = ra_big_read(file, buffer, size * count);
@@ -11132,7 +11147,15 @@ _lfortran_open(int32_t unit_num,
             fd = open_read_ahead(f_name_c);
         }
 #endif
-        if (!fd) fd = fopen(f_name_c, access_mode);
+        if (!fd) {
+            // An unformatted file is opened in binary mode. In text mode the
+            // Windows C runtime turns "\r\n" into "\n" on input and "\n" into
+            // "\r\n" on output, and stops reading at a 0x1A byte.
+            char mode[4];
+            snprintf(mode, sizeof(mode), "%s%s", access_mode,
+                unit_file_bin ? "b" : "");
+            fd = fopen(f_name_c, mode);
+        }
         if (!fd) {
             if (iostat == NULL) {
                 printf("Runtime error: Error in opening the file!\n");

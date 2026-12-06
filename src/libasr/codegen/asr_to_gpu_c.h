@@ -853,7 +853,7 @@ public:
         if (kind == 1) return "uint8_t";
         if (kind == 2) return "uint16_t";
         if (kind == 4) return "unsigned int";
-        if (kind == 8) return "unsigned long";
+        if (kind == 8) return "uint64_t";
         return unsupported_gpu_type("integer", kind);
     }
 
@@ -880,7 +880,7 @@ public:
                 if (kind == 1) return "int8_t";
                 if (kind == 2) return "int16_t";
                 if (kind == 4) return "int";
-                if (kind == 8) return "long";
+                if (kind == 8) return "int64_t";
                 // gpu_scalar_width_supported keeps the launch from handing
                 // over a width with no device type, so this is unreachable.
                 // Emit something that does not compile rather than a type of
@@ -3455,7 +3455,7 @@ public:
                     // size of its host representation to keep the struct
                     // layout aligned.
                     size_t words = gpu_opaque_component_words(mem);
-                    src << "    long " << mv->m_name;
+                    src << "    int64_t " << mv->m_name;
                     if (words > 1) src << "[" << words << "]";
                     src << ";\n";
                 } else if (is_struct_type(mv->m_type)) {

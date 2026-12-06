@@ -2170,7 +2170,12 @@ int link_executable(const std::vector<std::string> &infiles,
         std::vector<std::string> lld_extra_objects;
         std::vector<std::string> lld_extra_libs;
         std::string lld_runtime_lib = "lfortran_runtime";
-        if (t == "x86_64-pc-windows-msvc") {
+        // A Windows program links with the MSVC tools. With --gpu=cuda it
+        // takes the branch of the native link below, whose CUDA part
+        // compiles the kernels and the GPU runtime, and links them with
+        // link.exe instead of nvcc.
+        const bool msvc = t == "x86_64-pc-windows-msvc";
+        if (msvc && compiler_options.gpu_backend != "cuda") {
             compile_cmd = "link /NOLOGO /OUT:" + outfile + " ";
             for (auto &s : infiles) {
                 compile_cmd += quote_path(s) + " ";
@@ -2329,8 +2334,16 @@ int link_executable(const std::vector<std::string> &infiles,
                 // collide when archive members are aggregated at link time.
                 bool emulate_cpu = compiler_options.gpu_cpu_emulation;
                 bool hip = compiler_options.gpu_hip;
+                if (msvc && (emulate_cpu || hip)) {
+                    std::cerr << "--gpu=" << (hip ? "hip" : "cuda_cpu")
+                        << " is not supported on Windows" << std::endl;
+                    return 10;
+                }
                 std::string runtime_dir = runtime_library_dir
                     + "/../libasr/runtime";
+                // The objects of the MSVC tools, which use the C runtime of
+                // the LFortran runtime library: the DLL one (/MD).
+                const std::string obj_ext = msvc ? ".obj" : ".o";
                 // The CPU emulation of the CUDA runtime API, or its HIP
                 // implementation, comes first, so that its cuda_runtime.h is
                 // the one the GPU runtime finds.
@@ -2367,7 +2380,7 @@ int link_executable(const std::vector<std::string> &infiles,
                         + std::to_string(cuda_kernel_index) + ".cu");
                     std::string cuda_kernel_obj = temp_dir.file(TEMP_LINK_DIR,
                         "lfortran_gpu_kernel_"
-                        + std::to_string(cuda_kernel_index) + ".o");
+                        + std::to_string(cuda_kernel_index) + obj_ext);
                     {
                         std::ofstream cu_out(cuda_kernel_src);
                         cu_out << cuda_source;
@@ -2391,8 +2404,20 @@ int link_executable(const std::vector<std::string> &infiles,
                         && !emulate_cpu && !hip;
                     std::string cuda_kernel_cmd = device_cc + " -c -O2"
                         + (device_fast_math ? " --use_fast_math" : "")
+                        // The kernels include cooperative_groups.h, whose
+                        // CCCL headers need C++17, which a host compiler
+                        // may not default to (GCC before 11, and MSVC,
+                        // whose default is C++14).
                         + (emulate_cpu ? runtime_include + " -x c++"
-                            : hip ? std::string(" -x hip") : std::string())
+                            : hip ? std::string(" -x hip")
+                            : std::string(" -std=c++17"))
+                        // CCCL (cooperative_groups.h) requires the
+                        // conforming preprocessor of cl. The kernels copy
+                        // bytes with __builtin_memcpy, which GCC and Clang
+                        // know but cl does not; nvcc provides memcpy in
+                        // device code.
+                        + (msvc ? " -Xcompiler /MD,/Zc:preprocessor"
+                                  " -D__builtin_memcpy=memcpy" : "")
                         + " -o " + quote_path(cuda_kernel_obj) + " "
                         + quote_path(cuda_kernel_src);
                     int cuda_err = system(cuda_kernel_cmd.c_str());
@@ -2431,8 +2456,13 @@ int link_executable(const std::vector<std::string> &infiles,
                 } else {
                     std::string cuda_include = cuda_toolkit_include_dir(
                         compiler_options.device_compiler);
-                    cuda_rt_cmd_base = get_c_compiler("cc") + " -c -O2"
-                        + runtime_include
+                    // cl takes -c, -O2, -I and -D as /c, /O2, /I and /D, but
+                    // not -o: the object is named by /Fo below.
+                    cuda_rt_cmd_base = (msvc
+                            ? get_c_compiler("cl")
+                                + " /nologo /MD /D_CRT_SECURE_NO_WARNINGS"
+                            : get_c_compiler("cc"))
+                        + " -c -O2" + runtime_include
                         + (cuda_include.empty() ? ""
                             : " -I\"" + cuda_include + "\"");
                 }
@@ -2449,10 +2479,11 @@ int link_executable(const std::vector<std::string> &infiles,
                 std::vector<std::string> cuda_runtime_objs;
                 for (size_t i = 0; i < cuda_runtime_srcs.size(); i++) {
                     std::string cuda_runtime_obj = temp_dir.file(TEMP_LINK_DIR,
-                        "lfortran_gpu_cuda_" + std::to_string(i) + ".o");
-                    std::string cuda_rt_cmd = cuda_rt_cmd_base + " -o "
+                        "lfortran_gpu_cuda_" + std::to_string(i) + obj_ext);
+                    std::string cuda_rt_cmd = cuda_rt_cmd_base
+                        + (msvc ? " /Fo" : " -o ")
                         + quote_path(cuda_runtime_obj) + " "
-                        + cuda_runtime_srcs[i];
+                        + quote_path(cuda_runtime_srcs[i]);
                     int cuda_err = system(cuda_rt_cmd.c_str());
                     if (cuda_err) {
                         std::cerr << "Failed to compile CUDA runtime: "
@@ -2489,6 +2520,35 @@ int link_executable(const std::vector<std::string> &infiles,
                     lld_extra_objects.insert(lld_extra_objects.end(),
                         cuda_runtime_objs.begin(), cuda_runtime_objs.end());
                     lld_extra_libs.push_back(is_macos ? "-lc++" : "-lstdc++");
+                } else if (msvc) {
+                    // link.exe links the objects with the LFortran runtime
+                    // and the static CUDA runtime library of the toolkit, as
+                    // nvcc does by default; the C runtime comes from the
+                    // objects' /DEFAULTLIB directives (/MD).
+                    device_driver_links = true;
+                    std::string cuda_lib_dir = cuda_toolkit_lib_dir(
+                        compiler_options.device_compiler);
+                    if (cuda_lib_dir.empty()) {
+                        std::cerr << "The CUDA runtime library of the device "
+                            "compiler `" << compiler_options.device_compiler
+                            << "` was not found: cudart_static.lib is not in "
+                            "lib\\x64 of its CUDA toolkit" << std::endl;
+                        return 10;
+                    }
+                    compile_cmd = "link /NOLOGO /OUT:" + quote_path(outfile)
+                        + " ";
+                    for (auto &s : infiles) {
+                        compile_cmd += quote_path(s) + " ";
+                    }
+                    for (auto &cuda_kernel_obj : cuda_kernel_objs) {
+                        compile_cmd += quote_path(cuda_kernel_obj) + " ";
+                    }
+                    for (auto &cuda_runtime_obj : cuda_runtime_objs) {
+                        compile_cmd += quote_path(cuda_runtime_obj) + " ";
+                    }
+                    compile_cmd += quote_path(runtime_library_dir
+                            + "\\lfortran_runtime_static.lib") + " "
+                        + quote_path(cuda_lib_dir + "\\cudart_static.lib");
                 } else {
                     device_driver_links = true;
                     // The device compiler also drives the link, since it knows
@@ -2531,7 +2591,7 @@ int link_executable(const std::vector<std::string> &infiles,
                     }
                 }
             }
-            run_cmd = "./" + outfile;
+            run_cmd = msvc ? outfile : "./" + outfile;
         }
         std::string requested_linker = linker;
         if (requested_linker.empty()) {

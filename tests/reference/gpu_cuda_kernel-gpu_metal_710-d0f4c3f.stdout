@@ -136,7 +136,7 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_0_13gpu_
         __flat_idx = ((blockIdx.x * __gpu_iteration_block) + __gpu_iteration_thread);
         j__dc = (__flat_idx + 1);
         {
-            float* t = ((__workspace_extent) > 0) ? (__workspace_2 + ((long)(blockIdx.x * __gpu_iteration_block + __gpu_iteration_thread)) * __workspace_extent) : nullptr;
+            float* t = ((__workspace_extent) > 0) ? (__workspace_2 + ((int64_t)(blockIdx.x * __gpu_iteration_block + __gpu_iteration_thread)) * __workspace_extent) : nullptr;
             __gpu_bc_i = (1 + (((int)__gpu_lane) * 1));
             const int __lfortran_trips_0 = max(0, m) >= __gpu_bc_i ? (int)((unsigned)(max(0, m) - __gpu_bc_i) / (unsigned)((1 * ((int)__gpu_lanes)))) + 1 : 0;
             #pragma unroll 16
@@ -166,7 +166,7 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_0_13gpu_
         __flat_idx = ((blockIdx.x * __gpu_iteration_block) + __gpu_iteration_thread);
         j__dc = (__flat_idx + 1);
         {
-            float* t = ((__workspace_extent) > 0) ? (__workspace_2 + ((long)(blockIdx.x * __gpu_iteration_block + __gpu_iteration_thread)) * __workspace_extent) : nullptr;
+            float* t = ((__workspace_extent) > 0) ? (__workspace_2 + ((int64_t)(blockIdx.x * __gpu_iteration_block + __gpu_iteration_thread)) * __workspace_extent) : nullptr;
             __gpu_bc_i = (1 + (((int)__gpu_lane) * 1));
             const int __lfortran_trips_0 = max(0, m) >= __gpu_bc_i ? (int)((unsigned)(max(0, m) - __gpu_bc_i) / (unsigned)((1 * ((int)__gpu_lanes)))) + 1 : 0;
             #pragma unroll 16
@@ -218,7 +218,7 @@ extern "C" __global__ void __launch_bounds__(256, 1) __lfortran_gpu_kernel_1_13g
         __flat_idx = ((blockIdx.x * __gpu_iteration_block) + __gpu_iteration_thread);
         j__dc1 = (__flat_idx + 1);
         {
-            float* u = ((__workspace_extent * __workspace_extent1) > 0) ? (__workspace_2 + ((long)(blockIdx.x * __gpu_iteration_block + __gpu_iteration_thread)) * __workspace_extent * __workspace_extent1) : nullptr;
+            float* u = ((__workspace_extent * __workspace_extent1) > 0) ? (__workspace_2 + ((int64_t)(blockIdx.x * __gpu_iteration_block + __gpu_iteration_thread)) * __workspace_extent * __workspace_extent1) : nullptr;
             __gpu_lane_trips = (((max(0, m) - 1) / 1) + 1);
             if ((__gpu_lane_trips < 0)) {
                 __gpu_lane_trips = 0;
@@ -267,7 +267,7 @@ extern "C" __global__ void __launch_bounds__(256, 1) __lfortran_gpu_kernel_1_13g
         __flat_idx = ((blockIdx.x * __gpu_iteration_block) + __gpu_iteration_thread);
         j__dc1 = (__flat_idx + 1);
         {
-            float* u = ((__workspace_extent * __workspace_extent1) > 0) ? (__workspace_2 + ((long)(blockIdx.x * __gpu_iteration_block + __gpu_iteration_thread)) * __workspace_extent * __workspace_extent1) : nullptr;
+            float* u = ((__workspace_extent * __workspace_extent1) > 0) ? (__workspace_2 + ((int64_t)(blockIdx.x * __gpu_iteration_block + __gpu_iteration_thread)) * __workspace_extent * __workspace_extent1) : nullptr;
             __gpu_lane_trips = (((max(0, m) - 1) / 1) + 1);
             if ((__gpu_lane_trips < 0)) {
                 __gpu_lane_trips = 0;
