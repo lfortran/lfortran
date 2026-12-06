@@ -1,0 +1,13 @@
+{
+    "basename": "asr-getenv_01-1274a47",
+    "cmd": "lfortran --semantics-only --continue-compilation --no-color {infile}",
+    "infile": "tests/../integration_tests/getenv_01.f90",
+    "infile_hash": "9cecbcd8266154c396affa52ad464b58e3876312f84a73f3042ec620",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "asr-getenv_01-1274a47.stderr",
+    "stderr_hash": "d87e2af0bae8b736032320adeef1b32af0c6f44f57923a67cdf5c45a",
+    "returncode": 0
+}
