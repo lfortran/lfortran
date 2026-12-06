@@ -77,6 +77,116 @@ namespace LCompilers {
             }
         }
 
+        // Walks the code compiled in this translation unit, which excludes
+        // the bodies of the procedures defined elsewhere, and then the
+        // declarations of each procedure defined elsewhere that it names.
+        class ProceduresDefinedElsewhereUsed:
+                public ASR::BaseWalkVisitor<ProceduresDefinedElsewhereUsed> {
+        public:
+            std::set<const ASR::Function_t*> used;
+            std::vector<const ASR::Function_t*> pending;
+
+            void use(const ASR::symbol_t* sym) {
+                if (sym == nullptr) return;
+                sym = ASRUtils::symbol_get_past_external(sym);
+                if (sym != nullptr
+                        && ASR::is_a<ASR::StructMethodDeclaration_t>(*sym)) {
+                    sym = ASRUtils::symbol_get_past_external(
+                        ASR::down_cast<ASR::StructMethodDeclaration_t>(sym)->m_proc);
+                }
+                if (sym == nullptr || !ASR::is_a<ASR::Function_t>(*sym)) return;
+                const ASR::Function_t* f = ASR::down_cast<ASR::Function_t>(sym);
+                if (ASRUtils::is_defined_elsewhere(*f) && used.insert(f).second) {
+                    pending.push_back(f);
+                }
+            }
+
+            void visit_declarations(const ASR::Function_t &x) {
+                for (size_t i = 0; i < x.n_args; i++) {
+                    if (ASR::is_a<ASR::Var_t>(*x.m_args[i])) {
+                        visit_symbol(*ASR::down_cast<ASR::Var_t>(x.m_args[i])->m_v);
+                    }
+                }
+                if (x.m_return_var && ASR::is_a<ASR::Var_t>(*x.m_return_var)) {
+                    visit_symbol(*ASR::down_cast<ASR::Var_t>(x.m_return_var)->m_v);
+                }
+                visit_ttype(*x.m_function_signature);
+            }
+
+            void visit_Function(const ASR::Function_t &x) {
+                if (ASRUtils::is_defined_elsewhere(x)) return;
+                ASR::BaseWalkVisitor<ProceduresDefinedElsewhereUsed>::visit_Function(x);
+            }
+
+            void visit_FunctionCall(const ASR::FunctionCall_t &x) {
+                use(x.m_name);
+                use(x.m_original_name);
+                ASR::BaseWalkVisitor<ProceduresDefinedElsewhereUsed>::visit_FunctionCall(x);
+            }
+
+            void visit_SubroutineCall(const ASR::SubroutineCall_t &x) {
+                use(x.m_name);
+                use(x.m_original_name);
+                ASR::BaseWalkVisitor<ProceduresDefinedElsewhereUsed>::visit_SubroutineCall(x);
+            }
+
+            void visit_Var(const ASR::Var_t &x) {
+                use(x.m_v);
+            }
+
+            void visit_Variable(const ASR::Variable_t &x) {
+                use(x.m_type_declaration);
+                ASR::BaseWalkVisitor<ProceduresDefinedElsewhereUsed>::visit_Variable(x);
+            }
+
+            void visit_FunctionPointerCast(const ASR::FunctionPointerCast_t &x) {
+                use(x.m_to);
+                ASR::BaseWalkVisitor<ProceduresDefinedElsewhereUsed>::visit_FunctionPointerCast(x);
+            }
+
+            void visit_dtio_binding(const ASR::dtio_binding_t &x) {
+                use(x.m_procedure);
+                use(x.m_callback);
+            }
+
+            void visit_StructMethodDeclaration(const ASR::StructMethodDeclaration_t &x) {
+                use(x.m_proc);
+            }
+
+            void visit_Struct(const ASR::Struct_t &x) {
+                for (size_t i = 0; i < x.n_member_functions; i++) {
+                    use(x.m_symtab->parent->get_symbol(x.m_member_functions[i]));
+                }
+                ASR::BaseWalkVisitor<ProceduresDefinedElsewhereUsed>::visit_Struct(x);
+            }
+
+            // The elements of an array constant of derived type can name
+            // procedures, as in `[t(f), t(g)]`.
+            void visit_ArrayConstant(const ASR::ArrayConstant_t &x) {
+                ASR::BaseWalkVisitor<ProceduresDefinedElsewhereUsed>::visit_ArrayConstant(x);
+                ASR::ttype_t* element_type = ASRUtils::type_get_past_array(
+                    ASRUtils::type_get_past_allocatable(x.m_type));
+                if (!ASR::is_a<ASR::StructType_t>(*element_type)) return;
+                ASR::expr_t** elements = static_cast<ASR::expr_t**>(x.m_data);
+                size_t n = (size_t) ASRUtils::get_fixed_size_of_array(x.m_type);
+                for (size_t i = 0; i < n; i++) {
+                    visit_expr(*elements[i]);
+                }
+            }
+        };
+
+        std::set<const ASR::Function_t*> procedures_defined_elsewhere_used(
+                ASR::TranslationUnit_t &unit) {
+            ProceduresDefinedElsewhereUsed v;
+            v.visit_TranslationUnit(unit);
+            while (!v.pending.empty()) {
+                const ASR::Function_t* f = v.pending.back();
+                v.pending.pop_back();
+                v.visit_declarations(*f);
+            }
+            return std::move(v.used);
+        }
+
         void get_dim_rank(ASR::ttype_t* x_type, ASR::dimension_t*& m_dims, int& n_dims) {
             ASR::ttype_t* t2 = ASRUtils::type_get_past_allocatable(
                 ASRUtils::type_get_past_pointer(x_type));
