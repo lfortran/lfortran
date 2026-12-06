@@ -759,7 +759,8 @@ class ASRToLLVMVisitor;
             llvm::Value* lfortran_str_copy(
                 llvm::Value* dest, llvm::Value *src,
                 ASR::String_t* dest_str_type, ASR::String_t* src_str_type,
-                bool is_dest_allocatable);
+                bool is_dest_allocatable,
+                bool dest_always_nonnull = false);
 
             /*
                 Copies every element of a fixed-size `PointerArray` array of
@@ -780,7 +781,8 @@ class ASRToLLVMVisitor;
                 llvm::Value* lhs_data, llvm::Value *lhs_len,
                 llvm::Value* rhs_data, llvm::Value *rhs_len,
                 bool is_dest_deferred, bool is_dest_allocatable,
-                llvm::Value* char_kind = nullptr);
+                llvm::Value* char_kind = nullptr,
+                bool dest_always_nonnull = false);
 
             // Handles string literals ==> e.g. `print *, "HelloWorld"`
             llvm::Value* declare_string_constant(const ASR::StringConstant_t* str_const, bool is_const = true);
@@ -1212,6 +1214,7 @@ class ASRToLLVMVisitor;
                 return false;
             }
             if (!v->m_parent_symtab || !v->m_parent_symtab->asr_owner ||
+                !ASR::is_a<ASR::symbol_t>(*v->m_parent_symtab->asr_owner) ||
                 !ASR::is_a<ASR::Function_t>(*ASR::down_cast<ASR::symbol_t>(v->m_parent_symtab->asr_owner))) {
                 return false;
             }

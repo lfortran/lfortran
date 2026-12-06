@@ -8850,6 +8850,7 @@ RUN(NAME pointer_array_inplace_01 LABELS gfortran llvm)
 RUN(NAME array_cast_inplace_01 LABELS gfortran llvm)
 RUN(NAME array_cast_inplace_02 LABELS gfortran llvm)
 RUN(NAME arrays_folded_offset_01 LABELS gfortran llvm)
+RUN(NAME string_stack_assign_01 LABELS gfortran llvm)
 
 if (LFORTRAN_SMOKE)
     get_property(smoke_tests DIRECTORY PROPERTY TESTS)
