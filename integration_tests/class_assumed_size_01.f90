@@ -131,6 +131,41 @@ contains
         end select
     end function
 
+    integer function explicit_e(z, n) result(r)
+        integer, intent(in) :: n
+        type(e), intent(in) :: z(n)
+        r = z(n)%v + z(n)%w
+    end function
+
+    integer function assumed_shape_e(z) result(r)
+        type(e), intent(in) :: z(:)
+        r = z(size(z))%v + z(size(z))%w
+    end function
+
+    ! Forward select type associate view to explicit-shape dummy
+    integer function select_explicit_pass(x, n) result(r)
+        class(t), intent(in) :: x(*)
+        integer, intent(in) :: n
+        select type (b => x)
+        type is (e)
+            r = explicit_e(b, n)
+        class default
+            r = -1
+        end select
+    end function
+
+    ! Pass array section of select type associate view to assumed-shape dummy
+    integer function select_section_pass(x, n) result(r)
+        class(t), intent(in) :: x(*)
+        integer, intent(in) :: n
+        select type (b => x)
+        type is (e)
+            r = assumed_shape_e(b(1:n))
+        class default
+            r = -1
+        end select
+    end function
+
     ! select type on a single element x(k)
     integer function select_elem(x, k) result(r)
         class(t), intent(in) :: x(*)
@@ -228,6 +263,14 @@ program class_assumed_size_01
     if (select_elem(a, 2) /= 2) error stop 32
     if (select_elem(b, 2) /= 220) error stop 33
     if (select_elem(h, 2) /= 222) error stop 34
+
+    ! Forwarding select type associate view to explicit-shape and via array section
+    if (select_explicit_pass(b, 4) /= 440) error stop 35
+    if (select_explicit_pass(g, 3) /= 165) error stop 36
+    if (select_explicit_pass(a, 4) /= -1) error stop 37
+    if (select_section_pass(b, 4) /= 440) error stop 38
+    if (select_section_pass(g, 3) /= 165) error stop 39
+    if (select_section_pass(a, 4) /= -1) error stop 40
 
     print *, "ok"
 end program class_assumed_size_01

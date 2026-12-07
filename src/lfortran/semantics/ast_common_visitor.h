@@ -16005,8 +16005,9 @@ public:
                     // Assumed-size class(t) dummies use UnboundedPointerArray
                     // so sequence association passes the contiguous wrapper
                     // pointer without a fixed-rank descriptor mismatch.
-                    // Keep class(*) on DescriptorArray until select type
-                    // supports UnboundedPointerArray selectors.
+                    // Keep class(*) on DescriptorArray because unlimited-polymorphic
+                    // assumed-size handling (e.g. intrinsic/character selectors)
+                    // still expects a descriptor.
                     bool pass_dimension_star = is_dimension_star &&
                         !ASRUtils::is_unlimited_polymorphic_type(type);
                     type = ASRUtils::make_Array_t_util(
