@@ -1,0 +1,13 @@
+{
+    "basename": "llvm-inherited_character_component_01-26797dc",
+    "cmd": "lfortran --no-color --show-llvm {infile} -o {outfile}",
+    "infile": "tests/errors/inherited_character_component_01.f90",
+    "infile_hash": "8faec9081a3c9e0093785770d3d94a9c5c3985412a4c330cbe7d6f1e",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "llvm-inherited_character_component_01-26797dc.stderr",
+    "stderr_hash": "9074d58a07fcef46edeabe875ac7ab547680eb1d4d754928dffbd7e3",
+    "returncode": 1
+}

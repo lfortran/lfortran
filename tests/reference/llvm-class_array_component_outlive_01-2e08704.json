@@ -1,0 +1,13 @@
+{
+    "basename": "llvm-class_array_component_outlive_01-2e08704",
+    "cmd": "lfortran --no-color --show-llvm {infile} -o {outfile}",
+    "infile": "tests/errors/class_array_component_outlive_01.f90",
+    "infile_hash": "135513d5915b0028378ec411a647321a5343b102fc136bf2b0053403",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "llvm-class_array_component_outlive_01-2e08704.stderr",
+    "stderr_hash": "935e1a61d95a2264d066cf388f11c19d6e265e1ebf263c6eb0b20f75",
+    "returncode": 1
+}
