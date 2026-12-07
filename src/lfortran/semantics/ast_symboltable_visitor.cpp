@@ -3572,7 +3572,7 @@ public:
                 current_procedure_abi_type, ASR::Public, ASR::presenceType::Required,
                 false);
             if (take_pending_contiguous(return_var_name)) {
-                ASR::down_cast<ASR::Variable_t>(return_var)->m_contiguous_attr = true;
+                ASR::down_cast2<ASR::Variable_t>(return_var)->m_contiguous_attr = true;
             }
             current_scope->add_symbol(return_var_name, ASR::down_cast<ASR::symbol_t>(return_var));
         } else {
