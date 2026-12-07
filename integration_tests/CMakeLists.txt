@@ -3339,6 +3339,8 @@ RUN(NAME implicit_interface_125 LABELS gfortran llvm EXTRA_ARGS --implicit-inter
     EXTRAFILES implicit_interface_125_mod.f90 implicit_interface_125_ext.f90) # external procedure sharing name with transitively loaded module (#20216)
 RUN(NAME implicit_interface_126 LABELS gfortran llvm EXTRA_ARGS --implicit-interface --implicit-typing) # implicitly typed external as a subroutine procedure pointer target
 RUN(NAME implicit_interface_127 LABELS gfortran llvm EXTRA_ARGS --implicit-interface) # procedure(), optional dummy and procedure(), pointer
+RUN(NAME implicit_interface_128 LABELS gfortran llvm llvm_wasm_emcc EXTRA_ARGS --implicit-interface
+    EXTRAFILES implicit_interface_128b.f90) # external procedures declared by their call in a WebAssembly link
 RUN(NAME implicit_interface_sizeof_01 LABELS gfortran llvm EXTRA_ARGS --implicit-interface) # sizeof and other non-struct expressions in implicit-interface calls (#19478)
 RUN(NAME implicit_none_external_01 LABELS gfortran llvm EXTRA_ARGS --implicit-interface)
 
