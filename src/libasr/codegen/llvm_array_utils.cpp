@@ -990,8 +990,9 @@ namespace LCompilers {
             builder->CreateStore(builder->CreateAdd(r_val, llvm::ConstantInt::get(context, llvm::APInt(32, 1))), r_alloca);
             builder->CreateBr(loophead);
             llvm_utils->start_new_block(loopend);
+            llvm::Value* dest_folded_offset = this->get_folded_offset(type, arr, false);
             builder->CreateStore(llvm_utils->CreateLoad2(index_type, folded_alloca),
-                this->get_folded_offset(type, arr, false));
+                dest_folded_offset);
         }
 
         llvm::Value* SimpleCMODescriptor::get_lower_bound(llvm::Value* dims, bool load) {
