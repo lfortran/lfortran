@@ -9792,34 +9792,47 @@ public:
                                                 v->m_storage = ASR::storage_typeType::Parameter;
                                                 if (ASR::is_a<ASR::Array_t>(*v->m_type) &&
                                                     !ASRUtils::is_array(ASRUtils::expr_type(init_val))) {
+                                                    const Location& init_loc = s.m_initializer->base.loc;
+                                                    check_type_initializer_type(v->m_type, v->m_type_declaration,
+                                                        init_val, init_loc);
                                                     ASR::ttype_t* elem_type = ASRUtils::type_get_past_array(v->m_type);
                                                     if (ASR::is_a<ASR::StructType_t>(*elem_type)) {
                                                         ASR::expr_t* array_init =
                                                             broadcast_struct_scalar_to_array_initializer(
-                                                                x.base.base.loc, init_val, v->m_type);
-                                                        if (array_init) {
-                                                            init_val = array_init;
+                                                                init_loc, init_val, v->m_type);
+                                                        if (!array_init) {
+                                                            diag.add(Diagnostic(
+                                                                "parameter array initializer must be a constant expression",
+                                                                Level::Error, Stage::Semantic, {
+                                                                    Label("", {init_loc})
+                                                                }));
+                                                            throw SemanticAbort();
                                                         }
+                                                        init_val = array_init;
                                                     } else {
                                                         ASR::expr_t* scalar_init = init_val;
                                                         if (ASR::is_a<ASR::String_t>(*elem_type) &&
                                                             ASR::is_a<ASR::String_t>(*ASRUtils::expr_type(scalar_init))) {
                                                             ASR::expr_t* scalar_val = ASRUtils::expr_value(scalar_init);
                                                             validate_and_adjust_character_parameter_length(
-                                                                scalar_init, scalar_val, v->m_type, x.base.base.loc, al, diag);
+                                                                scalar_init, scalar_val, v->m_type, init_loc, al, diag);
                                                             if (scalar_val) {
                                                                 scalar_init = scalar_val;
                                                             }
                                                             elem_type = ASRUtils::type_get_past_array(v->m_type);
                                                         }
-                                                        ImplicitCastRules::set_converted_value(al, x.base.base.loc,
-                                                            &scalar_init, ASRUtils::expr_type(scalar_init), elem_type, diag);
+                                                        ASR::ttype_t* scalar_init_type = ASRUtils::expr_type(scalar_init);
+                                                        ImplicitCastRules::set_converted_value(al, init_loc,
+                                                            &scalar_init, scalar_init_type, elem_type, diag);
+                                                        if (!check_initializer_type(elem_type, scalar_init_type, scalar_init)) {
+                                                            throw SemanticAbort();
+                                                        }
                                                         ASR::expr_t* scalar_val = ASRUtils::expr_value(scalar_init);
                                                         ASR::expr_t* elem_expr = scalar_val ? scalar_val : scalar_init;
                                                         int64_t size = ASRUtils::get_fixed_size_of_array(v->m_type);
                                                         if (size == 0) {
                                                             init_val = ASRUtils::EXPR(ASRUtils::make_ArrayConstant_t_util(
-                                                                al, x.base.base.loc, nullptr, v->m_type,
+                                                                al, init_loc, nullptr, v->m_type,
                                                                 ASR::arraystorageType::ColMajor));
                                                         } else if (size > 0) {
                                                             Vec<ASR::expr_t*> args;
@@ -9828,7 +9841,7 @@ public:
                                                                 args.push_back(al, elem_expr);
                                                             }
                                                             ASR::expr_t* array_constructor = ASRUtils::EXPR(
-                                                                ASRUtils::make_ArrayConstructor_t_util(al, x.base.base.loc,
+                                                                ASRUtils::make_ArrayConstructor_t_util(al, init_loc,
                                                                     args.p, args.n, v->m_type, ASR::arraystorageType::ColMajor));
                                                             ASR::expr_t* folded = ASRUtils::expr_value(array_constructor);
                                                             if (folded != nullptr && ASR::is_a<ASR::ArrayConstant_t>(*folded)) {
