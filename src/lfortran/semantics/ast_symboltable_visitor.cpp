@@ -3947,20 +3947,9 @@ public:
                 return;
             }
             std::string text = x.m_text;
-            // Only the threadprivate declarative directive is meaningful in a
-            // specification part. Other OMP directives in this position are
-            // either data-environment directives we do not support yet or a
-            // user error; keep them rejected.
-            if (is_omp_threadprivate_directive(text)) {
-                mark_omp_threadprivate_vars(text, x.base.base.loc);
-                return;
-            }
-            diag.add(diag::Diagnostic(
-                "openmp directive `" + text + "` is not supported in a "
-                "specification part",
-                diag::Level::Error, diag::Stage::Semantic, {
-                    diag::Label("", {x.base.base.loc})}));
-            throw SemanticAbort();
+            // The parser emits a declaration pragma only for threadprivate.
+            LCOMPILERS_ASSERT(is_omp_threadprivate_directive(text));
+            mark_omp_threadprivate_vars(text, x.base.base.loc);
         } else {
             diag.add(diag::Diagnostic(
                 "The pragma type not supported yet",
