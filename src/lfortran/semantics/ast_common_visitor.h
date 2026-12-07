@@ -2420,6 +2420,57 @@ public:
     std::set<std::string> assgnd_target;
     std::set<std::string> assgnd_volatile;
     std::set<std::string> assgnd_asynchronous;
+    std::vector<std::pair<std::string, Location>> assgnd_contiguous;
+
+    bool has_pending_contiguous(const std::string &name) const {
+        for (const auto &entry : assgnd_contiguous) {
+            if (entry.first == name) return true;
+        }
+        return false;
+    }
+
+    bool take_pending_contiguous(const std::string &name) {
+        auto end = std::remove_if(assgnd_contiguous.begin(),
+            assgnd_contiguous.end(),
+            [&](const std::pair<std::string, Location> &entry) {
+                return entry.first == name;
+            });
+        bool found = end != assgnd_contiguous.end();
+        assgnd_contiguous.erase(end, assgnd_contiguous.end());
+        return found;
+    }
+
+    void validate_pending_contiguous() {
+        std::vector<std::pair<std::string, Location>> pending;
+        pending.swap(assgnd_contiguous);
+        bool has_error = false;
+        for (const auto &entry : pending) {
+            ASR::symbol_t *sym_ = current_scope->get_symbol(entry.first);
+            if (!sym_) {
+                diag.add(Diagnostic(
+                    "Contiguous attribute can only be applied to declared variables",
+                    Level::Error, Stage::Semantic, {
+                        Label("", {entry.second})
+                    }));
+                has_error = true;
+                continue;
+            }
+            ASR::symbol_t *sym_past_external = ASRUtils::symbol_get_past_external(sym_);
+            if (!ASR::is_a<ASR::Variable_t>(*sym_past_external)) {
+                diag.add(Diagnostic(
+                    "Contiguous attribute can only be applied to variables",
+                    Level::Error, Stage::Semantic, {
+                        Label("", {entry.second})
+                    }));
+                has_error = true;
+                continue;
+            }
+            ASR::down_cast<ASR::Variable_t>(sym_past_external)->m_contiguous_attr = true;
+        }
+        if (has_error && !compiler_options.continue_compilation) {
+            throw SemanticAbort();
+        }
+    }
     // The names in the ALLOCATABLE and POINTER statements of the scoping unit
     // or BLOCK construct being visited. The attribute applies to the entity
     // even when the statement follows its type declaration (8.6), as in
@@ -2448,9 +2499,9 @@ public:
             }
         }
     }
-    // A PARAMETER, POINTER, ALLOCATABLE, TARGET, VOLATILE or ASYNCHRONOUS
-    // statement that names an entity not declared yet is recorded above and
-    // applied to the entity when it is declared. A DIMENSION or COMMON
+    // A PARAMETER, POINTER, ALLOCATABLE, TARGET, VOLATILE, ASYNCHRONOUS or
+    // CONTIGUOUS statement that names an entity not declared yet is recorded
+    // above and applied to the entity when it is declared. A DIMENSION or COMMON
     // statement that gives such an entity its bounds records it in
     // `symbols_having_only_attributes_without_type`. Such a statement applies
     // only to the scoping unit or BLOCK construct in which it appears (8.6),
@@ -2467,6 +2518,7 @@ public:
         std::set<std::string> target;
         std::set<std::string> volatile_;
         std::set<std::string> asynchronous;
+        std::vector<std::pair<std::string, Location>> contiguous;
         std::map<std::string, ASR::symbol_t*> only_attributes_without_type;
         std::set<std::string> allocatable_stmt;
         std::set<std::string> pointer_stmt;
@@ -2479,6 +2531,7 @@ public:
             target.swap(v.assgnd_target);
             volatile_.swap(v.assgnd_volatile);
             asynchronous.swap(v.assgnd_asynchronous);
+            contiguous.swap(v.assgnd_contiguous);
             only_attributes_without_type.swap(
                 v.symbols_having_only_attributes_without_type);
             allocatable_stmt.swap(v.allocatable_stmt_names);
@@ -2497,6 +2550,7 @@ public:
             v.assgnd_target.swap(target);
             v.assgnd_volatile.swap(volatile_);
             v.assgnd_asynchronous.swap(asynchronous);
+            v.assgnd_contiguous.swap(contiguous);
             v.symbols_having_only_attributes_without_type.swap(
                 only_attributes_without_type);
             v.allocatable_stmt_names.swap(allocatable_stmt);
@@ -9955,27 +10009,26 @@ public:
                                 } else if (sa->m_attr == AST::simple_attributeType
                                         ::AttrContiguous) {
                                     ASR::symbol_t* sym_ = current_scope->get_symbol(sym);
-                                    if (!sym_) {
-                                        diag.add(Diagnostic(
-                                            "Contiguous attribute can only be applied to declared variables",
-                                            Level::Error, Stage::Semantic, {
-                                                Label("", {x.m_syms[i].loc})
-                                            }));
-                                        throw SemanticAbort();
+                                    if (sym_) {
+                                        ASR::symbol_t* sym_past_external =
+                                            ASRUtils::symbol_get_past_external(sym_);
+                                        if (!ASR::is_a<ASR::Variable_t>(*sym_past_external)) {
+                                            diag.add(Diagnostic(
+                                                "Contiguous attribute can only be applied to variables",
+                                                Level::Error, Stage::Semantic, {
+                                                    Label("", {x.m_syms[i].loc})
+                                                }));
+                                            throw SemanticAbort();
+                                        }
+                                        ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(
+                                            sym_past_external);
+                                        v->m_contiguous_attr = true;
+                                    } else {
+                                        std::string lower_sym = to_lower(sym);
+                                        if (!has_pending_contiguous(lower_sym)) {
+                                            assgnd_contiguous.emplace_back(lower_sym, x.m_syms[i].loc);
+                                        }
                                     }
-                                    ASR::symbol_t* sym_past_external =
-                                        ASRUtils::symbol_get_past_external(sym_);
-                                    if (!ASR::is_a<ASR::Variable_t>(*sym_past_external)) {
-                                        diag.add(Diagnostic(
-                                            "Contiguous attribute can only be applied to variables",
-                                            Level::Error, Stage::Semantic, {
-                                                Label("", {x.m_syms[i].loc})
-                                            }));
-                                        throw SemanticAbort();
-                                    }
-                                    ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(
-                                        sym_past_external);
-                                    v->m_contiguous_attr = true;
                                 } else if (sa->m_attr == AST::simple_attributeType
                                         ::AttrSave) {
                                     if (s.m_sym == AST::symbolType::Slash) {
@@ -10114,7 +10167,8 @@ public:
                                 }
                                 ASR::symbol_t* sym_ = current_scope->resolve_symbol(sym);
                                 if (!sym_ && compiler_options.implicit_typing &&
-                                    sa->m_attr != AST::simple_attributeType::AttrExternal
+                                    sa->m_attr != AST::simple_attributeType::AttrExternal &&
+                                    sa->m_attr != AST::simple_attributeType::AttrContiguous
                                 ) {
                                     ASR::expr_t* value = nullptr;
                                     if (sa->m_attr == AST::simple_attributeType::AttrParameter) {
@@ -11414,6 +11468,9 @@ public:
                 if (assgnd_asynchronous.count(sym)) {
                     is_asynchronous = true;
                 }
+                if (!is_derived_type && has_pending_contiguous(sym)) {
+                    contig_attr = true;
+                }
                 std::vector<std::string> shadowed_attributes;
                 for (auto &item: current_scope->get_scope()) {
                     if (!ASR::is_a<ASR::ScopedVariableAttribute_t>(*item.second)) continue;
@@ -12174,6 +12231,12 @@ public:
                             }
                             current_scope->add_symbol(sym, symbol);
                             variable_added_to_symtab = symbol_variable;
+                            if (contig_attr) {
+                                symbol_variable->m_contiguous_attr = true;
+                                if (!is_derived_type) {
+                                    take_pending_contiguous(sym);
+                                }
+                            }
                             if (corank > 0) {
                                 symbol_variable->m_codims = codims.p;
                                 symbol_variable->n_codims = codims.n;
@@ -12202,6 +12265,9 @@ public:
                             );
                             current_scope->add_symbol(sym, ASR::down_cast<ASR::symbol_t>(v));
                             variable_added_to_symtab = ASR::down_cast<ASR::Variable_t>(ASR::down_cast<ASR::symbol_t>(v));
+                            if (contig_attr && !is_derived_type) {
+                                take_pending_contiguous(sym);
+                            }
                         }
                         if( is_derived_type ) {
                             data_member_names.push_back(al, s2c(al, to_lower(s.m_name)));
@@ -13623,6 +13689,12 @@ public:
                     variable_added_to_symtab->m_value = value;
                     variable_added_to_symtab->m_symbolic_value = init_expr;
                     variable_added_to_symtab->m_storage = storage_type;
+                    if (contig_attr) {
+                        variable_added_to_symtab->m_contiguous_attr = true;
+                        if (!is_derived_type) {
+                            take_pending_contiguous(sym);
+                        }
+                    }
                     ASRUtils::anchor_cptr_null_constant_to_type_declaration(
                         al, variable_added_to_symtab->m_value, variable_added_to_symtab);
                     ASRUtils::anchor_cptr_null_constant_to_type_declaration(

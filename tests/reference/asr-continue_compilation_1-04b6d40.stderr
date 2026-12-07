@@ -376,12 +376,6 @@ semantic error: Result of `erfc` underflows its kind
 296 |     real(8), parameter :: erfc_param = erfc(40.12_8)
     |                                        ^^^^^^^^^^^^^ 
 
-semantic error: Contiguous attribute can only be applied to declared variables
-   --> tests/errors/continue_compilation_1.f90:298:19
-    |
-298 |     contiguous :: contig_not_declared
-    |                   ^^^^^^^^^^^^^^^^^^^ 
-
 semantic error: Contiguous attribute can only be applied to variables
    --> tests/errors/continue_compilation_1.f90:299:19
     |
@@ -477,6 +471,18 @@ semantic error: Dimensions specified for 'm' after its initialization
     |
 654 |     dimension :: m(3)
     |                  ^^^^ 
+
+semantic error: Contiguous attribute can only be applied to declared variables
+   --> tests/errors/continue_compilation_1.f90:298:19
+    |
+298 |     contiguous :: contig_not_declared
+    |                   ^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: Contiguous attribute can only be applied to variables
+   --> tests/errors/continue_compilation_1.f90:309:19
+    |
+309 |     contiguous :: contig_later_type
+    |                   ^^^^^^^^^^^^^^^^^ 
 
 semantic error: Cannot convert LOGICAL to REAL
    --> tests/errors/continue_compilation_1.f90:687:24
