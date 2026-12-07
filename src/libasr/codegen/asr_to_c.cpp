@@ -1794,6 +1794,27 @@ R"(    // Initialise Numpy
 
     void visit_Print(const ASR::Print_t &x) {
         std::string indent(indentation_level*indentation_spaces, ' ');
+        if (ASR::is_a<ASR::StringFormat_t>(*x.m_text)) {
+            ASR::StringFormat_t* str_fmt = ASR::down_cast<ASR::StringFormat_t>(x.m_text);
+            if (str_fmt->m_fmt != nullptr) {
+                std::string inner_indent = indent + std::string(indentation_spaces, ' ');
+                std::string out = indent + "{\n";
+                out += emit_string_format(*str_fmt, inner_indent,
+                    "__lfortran_record", "__lfortran_record_len",
+                    "_lfortran_get_decimal_mode(6)",
+                    "_lfortran_get_sign_mode(6)",
+                    "_lfortran_get_round_mode(6)");
+                out += inner_indent + "_lfortran_printf(\"%s%s\", "
+                    "(const fchar *) __lfortran_record, "
+                    "(uint32_t) __lfortran_record_len, 1, "
+                    "(const fchar *) \"\\n\", 1);\n";
+                out += inner_indent + "ALLOCATOR_DEALLOC(_lfortran_get_default_allocator(), "
+                    "__lfortran_record);\n";
+                out += indent + "}\n";
+                src = this->check_tmp_buffer() + out;
+                return;
+            }
+        }
         std::string tmp_gen = indent + "printf(\"", out = "";
         bracket_open++;
         std::vector<std::string> v;
