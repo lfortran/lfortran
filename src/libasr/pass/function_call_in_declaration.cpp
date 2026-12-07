@@ -429,8 +429,10 @@ public:
                 global_scope = global_scope->parent;
             }
         }
-        SymbolTable* fallback_scope = (is_interface_scope(current_scope) && current_scope->parent)
-            ? current_scope->parent : current_scope;
+        SymbolTable* fallback_scope = current_scope;
+        while (is_interface_scope(fallback_scope) && fallback_scope->parent) {
+            fallback_scope = fallback_scope->parent;
+        }
         SetChar current_function_dependencies; current_function_dependencies.clear(al);
         // The hoisted expression may name a type declared inside a program,
         // which nothing in the global scope can reach and no ExternalSymbol
@@ -880,18 +882,31 @@ public:
 class ExplicitShapeArrayCollector : public ASR::BaseWalkVisitor<ExplicitShapeArrayCollector> {
 public:
     std::set<ASR::symbol_t*> arrays;
+    bool has_function_param_array = false;
+
+    static bool is_explicit_shape_array_type(ASR::ttype_t* type) {
+        if (!type || !ASR::is_a<ASR::Array_t>(*type)) return false;
+        ASR::Array_t* array_t = ASR::down_cast<ASR::Array_t>(type);
+        if (array_t->m_physical_type == ASR::array_physical_typeType::AssumedRankArray) return false;
+        if (array_t->n_dims == 0) return false;
+        for (size_t i = 0; i < array_t->n_dims; i++) {
+            if (array_t->m_dims[i].m_start == nullptr ||
+                    array_t->m_dims[i].m_length == nullptr) return false;
+        }
+        return true;
+    }
 
     void visit_Var(const ASR::Var_t &x) {
         if (!ASR::is_a<ASR::Variable_t>(*x.m_v)) return;
         ASR::ttype_t* type = ASR::down_cast<ASR::Variable_t>(x.m_v)->m_type;
-        if (!ASR::is_a<ASR::Array_t>(*type)) return;
-        ASR::Array_t* array_t = ASR::down_cast<ASR::Array_t>(type);
-        if (array_t->m_physical_type == ASR::array_physical_typeType::AssumedRankArray) return;
-        for (size_t i = 0; i < array_t->n_dims; i++) {
-            if (array_t->m_dims[i].m_start == nullptr ||
-                    array_t->m_dims[i].m_length == nullptr) return;
-        }
+        if (!is_explicit_shape_array_type(type)) return;
         arrays.insert(x.m_v);
+    }
+
+    void visit_FunctionParam(const ASR::FunctionParam_t &x) {
+        if (is_explicit_shape_array_type(x.m_type)) {
+            has_function_param_array = true;
+        }
     }
 };
 
@@ -981,10 +996,16 @@ public:
         variables of the scope that declares it.
     */
     void replace_explicit_shape_inquiries(ASR::expr_t* &expr) {
-        ExplicitShapeArrayCollector collector;
-        collector.visit_expr(*expr);
-        if (!collector.arrays.empty()) {
-            replace_declared_array_inquiries(al, expr, collector.arrays);
+        for (int iter = 0; iter < 16; iter++) {
+            ExplicitShapeArrayCollector collector;
+            collector.visit_expr(*expr);
+            if (collector.arrays.empty() && !collector.has_function_param_array) {
+                break;
+            }
+            if (!replace_declared_array_inquiries(al, expr, collector.arrays,
+                    collector.has_function_param_array)) {
+                break;
+            }
         }
     }
 
@@ -1171,6 +1192,10 @@ public:
             }
             this->visit_expr(*x.m_symbolic_value);
             current_expr = current_expr_copy;
+        }
+        if (ASR::is_a<ASR::FunctionType_t>(*ASRUtils::extract_type(x.m_type)) &&
+                is_function_in_current_tu(x.m_type_declaration)) {
+            return;
         }
         visit_ttype(*x.m_type);
     }
@@ -1471,6 +1496,30 @@ public:
         return changed;
     }
 
+    bool is_function_in_current_tu(ASR::symbol_t* sym) {
+        if (!sym) return false;
+        sym = ASRUtils::symbol_get_past_external(sym);
+        if (!sym || !ASR::is_a<ASR::Function_t>(*sym)) return false;
+        SymbolTable* sym_parent = ASRUtils::symbol_parent_symtab(sym);
+        return sym_parent && sym_parent->get_tu_scope() == tt.m_symtab;
+    }
+
+    bool is_synced_procedure_arg(ASR::Function_t* func, size_t arg_index, ASR::ttype_t* arg_type) {
+        if (!func || arg_index >= func->n_args || !arg_type) return false;
+        if (!ASR::is_a<ASR::FunctionType_t>(*ASRUtils::extract_type(arg_type))) return false;
+        ASR::expr_t* arg = func->m_args[arg_index];
+        if (!arg || !ASR::is_a<ASR::Var_t>(*arg)) return false;
+        ASR::symbol_t* arg_sym = ASR::down_cast<ASR::Var_t>(arg)->m_v;
+        if (is_function_in_current_tu(arg_sym)) {
+            return true;
+        }
+        if (ASR::is_a<ASR::Variable_t>(*arg_sym)) {
+            ASR::Variable_t* arg_var = ASR::down_cast<ASR::Variable_t>(arg_sym);
+            return is_function_in_current_tu(arg_var->m_type_declaration);
+        }
+        return false;
+    }
+
     bool rewrite_function_type(const ASR::FunctionType_t &x) {
         ASR::Function_t* func = nullptr;
         ASR::asr_t* asr_owner = current_scope ? current_scope->asr_owner : nullptr;
@@ -1490,6 +1539,9 @@ public:
         bool signature_changed = false;
 
         for (size_t i = 0; i < x.n_arg_types; i++) {
+            if (is_synced_procedure_arg(func, i, x.m_arg_types[i])) {
+                continue;
+            }
             if (rewrite_nonscalar_calls_in_signature_type(x.m_arg_types[i])) {
                 signature_changed = true;
             }
