@@ -3955,7 +3955,7 @@ class ParallelRegionVisitor :
                     bool saved_variable = owner != nullptr
                         && ASR::is_a<ASR::Function_t>(*owner)
                         && storage == ASR::storage_typeType::Save;
-                    bool static_storage = storage != ASR::storage_typeType::Threadprivate
+                    bool static_storage = storage != ASR::storage_typeType::ThreadPrivate
                         && (module_variable || saved_variable);
                     if (!(ASR::is_a<ASR::Integer_t>(*type) || ASR::is_a<ASR::Real_t>(*type)
                             || ASR::is_a<ASR::Complex_t>(*type)

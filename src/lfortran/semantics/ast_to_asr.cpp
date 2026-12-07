@@ -81,7 +81,7 @@ bool is_mutable_nonlocal_var(const ASR::Variable_t *v,
     }
     return !is_inside_symtab(v->m_parent_symtab, fn_symtab) ||
         v->m_storage == ASR::storage_typeType::Save ||
-        v->m_storage == ASR::storage_typeType::Threadprivate ||
+        v->m_storage == ASR::storage_typeType::ThreadPrivate ||
         v->m_common_block != nullptr;
 }
 
@@ -130,7 +130,7 @@ bool has_persistent_local_vars(const SymbolTable *st) {
         if (ASR::is_a<ASR::Variable_t>(*item.second)) {
             ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(item.second);
             if (v->m_storage == ASR::storage_typeType::Save ||
-                    v->m_storage == ASR::storage_typeType::Threadprivate ||
+                    v->m_storage == ASR::storage_typeType::ThreadPrivate ||
                     v->m_common_block != nullptr) {
                 return true;
             }
