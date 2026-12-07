@@ -2124,6 +2124,7 @@ public:
         {"rand", IntrinsicSignature({"flag"}, 0, 1)},
         {"this_image", IntrinsicSignature({}, 0, 0)},
         {"num_images", IntrinsicSignature({}, 0, 0)},
+        {"get_team", IntrinsicSignature({"level"}, 0, 1)},
         {"ishftc", IntrinsicSignature({"i", "shift", "size"}, 2, 3)},
         {"ichar", IntrinsicSignature({"C", "kind"}, 1, 2)},
         {"char", IntrinsicSignature({"I", "kind"}, 1, 2)},
@@ -24256,6 +24257,65 @@ public:
         }
     }
 
+    // get_team() returns iso_fortran_env's team_type; create_GetTeam() has no
+    // scope to find it, so the placeholder type is replaced here.
+    void set_get_team_return_type(ASR::asr_t *tmp, const Location &loc) {
+        // get_team() is valid without a `use` statement, so load the module
+        // on demand (this is a no-op when it is already loaded).
+        SymbolTable *tu_scope = ASRUtils::get_tu_symtab(current_scope);
+        std::set<std::string> empty_set;
+        ASR::Module_t *m = ASRUtils::load_module(al, tu_scope,
+                "iso_fortran_env", loc, false, empty_set,
+                compiler_options.po, !diag.has_error(),
+                [&](const std::string &msg, const Location &l) {
+                    diag.add(diag::Diagnostic(msg, diag::Level::Error,
+                        diag::Stage::Semantic, {diag::Label("", {l})}));
+                    throw SemanticAbort();
+                }, lm, compiler_options.separate_compilation);
+        ASR::symbol_t *team_sym = m->m_symtab->resolve_symbol("team_type");
+        LCOMPILERS_ASSERT(team_sym != nullptr);
+        ASR::symbol_t *team_struct = ASRUtils::symbol_get_past_external(team_sym);
+        // Reuse the ExternalSymbol made by a `use` statement (possibly renamed),
+        // so that the type matches that of a declared `type(team_type)`.
+        ASR::symbol_t *decl_sym = nullptr;
+        for (SymbolTable *sc = current_scope; sc != nullptr && decl_sym == nullptr; sc = sc->parent) {
+            for (auto &item : sc->get_scope()) {
+                if (ASR::is_a<ASR::ExternalSymbol_t>(*item.second)) {
+                    ASR::ExternalSymbol_t *es = ASR::down_cast<ASR::ExternalSymbol_t>(item.second);
+                    bool same = ASRUtils::symbol_get_past_external(item.second) == team_struct
+                        || (std::string(es->m_original_name) == "team_type"
+                            && std::string(es->m_module_name) == std::string(m->m_name));
+                    if (same) {
+                        decl_sym = item.second;
+                        break;
+                    }
+                }
+            }
+        }
+        if (decl_sym == nullptr) {
+            // team_type is not imported here: import it under an internal name
+            append_module_dependency(m->m_name);
+            ASR::asr_t *ext = ASR::make_ExternalSymbol_t(al, loc, current_scope,
+                s2c(al, "_lfortran_team_type"), team_struct, m->m_name,
+                nullptr, 0, s2c(al, "team_type"), ASR::accessType::Private);
+            decl_sym = ASR::down_cast<ASR::symbol_t>(ext);
+            current_scope->add_or_overwrite_symbol("_lfortran_team_type", decl_sym);
+        }
+        ASR::IntrinsicElementalFunction_t *f =
+            ASR::down_cast<ASR::IntrinsicElementalFunction_t>(ASRUtils::EXPR(tmp));
+        f->m_type = ASRUtils::make_StructType_t_util(al, loc, decl_sym, true);
+        // The type does not carry its declaring symbol, so keep it as a hidden
+        // first argument (see get_struct_sym_from_struct_expr).
+        Vec<ASR::expr_t*> new_args; new_args.reserve(al, f->n_args + 1);
+        new_args.push_back(al, ASRUtils::EXPR(ASR::make_Var_t(al, loc, decl_sym)));
+        for (size_t i = 0; i < f->n_args; i++) {
+            // an absent optional `level` may arrive as nullptr; never keep it
+            if (f->m_args[i] != nullptr) new_args.push_back(al, f->m_args[i]);
+        }
+        f->m_args = new_args.p;
+        f->n_args = new_args.n;
+    }
+
     void is_coarray_or_atomic(std::string intrinsic_name, const Location& loc){
         std::vector<std::string> coarray_intrinsics, atomic_intrinsics;
         coarray_intrinsics = {"co_reduce", "lcobound", "ucobound", "failed_images",
@@ -24562,6 +24622,9 @@ public:
                         tmp = create_func(al, x.base.base.loc, args, diag);
                     }
                     
+                    if (tmp != nullptr && var_name == "get_team") {
+                        set_get_team_return_type(tmp, x.base.base.loc);
+                    }
                     if (tmp != nullptr && is_specific_type_intrinsic) {
                         if (specific_var_name == "min1" || specific_var_name == "max1") {
                             ASR::expr_t* result_expr = ASRUtils::EXPR(tmp);
@@ -27798,56 +27861,67 @@ public:
                     LCOMPILERS_ASSERT(ASR::is_a<ASR::GenericProcedure_t>(*f2))
                     ASR::GenericProcedure_t* gp = ASR::down_cast<ASR::GenericProcedure_t>(f2);
                     bool function_found = false;
-                    bool is_nopass = false;
-                    bool is_class_procedure = false;
-                    for( int i = 0; i < (int) gp->n_procs; i++ ) {
-                        ASR::symbol_t* f4 = ASRUtils::symbol_get_past_external(gp->m_procs[i]);
-                        if( !ASR::is_a<ASR::Function_t>(*f4) && !ASR::is_a<ASR::StructMethodDeclaration_t>(*f4) ) {
-                            diag.add(Diagnostic(std::string(ASRUtils::symbol_name(f4)) +
-                            " is not a function.",
-                            Level::Error, Stage::Semantic, {Label("", {x.base.base.loc})}));
-                            throw SemanticAbort();
-                        }
-                        if (ASR::is_a<ASR::StructMethodDeclaration_t>(*f4)) {
-                            ASR::StructMethodDeclaration_t* f5 = ASR::down_cast<ASR::StructMethodDeclaration_t>(f4);
-                            f4 = ASRUtils::symbol_get_past_external(f5->m_proc);
-                            is_nopass = f5->m_is_nopass;
-                            is_class_procedure = true;
-                        }
-                        ASR::Function_t *f = ASR::down_cast<ASR::Function_t>(f4);
-                        diag::Diagnostics diags;
+                    // F2023 15.5.5.2: try non-elemental specifics before elemental ones
+                    // so a matching non-elemental specific with omitted optional dummies
+                    // wins over an earlier-declared elemental specific.
+                    for (bool want_elemental : {false, true}) {
+                        for( int i = 0; i < (int) gp->n_procs; i++ ) {
+                            if (ASRUtils::is_elemental(gp->m_procs[i]) != want_elemental) {
+                                continue;
+                            }
+                            bool is_nopass = false;
+                            bool is_class_procedure = false;
+                            ASR::symbol_t* f4 = ASRUtils::symbol_get_past_external(gp->m_procs[i]);
+                            if( !ASR::is_a<ASR::Function_t>(*f4) && !ASR::is_a<ASR::StructMethodDeclaration_t>(*f4) ) {
+                                diag.add(Diagnostic(std::string(ASRUtils::symbol_name(f4)) +
+                                " is not a function.",
+                                Level::Error, Stage::Semantic, {Label("", {x.base.base.loc})}));
+                                throw SemanticAbort();
+                            }
+                            if (ASR::is_a<ASR::StructMethodDeclaration_t>(*f4)) {
+                                ASR::StructMethodDeclaration_t* f5 = ASR::down_cast<ASR::StructMethodDeclaration_t>(f4);
+                                f4 = ASRUtils::symbol_get_past_external(f5->m_proc);
+                                is_nopass = f5->m_is_nopass;
+                                is_class_procedure = true;
+                            }
+                            ASR::Function_t *f = ASR::down_cast<ASR::Function_t>(f4);
+                            diag::Diagnostics diags;
 
-                        Vec<ASR::call_arg_t> args_copy;
-                        args_copy.reserve(al, args.size() + x.n_keywords + (is_class_procedure && !is_nopass ? 1 : 0));
-                        for( size_t j = 0; j < args.size(); j++ ) {
-                            args_copy.push_back(al, args[j]);
+                            Vec<ASR::call_arg_t> args_copy;
+                            args_copy.reserve(al, args.size() + x.n_keywords + (is_class_procedure && !is_nopass ? 1 : 0));
+                            for( size_t j = 0; j < args.size(); j++ ) {
+                                args_copy.push_back(al, args[j]);
+                            }
+                            visit_kwargs(args_copy, x.m_keywords, x.n_keywords,
+                                f->m_args, f->n_args, x.base.base.loc, f,
+                                diags, x.n_member, is_nopass);
+                            // Add 'this' if type-bound and not nopass
+                            if (is_class_procedure && !is_nopass && x.n_member >= 1) {
+                                ASR::call_arg_t this_arg;
+                                this_arg.loc = v_expr->base.loc;
+                                this_arg.m_value = v_expr;
+                                args_copy.push_front(al, this_arg);
+                            }
+                            if( diags.has_error() ) {
+                                continue ;
+                            }
+                            scalarize_ieee_support_inquiry_args(f2, args_copy);
+                            int idx = ASRUtils::select_generic_procedure(args_copy, *gp, x.base.base.loc,
+                                            [&](const std::string &msg, const Location &loc) {
+                                                    diag.add(Diagnostic(msg, Level::Error, Stage::Semantic, {Label("", {loc})}));
+                                                    throw SemanticAbort();
+                                                },
+                                            false, false, &pending_implicit_dummy_procedure);
+                            if( idx == i ) {
+                                function_found = true;
+                                args.n = 0;
+                                args.from_pointer_n_copy(al, args_copy.p , args_copy.size() );
+                                args_with_mdt.n = 0;
+                                args_with_mdt.from_pointer_n_copy(al, args_copy.p , args_copy.size() );
+                                break;
+                            }
                         }
-                        visit_kwargs(args_copy, x.m_keywords, x.n_keywords,
-                            f->m_args, f->n_args, x.base.base.loc, f,
-                            diags, x.n_member, is_nopass);
-                        // Add 'this' if type-bound and not nopass
-                        if (is_class_procedure && !is_nopass && x.n_member >= 1) {
-                            ASR::call_arg_t this_arg;
-                            this_arg.loc = v_expr->base.loc;
-                            this_arg.m_value = v_expr;
-                            args_copy.push_front(al, this_arg);
-                        }
-                        if( diags.has_error() ) {
-                            continue ;
-                        }
-                        scalarize_ieee_support_inquiry_args(f2, args_copy);
-                        int idx = ASRUtils::select_generic_procedure(args_copy, *gp, x.base.base.loc,
-                                        [&](const std::string &msg, const Location &loc) {
-                                                diag.add(Diagnostic(msg, Level::Error, Stage::Semantic, {Label("", {loc})}));
-                                                throw SemanticAbort();
-                                            },
-                                        false, false, &pending_implicit_dummy_procedure);
-                        if( idx == i ) {
-                            function_found = true;
-                            args.n = 0;
-                            args.from_pointer_n_copy(al, args_copy.p , args_copy.size() );
-                            args_with_mdt.n = 0;
-                            args_with_mdt.from_pointer_n_copy(al, args_copy.p , args_copy.size() );
+                        if (function_found) {
                             break;
                         }
                     }

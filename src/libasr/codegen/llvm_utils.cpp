@@ -3252,6 +3252,29 @@ namespace LCompilers {
         return emit_strcpy_alloc_call();
     }
 
+    llvm::Value* LLVMUtils::lfortran_str_convert_kind(
+        llvm::Value* src_data, llvm::Value* src_len,
+        int32_t src_kind, int32_t dest_kind) {
+        std::string runtime_func_name = "_lfortran_str_convert_kind";
+        llvm::Function *fn = LLVM::get_or_declare_function(*module, runtime_func_name,
+            i8_ptr,
+            {
+                i8_ptr,
+                i8_ptr,
+                i64,
+                i32,
+                i32
+            });
+        llvm::Value* allocator = get_allocator(module);
+        return builder->CreateCall(fn, {
+            allocator,
+            src_data,
+            src_len,
+            llvm::ConstantInt::get(i32, src_kind),
+            llvm::ConstantInt::get(i32, dest_kind)
+        });
+    }
+
     llvm::Value* LLVMUtils::declare_string_constant(const ASR::StringConstant_t* str_const, bool is_const){
 
         /*  Don't depend on null_char.

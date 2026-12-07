@@ -784,6 +784,10 @@ class ASRToLLVMVisitor;
                 llvm::Value* char_kind = nullptr,
                 bool dest_always_nonnull = false);
 
+            llvm::Value* lfortran_str_convert_kind(
+                llvm::Value* src_data, llvm::Value* src_len,
+                int32_t src_kind, int32_t dest_kind);
+
             // Handles string literals ==> e.g. `print *, "HelloWorld"`
             llvm::Value* declare_string_constant(const ASR::StringConstant_t* str_const, bool is_const = true);
 

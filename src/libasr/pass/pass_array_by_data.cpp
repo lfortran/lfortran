@@ -1300,7 +1300,12 @@ class EditProcedureCallsVisitor : public ASR::ASRPassBaseWalkVisitor<EditProcedu
                     size_t rank = ASRUtils::extract_dimensions_from_ttype(arg->m_type, dims);
                     bool assumed_shape = true;
                     for (size_t j = 0; j < rank; j++) assumed_shape &= !dims[j].m_length;
-                    if (arg->m_intent != ASRUtils::intent_in || !assumed_shape ||
+                    bool supported_intent =
+                        arg->m_intent == ASRUtils::intent_in ||
+                        arg->m_intent == ASRUtils::intent_out ||
+                        arg->m_intent == ASRUtils::intent_inout ||
+                        arg->m_intent == ASRUtils::intent_unspecified;
+                    if (!supported_intent || !assumed_shape ||
                             !(ASRUtils::is_integer(*element) || ASRUtils::is_real(*element) ||
                               ASRUtils::is_complex(*element)) ||
                             std::find(entry.second.second.begin(), entry.second.second.end(), i)

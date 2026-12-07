@@ -3,7 +3,7 @@ program coarray_teams_03
     use iso_fortran_env, only: team_type
     implicit none
 
-    type(team_type) :: team
+    type(team_type) :: team, initial
     integer :: team_num, old_image
     integer :: expected_image(4)
 
@@ -11,6 +11,10 @@ program coarray_teams_03
 
     old_image = this_image()
     team_num = (old_image - 1) / 2 + 1
+
+    initial = get_team()
+    sync team (initial)
+    sync team (get_team())
 
     form team (team_num, team)
 
