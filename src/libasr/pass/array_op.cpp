@@ -79,7 +79,7 @@ class ArrayVarAddressReplacer: public ASR::BaseExprReplacer<ArrayVarAddressRepla
     }
 
     void replace_Var(ASR::Var_t* x) {
-        if( ASRUtils::is_array(ASRUtils::symbol_type(x->m_v)) ) {
+        if( ASRUtils::is_array(ASRUtils::expr_type(&x->base)) ) {
             vars.push_back(al, current_expr);
         }
     }

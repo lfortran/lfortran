@@ -380,7 +380,7 @@ class ArrayVarCollector: public ASR::BaseWalkVisitor<ArrayVarCollector> {
     ArrayVarCollector(Allocator& al_, Vec<ASR::expr_t*>& vars_): al(al_), vars(vars_) {}
 
     void visit_Var(const ASR::Var_t& x) {
-        if( ASRUtils::is_array(ASRUtils::symbol_type(x.m_v)) ) {
+        if( ASRUtils::is_array(ASRUtils::expr_type(&x.base)) ) {
             vars.push_back(al, const_cast<ASR::expr_t*>(&(x.base)));
         }
     }
