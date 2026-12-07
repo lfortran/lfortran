@@ -5,8 +5,8 @@
 #ifdef __GLIBC__
 #include <malloc.h>
 #endif
-#if ((defined(__linux__) && defined(__GLIBC__)) || defined(_WIN32)) \
-    && !defined(LFORTRAN_CUDA_CPU_EMULATION)
+#if (defined(__linux__) && defined(__GLIBC__)) \
+    || (defined(_WIN32) && defined(__GNUC__))
 #define LFORTRAN_GPU_HOST_TRACKING 1
 #ifdef _WIN32
 // The pages are protected with VirtualProtect and the faults are caught by a
@@ -27,9 +27,10 @@
 #include <sys/mman.h>
 #include <unistd.h>
 #endif
-// The host is about to write [p, p + n) other than through a store
-// (read() into it): see "Host access tracking".
+// The host is about to read or write [p, p + n) other than through a load or
+// store (fwrite() from it or read() into it): see "Host access tracking".
 static void track_host_write(const void *p, size_t n);
+static void track_host_read(const void *p, size_t n);
 #else
 // Unused without tracking (the entries are never tracked).
 #define PROT_NONE 0
@@ -168,7 +169,7 @@ typedef struct resident {
     // equals the host bytes; the pages [p0, p1) are read-only) or TRACK_LAZY
     // (dirty, the device holds the newer bytes of [p0, p1), which are not
     // accessible to the host; the edges are copied back).
-    int track;
+    volatile int track;
     // A launch wrote the entry since the last sync.
     int written;
     char *p0, *p1;
@@ -867,7 +868,9 @@ static void track_fault(int sig, siginfo_t *info, void *context) {
 }
 
 static int track_install(void) {
-    track_page = (size_t)sysconf(_SC_PAGESIZE);
+    long ps = sysconf(_SC_PAGESIZE);
+    if (ps <= 0 || ((size_t)ps & ((size_t)ps - 1)) != 0) return 0;
+    track_page = (size_t)ps;
     struct sigaction sa;
     memset(&sa, 0, sizeof(sa));
     sa.sa_sigaction = track_fault;
@@ -906,43 +909,85 @@ typedef struct track_allocation {
 static track_allocation track_allocations[TRACK_MAX_ALLOCATIONS];
 static int n_track_allocations = 0;
 
+#if defined(__GNUC__)
+static volatile int track_alloc_lock_word = 0;
+static void track_alloc_lock(void) {
+    while (__sync_lock_test_and_set(&track_alloc_lock_word, 1)) {}
+}
+static void track_alloc_unlock(void) {
+    __sync_lock_release(&track_alloc_lock_word);
+}
+#else
+static void track_alloc_lock(void) {}
+static void track_alloc_unlock(void) {}
+#endif
+
 static int track_wanted(void) {
     static int wanted = -1;
     if (wanted < 0) {
         const char *value = getenv("LFORTRAN_GPU_TRACK");
         wanted = value && value[0] == '1';
     }
-    return wanted;
+    return wanted && !unified_memory;
 }
 
 static void track_record_allocation(void *p, size_t size) {
     if (!p || size < TRACK_MIN_BYTES || !track_wanted()) return;
-    if (n_track_allocations == TRACK_MAX_ALLOCATIONS) return;
-    track_allocations[n_track_allocations].p = (char *)p;
-    track_allocations[n_track_allocations].size = size;
-    n_track_allocations++;
+    track_alloc_lock();
+    if (n_track_allocations < TRACK_MAX_ALLOCATIONS) {
+        track_allocations[n_track_allocations].p = (char *)p;
+        track_allocations[n_track_allocations].size = size;
+        n_track_allocations++;
+    }
+    track_alloc_unlock();
+}
+
+// Returns the recorded size of `p` without removing it (0 if not recorded).
+static size_t track_allocation_size(void *p) {
+    if (!p) return 0;
+    size_t size = 0;
+    track_alloc_lock();
+    for (int i = 0; i < n_track_allocations; i++) {
+        if (track_allocations[i].p == (char *)p) {
+            size = track_allocations[i].size;
+            break;
+        }
+    }
+    track_alloc_unlock();
+    return size;
 }
 
 // Forgets the recorded allocation at `p` and returns its size: 0 when `p` is
 // not recorded (too small, or allocated before tracking was asked for).
 static size_t track_drop_allocation(void *p) {
+    if (!p) return 0;
+    size_t size = 0;
+    track_alloc_lock();
     for (int i = 0; i < n_track_allocations; i++) {
         if (track_allocations[i].p == (char *)p) {
-            size_t size = track_allocations[i].size;
+            size = track_allocations[i].size;
             track_allocations[i] = track_allocations[--n_track_allocations];
-            return size;
+            break;
         }
     }
-    return 0;
+    track_alloc_unlock();
+    return size;
 }
 
 static int track_allocated(const void *host, size_t size) {
-    const char *h = (const char *)host;
+    uintptr_t h = (uintptr_t)host;
+    int found = 0;
+    track_alloc_lock();
     for (int i = 0; i < n_track_allocations; i++) {
         const track_allocation *a = &track_allocations[i];
-        if (h >= a->p && h + size <= a->p + a->size) return 1;
+        uintptr_t ap = (uintptr_t)a->p;
+        if (h >= ap && size <= a->size && h - ap <= a->size - size) {
+            found = 1;
+            break;
+        }
     }
-    return 0;
+    track_alloc_unlock();
+    return found;
 }
 
 // Sets p0, p1 and the edge sizes; 0 when the entry is too small to track, is
@@ -989,24 +1034,32 @@ static void edges_upload(resident *e) {
     char *d = (char *)e->device;
     if (memcmp(e->edges, e->host, e->head) != 0) {
         replay_barrier();
-        check(cudaMemcpy(d, e->host, e->head, cudaMemcpyHostToDevice),
-            "cudaMemcpy H2D");
+        check(cudaMemcpyAsync(d, e->host, e->head, cudaMemcpyHostToDevice, 0),
+            "cudaMemcpyAsync H2D");
+        device_busy = 1;
     }
     if (memcmp(e->edges + e->head, e->p1, e->tail) != 0) {
         replay_barrier();
-        check(cudaMemcpy(d + (e->p1 - (char *)e->host), e->p1, e->tail,
-            cudaMemcpyHostToDevice), "cudaMemcpy H2D");
+        check(cudaMemcpyAsync(d + (e->p1 - (char *)e->host), e->p1, e->tail,
+            cudaMemcpyHostToDevice, 0), "cudaMemcpyAsync H2D");
+        device_busy = 1;
     }
     edges_save(e);
+}
+
+// Re-protects an entry whose span (p0, p1, head, tail, edges) is already set
+// as TRACK_READ, without calling track_span() or taking the allocation lock.
+static void track_read_reprotect(resident *e) {
+    edges_save(e);
+    track_protect(e, PROT_READ);
+    e->track = TRACK_READ;
 }
 
 // After a copy in: the device copy equals the host bytes.
 static void track_read(resident *e) {
     if (e->track == TRACK_READ) return;
     if (e->track == TRACK_NONE && !track_span(e)) return;
-    edges_save(e);
-    track_protect(e, PROT_READ);
-    e->track = TRACK_READ;
+    track_read_reprotect(e);
 }
 
 // The host may access the range freely again. A lazy entry's bytes are
@@ -1046,16 +1099,18 @@ static void untrack_overlapping(const void *host, size_t size,
 }
 
 static int track_handle_fault(char *a) {
+    uintptr_t addr = (uintptr_t)a;
     for (int i = 0; i < n_entries; i++) {
         resident *e = &entries[i];
-        if (!e->used || e->track == TRACK_NONE || a < e->p0 || a >= e->p1) {
+        if (!e->used || e->track == TRACK_NONE
+                || addr < (uintptr_t)e->p0 || addr >= (uintptr_t)e->p1) {
             continue;
         }
         if (e->track == TRACK_LAZY) {
             // The host needs the bytes: copy them back and keep tracking
             // writes (a write faults again, as TRACK_READ).
             untrack(e, 1);
-            track_read(e);
+            track_read_reprotect(e);
         } else {
             // A write: the device copy is stale.
             untrack(e, 0);
@@ -1076,11 +1131,37 @@ static void track_host_write(const void *p, size_t n) {
     }
 }
 
+static void track_host_read(const void *p, size_t n) {
+    if (track_on <= 0) return;
+    for (int i = 0; i < n_entries; i++) {
+        resident *e = &entries[i];
+        if (!e->used || e->track != TRACK_LAZY) continue;
+        if (!overlaps(e->host, e->size, p, n)) continue;
+        untrack(e, 1);
+        track_read_reprotect(e);
+    }
+}
+
+// Before realloc of `ptr`: copy back any dirty TRACK_LAZY data so the
+// reallocated buffer keeps the GPU-written bytes, without forgetting the
+// allocation record yet in case realloc fails.
+static void track_prepare_realloc(void *ptr) {
+    size_t size = track_allocation_size(ptr);
+    if (size == 0 || track_on <= 0) return;
+    for (int i = 0; i < n_entries; i++) {
+        resident *e = &entries[i];
+        if (e->used && overlaps(e->host, e->size, ptr, size)) {
+            untrack(e, 1);
+            e->fresh = 0;
+        }
+    }
+}
+
 // The allocator frees `ptr`: what launches left in it is dead.
 static void track_forget_allocation(void *ptr) {
     // Called for every free: only a recorded (large) allocation has tracked
     // entries.
-    if (!ptr || n_track_allocations == 0) return;
+    if (!ptr) return;
     size_t size = track_drop_allocation(ptr);
     if (size == 0) return;
     if (track_on <= 0) return;
@@ -1145,6 +1226,14 @@ static void sync_mode(int lazy) {
             e->track = TRACK_LAZY;
             e->written = 0;
             continue;   // stays dirty
+        }
+        if (e->track == TRACK_LAZY && !e->written) {
+            // The host may have modified the unprotected edge pages since the
+            // last sync. Preserve those edges by copying back only [p0, p1).
+            untrack_overlapping(e->host, e->size, e, 1);
+            untrack(e, 1);
+            e->fresh = 0;
+            continue;
         }
         e->written = 0;
         // The device holds the newer bytes of the whole range (a launch that
@@ -1241,53 +1330,10 @@ static void* use_in_place(resident *e) {
     return e->device;
 }
 
-// A copy in from pageable memory runs at about half the speed of one from
-// page-locked memory (5.3 vs 12.3 GB/s on an RTX A6000 under WSL2), so a large
-// one goes through a ring of page-locked buffers: the host copies a chunk into
-// a buffer while the device copies the previous one in. When it returns the
-// host bytes have been taken, as with a copy from pageable memory.
-// LFORTRAN_GPU_PINNED=1 turns it on (experiment).
-enum { UPLOAD_BUFFERS = 4, UPLOAD_BYTES = 16 << 20 };
-static const size_t UPLOAD_STAGED_MIN_BYTES = (size_t)1 << 20;
-static char *upload_buffer[UPLOAD_BUFFERS];
-static cudaEvent_t upload_event[UPLOAD_BUFFERS];
-static int upload_pending[UPLOAD_BUFFERS];
-static int upload_next = 0;
-
 static void copy_in(void *device, const void *host, size_t size) {
-    static int staged = -1;
-    if (staged < 0) {
-        const char *value = getenv("LFORTRAN_GPU_PINNED");
-        staged = value && value[0] == '1';
-        for (int i = 0; staged && i < UPLOAD_BUFFERS; i++) {
-            if (cudaMallocHost((void **)&upload_buffer[i], UPLOAD_BYTES)
-                    != cudaSuccess
-                    || cudaEventCreate(&upload_event[i]) != cudaSuccess) {
-                staged = 0;
-            }
-        }
-    }
     replay_barrier();
-    if (!staged || size < UPLOAD_STAGED_MIN_BYTES) {
-        check(cudaMemcpyAsync(device, host, size, cudaMemcpyHostToDevice, 0),
-            "cudaMemcpyAsync H2D");
-        device_busy = 1;
-        return;
-    }
-    for (size_t done = 0; done < size;) {
-        int b = upload_next;
-        upload_next = (upload_next + 1) % UPLOAD_BUFFERS;
-        if (upload_pending[b]) {
-            check(cudaEventSynchronize(upload_event[b]), "cudaEventSynchronize");
-        }
-        size_t n = size - done < UPLOAD_BYTES ? size - done : (size_t)UPLOAD_BYTES;
-        memcpy(upload_buffer[b], (const char *)host + done, n);
-        check(cudaMemcpyAsync((char *)device + done, upload_buffer[b], n,
-            cudaMemcpyHostToDevice, 0), "cudaMemcpyAsync H2D");
-        check(cudaEventRecord(upload_event[b], 0), "cudaEventRecord");
-        upload_pending[b] = 1;
-        done += n;
-    }
+    check(cudaMemcpyAsync(device, host, size, cudaMemcpyHostToDevice, 0),
+        "cudaMemcpyAsync H2D");
     device_busy = 1;
 }
 
@@ -1667,7 +1713,7 @@ static void* managed_alloc(void *context, int64_t size) {
     }
     void *p = previous_allocator.alloc(context, size);
 #ifdef LFORTRAN_GPU_HOST_TRACKING
-    track_record_allocation(p, (size_t)size);
+    if (size > 0) track_record_allocation(p, (size_t)size);
 #endif
     return p;
 }
@@ -1710,9 +1756,12 @@ static void* managed_realloc(void *context, void *ptr, int64_t size) {
     size_t old = managed_size(ptr);
     if (!old) {
 #ifdef LFORTRAN_GPU_HOST_TRACKING
-        track_forget_allocation(ptr);
+        track_prepare_realloc(ptr);
         void *p = previous_allocator.realloc_func(context, ptr, size);
-        track_record_allocation(p, (size_t)size);
+        if (p || size <= 0) {
+            track_drop_allocation(ptr);
+            if (p && size > 0) track_record_allocation(p, (size_t)size);
+        }
         return p;
 #else
         return previous_allocator.realloc_func(context, ptr, size);
@@ -1759,45 +1808,34 @@ void _lfortran_set_gpu_fill(int64_t (*function)(void *, int64_t,
 #endif
 
 // With host access tracking the LFortran runtime tells the GPU runtime about
-// memory it is about to read a file into (track_host_write): a read() or
-// ReadFile() into a protected page fails instead of faulting. As for the
-// allocator, a unit test of this file links no LFortran runtime.
+// memory it is about to read a file into (track_host_write) or write to a file
+// from (track_host_read): a read() or write() syscall on a protected page fails
+// with EFAULT instead of faulting. As for the allocator, a unit test of this
+// file links no LFortran runtime.
 #if defined(LFORTRAN_GPU_HOST_TRACKING)
-#if defined(_MSC_VER) && !defined(__GNUC__)
-#ifdef __cplusplus
-extern "C"
-#endif
-void _lfortran_set_gpu_host_write(
-    void (*function)(const void *, size_t));
-#ifdef __cplusplus
-extern "C"
-#endif
-void lfortran_gpu_no_host_write_hook(
-        void (*function)(const void *, size_t)) {
-    (void)function;
-}
-#pragma comment(linker, "/alternatename:_lfortran_set_gpu_host_write" \
-    "=lfortran_gpu_no_host_write_hook")
-static void install_host_write_hook(void) {
-    _lfortran_set_gpu_host_write(track_host_write);
-}
-#else
 #ifdef __cplusplus
 extern "C"
 #endif
 void _lfortran_set_gpu_host_write(void (*function)(const void *, size_t))
     __attribute__((weak));
-static void install_host_write_hook(void) {
+#ifdef __cplusplus
+extern "C"
+#endif
+void _lfortran_set_gpu_host_read(void (*function)(const void *, size_t))
+    __attribute__((weak));
+static void install_host_io_hooks(void) {
     if (_lfortran_set_gpu_host_write) {
         _lfortran_set_gpu_host_write(track_host_write);
     }
+    if (_lfortran_set_gpu_host_read) {
+        _lfortran_set_gpu_host_read(track_host_read);
+    }
 }
-#endif
 #endif
 
 __attribute__((constructor)) static void install_managed_allocator(void) {
 #if defined(LFORTRAN_GPU_HOST_TRACKING)
-    install_host_write_hook();
+    install_host_io_hooks();
 #endif
     host_allocator *a = program_allocator();
     if (!a || a->alloc == managed_alloc) return;
@@ -1857,6 +1895,12 @@ void lfortran_gpu_shutdown(lfortran_gpu_ctx* ctx) {
     // The reset frees all device memory, the kept buffers included.
     for (int i = 0; i < n_registered; i++) {
         memset(&kernel_registry[i]->cache, 0, sizeof(slot_cache));
+    }
+    for (int i = 0; i < n_entries; i++) {
+        if (entries[i].used) {
+            untrack(&entries[i], 0);
+            free(entries[i].edges);
+        }
     }
     memset(entries, 0, sizeof(entries));
     n_entries = 0;
