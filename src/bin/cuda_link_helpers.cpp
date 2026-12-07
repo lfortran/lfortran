@@ -42,8 +42,21 @@ std::string cuda_device_compiler_command(
 static std::filesystem::path find_device_compiler(
     const std::string &device_compiler)
 {
-    std::string compiler = device_compiler.substr(0,
-        device_compiler.find_first_of(" \t"));
+    size_t first = device_compiler.find_first_not_of(" \t");
+    if (first == std::string::npos) return {};
+    std::string compiler;
+    if (device_compiler[first] == '"' || device_compiler[first] == '\'') {
+        char quote = device_compiler[first];
+        size_t close = device_compiler.find(quote, first + 1);
+        compiler = close == std::string::npos
+            ? device_compiler.substr(first + 1)
+            : device_compiler.substr(first + 1, close - first - 1);
+    } else {
+        size_t sep = device_compiler.find_first_of(" \t", first);
+        compiler = sep == std::string::npos
+            ? device_compiler.substr(first)
+            : device_compiler.substr(first, sep - first);
+    }
     if (compiler.empty()) return {};
 #ifdef _WIN32
     const char path_separator = ';';
@@ -71,6 +84,11 @@ static std::filesystem::path find_device_compiler(
         size_t end = path_list.find(path_separator, start);
         if (end == std::string::npos) end = path_list.size();
         std::string dir = path_list.substr(start, end - start);
+#ifdef _WIN32
+        if (dir.size() >= 2 && dir.front() == '"' && dir.back() == '"') {
+            dir = dir.substr(1, dir.size() - 2);
+        }
+#endif
         for (const auto &suffix : suffixes) {
             std::filesystem::path candidate
                 = std::filesystem::path(dir.empty() ? "." : dir)

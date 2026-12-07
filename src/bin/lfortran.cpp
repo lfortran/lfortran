@@ -2348,9 +2348,9 @@ int link_executable(const std::vector<std::string> &infiles,
                 // implementation, comes first, so that its cuda_runtime.h is
                 // the one the GPU runtime finds.
                 std::string runtime_include = (emulate_cpu
-                        ? " -I" + runtime_dir + "/cuda_cpu"
-                        : hip ? " -I" + runtime_dir + "/hip" : std::string())
-                    + " -I" + runtime_dir;
+                        ? " -I" + quote_path(runtime_dir + "/cuda_cpu")
+                        : hip ? " -I" + quote_path(runtime_dir + "/hip") : std::string())
+                    + " -I" + quote_path(runtime_dir);
                 // Every fragment, the runtime and the native link share this
                 // architecture; the CPU-emulation driver must not receive it.
                 std::string device_cc = cuda_device_compiler_command(
