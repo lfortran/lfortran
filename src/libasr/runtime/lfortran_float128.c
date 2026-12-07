@@ -4316,7 +4316,9 @@ long double lf_f128_to_long_double(lf_float128 v) {
 void format_float128_fortran(char *result, lf_float128 val) {
 #if LFORTRAN_HAVE_REAL128
     char buf[64];
+    lf_c_locale_guard_t prev_loc = lf_c_locale_enter();
     int n = quadmath_snprintf(buf, sizeof(buf), "%.33Qe", lf_f128_to_quad(val));
+    lf_c_locale_leave(prev_loc);
     if (n < 0 || n >= (int)sizeof(buf)) { snprintf(result, 64, "NaN"); return; }
     char *ep = strchr(buf, 'e'); if (!ep) ep = strchr(buf, 'E');
     if (ep) {
