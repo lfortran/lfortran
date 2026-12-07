@@ -6704,6 +6704,12 @@ semantic error: input item cannot be the variable of an implied-do loop that con
 5416 |     read(cc1_riv_s, *) ((cc1_riv_a(cc1_riv_j), cc1_riv_i, cc1_riv_j = 1, 2), cc1_riv_i = 1, 2)  ! {Error} input item cannot be the variable of an implied-do loop that contains it
      |                                                ^^^^^^^^^ 
 
+semantic error: Argument to 'present' must be an optional dummy argument
+    --> tests/errors/continue_compilation_1.f90:5452:22
+     |
+5452 |     print *, present(cc1_pnf_f)  ! {Error} Argument to 'present' must be an optional dummy argument
+     |                      ^^^^^^^^^ Expected an optional variable or procedure here
+
 semantic error: branch to label 20 enters a DO loop from outside it
     --> tests/errors/continue_compilation_1.f90:4024:9
      |
