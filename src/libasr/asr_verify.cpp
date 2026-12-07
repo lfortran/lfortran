@@ -6222,9 +6222,14 @@ public:
         // array of derived-type objects, is an array of the same rank.
         require(ASR::is_a<ASR::String_t>(*ASRUtils::type_get_past_array(x.m_type)),
             "StringSection return type must be a string")
-        require(ASRUtils::extract_n_dims_from_ttype(x.m_type) ==
-                ASRUtils::extract_n_dims_from_ttype(ASRUtils::expr_type(x.m_arg)),
-            "StringSection must have the rank of its string")
+        // x.m_arg may reference an ExternalSymbol, which cannot be
+        // dereferenced before externals are resolved (e.g. during modfile
+        // deserialization), so only check its rank when check_external is set.
+        if (check_external) {
+            require(ASRUtils::extract_n_dims_from_ttype(x.m_type) ==
+                    ASRUtils::extract_n_dims_from_ttype(ASRUtils::expr_type(x.m_arg)),
+                "StringSection must have the rank of its string")
+        }
         require(ASRUtils::get_string_type(x.m_type)->m_len, "StringSection's string-return node must have length expression (NOT nullptr)")
         BaseWalkVisitor<VerifyVisitor>::visit_StringSection(x);
     }
