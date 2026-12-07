@@ -735,6 +735,7 @@ public:
         add_overloaded_procedures();
         check_pending_instantiation_restrictions();
         report_saved_without_declaration();
+        validate_pending_contiguous();
         global_scope = nullptr;
         tmp = tmp0;
         if (pre_declared_array_dims.size() > 0) {
@@ -1221,6 +1222,7 @@ public:
         // procedures can then find these names via parent-scope mapping
         // lookup even while their own accumulator is isolated.
         external_procedures_mapping[get_hash(tmp0)] = external_procedures;
+        validate_pending_contiguous();
         for (size_t i=0; i<x.n_contains; i++) {
             bool current_storage_save = default_storage_save;
             default_storage_save = false;
@@ -1543,6 +1545,7 @@ public:
         // An internal procedure without an IMPLICIT statement has the
         // implicit typing rules of the program (F2018 8.7 p4), as a module
         // procedure has those of its module.
+        validate_pending_contiguous();
         if (compiler_options.implicit_typing) {
             implicit_stack.push_back(implicit_dictionary);
         }
@@ -2142,6 +2145,7 @@ public:
         }
         in_Subroutine = old_in_Subroutine;
         is_Function = false;
+        validate_pending_contiguous();
         // The internal procedures start from this procedure's implicit
         // typing rules (F2018 8.7 p4).
         if (compiler_options.implicit_typing) {
@@ -2666,6 +2670,7 @@ public:
             args.push_back(al, ASRUtils::EXPR(ASR::make_Var_t(al, x.base.base.loc,
                 var)));
         }
+        validate_pending_contiguous();
         if (has_alternate_returns) {
             if (current_scope->get_symbol("__lfortran_alt_ret") == nullptr) {
                 ASR::ttype_t* int_type = ASRUtils::TYPE(ASR::make_Integer_t(al, x.base.base.loc, compiler_options.po.default_integer_kind));
@@ -3566,7 +3571,7 @@ public:
                 nullptr, nullptr, ASR::storage_typeType::Default, type, type_decl,
                 current_procedure_abi_type, ASR::Public, ASR::presenceType::Required,
                 false);
-            if (assgnd_contiguous.count(return_var_name)) {
+            if (take_pending_contiguous(return_var_name)) {
                 ASR::down_cast<ASR::Variable_t>(return_var)->m_contiguous_attr = true;
             }
             current_scope->add_symbol(return_var_name, ASR::down_cast<ASR::symbol_t>(return_var));
@@ -3605,7 +3610,7 @@ public:
             if (is_ptr_standalone && !ASRUtils::is_pointer(return_variable->m_type)) {
                 return_variable->m_type = ASRUtils::TYPE(ASR::make_Pointer_t(al, x.base.base.loc, return_variable->m_type));
             }
-            if (assgnd_contiguous.count(return_var_name)) {
+            if (take_pending_contiguous(return_var_name)) {
                 return_variable->m_contiguous_attr = true;
             }
 
@@ -3618,6 +3623,7 @@ public:
         }
         ASR::asr_t *return_var_ref = ASR::make_Var_t(al, x.base.base.loc,
             ASR::down_cast<ASR::symbol_t>(return_var));
+        validate_pending_contiguous();
 
         // The internal procedures start from this function's implicit
         // typing rules (F2018 8.7 p4).
@@ -4688,6 +4694,7 @@ public:
         // The DATA statements give the initial values of the variables of
         // this scope. A BLOCK DATA has no body to run, so the assignments
         // the visitor also builds for them are dropped.
+        validate_pending_contiguous();
         Vec<ASR::stmt_t*> block_data_body;
         block_data_body.reserve(al, x.n_items);
         CurrentBodyScope body_scope(*this, &block_data_body, current_scope);
@@ -7082,6 +7089,7 @@ public:
         for (size_t i=0; i<x.n_funcs; i++) {
             this->visit_program_unit(*x.m_funcs[i]);
         }
+        validate_pending_contiguous();
 
         bool undeclared_arg = false;
         for (size_t i=0; i<x.n_namelist; i++) {
@@ -7433,6 +7441,7 @@ public:
 
         // The deferred arguments are not dummy arguments of the template's
         // procedures, whose entities of the same name are local.
+        validate_pending_contiguous();
         current_procedure_args.clear();
         for (size_t i=0; i<x.n_contains; i++) {
             SymbolTable *template_scope = current_scope;

@@ -611,6 +611,17 @@ public:
                 }
             }
         }
+        try {
+            validate_pending_contiguous();
+        } catch (const SemanticAbort &a) {
+            if (!compiler_options.continue_compilation) {
+                current_scope = parent_scope;
+                from_block = false;
+                external_procedures = saved_external_procedures;
+                all_loops_blocks_nesting--;
+                throw a;
+            }
+        }
 
         // Resolve postponed type-bound procedure calls in dimension
         // specifications (e.g., dimension(self%obj%nelements())).

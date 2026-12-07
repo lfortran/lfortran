@@ -306,10 +306,10 @@ program continue_compilation_1
         real :: data(n)
     end type
     type(MyClass) :: eoshift_derived_array(1), eoshift_derived_result(1)
-
-
-
-
+    contiguous :: contig_later_type
+    type :: contig_later_type
+        integer :: x
+    end type contig_later_type
 
 
 
