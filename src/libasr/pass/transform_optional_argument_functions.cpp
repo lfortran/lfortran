@@ -704,7 +704,9 @@ bool fill_new_args(Vec<ASR::call_arg_t>& new_args, Allocator& al,
                         // dynamic type, so the placeholder is an array of
                         // the declared type instead. An abstract declared
                         // type cannot have such an array, so its placeholder
-                        // keeps the dummy's type (#19681).
+                        // keeps the dummy's type. Like a scalar class
+                        // placeholder, its class wrapper is then initialized
+                        // with the declared type and no data.
                         if( ASR::is_a<ASR::Struct_t>(*struct_sym) &&
                                 !ASR::down_cast<ASR::Struct_t>(struct_sym)->m_is_abstract ) {
                             element_type = ASRUtils::make_StructType_t_util(al,
