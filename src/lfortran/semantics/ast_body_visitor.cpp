@@ -9280,11 +9280,15 @@ public:
     */
     bool is_statement_function( const AST::Assignment_t &x ) {
         if (AST::is_a<AST::FuncCallOrArray_t>(*x.m_target)) {
-            // Look for the type of *x.m_target in symbol table, if it is integer, real, logical, or nullptr then it is a statement function
-            // unless it is being indexed as an array
+            // Look for the type of *x.m_target in symbol table, if it is an
+            // intrinsic scalar type or nullptr then it is a statement function
+            // unless it is being indexed as an array or substring
             AST::FuncCallOrArray_t *func_call_or_array = AST::down_cast<AST::FuncCallOrArray_t>(x.m_target);
-            if (func_call_or_array->n_member > 0) {
-                // This is part of a derived type, so it is not a statement function
+            if (func_call_or_array->n_member > 0
+                    || func_call_or_array->n_subargs > 0
+                    || func_call_or_array->n_keywords > 0) {
+                // This is part of a derived type, substring, or keyword call,
+                // so it is not a statement function
                 return false;
             }
             std::string var_name = func_call_or_array->m_func;
@@ -9300,7 +9304,7 @@ public:
                 if (ASR::is_a<ASR::Variable_t>(*sym)) {
                     auto v = ASR::down_cast<ASR::Variable_t>(sym);
                     if (ASR::is_a<ASR::Integer_t>(*v->m_type) || ASR::is_a<ASR::Real_t>(*v->m_type) || ASR::is_a<ASR::Logical_t>(*v->m_type)
-                        || ASR::is_a<ASR::Complex_t>(*v->m_type)) {
+                        || ASR::is_a<ASR::Complex_t>(*v->m_type) || ASR::is_a<ASR::String_t>(*v->m_type)) {
                         if (ASRUtils::is_array(v->m_type)) {
                             return false;
                         } else {
