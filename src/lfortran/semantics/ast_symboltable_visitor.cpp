@@ -179,9 +179,11 @@ public:
     struct ImplicitNoneScope {
         SymbolTableVisitor &v;
         bool enclosing;
+        ImplicitNoneExternalScope external_scope;
 
         ImplicitNoneScope(SymbolTableVisitor &v_, AST::decl_stmt_t **items,
-                size_t n_items) : v(v_) {
+                size_t n_items)
+                : v(v_), external_scope(v_, items, n_items, !v_.is_interface) {
             enclosing = v.implicit_none_in_effect;
             if (AST::count_kind(items, n_items, AST::DeclStmtKind::Implicit) > 0) {
                 v.implicit_none_in_effect = false;
@@ -199,6 +201,66 @@ public:
             v.implicit_none_in_effect = enclosing;
         }
     };
+
+    // Declare an undeclared dummy argument: a dummy only referenced in a CALL
+    // statement is a dummy subroutine (which needs no type even under
+    // IMPLICIT NONE); otherwise apply implicit typing if active, or report
+    // that the dummy argument is not defined. Returns false when continuing
+    // compilation after an error.
+    bool declare_undeclared_dummy_arg(const std::string &arg_s,
+            const Location &loc, uint32_t refs_scope_counter,
+            bool allow_continue_compilation) {
+        auto sub_refs = subroutine_call_references.find(refs_scope_counter);
+        bool called_as_subroutine = (sub_refs != subroutine_call_references.end()
+            && sub_refs->second.count(arg_s) > 0);
+        if (called_as_subroutine) {
+            if (compiler_options.implicit_interface) {
+                check_implicit_none_external(arg_s, nullptr, loc);
+                SymbolTable *fn_scope = al.make_new<SymbolTable>(current_scope);
+                ASR::asr_t *fn_asr = ASRUtils::make_Function_t_util(
+                    al, loc, fn_scope, s2c(al, arg_s),
+                    nullptr, 0, nullptr, 0, nullptr, 0, nullptr,
+                    ASR::abiType::Source, ASR::accessType::Public,
+                    ASR::deftypeType::ImplicitInterface, nullptr, false, false,
+                    false, false, false, nullptr, 0, false, false, false);
+                if (assgnd_presence.count(arg_s)
+                        && assgnd_presence[arg_s] == ASR::presenceType::Optional) {
+                    make_optional_procedure_dummy(arg_s,
+                        ASR::down_cast2<ASR::Function_t>(fn_asr), loc);
+                } else {
+                    current_scope->add_symbol(arg_s,
+                        ASR::down_cast<ASR::symbol_t>(fn_asr));
+                }
+                return true;
+            }
+            diag.add(diag::Diagnostic(
+                "function interface must be specified explicitly; you can enable implicit interfaces with `--implicit-interface`",
+                diag::Level::Error, diag::Stage::Semantic, {
+                    diag::Label("", {loc})}));
+            if (allow_continue_compilation && compiler_options.continue_compilation) {
+                incomplete_procedures.insert(current_scope);
+                return false;
+            }
+            throw SemanticAbort();
+        }
+        if (compiler_options.implicit_typing) {
+            ASR::ttype_t *t = implicit_dictionary[std::string(1, arg_s[0])];
+            if (t != nullptr) {
+                declare_implicit_variable2(loc, arg_s,
+                    ASRUtils::intent_unspecified, t);
+                return true;
+            }
+        }
+        diag.add(diag::Diagnostic(
+            "Dummy argument '" + arg_s + "' not defined",
+            diag::Level::Error, diag::Stage::Semantic, {
+                diag::Label("", {loc})}));
+        if (allow_continue_compilation && compiler_options.continue_compilation) {
+            incomplete_procedures.insert(current_scope);
+            return false;
+        }
+        throw SemanticAbort();
+    }
     // Names of the symbols an INSTANTIATE statement adds to the specification
     // part of the module being visited. They are entities of that module, so
     // their accessibility comes from its PUBLIC/PRIVATE statements, which are
@@ -1794,23 +1856,9 @@ public:
                         int_type, nullptr, ASR::abiType::Source, ASR::accessType::Public, ASR::presenceType::Required,
                         false));
                     current_scope->add_symbol("__lfortran_alt_ret", alt_ret_sym);
-                } else if (compiler_options.implicit_typing) {
-                    ASR::ttype_t *t = implicit_dictionary[std::string(1, arg_s[0])];
-                    if (t == nullptr) {
-                        diag.add(diag::Diagnostic(
-                            "Dummy argument '" + arg_s + "' not defined",
-                            diag::Level::Error, diag::Stage::Semantic, {
-                                diag::Label("", {it.loc})}));
-                        throw SemanticAbort();
-                    }
-                    declare_implicit_variable2(it.loc, arg_s,
-                        ASRUtils::intent_unspecified, t);
                 } else {
-                    diag.add(diag::Diagnostic(
-                        "Dummy argument '" + arg_s + "' not defined",
-                        diag::Level::Error, diag::Stage::Semantic, {
-                            diag::Label("", {it.loc})}));
-                    throw SemanticAbort();
+                    declare_undeclared_dummy_arg(arg_s, it.loc,
+                        old_scope->counter, false);
                 }
             }
             ASR::symbol_t *var = current_scope->get_symbol(arg_s);
@@ -2626,28 +2674,9 @@ public:
             }
             std::string arg_s = to_lower(arg);
             if (current_scope->get_symbol(arg_s) == nullptr) {
-                if (compiler_options.implicit_typing) {
-                    ASR::ttype_t *t = implicit_dictionary[std::string(1, arg_s[0])];
-                    if (t == nullptr) {
-                        diag.add(diag::Diagnostic(
-                            "Dummy argument '" + arg_s + "' not defined",
-                            diag::Level::Error, diag::Stage::Semantic, {
-                                diag::Label("", {x.base.base.loc})}));
-                        throw SemanticAbort();
-                    }
-                    declare_implicit_variable2(x.base.base.loc, arg_s,
-                        ASRUtils::intent_unspecified, t);
-                } else {
-                    diag.add(diag::Diagnostic(
-                        "Dummy argument '" + arg_s + "' not defined",
-                        diag::Level::Error, diag::Stage::Semantic, {
-                            diag::Label("", {x.base.base.loc})}));
-                    if (compiler_options.continue_compilation) {
-                        incomplete_procedures.insert(current_scope);
-                        continue;
-                    } else {
-                        throw SemanticAbort();
-                    }
+                if (!declare_undeclared_dummy_arg(arg_s, x.base.base.loc,
+                        current_scope->counter, true)) {
+                    continue;
                 }
             }
             ASR::symbol_t *var = current_scope->get_symbol(arg_s);
@@ -3283,17 +3312,8 @@ public:
             char *arg=x.m_args[i].m_arg;
             std::string arg_s = to_lower(arg);
             if (current_scope->get_symbol(arg_s) == nullptr) {
-                if (compiler_options.implicit_typing) {
-                    ASR::ttype_t *t = implicit_dictionary[std::string(1, arg_s[0])];
-                    declare_implicit_variable2(x.base.base.loc, arg_s,
-                        ASRUtils::intent_unspecified, t);
-                } else {
-                    diag.add(diag::Diagnostic(
-                        "Dummy argument '" + arg_s + "' not defined",
-                        diag::Level::Error, diag::Stage::Semantic, {
-                            diag::Label("", {x.base.base.loc})}));
-                    throw SemanticAbort();
-                }
+                declare_undeclared_dummy_arg(arg_s, x.base.base.loc,
+                    current_scope->counter, false);
             }
             ASR::symbol_t *var = current_scope->get_symbol(arg_s);
             args.push_back(al, ASRUtils::EXPR(ASR::make_Var_t(al, x.base.base.loc,
