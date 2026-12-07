@@ -2880,6 +2880,11 @@ struct ImpliedDoExpansion {
 ImpliedDoExpansion expand_implied_do_loop(Allocator &al,
     ASR::ImpliedDoLoop_t* idl, Vec<ASR::expr_t*> &result);
 
+// Whether the formatted output implied-do loop `idl` with values of different
+// types can be lowered by wrapping each iteration's values into a temporary
+// struct (see `wrap_tuple_io_items` in the `implied_do_loops` pass).
+bool can_wrap_tuple_io_items(ASR::ImpliedDoLoop_t* idl);
+
 // Returns a copy of `expr`, a value of an implied-do loop with the variable
 // `var`, with every reference to `var` replaced by `value`, e.g. the value
 // of the variable in one iteration of the loop.

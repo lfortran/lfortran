@@ -1480,58 +1480,68 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
         }
 
         ASR::expr_t* make_io_tuple_item(ASR::ImpliedDoLoop_t* idl) {
+            if (!ASRUtils::can_wrap_tuple_io_items(idl)) {
+                return nullptr;
+            }
             const Location& loc = idl->base.base.loc;
             Vec<ASR::ttype_t*> member_types;
             member_types.reserve(al, idl->n_values);
+            Vec<ASR::symbol_t*> member_type_decls;
+            member_type_decls.reserve(al, idl->n_values);
+            std::set<std::string> dependency_names;
             for (size_t i = 0; i < idl->n_values; i++) {
                 ASR::expr_t* value = idl->m_values[i];
-                if (ASR::is_a<ASR::ImpliedDoLoop_t>(*value) ||
-                        ASRUtils::is_array(ASRUtils::expr_type(value))) {
-                    return nullptr;
-                }
                 ASR::ttype_t* type = ASRUtils::type_get_past_allocatable_pointer(
                     ASRUtils::expr_type(value));
+                ASR::symbol_t* type_decl = nullptr;
                 if (ASR::is_a<ASR::String_t>(*type)) {
                     ASR::String_t* str = ASR::down_cast<ASR::String_t>(type);
                     int64_t len = 0;
-                    if (str->m_len == nullptr ||
-                            !ASRUtils::extract_value(ASRUtils::expr_value(str->m_len), len)) {
-                        return nullptr;
-                    }
+                    ASRUtils::extract_value(ASRUtils::expr_value(str->m_len), len);
                     type = ASRUtils::TYPE(ASR::make_String_t(al, loc, str->m_kind,
                         ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, len,
                             ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4)))),
                         ASR::ExpressionLength, ASR::DescriptorString));
-                } else if (ASR::is_a<ASR::Integer_t>(*type) ||
-                        ASR::is_a<ASR::Real_t>(*type) ||
-                        ASR::is_a<ASR::Complex_t>(*type) ||
-                        ASR::is_a<ASR::Logical_t>(*type)) {
+                } else if (ASR::is_a<ASR::StructType_t>(*type)) {
+                    type_decl = ASRUtils::get_struct_sym_from_struct_expr(value);
+                    if (!ASRUtils::is_visible_from(type_decl, current_scope)) {
+                        type_decl = ASRUtils::import_symbol(al, type_decl,
+                            current_scope, ASR::accessType::Private, "1_");
+                    }
+                    dependency_names.insert(ASRUtils::symbol_name(type_decl));
                     type = ASRUtils::duplicate_type(al, type);
                 } else {
-                    return nullptr;
+                    type = ASRUtils::duplicate_type(al, type);
                 }
                 member_types.push_back(al, type);
+                member_type_decls.push_back(al, type_decl);
             }
-            SymbolTable* global_scope = current_scope;
-            while (global_scope->parent) global_scope = global_scope->parent;
-            std::string name = global_scope->get_unique_name("~io_tuple_item");
-            SymbolTable* members_scope = al.make_new<SymbolTable>(global_scope);
+            SymbolTable* struct_scope = current_scope;
+            std::string name = struct_scope->get_unique_name(
+                "~io_tuple_item_" + std::to_string(struct_scope->counter));
+            SymbolTable* members_scope = al.make_new<SymbolTable>(struct_scope);
             ASRUtils::ASRBuilder b(al, loc);
             Vec<char*> members;
             members.reserve(al, member_types.size());
             for (size_t i = 0; i < member_types.size(); i++) {
                 std::string member = "item_" + std::to_string(i + 1);
-                b.Variable(members_scope, member, member_types[i], ASR::Local);
+                b.Variable(members_scope, member, member_types[i], ASR::Local,
+                    member_type_decls[i]);
                 members.push_back(al, s2c(al, member));
             }
+            SetChar dependencies;
+            dependencies.reserve(al, dependency_names.size());
+            for (const std::string &dep : dependency_names) {
+                dependencies.push_back(al, s2c(al, dep));
+            }
             ASR::symbol_t* sym = ASR::down_cast<ASR::symbol_t>(ASR::make_Struct_t(al,
-                loc, members_scope, s2c(al, name), nullptr, nullptr, 0,
-                members.p, members.size(), nullptr, 0, ASR::Source,
-                ASR::Public, false, false, false, nullptr, 0, nullptr,
-                nullptr, nullptr, 0, nullptr));
+                loc, members_scope, s2c(al, name), nullptr, dependencies.p,
+                dependencies.size(), members.p, members.size(), nullptr, 0,
+                ASR::Source, ASR::Public, false, false, false, nullptr, 0,
+                nullptr, nullptr, nullptr, 0, nullptr));
             ASR::down_cast<ASR::Struct_t>(sym)->m_struct_signature =
                 ASRUtils::make_StructType_t_util(al, loc, sym, true);
-            global_scope->add_symbol(name, sym);
+            struct_scope->add_symbol(name, sym);
             Vec<ASR::call_arg_t> args;
             args.reserve(al, idl->n_values);
             for (size_t i = 0; i < idl->n_values; i++) {

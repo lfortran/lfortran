@@ -29117,7 +29117,8 @@ public:
         and the enclosing type is then left unpadded.
     */
     std::string serialize_structType_symbols(ASR::symbol_t* sym,
-        int64_t& walked_size, bool& walked_size_known) {
+        int64_t& walked_size, bool& walked_size_known,
+        const ASR::StringFormat_t* string_format=nullptr) {
         ASR::Struct_t* StructSymbol = ASR::down_cast<ASR::Struct_t>(sym);
         std::vector<std::string> members_serialization;
         std::vector<int64_t> members_size;
@@ -29131,7 +29132,7 @@ public:
             int64_t parent_size = 0;
             bool parent_size_known = false;
             members_serialization.push_back("(" + serialize_structType_symbols(
-                parent, parent_size, parent_size_known) + ")");
+                parent, parent_size, parent_size_known, string_format) + ")");
             members_size.push_back(parent_size);
             sizes_known = sizes_known && parent_size_known;
         }
@@ -29144,7 +29145,7 @@ public:
             members_serialization.push_back(SerializeType(
                 nullptr, member_type, true, member_size, member_size_known,
                 ASR::down_cast<ASR::Variable_t>(ASRUtils::symbol_get_past_external(
-                    StructMember))->m_type_declaration));
+                    StructMember))->m_type_declaration, string_format));
             members_size.push_back(member_size);
             // An allocatable or pointer component is stored as a descriptor or
             // a pointer but is serialized as the type it holds, and a bind(C)
@@ -29224,10 +29225,12 @@ public:
         So, Complex type results in `{R, R}` as it's a struct of floating types in the backend.
     */
 
-    std::string SerializeType(ASR::expr_t* expr, ASR::ttype_t* type, bool in_struct) {
+    std::string SerializeType(ASR::expr_t* expr, ASR::ttype_t* type, bool in_struct,
+            const ASR::StringFormat_t* string_format=nullptr) {
         int64_t walked_size = 0;
         bool walked_size_known = false;
-        return SerializeType(expr, type, in_struct, walked_size, walked_size_known);
+        return SerializeType(expr, type, in_struct, walked_size, walked_size_known,
+            nullptr, string_format);
     }
 
     /*
@@ -29241,7 +29244,8 @@ public:
     */
     std::string SerializeType(ASR::expr_t* expr, ASR::ttype_t* type, bool in_struct,
         int64_t& walked_size, bool& walked_size_known,
-        ASR::symbol_t* type_declaration=nullptr) {
+        ASR::symbol_t* type_declaration=nullptr,
+        const ASR::StringFormat_t* string_format=nullptr) {
         std::string res {};
         int64_t pointer_size = (int64_t) module->getDataLayout().getPointerSize();
         walked_size = 0;
@@ -29309,7 +29313,7 @@ public:
             bool element_size_known = false;
             res += "[";
             res += SerializeType(expr, element_type, in_struct,
-                element_size, element_size_known, type_declaration);
+                element_size, element_size_known, type_declaration, string_format);
             res += "]";
             // An array of strings inside a derived type is walked element by
             // element through the string data itself, not by a fixed stride.
@@ -29327,12 +29331,24 @@ public:
                 walked_size_known = false;
             }
         } else if (ASR::is_a<ASR::StructType_t>(*type)) {
-            res += "(";
-            res += serialize_structType_symbols(
-                ASRUtils::symbol_get_past_external(expr
-                    ? ASRUtils::get_struct_sym_from_struct_expr(expr) : type_declaration),
-                walked_size, walked_size_known);
-            res += ")";
+            ASR::symbol_t* struct_sym = ASRUtils::symbol_get_past_external(expr
+                ? ASRUtils::get_struct_sym_from_struct_expr(expr) : type_declaration);
+            int64_t dtio_index = (string_format != nullptr && !ASRUtils::is_class_type(type))
+                ? dtio_binding_index_for_struct(*string_format, struct_sym, false) : -1;
+            if (dtio_index >= 0) {
+                ASR::Struct_t* struct_t = ASR::down_cast<ASR::Struct_t>(struct_sym);
+                llvm::Type* llvm_type = llvm_utils->getStructType(struct_t, module.get());
+                int64_t bytes = (llvm_type->isSized())
+                    ? (int64_t) module->getDataLayout().getTypeAllocSize(llvm_type) : 0;
+                res += "D" + std::to_string(dtio_index) + "-" + std::to_string(bytes);
+                walked_size = bytes;
+                walked_size_known = llvm_type->isSized();
+            } else {
+                res += "(";
+                res += serialize_structType_symbols(
+                    struct_sym, walked_size, walked_size_known, string_format);
+                res += ")";
+            }
         } else {
             throw CodeGenError("Printing support is not available for `" + (expr
                 ? ASRUtils::type_to_str_fortran_expr(type, expr)
@@ -29340,6 +29356,22 @@ public:
         }
         return res;
     }
+    int64_t dtio_binding_index_for_struct(const ASR::StringFormat_t &x,
+            ASR::symbol_t* struct_sym, bool polymorphic) {
+        if (x.n_dtio_bindings == 0 || struct_sym == nullptr) {
+            return -1;
+        }
+        struct_sym = ASRUtils::symbol_get_past_external(struct_sym);
+        for (size_t k = 0; k < x.n_dtio_bindings; k++) {
+            if (ASRUtils::symbol_get_past_external(
+                    x.m_dtio_bindings[k].m_type_declaration) == struct_sym &&
+                    x.m_dtio_bindings[k].m_polymorphic == polymorphic) {
+                return (int64_t) k;
+            }
+        }
+        return -1;
+    }
+
     // The index of the defined output binding of the StringFormat `x` that
     // writes its item `arg`, or each element of an array item, or -1.
     int64_t dtio_binding_index(const ASR::StringFormat_t &x, ASR::expr_t* arg) {
@@ -29352,19 +29384,7 @@ public:
             return -1;
         }
         ASR::symbol_t* struct_sym = ASRUtils::get_struct_sym_from_struct_expr(arg);
-        if (struct_sym == nullptr) {
-            return -1;
-        }
-        struct_sym = ASRUtils::symbol_get_past_external(struct_sym);
-        bool polymorphic = ASRUtils::is_class_type(type);
-        for (size_t k = 0; k < x.n_dtio_bindings; k++) {
-            if (ASRUtils::symbol_get_past_external(
-                    x.m_dtio_bindings[k].m_type_declaration) == struct_sym &&
-                    x.m_dtio_bindings[k].m_polymorphic == polymorphic) {
-                return (int64_t) k;
-            }
-        }
-        return -1;
+        return dtio_binding_index_for_struct(x, struct_sym, ASRUtils::is_class_type(type));
     }
 
     // Serializes the types of a list of expressions. An item written by
@@ -29392,7 +29412,7 @@ public:
                 serialization_res += ASRUtils::is_array(ASRUtils::expr_type(args[i]))
                     ? "[" + element + "]" : element;
             } else {
-                serialization_res += SerializeType(args[i], ASRUtils::expr_type(args[i]), false);
+                serialization_res += SerializeType(args[i], ASRUtils::expr_type(args[i]), false, string_format);
             }
             if(i != n_args-1){
                 serialization_res += ",";
