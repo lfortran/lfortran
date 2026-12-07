@@ -4,10 +4,23 @@ contains
         integer :: r
         r = 5
     end function
+
+    ! The host (this module) has a user-defined get_team, so the
+    ! INTRINSIC statement is needed to get the intrinsic one.
+    subroutine check_intrinsic()
+        use iso_fortran_env, only: team_type, initial_team
+        intrinsic :: get_team
+        type(team_type) :: s
+        s = get_team(initial_team)
+        sync team (s)
+        s = get_team()
+        sync team (s)
+    end subroutine
 end module
 
 program coarrays_56
     use iso_fortran_env, only: team_type, initial_team
+    use coarrays_56_m, only: check_intrinsic
     implicit none
     type(team_type) :: t
     integer(1) :: l1
@@ -34,16 +47,6 @@ program coarrays_56
     call check_intrinsic()
     call check_user_function()
 contains
-    subroutine check_intrinsic()
-        use iso_fortran_env, only: team_type, initial_team
-        intrinsic :: get_team
-        type(team_type) :: s
-        s = get_team(initial_team)
-        sync team (s)
-        s = get_team()
-        sync team (s)
-    end subroutine
-
     ! A user-defined get_team must not clash with the intrinsic
     subroutine check_user_function()
         use iso_fortran_env
