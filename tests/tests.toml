@@ -3448,6 +3448,30 @@ filename = "errors/host_assoc_bindc_value_01.f90"
 llvm = true
 
 [[test]]
+filename = "errors/pointer_component_element_size_01.f90"
+llvm = true
+
+[[test]]
+filename = "errors/pointer_component_element_dummy_01.f90"
+llvm = true
+
+[[test]]
+filename = "errors/pointer_component_section_module_01.f90"
+llvm = true
+
+[[test]]
+filename = "errors/pointer_component_section_char_01.f90"
+llvm = true
+
+[[test]]
+filename = "errors/pointer_component_section_inherited_01.f90"
+llvm = true
+
+[[test]]
+filename = "errors/pointer_component_element_inherited_01.f90"
+llvm = true
+
+[[test]]
 filename = "host_assoc_frame_01.f90"
 fortran = true
 pass = "nested_vars"
