@@ -6091,11 +6091,12 @@ public:
             } else if (array_t->m_physical_type == ASR::array_physical_typeType::UnboundedPointerArray &&
                        !LLVM::is_llvm_pointer(*x_mv_type) &&
                        ASR::is_a<ASR::Var_t>(*x.m_v) &&
-                       llvm::isa<llvm::GlobalVariable>(array)) {
-                // A global variable of this type holds the pointer to the
-                // data. Any other expression, such as a cast of a fixed-size
-                // global array, already is the pointer to the data, even
-                // where it folds to the global itself.
+                       (llvm::isa<llvm::GlobalVariable>(array) ||
+                        llvm::isa<llvm::AllocaInst>(array))) {
+                // A global or local variable of this type holds the pointer to
+                // the data. Any other expression, such as a dummy argument or a
+                // cast of a fixed-size global array, already is the pointer to
+                // the data, even where it folds to the global itself.
                 llvm::Type *array_type = llvm_utils->get_type_from_ttype_t_util(x.m_v, x_mv_type_, module.get());
                 array = llvm_utils->CreateLoad2(array_type, array);
             }
@@ -16997,6 +16998,8 @@ public:
                             break;
                         }
                         case ASR::array_physical_typeType::UnboundedPointerArray: {
+                            llvm_value = load_unbounded_pointer_array_var(
+                                x.m_value, value_type, llvm_value);
                             break;
                         }
                         default: {
@@ -20249,6 +20252,21 @@ public:
         start_new_block(mergeBB);
     }
 
+    llvm::Value* load_unbounded_pointer_array_var(ASR::expr_t* expr,
+            ASR::ttype_t* type, llvm::Value* val) {
+        if (ASRUtils::is_array(type) &&
+                !LLVM::is_llvm_pointer(*type) &&
+                ASRUtils::extract_physical_type(type) ==
+                    ASR::array_physical_typeType::UnboundedPointerArray &&
+                (llvm::isa<llvm::GlobalVariable>(val) ||
+                 llvm::isa<llvm::AllocaInst>(val))) {
+            llvm::Type* arr_ptr_type = llvm_utils->get_type_from_ttype_t_util(
+                expr, type, module.get());
+            return llvm_utils->CreateLoad2(arr_ptr_type, val);
+        }
+        return val;
+    }
+
     void visit_SelectType(const ASR::SelectType_t& x) {
         // Process TypeStmtName first, then ClassStmt
         std::vector<ASR::type_stmt_t*> select_type_stmts;
@@ -20261,7 +20279,12 @@ public:
         this->visit_expr(*x.m_selector);
         ptr_loads = ptr_loads_copy;
         llvm::Value* llvm_selector = tmp;
-        llvm::Type* llvm_selector_type_ = llvm_utils->get_type_from_ttype_t_util(x.m_selector, ASRUtils::expr_type(x.m_selector), module.get());
+        ASR::ttype_t* selector_expr_type = ASRUtils::expr_type(x.m_selector);
+        llvm::Type* llvm_selector_type_ = llvm_utils->get_type_from_ttype_t_util(x.m_selector, selector_expr_type, module.get());
+        if (ASR::is_a<ASR::Var_t>(*x.m_selector)) {
+            llvm_selector = load_unbounded_pointer_array_var(
+                x.m_selector, selector_expr_type, llvm_selector);
+        }
         llvm::BasicBlock *mergeBB = llvm::BasicBlock::Create(context, "ifcont");
         for( size_t i = 0; i < select_type_stmts.size(); i++ ) {
             llvm::Function *fn = builder->GetInsertBlock()->getParent();
@@ -20350,7 +20373,9 @@ public:
                         selector_var_type = ASRUtils::type_get_past_allocatable_pointer(selector_var_type);
                         static_ptr_type = llvm_utils->get_type_from_ttype_t_util(x.m_selector, selector_var_type, module.get());
                     }
-                    if (ASRUtils::is_array(selector_var_type)) {
+                    if (ASRUtils::is_array(selector_var_type) &&
+                            (ASRUtils::extract_physical_type(selector_var_type) == ASR::array_physical_typeType::DescriptorArray ||
+                             ASRUtils::extract_physical_type(selector_var_type) == ASR::array_physical_typeType::AssumedRankArray)) {
                         static_ptr = arr_descr->get_pointer_to_data(static_ptr_type, static_ptr);
                         static_ptr = llvm_utils->CreateLoad2(
                             llvm_utils->get_el_type(
@@ -20413,7 +20438,9 @@ public:
                         selector_var_type = ASRUtils::type_get_past_allocatable_pointer(selector_var_type);
                         static_ptr_type = llvm_utils->get_type_from_ttype_t_util(x.m_selector, selector_var_type, module.get());
                     }
-                    if (ASRUtils::is_array(selector_var_type)) {
+                    if (ASRUtils::is_array(selector_var_type) &&
+                            (ASRUtils::extract_physical_type(selector_var_type) == ASR::array_physical_typeType::DescriptorArray ||
+                             ASRUtils::extract_physical_type(selector_var_type) == ASR::array_physical_typeType::AssumedRankArray)) {
                         static_ptr = arr_descr->get_pointer_to_data(static_ptr_type, static_ptr);
                         static_ptr = llvm_utils->CreateLoad2(
                             llvm_utils->get_el_type(
@@ -30289,6 +30316,8 @@ public:
                                 }
                             }
                         } else {
+                            tmp = load_unbounded_pointer_array_var(
+                                x.m_args[i].m_value, arg->m_type, tmp);
                             // A class array for a type array dummy is loaded by convert_class_to_type
                             bool class_to_type_array = orig_arg &&
                                 ASRUtils::is_array(orig_arg->m_type) &&
@@ -31798,6 +31827,7 @@ public:
             return new_descriptor;
         }
         
+        class_value = load_unbounded_pointer_array_var(arg, arg_type, class_value);
         if (LLVM::is_llvm_pointer(*arg_type)) {
             check_and_allocate_scalar(arg, dest_arg, dest_type, dest_type_declaration);
         }
@@ -31867,6 +31897,7 @@ public:
             return builder->CreateBitCast(dt, dest_array_type);
         }
     
+        dt = load_unbounded_pointer_array_var(arg_expr, arg_type, dt);
         llvm::Type* call_arg_struct_type = llvm_utils->get_type_from_ttype_t_util(
             arg_expr, ASRUtils::extract_type(arg_type), module.get());
         
@@ -33809,13 +33840,13 @@ public:
             ptr_loads = ptr_loads_copy;
             llvm::Type* struct_llvm_type = llvm_utils->get_type_from_ttype_t_util(
                 array_item->m_v, ASRUtils::extract_type(array_item->m_type), module.get());
-            if (ASRUtils::extract_physical_type(
-                    ASRUtils::expr_type(array_item->m_v)) == ASR::array_physical_typeType::DescriptorArray) {
+            ASR::ttype_t* arr_v_type = ASRUtils::expr_type(array_item->m_v);
+            if (ASRUtils::extract_physical_type(arr_v_type) == ASR::array_physical_typeType::DescriptorArray) {
                 llvm_dt = llvm_utils->CreateLoad2(
                     struct_llvm_type->getPointerTo(), arr_descr->get_pointer_to_data(
-                    array_item->m_v, ASRUtils::expr_type(array_item->m_v), tmp, module.get()));
+                    array_item->m_v, arr_v_type, tmp, module.get()));
             } else {
-                llvm_dt = tmp;
+                llvm_dt = load_unbounded_pointer_array_var(array_item->m_v, arr_v_type, tmp);
             }
         }
         llvm::Value* vtable_ptr = builder->CreateBitCast(llvm_dt, fnPtrPtrPtrTy);
@@ -33886,13 +33917,13 @@ public:
             ptr_loads = ptr_loads_copy;
             llvm::Type* struct_llvm_type = llvm_utils->get_type_from_ttype_t_util(
                 array_item->m_v, ASRUtils::extract_type(array_item->m_type), module.get());
-            if (ASRUtils::extract_physical_type(
-                    ASRUtils::expr_type(array_item->m_v)) == ASR::array_physical_typeType::DescriptorArray) {
+            ASR::ttype_t* arr_v_type = ASRUtils::expr_type(array_item->m_v);
+            if (ASRUtils::extract_physical_type(arr_v_type) == ASR::array_physical_typeType::DescriptorArray) {
                 llvm_dt = llvm_utils->CreateLoad2(
                     struct_llvm_type->getPointerTo(), arr_descr->get_pointer_to_data(
-                    array_item->m_v, ASRUtils::expr_type(array_item->m_v), tmp, module.get()));
+                    array_item->m_v, arr_v_type, tmp, module.get()));
             } else {
-                llvm_dt = tmp;
+                llvm_dt = load_unbounded_pointer_array_var(array_item->m_v, arr_v_type, tmp);
             }
         }
         llvm::Value* vtable_ptr = builder->CreateBitCast(llvm_dt, fnPtrPtrPtrTy);
