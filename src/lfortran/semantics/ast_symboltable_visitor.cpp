@@ -670,6 +670,19 @@ public:
             }
         }
 
+        tu_block_data_names.clear();
+        for (size_t i=0; i<x.n_items; i++) {
+            if (x.m_items[i]->type == AST::astType::mod) {
+                AST::mod_t *mod = AST::down_cast<AST::mod_t>(x.m_items[i]);
+                if (AST::is_a<AST::BlockData_t>(*mod)) {
+                    AST::BlockData_t *bd = AST::down_cast<AST::BlockData_t>(mod);
+                    if (bd->m_name) {
+                        tu_block_data_names.insert(to_lower(bd->m_name));
+                    }
+                }
+            }
+        }
+
         // The declarations of the global scope of interactive evaluation. As
         // in a scoping unit, its EQUIVALENCE statements are visited after
         // its views of common blocks are complete.
@@ -736,6 +749,7 @@ public:
         check_pending_instantiation_restrictions();
         report_saved_without_declaration();
         validate_pending_contiguous();
+        tu_block_data_names.clear();
         global_scope = nullptr;
         tmp = tmp0;
         if (pre_declared_array_dims.size() > 0) {
