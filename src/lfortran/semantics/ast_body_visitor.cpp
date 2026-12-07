@@ -3200,15 +3200,14 @@ public:
     }
 
     // An output implied-do loop with values of different types is written in
-    // one data transfer only by expanding it at compile time, which needs
-    // constant bounds and steps, nested loops with their own variables, for
-    // values of two or more different derived types a limited number of
-    // values and, for bounds that are not all literals, a limited number of
-    // iterations (see `ASRUtils::expand_implied_do_loop`,
-    // used by the `implied_do_loops` pass). Otherwise the values are written
-    // a record per iteration, or through a temporary array that cannot hold
-    // values of different derived types. An unformatted transfer cannot write
-    // derived types from such a loop at all. Reject these forms for loops
+    // one data transfer either by expanding it at compile time (see
+    // `ASRUtils::expand_implied_do_loop`) or, for formatted output, by
+    // wrapping each iteration's values in a temporary struct (see
+    // `ASRUtils::can_wrap_tuple_io_items`), both used by the
+    // `implied_do_loops` pass. Otherwise the values are written a record per
+    // iteration, or through a temporary array that cannot hold values of
+    // different derived types. An unformatted transfer cannot write derived
+    // types from such a loop at all. Reject these unsupported forms for loops
     // with values of derived type.
     void check_mixed_derived_type_output_implied_do(ASR::expr_t* item,
             bool unformatted) {
@@ -3232,6 +3231,10 @@ public:
             expanded.reserve(al, 16);
             ASRUtils::ImpliedDoExpansion expansion =
                 ASRUtils::expand_implied_do_loop(al, idl, expanded);
+            if (expansion.blocker == ASRUtils::ImpliedDoExpansionBlocker::None ||
+                    ASRUtils::can_wrap_tuple_io_items(idl)) {
+                return;
+            }
             switch (expansion.blocker) {
                 case ASRUtils::ImpliedDoExpansionBlocker::None:
                     return;

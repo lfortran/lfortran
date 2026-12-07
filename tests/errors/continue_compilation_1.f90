@@ -3669,10 +3669,10 @@ contains
 end module cc1_pure_poly_intent_out
 
 ! An output implied-do loop with values of different types, some of them of
-! derived type, is not supported yet with run-time bounds or step, with a
-! nested loop that reuses the variable of an enclosing loop, with more than
-! 256 iterations of bounds that are not all literals, with more than 1000
-! values of different derived types, or in an unformatted transfer.
+! derived type, that cannot be wrapped into a per-iteration struct is not
+! supported yet with run-time bounds or step, with a nested loop that reuses
+! the variable of an enclosing loop, with more than 256 iterations of bounds
+! that are not all literals, with >1000 values, or in an unformatted transfer.
 subroutine implied_do_mixed_derived_types_error(n)
     implicit none
     type :: cc1_idl_a
@@ -3688,17 +3688,17 @@ subroutine implied_do_mixed_derived_types_error(n)
     integer :: i, j, k(3)
     character(80) :: line
     k = 3
-    print '(*(i0,1x))', (x(i), y(i), i=1,n)  ! {Error} run-time bounds or step is not supported yet
-    print *, (x(i), y(i), i=1,3,n)  ! {Error} run-time bounds or step is not supported yet
-    write(line, '(*(i0,1x))') (k(i), x(i), i=1,n)  ! {Error} run-time bounds or step is not supported yet
+    print '(*(i0,1x))', (x(i), y(i), i=1,n)
+    print *, (x(i), y(i), i=1,3,n)
+    print '(*(i0,1x))', ((x(1), j=1,2), y(1), i=1,n)  ! {Error} run-time bounds or step is not supported yet
     print '(*(i0,1x))', ((x(1), i=1,2), y(1), i=1,3)  ! not conforming, but accepted: the nested loop has a variable of its own
-    print '(*(i0,1x))', (x(1), y(1), i=1,m)  ! {Error} more than 256 iterations, bounds that are not all literals ... is not supported yet
+    print '(*(i0,1x))', ((x(1), j=1,2), y(1), i=1,m)  ! {Error} more than 256 iterations, bounds that are not all literals ... is not supported yet
     write(10) (x(i), y(i), i=1,3)  ! {Error} unformatted output of an implied-do loop ... is not supported yet
     print '(*(i0,1x))', (x(i), y(i), i=1,3)
     print '(*(i0,1x))', (x(i), (y(j), j=1,2), i=1,3)
     print '(*(i0,1x))', ((x(i), j=1,1), y(i), i=1,3)
     print '(*(i0,1x))', (x(i), (y(j), j=1,i), i=1,3)
-    print '(*(i0,1x))', (x(1), y(1), i=1,501)  ! {Error} more than 1000 values ... is not supported yet
+    write(line, '(*(i0,1x))') (k(i), x(i), i=1,n)
     print '(*(i0,1x))', ((x(1), j=1,2), y(1), i=1,334)  ! {Error} more than 1000 values ... is not supported yet
     print '(*(i0,1x))', (x(1), y(1), i=1,500)
     print '(*(i0,1x))', (x(1), k(1), i=1,501)
