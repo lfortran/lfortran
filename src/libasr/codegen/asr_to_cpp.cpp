@@ -762,7 +762,8 @@ Kokkos::View<T*> from_std_vector(const std::vector<T> &v)
         if (ASR::is_a<ASR::StringFormat_t>(*x.m_text)) {
             ASR::StringFormat_t* str_fmt = ASR::down_cast<ASR::StringFormat_t>(x.m_text);
             if (str_fmt->m_fmt != nullptr) {
-                src = this->check_tmp_buffer() + emit_formatted_print(*str_fmt, indent);
+                std::string out = emit_formatted_print(*str_fmt, indent);
+                src = this->check_tmp_buffer() + out;
                 return;
             }
         }
@@ -803,7 +804,22 @@ Kokkos::View<T*> from_std_vector(const std::vector<T> &v)
         if (x.n_values == 1 && x.m_values[0] && ASR::is_a<ASR::StringFormat_t>(*x.m_values[0])) {
             ASR::StringFormat_t* str_fmt = ASR::down_cast<ASR::StringFormat_t>(x.m_values[0]);
             if (str_fmt->m_fmt != nullptr) {
-                src = this->check_tmp_buffer() + emit_formatted_print(*str_fmt, indent);
+                bool is_stdout = (x.m_unit == nullptr);
+                if (!is_stdout && ASRUtils::is_integer(*ASRUtils::expr_type(x.m_unit))) {
+                    int64_t unit_val = 0;
+                    if (ASRUtils::extract_value(x.m_unit, unit_val) && unit_val == 6) {
+                        is_stdout = true;
+                    }
+                }
+                if (!is_stdout || x.m_end != nullptr || x.m_iostat != nullptr ||
+                        x.m_overloaded != nullptr || x.m_nml != nullptr || !x.m_is_formatted ||
+                        x.m_rec != nullptr || x.m_pos != nullptr || x.m_decimal != nullptr ||
+                        x.m_id != nullptr || x.m_asynchronous != nullptr) {
+                    throw CodeGenError("formatted write with non-stdout unit or I/O specifiers is not "
+                        "supported by the C++ backend yet", x.base.base.loc);
+                }
+                std::string out = emit_formatted_print(*str_fmt, indent);
+                src = this->check_tmp_buffer() + out;
                 return;
             }
         }

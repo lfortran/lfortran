@@ -1688,7 +1688,8 @@ R"(    // Initialise Numpy
         if (ASR::is_a<ASR::StringFormat_t>(*x.m_text)) {
             ASR::StringFormat_t* str_fmt = ASR::down_cast<ASR::StringFormat_t>(x.m_text);
             if (str_fmt->m_fmt != nullptr) {
-                src = this->check_tmp_buffer() + emit_formatted_print(*str_fmt, indent);
+                std::string out = emit_formatted_print(*str_fmt, indent);
+                src = this->check_tmp_buffer() + out;
                 return;
             }
         }

@@ -11,6 +11,7 @@ program print_18
 
     print fmt, 2.5
     print 100, 7
-    print '("done")'
 100 format(i4.3)
+    print '("done")'
+    write(*, '(f8.3)') 3.14159
 end program
