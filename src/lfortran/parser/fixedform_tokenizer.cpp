@@ -1443,7 +1443,7 @@ struct FixedFormRecursiveDescent {
             return true;
         }
 
-        if (next_is(cur, "include")) {
+        if (next_is(cur, "include'") || next_is(cur, "include\"")) {
             push_token_advance(cur, "include");
             tokenize_line(cur);
             return true;
@@ -2372,7 +2372,7 @@ struct FixedFormRecursiveDescent {
         // we can define a global assignment
         unsigned char *nline = cur; next_line(nline);
         // eat_label(cur);
-        if (next_is(cur, "include")) {
+        if (next_is(cur, "include'") || next_is(cur, "include\"")) {
             push_token_advance(cur, "include");
             tokenize_line(cur);
         }
