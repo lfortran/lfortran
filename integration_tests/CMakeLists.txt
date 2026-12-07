@@ -7892,6 +7892,7 @@ endif()
 # The GPU backends link without `--openmp`: an OpenMP lowering of the
 # module's loops in the program's file would not link.
 RUN(NAME gpu_separate_compilation_02 LABELS gfortran llvm_omp metal cuda EXTRAFILES gpu_separate_compilation_02_mod.f90 EXTRA_ARGS --separate-compilation --openmp)
+RUN(NAME gpu_separate_compilation_03 LABELS gfortran llvm metal cuda EXTRAFILES gpu_separate_compilation_03_mod.f90 EXTRA_ARGS --separate-compilation)
 RUN(NAME gpu_metal_151 LABELS gfortran llvm metal cuda EXTRAFILES gpu_metal_151_dep.f90 gpu_metal_151_net.f90 EXTRA_ARGS --separate-compilation)
 RUN(NAME gpu_metal_152 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_metal_153 LABELS gfortran llvm metal cuda)

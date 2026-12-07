@@ -18,7 +18,7 @@ ASR::Function_t* GpuProcedureImplementations::implementation(
         ASR::Function_t *fn) {
     if (!fn) return nullptr;
     if (ASRUtils::get_FunctionType(fn)->m_deftype
-            != ASR::deftypeType::Interface) {
+            != ASR::deftypeType::Interface || fn->n_body > 0) {
         return fn;
     }
     auto cached = implementations.find(fn);
