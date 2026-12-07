@@ -15899,7 +15899,9 @@ public:
                                         s2c(al, derived_type_name),
                                         tp->m_deferred_attr, true));
                 type = ASRUtils::make_Array_t_util(
-                    al, loc, type, dims.p, dims.size(), abi, is_argument);
+                    al, loc, type, dims.p, dims.size(), abi, is_argument,
+                    ASR::array_physical_typeType::DescriptorArray, false,
+                    is_dimension_star);
                 if (is_pointer) {
                     type = ASRUtils::TYPE(ASR::make_Pointer_t(al, loc,
                         ASRUtils::type_get_past_allocatable(type)));
@@ -16000,8 +16002,17 @@ public:
                 if (is_assumed_rank) {
                     type = ASRUtils::TYPE(ASR::make_Array_t(al, loc, type, nullptr, 0, ASR::array_physical_typeType::AssumedRankArray, ASR::memory_spaceType::Global));
                 } else {
+                    // Assumed-size class(t) dummies use UnboundedPointerArray
+                    // so sequence association passes the contiguous wrapper
+                    // pointer without a fixed-rank descriptor mismatch.
+                    // Keep class(*) on DescriptorArray until select type
+                    // supports UnboundedPointerArray selectors.
+                    bool pass_dimension_star = is_dimension_star &&
+                        !ASRUtils::is_unlimited_polymorphic_type(type);
                     type = ASRUtils::make_Array_t_util(
-                        al, loc, type, dims.p, dims.size(), abi, is_argument);
+                        al, loc, type, dims.p, dims.size(), abi, is_argument,
+                        ASR::array_physical_typeType::DescriptorArray, false,
+                        pass_dimension_star);
                 }
                 if (is_pointer) {
                     type = ASRUtils::TYPE(ASR::make_Pointer_t(al, loc,
