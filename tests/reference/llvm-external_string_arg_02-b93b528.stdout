@@ -406,7 +406,7 @@ else25:                                           ; preds = %ifcont22
   br label %ifcont26
 
 ifcont26:                                         ; preds = %else25, %then24
-  store void (i8*, i8*, i64, i64)* bitcast (void ()* @check to void (i8*, i8*, i64, i64)*), void (i8*, i8*, i64, i64)** %"check~fpcast_ptr", align 8
+  store void (i8*, i8*, i64, i64)* @check, void (i8*, i8*, i64, i64)** %"check~fpcast_ptr", align 8
   %94 = load void (i8*, i8*, i64, i64)*, void (i8*, i8*, i64, i64)** %"check~fpcast_ptr", align 8
   %95 = getelementptr %string_descriptor, %string_descriptor* %x, i32 0, i32 0
   %96 = load i8*, i8** %95, align 8
@@ -458,8 +458,6 @@ ifcont32:                                         ; preds = %else31, %then30
   ret i32 0
 }
 
-declare void @check()
-
 declare void @"check~fpcast"(i8*, i8*, i64, i64)
 
 declare void @_lpython_call_initial_functions(i32, i8**)
@@ -487,6 +485,8 @@ declare void @_lcompilers_print_error(i8*, ...)
 declare void @_lfortran_internal_alloc_finalize()
 
 declare void @exit(i32)
+
+declare void @check(i8*, i8*, i64, i64)
 
 attributes #0 = { argmemonly nounwind willreturn }
 attributes #1 = { argmemonly nounwind willreturn writeonly }
