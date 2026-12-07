@@ -113,6 +113,8 @@ public:
     Allocator& al;
     SymbolTable* new_function_scope = nullptr;
     std::map<ASR::symbol_t*, ASR::symbol_t*> helper_arguments;
+    std::map<uint32_t, ASR::expr_t*> helper_param_arguments;
+    bool use_function_type_params = false;
     SymbolTable* &current_scope; // Dependency -- Passed by visitor -- Avoids maintaining 2 separate variables
     ASR::expr_t* assignment_value = nullptr;
     ASR::expr_t* call_for_return_var = nullptr;
@@ -190,6 +192,12 @@ public:
     void replace_FunctionParam(ASR::FunctionParam_t* x) {
         if( newargsp == nullptr ) return ; // If not preparing the helper function -- RETURN.
 
+        auto param_it = helper_param_arguments.find(x->m_param_number);
+        if (param_it != helper_param_arguments.end()) {
+            *current_expr = param_it->second;
+            return;
+        }
+
         // FunctionParam in new helper function could be pointing to the wrong arguments.
         // It'll be pointing to arguments indices in helped-function scope while the helper function has new-different indices arrangement. 
         // We'll depend on the fact that variables' names in both HELPER function and the HELPED function are the exact same
@@ -237,6 +245,7 @@ public:
         }
         std::vector<ArgInfo> indices {};
         SymbolTable *current_scope {nullptr};
+        bool use_function_type_params {false};
     public : 
 
         void visit_Function(const ASR::Function_t &x){(void)x;throw LCompilersException("Not expected to visit");}
@@ -244,8 +253,12 @@ public:
         void visit_Module(const ASR::Module_t &x)    {(void)x;throw LCompilersException("Not expected to visit");}
         void visit_FunctionParam(const ASR::FunctionParam_t &x){
             LCOMPILERS_ASSERT(current_scope)
-            ASR::Function_t* func = ASR::down_cast2<ASR::Function_t>(current_scope->asr_owner);
-            ArgInfo info = {static_cast<int>(x.m_param_number), x.m_type, func->m_args[x.m_param_number], &const_cast<ASR::expr_t&>((x.base))};
+            ASR::expr_t* arg_expr = nullptr;
+            if (!use_function_type_params) {
+                ASR::Function_t* func = ASR::down_cast2<ASR::Function_t>(current_scope->asr_owner);
+                arg_expr = func->m_args[x.m_param_number];
+            }
+            ArgInfo info = {static_cast<int>(x.m_param_number), x.m_type, arg_expr, &const_cast<ASR::expr_t&>((x.base))};
             if (!exists_in_arginfo(checked_integer_cast<int>(x.m_param_number), indices)) {
                 indices.push_back(info);
             }
@@ -265,9 +278,11 @@ public:
             indices.push_back(info);
         }
         // 
-        static std::vector<ArgInfo> get(const ASR::expr_t* arg, SymbolTable* current_scope){
+        static std::vector<ArgInfo> get(const ASR::expr_t* arg, SymbolTable* current_scope,
+                bool use_function_type_params = false){
             get_arg_indices_used instance {};
             instance.current_scope = current_scope;
+            instance.use_function_type_params = use_function_type_params;
             instance.visit_expr(*arg);
             return instance.indices;
         }
@@ -384,8 +399,8 @@ public:
 
         if (!assignment_value) return;
 
-        std::vector<ArgInfo> indices = get_arg_indices_used::get(x, current_scope);
-        SymbolTable* global_scope = helper_scope ? helper_scope : current_scope->parent;
+        std::vector<ArgInfo> indices = get_arg_indices_used::get(x, current_scope, use_function_type_params);
+        SymbolTable* global_scope = helper_scope ? helper_scope : (current_scope->parent ? current_scope->parent : current_scope);
         SetChar current_function_dependencies; current_function_dependencies.clear(al);
         // The hoisted expression may name a type declared inside a program,
         // which nothing in the global scope can reach and no ExternalSymbol
@@ -411,24 +426,38 @@ public:
         ASR::expr_t* return_var = b.Variable(new_scope, new_scope->get_unique_name("__lcompilers_return_var_", false), integer_type, ASR::intentType::ReturnVar);
 
         helper_arguments.clear();
+        helper_param_arguments.clear();
         for (auto arg: indices) {
             ASR::expr_t* arg_expr = arg.arg_expr;
-            if (is_a<ASR::Var_t>(*arg_expr)) {
+            ASR::expr_t* new_var_expr = nullptr;
+            if (arg_expr && is_a<ASR::Var_t>(*arg_expr)) {
                 ASR::Var_t* var = ASR::down_cast<ASR::Var_t>(arg_expr);
                 ASR::symbol_t* new_sym = add_helper_argument(var->m_v, new_scope, sd);
-                ASR::expr_t* new_var_expr = ASRUtils::EXPR(ASR::make_Var_t(al, var->base.base.loc, new_sym));
+                new_var_expr = ASRUtils::EXPR(ASR::make_Var_t(al, var->base.base.loc, new_sym));
+                new_args.push_back(al, new_var_expr);
+            } else if (ASR::is_a<ASR::FunctionParam_t>(*arg.arg_param)) {
+                std::string arg_name = new_scope->get_unique_name(
+                    "__lcompilers_param_" + std::to_string(arg.arg_number), false);
+                ASR::ttype_t* param_type = ASRUtils::duplicate_type(al, arg.arg_type);
+                new_var_expr = b.Variable(new_scope, arg_name, param_type, ASR::intentType::In);
                 new_args.push_back(al, new_var_expr);
             }
-            ASR::call_arg_t new_call_arg; new_call_arg.loc = arg_expr->base.loc; new_call_arg.m_value = arg.arg_param;
+            if (new_var_expr && ASR::is_a<ASR::FunctionParam_t>(*arg.arg_param)) {
+                helper_param_arguments[static_cast<uint32_t>(arg.arg_number)] = new_var_expr;
+            }
+            ASR::call_arg_t new_call_arg; new_call_arg.loc = arg.arg_param->base.loc; new_call_arg.m_value = arg.arg_param;
             new_call_args.push_back(al, new_call_arg);
 
-            ASR::call_arg_t arg_for_return_var; arg_for_return_var.loc = arg_expr->base.loc; arg_for_return_var.m_value = arg.arg_expr;
-            args_for_return_var.push_back(al, arg_for_return_var);
+            if (arg_expr) {
+                ASR::call_arg_t arg_for_return_var; arg_for_return_var.loc = arg_expr->base.loc; arg_for_return_var.m_value = arg.arg_expr;
+                args_for_return_var.push_back(al, arg_for_return_var);
+            }
         }
 
         ASRUtils::ExprStmtDuplicator duplicator(al);
         ASR::expr_t* assignment_value_copy = duplicator.duplicate_expr(assignment_value);
         replace_FunctionParam_with_FunctionArgs(assignment_value_copy, new_args);
+        helper_param_arguments.clear();
         
         collect_and_create_new_externalSymbols(assignment_value_copy);
         new_body.push_back(al, b.Assignment(return_var, assignment_value_copy));
@@ -454,15 +483,17 @@ public:
                         ));
         *current_expr = new_function_call;
 
-        ASR::expr_t* function_call_for_return_var = ASRUtils::EXPR(ASRUtils::make_FunctionCall_t_util(al, x->base.loc,
-                        new_function_sym,
-                        new_function_sym,
-                        args_for_return_var.p, args_for_return_var.n,
-                        integer_type,
-                        nullptr,
-                        nullptr
-                        ));
-        call_for_return_var = function_call_for_return_var;
+        if (!use_function_type_params) {
+            ASR::expr_t* function_call_for_return_var = ASRUtils::EXPR(ASRUtils::make_FunctionCall_t_util(al, x->base.loc,
+                            new_function_sym,
+                            new_function_sym,
+                            args_for_return_var.p, args_for_return_var.n,
+                            integer_type,
+                            nullptr,
+                            nullptr
+                            ));
+            call_for_return_var = function_call_for_return_var;
+        }
         new_function_scope = new_function_scope_copy;
     }
 
@@ -1349,25 +1380,66 @@ public:
         ASR::CallReplacerOnExpressionsVisitor<FunctionTypeVisitor>::visit_Cast(x);
     }
 
+    void replace_nonscalar_calls_in_expr(ASR::expr_t* &expr) {
+        if (expr && expr_contains_functionCall_with_Nonscalar_return::check(expr)) {
+            ASR::expr_t** current_expr_copy = current_expr;
+            current_expr = &expr;
+            replace_explicit_shape_inquiries(*current_expr);
+            replacer.current_expr = current_expr;
+            replacer.assignment_value = *current_expr;
+            replacer.replace_with_helper_function_call(*current_expr);
+            replacer.assignment_value = nullptr;
+            current_expr = current_expr_copy;
+        }
+    }
+
+    void rewrite_nonscalar_calls_in_signature_type(ASR::ttype_t* t) {
+        if (!t) return;
+        t = ASRUtils::type_get_past_allocatable_pointer(t);
+        if (ASR::is_a<ASR::Array_t>(*t)) {
+            ASR::Array_t* arr = ASR::down_cast<ASR::Array_t>(t);
+            if (arr->m_physical_type != ASR::array_physical_typeType::AssumedRankArray) {
+                for (size_t i = 0; i < arr->n_dims; i++) {
+                    replace_nonscalar_calls_in_expr(arr->m_dims[i].m_start);
+                    replace_nonscalar_calls_in_expr(arr->m_dims[i].m_length);
+                }
+            }
+            rewrite_nonscalar_calls_in_signature_type(arr->m_type);
+        } else if (ASR::is_a<ASR::String_t>(*t)) {
+            ASR::String_t* str = ASR::down_cast<ASR::String_t>(t);
+            replace_nonscalar_calls_in_expr(str->m_len);
+        } else if (ASR::is_a<ASR::FunctionType_t>(*t)) {
+            visit_FunctionType(*ASR::down_cast<ASR::FunctionType_t>(t));
+        }
+    }
+
     void visit_FunctionType(const ASR::FunctionType_t &x) {
         ASR::Function_t* func = nullptr;
-        ASR::asr_t* asr_owner = current_scope->asr_owner;
-        if (ASR::is_a<ASR::symbol_t>(*asr_owner)) {
+        ASR::asr_t* asr_owner = current_scope ? current_scope->asr_owner : nullptr;
+        if (asr_owner && ASR::is_a<ASR::symbol_t>(*asr_owner)) {
             ASR::symbol_t* sym = ASR::down_cast<ASR::symbol_t>(asr_owner);
             if (ASR::is_a<ASR::Function_t>(*sym)) {
-                func = ASR::down_cast2<ASR::Function_t>(current_scope->asr_owner);
+                ASR::Function_t* owner_func = ASR::down_cast<ASR::Function_t>(sym);
                 const ASR::ttype_t* current_type = (const ASR::ttype_t*)&x;
-                if (func->m_function_signature != current_type) {
-                    return;
+                if (owner_func->m_function_signature == current_type) {
+                    func = owner_func;
                 }
-            } else {
-                return;
             }
-        } else {
-            return;
+        }
+
+        bool saved_use_function_type_params = replacer.use_function_type_params;
+        replacer.use_function_type_params = (func == nullptr);
+
+        for (size_t i = 0; i < x.n_arg_types; i++) {
+            rewrite_nonscalar_calls_in_signature_type(x.m_arg_types[i]);
         }
 
         ASR::ttype_t* return_var_type = x.m_return_var_type;
+        if (func == nullptr) {
+            rewrite_nonscalar_calls_in_signature_type(return_var_type);
+            replacer.use_function_type_params = saved_use_function_type_params;
+            return;
+        }
 
         if (return_var_type && ASRUtils::is_array(return_var_type)) {
             ASR::Array_t* arr = ASR::down_cast<ASR::Array_t>(ASRUtils::type_get_past_allocatable(ASRUtils::type_get_past_pointer(return_var_type)));
@@ -1419,13 +1491,19 @@ public:
                     this->call_replacer_(end);
                     current_expr = current_expr_copy;
                 }
-            } 
+            }
 
+            rewrite_nonscalar_calls_in_signature_type(return_var_type);
             set_type_of_result_var(x, func); // TODO : Make sure to call this only when the returnVar already changed (This does unnecessary replacement for all array return nodes + string)
         } else if (return_var_type && ASRUtils::is_character(*return_var_type)) {
             visit_String(*ASR::down_cast<ASR::String_t>(ASRUtils::extract_type(return_var_type)));
             set_type_of_result_var(x, func);
+        } else if (return_var_type && ASR::is_a<ASR::FunctionType_t>(
+                *ASRUtils::type_get_past_allocatable_pointer(return_var_type))) {
+            rewrite_nonscalar_calls_in_signature_type(return_var_type);
         }
+
+        replacer.use_function_type_params = saved_use_function_type_params;
     }
 
 };
