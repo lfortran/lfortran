@@ -423,7 +423,7 @@ public:
 
         std::vector<ArgInfo> indices = get_arg_indices_used::get(x, current_scope, use_function_type_params);
         SymbolTable* global_scope = helper_scope ? helper_scope : (current_scope->parent ? current_scope->parent : current_scope);
-        if (!helper_scope) {
+        if (!helper_scope && (is_interface_scope(current_scope) || use_function_type_params)) {
             while (global_scope && global_scope->parent &&
                     !is_module_program_or_tu_scope(global_scope)) {
                 global_scope = global_scope->parent;
