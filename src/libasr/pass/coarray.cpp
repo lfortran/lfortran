@@ -1367,6 +1367,12 @@ class PRIFInterface {
             ASR::symbol_t *wrapper_fn = get_or_create_prif_get_team_wrapper(loc, level != nullptr);
             Vec<ASR::call_arg_t> call_args; call_args.reserve(al, 1);
             if (level) {
+                // PRIF's `level` is a c_int, so convert other integer kinds.
+                if (ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(level)) != 4) {
+                    level = ASRUtils::EXPR(ASR::make_Cast_t(
+                        al, loc, level, ASR::cast_kindType::IntegerToInteger,
+                        int32, nullptr, nullptr));
+                }
                 ASR::call_arg_t arg; arg.loc = loc; arg.m_value = level;
                 call_args.push_back(al, arg);
             }

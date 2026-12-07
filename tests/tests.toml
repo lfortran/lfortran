@@ -7020,6 +7020,26 @@ filename = "errors/coarray_02.f90"
 asr = true
 
 [[test]]
+filename = "errors/get_team_01.f90"
+asr = true
+options = "--coarray=true"
+
+[[test]]
+filename = "errors/get_team_02.f90"
+asr = true
+options = "--coarray=true"
+
+[[test]]
+filename = "errors/get_team_03.f90"
+asr = true
+options = "--coarray=true"
+
+[[test]]
+filename = "errors/get_team_04.f90"
+asr = true
+options = "--coarray=true"
+
+[[test]]
 filename = "errors/coarray_component_01.f90"
 asr = true
 

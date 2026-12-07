@@ -1,0 +1,5 @@
+semantic error: The `level` argument of `get_team` must be a scalar integer
+ --> tests/errors/get_team_01.f90:4:18
+  |
+4 |     t = get_team(1.0)
+  |                  ^^^ 
