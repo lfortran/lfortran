@@ -759,6 +759,13 @@ Kokkos::View<T*> from_std_vector(const std::vector<T> &v)
 
     void visit_Print(const ASR::Print_t &x) {
         std::string indent(indentation_level*indentation_spaces, ' ');
+        if (ASR::is_a<ASR::StringFormat_t>(*x.m_text)) {
+            ASR::StringFormat_t* str_fmt = ASR::down_cast<ASR::StringFormat_t>(x.m_text);
+            if (str_fmt->m_fmt != nullptr) {
+                src = this->check_tmp_buffer() + emit_formatted_print(*str_fmt, indent);
+                return;
+            }
+        }
         std::string out = indent + "std::cout ", sep;
         //HACKISH way to handle print refactoring (always using stringformat).
         // TODO : Implement stringformat visitor.
@@ -793,12 +800,19 @@ Kokkos::View<T*> from_std_vector(const std::vector<T> &v)
 
     void visit_FileWrite(const ASR::FileWrite_t &x) {
         std::string indent(indentation_level*indentation_spaces, ' ');
+        if (x.n_values == 1 && x.m_values[0] && ASR::is_a<ASR::StringFormat_t>(*x.m_values[0])) {
+            ASR::StringFormat_t* str_fmt = ASR::down_cast<ASR::StringFormat_t>(x.m_values[0]);
+            if (str_fmt->m_fmt != nullptr) {
+                src = this->check_tmp_buffer() + emit_formatted_print(*str_fmt, indent);
+                return;
+            }
+        }
         std::string out = indent + "std::cout ";
         //HACKISH way to handle print refactoring (always using stringformat).
         // TODO : Implement stringformat visitor.
         ASR::StringFormat_t* str_fmt = nullptr;
         size_t n_values = x.n_values;
-        if(x.m_values[0] && ASR::is_a<ASR::StringFormat_t>(*x.m_values[0])) {
+        if(x.n_values > 0 && x.m_values[0] && ASR::is_a<ASR::StringFormat_t>(*x.m_values[0])) {
             str_fmt = ASR::down_cast<ASR::StringFormat_t>(x.m_values[0]);
             if (str_fmt->n_dtio_bindings > 0) {
                 throw CodeGenError("user-defined derived-type output is not "

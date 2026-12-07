@@ -1488,115 +1488,6 @@ R"(    // Initialise Numpy
     }
 
     /*
-        The C backend emits every character value as a byte string, so a
-        character item of kind 4 would be described to the runtime as four
-        byte code units it does not have.
-    */
-    void check_character_item_kind(ASR::ttype_t* type, const Location &loc) {
-        int64_t char_kind = ASRUtils::extract_kind_from_ttype_t(type);
-        if (char_kind != 1) {
-            throw CodeGenError("character(kind=" + std::to_string(char_kind) +
-                ") is not supported by the C backend, only kind 1 is", loc);
-        }
-    }
-
-    /*
-        Emits declarations, into the enclosing block, that format `x` with the
-        runtime's `_lcompilers_string_format_fortran`. The formatted text is
-        stored in `result_data` (char *) and its length in `result_len`.
-
-        The runtime takes each item by address and describes it by its type
-        code (`ASRUtils::get_format_type_code`, shared with the LLVM backend),
-        so every item is first stored in a local. A character item is passed
-        as a string descriptor holding its data and length.
-    */
-    std::string emit_string_format(const ASR::StringFormat_t &x,
-            const std::string &indent, const std::string &result_data,
-            const std::string &result_len, const std::string &decimal_mode,
-            const std::string &sign_mode, const std::string &round_mode) {
-        if (x.m_kind != ASR::string_format_kindType::FormatFortran
-                && x.m_kind != ASR::string_format_kindType::FormatFortranLeadingBlank) {
-            throw CodeGenError("only Fortran formatting is supported by the C backend",
-                x.base.base.loc);
-        }
-        if (x.n_dtio_bindings > 0) {
-            throw CodeGenError("user-defined derived-type output is not supported "
-                "by the C backend yet", x.base.base.loc);
-        }
-        std::string leading_blank =
-            x.m_kind == ASR::string_format_kindType::FormatFortranLeadingBlank ? "1" : "0";
-        std::string out;
-        std::string fmt_data = "NULL", fmt_len = "0";
-        if (x.m_fmt) {
-            if (ASRUtils::is_array(ASRUtils::expr_type(x.m_fmt))) {
-                throw CodeGenError("a character array format in write is not "
-                    "supported by the C backend yet", x.m_fmt->base.loc);
-            }
-            visit_expr(*x.m_fmt);
-            out += indent + "const char *" + result_data + "_fmt = " + src + ";\n";
-            fmt_data = result_data + "_fmt";
-            fmt_len = "strlen(" + fmt_data + ")";
-        }
-        std::string serialization, item_ptrs;
-        for (size_t i = 0; i < x.n_args; i++) {
-            ASR::expr_t* item = x.m_args[i];
-            ASR::ttype_t* type = ASRUtils::type_get_past_allocatable_pointer(
-                ASRUtils::expr_type(item));
-            if (ASRUtils::is_array(type)) {
-                throw CodeGenError("array items in write are not supported by "
-                    "the C backend yet", item->base.loc);
-            }
-            std::string code = ASRUtils::get_format_type_code(type);
-            bool is_string = ASR::is_a<ASR::String_t>(*type);
-            if (is_string) {
-                check_character_item_kind(type, item->base.loc);
-            }
-            if (code.empty() || ASR::is_a<ASR::CPtr_t>(*type) || (is_string &&
-                    ASR::down_cast<ASR::String_t>(type)->m_physical_type
-                        != ASR::DescriptorString)) {
-                throw CodeGenError("items of type " +
-                    ASRUtils::type_to_str_fortran_expr(type, item) +
-                    " in write are not supported by the C backend yet",
-                    item->base.loc);
-            }
-            if (i > 0) {
-                serialization += ",";
-            }
-            serialization += code;
-            std::string item_name = result_data + "_item" + std::to_string(i);
-            visit_expr(*item);
-            if (is_string) {
-                out += indent + "const char *" + item_name + "_data = " + src + ";\n";
-                out += indent + "struct { const char *data; int64_t len; } " + item_name
-                    + " = { " + item_name + "_data, (int64_t) strlen(" + item_name
-                    + "_data) };\n";
-            } else {
-                std::string item_type;
-                if (ASR::is_a<ASR::Logical_t>(*type)) {
-                    // The runtime reads a logical as an integer of the
-                    // serialized width, while C stores it as `bool`.
-                    item_type = "int" + std::to_string(
-                        ASRUtils::extract_kind_from_ttype_t(type) * 8) + "_t";
-                } else {
-                    item_type = CUtils::get_c_type_from_ttype_t(type);
-                }
-                out += indent + item_type + " " + item_name + " = " + src + ";\n";
-            }
-            item_ptrs += ", (void *) &" + item_name;
-        }
-        if (x.n_args == 0) {
-            item_ptrs = ", (void *) NULL";
-        }
-        out += indent + "int64_t " + result_len + ";\n";
-        out += indent + "char *" + result_data + " = _lcompilers_string_format_fortran("
-            "_lfortran_get_default_allocator(), " + fmt_data + ", " + fmt_len + ", \""
-            + serialization + "\", &" + result_len + ", 0, 0, " + decimal_mode + ", "
-            + sign_mode + ", " + round_mode + ", " + leading_blank + ", 0, 0, NULL"
-            + item_ptrs + ");\n";
-        return out;
-    }
-
-    /*
         Checks that `unit`, the internal file of a write, is a character
         variable whose storage this backend owns, and returns its type.
 
@@ -1797,21 +1688,7 @@ R"(    // Initialise Numpy
         if (ASR::is_a<ASR::StringFormat_t>(*x.m_text)) {
             ASR::StringFormat_t* str_fmt = ASR::down_cast<ASR::StringFormat_t>(x.m_text);
             if (str_fmt->m_fmt != nullptr) {
-                std::string inner_indent = indent + std::string(indentation_spaces, ' ');
-                std::string out = indent + "{\n";
-                out += emit_string_format(*str_fmt, inner_indent,
-                    "__lfortran_record", "__lfortran_record_len",
-                    "_lfortran_get_decimal_mode(6)",
-                    "_lfortran_get_sign_mode(6)",
-                    "_lfortran_get_round_mode(6)");
-                out += inner_indent + "_lfortran_printf(\"%s%s\", "
-                    "(const fchar *) __lfortran_record, "
-                    "(uint32_t) __lfortran_record_len, 1, "
-                    "(const fchar *) \"\\n\", 1);\n";
-                out += inner_indent + "ALLOCATOR_DEALLOC(_lfortran_get_default_allocator(), "
-                    "__lfortran_record);\n";
-                out += indent + "}\n";
-                src = this->check_tmp_buffer() + out;
+                src = this->check_tmp_buffer() + emit_formatted_print(*str_fmt, indent);
                 return;
             }
         }

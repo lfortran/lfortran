@@ -663,7 +663,7 @@ RUN(NAME print_14 LABELS gfortran llvm)
 RUN(NAME print_15 LABELS llvm NO_STD_F23)
 RUN(NAME print_16 LABELS gfortran llvm EXTRA_ARGS --std=f23)
 RUN(NAME print_17 LABELS gfortran llvm EXTRA_ARGS --std=f23)
-RUN(NAME print_18 LABELS gfortran llvm c)
+RUN(NAME print_18 LABELS gfortran llvm c cpp)
 
 RUN(NAME print_arr_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc llvm2 wasm c fortran)
 RUN(NAME print_arr_02 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc llvm2 wasm c fortran)

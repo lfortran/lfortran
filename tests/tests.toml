@@ -2750,6 +2750,7 @@ c = true
 [[test]]
 filename = "../integration_tests/print_18.f90"
 c = true
+cpp = true
 
 [[test]]
 filename = "../integration_tests/read_40.f90"

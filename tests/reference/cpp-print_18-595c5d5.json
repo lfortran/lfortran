@@ -1,0 +1,13 @@
+{
+    "basename": "cpp-print_18-595c5d5",
+    "cmd": "lfortran --no-color --show-cpp {infile}",
+    "infile": "tests/../integration_tests/print_18.f90",
+    "infile_hash": "381cbb4a909a456c07da1ea4ed32da95b23b56d19c9e5ad05925fcc9",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": "cpp-print_18-595c5d5.stdout",
+    "stdout_hash": "fc25207cf96e1096ecb1eed93bae099a8da840ebf0c8fbdc60f9b628",
+    "stderr": null,
+    "stderr_hash": null,
+    "returncode": 0
+}
