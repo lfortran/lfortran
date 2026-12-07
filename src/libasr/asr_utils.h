@@ -384,11 +384,16 @@ static inline ASR::FunctionType_t* get_FunctionType(const ASR::Function_t& x) {
 // one of a module loaded from its module file under separate compilation, is
 // generated there, together with the helpers its body calls. A code
 // generator that only declares it here sets
-// `PassOptions::skip_bodies_defined_elsewhere`.
+// `PassOptions::skip_bodies_defined_elsewhere`. Such a procedure is an
+// Interface, or has the ExternalUndefined ABI. A module loaded from its
+// module file marks a bind(c) procedure as an Interface, keeping its BindC
+// ABI for its C name (SymbolTable::mark_all_variables_external), so its body
+// is still in the ASR but is not compiled here either.
 static inline bool is_defined_elsewhere(const ASR::Function_t& x) {
     ASR::FunctionType_t* type = get_FunctionType(x);
-    return type->m_abi == ASR::abiType::ExternalUndefined
-        && type->m_deftype == ASR::deftypeType::Implementation;
+    return type->m_deftype == ASR::deftypeType::Interface
+        || (type->m_abi == ASR::abiType::ExternalUndefined
+            && type->m_deftype == ASR::deftypeType::Implementation);
 }
 
 // The execution space a function runs in. Host runs on the CPU only, Device
