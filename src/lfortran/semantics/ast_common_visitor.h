@@ -9790,114 +9790,166 @@ public:
                                             if (ASR::is_a<ASR::Variable_t>(*sym_)) {
                                                 ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(sym_);
                                                 v->m_storage = ASR::storage_typeType::Parameter;
-                                                // Fold constant REAL/INTEGER -> COMPLEX for PARAMETER initializers.
-                                                if (ASRUtils::is_complex(*v->m_type) &&
-                                                    !ASRUtils::is_complex(*ASRUtils::expr_type(init_val)) &&
-                                                    ASRUtils::expr_value(init_val)) {
-                                                    ASR::expr_t* init_val_value = ASRUtils::expr_value(init_val);
-                                                    if (ASR::is_a<ASR::RealConstant_t>(*init_val_value) &&
-                                                        !ASRUtils::is_array(v->m_type)) {
-                                                        // kind=10 and kind=16 m_r is a pointer to the value's
-                                                        // bytes, so fold with the kind-aware implicit cast.
+                                                if (ASR::is_a<ASR::Array_t>(*v->m_type) &&
+                                                    !ASRUtils::is_array(ASRUtils::expr_type(init_val))) {
+                                                    ASR::ttype_t* elem_type = ASRUtils::type_get_past_array(v->m_type);
+                                                    if (ASR::is_a<ASR::StructType_t>(*elem_type)) {
+                                                        ASR::expr_t* array_init =
+                                                            broadcast_struct_scalar_to_array_initializer(
+                                                                x.base.base.loc, init_val, v->m_type);
+                                                        if (array_init) {
+                                                            init_val = array_init;
+                                                        }
+                                                    } else {
+                                                        ASR::expr_t* scalar_init = init_val;
+                                                        if (ASR::is_a<ASR::String_t>(*elem_type) &&
+                                                            ASR::is_a<ASR::String_t>(*ASRUtils::expr_type(scalar_init))) {
+                                                            ASR::expr_t* scalar_val = ASRUtils::expr_value(scalar_init);
+                                                            validate_and_adjust_character_parameter_length(
+                                                                scalar_init, scalar_val, v->m_type, x.base.base.loc, al, diag);
+                                                            if (scalar_val) {
+                                                                scalar_init = scalar_val;
+                                                            }
+                                                            elem_type = ASRUtils::type_get_past_array(v->m_type);
+                                                        }
+                                                        ImplicitCastRules::set_converted_value(al, x.base.base.loc,
+                                                            &scalar_init, ASRUtils::expr_type(scalar_init), elem_type, diag);
+                                                        ASR::expr_t* scalar_val = ASRUtils::expr_value(scalar_init);
+                                                        ASR::expr_t* elem_expr = scalar_val ? scalar_val : scalar_init;
+                                                        int64_t size = ASRUtils::get_fixed_size_of_array(v->m_type);
+                                                        if (size == 0) {
+                                                            init_val = ASRUtils::EXPR(ASRUtils::make_ArrayConstant_t_util(
+                                                                al, x.base.base.loc, nullptr, v->m_type,
+                                                                ASR::arraystorageType::ColMajor));
+                                                        } else if (size > 0) {
+                                                            Vec<ASR::expr_t*> args;
+                                                            args.reserve(al, size);
+                                                            for (int64_t j = 0; j < size; j++) {
+                                                                args.push_back(al, elem_expr);
+                                                            }
+                                                            ASR::expr_t* array_constructor = ASRUtils::EXPR(
+                                                                ASRUtils::make_ArrayConstructor_t_util(al, x.base.base.loc,
+                                                                    args.p, args.n, v->m_type, ASR::arraystorageType::ColMajor));
+                                                            ASR::expr_t* folded = ASRUtils::expr_value(array_constructor);
+                                                            if (folded != nullptr && ASR::is_a<ASR::ArrayConstant_t>(*folded)) {
+                                                                ASR::down_cast<ASR::ArrayConstant_t>(folded)->m_type =
+                                                                    ASRUtils::duplicate_type(al, v->m_type);
+                                                                init_val = folded;
+                                                            } else {
+                                                                init_val = array_constructor;
+                                                            }
+                                                        }
+                                                    }
+                                                } else {
+                                                    // Fold constant REAL/INTEGER -> COMPLEX for PARAMETER initializers.
+                                                    if (ASRUtils::is_complex(*v->m_type) &&
+                                                        !ASRUtils::is_complex(*ASRUtils::expr_type(init_val)) &&
+                                                        ASRUtils::expr_value(init_val)) {
+                                                        ASR::expr_t* init_val_value = ASRUtils::expr_value(init_val);
+                                                        if (ASR::is_a<ASR::RealConstant_t>(*init_val_value) &&
+                                                            !ASRUtils::is_array(v->m_type)) {
+                                                            // kind=10 and kind=16 m_r is a pointer to the value's
+                                                            // bytes, so fold with the kind-aware implicit cast.
+                                                            ImplicitCastRules::set_converted_value(al, x.base.base.loc,
+                                                                &init_val, ASRUtils::expr_type(init_val), v->m_type, diag);
+                                                        } else if (ASR::is_a<ASR::RealConstant_t>(*init_val_value)) {
+                                                            init_val = ASRUtils::EXPR(ASRUtils::make_Cast_t_value(
+                                                                al, x.base.base.loc, init_val,
+                                                                ASR::cast_kindType::RealToComplex, v->m_type));
+                                                        } else if (ASR::is_a<ASR::IntegerConstant_t>(*init_val_value)) {
+                                                            init_val = ASRUtils::EXPR(ASRUtils::make_Cast_t_value(
+                                                                al, x.base.base.loc, init_val,
+                                                                ASR::cast_kindType::IntegerToComplex, v->m_type));
+                                                        }
+                                                    }
+                                                    if (ASR::is_a<ASR::RealConstant_t>(*init_val)) {
+                                                        ASR::RealConstant_t* rc = ASR::down_cast<ASR::RealConstant_t>(init_val);
+                                                        if (!ASRUtils::is_array(v->m_type) &&
+                                                            (ASRUtils::is_integer(*v->m_type) ||
+                                                             ASRUtils::is_real(*v->m_type))) {
+                                                            // kind=10 and kind=16 m_r is a pointer to the value's
+                                                            // bytes, so fold with the kind-aware implicit cast.
+                                                            ImplicitCastRules::set_converted_value(al, x.base.base.loc,
+                                                                &init_val, rc->m_type, v->m_type, diag);
+                                                            if (ASRUtils::is_real(*v->m_type) &&
+                                                                ASRUtils::expr_value(init_val)) {
+                                                                init_val = ASRUtils::expr_value(init_val);
+                                                            }
+                                                        } else {
+                                                            init_val = ASRUtils::EXPR(ASR::make_RealConstant_t(al, x.base.base.loc, rc->m_r, v->m_type));
+                                                        }
+                                                    } else if (ASR::is_a<ASR::IntegerConstant_t>(*init_val)) {
+                                                        ASR::IntegerConstant_t* ic = ASR::down_cast<ASR::IntegerConstant_t>(init_val);
+                                                        if (ASRUtils::is_complex(*v->m_type)) {
+                                                            ASR::expr_t* complex_value = ASRUtils::EXPR(
+                                                                ASRUtils::make_ComplexConstant_util(al, x.base.base.loc,
+                                                                    (double)ic->m_n, 0.0, v->m_type));
+                                                            init_val = ASRUtils::EXPR(ASR::make_Cast_t(al, x.base.base.loc,
+                                                                ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, x.base.base.loc,
+                                                                    ic->m_n, ic->m_type)),
+                                                                ASR::cast_kindType::IntegerToComplex, v->m_type, complex_value, nullptr));
+                                                        } else if (ASRUtils::is_real(*v->m_type)) {
+                                                            // Fold from the integer, not a double, so that
+                                                            // kind=10 and kind=16 values stay exact.
+                                                            init_val = ASRUtils::EXPR(ASRUtils::make_Cast_t_value(al, x.base.base.loc,
+                                                                ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, x.base.base.loc,
+                                                                    ic->m_n, ic->m_type)),
+                                                                ASR::cast_kindType::IntegerToReal, v->m_type));
+                                                        } else {
+                                                            init_val = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, x.base.base.loc, ic->m_n, v->m_type));
+                                                        }
+                                                    } else if (ASR::is_a<ASR::ComplexConstant_t>(*init_val) ||
+                                                               ASR::is_a<ASR::ComplexConstructor_t>(*init_val)) {
+                                                        // Complex to Real/Integer conversion via Cast
+                                                        ASR::expr_t* value = nullptr;
+                                                        double re_val = 0.0;
+                                                        if (ASR::is_a<ASR::ComplexConstant_t>(*init_val)) {
+                                                            re_val = ASRUtils::complex_constant_re(ASR::down_cast<ASR::ComplexConstant_t>(init_val));
+                                                        } else {
+                                                            ASR::ComplexConstructor_t* ctor = ASR::down_cast<ASR::ComplexConstructor_t>(init_val);
+                                                            if (ctor->m_value && ASR::is_a<ASR::ComplexConstant_t>(*ctor->m_value)) {
+                                                                re_val = ASRUtils::complex_constant_re(ASR::down_cast<ASR::ComplexConstant_t>(ctor->m_value));
+                                                            }
+                                                        }
+                                                        if (ASRUtils::is_real(*v->m_type)) {
+                                                            value = ASRUtils::EXPR(ASR::make_RealConstant_t(al, x.base.base.loc, re_val, v->m_type));
+                                                            init_val = ASRUtils::EXPR(ASR::make_Cast_t(al, x.base.base.loc, init_val,
+                                                                ASR::cast_kindType::ComplexToReal, v->m_type, value, nullptr));
+                                                        } else if (ASRUtils::is_integer(*v->m_type)) {
+                                                            value = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, x.base.base.loc, (int64_t)re_val, v->m_type));
+                                                            init_val = ASRUtils::EXPR(ASR::make_Cast_t(al, x.base.base.loc, init_val,
+                                                                ASR::cast_kindType::ComplexToInteger, v->m_type, value, nullptr));
+                                                        } else if (ASRUtils::is_complex(*v->m_type)) {
+                                                            int init_kind = ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(init_val));
+                                                            int var_kind = ASRUtils::extract_kind_from_ttype_t(v->m_type);
+                                                            if (init_kind != var_kind) {
+                                                                double im_val = 0.0;
+                                                                if (ASR::is_a<ASR::ComplexConstant_t>(*init_val)) {
+                                                                    im_val = ASRUtils::complex_constant_im(ASR::down_cast<ASR::ComplexConstant_t>(init_val));
+                                                                } else {
+                                                                    ASR::ComplexConstructor_t* ctor = ASR::down_cast<ASR::ComplexConstructor_t>(init_val);
+                                                                    if (ctor->m_value && ASR::is_a<ASR::ComplexConstant_t>(*ctor->m_value)) {
+                                                                        im_val = ASRUtils::complex_constant_im(ASR::down_cast<ASR::ComplexConstant_t>(ctor->m_value));
+                                                                    }
+                                                                }
+                                                                value = ASRUtils::EXPR(ASRUtils::make_ComplexConstant_util(al, x.base.base.loc, re_val, im_val, v->m_type));
+                                                                init_val = ASRUtils::EXPR(ASR::make_Cast_t(al, x.base.base.loc, init_val,
+                                                                    ASR::cast_kindType::ComplexToComplex, v->m_type, value, nullptr));
+                                                            }
+                                                        }
+                                                    }
+                                                    // The folds above only handle initializers that are a bare
+                                                    // numeric literal. When the initializer is a constant expression
+                                                    // whose value type still differs from the declared parameter
+                                                    // type (e.g. `integer :: k` with `parameter (k = -125.0)`, whose
+                                                    // initializer is a RealUnaryMinus rather than a bare
+                                                    // RealConstant), insert an explicit Cast so the stored value
+                                                    // matches the variable's type. set_converted_value is a no-op
+                                                    // when the types already match.
+                                                    if (ASRUtils::expr_value(init_val)) {
                                                         ImplicitCastRules::set_converted_value(al, x.base.base.loc,
                                                             &init_val, ASRUtils::expr_type(init_val), v->m_type, diag);
-                                                    } else if (ASR::is_a<ASR::RealConstant_t>(*init_val_value)) {
-                                                        init_val = ASRUtils::EXPR(ASRUtils::make_Cast_t_value(
-                                                            al, x.base.base.loc, init_val,
-                                                            ASR::cast_kindType::RealToComplex, v->m_type));
-                                                    } else if (ASR::is_a<ASR::IntegerConstant_t>(*init_val_value)) {
-                                                        init_val = ASRUtils::EXPR(ASRUtils::make_Cast_t_value(
-                                                            al, x.base.base.loc, init_val,
-                                                            ASR::cast_kindType::IntegerToComplex, v->m_type));
                                                     }
-                                                }
-                                                if (ASR::is_a<ASR::RealConstant_t>(*init_val)) {
-                                                    ASR::RealConstant_t* rc = ASR::down_cast<ASR::RealConstant_t>(init_val);
-                                                    if (!ASRUtils::is_array(v->m_type) &&
-                                                        (ASRUtils::is_integer(*v->m_type) ||
-                                                         ASRUtils::is_real(*v->m_type))) {
-                                                        // kind=10 and kind=16 m_r is a pointer to the value's
-                                                        // bytes, so fold with the kind-aware implicit cast.
-                                                        ImplicitCastRules::set_converted_value(al, x.base.base.loc,
-                                                            &init_val, rc->m_type, v->m_type, diag);
-                                                        if (ASRUtils::is_real(*v->m_type) &&
-                                                            ASRUtils::expr_value(init_val)) {
-                                                            init_val = ASRUtils::expr_value(init_val);
-                                                        }
-                                                    } else {
-                                                        init_val = ASRUtils::EXPR(ASR::make_RealConstant_t(al, x.base.base.loc, rc->m_r, v->m_type));
-                                                    }
-                                                } else if (ASR::is_a<ASR::IntegerConstant_t>(*init_val)) {
-                                                    ASR::IntegerConstant_t* ic = ASR::down_cast<ASR::IntegerConstant_t>(init_val);
-                                                    if (ASRUtils::is_complex(*v->m_type)) {
-                                                        ASR::expr_t* complex_value = ASRUtils::EXPR(
-                                                            ASRUtils::make_ComplexConstant_util(al, x.base.base.loc,
-                                                                (double)ic->m_n, 0.0, v->m_type));
-                                                        init_val = ASRUtils::EXPR(ASR::make_Cast_t(al, x.base.base.loc,
-                                                            ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, x.base.base.loc,
-                                                                ic->m_n, ic->m_type)),
-                                                            ASR::cast_kindType::IntegerToComplex, v->m_type, complex_value, nullptr));
-                                                    } else if (ASRUtils::is_real(*v->m_type)) {
-                                                        // Fold from the integer, not a double, so that
-                                                        // kind=10 and kind=16 values stay exact.
-                                                        init_val = ASRUtils::EXPR(ASRUtils::make_Cast_t_value(al, x.base.base.loc,
-                                                            ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, x.base.base.loc,
-                                                                ic->m_n, ic->m_type)),
-                                                            ASR::cast_kindType::IntegerToReal, v->m_type));
-                                                    } else {
-                                                        init_val = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, x.base.base.loc, ic->m_n, v->m_type));
-                                                    }
-                                                } else if (ASR::is_a<ASR::ComplexConstant_t>(*init_val) ||
-                                                           ASR::is_a<ASR::ComplexConstructor_t>(*init_val)) {
-                                                    // Complex to Real/Integer conversion via Cast
-                                                    ASR::expr_t* value = nullptr;
-                                                    double re_val = 0.0;
-                                                    if (ASR::is_a<ASR::ComplexConstant_t>(*init_val)) {
-                                                        re_val = ASRUtils::complex_constant_re(ASR::down_cast<ASR::ComplexConstant_t>(init_val));
-                                                    } else {
-                                                        ASR::ComplexConstructor_t* ctor = ASR::down_cast<ASR::ComplexConstructor_t>(init_val);
-                                                        if (ctor->m_value && ASR::is_a<ASR::ComplexConstant_t>(*ctor->m_value)) {
-                                                            re_val = ASRUtils::complex_constant_re(ASR::down_cast<ASR::ComplexConstant_t>(ctor->m_value));
-                                                        }
-                                                    }
-                                                    if (ASRUtils::is_real(*v->m_type)) {
-                                                        value = ASRUtils::EXPR(ASR::make_RealConstant_t(al, x.base.base.loc, re_val, v->m_type));
-                                                        init_val = ASRUtils::EXPR(ASR::make_Cast_t(al, x.base.base.loc, init_val,
-                                                            ASR::cast_kindType::ComplexToReal, v->m_type, value, nullptr));
-                                                    } else if (ASRUtils::is_integer(*v->m_type)) {
-                                                        value = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, x.base.base.loc, (int64_t)re_val, v->m_type));
-                                                        init_val = ASRUtils::EXPR(ASR::make_Cast_t(al, x.base.base.loc, init_val,
-                                                            ASR::cast_kindType::ComplexToInteger, v->m_type, value, nullptr));
-                                                    } else if (ASRUtils::is_complex(*v->m_type)) {
-                                                        int init_kind = ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(init_val));
-                                                        int var_kind = ASRUtils::extract_kind_from_ttype_t(v->m_type);
-                                                        if (init_kind != var_kind) {
-                                                            double im_val = 0.0;
-                                                            if (ASR::is_a<ASR::ComplexConstant_t>(*init_val)) {
-                                                                im_val = ASRUtils::complex_constant_im(ASR::down_cast<ASR::ComplexConstant_t>(init_val));
-                                                            } else {
-                                                                ASR::ComplexConstructor_t* ctor = ASR::down_cast<ASR::ComplexConstructor_t>(init_val);
-                                                                if (ctor->m_value && ASR::is_a<ASR::ComplexConstant_t>(*ctor->m_value)) {
-                                                                    im_val = ASRUtils::complex_constant_im(ASR::down_cast<ASR::ComplexConstant_t>(ctor->m_value));
-                                                                }
-                                                            }
-                                                            value = ASRUtils::EXPR(ASRUtils::make_ComplexConstant_util(al, x.base.base.loc, re_val, im_val, v->m_type));
-                                                            init_val = ASRUtils::EXPR(ASR::make_Cast_t(al, x.base.base.loc, init_val,
-                                                                ASR::cast_kindType::ComplexToComplex, v->m_type, value, nullptr));
-                                                        }
-                                                    }
-                                                }
-                                                // The folds above only handle initializers that are a bare
-                                                // numeric literal. When the initializer is a constant expression
-                                                // whose value type still differs from the declared parameter
-                                                // type (e.g. `integer :: k` with `parameter (k = -125.0)`, whose
-                                                // initializer is a RealUnaryMinus rather than a bare
-                                                // RealConstant), insert an explicit Cast so the stored value
-                                                // matches the variable's type. set_converted_value is a no-op
-                                                // when the types already match.
-                                                if (ASRUtils::expr_value(init_val)) {
-                                                    ImplicitCastRules::set_converted_value(al, x.base.base.loc,
-                                                        &init_val, ASRUtils::expr_type(init_val), v->m_type, diag);
                                                 }
                                                 v->m_symbolic_value = init_val;
                                                 v->m_value = ASRUtils::expr_value(init_val);
