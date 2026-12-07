@@ -1,5 +1,10 @@
 set(PARSER_SRC
     parser/preprocessor.cpp
+    parser/preprocessor_splice.cpp
+    parser/preprocessor_line.cpp
+    parser/preprocessor_tokens.cpp
+    parser/preprocessor_macro.cpp
+    parser/preprocessor_expr.cpp
     parser/tokenizer.cpp
     parser/parser.tab.cc
     parser/parser.cpp

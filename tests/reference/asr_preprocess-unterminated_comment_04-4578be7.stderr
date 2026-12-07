@@ -1,5 +1,5 @@
 C preprocessor error: Unterminated comment
- --> tests/errors/unterminated_comment_04.f90:5:10
+ --> tests/errors/unterminated_comment_04.f90:5:14
   |
 5 | print *, F(1 /* x)
-  |          ^^^^^^^^^ 
+  |              ^ 
