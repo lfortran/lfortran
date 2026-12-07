@@ -3566,6 +3566,9 @@ public:
                 nullptr, nullptr, ASR::storage_typeType::Default, type, type_decl,
                 current_procedure_abi_type, ASR::Public, ASR::presenceType::Required,
                 false);
+            if (assgnd_contiguous.count(return_var_name)) {
+                ASR::down_cast<ASR::Variable_t>(return_var)->m_contiguous_attr = true;
+            }
             current_scope->add_symbol(return_var_name, ASR::down_cast<ASR::symbol_t>(return_var));
         } else {
             bool is_alloc_standalone = assgnd_allocatable.count(return_var_name);
@@ -3601,6 +3604,9 @@ public:
             }
             if (is_ptr_standalone && !ASRUtils::is_pointer(return_variable->m_type)) {
                 return_variable->m_type = ASRUtils::TYPE(ASR::make_Pointer_t(al, x.base.base.loc, return_variable->m_type));
+            }
+            if (assgnd_contiguous.count(return_var_name)) {
+                return_variable->m_contiguous_attr = true;
             }
 
             SetChar variable_dependencies_vec;
