@@ -2195,6 +2195,12 @@ semantic error: 'cc1_bsip_set' must be a module procedure or an external procedu
 5445 |             procedure, nopass :: cc1_bsip_set  ! {Error} 'cc1_bsip_set' must be a module procedure or an external procedure with an explicit interface
      |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
 
+semantic error: variable 'a' has no explicit type
+    --> tests/errors/continue_compilation_1.f90:5454:15
+     |
+5454 |     dimension a(3)  ! {Error} variable 'a' has no explicit type
+     |               ^^^^ 
+
 semantic error: Restriction type mismatch with provided function argument
     --> tests/errors/continue_compilation_1.f90:1832:33
      |

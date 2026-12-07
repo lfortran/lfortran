@@ -1,0 +1,13 @@
+{
+    "basename": "asr-implicit_typing8-ebf02e0",
+    "cmd": "lfortran --semantics-only --continue-compilation --no-color {infile}",
+    "infile": "tests/errors/implicit_typing8.f90",
+    "infile_hash": "2b525ea582b6bf8f30b9bf59b44c501de840af74cf779e82c071a400",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "asr-implicit_typing8-ebf02e0.stderr",
+    "stderr_hash": "2446d92fda48ba3beef0c776b08193b90ec5fd96c3f02a337a7b1bbc",
+    "returncode": 1
+}

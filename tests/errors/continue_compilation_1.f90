@@ -5446,3 +5446,10 @@ contains
         end type
     end subroutine
 end subroutine
+
+! DIMENSION on an untyped entity under IMPLICIT NONE must produce a semantic
+! error even when the entity is not referenced (#19858).
+subroutine cc1_dimension_implicit_none()
+    implicit none
+    dimension a(3)  ! {Error} variable 'a' has no explicit type
+end subroutine
