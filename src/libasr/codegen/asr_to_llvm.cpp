@@ -1107,7 +1107,7 @@ public:
     int64_t ptr_loads;
     bool lookup_enum_value_for_nonints;
     bool is_assignment_target;
-    bool is_associate_target = false;
+    bool skip_local_unbounded_array_load = false;
     int64_t global_array_count;
     // Read-only globals holding the values of local named constant arrays,
     // keyed by their (uniqued) initializer, so that equal constants share one.
@@ -7064,8 +7064,11 @@ public:
         ASR::Variable_t* member = ASRUtils::get_reference_member(*reference);
         LCOMPILERS_ASSERT(member != nullptr);
         int64_t ptr_loads_copy = ptr_loads;
+        bool skip_load_copy = skip_local_unbounded_array_load;
         ptr_loads = 0;
+        skip_local_unbounded_array_load = true;
         this->visit_expr(*x.m_variable);
+        skip_local_unbounded_array_load = skip_load_copy;
         llvm::Value* address = tmp;
         lower_struct_instance_member(*reference);
         llvm::Value* storage = tmp;
@@ -16248,11 +16251,11 @@ public:
             builder->CreateStore(component_ptr, target_ptr);
         } else {
             int64_t ptr_loads_copy = ptr_loads;
-            bool is_associate_target_copy = is_associate_target;
+            bool skip_load_copy = skip_local_unbounded_array_load;
             ptr_loads = 0;
-            is_associate_target = true;
+            skip_local_unbounded_array_load = true;
             visit_expr(*x.m_target);
-            is_associate_target = is_associate_target_copy;
+            skip_local_unbounded_array_load = skip_load_copy;
             llvm::Value* llvm_target = tmp;
             visit_expr(*x.m_value);
             llvm::Value* llvm_value = tmp;
@@ -23304,12 +23307,15 @@ public:
         }
     }
 
-    // A local non-character, non-pointer UnboundedPointerArray variable
-    // (e.g. a select type associate view of an assumed-size array) is
-    // allocated as a pointer slot `T**`; consumers expect the data pointer `T*`
-    // uniformly with dummy arguments.
+    // A local non-host-associated, non-character, non-pointer
+    // UnboundedPointerArray variable (e.g. a select type associate view of an
+    // assumed-size array) is allocated as a pointer slot `T**`; consumers
+    // expect the data pointer `T*` uniformly with dummy arguments (and
+    // host-associated variables, which bind_host_associated_variables already
+    // loads to `T*`).
     static bool is_local_unbounded_pointer_array_slot(const ASR::Variable_t* v) {
         return v->m_intent == ASR::intentType::Local &&
+               !ASRUtils::is_host_associated(*v) &&
                ASRUtils::is_array(v->m_type) &&
                ASRUtils::extract_physical_type(v->m_type) ==
                    ASR::array_physical_typeType::UnboundedPointerArray &&
@@ -23444,7 +23450,7 @@ public:
                 break;
             }
         }
-        if (!is_associate_target && tmp != nullptr &&
+        if (!skip_local_unbounded_array_load && tmp != nullptr &&
                 is_local_unbounded_pointer_array_slot(x)) {
             llvm::Type* x_llvm_type = llvm_utils->get_type_from_ttype_t_util(
                 x->m_type, x->m_type_declaration, module.get());
