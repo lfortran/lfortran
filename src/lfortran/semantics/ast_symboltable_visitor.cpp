@@ -213,26 +213,34 @@ public:
         auto sub_refs = subroutine_call_references.find(refs_scope_counter);
         bool called_as_subroutine = (sub_refs != subroutine_call_references.end()
             && sub_refs->second.count(arg_s) > 0);
-        if (called_as_subroutine) {
-            if (compiler_options.implicit_interface) {
-                check_implicit_none_external(arg_s, nullptr, loc);
-                SymbolTable *fn_scope = al.make_new<SymbolTable>(current_scope);
-                ASR::asr_t *fn_asr = ASRUtils::make_Function_t_util(
-                    al, loc, fn_scope, s2c(al, arg_s),
-                    nullptr, 0, nullptr, 0, nullptr, 0, nullptr,
-                    ASR::abiType::Source, ASR::accessType::Public,
-                    ASR::deftypeType::ImplicitInterface, nullptr, false, false,
-                    false, false, false, nullptr, 0, false, false, false);
-                if (assgnd_presence.count(arg_s)
-                        && assgnd_presence[arg_s] == ASR::presenceType::Optional) {
-                    make_optional_procedure_dummy(arg_s,
-                        ASR::down_cast2<ASR::Function_t>(fn_asr), loc);
-                } else {
-                    current_scope->add_symbol(arg_s,
-                        ASR::down_cast<ASR::symbol_t>(fn_asr));
-                }
+        if (called_as_subroutine && compiler_options.implicit_interface) {
+            check_implicit_none_external(arg_s, nullptr, loc);
+            SymbolTable *fn_scope = al.make_new<SymbolTable>(current_scope);
+            ASR::asr_t *fn_asr = ASRUtils::make_Function_t_util(
+                al, loc, fn_scope, s2c(al, arg_s),
+                nullptr, 0, nullptr, 0, nullptr, 0, nullptr,
+                ASR::abiType::Source, ASR::accessType::Public,
+                ASR::deftypeType::ImplicitInterface, nullptr, false, false,
+                false, false, false, nullptr, 0, false, false, false);
+            if (assgnd_presence.count(arg_s)
+                    && assgnd_presence[arg_s] == ASR::presenceType::Optional) {
+                make_optional_procedure_dummy(arg_s,
+                    ASR::down_cast2<ASR::Function_t>(fn_asr), loc);
+            } else {
+                current_scope->add_symbol(arg_s,
+                    ASR::down_cast<ASR::symbol_t>(fn_asr));
+            }
+            return true;
+        }
+        if (compiler_options.implicit_typing) {
+            ASR::ttype_t *t = implicit_dictionary[std::string(1, arg_s[0])];
+            if (t != nullptr) {
+                declare_implicit_variable2(loc, arg_s,
+                    ASRUtils::intent_unspecified, t);
                 return true;
             }
+        }
+        if (called_as_subroutine) {
             diag.add(diag::Diagnostic(
                 "function interface must be specified explicitly; you can enable implicit interfaces with `--implicit-interface`",
                 diag::Level::Error, diag::Stage::Semantic, {
@@ -242,14 +250,6 @@ public:
                 return false;
             }
             throw SemanticAbort();
-        }
-        if (compiler_options.implicit_typing) {
-            ASR::ttype_t *t = implicit_dictionary[std::string(1, arg_s[0])];
-            if (t != nullptr) {
-                declare_implicit_variable2(loc, arg_s,
-                    ASRUtils::intent_unspecified, t);
-                return true;
-            }
         }
         diag.add(diag::Diagnostic(
             "Dummy argument '" + arg_s + "' not defined",
