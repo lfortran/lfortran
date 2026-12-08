@@ -586,8 +586,10 @@ ASR::expr_t* create_temporary_variable_for_array(Allocator& al,
             && !is_pointer_func ? clamp_extents(al, value_type) : value_type;
     } else {
         var_type = ASRUtils::create_array_type_with_empty_dims(al, value_n_dims, value_type);
-        if( ASR::is_a<ASR::ArraySection_t>(*value) && is_pointer_required &&
-              !ASRUtils::is_array_indexed_with_array_indices(ASR::down_cast<ASR::ArraySection_t>(value))) {
+        if( is_pointer_required &&
+            ((ASR::is_a<ASR::ArraySection_t>(*value) &&
+              !ASRUtils::is_array_indexed_with_array_indices(ASR::down_cast<ASR::ArraySection_t>(value))) ||
+             ASRUtils::is_pointer(value_type)) ) {
             if( ASRUtils::is_simd_array(value) ) {
                 var_type = ASRUtils::expr_type(value);
             } else {
@@ -5573,9 +5575,11 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
         bool override_physical_type=false) {
         if( var_check(x_member)) {
             visit_expr(*x_member);
-            bool is_pointer_required = ASR::is_a<ASR::ArraySection_t>(*x_member) &&
+            bool is_pointer_required =
                 name_hint.find("_array_is_contiguous_array") != std::string::npos &&
-                !ASRUtils::is_array_indexed_with_array_indices(ASR::down_cast<ASR::ArraySection_t>(x_member));
+                ((ASR::is_a<ASR::ArraySection_t>(*x_member) &&
+                  !ASRUtils::is_array_indexed_with_array_indices(ASR::down_cast<ASR::ArraySection_t>(x_member))) ||
+                 ASRUtils::is_pointer(ASRUtils::expr_type(x_member)));
             xx_member = create_and_allocate_temporary_variable_for_array(x_member,
                 name_hint, al, current_body, current_scope, exprs_with_target,
                 is_pointer_required, nullptr, override_physical_type);
