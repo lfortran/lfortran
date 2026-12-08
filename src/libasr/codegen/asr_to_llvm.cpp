@@ -26394,13 +26394,33 @@ public:
                                 llvm::Type* llvm_arr_type = llvm_utils->get_type_from_ttype_t_util(
                                     arr_item->m_v, past_alloc_type, module.get());
 
+                                // The first element read is a(start), at
+                                // offset start - lbound(a, 1) from the data.
+                                auto start_offset = [&](llvm::Value* start_idx,
+                                        llvm::Value* lbound) -> llvm::Value* {
+                                    if (!lbound) {
+                                        ASR::expr_t* dim_start = arr_t->m_dims[0].m_start;
+                                        if (dim_start) {
+                                            int64_t ptr_loads_copy = ptr_loads;
+                                            ptr_loads = 2 - !LLVM::is_llvm_pointer(
+                                                *ASRUtils::expr_type(dim_start));
+                                            this->visit_expr_wrapper(dim_start, true);
+                                            ptr_loads = ptr_loads_copy;
+                                            lbound = tmp;
+                                        } else {
+                                            lbound = llvm::ConstantInt::get(start_idx->getType(), 1);
+                                        }
+                                    }
+                                    lbound = builder->CreateSExtOrTrunc(lbound, start_idx->getType());
+                                    return builder->CreateSub(start_idx, lbound);
+                                };
+
                                 if (arr_t->m_physical_type == ASR::array_physical_typeType::FixedSizeArray) {
                                     // For FixedSizeArray, arr_ptr is [N x Type]*, just use element pointer
                                     // GEP with indices [0, offset] to get element pointer
                                     this->visit_expr_wrapper(idl->m_start, true);
                                     llvm::Value* start_idx = tmp;
-                                    llvm::Value* offset = builder->CreateSub(start_idx,
-                                        llvm::ConstantInt::get(start_idx->getType(), 1));
+                                    llvm::Value* offset = start_offset(start_idx, nullptr);
                                     llvm::Value* section_ptr = builder->CreateGEP(llvm_arr_type, arr_ptr,
                                         {llvm::ConstantInt::get(llvm::Type::getInt32Ty(context), 0), offset});
 
@@ -26433,6 +26453,7 @@ public:
 
                                 bool is_pointer_array = (arr_t->m_physical_type == ASR::array_physical_typeType::PointerArray ||
                                     arr_t->m_physical_type == ASR::array_physical_typeType::UnboundedPointerArray);
+                                llvm::Value* descriptor_lbound = nullptr;
                                 if (is_pointer_array) {
                                     // Check if this is a dummy argument (passed by value as pointer)
                                     // vs local variable (stored as pointer-to-pointer, needs load)
@@ -26454,13 +26475,18 @@ public:
                                     }
                                     data_ptr = llvm_utils->CreateLoad2(llvm_elem_type->getPointerTo(),
                                         arr_descr->get_pointer_to_data(llvm_arr_type, arr_ptr));
+                                    if (arr_t->m_physical_type == ASR::array_physical_typeType::DescriptorArray) {
+                                        llvm::Value* dim_des = arr_descr->get_pointer_to_dimension_descriptor(
+                                            arr_descr->get_pointer_to_dimension_descriptor_array(llvm_arr_type, arr_ptr),
+                                            llvm::ConstantInt::get(llvm::Type::getInt32Ty(context), 0));
+                                        descriptor_lbound = arr_descr->get_lower_bound(dim_des);
+                                    }
                                 }
 
-                                // Compute pointer to start element (1-based indexing)
+                                // Compute pointer to start element
                                 this->visit_expr_wrapper(idl->m_start, true);
                                 llvm::Value* start_idx = tmp;
-                                llvm::Value* offset = builder->CreateSub(start_idx,
-                                    llvm::ConstantInt::get(start_idx->getType(), 1));
+                                llvm::Value* offset = start_offset(start_idx, descriptor_lbound);
                                 llvm::Value* section_ptr = llvm_utils->create_ptr_gep2(llvm_elem_type, data_ptr, offset);
 
                                 // Compute size: end - start + 1
