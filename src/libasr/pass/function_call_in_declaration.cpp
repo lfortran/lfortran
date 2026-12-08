@@ -60,18 +60,6 @@ static bool is_interface_scope(SymbolTable* scope) {
             ASR::deftypeType::Implementation;
 }
 
-static bool is_module_program_or_tu_scope(SymbolTable* scope) {
-    if (!scope || !scope->asr_owner) return false;
-    if (ASR::is_a<ASR::unit_t>(*scope->asr_owner)) {
-        return ASR::is_a<ASR::TranslationUnit_t>(*ASR::down_cast<ASR::unit_t>(scope->asr_owner));
-    }
-    if (ASR::is_a<ASR::symbol_t>(*scope->asr_owner)) {
-        ASR::symbol_t* sym = ASR::down_cast<ASR::symbol_t>(scope->asr_owner);
-        return ASR::is_a<ASR::Module_t>(*sym) || ASR::is_a<ASR::Program_t>(*sym);
-    }
-    return false;
-}
-
 class ReplaceFunctionCall : public ASR::BaseExprReplacer<ReplaceFunctionCall>
 {
 private :
@@ -83,51 +71,91 @@ private :
         assume `foo_ret_char` is an externalSymbol in the current function, moving the call into
         the helper function requires creating an externalSymbol node tailored for the new helper function scope.
     */ 
-    class getExternalSymbol : public ASR::BaseWalkVisitor<getExternalSymbol>{
-        std::vector<std::pair<ASR::ExternalSymbol_t*,ASR::symbol_t**>> &collected_external_symbols; // Collector
+    class getFunctionCalls : public ASR::BaseWalkVisitor<getFunctionCalls>{
+        std::vector<ASR::FunctionCall_t*> &collected_calls;
         public :
 
-        getExternalSymbol
-        (std::vector<std::pair<ASR::ExternalSymbol_t*,ASR::symbol_t**>> &v):collected_external_symbols(v){
-            
-        }
+        getFunctionCalls(std::vector<ASR::FunctionCall_t*> &v)
+            : collected_calls(v) {}
+
         void visit_expr(const ASR::expr_t &x){
             if(x.type == ASR::FunctionCall){
-                if(ASR::is_a<ASR::ExternalSymbol_t>(*ASR::down_cast<ASR::FunctionCall_t>(&x)->m_name)){
-                    ASR::FunctionCall_t* func_call = ASR::down_cast<ASR::FunctionCall_t>(&x);
-                    collected_external_symbols.push_back({
-                        ASR::down_cast<ASR::ExternalSymbol_t>(func_call->m_name),
-                        &func_call->m_name
-                    });
-                }
-            } 
-            ASR::BaseVisitor<getExternalSymbol>::visit_expr(x);
+                collected_calls.push_back(ASR::down_cast<ASR::FunctionCall_t>(&x));
+            }
+            ASR::BaseVisitor<getFunctionCalls>::visit_expr(x);
         }
     };
 
-    std::vector<std::pair<ASR::ExternalSymbol_t*,ASR::symbol_t**>> get_externalSymbols(ASR::expr_t* expr){
-        std::vector<std::pair<ASR::ExternalSymbol_t*,ASR::symbol_t**>> v;
-        getExternalSymbol get_external_symbols(v);
-        get_external_symbols.visit_expr(*expr);
-        return v;
+    static bool symbol_in_scope(SymbolTable* scope, ASR::symbol_t* sym) {
+        SymbolTable* sym_parent = ASRUtils::symbol_parent_symtab(sym);
+        for (SymbolTable* s = scope; s != nullptr; s = s->parent) {
+            if (s == sym_parent) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    ASR::symbol_t* import_symbol_into_helper(ASR::symbol_t* sym) {
+        if (sym == nullptr) return nullptr;
+        if (ASR::is_a<ASR::ExternalSymbol_t>(*sym)) {
+            ASR::ExternalSymbol_t* ext = ASR::down_cast<ASR::ExternalSymbol_t>(sym);
+            ASR::symbol_t* existing = new_function_scope->get_symbol(ext->m_name);
+            if (existing &&
+                    ASRUtils::symbol_get_past_external(existing) ==
+                    ASRUtils::symbol_get_past_external(sym)) {
+                return existing;
+            }
+            std::string local_name = existing
+                ? new_function_scope->get_unique_name(ext->m_name, false)
+                : std::string(ext->m_name);
+            ASRUtils::SymbolDuplicator sym_duplicator_instance(al);
+            ASR::symbol_t* ext_sym =
+                sym_duplicator_instance.duplicate_ExternalSymbol(ext, new_function_scope);
+            ASR::down_cast<ASR::ExternalSymbol_t>(ext_sym)->m_name = s2c(al, local_name);
+            new_function_scope->add_symbol(local_name, ext_sym);
+            return ext_sym;
+        }
+        if (!symbol_in_scope(new_function_scope, sym)) {
+            ASR::symbol_t* owner = ASRUtils::get_asr_owner(sym);
+            if (owner != nullptr && ASR::is_a<ASR::Module_t>(*owner)) {
+                ASR::Module_t* mod = ASR::down_cast<ASR::Module_t>(owner);
+                char* orig_name = ASRUtils::symbol_name(sym);
+                ASR::symbol_t* existing = new_function_scope->get_symbol(orig_name);
+                if (existing &&
+                        ASRUtils::symbol_get_past_external(existing) == sym) {
+                    return existing;
+                }
+                std::string local_name = existing
+                    ? new_function_scope->get_unique_name(orig_name, false)
+                    : std::string(orig_name);
+                ASR::symbol_t* ext_sym = ASR::down_cast<ASR::symbol_t>(
+                    ASR::make_ExternalSymbol_t(al, sym->base.loc,
+                        new_function_scope, s2c(al, local_name),
+                        sym, mod->m_name, nullptr, 0,
+                        orig_name, ASR::accessType::Private));
+                new_function_scope->add_symbol(local_name, ext_sym);
+                return ext_sym;
+            }
+        }
+        return sym;
     }
 
     void collect_and_create_new_externalSymbols(ASR::expr_t* expr){
         LCOMPILERS_ASSERT(new_function_scope && expr);
-        std::vector<std::pair<ASR::ExternalSymbol_t*,ASR::symbol_t**>> 
-            externalSymbols_vec = get_externalSymbols(expr);
-        for(auto &ext_sym : externalSymbols_vec){
-            // The same function may be called more than once in the expression.
-            ASR::symbol_t* already_duplicated = new_function_scope->get_symbol(ext_sym.first->m_name);
-            if (already_duplicated) {
-                *ext_sym.second = already_duplicated;
-                continue;
+        std::vector<ASR::FunctionCall_t*> calls;
+        getFunctionCalls collector(calls);
+        collector.visit_expr(*expr);
+        for(ASR::FunctionCall_t* func_call : calls){
+            ASR::symbol_t* old_name = func_call->m_name;
+            ASR::symbol_t* new_name = import_symbol_into_helper(old_name);
+            func_call->m_name = new_name;
+            if (func_call->m_original_name == old_name) {
+                func_call->m_original_name = new_name;
+            } else if (func_call->m_original_name != nullptr) {
+                func_call->m_original_name =
+                    import_symbol_into_helper(func_call->m_original_name);
             }
-            ASRUtils::SymbolDuplicator sym_duplicator_instance(al);
-            ASR::symbol_t* extSym_duplicated =  
-                sym_duplicator_instance.duplicate_ExternalSymbol(ext_sym.first, new_function_scope);
-            new_function_scope->add_symbol(ext_sym.first->m_name, extSym_duplicated);
-            *ext_sym.second = extSym_duplicated;
         }
     }
     
@@ -147,6 +175,11 @@ public:
     // rewrite_enclosing_unit_signatures. Null: in the global scope of the
     // procedure.
     SymbolTable* helper_scope = nullptr;
+    // Fallback scope when a hoisted expression references a locally-visible
+    // symbol. For a procedure's FunctionType this must be the enclosing scope
+    // (`current_scope->parent`) so callers can see the helper; for local
+    // declarations it defaults to `current_scope`.
+    SymbolTable* local_helper_scope = nullptr;
 
     struct ArgInfo {
         int arg_number;
@@ -188,6 +221,10 @@ public:
             new_sym = sd.duplicate_Variable(v, new_scope);
             LCOMPILERS_ASSERT(new_sym)
             ASR::Variable_t* temp_var = ASR::down_cast<ASR::Variable_t>(new_sym);
+            if (temp_var->m_type_declaration != nullptr) {
+                temp_var->m_type_declaration = import_symbol_into_helper(
+                    temp_var->m_type_declaration);
+            }
             std::string name = new_scope->get_symbol(v->m_name)
                 ? new_scope->get_unique_name(std::string(v->m_name), false)
                 : std::string(v->m_name);
@@ -311,6 +348,26 @@ public:
 
     };
 
+    SymbolTable* get_helper_parent(SymbolTable* global_scope, ASR::expr_t* x,
+            const std::vector<ArgInfo>& indices, SymbolTable* fallback_scope = nullptr) {
+        SymbolTable* local_fallback = local_helper_scope ? local_helper_scope
+            : (fallback_scope ? fallback_scope : current_scope);
+        if (PassUtils::instantiation_scope_for_expr(global_scope, local_fallback, x) == local_fallback) {
+            return local_fallback;
+        }
+        // FunctionType expressions reference parameters via FunctionParam
+        // rather than Var, so check the corresponding argument Vars too (e.g.
+        // a parameter whose m_type_declaration is a local derived type).
+        for (const auto& arg : indices) {
+            if (arg.arg_expr &&
+                    PassUtils::instantiation_scope_for_expr(
+                        global_scope, local_fallback, arg.arg_expr) == local_fallback) {
+                return local_fallback;
+            }
+        }
+        return global_scope;
+    }
+
     void replace_IntrinsicArrayFunction(ASR::IntrinsicArrayFunction_t *x) {
         if( newargsp != nullptr /*Processing FunctionParam*/) {
             return BaseExprReplacer<ReplaceFunctionCall>::replace_IntrinsicArrayFunction(x);
@@ -325,8 +382,8 @@ public:
         // The hoisted expression may name a type declared inside a program,
         // which nothing in the global scope can reach and no ExternalSymbol
         // can import, so the helper belongs where that expression stood.
-        SymbolTable* helper_parent = PassUtils::instantiation_scope_for_expr(
-            global_scope, current_scope, ASRUtils::EXPR((ASR::asr_t*)x));
+        SymbolTable* helper_parent = get_helper_parent(
+            global_scope, ASRUtils::EXPR((ASR::asr_t*)x), indices);
         SymbolTable* new_scope = al.make_new<SymbolTable>(helper_parent);
         SymbolTable* new_function_scope_copy = new_function_scope;
         new_function_scope = new_scope;
@@ -338,7 +395,7 @@ public:
         Vec<ASR::call_arg_t> args_for_return_var; args_for_return_var.reserve(al, indices.size());
 
         Vec<ASR::stmt_t*> new_body; new_body.reserve(al, 1);
-        std::string new_function_name = global_scope->get_unique_name("__lcompilers_created_helper_function_", false);
+        std::string new_function_name = helper_parent->get_unique_name("__lcompilers_created_helper_function_", false);
         ASR::ttype_t* integer_type = ASRUtils::TYPE(ASR::make_Integer_t(al, x->base.base.loc, 4));
         ASR::expr_t* return_var = b.Variable(new_scope, new_scope->get_unique_name("__lcompilers_return_var_", false), integer_type, ASR::intentType::ReturnVar);
 
@@ -422,13 +479,7 @@ public:
         if (!assignment_value) return;
 
         std::vector<ArgInfo> indices = get_arg_indices_used::get(x, current_scope, use_function_type_params);
-        SymbolTable* global_scope = helper_scope ? helper_scope : (current_scope->parent ? current_scope->parent : current_scope);
-        if (!helper_scope && (is_interface_scope(current_scope) || use_function_type_params)) {
-            while (global_scope && global_scope->parent &&
-                    !is_module_program_or_tu_scope(global_scope)) {
-                global_scope = global_scope->parent;
-            }
-        }
+        SymbolTable* global_scope = helper_scope ? helper_scope : current_scope->get_tu_scope();
         SymbolTable* fallback_scope = current_scope;
         while (is_interface_scope(fallback_scope) && fallback_scope->parent) {
             fallback_scope = fallback_scope->parent;
@@ -437,8 +488,8 @@ public:
         // The hoisted expression may name a type declared inside a program,
         // which nothing in the global scope can reach and no ExternalSymbol
         // can import, so the helper belongs where that expression stood.
-        SymbolTable* helper_parent = PassUtils::instantiation_scope_for_expr(
-            global_scope, fallback_scope, ASRUtils::EXPR((ASR::asr_t*)x));
+        SymbolTable* helper_parent = get_helper_parent(
+            global_scope, ASRUtils::EXPR((ASR::asr_t*)x), indices, fallback_scope);
         SymbolTable* new_scope = al.make_new<SymbolTable>(helper_parent);
         SymbolTable* new_function_scope_copy = new_function_scope;
         new_function_scope = new_scope;
@@ -1555,6 +1606,8 @@ public:
             replacer.use_function_type_params = saved_use_function_type_params;
             return signature_changed;
         }
+        SymbolTable* local_helper_scope_copy = replacer.local_helper_scope;
+        replacer.local_helper_scope = current_scope->parent ? current_scope->parent : current_scope;
 
         if (return_var_type && ASRUtils::is_array(return_var_type)) {
             ASR::Array_t* arr = ASR::down_cast<ASR::Array_t>(ASRUtils::type_get_past_allocatable(ASRUtils::type_get_past_pointer(return_var_type)));
@@ -1631,6 +1684,7 @@ public:
                 signature_changed = true;
             }
         }
+        replacer.local_helper_scope = local_helper_scope_copy;
 
         if (signature_changed) {
             rewritten_signatures.insert(func);
