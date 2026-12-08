@@ -298,8 +298,9 @@ class ASRToLLVMVisitor;
         // A scalar VALUE dummy of an interoperable derived type of a bind(c)
         // procedure receives its value by the C ABI of the target, as a C
         // function receives a structure passed by value
-        // (LLVMUtils::get_bindc_value_struct_arg_type). An optional one is
-        // still passed by reference, as its absence is a null pointer.
+        // (LLVMUtils::get_bindc_value_struct_arg_type). A dummy with both
+        // OPTIONAL and VALUE makes the procedure non-interoperable, so it has
+        // no C ABI to follow; it is excluded and keeps the default lowering.
         static inline bool is_bindc_value_struct_dummy(const ASR::Variable_t& v) {
             if (!v.m_value_attr || !ASRUtils::is_arg_dummy(v.m_intent) ||
                     v.m_presence == ASR::presenceType::Optional ||
