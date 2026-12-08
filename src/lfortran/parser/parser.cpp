@@ -602,7 +602,12 @@ LineType determine_line_type(const unsigned char *pos)
         if (col <= 6) {
             return LineType::LabeledStatement;
         } else if (str_compare_ci((const unsigned char*)pos, "include")) {
-            return LineType::Include;
+            const unsigned char *p = pos + 7;
+            while (*p == ' ' || *p == '\t') p++;
+            if (*p == '"' || *p == '\'') {
+                return LineType::Include;
+            }
+            return LineType::Statement;
         } else {
             return LineType::Statement;
         }
@@ -1263,13 +1268,12 @@ bool prescan_impl(std::string &out, const std::string &s, LocationManager &lm,
                     LCOMPILERS_ASSERT(str_compare_ci(
                         (const unsigned char*)&s[pos], "include"));
                     pos += 7;
-                    while (pos < s.size() && s[pos] == ' ') pos++;
-                    if ((s[pos] == '"') || (s[pos] == '\'')) {
-                        if (!process_include(out, s, lm, pos, fixed_form,
-                                openmp, c_preprocessor, include_dirs, col,
-                                diagnostics)) {
-                            return false;
-                        }
+                    while (pos < s.size() && (s[pos] == ' ' || s[pos] == '\t')) pos++;
+                    LCOMPILERS_ASSERT(pos < s.size() && ((s[pos] == '"') || (s[pos] == '\'')));
+                    if (!process_include(out, s, lm, pos, fixed_form,
+                            openmp, c_preprocessor, include_dirs, col,
+                            diagnostics)) {
+                        return false;
                     }
                     break;
                 }
