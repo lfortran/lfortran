@@ -16897,6 +16897,30 @@ void RemoveArrayProcessingNodeVisitor::visit_Variable(const ASR::Variable_t& x) 
     replacer.preserve_struct_array_broadcast = preserve_copy;
 }
 
+void order_select_type_guards(ASR::type_stmt_t **guards, size_t n) {
+    if (n <= 1) return;
+    auto specificity = [](ASR::type_stmt_t *guard) {
+        if (!ASR::is_a<ASR::ClassStmt_t>(*guard)) {
+            return std::numeric_limits<int>::max();
+        }
+        auto *symbol = symbol_get_past_external(
+            ASR::down_cast<ASR::ClassStmt_t>(guard)->m_sym);
+        int depth = 0;
+        std::set<ASR::symbol_t*> seen;
+        while (symbol && ASR::is_a<ASR::Struct_t>(*symbol) &&
+                seen.insert(symbol).second) {
+            depth++;
+            symbol = symbol_get_past_external(
+                ASR::down_cast<ASR::Struct_t>(symbol)->m_parent);
+        }
+        return depth;
+    };
+    std::stable_sort(guards, guards + n,
+        [&](ASR::type_stmt_t *a, ASR::type_stmt_t *b) {
+            return specificity(a) > specificity(b);
+        });
+}
+
 } // namespace ASRUtils
 
 

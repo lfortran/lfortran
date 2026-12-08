@@ -7337,8 +7337,6 @@ public:
 
     void visit_SelectType(const AST::SelectType_t& x) {
         all_loops_blocks_nesting++;
-        // TODO: We might need to re-order all ASR::TypeStmtName
-        // before ASR::ClassStmt as per GFortran's semantics
         if( !x.m_selector ) {
             diag.add(Diagnostic(
                 "Selector expression is missing in select type statement.",
@@ -8078,6 +8076,7 @@ public:
         }
 
         all_loops_blocks_nesting--;
+        ASRUtils::order_select_type_guards(select_type_body.p, select_type_body.size());
         tmp = ASR::make_SelectType_t(al, x.base.base.loc, m_selector, select_assoc_name,
                                      select_type_body.p, select_type_body.size(),
                                      select_type_default.p, select_type_default.size());
