@@ -2,6 +2,9 @@
 ! bounds check covers every dimension except the upper bound of the last.
 module assumed_size_bounds_check_01_m
     implicit none
+    type :: t
+        integer :: v
+    end type
 contains
     real function sum2(x, n, m)
         integer, intent(in) :: n, m
@@ -37,6 +40,28 @@ contains
         last = iachar(c(n))
     end function
 
+    integer function vsum(x, n)
+        integer, intent(in) :: n
+        class(t), intent(in) :: x(*)
+        integer :: i
+        vsum = 0
+        do i = 1, n
+            vsum = vsum + x(i)%v
+        end do
+    end function
+
+    integer function nth(c, n)
+        integer, intent(in) :: n
+        character(len=*), intent(in) :: c(*)
+        nth = iachar(c(n)(2:2))
+    end function
+
+    integer function cget(x, i, j) bind(c)
+        integer, intent(in) :: x(2, *)
+        integer, value :: i, j
+        cget = x(i, j)
+    end function
+
     real function first(y)
         real, intent(in) :: y(*)
         first = y(1)
@@ -56,6 +81,8 @@ program assumed_size_bounds_check_01
     real :: a(3, 4), b(10)
     integer :: c(2, 3, 5)
     character(len=1) :: s(4) = ['a', 'b', 'c', 'd']
+    character(len=2) :: cs(3) = ['ab', 'cd', 'ef']
+    type(t) :: tv(3)
     integer :: i
     a = reshape([(real(i), i = 1, 12)], [3, 4])
     b = [(real(i), i = 1, 10)]
@@ -70,5 +97,10 @@ program assumed_size_bounds_check_01
     if (sum(c) /= 600) error stop
     if (last(s, 4) /= iachar('d')) error stop
     if (abs(from(b, 7) - 7) > 1e-5) error stop
+    tv%v = [1, 2, 3]
+    if (vsum(tv, 3) /= 6) error stop
+    if (nth(cs, 3) /= iachar('f')) error stop
+    c(2, 3, 5) = 7
+    if (cget(c, 2, 15) /= 7) error stop
     print *, "ok"
 end program
