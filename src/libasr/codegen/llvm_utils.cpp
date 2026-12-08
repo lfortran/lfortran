@@ -1610,9 +1610,22 @@ namespace LCompilers {
                     return_type = ASRUtils::is_string_only(return_var_type0) ? return_type : return_type->getPointerTo();
                     break;
                 }
-                case (ASR::ttypeType::StructType) :
+                case (ASR::ttypeType::StructType) : {
+                    if (ASRUtils::is_bare_implicit_interface(x)) {
+                        // An opaque procedure keeps its result, while
+                        // subroutine_from_function returns the result of
+                        // its definition and of every interface it is
+                        // referenced through in a last argument. Only its
+                        // address is used, typed as those are.
+                        llvm::Type* result_type = get_type_from_ttype_t_util(
+                            x.m_return_var, return_var_type0, module);
+                        return llvm::FunctionType::get(
+                            llvm::Type::getVoidTy(context),
+                            {result_type->getPointerTo()}, false);
+                    }
                     throw CodeGenError("StructType return type not implemented yet");
                     break;
+                }
                 case (ASR::ttypeType::Tuple) : {
                     ASR::Tuple_t* asr_tuple = ASR::down_cast<ASR::Tuple_t>(return_var_type0);
                     std::string type_code = ASRUtils::get_type_code(asr_tuple->m_type,

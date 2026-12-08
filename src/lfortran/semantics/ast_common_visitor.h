@@ -8381,7 +8381,10 @@ public:
         }
     }
 
-    void create_external_function(std::string sym, Location loc, ASR::ttype_t* determined_type = nullptr) {
+    // `determined_type_declaration` is the declaration of `determined_type`,
+    // e.g. the derived type of `type(t), external :: f`.
+    void create_external_function(std::string sym, Location loc, ASR::ttype_t* determined_type = nullptr,
+            ASR::symbol_t* determined_type_declaration = nullptr) {
         ASR::symbol_t *sym_ = current_scope->resolve_symbol(sym);
         ASR::symbol_t *local_sym = current_scope->get_symbol(sym);
         bool is_dummy_arg = std::find(current_procedure_args.begin(),
@@ -8466,9 +8469,12 @@ public:
             SymbolTable *parent_scope = current_scope;
             current_scope = al.make_new<SymbolTable>(parent_scope);
             ASR::ttype_t *type = nullptr;
+            // The declaration of `type`, which a result of derived type needs.
+            ASR::symbol_t *type_declaration = nullptr;
             if (determined_type) {
                 // if explicit type provided, give preference to it.
                 type = determined_type;
+                type_declaration = determined_type_declaration;
                 if (sym_ && ASR::is_a<ASR::Function_t>(*sym_)) {
                     ASR::Function_t* func_sym = ASR::down_cast<ASR::Function_t>(sym_);
                     if (!func_sym->m_return_var) {
@@ -8484,6 +8490,7 @@ public:
                 }
                 if (!is_subroutine) {
                     type = ASRUtils::symbol_type(sym_);
+                    type_declaration = symbol_type_declaration(sym_);
                 }
             } else if (compiler_options.implicit_typing) {
                 type = implicit_dictionary[std::string(1,sym[0])];
@@ -8504,7 +8511,7 @@ public:
                 return_var = ASRUtils::make_Variable_t_util(al, loc,
                     current_scope, s2c(al, return_var_name), variable_dependencies_vec.p,
                     variable_dependencies_vec.size(), ASRUtils::intent_return_var,
-                    nullptr, nullptr, ASR::storage_typeType::Default, type, nullptr,
+                    nullptr, nullptr, ASR::storage_typeType::Default, type, type_declaration,
                     ASR::abiType::Source, ASR::Public, ASR::presenceType::Required,
                     false);
                 current_scope->add_symbol(return_var_name, ASR::down_cast<ASR::symbol_t>(return_var));
@@ -12428,7 +12435,9 @@ public:
                         }));
                     throw SemanticAbort();
                 }
-                if ( is_attr_external ) create_external_function(sym, x.m_syms[i].loc, type);
+                if ( is_attr_external ) {
+                    create_external_function(sym, x.m_syms[i].loc, type, type_declaration);
+                }
                 if (sym_type->m_type == AST::decl_typeType::TypeProcedure
                         && (is_pointer || is_argument)
                         && !ElementalChecks::not_dummy_interface(sym, type,
@@ -12457,7 +12466,7 @@ public:
                             external_procedures.end(), sym) != external_procedures.end()
                         && cell_procedure_for_declaration(sym) != nullptr) {
                     if (ext_sym == nullptr) {
-                        create_external_function(sym, x.m_syms[i].loc, type);
+                        create_external_function(sym, x.m_syms[i].loc, type, type_declaration);
                         continue;
                     }
                     if (ASR::is_a<ASR::Function_t>(*ext_sym)
@@ -12496,7 +12505,7 @@ public:
                         ASR::asr_t *return_var = ASRUtils::make_Variable_t_util(al, x.base.base.loc,
                             f->m_symtab, s2c(al, return_var_name), variable_dependencies_vec.p,
                             variable_dependencies_vec.size(), ASRUtils::intent_return_var,
-                            nullptr, nullptr, ASR::storage_typeType::Default, type, nullptr,
+                            nullptr, nullptr, ASR::storage_typeType::Default, type, type_declaration,
                             ASR::abiType::Source, ASR::Public, ASR::presenceType::Required,
                             false);
                         f->m_symtab->add_symbol(return_var_name, ASR::down_cast<ASR::symbol_t>(return_var));
@@ -12505,7 +12514,9 @@ public:
                         ASR::FunctionType_t *ft = ASR::down_cast<ASR::FunctionType_t>(f->m_function_signature);
                         ft->m_return_var_type = type;
                     } else {
-                        ASRUtils::EXPR2VAR(f->m_return_var)->m_type = type;
+                        ASR::Variable_t *return_var = ASRUtils::EXPR2VAR(f->m_return_var);
+                        return_var->m_type = type;
+                        return_var->m_type_declaration = type_declaration;
                         ASR::FunctionType_t *ft = ASR::down_cast<ASR::FunctionType_t>(f->m_function_signature);
                         ft->m_return_var_type = type;
                     }
@@ -25755,15 +25766,34 @@ public:
         return tmp_var;
     }
 
+    // The declaration of the type that `ASRUtils::symbol_type()` gives `sym`,
+    // e.g. the derived type of a variable or of the result of a function.
+    static ASR::symbol_t* symbol_type_declaration(ASR::symbol_t* sym) {
+        sym = ASRUtils::symbol_get_past_external(sym);
+        if (ASR::is_a<ASR::Variable_t>(*sym)) {
+            return ASR::down_cast<ASR::Variable_t>(sym)->m_type_declaration;
+        }
+        if (ASR::is_a<ASR::Function_t>(*sym)) {
+            ASR::Function_t* fn = ASR::down_cast<ASR::Function_t>(sym);
+            if (fn->m_return_var != nullptr) {
+                return ASRUtils::EXPR2VAR(fn->m_return_var)->m_type_declaration;
+            }
+        }
+        return nullptr;
+    }
+
     // The interface `name`, added to `scope`, of a procedure pointer with an
     // implicit interface of the opaque procedure type `type`. When `type` is
     // a function type, the interface has a result variable of that type, as
     // an external function with an implicit interface does, so that both are
     // the same procedure type.
     // `fn_scope`, when given, is the new symbol table of the interface.
+    // `result_type_declaration` is the declaration of the result's type, e.g.
+    // its derived type.
     ASR::symbol_t* make_opaque_procedure_interface(const Location& loc,
             SymbolTable* scope, const std::string& name, ASR::ttype_t* type,
-            ASR::accessType access, SymbolTable* fn_scope = nullptr) {
+            ASR::accessType access, SymbolTable* fn_scope = nullptr,
+            ASR::symbol_t* result_type_declaration = nullptr) {
         if (fn_scope == nullptr) {
             fn_scope = al.make_new<SymbolTable>(scope);
         }
@@ -25779,7 +25809,8 @@ public:
                 ASRUtils::make_Variable_t_util(al, loc, fn_scope,
                     s2c(al, result_name), dependencies.p, dependencies.size(),
                     ASRUtils::intent_return_var, nullptr, nullptr,
-                    ASR::storage_typeType::Default, result_type, nullptr,
+                    ASR::storage_typeType::Default, result_type,
+                    result_type_declaration,
                     ASR::abiType::Source, ASR::Public, ASR::presenceType::Required,
                     false));
             fn_scope->add_symbol(result_name, result);
@@ -25909,7 +25940,7 @@ public:
                     ASRUtils::intent_return_var, nullptr, nullptr,
                     ASR::storage_typeType::Default,
                     ASRUtils::type_get_past_allocatable_pointer(return_type),
-                    nullptr, ASR::abiType::Source, ASR::Public,
+                    symbol_type_declaration(var), ASR::abiType::Source, ASR::Public,
                     ASR::presenceType::Required, false));
             fn_scope->add_symbol(return_var_name, rv);
             return_var = ASRUtils::EXPR(ASR::make_Var_t(al, loc, rv));
@@ -25960,7 +25991,8 @@ public:
         std::string iface_name = "~implicit_interface_" + std::string(v->m_name)
             + "_" + iface_scope->get_counter();
         ASR::symbol_t* iface = make_opaque_procedure_interface(loc, owner_scope,
-            iface_name, v->m_type, ASR::accessType::Private, iface_scope);
+            iface_name, v->m_type, ASR::accessType::Private, iface_scope,
+            v->m_type_declaration);
         v->m_type_declaration = iface;
         if (owner_scope->asr_owner && ASR::is_a<ASR::symbol_t>(*owner_scope->asr_owner)
                 && ASR::is_a<ASR::Function_t>(*ASR::down_cast<ASR::symbol_t>(
@@ -26117,11 +26149,13 @@ public:
 
     // The interface of a reference to `name` through an implicit interface,
     // built from the reference's actual arguments `args` and, for a function
-    // reference, its result type `return_type`. It is filed in the enclosing
-    // procedure's scope as `name~fpcast`, and a reference with the same
-    // argument types, declarations and result reuses it.
+    // reference, its result type `return_type`, declared by
+    // `return_type_declaration` (e.g. its derived type). It is filed in the
+    // enclosing procedure's scope as `name~fpcast`, and a reference with the
+    // same argument types, declarations and result reuses it.
     ASR::symbol_t* get_callsite_interface(const Location &loc, const std::string &name,
-            Vec<ASR::call_arg_t> &args, ASR::ttype_t* return_type) {
+            Vec<ASR::call_arg_t> &args, ASR::ttype_t* return_type,
+            ASR::symbol_t* return_type_declaration = nullptr) {
         SymbolTable* sym_scope = implicit_interface_scope();
         std::string sym_name = to_lower(name);
 
@@ -26180,7 +26214,10 @@ public:
             if (candidate->n_args != args.size() || ct->n_arg_types != args.size()
                     || (ct->m_return_var_type == nullptr) != (return_type == nullptr)
                     || (return_type && !ASRUtils::types_equal(ct->m_return_var_type,
-                        return_type, nullptr, nullptr, true))) {
+                        return_type, nullptr, nullptr, true))
+                    || ASRUtils::symbol_get_past_external(
+                            symbol_type_declaration(item.second))
+                        != ASRUtils::symbol_get_past_external(return_type_declaration)) {
                 continue;
             }
             bool same = true;
@@ -26266,7 +26303,8 @@ public:
             ASR::asr_t *return_var = ASRUtils::make_Variable_t_util(al, loc,
                 fn_scope, s2c(al, return_var_name), variable_dependencies_vec.p,
                 variable_dependencies_vec.size(), ASRUtils::intent_return_var,
-                nullptr, nullptr, ASR::storage_typeType::Default, return_type, nullptr,
+                nullptr, nullptr, ASR::storage_typeType::Default, return_type,
+                return_type_declaration,
                 ASR::abiType::Source, ASR::Public, ASR::presenceType::Required,
                 false);
             fn_scope->add_symbol(return_var_name, ASR::down_cast<ASR::symbol_t>(return_var));
@@ -26324,12 +26362,15 @@ public:
     // The interface of a reference to `name` through an implicit interface,
     // built from this reference's actuals, of `source` (an opaque procedure,
     // procedure variable or procedure pointer component).
+    // `return_type_declaration` is as in get_callsite_interface.
     ASR::symbol_t* implicit_call_interface(const Location &loc, const std::string &name,
-            ASR::symbol_t* source, Vec<ASR::call_arg_t> &args, ASR::ttype_t* return_type) {
+            ASR::symbol_t* source, Vec<ASR::call_arg_t> &args, ASR::ttype_t* return_type,
+            ASR::symbol_t* return_type_declaration = nullptr) {
         check_implicit_procedure_kind(loc, name, source, return_type != nullptr);
         check_actuals_against_external_definition(loc, source, args,
             return_type != nullptr);
-        ASR::symbol_t* iface = get_callsite_interface(loc, name, args, return_type);
+        ASR::symbol_t* iface = get_callsite_interface(loc, name, args, return_type,
+            return_type_declaration);
         // Nothing is known about the called procedure.
         current_function_deterministic = false;
         current_function_side_effect_free = false;
@@ -26341,11 +26382,13 @@ public:
     // the interface built from this reference's actuals. For a procedure
     // pointer component (`through_component`), that interface itself, see
     // component_call_procedure.
+    // `return_type_declaration` is as in get_callsite_interface.
     ASR::symbol_t* implicit_call_target(const Location &loc, const std::string &name,
             ASR::symbol_t* source, Vec<ASR::call_arg_t> &args, ASR::ttype_t* return_type,
-            bool through_component = false) {
+            bool through_component = false,
+            ASR::symbol_t* return_type_declaration = nullptr) {
         ASR::symbol_t* iface = implicit_call_interface(loc, name, source, args,
-            return_type);
+            return_type, return_type_declaration);
         if (through_component) {
             return iface;
         }
@@ -26932,11 +26975,13 @@ public:
     // (F2018 10.1.11 p2 (9)). A specification function must be pure
     // (10.1.11 p5), which a procedure with an implicit interface cannot be
     // known to be (15.4.2.2), so the reference is rejected.
-    // `through_component` is as in implicit_call_target.
+    // `through_component` is as in implicit_call_target, and
+    // `return_type_declaration` as in get_callsite_interface.
     template <class Call>
     ASR::symbol_t* implicit_function_reference_target(const Call &x,
             const std::string &name, ASR::symbol_t* source, ASR::ttype_t* return_type,
-            bool through_component = false) {
+            bool through_component = false,
+            ASR::symbol_t* return_type_declaration = nullptr) {
         if (current_body == nullptr) {
             diag.add(Diagnostic("the procedure '" + name + "' has an implicit "
                 "interface, so it is not a specification function and cannot be "
@@ -26946,7 +26991,7 @@ public:
         }
         Vec<ASR::call_arg_t> c_args = visit_implicit_call_actuals(x);
         ASR::symbol_t* target = implicit_call_target(x.base.base.loc, name, source,
-            c_args, return_type, through_component);
+            c_args, return_type, through_component, return_type_declaration);
         implicit_call_result_types[target] = return_type;
         return target;
     }
@@ -28040,6 +28085,7 @@ public:
                 // this reference's actuals, returning the declared type of
                 // the name, or else its implicit type.
                 ASR::ttype_t* type = nullptr;
+                ASR::symbol_t* type_declaration = nullptr;
                 bool is_subrout = false;
                 if (external_sym) {
                     ASR::symbol_t* target = ASRUtils::symbol_get_past_external(external_sym);
@@ -28051,6 +28097,7 @@ public:
                     }
                     if (!is_subrout) {
                         type = ASRUtils::symbol_type(external_sym);
+                        type_declaration = symbol_type_declaration(external_sym);
                     }
                 }
 
@@ -28060,6 +28107,7 @@ public:
                      implicit_dictionary.find(var_name_first_letter) != implicit_dictionary.end() &&
                      implicit_dictionary[var_name_first_letter] != nullptr ) {
                     type = implicit_dictionary[var_name_first_letter];
+                    type_declaration = nullptr;
                 }
                 if (!type) {
                     type = ASRUtils::TYPE(ASR::make_Real_t(al, x.base.base.loc,
@@ -28074,7 +28122,8 @@ public:
                 if (v && is_external_procedure) {
                     erase_from_external_mapping(var_name);
                 }
-                v = implicit_function_reference_target(x, var_name, canonical, type);
+                v = implicit_function_reference_target(x, var_name, canonical, type,
+                    false, type_declaration);
                 implicit_call_done = true;
             }
         }
@@ -28095,6 +28144,14 @@ public:
             ASR::FunctionType_t* func_type = ASR::down_cast<ASR::FunctionType_t>(
                 ASRUtils::type_get_past_pointer(ASRUtils::symbol_type(v)));
             ASR::ttype_t* return_type = func_type->m_return_var_type;
+            ASR::symbol_t* return_type_declaration = nullptr;
+            if (return_type) {
+                // The interface that declares `v` declares its result.
+                ASR::symbol_t* iface = symbol_type_declaration(v);
+                if (iface) {
+                    return_type_declaration = symbol_type_declaration(iface);
+                }
+            }
             if (!return_type) {
                 std::string first_letter = std::string(1, var_name[0]);
                 const std::map<std::string, ASR::ttype_t*>* declaring_types =
@@ -28135,7 +28192,7 @@ public:
                 component_implicit_call = true;
             }
             v = implicit_function_reference_target(x, var_name, v, return_type,
-                component_implicit_call);
+                component_implicit_call, return_type_declaration);
             implicit_call_done = true;
         }
         // if v is a function which has null pointer return type, give error
@@ -28194,9 +28251,11 @@ public:
                         x.base.base.loc);
                 }
                 ASR::ttype_t* return_type = ASRUtils::symbol_type(v);
+                ASR::symbol_t* return_type_declaration = symbol_type_declaration(v);
                 make_dummy_opaque_procedure(ASR::down_cast<ASR::Variable_t>(v),
                     return_type, x.base.base.loc);
-                v = implicit_function_reference_target(x, var_name, v, return_type);
+                v = implicit_function_reference_target(x, var_name, v, return_type,
+                    false, return_type_declaration);
             } else if (compiler_options.implicit_interface && !is_v_dummy_arg &&
                     ASR::is_a<ASR::Variable_t>(*v) && !ASRUtils::is_symbol_procedure_variable(v)) {
                 bool is_function = true;
@@ -28221,10 +28280,12 @@ public:
                         x.base.base.loc);
                 }
                 ASR::ttype_t* old_type = ASRUtils::symbol_type(v);
+                ASR::symbol_t* old_type_declaration = symbol_type_declaration(v);
                 ASR::symbol_t* canonical = replace_variable_with_opaque_procedure(
                     var_name, v, old_type, x.base.base.loc);
                 erase_from_external_mapping(var_name);
-                v = implicit_function_reference_target(x, var_name, canonical, old_type);
+                v = implicit_function_reference_target(x, var_name, canonical, old_type,
+                    false, old_type_declaration);
             } else if (!compiler_options.implicit_interface && x.n_member == 0 &&
                     x.n_keywords == 0 && !is_section_designator(x) &&
                     &x.base != assignment_target &&
