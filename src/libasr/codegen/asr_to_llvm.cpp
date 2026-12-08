@@ -5272,12 +5272,15 @@ public:
         for (size_t i = 1; i < n_args; i++) {
             llvm::Value *arg = get_math_intrinsic_arg_value(m_args[i]);
             if (val_type->isFloatingPointTy()) {
-                // Use ordered comparison for Fortran-compatible NaN propagation
-                // If either operand is NaN, comparison returns false, preserving result
+                // Return the non-NaN argument when only one operand is NaN:
+                // select `arg` if `arg > result` (or `<` for min) or if
+                // `result` is NaN (when both are NaN, `arg` is still NaN).
                 llvm::Value *cmp = is_max
                     ? builder->CreateFCmpOGT(arg, result)
                     : builder->CreateFCmpOLT(arg, result);
-                result = builder->CreateSelect(cmp, arg, result);
+                llvm::Value *res_is_nan = builder->CreateFCmpUNO(result, result);
+                llvm::Value *take_arg = builder->CreateOr(cmp, res_is_nan);
+                result = builder->CreateSelect(take_arg, arg, result);
             } else if (val_type->isIntegerTy()) {
                 llvm::Value *cmp = is_max
                     ? builder->CreateICmpSGT(result, arg)

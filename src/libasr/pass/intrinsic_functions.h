@@ -9760,7 +9760,8 @@ namespace Max {
                 lf_float128 max_val16 = ASRUtils::real_expr_get_r16(args[0]);
                 for (size_t i = 1; i < args.size(); i++) {
                     lf_float128 val = ASRUtils::real_expr_get_r16(args[i]);
-                    if (lf_f128_isnan(max_val16) || lf_f128_cmp(val, max_val16) > 0) {
+                    if (!lf_f128_isnan(val) &&
+                            (lf_f128_isnan(max_val16) || lf_f128_cmp(val, max_val16) > 0)) {
                         max_val16 = val;
                     }
                 }
@@ -9928,9 +9929,14 @@ namespace Max {
         }
         return_type = ASRUtils::extract_type(return_type);
         auto result = declare(fn_name, function_return_type, ReturnVar);
+        bool is_real_arg = ASR::is_a<ASR::Real_t>(*arg0_type);
         body.push_back(al, b.Assignment(result, args[0]));
         for (size_t i = 1; i < args.size(); i++) {
-            body.push_back(al, b.If(b.Gt(args[i], result), {
+            ASR::expr_t *cond = b.Gt(args[i], result);
+            if (is_real_arg) {
+                cond = b.Or(cond, b.NotEq(result, result));
+            }
+            body.push_back(al, b.If(cond, {
                 b.Assignment(result, args[i])
             }, {}));
         }
@@ -10043,7 +10049,8 @@ namespace Min {
                 lf_float128 min_val16 = ASRUtils::real_expr_get_r16(args[0]);
                 for (size_t i = 1; i < args.size(); i++) {
                     lf_float128 val = ASRUtils::real_expr_get_r16(args[i]);
-                    if (lf_f128_isnan(min_val16) || lf_f128_cmp(val, min_val16) < 0) {
+                    if (!lf_f128_isnan(val) &&
+                            (lf_f128_isnan(min_val16) || lf_f128_cmp(val, min_val16) < 0)) {
                         min_val16 = val;
                     }
                 }
@@ -10212,9 +10219,14 @@ namespace Min {
         }
         return_type = ASRUtils::extract_type(return_type);
         auto result = declare(fn_name, return_type, ReturnVar);
+        bool is_real_arg = ASR::is_a<ASR::Real_t>(*arg0_type);
         body.push_back(al, b.Assignment(result, args[0]));
         for (size_t i = 1; i < args.size(); i++) {
-            body.push_back(al, b.If(b.Lt(args[i], result), {
+            ASR::expr_t *cond = b.Lt(args[i], result);
+            if (is_real_arg) {
+                cond = b.Or(cond, b.NotEq(result, result));
+            }
+            body.push_back(al, b.If(cond, {
                 b.Assignment(result, args[i])
             }, {}));
         }
