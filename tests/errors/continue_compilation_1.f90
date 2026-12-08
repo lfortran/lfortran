@@ -5453,3 +5453,59 @@ subroutine cc1_dimension_implicit_none()
     implicit none
     dimension a(3)  ! {Error} variable 'a' has no explicit type
 end subroutine
+
+! PURE constraints apply inside BLOCK and ASSOCIATE constructs (#12911).
+module cc1_pure_block_mod
+    implicit none
+contains
+    subroutine cc1_pb_impure_sub()
+        print *, "impure"
+    end subroutine
+
+    integer function cc1_pb_impure_fn(x)
+        integer, intent(in) :: x
+        print *, x
+        cc1_pb_impure_fn = x
+    end function
+
+    pure real function cc1_pb_print_in_block(x)
+        real, intent(in) :: x
+        cc1_pb_print_in_block = x
+        block
+            print *, "side effect"  ! {Error} PRINT statement is not allowed inside a PURE procedure
+        end block
+    end function
+
+    pure real function cc1_pb_call_in_block(x)
+        real, intent(in) :: x
+        cc1_pb_call_in_block = x
+        block
+            call cc1_pb_impure_sub()  ! {Error} Call to impure procedure 'cc1_pb_impure_sub' is not allowed inside a PURE procedure
+        end block
+    end function
+
+    pure real function cc1_pb_print_in_associate(x)
+        real, intent(in) :: x
+        cc1_pb_print_in_associate = x
+        associate(y => x)
+            print *, y  ! {Error} PRINT statement is not allowed inside a PURE procedure
+        end associate
+    end function
+
+    pure real function cc1_pb_call_in_associate(x)
+        real, intent(in) :: x
+        cc1_pb_call_in_associate = x
+        associate(y => x)
+            call cc1_pb_impure_sub()  ! {Error} Call to impure procedure 'cc1_pb_impure_sub' is not allowed inside a PURE procedure
+        end associate
+    end function
+
+    pure integer function cc1_pb_nested_impure_fn(x)
+        integer, intent(in) :: x
+        associate(y => x)
+            block
+                cc1_pb_nested_impure_fn = cc1_pb_impure_fn(y)  ! {Error} Call to impure procedure 'cc1_pb_impure_fn' is not allowed inside a PURE procedure
+            end block
+        end associate
+    end function
+end module cc1_pure_block_mod

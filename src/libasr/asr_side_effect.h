@@ -27,6 +27,25 @@ public:
         description = desc;
     }
 
+    template <typename Scope>
+    void visit_executable_body(const Scope &scope) {
+        for (size_t i = 0; i < scope.n_body && !found; i++) {
+            visit_stmt(*scope.m_body[i]);
+        }
+    }
+
+    void visit_BlockCall(const BlockCall_t &x) {
+        if (found) return;
+        visit_executable_body(*down_cast<Block_t>(
+            ASRUtils::symbol_get_past_external(x.m_m)));
+    }
+
+    void visit_AssociateBlockCall(const AssociateBlockCall_t &x) {
+        if (found) return;
+        visit_executable_body(*down_cast<AssociateBlock_t>(
+            ASRUtils::symbol_get_past_external(x.m_m)));
+    }
+
     void visit_Print(const Print_t &x) {
         if (found) return;
         mark_found(x.base.base.loc, "PRINT statement");

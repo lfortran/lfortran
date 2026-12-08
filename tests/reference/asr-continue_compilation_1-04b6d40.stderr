@@ -6692,6 +6692,36 @@ semantic error: input item cannot be the variable of an implied-do loop that con
 5416 |     read(cc1_riv_s, *) ((cc1_riv_a(cc1_riv_j), cc1_riv_i, cc1_riv_j = 1, 2), cc1_riv_i = 1, 2)  ! {Error} input item cannot be the variable of an implied-do loop that contains it
      |                                                ^^^^^^^^^ 
 
+semantic error: PRINT statement is not allowed inside a PURE procedure
+    --> tests/errors/continue_compilation_1.f90:5475:13
+     |
+5475 |             print *, "side effect"  ! {Error} PRINT statement is not allowed inside a PURE procedure
+     |             ^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: Call to impure procedure 'cc1_pb_impure_sub' is not allowed inside a PURE procedure
+    --> tests/errors/continue_compilation_1.f90:5483:13
+     |
+5483 |             call cc1_pb_impure_sub()  ! {Error} Call to impure procedure 'cc1_pb_impure_sub' is not allowed inside a PURE procedure
+     |             ^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: PRINT statement is not allowed inside a PURE procedure
+    --> tests/errors/continue_compilation_1.f90:5491:13
+     |
+5491 |             print *, y  ! {Error} PRINT statement is not allowed inside a PURE procedure
+     |             ^^^^^^^^^^ 
+
+semantic error: Call to impure procedure 'cc1_pb_impure_sub' is not allowed inside a PURE procedure
+    --> tests/errors/continue_compilation_1.f90:5499:13
+     |
+5499 |             call cc1_pb_impure_sub()  ! {Error} Call to impure procedure 'cc1_pb_impure_sub' is not allowed inside a PURE procedure
+     |             ^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: Call to impure procedure 'cc1_pb_impure_fn' is not allowed inside a PURE procedure
+    --> tests/errors/continue_compilation_1.f90:5507:43
+     |
+5507 |                 cc1_pb_nested_impure_fn = cc1_pb_impure_fn(y)  ! {Error} Call to impure procedure 'cc1_pb_impure_fn' is not allowed inside a PURE procedure
+     |                                           ^^^^^^^^^^^^^^^^^^^ 
+
 semantic error: branch to label 20 enters a DO loop from outside it
     --> tests/errors/continue_compilation_1.f90:4024:9
      |
