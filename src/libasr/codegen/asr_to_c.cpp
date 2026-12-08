@@ -1488,56 +1488,59 @@ R"(    // Initialise Numpy
     }
 
     /*
-        Checks that `unit`, the internal file of a write, is a character
-        variable whose storage this backend owns, and returns its type.
+        Checks that `target`, the internal file of a write or a character
+        specifier of inquire (named by `subject` in the messages), is a
+        character variable whose storage this backend owns, and returns its
+        type. The shared visitor of INQUIRE calls it through `self()`.
 
         The C backend keeps a fixed-length character variable as a `char *`
-        that starts out NULL and carries no length, so the write takes the
-        length from the declaration and writes into the variable's own buffer,
-        allocating a NUL-terminated buffer of that length the first time (so
-        once per variable, not once per write). That is only valid for a
-        variable nothing else gives storage to:
+        that starts out NULL and carries no length, so the statement takes
+        the length from the declaration and writes into the variable's own
+        buffer, allocating a NUL-terminated buffer of that length the first
+        time (so once per variable, not once per statement). That is only
+        valid for a variable nothing else gives storage to:
         a dummy argument may be bound to any of the caller's buffers, of a
         length the callee does not know, a variable with an initial value
         starts out pointing at a read-only string literal, and a `save`
         variable of a procedure is declared without `static`, so its buffer
         does not outlive the call.
     */
-    ASR::String_t* check_internal_file(ASR::expr_t* unit) {
-        const Location &loc = unit->base.loc;
-        if (ASRUtils::is_array(ASRUtils::expr_type(unit))) {
-            throw CodeGenError("a character array internal file in write is "
-                "not supported by the C backend yet", loc);
+    ASR::String_t* check_character_target(ASR::expr_t* target,
+            const std::string &subject) {
+        const Location &loc = target->base.loc;
+        if (ASRUtils::is_array(ASRUtils::expr_type(target))) {
+            throw CodeGenError("a character array as " + subject + " is not "
+                "supported by the C backend yet", loc);
         }
         ASR::Variable_t* var = nullptr;
-        if (ASR::is_a<ASR::Var_t>(*unit)) {
+        if (ASR::is_a<ASR::Var_t>(*target)) {
             ASR::symbol_t* sym = ASRUtils::symbol_get_past_external(
-                ASR::down_cast<ASR::Var_t>(unit)->m_v);
+                ASR::down_cast<ASR::Var_t>(target)->m_v);
             if (ASR::is_a<ASR::Variable_t>(*sym)) {
                 var = ASR::down_cast<ASR::Variable_t>(sym);
             }
         }
         if (var == nullptr) {
-            throw CodeGenError("only a character variable is supported as an "
-                "internal file in write by the C backend yet", loc);
+            throw CodeGenError("only a character variable is supported as "
+                + subject + " by the C backend yet", loc);
         }
-        ASR::String_t* str_type = ASRUtils::get_string_type(unit);
+        ASR::String_t* str_type = ASRUtils::get_string_type(target);
         if (str_type->m_len_kind != ASR::string_length_kindType::ExpressionLength
                 || str_type->m_len == nullptr) {
-            throw CodeGenError("an internal file of assumed or deferred length "
+            throw CodeGenError(subject + " of assumed or deferred length "
                 "is not supported by the C backend yet", loc);
         }
         if (ASRUtils::is_arg_dummy(var->m_intent)) {
-            throw CodeGenError("an internal file that is a dummy argument is not "
+            throw CodeGenError(subject + " that is a dummy argument is not "
                 "supported by the C backend yet", loc);
         }
         if (var->m_symbolic_value != nullptr) {
-            throw CodeGenError("an internal file with an initial value is not "
+            throw CodeGenError(subject + " with an initial value is not "
                 "supported by the C backend yet", loc);
         }
         if (var->m_intent != ASRUtils::intent_local ||
                 ASRUtils::is_allocatable_or_pointer(var->m_type)) {
-            throw CodeGenError("an internal file that is allocatable, a pointer "
+            throw CodeGenError(subject + " that is allocatable, a pointer "
                 "or a function result is not supported by the C backend yet", loc);
         }
         // A character variable is declared without `static`, so a `save`
@@ -1548,7 +1551,7 @@ R"(    // Initialise Numpy
                 !(ASR::is_a<ASR::symbol_t>(*owner) &&
                   (ASR::is_a<ASR::Program_t>(*ASR::down_cast<ASR::symbol_t>(owner)) ||
                    ASR::is_a<ASR::Module_t>(*ASR::down_cast<ASR::symbol_t>(owner))))) {
-            throw CodeGenError("an internal file with the save attribute in a "
+            throw CodeGenError(subject + " with the save attribute in a "
                 "procedure or a block is not supported by the C backend yet", loc);
         }
         return str_type;
@@ -1578,7 +1581,8 @@ R"(    // Initialise Numpy
         std::string inner_indent = indent + std::string(indentation_spaces, ' ');
         bool is_internal = x.m_unit &&
             ASRUtils::is_character(*ASRUtils::expr_type(x.m_unit));
-        ASR::String_t* internal_type = is_internal ? check_internal_file(x.m_unit) : nullptr;
+        ASR::String_t* internal_type = is_internal
+            ? check_character_target(x.m_unit, "an internal file") : nullptr;
         std::string out = indent + "{\n";
         std::string unit = "__lfortran_unit";
         std::string decimal_mode = "0", sign_mode = "0", round_mode = "0";

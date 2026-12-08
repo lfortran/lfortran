@@ -1010,10 +1010,11 @@ R"(#include <stdio.h>
 
         A character specifier is passed as its data and its declared length,
         and the runtime blank-pads the value to that length; neither backend
-        tracks the length of a variable of assumed or deferred length. In C++
-        the variable, a `std::string`, is first resized to that length. In C
-        the variable is a `char *` that a local owns, which is allocated here
-        if it is still NULL, as for an internal file.
+        tracks the length of a variable of assumed or deferred length. Each
+        backend's `check_character_target` rejects the targets it cannot
+        pass. In C++ the variable, a `std::string`, is first resized to that
+        length. In C the variable is a `char *` that a local owns, which is
+        allocated here if it is still NULL, as for an internal file.
     */
     void visit_FileInquire(const ASR::FileInquire_t &x) {
         const Location &loc = x.base.base.loc;
@@ -1092,6 +1093,8 @@ R"(#include <stdio.h>
             }
             ASR::ttype_t* type = ASRUtils::expr_type(expr);
             check_character_item_kind(type, expr->base.loc);
+            self().check_character_target(expr,
+                "the " + name + "= specifier of inquire");
             ASR::String_t* str_type = ASRUtils::get_string_type(expr);
             bool explicit_len = str_type->m_len_kind
                     == ASR::string_length_kindType::ExpressionLength
@@ -1112,22 +1115,6 @@ R"(#include <stdio.h>
             std::string tmp = "__lfortran_" + name;
             self().visit_expr(*expr);
             if (is_c) {
-                ASR::Variable_t* var = nullptr;
-                if (ASR::is_a<ASR::Var_t>(*expr)) {
-                    ASR::symbol_t* sym = ASRUtils::symbol_get_past_external(
-                        ASR::down_cast<ASR::Var_t>(expr)->m_v);
-                    if (ASR::is_a<ASR::Variable_t>(*sym)) {
-                        var = ASR::down_cast<ASR::Variable_t>(sym);
-                    }
-                }
-                if (var == nullptr || var->m_intent != ASRUtils::intent_local
-                        || var->m_symbolic_value != nullptr
-                        || ASRUtils::is_allocatable_or_pointer(var->m_type)) {
-                    throw CodeGenError("only a local character variable "
-                        "without an initial value is supported as " + name
-                        + "= in inquire by the C backend yet",
-                        expr->base.loc);
-                }
                 out += inner_indent + "int64_t " + tmp + "_len = " + len + ";\n";
                 out += inner_indent + "if (" + src + " == NULL) {\n";
                 out += inner_indent + std::string(indentation_spaces, ' ') + src

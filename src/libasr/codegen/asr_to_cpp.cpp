@@ -853,6 +853,21 @@ Kokkos::View<T*> from_std_vector(const std::vector<T> &v)
         src = out;
     }
 
+    /*
+        Checks that `target`, a character specifier of inquire (named by
+        `subject` in the message), is a `std::string` lvalue that the shared
+        visitor of INQUIRE can bind a reference to. A substring, for one, is
+        lowered to a temporary.
+    */
+    void check_character_target(ASR::expr_t* target, const std::string &subject) {
+        if (!ASR::is_a<ASR::Var_t>(*target) && !ASR::is_a<ASR::ArrayItem_t>(*target)
+                && !ASR::is_a<ASR::StructInstanceMember_t>(*target)) {
+            throw CodeGenError("only a character variable, array element or "
+                "structure component is supported as " + subject
+                + " by the C++ backend yet", target->base.loc);
+        }
+    }
+
     void visit_FileRead(const ASR::FileRead_t &x) {
         std::string indent(indentation_level*indentation_spaces, ' ');
         std::string out = indent + "// FIXME: READ: std::cout ";
