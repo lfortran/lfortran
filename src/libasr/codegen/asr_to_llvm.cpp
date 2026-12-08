@@ -24129,10 +24129,6 @@ public:
             // A pointer to the descriptor, whatever the loads the caller asked for
             p_load = 2 - LLVM::is_llvm_pointer(*source_asr_type);
             load_ref = false;
-        } else if (!is_array && ASR::is_a<ASR::CPtr_t>(*source_arr_type)) {
-            // Scalar CPtr is stored into bitcast_cptr_source below, so load
-            // the pointer value itself (1 load for plain, 2 for allocatable/pointer).
-            p_load = LLVM::is_llvm_pointer(*source_asr_type) ? 2 : 1;
         } else {
             // Evaluate non-character sources according to their own type rather
             // than inheriting the caller's ptr_loads (which reflects the mold
@@ -24175,8 +24171,7 @@ public:
                 llvm::Value* offset = arr_descr->get_offset(llvm_source_arr_type, source);
                 source_ptr = llvm_utils->create_ptr_gep2(
                     llvm_source_elem_type, source_ptr, offset);
-            } else if (ASR::is_a<ASR::CPtr_t>(
-                    *ASRUtils::type_get_past_allocatable_pointer(expr_type(x.m_source)))) {
+            } else if (ASR::is_a<ASR::CPtr_t>(*source_asr_type)) {
                 source_ptr = llvm_utils->CreateAlloca(
                     source->getType(), nullptr, "bitcast_cptr_source");
                 builder->CreateStore(source, source_ptr);
