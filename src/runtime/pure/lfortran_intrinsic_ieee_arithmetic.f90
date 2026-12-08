@@ -58,27 +58,27 @@ module lfortran_intrinsic_ieee_arithmetic
     end interface
 
     interface ieee_value
-        module procedure spieee_value, dpieee_value, qpieee_value
+        module procedure spieee_value, dpieee_value, qpieee_value, xpieee_value
     end interface
 
     interface ieee_is_nan
-        module procedure spieee_is_nan, dpieee_is_nan, qpieee_is_nan
+        module procedure spieee_is_nan, dpieee_is_nan, qpieee_is_nan, xpieee_is_nan
     end interface
 
     interface ieee_is_finite
-        module procedure spieee_is_finite, dpieee_is_finite, qpieee_is_finite
+        module procedure spieee_is_finite, dpieee_is_finite, qpieee_is_finite, xpieee_is_finite
     end interface
 
     interface ieee_is_negative
-        module procedure spieee_is_negative, dpieee_is_negative, qpieee_is_negative
+        module procedure spieee_is_negative, dpieee_is_negative, qpieee_is_negative, xpieee_is_negative
     end interface
 
     interface ieee_copy_sign
-        module procedure spieee_copy_sign, dpieee_copy_sign, qpieee_copy_sign
+        module procedure spieee_copy_sign, dpieee_copy_sign, qpieee_copy_sign, xpieee_copy_sign
     end interface
 
     interface ieee_support_datatype
-        module procedure spieee_support_datatype, dpieee_support_datatype, qpieee_support_datatype
+        module procedure spieee_support_datatype, dpieee_support_datatype, qpieee_support_datatype, xpieee_support_datatype
     end interface
     
     interface ieee_is_normal
@@ -98,11 +98,11 @@ module lfortran_intrinsic_ieee_arithmetic
     end interface
 
     interface ieee_support_inf
-        module procedure spieee_support_inf, dpieee_support_inf, qpieee_support_inf
+        module procedure spieee_support_inf, dpieee_support_inf, qpieee_support_inf, xpieee_support_inf
     end interface
 
     interface ieee_support_nan
-        module procedure spieee_support_nan, dpieee_support_nan, qpieee_support_nan
+        module procedure spieee_support_nan, dpieee_support_nan, qpieee_support_nan, xpieee_support_nan
     end interface
 
     ! New functions for complete IEEE support
@@ -940,6 +940,102 @@ module lfortran_intrinsic_ieee_arithmetic
         type(ieee_flag_type), intent(in) :: flag
         logical :: r
         ! Halting on exceptions is typically supported but platform-dependent
+        r = .true.
+    end function
+
+    ! real(10) is stored as x87 80-bit extended precision, IEEE binary128 or
+    ! binary64 depending on the target, so the real(10) specifics do not
+    ! rely on tiny(), huge() or the bits of a particular format, except that
+    ! all three are little-endian with the smallest denormal value encoded as
+    ! 1 in the low 64 bits. Its infinity and quiet NaN are converted from the
+    ! real(8) ones. The bits of a real(10) value are read from an array of two,
+    ! so that at least 16 bytes are read when real(10) is binary64.
+    !
+    ! The specifics call no procedure that uses real(10), and they are not
+    ! called by other procedures: unused procedures are removed in a fixed
+    ! number of rounds, which would keep the real(10) callees of unused
+    ! procedures. Every program that uses this module would then contain
+    ! real(10) code, which not every target can compile.
+    elemental function xpieee_value(x, cls) result(y)
+        real(10), intent(in) :: x
+        type(ieee_class_type), intent(in) :: cls
+        real(10) :: y
+        real(8) :: d
+        integer(8) :: inf_bits(2), quiet_bit(2)
+        select case (cls%value)
+        case (1)  ! ieee_signaling_nan
+            ! The infinity with the fraction bit below the quiet bit set.
+            ! The quiet bit is the one bit in which the quiet NaN and the
+            ! infinity differ, taken from the first word that has it (the
+            ! bytes past the storage of real(10) are not used).
+            d = transfer(int(z'7FF0000000000000', kind=8), d)
+            y = d
+            inf_bits = transfer([y, 0.0_10], inf_bits, 2)
+            d = transfer(int(z'7FF8000000000000', kind=8), d)
+            y = d
+            quiet_bit = ieor(transfer([y, 0.0_10], quiet_bit, 2), inf_bits)
+            if (quiet_bit(1) /= 0_8) quiet_bit(2) = 0_8
+            inf_bits(1) = ior(inf_bits(1), ishft(quiet_bit(1), -1))
+            inf_bits(2) = ior(inf_bits(2), ishft(quiet_bit(2), -1))
+            y = transfer(inf_bits, y)
+        case (2, 3, 4, 6, 7, 9, 10)
+            ! The real(8) infinities, quiet NaN, zeros and +-1 convert exactly
+            d = dpieee_value(0.0_8, cls)
+            y = d
+        case (5)  ! ieee_negative_denormal
+            y = -transfer([1_8, 0_8], y)
+        case (8)  ! ieee_positive_denormal
+            y = transfer([1_8, 0_8], y)
+        case (11)  ! ieee_other_value
+            y = x
+        case default
+            y = x
+        end select
+    end function
+
+    elemental function xpieee_is_nan(x) result(r)
+        real(10), intent(in) :: x
+        logical :: r
+        r = x /= x
+    end function
+
+    elemental function xpieee_is_finite(x) result(r)
+        real(10), intent(in) :: x
+        logical :: r
+        real(8) :: d
+        real(10) :: inf
+        d = transfer(int(z'7FF0000000000000', kind=8), d)
+        inf = d
+        r = x == x .and. abs(x) /= inf
+    end function
+
+    elemental function xpieee_is_negative(x) result(r)
+        real(10), intent(in) :: x
+        logical :: r
+        r = sign(1.0_10, x) < 0.0_10
+    end function
+
+    elemental function xpieee_copy_sign(x, y) result(r)
+        real(10), intent(in) :: x, y
+        real(10) :: r
+        r = abs(x) * sign(1.0_10, y)
+    end function
+
+    elemental function xpieee_support_datatype(x) result(r)
+        real(10), intent(in) :: x
+        logical :: r
+        r = .true.
+    end function
+
+    elemental function xpieee_support_inf(x) result(r)
+        real(10), intent(in) :: x
+        logical :: r
+        r = .true.
+    end function
+
+    elemental function xpieee_support_nan(x) result(r)
+        real(10), intent(in) :: x
+        logical :: r
         r = .true.
     end function
 
