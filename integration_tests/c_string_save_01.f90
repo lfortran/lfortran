@@ -42,6 +42,7 @@ contains
         else
             if (.not. allocated(s)) error stop 5
             if (s /= "saved") error stop 6
+            deallocate(s)
         end if
     end subroutine
 end program
