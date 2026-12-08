@@ -1861,26 +1861,14 @@ Kokkos::View<T*> from_std_vector(const std::vector<T> &v)
     }
 
     void emit_string_concat(ASR::expr_t *left_expr, ASR::expr_t *right_expr) {
+        // Wrapping each operand in std::string(...) both selects the
+        // std::string operator+ and parenthesizes operands of any precedence.
         this->visit_expr(*left_expr);
         std::string left = std::move(src);
-        int left_precedence = last_expr_precedence;
         this->visit_expr(*right_expr);
         std::string right = std::move(src);
-        int right_precedence = last_expr_precedence;
+        src = "std::string(" + left + ") + std::string(" + right + ")";
         last_expr_precedence = 6;
-        std::string out;
-        if (left_precedence <= last_expr_precedence) {
-            out += "std::string(" + left + ")";
-        } else {
-            out += left;
-        }
-        out += " + "; // handle only concatenation for now
-        if (right_precedence <= last_expr_precedence) {
-            out += "std::string(" + right + ")";
-        } else {
-            out += right;
-        }
-        src = std::move(out);
     }
 
     void visit_StringConcat(const ASR::StringConcat_t &x) {
