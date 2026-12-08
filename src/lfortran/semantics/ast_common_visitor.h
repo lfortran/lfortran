@@ -2452,6 +2452,67 @@ public:
     std::map<SymbolTable*, std::map<AST::decl_attribute_t*, AST::simple_attributeType>> overloaded_ops;
     std::map<SymbolTable*, ASR::accessType> assgn;
     std::map<std::string, ASR::accessType> assgnd_access;
+    // The scope of the module whose specification part is being visited, and
+    // where each of its entities was explicitly given an access-spec, by an
+    // access-stmt or in its type declaration or derived type definition. C815
+    // (J3/24-007, 8.5.1) forbids giving it one more than once.
+    SymbolTable *access_spec_scope = nullptr;
+    std::map<std::string, Location> access_spec_locs;
+
+    void check_access_spec_given_once(const std::string &name,
+            const std::string &display_name, const Location &loc) {
+        if (current_scope != access_spec_scope) {
+            return;
+        }
+        auto it = access_spec_locs.find(name);
+        if (it == access_spec_locs.end()) {
+            access_spec_locs.insert({name, loc});
+            return;
+        }
+        diag.add(Diagnostic(
+            "access-spec for '" + display_name + "' was already specified",
+            Level::Error, Stage::Semantic, {
+                Label("access-spec given again here", {loc}),
+                Label("first given here", {it->second}, false)
+            }));
+    }
+
+    // An access-id of an access-stmt: a name, a generic-spec or a defined
+    // operator, keyed as in `assgnd_access`. In an access-stmt the parser
+    // stores a defined-io-generic-spec such as `write(formatted)` as the name
+    // `write` with `formatted` as its dimension; it is keyed as its generic
+    // (`~write_formatted`), distinct from an entity or generic named `write`.
+    void check_access_id_given_once(const AST::var_sym_t &s,
+            bool is_access_stmt) {
+        if (s.m_name != nullptr) {
+            std::string name = to_lower(s.m_name);
+            if (is_access_stmt && (name == "read" || name == "write")
+                    && s.n_dim == 1 && s.m_dim[0].m_end != nullptr
+                    && AST::is_a<AST::Name_t>(*s.m_dim[0].m_end)) {
+                std::string kind = to_lower(
+                    AST::down_cast<AST::Name_t>(s.m_dim[0].m_end)->m_id);
+                if (kind == "formatted" || kind == "unformatted") {
+                    check_access_spec_given_once("~" + name + "_" + kind,
+                        name + "(" + kind + ")", s.loc);
+                    return;
+                }
+            }
+            check_access_spec_given_once(name, name, s.loc);
+        } else if (s.m_spec == nullptr) {
+            return;
+        } else if (AST::is_a<AST::AttrIntrinsicOperator_t>(*s.m_spec)) {
+            AST::intrinsicopType op =
+                AST::down_cast<AST::AttrIntrinsicOperator_t>(s.m_spec)->m_op;
+            check_access_spec_given_once(intrinsic2str[op],
+                "operator(" + instantiation_intrinsic_op_str(op) + ")", s.loc);
+        } else if (AST::is_a<AST::AttrAssignment_t>(*s.m_spec)) {
+            check_access_spec_given_once("~assign", "assignment(=)", s.loc);
+        } else if (AST::is_a<AST::AttrDefinedOperator_t>(*s.m_spec)) {
+            std::string op = to_lower(
+                AST::down_cast<AST::AttrDefinedOperator_t>(s.m_spec)->m_op_name);
+            check_access_spec_given_once("~~" + op, "operator(." + op + ".)", s.loc);
+        }
+    }
     std::map<std::string, std::pair<ASR::storage_typeType, AST::expr_t*>> assgnd_storage;
     ASR::storage_typeType dflt_storage = ASR::Default;
     ASR::presenceType dflt_presence = ASR::presenceType::Required;
@@ -10144,6 +10205,20 @@ public:
                 throw SemanticAbort();
             };
         }
+        if (x.m_vartype != nullptr) {
+            // Example:
+            // integer, public :: x
+            for (size_t i = 0; i < x.n_attributes; i++) {
+                if (!AST::is_a<AST::SimpleAttribute_t>(*x.m_attributes[i])) continue;
+                AST::simple_attributeType attr =
+                    AST::down_cast<AST::SimpleAttribute_t>(x.m_attributes[i])->m_attr;
+                if (attr != AST::simple_attributeType::AttrPublic
+                        && attr != AST::simple_attributeType::AttrPrivate) continue;
+                for (size_t j = 0; j < x.n_syms; j++) {
+                    check_access_id_given_once(x.m_syms[j], false);
+                }
+            }
+        }
         if (x.m_vartype == nullptr) {
             // Examples:
             // private
@@ -10209,6 +10284,10 @@ public:
                         // private :: x, y, z
                         for (size_t i=0; i<x.n_syms; i++) {
                             AST::var_sym_t &s = x.m_syms[i];
+                            if (sa->m_attr == AST::simple_attributeType::AttrPublic
+                                    || sa->m_attr == AST::simple_attributeType::AttrPrivate) {
+                                check_access_id_given_once(s, true);
+                            }
                             if (s.m_name == nullptr) {
                                 if (s.m_spec->type == AST::decl_attributeType::AttrIntrinsicOperator) {
                                     // Operator Overloading Encountered
@@ -14445,8 +14524,12 @@ public:
                     } else if (simple_attr->m_attr == AST::simple_attributeType::AttrDeferred) {
                         is_deferred = true;
                     } else if (simple_attr->m_attr == AST::simple_attributeType::AttrPublic) {
+                        check_access_spec_given_once(dt_name, dt_name,
+                            simple_attr->base.base.loc);
                         assgnd_access[dt_name] = ASR::accessType::Public;
                     } else if (simple_attr->m_attr == AST::simple_attributeType::AttrPrivate) {
+                        check_access_spec_given_once(dt_name, dt_name,
+                            simple_attr->base.base.loc);
                         assgnd_access[dt_name] = ASR::accessType::Private;
                     }
                     break;

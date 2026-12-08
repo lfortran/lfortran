@@ -2,7 +2,7 @@
       use iso_c_binding, only: c_int
       implicit none
       private
-      public :: base, pt, child, cpt, multi, abs_t, impl_t, get_priv
+      public :: base, child, cpt, abs_t, impl_t, get_priv
 
       type, public :: pt
         integer :: a = 1

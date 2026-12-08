@@ -5899,3 +5899,43 @@ subroutine cc1_ac_struct_ctor_type_spec()
     cc1_acsc_x = [cc1_acsc_a :: cc1_acsc_b()]  ! {Error} an array constructor value must be of the derived type that the type-spec specifies
     cc1_acsc_x = [cc1_acsc_a :: cc1_acsc_c()]  ! {Error} an array constructor value must be of the derived type that the type-spec specifies
 end subroutine
+
+! An entity shall not be explicitly given an access-spec more than once in a
+! scoping unit (C815), whether by access statements or in its declaration
+! (#16884).
+module access_spec_twice_1
+    implicit none
+    private
+    public :: access_twice_t
+    type, public :: access_twice_t  ! {Error} access-spec for 'access_twice_t' was already specified
+        integer :: i = 1
+    end type
+    type, public :: access_twice_u
+        integer :: i = 3
+    end type
+    public :: access_twice_u  ! {Error} access-spec for 'access_twice_u' was already specified
+    public :: access_twice_x
+    integer, public :: access_twice_x = 2  ! {Error} access-spec for 'access_twice_x' was already specified
+    public :: access_twice_a
+    public :: access_twice_a  ! {Error} access-spec for 'access_twice_a' was already specified
+    public :: access_twice_b, access_twice_b  ! {Error} access-spec for 'access_twice_b' was already specified
+    public :: access_twice_c
+    private :: access_twice_c  ! {Error} access-spec for 'access_twice_c' was already specified
+    public :: operator(+)
+    public :: operator(+)  ! {Error} access-spec for 'operator(+)' was already specified
+    public :: assignment(=)
+    public :: assignment(=)  ! {Error} access-spec for 'assignment(=)' was already specified
+    public :: operator(.twice.)
+    public :: operator(.twice.)  ! {Error} access-spec for 'operator(.twice.)' was already specified
+    public :: write(formatted), write(unformatted)
+    public :: write(formatted)  ! {Error} access-spec for 'write(formatted)' was already specified
+    integer :: access_twice_a, access_twice_b, access_twice_c
+    interface operator(+)
+        module procedure access_twice_add
+    end interface
+contains
+    integer function access_twice_add(x, y)
+        type(access_twice_t), intent(in) :: x, y
+        access_twice_add = x%i + y%i
+    end function
+end module
