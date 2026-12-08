@@ -1435,9 +1435,11 @@ class ParallelRegionVisitor :
             file.in_newlines0.push_back(0);
             lm.files.push_back(file);
             std::set<std::string> empty_set;
+            bool prefer_runtime_dir = (module_name == "omp_lib");
             ASR::symbol_t* module_sym = (ASR::symbol_t*)(ASRUtils::load_module(al, current_scope,
                 module_name, loc, false, empty_set, pass_options, true,
-                [&](const std::string &/*msg*/, const Location &/*loc*/) { }, lm
+                [&](const std::string &/*msg*/, const Location &/*loc*/) { }, lm,
+                false, false, prefer_runtime_dir
                 ));
             LCOMPILERS_ASSERT(module_sym != nullptr && ASR::is_a<ASR::Module_t>(*module_sym));
             current_scope = current_scope_copy;

@@ -2291,7 +2291,8 @@ ASR::Module_t* load_module(Allocator &al, SymbolTable *symtab,
                             const std::function<void (const std::string &, const Location &)> err,
                             LCompilers::LocationManager &lm,
                             bool generate_object_code = false,
-                            bool load_submodules = false);
+                            bool load_submodules = false,
+                            bool prefer_runtime_dir = false);
 
 void load_dependent_submodules(Allocator &al, SymbolTable *symtab,
                                ASR::Module_t* mod, const Location &loc,
@@ -2304,7 +2305,8 @@ void load_dependent_submodules(Allocator &al, SymbolTable *symtab,
 Result<ASR::TranslationUnit_t*, ErrorMessage> find_and_load_module(Allocator &al, const std::string &msym,
                                                 SymbolTable &symtab, bool intrinsic,
                                                 LCompilers::PassOptions& pass_options,
-                                                LCompilers::LocationManager &lm);
+                                                LCompilers::LocationManager &lm,
+                                                bool prefer_runtime_dir = false);
 
 Result<std::vector<ASR::TranslationUnit_t*>, ErrorMessage> find_and_load_submodules(Allocator &al, const std::string &msym,
                                                             SymbolTable &symtab,
