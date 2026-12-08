@@ -1287,6 +1287,11 @@ public:
         llvm::Value* init_guard; // True once the descriptor has been set up.
     };
     std::vector<saved_allocatable_array> saved_allocatable_array_vec;
+    struct saved_allocatable_scalar { /* A procedure's SAVE allocatable scalar, freed at program exit */
+        ASR::Variable_t* v;
+        llvm::Value* target_var; // The global holding the variable (or pointer to it).
+    };
+    std::vector<saved_allocatable_scalar> saved_allocatable_scalar_vec;
 
     // Pool of allocas for call arguments, keyed by LLVM type.
     // This avoids creating a new alloca for every expression argument at every
@@ -9939,6 +9944,11 @@ public:
             }, [](){});
         }
         saved_allocatable_array_vec.clear();
+        for(saved_allocatable_scalar saved_var : saved_allocatable_scalar_vec){
+            llvm_symtab_finalizer.finalize_saved_allocatable_scalar(
+                saved_var.v, saved_var.target_var);
+        }
+        saved_allocatable_scalar_vec.clear();
         free_heap_fixed_size_arrays();
         restore_function_arena();
         {
@@ -11544,6 +11554,17 @@ public:
                     ptr = llvm_utils->declare_global_string(ASRUtils::get_string_type(v->m_type),
                             str_initial_value_string, false,
                             v->m_name);
+                    // Free a procedure/block SAVE deferred-length allocatable
+                    // string at program exit when detecting leaks, as with
+                    // save struct variables and save allocatable arrays.
+                    if (compiler_options.detect_leaks &&
+                            v->m_storage == ASR::Save &&
+                            x.class_type != ASR::symbolType::Program &&
+                            ASRUtils::is_allocatable(v->m_type) &&
+                            ASRUtils::get_string_type(v->m_type)->m_len_kind ==
+                                ASR::DeferredLength) {
+                        saved_allocatable_scalar_vec.push_back({v, ptr});
+                    }
                 } else if (LLVMFinalize::is_stack_allocated_fixed_string(v)) {
                     ASR::String_t* st = ASRUtils::get_string_type(v->m_type);
                     int64_t len = 0;
@@ -11611,6 +11632,14 @@ public:
                         init_value = llvm::Constant::getNullValue(type);
                     }
                     gptr->setInitializer(init_value);
+                    // Free a procedure/block SAVE allocatable scalar at program
+                    // exit when detecting leaks.
+                    if (compiler_options.detect_leaks &&
+                            x.class_type != ASR::symbolType::Program &&
+                            ASRUtils::is_allocatable(v->m_type) &&
+                            !ASRUtils::is_array(v->m_type)) {
+                        saved_allocatable_scalar_vec.push_back({v, ptr});
+                    }
                 } else {
                     // Large fixed-size arrays (> 4KB-1) use heap allocation to prevent stack overflow.
                     // This is recursion-safe unlike static storage, as each call gets its own copy.
