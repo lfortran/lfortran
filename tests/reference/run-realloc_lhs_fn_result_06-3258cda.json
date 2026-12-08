@@ -1,0 +1,13 @@
+{
+    "basename": "run-realloc_lhs_fn_result_06-3258cda",
+    "cmd": "lfortran --no-color {infile}",
+    "infile": "tests/errors/realloc_lhs_fn_result_06.f90",
+    "infile_hash": "58e7503daf4323391a40bbe0aad53b83899f147b3b72060bd48d51ff",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "run-realloc_lhs_fn_result_06-3258cda.stderr",
+    "stderr_hash": "6d866e0c508bd036817ca55ad5e644e57b17d84d6666368b93941844",
+    "returncode": 1
+}
