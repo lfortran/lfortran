@@ -2,7 +2,7 @@
 ! file of their own with those modules, whether or not the main program
 ! uses the modules itself (#17288, #17795).
 program external_43
-    use external_43_shared, only: counter, history, pbase
+    use external_43_shared, only: counter, history, tags
     implicit none
     interface
         subroutine type_subroutine(ain, aout)
@@ -21,7 +21,7 @@ program external_43
     end interface
     integer :: a, b
     real :: s
-    if (pbase /= 10) error stop
+    if (any(tags%id /= 10) .or. tags(1)%name /= "xyz") error stop
     call no_type_subroutine(5, a)
     call type_subroutine(5, b)
     print *, a, b

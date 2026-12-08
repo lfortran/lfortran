@@ -5,10 +5,11 @@ module external_44_m
 end module external_44_m
 
 subroutine external_44_show(s)
-    use external_44_n, only: pt, twice
+    use external_44_n, only: items, twice
     implicit none
     integer, intent(out) :: s
-    s = twice(pt)
+    if (items(3)%name /= "it") error stop
+    s = twice(items(2)%val)
 end subroutine external_44_show
 
 subroutine external_44_sum(s)
