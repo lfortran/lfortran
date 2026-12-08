@@ -9394,10 +9394,14 @@ public:
             return false;
         }
         ASR::asr_t *owner = x.m_symtab->parent->asr_owner;
-        return owner != nullptr && ASR::is_a<ASR::symbol_t>(*owner)
-            && ASR::is_a<ASR::Module_t>(*ASR::down_cast<ASR::symbol_t>(owner))
-            && ASR::down_cast<ASR::Module_t>(
-                ASR::down_cast<ASR::symbol_t>(owner))->m_loaded_from_mod;
+        if (owner != nullptr && ASR::is_a<ASR::symbol_t>(*owner)
+                && ASR::is_a<ASR::Module_t>(*ASR::down_cast<ASR::symbol_t>(owner))) {
+            const ASR::Module_t *mod = ASR::down_cast<ASR::Module_t>(
+                ASR::down_cast<ASR::symbol_t>(owner));
+            return mod->m_loaded_from_mod
+                && !ASRUtils::is_header_only_runtime_module(*mod);
+        }
+        return false;
     }
 
     void visit_PointerNullConstant(const ASR::PointerNullConstant_t& x){
@@ -13872,8 +13876,11 @@ public:
         // COMDAT is what lets a COFF linker merge the copies. Some runtime
         // modules, such as ieee_arithmetic, are loaded as ordinary modules
         // and keep the Source ABI, so the module is checked as well.
+        const ASR::Module_t *owner_mod = ASRUtils::get_sym_module0(&x.base);
         if (ASRUtils::get_FunctionType(x)->m_abi == ASR::abiType::Intrinsic
-                || ASRUtils::is_intrinsic_symbol(&x.base)) {
+                || ASRUtils::is_intrinsic_symbol(&x.base)
+                || (owner_mod != nullptr
+                    && ASRUtils::is_header_only_runtime_module(*owner_mod))) {
             F->setLinkage(llvm::Function::WeakODRLinkage);
             if (odr_definitions_use_comdat) {
                 F->setComdat(module->getOrInsertComdat(F->getName()));

@@ -2,6 +2,15 @@ module omp_lib
 use iso_c_binding, only: c_funptr, c_ptr, c_int, c_long, c_bool
 implicit none
 
+integer, parameter :: omp_sched_kind = c_int
+integer(omp_sched_kind), parameter :: omp_sched_static = 1
+integer(omp_sched_kind), parameter :: omp_sched_dynamic = 2
+integer(omp_sched_kind), parameter :: omp_sched_guided = 3
+integer(omp_sched_kind), parameter :: omp_sched_auto = 4
+
+private :: c_omp_set_dynamic, c_omp_get_dynamic, &
+           c_omp_set_nested, c_omp_get_nested, c_omp_in_parallel
+
 interface
 subroutine GOMP_parallel (fn, data, num_threads, flags) bind (C, name="GOMP_parallel")
 import :: c_funptr, c_ptr, c_int
@@ -183,6 +192,96 @@ end function omp_get_wtime
 integer function omp_get_num_procs() bind(c, name="omp_get_num_procs")
 end function omp_get_num_procs
 
+function omp_get_thread_limit() bind(c, name="omp_get_thread_limit")
+    import :: c_int
+    integer(c_int) :: omp_get_thread_limit
+end function omp_get_thread_limit
+
+function omp_get_level() bind(c, name="omp_get_level")
+    import :: c_int
+    integer(c_int) :: omp_get_level
+end function omp_get_level
+
+function omp_get_active_level() bind(c, name="omp_get_active_level")
+    import :: c_int
+    integer(c_int) :: omp_get_active_level
+end function omp_get_active_level
+
+function omp_get_ancestor_thread_num(level) bind(c, name="omp_get_ancestor_thread_num")
+    import :: c_int
+    integer(c_int), value :: level
+    integer(c_int) :: omp_get_ancestor_thread_num
+end function omp_get_ancestor_thread_num
+
+subroutine omp_set_schedule(kind, chunk_size) bind(c, name="omp_set_schedule")
+    import :: c_int, omp_sched_kind
+    integer(omp_sched_kind), value :: kind
+    integer(c_int), value :: chunk_size
+end subroutine omp_set_schedule
+
+subroutine omp_get_schedule(kind, chunk_size) bind(c, name="omp_get_schedule")
+    import :: c_int, omp_sched_kind
+    integer(omp_sched_kind), intent(out) :: kind
+    integer(c_int), intent(out) :: chunk_size
+end subroutine omp_get_schedule
+
+subroutine c_omp_set_dynamic(dynamic_threads) bind(c, name="omp_set_dynamic")
+    import :: c_int
+    integer(c_int), value :: dynamic_threads
+end subroutine c_omp_set_dynamic
+
+function c_omp_get_dynamic() bind(c, name="omp_get_dynamic")
+    import :: c_int
+    integer(c_int) :: c_omp_get_dynamic
+end function c_omp_get_dynamic
+
+subroutine c_omp_set_nested(nested) bind(c, name="omp_set_nested")
+    import :: c_int
+    integer(c_int), value :: nested
+end subroutine c_omp_set_nested
+
+function c_omp_get_nested() bind(c, name="omp_get_nested")
+    import :: c_int
+    integer(c_int) :: c_omp_get_nested
+end function c_omp_get_nested
+
+function c_omp_in_parallel() bind(c, name="omp_in_parallel")
+    import :: c_int
+    integer(c_int) :: c_omp_in_parallel
+end function c_omp_in_parallel
+
 end interface
+
+contains
+
+subroutine omp_set_dynamic(dynamic_threads)
+    logical, intent(in) :: dynamic_threads
+    if (dynamic_threads) then
+        call c_omp_set_dynamic(1_c_int)
+    else
+        call c_omp_set_dynamic(0_c_int)
+    end if
+end subroutine omp_set_dynamic
+
+logical function omp_get_dynamic()
+    omp_get_dynamic = (c_omp_get_dynamic() /= 0_c_int)
+end function omp_get_dynamic
+
+subroutine omp_set_nested(nested)
+    logical, intent(in) :: nested
+    if (nested) then
+        call c_omp_set_nested(1_c_int)
+    else
+        call c_omp_set_nested(0_c_int)
+    end if
+end subroutine omp_set_nested
+
+logical function omp_get_nested()
+    omp_get_nested = (c_omp_get_nested() /= 0_c_int)
+end function omp_get_nested
+
+logical function omp_in_parallel()
+    omp_in_parallel = (c_omp_in_parallel() /= 0_c_int)
+end function omp_in_parallel
 
 end module
