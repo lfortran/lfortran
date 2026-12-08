@@ -32,6 +32,13 @@ namespace LCompilers {
         */
         constexpr uint64_t MAX_STACK_ARRAY_SIZE = 32 * 1024;
 
+        /*
+        * The value of the version member of every C descriptor LFortran
+        * creates: CFI_VERSION of LFortran's ISO_Fortran_binding.h, which
+        * defines the descriptor layout (F2023 18.5.3 p2).
+        */
+        llvm::ConstantInt* cfi_version(llvm::LLVMContext &context);
+
         llvm::Value* lfortran_malloc(llvm::LLVMContext &context, llvm::Module &module,
                 llvm::IRBuilder<> &builder, llvm::Value* arg_size);
         llvm::Value* lfortran_arena_alloc(llvm::LLVMContext &context, llvm::Module &module,
