@@ -3318,6 +3318,31 @@ public:
             is_Function = false;
         }
         complete_common_blocks(x.m_items, x.n_items);
+        {
+            // A DIMENSION statement may name the function result, whose type
+            // comes from the function prefix and is applied to it below.
+            std::string result_name = to_lower(x.m_name);
+            if (x.m_return_var && AST::is_a<AST::Name_t>(*x.m_return_var)) {
+                result_name = to_lower(
+                    AST::down_cast<AST::Name_t>(x.m_return_var)->m_id);
+            }
+            bool prefix_typed = false;
+            for (size_t i = 0; i < x.n_attributes; i++) {
+                if (AST::is_a<AST::AttrType_t>(*x.m_attributes[i])) {
+                    prefix_typed = true;
+                }
+            }
+            ASR::symbol_t *pending_result = nullptr;
+            auto it = symbols_having_only_attributes_without_type.find(result_name);
+            if (prefix_typed && it != symbols_having_only_attributes_without_type.end()) {
+                pending_result = it->second;
+                symbols_having_only_attributes_without_type.erase(it);
+            }
+            report_untyped_attribute_symbols();
+            if (pending_result) {
+                symbols_having_only_attributes_without_type[result_name] = pending_result;
+            }
+        }
         for (size_t i=0; i<x.n_items; i++) {
             if (!AST::is_kind(*x.m_items[i], AST::DeclStmtKind::Declaration)) continue;
             if (!is_equivalence_declaration(x.m_items[i])) continue;
@@ -3714,9 +3739,6 @@ public:
         ASR::asr_t *return_var_ref = ASR::make_Var_t(al, x.base.base.loc,
             ASR::down_cast<ASR::symbol_t>(return_var));
         validate_pending_contiguous();
-        // Checked only now: a DIMENSION statement may name the function
-        // result, which gets its type from the function prefix above.
-        report_untyped_attribute_symbols();
 
         // The internal procedures start from this function's implicit
         // typing rules (F2018 8.7 p4).
