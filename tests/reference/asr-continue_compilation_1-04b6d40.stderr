@@ -6776,6 +6776,54 @@ semantic error: Unrecognized keyword argument x passed to dfloat intrinsic.
 5519 |     print *, dfloat(x=2)
      |              ^^^^^^^^^^^ 
 
+semantic error: component 'hidden' of derived type 'cc1_pc_outer_t' is private and cannot be accessed outside module 'cc1_private_component_def'
+    --> tests/errors/continue_compilation_1.f90:5599:9
+     |
+5599 |         y%hidden = 1  ! {Error} component 'hidden' of derived type 'cc1_pc_outer_t' is private and cannot be accessed outside module 'cc1_private_component_def'
+     |         ^^^^^^^^ 
+
+semantic error: component 'n' of derived type 'cc1_pc_t' is private and cannot be accessed outside module 'cc1_private_component_def'
+    --> tests/errors/continue_compilation_1.f90:5610:14
+     |
+5610 |     print *, x%n  ! {Error} component 'n' of derived type 'cc1_pc_t' is private and cannot be accessed outside module 'cc1_private_component_def'
+     |              ^^^ 
+
+semantic error: component 'n' of derived type 'cc1_pc_t' is private and cannot be accessed outside module 'cc1_private_component_def'
+    --> tests/errors/continue_compilation_1.f90:5611:5
+     |
+5611 |     x%n = 1  ! {Error} component 'n' of derived type 'cc1_pc_t' is private and cannot be accessed outside module 'cc1_private_component_def'
+     |     ^^^ 
+
+semantic error: component 'arr' of derived type 'cc1_pc_t' is private and cannot be accessed outside module 'cc1_private_component_def'
+    --> tests/errors/continue_compilation_1.f90:5612:14
+     |
+5612 |     print *, x%arr(1)  ! {Error} component 'arr' of derived type 'cc1_pc_t' is private and cannot be accessed outside module 'cc1_private_component_def'
+     |              ^^^^^^^^ 
+
+semantic error: component 'pp' of derived type 'cc1_pc_t' is private and cannot be accessed outside module 'cc1_private_component_def'
+    --> tests/errors/continue_compilation_1.f90:5613:5
+     |
+5613 |     call x%pp()  ! {Error} component 'pp' of derived type 'cc1_pc_t' is private and cannot be accessed outside module 'cc1_private_component_def'
+     |     ^^^^^^^^^^^ 
+
+semantic error: component 'n' of derived type 'cc1_pc_t' is private and cannot be accessed outside module 'cc1_private_component_def'
+    --> tests/errors/continue_compilation_1.f90:5614:14
+     |
+5614 |     print *, w%inner%n  ! {Error} component 'n' of derived type 'cc1_pc_t' is private and cannot be accessed outside module 'cc1_private_component_def'
+     |              ^^^^^^^^^ 
+
+semantic error: component 'hidden' of derived type 'cc1_pc_outer_t' is private and cannot be accessed outside module 'cc1_private_component_def'
+    --> tests/errors/continue_compilation_1.f90:5615:14
+     |
+5615 |     print *, y%hidden  ! {Error} component 'hidden' of derived type 'cc1_pc_outer_t' is private and cannot be accessed outside module 'cc1_private_component_def'
+     |              ^^^^^^^^ 
+
+semantic error: component 'hidden' of derived type 'cc1_pc_outer_t' is private and cannot be accessed outside module 'cc1_private_component_def'
+    --> tests/errors/continue_compilation_1.f90:5616:14
+     |
+5616 |     print *, y%cc1_pc_outer_t%hidden  ! {Error} component 'hidden' of derived type 'cc1_pc_outer_t' is private and cannot be accessed outside module 'cc1_private_component_def'
+     |              ^^^^^^^^^^^^^^^^^^^^^^^ 
+
 semantic error: branch to label 20 enters a DO loop from outside it
     --> tests/errors/continue_compilation_1.f90:4024:9
      |

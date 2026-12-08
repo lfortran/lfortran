@@ -1927,6 +1927,26 @@ public:
     }
 };
 
+// Sets the default accessibility `access` to PUBLIC while the components of a
+// derived type are declared, and restores the enclosing default afterwards.
+class DefaultAccessScope {
+    ASR::accessType &access;
+    ASR::accessType enclosing;
+
+public:
+    explicit DefaultAccessScope(ASR::accessType &access)
+            : access(access), enclosing(access) {
+        access = ASR::accessType::Public;
+    }
+
+    DefaultAccessScope(const DefaultAccessScope &) = delete;
+    DefaultAccessScope &operator=(const DefaultAccessScope &) = delete;
+
+    ~DefaultAccessScope() {
+        access = enclosing;
+    }
+};
+
 class SymbolTableVisitor;
 
 // The scope of a BLOCK construct is created by the body visitor, which visits
@@ -11828,7 +11848,9 @@ public:
                     }
                 }
 
-                if (assgnd_access.count(sym)) {
+                // An access statement of the module names module entities,
+                // never a component of a type defined there.
+                if (!is_derived_type && assgnd_access.count(sym)) {
                     s_access = assgnd_access[sym];
                 }
                 if (assgnd_presence.count(sym)) {
@@ -14321,6 +14343,12 @@ public:
             current_scope->add_symbol(dt_name, ASR::down_cast<ASR::symbol_t>(tmp));
             return;
         }
+        // F2018 7.5.4.8: a component is public unless the type definition
+        // has a `private` statement among its components (which changes
+        // `dflt_access` while they are visited); the default accessibility
+        // of the enclosing module does not apply to components. The module
+        // default is restored on every exit.
+        DefaultAccessScope component_dflt_access(dflt_access);
         ASR::symbol_t* parent_sym = nullptr;
         if( attr_extend != nullptr ) {
             std::string parent_sym_name = to_lower(attr_extend->m_name);
@@ -14494,7 +14522,6 @@ public:
         data_member_names.reserve(al, 0);
         final_proc_names.reserve(al, 0);
         is_derived_type = true;
-        ASR::accessType dflt_access_copy = dflt_access;
         for (size_t i=0; i<x.n_items; i++) {
             try {
                 this->visit_decl_stmt(*x.m_items[i]);
@@ -14663,7 +14690,6 @@ public:
 
         current_scope = parent_scope;
         is_derived_type = false;
-        dflt_access = dflt_access_copy;
     }
 
     // A `deferred procedure (iface) :: p` statement (F2028 R1622) declares a
@@ -21556,6 +21582,7 @@ public:
                     Level::Error, Stage::Semantic, {Label("", {loc})}));
                 throw SemanticAbort();
             }
+            check_component_accessible(member, loc);
             ASR::asr_t* v_var = ASR::make_Var_t(al, loc, v);
             ASR::asr_t* expr_ = (ASR::asr_t*) ASRUtils::getStructInstanceMember_t(
                 al, loc, v_var, nullptr, member, current_scope);
@@ -21645,6 +21672,7 @@ public:
                         Level::Error, Stage::Semantic, {Label("", {loc})}));
                     throw SemanticAbort();
                 }
+                check_component_accessible(member, loc);
                 ASR::asr_t* v_var = ASR::make_Var_t(al, loc, v);
                 if (dt_struct_n_args == 0) {
                     v_var = &resolve_selector_object(ASRUtils::EXPR(v_var), loc)->base;
@@ -21875,6 +21903,11 @@ public:
     // Whether `scope` is in module `mod_name` or in one of its submodules.
     bool is_scope_in_module(SymbolTable *scope, const std::string &mod_name) {
         ASR::Module_t *mod = nullptr;
+        // The symbol table visitor creates a procedure only after its
+        // specification part, so look past scopes without an owner yet.
+        while (scope->asr_owner == nullptr && scope->parent != nullptr) {
+            scope = scope->parent;
+        }
         if (scope->asr_owner != nullptr && ASR::is_a<ASR::symbol_t>(*scope->asr_owner)) {
             ASR::symbol_t *owner = ASR::down_cast<ASR::symbol_t>(scope->asr_owner);
             mod = ASR::is_a<ASR::Module_t>(*owner) ? ASR::down_cast<ASR::Module_t>(owner)
@@ -21980,6 +22013,39 @@ public:
         diag.add(Diagnostic(what + " '"
             + std::string(ASRUtils::symbol_name(b)) + "' of derived type '"
             + std::string(ASRUtils::symbol_name(type_sym))
+            + "' is private and cannot be accessed outside module '"
+            + std::string(mod->m_name) + "'",
+            Level::Error, Stage::Semantic, {Label("", {loc})}));
+        if (!compiler_options.continue_compilation) throw SemanticAbort();
+    }
+
+    // Fortran 2018 7.5.4.8: a private component is accessible only within
+    // the module containing the definition of the type that declares it.
+    // `component` is the component as found in the symbol table of that
+    // type (an inherited component is not copied into an extension type).
+    void check_component_accessible(ASR::symbol_t *component, const Location &loc) {
+        ASR::symbol_t *c = ASRUtils::symbol_get_past_external(component);
+        if (c == nullptr || !ASR::is_a<ASR::Variable_t>(*c)
+                || ASR::down_cast<ASR::Variable_t>(c)->m_access
+                    != ASR::accessType::Private) {
+            return;
+        }
+        ASR::asr_t *owner = ASRUtils::symbol_parent_symtab(c)->asr_owner;
+        if (owner == nullptr || !ASR::is_a<ASR::symbol_t>(*owner)
+                || !ASR::is_a<ASR::Struct_t>(*ASR::down_cast<ASR::symbol_t>(owner))) {
+            return;
+        }
+        // A specialization of a parameterized type has the accessibility of
+        // the type it is a specialization of.
+        ASR::Struct_t *type = ASRUtils::get_kind_template(
+            ASR::down_cast<ASR::Struct_t>(ASR::down_cast<ASR::symbol_t>(owner)));
+        ASR::Module_t *mod = ASRUtils::get_sym_module0(&type->base);
+        if (mod == nullptr || is_scope_in_module(current_scope, mod->m_name)) {
+            return;
+        }
+        diag.add(Diagnostic("component '"
+            + std::string(ASRUtils::symbol_name(c)) + "' of derived type '"
+            + std::string(type->m_name)
             + "' is private and cannot be accessed outside module '"
             + std::string(mod->m_name) + "'",
             Level::Error, Stage::Semantic, {Label("", {loc})}));
@@ -27997,6 +28063,7 @@ public:
                     to_lower(x.m_member[x.n_member - 1].m_name), v_expr,
                     ASRUtils::type_get_past_pointer(ASRUtils::expr_type(v_expr)), scope);
             check_binding_accessible(v, x.base.base.loc);
+            check_component_accessible(v, x.base.base.loc);
             v = ASRUtils::import_class_procedure(al, x.base.base.loc, v, current_scope);
         } else {
             // for a GenericProcedure and a derived type with the same name,
@@ -28699,6 +28766,7 @@ public:
             v = resolve_deriv_type_proc(loc, var_name,
                     to_lower(x.m_member[x.n_member - 1].m_name), v_expr,
                     ASRUtils::type_get_past_pointer(ASRUtils::expr_type(v_expr)), scope);
+            check_component_accessible(v, loc);
             ASR::symbol_t *f2 = ASRUtils::symbol_get_past_external(v);
 
             // Semantic check: variable must be a coarray
