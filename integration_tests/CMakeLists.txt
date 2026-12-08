@@ -5110,6 +5110,7 @@ RUN(NAME read_internal_end_01 LABELS gfortran llvm)
 RUN(NAME array_index_struct_ptr_01 LABELS gfortran llvm)
 RUN(NAME associate_component_array_01 LABELS gfortran llvm EXTRA_ARGS --realloc-lhs-arrays)
 RUN(NAME string_pointer_null_01 LABELS gfortran llvm)
+RUN(NAME getenv_01 LABELS gfortran llvm) # GNU GETENV subroutine
 RUN(NAME getcwd_02 LABELS gfortran llvm) # GNU GETCWD function
 RUN(NAME getpid_02 LABELS gfortran llvm) # GNU GETPID intrinsic function
 RUN(NAME getpid_03 LABELS llvm EXTRA_ARGS --implicit-interface --mangle-underscore-external) # external GETPID with --mangle-underscore-external

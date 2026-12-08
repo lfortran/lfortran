@@ -6049,3 +6049,37 @@ contains
         call obj%np(1.5)  ! {Error} Type mismatch in argument `x`: expected `integer(4)` but got `real(4)`
     end subroutine
 end module cc1_proc_ptr_comp_call
+
+! GNU GETENV requires a scalar default-kind character NAME and a definable
+! scalar default-kind character VALUE, warns as a GNU extension, and is impure.
+! A user procedure named getenv shadows it.
+subroutine cc1_getenv_subroutine_errors(cc1_ge_in)
+    character(*), intent(in) :: cc1_ge_in
+    character(100) :: cc1_ge_c, cc1_ge_arr(2)
+    integer :: cc1_ge_i
+    call getenv(cc1_ge_i, cc1_ge_c)  ! {Error} getenv name must be a scalar default-kind character
+    call getenv(cc1_ge_arr, cc1_ge_c)  ! {Error} getenv name must be a scalar default-kind character
+    call getenv('HOME', cc1_ge_i)  ! {Error} getenv value must be a scalar default-kind character output variable
+    call getenv('HOME', cc1_ge_arr)  ! {Error} getenv value must be a scalar default-kind character output variable
+    call getenv('HOME', 'xxx')  ! {Error} getenv value must be a scalar default-kind character output variable
+    call getenv('HOME', cc1_ge_in)  ! {Error} getenv value must be a scalar default-kind character output variable
+    call getenv('HOME')  ! {Error} Incorrect number of arguments passed to the 'getenv' intrinsic.
+    call getenv('HOME', cc1_ge_c, cc1_ge_i)  ! {Error} Incorrect number of arguments passed to the 'getenv' intrinsic.
+    call getenv(var='HOME', value=cc1_ge_c)  ! {Error} Unrecognized keyword argument var passed to getenv intrinsic.
+end subroutine cc1_getenv_subroutine_errors
+
+pure subroutine cc1_getenv_pure_subroutine(cc1_ge_c)
+    character(*), intent(out) :: cc1_ge_c
+    call getenv('HOME', cc1_ge_c)  ! {Error} Call to impure intrinsic subroutine is not allowed inside a PURE procedure
+end subroutine cc1_getenv_pure_subroutine
+
+subroutine cc1_getenv_user_shadow()
+    character(4) :: cc1_ge_c
+    call getenv('HOME', cc1_ge_c)
+contains
+    subroutine getenv(k, v)
+        character(*), intent(in) :: k
+        character(*), intent(out) :: v
+        v = k
+    end subroutine getenv
+end subroutine cc1_getenv_user_shadow

@@ -7223,6 +7223,72 @@ semantic error: Type mismatch in argument `x`: expected `integer(4)` but got `re
 6049 |         call obj%np(1.5)  ! {Error} Type mismatch in argument `x`: expected `integer(4)` but got `real(4)`
      |                     ^^^ 
 
+semantic error: getenv name must be a scalar default-kind character
+    --> tests/errors/continue_compilation_1.f90:6060:17
+     |
+6060 |     call getenv(cc1_ge_i, cc1_ge_c)  ! {Error} getenv name must be a scalar default-kind character
+     |                 ^^^^^^^^ 
+
+semantic error: getenv name must be a scalar default-kind character
+    --> tests/errors/continue_compilation_1.f90:6061:17
+     |
+6061 |     call getenv(cc1_ge_arr, cc1_ge_c)  ! {Error} getenv name must be a scalar default-kind character
+     |                 ^^^^^^^^^^ 
+
+semantic error: getenv value must be a scalar default-kind character output variable
+    --> tests/errors/continue_compilation_1.f90:6062:25
+     |
+6062 |     call getenv('HOME', cc1_ge_i)  ! {Error} getenv value must be a scalar default-kind character output variable
+     |                         ^^^^^^^^ 
+
+semantic error: getenv value must be a scalar default-kind character output variable
+    --> tests/errors/continue_compilation_1.f90:6063:25
+     |
+6063 |     call getenv('HOME', cc1_ge_arr)  ! {Error} getenv value must be a scalar default-kind character output variable
+     |                         ^^^^^^^^^^ 
+
+semantic error: getenv value must be a scalar default-kind character output variable
+    --> tests/errors/continue_compilation_1.f90:6064:25
+     |
+6064 |     call getenv('HOME', 'xxx')  ! {Error} getenv value must be a scalar default-kind character output variable
+     |                         ^^^^^ 
+
+semantic error: getenv value must be a scalar default-kind character output variable
+    --> tests/errors/continue_compilation_1.f90:6065:25
+     |
+6065 |     call getenv('HOME', cc1_ge_in)  ! {Error} getenv value must be a scalar default-kind character output variable
+     |                         ^^^^^^^^^ 
+
+semantic error: Incorrect number of arguments passed to the 'getenv' intrinsic. It accepts exactly 2 arguments.
+    --> tests/errors/continue_compilation_1.f90:6066:5
+     |
+6066 |     call getenv('HOME')  ! {Error} Incorrect number of arguments passed to the 'getenv' intrinsic.
+     |     ^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: Incorrect number of arguments passed to the 'getenv' intrinsic. It accepts exactly 2 arguments.
+    --> tests/errors/continue_compilation_1.f90:6067:5
+     |
+6067 |     call getenv('HOME', cc1_ge_c, cc1_ge_i)  ! {Error} Incorrect number of arguments passed to the 'getenv' intrinsic.
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: Unrecognized keyword argument var passed to getenv intrinsic.
+    --> tests/errors/continue_compilation_1.f90:6068:5
+     |
+6068 |     call getenv(var='HOME', value=cc1_ge_c)  ! {Error} Unrecognized keyword argument var passed to getenv intrinsic.
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+warning: `getenv` is a GNU extension
+    --> tests/errors/continue_compilation_1.f90:6073:5
+     |
+6073 |     call getenv('HOME', cc1_ge_c)  ! {Error} Call to impure intrinsic subroutine is not allowed inside a PURE procedure
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ use the standard Fortran intrinsic `get_environment_variable` instead
+
+semantic error: Call to impure intrinsic subroutine is not allowed inside a PURE procedure
+    --> tests/errors/continue_compilation_1.f90:6073:5
+     |
+6073 |     call getenv('HOME', cc1_ge_c)  ! {Error} Call to impure intrinsic subroutine is not allowed inside a PURE procedure
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
 semantic error: branch to label 20 enters a DO loop from outside it
     --> tests/errors/continue_compilation_1.f90:4024:9
      |

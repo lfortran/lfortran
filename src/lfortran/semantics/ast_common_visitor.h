@@ -2194,6 +2194,7 @@ public:
         {"cpu_time", IntrinsicSignature({"time"}, 1, 1)},
         {"date_and_time", IntrinsicSignature({"date", "time", "zone", "values"}, 0, 4)},
         {"get_environment_variable", IntrinsicSignature({"name", "value", "length", "status", "trim_name"}, 1, 5)},
+        {"getenv", IntrinsicSignature({"name", "value"}, 2, 2)},
         {"execute_command_line", IntrinsicSignature({"command", "wait", "exitstat", "cmdstat", "cmdmsg"}, 1, 5)},
         {"system", IntrinsicSignature({"command"}, 1, 1)},
         {"sleep", IntrinsicSignature({"seconds"}, 1, 1)},
@@ -26252,6 +26253,13 @@ public:
             "`etime` is a GNU extension",
             {loc},
             "standard Fortran has no etime intrinsic; use the standard `cpu_time` intrinsic instead");
+    }
+
+    void warn_getenv_extension(const Location& loc) {
+        diag.semantic_warning_label(
+            "`getenv` is a GNU extension",
+            {loc},
+            "use the standard Fortran intrinsic `get_environment_variable` instead");
     }
 
     ASR::asr_t* create_SizeOf(const AST::FuncCallOrArray_t& x) {

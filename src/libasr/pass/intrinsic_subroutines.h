@@ -1313,6 +1313,21 @@ namespace GetEnvironmentVariable {
         return ASR::make_IntrinsicImpureSubroutine_t(al, loc, static_cast<int64_t>(IntrinsicImpureSubroutines::GetEnvironmentVariable), m_args.p, m_args.n, overload_id);
     }
 
+    static inline ASR::asr_t* create_GetEnv(Allocator& al, const Location& loc,
+            Vec<ASR::expr_t*>& args, diag::Diagnostics& diag) {
+        if (args.size() != 2 || !Chdir::scalar_default_character(args[0])) {
+            append_error(diag, "getenv name must be a scalar default-kind character",
+                (args.size() > 0 && args[0]) ? args[0]->base.loc : loc);
+            return nullptr;
+        }
+        if (!args[1] || !GetCwd::valid_output(args[1])) {
+            append_error(diag, "getenv value must be a scalar default-kind character output variable",
+                args[1] ? args[1]->base.loc : loc);
+            return nullptr;
+        }
+        return create_GetEnvironmentVariable(al, loc, args, diag);
+    }
+
     static inline ASR::stmt_t* instantiate_GetEnvironmentVariable(Allocator &al, const Location &loc,
             SymbolTable *scope, Vec<ASR::ttype_t*>& arg_types,
             Vec<ASR::call_arg_t>& new_args, int64_t overload_id) {
