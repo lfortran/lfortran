@@ -1863,6 +1863,7 @@ RUN(NAME format_124 LABELS gfortran llvm) # E editing rounds the exact value at 
 RUN(NAME format_125 LABELS gfortran llvm EXTRAFILES format_125c.c) # numeric I/O ignores active C LC_NUMERIC locale (#20016)
 RUN(NAME format_126 LABELS gfortran llvm) # scale factor followed by repeated descriptor without comma (#20057)
 RUN(NAME format_127 LABELS gfortran llvm)
+RUN(NAME format_128 LABELS gfortran llvm) # F editing resolves an exact tie by the rounding mode (#17052)
 RUN(NAME format_z_real16_leak_01 LABELS gfortran llvm) # Z editing of real(16) must not leak (#17861)
 # GFortran 16 lacks the F2023 LZ/LZP/LZS descriptors (13.8.5).
 RUN(NAME format_leading_zero LABELS llvm)

@@ -1536,19 +1536,27 @@ static inline fmt_real fmt_pow10(int n, bool extended) {
     return extended ? fmt_ext_pow10(n) : pow(10, n);
 }
 
-// 10^k is exact in long double for 0 <= k <= 27 (5^27 < 2^64), but 10^-k is
-// not. For a real(10) value, scaling by 10^-k with such a k therefore divides
-// by 10^k, and dividing by 10^-k multiplies by 10^k: 0.5 divided by the
-// inexact 10^-3 is just below 500, and directed rounding then gives a wrong
-// digit.
+// 10^k is exact for 0 <= k <= 27 in long double (5^27 < 2^64) and for
+// 0 <= k <= 22 in double (5^22 < 2^53), but 10^-k never is. Scaling by 10^-k
+// with such a k therefore divides by 10^k, and dividing by 10^-k multiplies by
+// 10^k: 0.5 divided by the inexact 10^-3 is just below 500, and directed
+// rounding then gives a wrong digit. 0.546875 divided by the inexact 10^-5 is
+// 54687.49999999999 rather than the exact tie 54687.5, so the rounding mode
+// never sees the tie it is meant to resolve.
 static inline fmt_real fmt_mul_pow10(fmt_real val, int n, bool extended) {
-    if (!extended) return (double)val * pow(10, n);
+    if (!extended) {
+        if (n < 0 && n >= -22) return (double)val / pow(10, -n);
+        return (double)val * pow(10, n);
+    }
     if (n < 0 && n >= -27) return val / fmt_ext_pow10(-n);
     return val * fmt_ext_pow10(n);
 }
 
 static inline fmt_real fmt_div_pow10(fmt_real val, int n, bool extended) {
-    if (!extended) return (double)val / pow(10, n);
+    if (!extended) {
+        if (n < 0 && n >= -22) return (double)val * pow(10, -n);
+        return (double)val / pow(10, n);
+    }
     if (n < 0 && n >= -27) return val * fmt_ext_pow10(-n);
     return val / fmt_ext_pow10(n);
 }
@@ -1576,6 +1584,21 @@ static inline fmt_real fmt_round_exact(fmt_real hi, fmt_real lo) {
         return lo < 0 ? f : f + 1;
     }
     return fmt_round(hi);
+}
+
+static inline bool fmt_is_even(fmt_real f) {
+    return f - 2 * fmt_floor(f / 2) == 0;
+}
+
+// RN and the processor-defined mode round an exact tie to the even digit
+// (F2023 13.7.2.3.8). A tie that only looks like one because the product was
+// rounded to it is resolved by `lo`, as for the other modes.
+static inline fmt_real fmt_round_even(fmt_real hi, fmt_real lo) {
+    fmt_real f = fmt_floor(hi);
+    if (hi - f == 0.5 && lo == 0) {
+        return fmt_is_even(f) ? f : f + 1;
+    }
+    return fmt_round_exact(hi, lo);
 }
 
 // snprintf(buf, size, "%.*f", prec, val), or "%#.*f" if `alt`
@@ -1774,9 +1797,12 @@ void handle_float(FloatFormatType format_type, char* format, fmt_real val, bool 
     } else if (rounding_mode == 'z') {
         // decimal_part is not negative
         scaled = fmt_floor_exact(scaled, scaled_error);
-    } else {
-        // Default: round to nearest
+    } else if (rounding_mode == 'c') {
+        // RC rounds a tie away from zero
         scaled = fmt_round_exact(scaled, scaled_error);
+    } else {
+        // RN, and the processor-defined mode, round a tie to the even digit
+        scaled = fmt_round_even(scaled, scaled_error);
     }
     decimal_part = fmt_mul_pow10(scaled, -decimal_digits, extended);
 
