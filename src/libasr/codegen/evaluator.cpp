@@ -185,6 +185,15 @@ const llvm::Target *get_llvm_target(const std::string &triple)
     return target;
 }
 
+void set_module_target_triple(llvm::Module &module, const llvm::Triple &triple)
+{
+#if LLVM_VERSION_MAJOR >= 21
+    module.setTargetTriple(triple);
+#else
+    module.setTargetTriple(triple.str());
+#endif
+}
+
 bool is_host_target(const llvm::Triple &target)
 {
     llvm::Triple host(llvm::Triple::normalize(
@@ -1070,11 +1079,7 @@ void LLVMEvaluator::clear_interrupt() {
 
 void LLVMEvaluator::configure_module(llvm::Module &module) const
 {
-#if LLVM_VERSION_MAJOR >= 21
-    module.setTargetTriple(llvm::Triple(target_config.triple));
-#else
-    module.setTargetTriple(target_config.triple);
-#endif
+    set_module_target_triple(module, llvm::Triple(target_config.triple));
     module.setDataLayout(target_config.data_layout);
     target_config.apply_target_attributes(module);
 }
@@ -1373,11 +1378,7 @@ void LLVMEvaluator::save_bitcode_file(llvm::Module &m, const std::string &filena
         std::string ver = macos_platform_version(target_config.triple);
         if (!ver.empty()) {
             triple.setOSName("macosx" + ver);
-#if LLVM_VERSION_MAJOR >= 21
-            m.setTargetTriple(triple);
-#else
-            m.setTargetTriple(triple.str());
-#endif
+            set_module_target_triple(m, triple);
         }
     }
     std::error_code EC;
@@ -1390,7 +1391,8 @@ void LLVMEvaluator::save_bitcode_file(llvm::Module &m, const std::string &filena
         // modules and requires every global to have a name before building
         // the module summary index (unnamed globals otherwise collide on a
         // single GUID and crash ThinLTO linkers such as Apple ld64).
-        if (m.getSourceFileName().empty() || m.getSourceFileName() == "LFortran") {
+        if (m.getSourceFileName().empty()
+                || m.getSourceFileName() == m.getModuleIdentifier()) {
             m.setSourceFileName(filename);
         }
         llvm::ModuleAnalysisManager mam;

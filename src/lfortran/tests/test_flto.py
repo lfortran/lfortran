@@ -126,6 +126,7 @@ def main():
         assert "define " in dis_full.stdout, dis_full.stdout
         dis_thin = run_cmd([llvm_dis, main_thin, "-o", "-"], cwd=workdir)
         assert "^0 = module:" in dis_thin.stdout, dis_thin.stdout
+        assert 'source_filename = "LFortran"' not in dis_thin.stdout, dis_thin.stdout
 
     # 4. -flto -fno-lto -c emits a native object file (not bitcode)
     main_native = os.path.join(workdir, "main_native.o")
@@ -139,7 +140,7 @@ def main():
     assert os.path.getsize(main_asm) > 0
     assert not is_bitcode(main_asm), f"{main_asm} unexpectedly contains bitcode"
 
-    # 6. Default mode empty-module .o with -flto is also bitcode
+    # 6. Default mode empty-module .o with -flto and -flto=thin is also bitcode
     mod_empty = os.path.join(workdir, "mod_empty.o")
     run_cmd([lfortran, "-flto", "-c", mod_f90, "-o", mod_empty], cwd=workdir)
     assert is_bitcode(mod_empty), f"{mod_empty} (empty module object) is not LLVM bitcode"
@@ -148,7 +149,39 @@ def main():
     run_cmd([lfortran, "-flto", "-c", main_f90, "-o", main_default], cwd=workdir)
     assert is_bitcode(main_default), f"{main_default} is not LLVM bitcode"
 
-    # 7. End-to-end link and run when an LLVM-bitcode-capable linker is available
+    mod_empty_thin = os.path.join(workdir, "mod_empty_thin.o")
+    run_cmd([lfortran, "-flto=thin", "-c", mod_f90, "-o", mod_empty_thin], cwd=workdir)
+    assert is_bitcode(mod_empty_thin), f"{mod_empty_thin} (empty module object) is not LLVM bitcode"
+
+    main_default_thin = os.path.join(workdir, "main_default_thin.o")
+    run_cmd([lfortran, "-flto=thin", "-c", main_f90, "-o", main_default_thin], cwd=workdir)
+    assert is_bitcode(main_default_thin), f"{main_default_thin} is not LLVM bitcode"
+
+    if llvm_dis:
+        dis_empty_thin = run_cmd([llvm_dis, mod_empty_thin, "-o", "-"], cwd=workdir)
+        assert "^0 = module:" in dis_empty_thin.stdout, dis_empty_thin.stdout
+        assert 'source_filename = "<string>"' not in dis_empty_thin.stdout, dis_empty_thin.stdout
+        assert 'source_filename = "LFortran"' not in dis_empty_thin.stdout, dis_empty_thin.stdout
+
+    # 7. Linker diagnostics for unsupported linkers
+    if sys.platform == "win32":
+        p = run_cmd(
+            [lfortran, "-flto", mod_full, main_full, "-o", os.path.join(workdir, "exe_msvc.exe")],
+            cwd=workdir,
+            expect_ok=False,
+        )
+        combined = p.stdout + p.stderr
+        assert "not supported with MSVC link.exe" in combined, combined
+    else:
+        p = run_cmd(
+            [lfortran, "--linker=gcc", "-flto", mod_full, main_full, "-o", os.path.join(workdir, "exe_gcc")],
+            cwd=workdir,
+            expect_ok=False,
+        )
+        combined = p.stdout + p.stderr
+        assert "not supported with `gcc`" in combined, combined
+
+    # 8. End-to-end link and run when an LLVM-bitcode-capable linker is available
     can_link_lto = (
         (args.has_lld or sys.platform == "darwin")
         and os.environ.get("LFORTRAN_LINKER") != "gcc"
@@ -156,32 +189,40 @@ def main():
     if not can_link_lto:
         return 0
 
-    # 7a. Single-invocation -flto
+    # 8a. Single-invocation -flto and -flto=thin
     exe_single = os.path.join(workdir, "exe_single")
     run_cmd([lfortran, "-flto", mod_f90, main_f90, "-o", exe_single], cwd=workdir)
     check_exe_output(exe_single, workdir)
 
-    # 7b. Separate compilation Full LTO (link-only invocation)
+    exe_single_thin = os.path.join(workdir, "exe_single_thin")
+    run_cmd([lfortran, "-flto=thin", mod_f90, main_f90, "-o", exe_single_thin], cwd=workdir)
+    check_exe_output(exe_single_thin, workdir)
+
+    # 8b. Separate compilation Full LTO (link-only invocation)
     exe_full = os.path.join(workdir, "exe_full")
     run_cmd([lfortran, "-flto", mod_full, main_full, "-o", exe_full], cwd=workdir)
     check_exe_output(exe_full, workdir)
 
-    # 7c. Separate compilation ThinLTO (link-only invocation)
+    # 8c. Separate compilation ThinLTO (link-only invocation)
     exe_thin = os.path.join(workdir, "exe_thin")
     run_cmd([lfortran, "-flto=thin", mod_thin, main_thin, "-o", exe_thin], cwd=workdir)
     check_exe_output(exe_thin, workdir)
 
-    # 7d. Default mode empty-module .o + main .o with -flto
+    # 8d. Default mode empty-module .o + main .o with -flto and -flto=thin
     exe_default = os.path.join(workdir, "exe_default")
     run_cmd([lfortran, "-flto", mod_empty, main_default, "-o", exe_default], cwd=workdir)
     check_exe_output(exe_default, workdir)
 
-    # 7e. Linking bitcode .o files without repeating -flto on the link line
+    exe_default_thin = os.path.join(workdir, "exe_default_thin")
+    run_cmd([lfortran, "-flto=thin", mod_empty_thin, main_default_thin, "-o", exe_default_thin], cwd=workdir)
+    check_exe_output(exe_default_thin, workdir)
+
+    # 8e. Linking bitcode .o files without repeating -flto on the link line
     exe_autodetect = os.path.join(workdir, "exe_autodetect")
     run_cmd([lfortran, mod_full, main_full, "-o", exe_autodetect], cwd=workdir)
     check_exe_output(exe_autodetect, workdir)
 
-    # 7f. Enzyme-style .bc output and link
+    # 8f. Enzyme-style .bc output and link
     main_bc = os.path.join(workdir, "main.bc")
     run_cmd([lfortran, "-flto", "-c", main_f90, "-o", main_bc], cwd=workdir)
     assert is_bitcode(main_bc), f"{main_bc} is not LLVM bitcode"
@@ -189,12 +230,12 @@ def main():
     run_cmd([lfortran, "-flto", mod_empty, main_bc, "-o", exe_bc], cwd=workdir)
     check_exe_output(exe_bc, workdir)
 
-    # 7g. --fast -flto single-invocation
+    # 8g. --fast -flto single-invocation
     exe_fast = os.path.join(workdir, "exe_fast")
     run_cmd([lfortran, "--fast", "-flto", mod_f90, main_f90, "-o", exe_fast], cwd=workdir)
     check_exe_output(exe_fast, workdir)
 
-    # 7h. macOS without MACOSX_DEPLOYMENT_TARGET (verifies darwin -> macosx triple normalization)
+    # 8h. macOS without MACOSX_DEPLOYMENT_TARGET (verifies darwin -> macosx triple normalization)
     if sys.platform == "darwin":
         env_no_mdt = dict(os.environ)
         env_no_mdt.pop("MACOSX_DEPLOYMENT_TARGET", None)

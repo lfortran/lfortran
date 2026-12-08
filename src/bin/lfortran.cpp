@@ -1240,12 +1240,8 @@ int handle_mlir(const std::string &infile,
     } else if (emit_llvm) {
         std::cout << m->llvm_str();
     } else {
-        // LLVM -> Machine code (saves to an object file or bitcode for LTO)
-        if (compiler_options.lto != LCompilers::LtoMode::None) {
-            e.save_bitcode_file(*(m->llvm_m), outfile);
-        } else {
-            e.save_object_file(*(m->llvm_m), outfile);
-        }
+        // LLVM -> Machine code (saves to an object file)
+        e.save_object_file(*(m->llvm_m), outfile);
     }
     return 0;
 }
