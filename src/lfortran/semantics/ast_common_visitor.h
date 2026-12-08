@@ -19970,10 +19970,12 @@ public:
             }
         }
         validate_function_call_argument_count(loc, args, &explicit_interface);
+        check_definable_array_arguments(args, explicit_interface);
         ASRUtils::set_absent_optional_arguments_to_null(
             args, &explicit_interface, al);
         ASR::call_arg_t* call_args = args.p;
         size_t n_call_args = args.size();
+        check_passed_object_definable(v, v_expr);
         ASRUtils::insert_self_arg(al, v, call_args, n_call_args, v_expr);
         Vec<ASR::call_arg_t> full_args;
         full_args.from_pointer_n_copy(al, call_args, n_call_args);
@@ -20272,9 +20274,11 @@ public:
                 ASR::Function_t explicit_interface = make_explicit_interface(
                     func, true, cp_s, explicit_dummies);
                 validate_missing_required_arguments(loc, args_without_dt, &explicit_interface);
+                check_definable_array_arguments(args_without_dt, explicit_interface);
                 ASRUtils::set_absent_optional_arguments_to_null(args_without_dt, &explicit_interface, al);
                 ASR::call_arg_t* call_args = args_without_dt.p;
                 size_t n_call_args = args_without_dt.size();
+                check_passed_object_definable(cp_s, passed_object);
                 ASRUtils::insert_self_arg(al, cp_s, call_args, n_call_args, passed_object);
                 args.from_pointer_n(call_args, n_call_args);
             }
@@ -20303,6 +20307,7 @@ public:
                 // The passed-object has already been dropped from `args`, so
                 // the call arguments map directly onto the procedure's args.
                 validate_missing_required_arguments(loc, args, func);
+                check_definable_array_arguments(args, *func);
                 ASRUtils::set_absent_optional_arguments_to_null(args, func, al);
             }
             return ASRUtils::make_FunctionCall_t_util(al, loc,
@@ -20316,6 +20321,7 @@ public:
             ASRUtils::insert_module_dependency(v, al, current_module_dependencies);
             ASRUtils::insert_module_dependency(final_sym, al, current_module_dependencies);
             validate_missing_required_arguments(loc, args, func);
+            check_definable_array_arguments(args, *func);
             ASRUtils::set_absent_optional_arguments_to_null(args, func, al);
             cast_procedure_actuals(args, func);
             return ASRUtils::make_FunctionCall_t_util(al, loc,
@@ -20749,6 +20755,7 @@ public:
         // Currently present function is supporting only integer arguments
         // After implementing present below if condition should be removed
         if( to_lower(func->m_name) != "present" ){
+            check_definable_array_arguments(args, *func);
             for( size_t i = 0; i < args.size(); i++ ) {
                 if( args.p[i].m_value == nullptr ) {
                     continue;
@@ -27031,6 +27038,221 @@ public:
                         diag::Label("", {passed_arg->base.loc})
                 }));
             throw SemanticAbort();
+        }
+    }
+
+    // An associate name of a constant selector is not definable
+    // (see BodyVisitor::visit_AssociateBlock).
+    std::set<ASR::symbol_t*> non_definable_associate_variables;
+
+    // An associate name whose selector is an expression rather than a
+    // variable: a function result, a parenthesized designator, or any other
+    // value (F2018 11.1.3.3).
+    std::set<ASR::symbol_t*> expression_associate_variables;
+
+    // Peel one designator/subobject wrapper from `expr`, returning the
+    // underlying expression or nullptr at the base.
+    static ASR::expr_t* peel_designator_part(ASR::expr_t* expr) {
+        switch (expr->type) {
+            case ASR::exprType::StructInstanceMember:
+                return ASR::down_cast<ASR::StructInstanceMember_t>(expr)->m_v;
+            case ASR::exprType::ArrayItem:
+                return ASR::down_cast<ASR::ArrayItem_t>(expr)->m_v;
+            case ASR::exprType::ArraySection:
+                return ASR::down_cast<ASR::ArraySection_t>(expr)->m_v;
+            case ASR::exprType::StringItem:
+                return ASR::down_cast<ASR::StringItem_t>(expr)->m_arg;
+            case ASR::exprType::StringSection:
+                return ASR::down_cast<ASR::StringSection_t>(expr)->m_arg;
+            case ASR::exprType::ArrayPhysicalCast:
+                return ASR::down_cast<ASR::ArrayPhysicalCast_t>(expr)->m_arg;
+            case ASR::exprType::Cast:
+                return ASR::down_cast<ASR::Cast_t>(expr)->m_arg;
+            case ASR::exprType::ComplexRe:
+                return ASR::down_cast<ASR::ComplexRe_t>(expr)->m_arg;
+            case ASR::exprType::ComplexIm:
+                return ASR::down_cast<ASR::ComplexIm_t>(expr)->m_arg;
+            default:
+                return nullptr;
+        }
+    }
+
+    // Whether `expr` designates a target through a pointer component (or, when
+    // `include_base_pointer` is true, through a pointer base object).
+    static bool designator_traverses_pointer(ASR::expr_t* expr,
+            bool include_base_pointer) {
+        for (ASR::expr_t* part = expr; part; ) {
+            if (ASR::is_a<ASR::StructInstanceMember_t>(*part)) {
+                auto *member = ASR::down_cast<ASR::StructInstanceMember_t>(part);
+                if (ASRUtils::is_pointer(ASRUtils::symbol_type(member->m_m))) {
+                    return true;
+                }
+            }
+            ASR::expr_t* next = peel_designator_part(part);
+            if (!next) {
+                return include_base_pointer &&
+                    ASRUtils::is_pointer(ASRUtils::expr_type(part));
+            }
+            part = next;
+        }
+        return false;
+    }
+
+    // The object an intent(inout) or intent(out) passed-object dummy or
+    // nonpointer, nonallocatable array dummy would define is not an associate
+    // name of an expression, nor a non-pointer part of one.
+    void check_not_expression_associate(ASR::expr_t *object,
+            const std::string &use) {
+        if (designator_traverses_pointer(object, false)) return;
+        ASR::symbol_t *base = extract_assignment_base_symbol(object);
+        if (!base || !expression_associate_variables.count(base)) return;
+        diag.add(diag::Diagnostic("the associate name '" +
+            std::string(ASRUtils::symbol_name(base)) +
+            "' is associated with an expression, not a variable, so it cannot be " + use,
+            diag::Level::Error, diag::Stage::Semantic,
+            {diag::Label("", {object->base.loc})}));
+        throw SemanticAbort();
+    }
+
+    ASR::symbol_t* extract_assignment_base_symbol(ASR::expr_t* expr) {
+        for (ASR::expr_t* part = expr; part; part = peel_designator_part(part)) {
+            if (ASR::is_a<ASR::Var_t>(*part)) {
+                return ASR::down_cast<ASR::Var_t>(part)->m_v;
+            }
+        }
+        return nullptr;
+    }
+
+    bool selector_has_constant_or_non_definable_base(ASR::expr_t* expr) {
+        ASR::symbol_t* base_sym = extract_assignment_base_symbol(expr);
+        if (!base_sym) {
+            return false;
+        }
+        if (non_definable_associate_variables.find(base_sym) !=
+                non_definable_associate_variables.end()) {
+            return true;
+        }
+        ASR::symbol_t* resolved_sym = ASRUtils::symbol_get_past_external(base_sym);
+        if (resolved_sym != base_sym &&
+                non_definable_associate_variables.find(resolved_sym) !=
+                    non_definable_associate_variables.end()) {
+            return true;
+        }
+        if (ASR::is_a<ASR::Variable_t>(*resolved_sym)) {
+            ASR::Variable_t* v = ASR::down_cast<ASR::Variable_t>(resolved_sym);
+            return v->m_storage == ASR::storage_typeType::Parameter;
+        }
+        return false;
+    }
+
+    // The actual `object` of an INTENT(OUT) or INTENT(INOUT) dummy, such as
+    // the passed object of a type-bound call, is in a variable definition
+    // context: it must be definable. The target of a pointer is definable
+    // even when the pointer is not.
+    void check_definable_actual(ASR::expr_t *object) {
+        bool through_pointer = designator_traverses_pointer(object, true);
+        ASR::symbol_t *base = extract_assignment_base_symbol(object);
+        ASR::symbol_t *variable = base ? ASRUtils::symbol_get_past_external(base) : nullptr;
+        if (!through_pointer && variable && ASR::is_a<ASR::Variable_t>(*variable) &&
+                ASR::down_cast<ASR::Variable_t>(variable)->m_intent == ASR::intentType::In) {
+            diag.add(diag::Diagnostic("Argument `" +
+                std::string(ASRUtils::symbol_name(variable)) +
+                "` with intent(in) passed to a dummy argument with modifying intent",
+                diag::Level::Error, diag::Stage::Semantic,
+                {diag::Label("", {object->base.loc})}));
+            throw SemanticAbort();
+        }
+        if (!ASRUtils::is_modifiable_actual_argument_expr(object) ||
+                selector_has_constant_or_non_definable_base(object)) {
+            diag.add(diag::Diagnostic("Non-variable expression in variable definition "
+                "context (actual argument to INTENT = OUT/INOUT)",
+                diag::Level::Error, diag::Stage::Semantic,
+                {diag::Label("", {object->base.loc})}));
+            throw SemanticAbort();
+        }
+    }
+
+    // The actual of a nonpointer, nonallocatable INTENT(OUT) or INTENT(INOUT)
+    // array `dummy`, which defines the actual's elements: it is definable as
+    // any defined actual is, and neither the associate name of an expression,
+    // nor a part of one (F2018 11.1.3.3), nor a section with a vector
+    // subscript (F2018 15.5.2.4) is.
+    void check_definable_array_actual(ASR::expr_t *actual, const ASR::Variable_t &dummy) {
+        actual = ASRUtils::get_past_array_physical_cast(actual);
+        std::string use = "the actual argument of the intent(" +
+            std::string(dummy.m_intent == ASR::intentType::Out ? "out" : "inout") +
+            ") dummy argument '" + std::string(dummy.m_name) + "'";
+        check_definable_actual(actual);
+        check_not_expression_associate(actual, use);
+        for (ASR::expr_t *part = actual; part; part = peel_designator_part(part)) {
+            bool vector_subscript = false;
+            if (ASR::is_a<ASR::ArraySection_t>(*part)) {
+                vector_subscript = ASRUtils::is_array_indexed_with_array_indices(
+                    ASR::down_cast<ASR::ArraySection_t>(part));
+            } else if (ASR::is_a<ASR::ArrayItem_t>(*part)) {
+                vector_subscript = ASRUtils::is_array_indexed_with_array_indices(
+                    ASR::down_cast<ASR::ArrayItem_t>(part));
+            }
+            if (vector_subscript) {
+                diag.add(diag::Diagnostic("an array section with a vector subscript is "
+                    "not definable, so it cannot be " + use,
+                    diag::Level::Error, diag::Stage::Semantic,
+                    {diag::Label("", {actual->base.loc})}));
+                throw SemanticAbort();
+            }
+        }
+    }
+
+    void check_definable_array_actual_if_needed(ASR::expr_t *actual,
+            const ASR::Variable_t &dummy) {
+        if ((dummy.m_intent == ASR::intentType::Out ||
+                dummy.m_intent == ASR::intentType::InOut) &&
+                ASRUtils::is_array(dummy.m_type) &&
+                !ASRUtils::is_pointer(dummy.m_type) &&
+                !ASRUtils::is_allocatable(dummy.m_type)) {
+            check_definable_array_actual(actual, dummy);
+        }
+    }
+
+    void check_definable_array_arguments(const Vec<ASR::call_arg_t> &args,
+            const ASR::Function_t &function) {
+        size_t n = std::min(args.size(), function.n_args);
+        for (size_t i = 0; i < n; i++) {
+            ASR::expr_t *actual = args[i].m_value;
+            if (!actual || !ASR::is_a<ASR::Var_t>(*function.m_args[i])) continue;
+            ASR::Variable_t *dummy = ASRUtils::get_variable_from_symbol(
+                ASR::down_cast<ASR::Var_t>(function.m_args[i])->m_v);
+            if (dummy) {
+                check_definable_array_actual_if_needed(actual, *dummy);
+            }
+        }
+    }
+
+    // The passed object of a type-bound call of `procedure` (a binding or a
+    // procedure) whose passed-object dummy has INTENT(OUT) or INTENT(INOUT).
+    void check_passed_object_definable(ASR::symbol_t *procedure, ASR::expr_t *object) {
+        if (!procedure || !object || ASRUtils::get_class_proc_nopass_val(procedure)) return;
+        ASR::symbol_t *target = ASRUtils::symbol_get_past_external(procedure);
+        if (ASR::is_a<ASR::StructMethodDeclaration_t>(*target)) {
+            target = ASRUtils::symbol_get_past_external(
+                ASR::down_cast<ASR::StructMethodDeclaration_t>(target)->m_proc);
+        }
+        if (!target || !ASR::is_a<ASR::Function_t>(*target)) return;
+        auto *function = ASR::down_cast<ASR::Function_t>(target);
+        size_t index = ASRUtils::get_pass_arg_index(procedure);
+        if (index >= function->n_args || !ASR::is_a<ASR::Var_t>(*function->m_args[index])) {
+            return;
+        }
+        ASR::symbol_t *dummy = ASRUtils::symbol_get_past_external(
+            ASR::down_cast<ASR::Var_t>(function->m_args[index])->m_v);
+        if (!ASR::is_a<ASR::Variable_t>(*dummy)) return;
+        auto intent = ASR::down_cast<ASR::Variable_t>(dummy)->m_intent;
+        if (intent == ASR::intentType::Out || intent == ASR::intentType::InOut) {
+            check_definable_actual(object);
+            check_not_expression_associate(object,
+                "the passed object of a type-bound call with an intent(" +
+                std::string(intent == ASR::intentType::Out ? "out" : "inout") +
+                ") passed-object dummy argument");
         }
     }
 
