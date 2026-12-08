@@ -225,7 +225,6 @@ public:
 
     std::string template_for_Kokkos;
     size_t template_number;
-    std::string from_std_vector_helper;
 
     std::unique_ptr<CCPPDSUtils> c_ds_api;
     std::unique_ptr<CUtils::CUtilFunctions> c_utils_functions;
@@ -2385,7 +2384,6 @@ PyMODINIT_FUNC PyInit_lpython_module_)" + fn_name + R"((void) {
         } else {
             LCOMPILERS_ASSERT(false)
         }
-        from_std_vector_helper.clear();
         if( ASR::is_a<ASR::UnionConstructor_t>(*x.m_value) ) {
             src = "";
             return ;
@@ -2406,11 +2404,6 @@ PyMODINIT_FUNC PyInit_lpython_module_)" + fn_name + R"((void) {
                  ASR::is_a<ASR::UnionInstanceMember_t>(*x.m_target)) {
                  target = "&" + target;
              }
-        }
-        if( !from_std_vector_helper.empty() ) {
-            src = from_std_vector_helper;
-        } else {
-            src.clear();
         }
         src = check_tmp_buffer();
         if (is_c && !ASRUtils::is_array(m_target_type) &&
@@ -2556,7 +2549,6 @@ PyMODINIT_FUNC PyInit_lpython_module_)" + fn_name + R"((void) {
                 src += indent + c_ds_api->get_deepcopy(m_target_type, value, target) + "\n";
             }
         }
-        from_std_vector_helper.clear();
     }
 
     std::string cmo_convertor_single_element(

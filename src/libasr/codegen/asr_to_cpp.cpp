@@ -382,22 +382,8 @@ public:
         } else {
             std::string dims;
             use_ref = use_ref && !is_array;
-            if (ASRUtils::is_integer(*v_m_type)) {
-                ASR::Integer_t *t = ASR::down_cast<ASR::Integer_t>(v_m_type);
-                std::string type_name = "int" + std::to_string(t->m_kind * 8) + "_t";
-                std::string encoded_type_name = "i" + std::to_string(t->m_kind * 8);
-                handle_array(v.m_type, type_name, false)
-            } else if (ASRUtils::is_real(*v.m_type)) {
-                ASR::Real_t *t = ASR::down_cast<ASR::Real_t>(v_m_type);
-                std::string type_name = "float";
-                if (t->m_kind == 8) type_name = "double";
-                std::string encoded_type_name = "f" + std::to_string(t->m_kind * 8);
-                handle_array(v.m_type, type_name, false)
-            } else if (ASRUtils::is_complex(*v.m_type)) {
-                ASR::Complex_t *t = ASR::down_cast<ASR::Complex_t>(v_m_type);
-                std::string type_name = "std::complex<float>";
-                if (t->m_kind == 8) type_name = "std::complex<double>";
-                std::string encoded_type_name = "c" + std::to_string(t->m_kind * 8);
+            std::string type_name, encoded_type_name;
+            if (cpp_numeric_element_type(v_m_type, type_name, encoded_type_name)) {
                 handle_array(v.m_type, type_name, false)
             } else if (ASRUtils::is_logical(*v.m_type)) {
                 size_t size;
@@ -705,6 +691,30 @@ Kokkos::View<T*> from_std_vector(const std::vector<T> &v)
         return "_lcompilers_" + kind + std::to_string(array_name_count++);
     }
 
+    // Maps a numeric ASR element type (or array of one) to its C++ element
+    // type name and descriptor type code. Returns false for other types.
+    static bool cpp_numeric_element_type(ASR::ttype_t *type,
+            std::string &type_name, std::string &encoded_type_name) {
+        ASR::ttype_t *t = ASRUtils::type_get_past_array(type);
+        if (ASR::is_a<ASR::Integer_t>(*t)) {
+            std::string bits = std::to_string(ASRUtils::extract_kind_from_ttype_t(t) * 8);
+            type_name = "int" + bits + "_t";
+            encoded_type_name = "i" + bits;
+            return true;
+        } else if (ASR::is_a<ASR::Real_t>(*t)) {
+            std::string bits = std::to_string(ASRUtils::extract_kind_from_ttype_t(t) * 8);
+            type_name = bits == "64" ? "double" : "float";
+            encoded_type_name = "f" + bits;
+            return true;
+        } else if (ASR::is_a<ASR::Complex_t>(*t)) {
+            std::string bits = std::to_string(ASRUtils::extract_kind_from_ttype_t(t) * 8);
+            type_name = bits == "64" ? "std::complex<double>" : "std::complex<float>";
+            encoded_type_name = "c" + bits;
+            return true;
+        }
+        return false;
+    }
+
     // Whether the C++ backend stores an array of type `t` in a descriptor
     // with a `Kokkos::View` of its elements, which it can then access one
     // element at a time.
@@ -734,6 +744,10 @@ Kokkos::View<T*> from_std_vector(const std::vector<T> &v)
         return ASR::is_a<ASR::Var_t>(*unwrap_array_physical_cast(x));
     }
 
+    static bool is_array_value(ASR::expr_t *x) {
+        return ASR::is_a<ASR::ArrayConstant_t>(*unwrap_array_physical_cast(x));
+    }
+
     // Whether `x` is an array expression whose elements can be computed one
     // at a time from the elements of whole arrays and broadcast scalars.
     bool is_elemental_array_expr(ASR::expr_t *x) {
@@ -742,14 +756,17 @@ Kokkos::View<T*> from_std_vector(const std::vector<T> &v)
         }
         if (compiler_options.po.fast && !ASR::is_a<ASR::ArrayBroadcast_t>(*x)
                 && !ASR::is_a<ASR::ArrayPhysicalCast_t>(*x)
+                && !ASR::is_a<ASR::ArrayConstant_t>(*x)
                 && ASRUtils::expr_value(x)) {
             // --fast lowers the compile-time value instead.
-            return false;
+            return is_elemental_array_expr(ASRUtils::expr_value(x));
         }
         switch (x->type) {
             case ASR::exprType::Var:
                 return ASR::is_a<ASR::Variable_t>(*ASRUtils::symbol_get_past_external(
                     ASR::down_cast<ASR::Var_t>(x)->m_v));
+            case ASR::exprType::ArrayConstant:
+                return ASRUtils::extract_n_dims_from_ttype(ASRUtils::expr_type(x)) == 1;
             case ASR::exprType::ArrayPhysicalCast: {
                 ASR::ArrayPhysicalCast_t *cast = ASR::down_cast<ASR::ArrayPhysicalCast_t>(x);
                 return cast->m_new != ASR::array_physical_typeType::SIMDArray
@@ -906,19 +923,9 @@ Kokkos::View<T*> from_std_vector(const std::vector<T> &v)
     std::string array_temporary(ASR::expr_t *x) {
         std::string indent(indentation_level*indentation_spaces, ' ');
         ASR::ttype_t *type = ASRUtils::expr_type(x);
-        ASR::ttype_t *element = ASRUtils::type_get_past_array(type);
-        int kind = ASRUtils::extract_kind_from_ttype_t(element);
         std::string type_name, encoded_type_name;
-        if (ASRUtils::is_integer(*element)) {
-            type_name = "int" + std::to_string(kind * 8) + "_t";
-            encoded_type_name = "i" + std::to_string(kind * 8);
-        } else if (ASRUtils::is_real(*element)) {
-            type_name = kind == 8 ? "double" : "float";
-            encoded_type_name = "f" + std::to_string(kind * 8);
-        } else {
-            type_name = kind == 8 ? "std::complex<double>" : "std::complex<float>";
-            encoded_type_name = "c" + std::to_string(kind * 8);
-        }
+        bool ok = cpp_numeric_element_type(type, type_name, encoded_type_name);
+        LCOMPILERS_ASSERT(ok);
         ASR::dimension_t *m_dims = nullptr;
         size_t n_dims = ASRUtils::extract_dimensions_from_ttype(type, m_dims);
         size_t size;
@@ -957,12 +964,22 @@ Kokkos::View<T*> from_std_vector(const std::vector<T> &v)
     // separated by `sep`.
     std::string print_array_elements(ASR::expr_t *x, const std::string &sep,
             const std::string &indent) {
-        std::string size = product(elemental_extents(x));
         std::string i = new_array_name("i");
+        std::string size;
+        std::string elem;
+        if (is_array_value(x)) {
+            visit_expr(*x);
+            std::string arr = src;
+            size = arr + "->dims[0].length";
+            elem = arr + "->data->operator[](" + i + ")";
+        } else {
+            size = product(elemental_extents(x));
+            elem = array_element(x, i);
+        }
         std::string indent1 = indent + std::string(indentation_spaces, ' ');
         return indent + "for (int64_t " + i + " = 0; " + i + " < " + size
             + "; " + i + "++) {\n"
-            + indent1 + "std::cout << " + array_element(x, i) + ";\n"
+            + indent1 + "std::cout << " + elem + ";\n"
             + indent1 + "if (" + i + " + 1 < " + size + ") std::cout << "
             + sep + ";\n"
             + indent + "}\n";
@@ -995,7 +1012,7 @@ Kokkos::View<T*> from_std_vector(const std::vector<T> &v)
                 throw CodeGenError("this array expression is not supported "
                     "by the C++ backend yet", x.base.loc);
             }
-            if (ASR::is_a<ASR::Var_t>(x)) {
+            if (ASR::is_a<ASR::Var_t>(x) || ASR::is_a<ASR::ArrayConstant_t>(x)) {
                 std::string index = std::move(array_element_index);
                 array_element_index.clear();
                 BaseCCPPVisitor<ASRToCPPVisitor>::visit_expr(x);
@@ -1007,7 +1024,8 @@ Kokkos::View<T*> from_std_vector(const std::vector<T> &v)
             BaseCCPPVisitor<ASRToCPPVisitor>::visit_expr(x);
             return;
         }
-        if (is_array && !is_whole_array_var(e) && is_elemental_array_expr(e)) {
+        if (is_array && !is_whole_array_var(e) && !is_array_value(e)
+                && is_elemental_array_expr(e)) {
             src = array_temporary(e);
             last_expr_precedence = 2;
             return;
@@ -1088,17 +1106,59 @@ Kokkos::View<T*> from_std_vector(const std::vector<T> &v)
         BaseCCPPVisitor<ASRToCPPVisitor>::visit_Assignment(x);
     }
 
-    void visit_ArrayConstant(const ASR::ArrayConstant_t &x) {
-        std::string indent(indentation_level * indentation_spaces, ' ');
-        from_std_vector_helper = indent + "Kokkos::View<float*> r;\n";
-        std::string out = "from_std_vector<float>({";
-        for (size_t i=0; i<(size_t) ASRUtils::get_fixed_size_of_array(x.m_type); i++) {
-            out += ASRUtils::fetch_ArrayConstant_value(x, i);
-            if (i < (size_t) ASRUtils::get_fixed_size_of_array(x.m_type)-1) out += ", ";
+    // The C++ type of the elements of the array value of type `type`, and
+    // the code of that type in the names of array descriptors.
+    void array_value_element_type(ASR::ttype_t *type, const Location &loc,
+            std::string &type_name, std::string &encoded_type_name) {
+        if (!cpp_numeric_element_type(type, type_name, encoded_type_name)) {
+            ASR::ttype_t *t = ASRUtils::type_get_past_array(type);
+            std::string name = ASRUtils::is_character(*t) ? "character"
+                : ASRUtils::type_to_str_fortran_expr(t, nullptr);
+            throw CodeGenError("array constructors of type " + name +
+                " are not supported by the C++ backend yet", loc);
         }
-        out += "})";
-        from_std_vector_helper += indent + "r = " + out + ";\n";
-        src = "&r";
+        if (ASRUtils::extract_n_dims_from_ttype(type) != 1) {
+            throw CodeGenError("array values of rank " +
+                std::to_string(ASRUtils::extract_n_dims_from_ttype(type)) +
+                " are not supported by the C++ backend yet", loc);
+        }
+    }
+
+    // Declares, before the statement being written, a rank-1 array of the
+    // type `type` that holds the elements `init`, followed by those that the
+    // code `fill` appends to the vector `<name>_elements`, and returns its
+    // descriptor, as an array variable is used.
+    std::string declare_array_value(const std::string &name, ASR::ttype_t *type,
+            const Location &loc, const std::string &init, const std::string &fill) {
+        std::string indent(indentation_level * indentation_spaces, ' ');
+        std::string type_name, encoded_type_name;
+        array_value_element_type(type, loc, type_name, encoded_type_name);
+        ASR::dimension_t *m_dims = nullptr;
+        size_t n_dims = ASRUtils::extract_dimensions_from_ttype(type, m_dims);
+        size_t size;
+        std::string dims = convert_dims(n_dims, m_dims, size);
+        std::string descriptor = get_array_type(type_name, encoded_type_name,
+            dims, 1, false);
+        std::string elements = name + "_elements";
+        std::string data = name + "_data";
+        std::string out = indent + "std::vector<" + type_name + "> " + elements
+            + init + ";\n";
+        out += fill;
+        out += indent + "Kokkos::View<" + type_name + "*> " + data
+            + " = from_std_vector<" + type_name + ">(" + elements + ");\n";
+        out += indent + descriptor + " " + name + "_value(&" + data + ");\n";
+        out += indent + descriptor + "* " + name + " = &" + name + "_value;\n";
+        out += indent + name + "->dims[0].lower_bound = 1;\n";
+        out += indent + name + "->dims[0].length = " + data + ".extent(0);\n";
+        array_temporaries += out;
+        return name;
+    }
+
+    void visit_ArrayConstant(const ASR::ArrayConstant_t &x) {
+        std::string name = new_array_name("array_val");
+        std::string init = array_constant_initializer(
+            const_cast<ASR::ArrayConstant_t*>(&x));
+        src = declare_array_value(name, x.m_type, x.base.base.loc, init, "");
         last_expr_precedence = 2;
     }
 
