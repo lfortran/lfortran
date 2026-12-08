@@ -3921,8 +3921,8 @@ class ParallelRegionVisitor :
             Location loc = x.base.base.loc;
             ASRUtils::ASRBuilder b(al, loc);
 
-            // An orphaned single/master construct is not in an outlined
-            // function, which imports omp_lib, so import it here.
+            // An orphaned single/master/workshare construct is not in an
+            // outlined function, which imports omp_lib, so import it here.
             ASR::symbol_t* mod_sym = create_module(loc, "omp_lib");
             LCOMPILERS_ASSERT(mod_sym != nullptr && ASR::is_a<ASR::Module_t>(*mod_sym));
             std::string unsupported_sym_name = import_all(ASR::down_cast<ASR::Module_t>(mod_sym));
@@ -3946,6 +3946,26 @@ class ParallelRegionVisitor :
 
             // Create if statement for single region
             nested_lowered_body.push_back(b.If(condition, single_body_s, {}));
+
+            // Single (and workshare lowered to Single) has an implicit barrier
+            // at the end unless nowait is specified; master has no barrier.
+            if (x.m_region == ASR::omp_region_typeType::Single) {
+                bool has_nowait = false;
+                for (size_t i = 0; i < x.n_clauses; i++) {
+                    if (ASR::is_a<ASR::OMPNowait_t>(*x.m_clauses[i])) {
+                        has_nowait = true;
+                        break;
+                    }
+                }
+                if (!has_nowait) {
+                    Vec<ASR::call_arg_t> barrier_args;
+                    barrier_args.reserve(al, 0);
+                    nested_lowered_body.push_back(ASRUtils::STMT(ASR::make_SubroutineCall_t(
+                        al, loc, current_scope->get_symbol("gomp_barrier"),
+                        nullptr, barrier_args.p, barrier_args.n, nullptr, false)));
+                }
+            }
+
             remove_original_statement = true;
         }
 
