@@ -14981,17 +14981,51 @@ void insert_self_arg(
 }
 
 // The type of a function reference whose result is an explicit-shape array
-// with a constant length below zero, which the actual arguments can give
-// (`f(-3)` for a result `r(n)`), has the extent zero there.
+// with a constant extent below zero, or a character entity with a constant
+// length below zero, which the actual arguments can give (`f(-3)` for a
+// result `r(n)` or `character(len=n) :: r`), has extent or length zero there
+// (Fortran 2018, 8.5.8.2 and 7.4.4.2).
 static ASR::ttype_t* clamp_constant_result_extents(Allocator &al,
         ASR::ttype_t* type) {
+    if (!type) {
+        return type;
+    }
+    if (ASR::is_a<ASR::Allocatable_t>(*type)) {
+        ASR::Allocatable_t* alloc = ASR::down_cast<ASR::Allocatable_t>(type);
+        ASR::ttype_t* inner = clamp_constant_result_extents(al, alloc->m_type);
+        if (inner == alloc->m_type) {
+            return type;
+        }
+        return ASRUtils::TYPE(ASR::make_Allocatable_t(al, type->base.loc, inner));
+    }
+    if (ASR::is_a<ASR::Pointer_t>(*type)) {
+        ASR::Pointer_t* ptr = ASR::down_cast<ASR::Pointer_t>(type);
+        ASR::ttype_t* inner = clamp_constant_result_extents(al, ptr->m_type);
+        if (inner == ptr->m_type) {
+            return type;
+        }
+        return ASRUtils::TYPE(ASR::make_Pointer_t(al, type->base.loc, inner));
+    }
+    if (ASR::is_a<ASR::String_t>(*type)) {
+        ASR::String_t* str = ASR::down_cast<ASR::String_t>(type);
+        ASR::expr_t* value = str->m_len ? ASRUtils::expr_value(str->m_len) : nullptr;
+        int64_t length = 0;
+        if (value && ASRUtils::extract_value(value, length) && length < 0) {
+            ASR::expr_t* zero = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al,
+                str->m_len->base.loc, 0, ASRUtils::expr_type(str->m_len)));
+            return ASRUtils::TYPE(ASR::make_String_t(al, type->base.loc,
+                str->m_kind, zero, str->m_len_kind, str->m_physical_type));
+        }
+        return type;
+    }
     if (!ASR::is_a<ASR::Array_t>(*type)) {
         return type;
     }
     ASR::Array_t* array = ASR::down_cast<ASR::Array_t>(type);
+    ASR::ttype_t* elem_type = clamp_constant_result_extents(al, array->m_type);
     Vec<ASR::dimension_t> dims;
     dims.reserve(al, array->n_dims);
-    bool clamped = false;
+    bool clamped = (elem_type != array->m_type);
     for (size_t i = 0; i < array->n_dims; i++) {
         ASR::dimension_t dim = array->m_dims[i];
         ASR::expr_t* value = dim.m_length ? ASRUtils::expr_value(dim.m_length) : nullptr;
@@ -15006,7 +15040,7 @@ static ASR::ttype_t* clamp_constant_result_extents(Allocator &al,
     if (!clamped) {
         return type;
     }
-    return ASRUtils::TYPE(ASR::make_Array_t(al, type->base.loc, array->m_type,
+    return ASRUtils::TYPE(ASR::make_Array_t(al, type->base.loc, elem_type,
         dims.p, dims.size(), array->m_physical_type, array->m_memory_space));
 }
 
