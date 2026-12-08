@@ -1776,7 +1776,7 @@ namespace MoveAlloc {
                     ASR::Array_t* arr = ASR::down_cast<ASR::Array_t>(inner);
                     if (ASR::is_a<ASR::String_t>(*arr->m_type)) {
                         ASR::String_t* str_t = ASR::down_cast<ASR::String_t>(arr->m_type);
-                        if (str_t->m_len && ASR::is_a<ASR::Var_t>(*str_t->m_len)) {
+                        if (str_t->m_len && !ASR::is_a<ASR::IntegerConstant_t>(*str_t->m_len)) {
                             ASR::ttype_t* deferred_str = ASRUtils::TYPE(ASR::make_String_t(
                                 al, str_t->base.base.loc, str_t->m_kind, nullptr,
                                 ASR::string_length_kindType::DeferredLength,
@@ -1790,7 +1790,7 @@ namespace MoveAlloc {
                 }
                 else if (ASR::is_a<ASR::String_t>(*inner)) {
                     ASR::String_t* str_t = ASR::down_cast<ASR::String_t>(inner);
-                    if (str_t->m_len && ASR::is_a<ASR::Var_t>(*str_t->m_len)) {
+                    if (str_t->m_len && !ASR::is_a<ASR::IntegerConstant_t>(*str_t->m_len)) {
                         ASR::ttype_t* deferred_str = ASRUtils::TYPE(ASR::make_String_t(
                             al, str_t->base.base.loc, str_t->m_kind, nullptr,
                             ASR::string_length_kindType::DeferredLength,
