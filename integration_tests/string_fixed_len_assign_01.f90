@@ -1,5 +1,7 @@
 module string_fixed_len_assign_01_mod
     implicit none
+    character(len=10) :: mod_s
+    character(len=10), save :: mod_saved
 contains
     subroutine set_short(x)
         character(len=*), intent(inout) :: x
@@ -21,7 +23,7 @@ program string_fixed_len_assign_01
     ! A value assigned to a fixed-length character variable is blank-padded
     ! or truncated to the variable's length, and comparisons blank-pad the
     ! shorter operand.
-    use string_fixed_len_assign_01_mod, only: set_short, get_name, make_short
+    use string_fixed_len_assign_01_mod, only: mod_s, mod_saved, set_short, get_name, make_short
     implicit none
     character(len=10) :: a
     character(len=3) :: b
@@ -49,6 +51,18 @@ program string_fixed_len_assign_01
     call get_name(e)
     if (len(e) /= 10) error stop
     if (e /= "ab") error stop
+    call get_name(mod_s)
+    if (len(mod_s) /= 10) error stop
+    if (mod_s /= "ab") error stop
+    call get_name(mod_saved)
+    if (len(mod_saved) /= 10) error stop
+    if (mod_saved /= "ab") error stop
+    block
+        character(len=10) :: blk_s
+        call get_name(blk_s)
+        if (len(blk_s) /= 10) error stop
+        if (blk_s /= "ab") error stop
+    end block
     if (len(make_short()) /= 5) error stop
     if (make_short() /= "xy") error stop
     select case (c)

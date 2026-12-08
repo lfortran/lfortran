@@ -79,6 +79,8 @@ public:
     // Whether the generated code compares character strings (see
     // visit_StringCompare)
     bool is_string_compare_present = false;
+    // Whether the generated code clamps dynamic character lengths to >= 0
+    bool is_string_len_clamp_present = false;
 
     struct LoweredSectionDim {
         bool is_slice;
@@ -449,16 +451,21 @@ public:
                 sub = format_type(dims, "std::string", v.m_name, use_ref, dummy);
                 ASR::String_t *str_type = ASR::is_a<ASR::String_t>(*v.m_type)
                     ? ASR::down_cast<ASR::String_t>(v.m_type) : nullptr;
-                ASR::symbol_t *owner = ASR::down_cast<ASR::symbol_t>(
-                    v.m_parent_symtab->asr_owner);
-                if (str_type && str_type->m_len && !dummy && !v.m_symbolic_value &&
+                ASR::symbol_t *owner = (v.m_parent_symtab && v.m_parent_symtab->asr_owner &&
+                    ASR::is_a<ASR::symbol_t>(*v.m_parent_symtab->asr_owner))
+                    ? ASR::down_cast<ASR::symbol_t>(v.m_parent_symtab->asr_owner)
+                    : nullptr;
+                if (str_type && str_type->m_len && !dummy &&
+                        !v.m_symbolic_value && !v.m_value &&
                         str_type->m_len_kind == ASR::string_length_kindType::ExpressionLength &&
+                        owner &&
                         (ASR::is_a<ASR::Function_t>(*owner) ||
-                         ASR::is_a<ASR::Program_t>(*owner))) {
-                    // A fixed-length local has its length (blanks) before
+                         ASR::is_a<ASR::Program_t>(*owner) ||
+                         ASR::is_a<ASR::Block_t>(*owner) ||
+                         ASR::is_a<ASR::Module_t>(*owner))) {
+                    // A fixed-length variable has its length (blanks) before
                     // its first assignment, e.g. as a len=* actual argument
-                    this->visit_expr(*str_type->m_len);
-                    sub += " = std::string(" + src + ", ' ')";
+                    sub += " = std::string(" + format_string_length(str_type->m_len) + ", ' ')";
                 }
             } else if (ASR::is_a<ASR::StructType_t>(*v.m_type)) {
                 std::string der_type_name = ASRUtils::symbol_name(v.m_type_declaration);
@@ -486,6 +493,7 @@ public:
                 if (ASR::is_a<ASR::String_t>(*v.m_type) &&
                         ASRUtils::extract_value(ASR::down_cast<ASR::String_t>(
                             v.m_type)->m_len, fixed_len)) {
+                    if (fixed_len < 0) fixed_len = 0;
                     // Blank-pad or truncate the initial value to the length
                     ASR::expr_t *init_value = ASRUtils::expr_value(v.m_symbolic_value);
                     if (init_value && ASR::is_a<ASR::StringConstant_t>(*init_value)) {
@@ -509,6 +517,7 @@ public:
     void visit_TranslationUnit(const ASR::TranslationUnit_t &x) {
         global_scope = x.m_symtab;
         is_string_compare_present = false;
+        is_string_len_clamp_present = false;
         // All loose statements must be converted to a function, so the items
         // must be empty:
         LCOMPILERS_ASSERT(x.n_items == 0);
@@ -625,6 +634,16 @@ static inline int _lfortran_cpp_str_compare(const std::string &a,
 {
     return str_compare(const_cast<char*>(a.data()), a.length(),
                        const_cast<char*>(b.data()), b.length());
+}
+
+)";
+        }
+        if (is_string_len_clamp_present) {
+            head +=
+R"(// Fortran treats a negative character length as 0 (F2018 7.4.4.1)
+static inline std::string::size_type _lfortran_cpp_str_len(int64_t n)
+{
+    return n > 0 ? static_cast<std::string::size_type>(n) : 0;
 }
 
 )";
@@ -1722,8 +1741,7 @@ static inline int _lfortran_cpp_str_compare(const std::string &a,
         this->visit_expr(*x.m_target);
         std::string target = std::move(src);
         if (expression_length) {
-            this->visit_expr(*str_type->m_len);
-            std::string len = std::move(src);
+            std::string len = format_string_length(str_type->m_len);
             BaseCCPPVisitor<ASRToCPPVisitor>::visit_Assignment(x);
             src += indent + target + ".resize(" + len + ", ' ');\n";
         } else {
@@ -1999,6 +2017,20 @@ static inline int _lfortran_cpp_str_compare(const std::string &a,
         return BaseCCPPVisitor<ASRToCPPVisitor>::select_case_compare(lhs, op, rhs, t);
     }
 
+    // Format a Fortran character length expression for std::string(n, ' ') /
+    // resize(n, ' '). Fortran treats negative lengths as 0 (F2018 7.4.4.1),
+    // whereas std::string's unsigned size_type would wrap and throw.
+    std::string format_string_length(ASR::expr_t *len_expr) {
+        int64_t const_len;
+        ASR::expr_t *len_val = ASRUtils::expr_value(len_expr);
+        if (len_val && ASRUtils::extract_value(len_val, const_len)) {
+            if (const_len < 0) const_len = 0;
+            return std::to_string(const_len);
+        }
+        this->visit_expr(*len_expr);
+        is_string_len_clamp_present = true;
+        return "_lfortran_cpp_str_len(" + src + ")";
+    }
     void visit_StringItem(const ASR::StringItem_t& x) {
         this->visit_expr(*x.m_idx);
         std::string idx = std::move(src);
