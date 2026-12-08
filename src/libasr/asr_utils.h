@@ -3643,6 +3643,24 @@ inline int extract_kind(ASR::expr_t* kind_expr, const Location& loc, diag::Diagn
             }
             break;
         }
+        // allow an element of a named constant array (e.g. 'real_kinds(3)')
+        case ASR::exprType::ArrayItem: {
+            ASR::expr_t* kind_value = ASR::down_cast<ASR::ArrayItem_t>(
+                kind_expr)->m_value;
+            if (kind_value &&
+                    ASR::is_a<ASR::IntegerConstant_t>(*kind_value)) {
+                return constant_value_to_int<SemanticAbort>(
+                    ASR::down_cast<ASR::IntegerConstant_t>(kind_value)->m_n,
+                    "kind value", loc, diag);
+            } else {
+                diag.add(diag::Diagnostic(
+                    "Only Integer literals or expressions which "
+                    "reduce to constant Integer are accepted as kind parameters",
+                    diag::Level::Error, diag::Stage::Semantic, {
+                        diag::Label("", {loc})}));
+                throw SemanticAbort();
+            }
+        }
         case ASR::exprType::BitCast: {
             ASR::BitCast_t* kind_bc = ASR::down_cast<ASR::BitCast_t>(kind_expr);
             if (kind_bc->m_value) {
