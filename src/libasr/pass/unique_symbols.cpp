@@ -331,7 +331,14 @@ class SymbolRenameVisitor: public ASR::BaseWalkVisitor<SymbolRenameVisitor> {
     template <typename T>
     void visit_symbols_1(T &x) {
         ASR::symbol_t *sym = ASR::down_cast<ASR::symbol_t>((ASR::asr_t*)&x);
-        if (all_symbols_mangling || should_mangle) {
+        // Direct non-type members of a Struct (components, generic bindings,
+        // operator bindings) are scoped to Struct::m_symtab and are not linker
+        // symbols. Keep them unprefixed like StructMethodDeclaration so
+        // renamed members cannot collide with unrenamed bindings in the same
+        // Struct::m_symtab.
+        ASR::symbol_t *owner = ASRUtils::get_asr_owner(sym);
+        bool in_struct = owner && ASR::is_a<ASR::Struct_t>(*owner);
+        if (!in_struct && (all_symbols_mangling || should_mangle)) {
             sym_to_renamed[sym] = update_name(x.m_name);
         }
         if ( fortran_mangling ) {
@@ -390,10 +397,13 @@ class SymbolRenameVisitor: public ASR::BaseWalkVisitor<SymbolRenameVisitor> {
             ASR::symbol_t *sym = ASR::down_cast<ASR::symbol_t>((ASR::asr_t*)&x);
             mangle_c(sym , std::string(x.m_name));
         }
+        SymbolTable *current_scope_copy = current_scope;
+        current_scope = x.m_symtab;
         for (auto &a : x.m_symtab->get_scope()) {
             this->visit_symbol(*a.second);
         }
         keep_names_of_other_symbols(x.m_symtab);
+        current_scope = current_scope_copy;
     }
 
     void visit_Struct(const ASR::Struct_t &x) {
@@ -429,10 +439,13 @@ class SymbolRenameVisitor: public ASR::BaseWalkVisitor<SymbolRenameVisitor> {
             ASR::symbol_t *sym = ASR::down_cast<ASR::symbol_t>((ASR::asr_t*)&x);
             mangle_c(sym , std::string(x.m_name));
         }
+        SymbolTable *current_scope_copy = current_scope;
+        current_scope = x.m_symtab;
         for (auto &a : x.m_symtab->get_scope()) {
             this->visit_symbol(*a.second);
         }
         keep_names_of_other_symbols(x.m_symtab);
+        current_scope = current_scope_copy;
     }
 
     void visit_AssociateBlock(const ASR::AssociateBlock_t &x) {

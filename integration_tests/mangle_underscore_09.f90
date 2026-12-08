@@ -24,14 +24,16 @@ contains
 end module
 
 program mangle_underscore_09
-    use mangle_underscore_09_m, only: a_t, b_t
+    use mangle_underscore_09_m, only: a_t, b_t, call_f, call_g
     use mangle_underscore_09_ext, only: c_t, d_t
     implicit none
     class(a_t), allocatable :: x
     class(b_t), allocatable :: y
     allocate(c_t :: x)
     allocate(d_t :: y)
-    print *, x%f(), y%g()
+    print *, x%f(), y%g(), call_f(x), call_g(y)
     if (x%f() /= 2) error stop 1
     if (y%g() /= 3) error stop 2
+    if (call_f(x) /= 2) error stop 3
+    if (call_g(y) /= 3) error stop 4
 end program

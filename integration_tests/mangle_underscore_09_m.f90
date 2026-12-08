@@ -19,4 +19,12 @@ contains
         class(b_t), intent(in) :: s
         b_g = 1
     end function
+    integer function call_f(s)
+        class(a_t), intent(in) :: s
+        call_f = s%f()
+    end function
+    integer function call_g(s)
+        class(b_t), intent(in) :: s
+        call_g = s%g()
+    end function
 end module
