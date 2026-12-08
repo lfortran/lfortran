@@ -421,6 +421,9 @@ private:
 public:
     std::map<uint64_t, std::string> fn_unused;
     std::set<const ASR::Module_t*> kept_modules;
+    // Remove only procedures of the modules this translation unit defines a
+    // copy of (Module.weak_definition).
+    bool only_weak_copies = false;
 
     UnusedFunctionsVisitor(Allocator &al) : al{al} { }
 
@@ -442,6 +445,22 @@ public:
     }
 
     void visit_TranslationUnit(const ASR::TranslationUnit_t &x) {
+        if (only_weak_copies) {
+            // The helpers the compiler generated for their procedures, such
+            // as the implementations of intrinsic functions, go with them.
+            std::vector<std::string> to_be_erased;
+            for (auto &item : x.m_symtab->get_scope()) {
+                if (ASR::is_a<ASR::Module_t>(*item.second)
+                        && ASR::down_cast<ASR::Module_t>(item.second)->m_weak_definition) {
+                    visit_symbol(*item.second);
+                } else if (startswith(item.first, "_lcompilers_") && fn_unused.find(
+                        get_hash((ASR::asr_t*)item.second)) != fn_unused.end()) {
+                    to_be_erased.push_back(item.first);
+                }
+            }
+            for (std::string &name : to_be_erased) x.m_symtab->erase_symbol(name);
+            return;
+        }
         remove_unused_fn(x.m_symtab);
     }
     void visit_Program(const ASR::Program_t &x) {
@@ -478,10 +497,40 @@ public:
 
 };
 
+// Whether `unit` defines a copy of a module (Module.weak_definition).
+static bool weak_copy_present(const ASR::TranslationUnit_t &unit) {
+    for (auto &item : unit.m_symtab->get_scope()) {
+        if (ASR::is_a<ASR::Module_t>(*item.second)
+                && ASR::down_cast<ASR::Module_t>(item.second)->m_weak_definition) {
+            return true;
+        }
+    }
+    return false;
+}
+
 void pass_unused_functions(Allocator &al, ASR::TranslationUnit_t &unit,
                            const LCompilers::PassOptions& pass_options) {
     bool always_run = pass_options.always_run;
-    if (is_program_present(unit) || always_run) {
+    bool program_present = is_program_present(unit);
+    if (!program_present && !always_run && weak_copy_present(unit)) {
+        // A translation unit without a program keeps every procedure of the
+        // modules it defines, which other object files may call. A copy of
+        // a module that other object files may define as well only needs
+        // what this translation unit calls: each object file that calls a
+        // procedure of the module has a copy of it, or the program's object
+        // file defines the module.
+        std::set<const ASR::Module_t*> kept_modules =
+            collect_modules_used_by_submodules(unit);
+        for (int i=0; i < 4; i++) {
+            UnusedFunctionsVisitor v(al);
+            v.fn_unused = collect_unused_functions(unit);
+            v.kept_modules = kept_modules;
+            v.only_weak_copies = true;
+            v.visit_TranslationUnit(unit);
+        }
+        return;
+    }
+    if (program_present || always_run) {
         std::set<const ASR::Module_t*> kept_modules =
             collect_modules_used_by_submodules(unit);
         for (int i=0; i < 4; i++)
