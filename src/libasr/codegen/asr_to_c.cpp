@@ -73,7 +73,11 @@ public:
         }
         if( size == 0 ) {
             std::string element_type_str = CUtils::get_c_type_from_ttype_t(element_type);
-            dims = "(" + element_type_str + "*)" + " malloc(sizeof(" + element_type_str + ")" + array_size + ")";
+            if (ASRUtils::is_character(*element_type)) {
+                dims = "(" + element_type_str + "*)" + " calloc(1" + array_size + ", sizeof(" + element_type_str + "))";
+            } else {
+                dims = "(" + element_type_str + "*)" + " malloc(sizeof(" + element_type_str + ")" + array_size + ")";
+            }
             is_fixed_size = false;
             return dims;
         }
@@ -228,6 +232,8 @@ public:
                         v.m_value && ASR::is_a<ASR::ArrayConstant_t>(*v.m_value)) {
                     data_init = " = " + array_constant_initializer(
                         ASR::down_cast<ASR::ArrayConstant_t>(v.m_value));
+                } else if (ASRUtils::is_character(*v_m_type)) {
+                    data_init = " = {0}";
                 }
                 generate_array_decl(sub, force_declare_name, type_name, dims,
                                     encoded_type_name, m_dims, n_dims,
@@ -560,9 +566,14 @@ public:
                         ") is not supported by the C backend, only kind 1 is",
                         v.base.base.loc);
                 }
-                bool is_fixed_size = true;
-                dims = convert_dims_c(n_dims, m_dims, v_m_type, is_fixed_size);
-                sub = format_type_c(dims, "char *", v.m_name, use_ref, dummy);
+                if (is_array) {
+                    convert_variable_decl_util(v, is_array, declare_as_constant, use_ref, dummy,
+                        force_declare, force_declare_name, n_dims, m_dims, v_m_type, dims, sub);
+                } else {
+                    bool is_fixed_size = true;
+                    dims = convert_dims_c(n_dims, m_dims, v_m_type, is_fixed_size);
+                    sub = format_type_c(dims, "char *", v.m_name, use_ref, dummy);
+                }
             } else if (ASR::is_a<ASR::StructType_t>(*v_m_type)) {
                 std::string indent(indentation_level*indentation_spaces, ' ');
                 std::string der_type_name = ASRUtils::symbol_name(
@@ -732,8 +743,8 @@ public:
                 ASR::is_a<ASR::Struct_t>(
                     *ASR::down_cast<ASR::symbol_t>(
                         v.m_parent_symtab->asr_owner));
-            if (dims.empty() &&
-                    ((ASRUtils::is_allocatable(v.m_type) && !is_array) ||
+            if (dims.empty() && !is_array &&
+                    (ASRUtils::is_allocatable(v.m_type) ||
                      ASRUtils::is_character(*v_m_type)) &&
                     v.m_intent == ASRUtils::intent_local &&
                     !v.m_symbolic_value && !do_not_initialize &&
