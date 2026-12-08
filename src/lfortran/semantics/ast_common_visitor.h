@@ -2026,6 +2026,10 @@ public:
     std::map<std::string, std::vector<ASR::Variable_t*>> vars_with_deferred_struct_declaration;
     std::map<std::string, int> assumed_rank_arrays;
     bool is_interface = false;
+    // The assumed-rank selectors (and associate names) of select rank in a
+    // `rank (*)` block, where they are assumed-size and have rank 1 in
+    // `assumed_rank_arrays`.
+    std::set<std::string> assumed_size_selectors;
     std::map<AST::operatorType, std::string> binop2str = {
         {AST::operatorType::Mul, "~mul"},
         {AST::operatorType::Add, "~add"},
@@ -18427,8 +18431,8 @@ public:
                 throw SemanticAbort();
             } else {
                 size_t rank = assumed_rank_arrays[var_name];
-                ASR::ttype_t* new_type = ASRUtils::create_array_type_with_empty_dims(al, rank, ASRUtils::extract_type(root_v_type));
-                root_v_type = new_type;
+                root_v_type = select_rank_view_type(var_name, rank,
+                    ASRUtils::extract_type(root_v_type), loc);
                 n_dims = rank;
             }
         }
@@ -18456,7 +18460,7 @@ public:
             v_Var = ASRUtils::EXPR(ASR::make_Var_t(al, loc, v));
             if (is_assumed_rank) {
                 ASR::expr_t* cast_expr = ASRUtils::EXPR(ASRUtils::make_ArrayPhysicalCast_t_util(al, loc, 
-                    v_Var, ASR::array_physical_typeType::AssumedRankArray, ASR::array_physical_typeType::DescriptorArray, 
+                    v_Var, ASR::array_physical_typeType::AssumedRankArray, select_rank_view_physical_type(root_v_type),
                     root_v_type, nullptr));
                 v_Var = cast_expr;
             }
@@ -21551,14 +21555,16 @@ public:
                 ASRUtils::is_assumed_rank_array(ASRUtils::expr_type(expr))) {
             // In a RANK (n) block of SELECT RANK, the assumed-rank selector
             // is an array of rank n
-            auto rank = assumed_rank_arrays.find(ASRUtils::symbol_name(
-                ASR::down_cast<ASR::Var_t>(expr)->m_v));
+            std::string name = ASRUtils::symbol_name(
+                ASR::down_cast<ASR::Var_t>(expr)->m_v);
+            auto rank = assumed_rank_arrays.find(name);
             if (rank != assumed_rank_arrays.end()) {
-                ASR::ttype_t* array_type = ASRUtils::create_array_type_with_empty_dims(
-                    al, rank->second, ASRUtils::extract_type(ASRUtils::expr_type(expr)));
+                ASR::ttype_t* array_type = select_rank_view_type(name,
+                    rank->second, ASRUtils::extract_type(ASRUtils::expr_type(expr)),
+                    expr->base.loc);
                 expr = ASRUtils::EXPR(ASRUtils::make_ArrayPhysicalCast_t_util(al,
                     expr->base.loc, expr, ASR::array_physical_typeType::AssumedRankArray,
-                    ASR::array_physical_typeType::DescriptorArray, array_type, nullptr));
+                    select_rank_view_physical_type(array_type), array_type, nullptr));
             }
         }
         ASR::asr_t* tmp_copy = tmp;
@@ -22314,24 +22320,13 @@ public:
                     ASR::Variable_t* variable = ASR::down_cast<ASR::Variable_t>(var->m_v);
                     std::string var_name = variable->m_name;
                     if (assumed_rank_arrays.find(var_name) != assumed_rank_arrays.end()) {
-                        // TODO: Use Array Physical Cast to convert assumed rank to descriptor array
                         int rank = assumed_rank_arrays[var_name];
-                        Vec<ASR::dimension_t> dims; dims.reserve(al, rank);
-                        for (int r = 0; r < rank; r++) {
-                            ASR::dimension_t dim;
-                            dim.loc = arg_expr->base.loc;
-                            dim.m_start = nullptr;
-                            dim.m_length = nullptr;
-                            dims.push_back(al, dim);
-                        }
                         ASR::ttype_t* elem_type = ASRUtils::extract_type(ASRUtils::expr_type(temp));
-                        ASR::ttype_t* desc_type = ASRUtils::make_Array_t_util(al, arg_expr->base.loc,
-                            elem_type, dims.p, dims.size(), ASR::abiType::Source, false, 
-                            ASR::array_physical_typeType::DescriptorArray, false, false, true
-                            );
+                        ASR::ttype_t* desc_type = select_rank_view_type(var_name, rank,
+                            elem_type, arg_expr->base.loc);
                         ASR::asr_t* array_cast = ASRUtils::make_ArrayPhysicalCast_t_util(
                             al, arg_expr->base.loc, temp, ASR::array_physical_typeType::AssumedRankArray,
-                            ASR::array_physical_typeType::DescriptorArray, desc_type, nullptr
+                            select_rank_view_physical_type(desc_type), desc_type, nullptr
                         );
                         temp = ASRUtils::EXPR(array_cast);
                     } else if (!(intrinsic_name == "len" || intrinsic_name == "size" || intrinsic_name == "lbound" || intrinsic_name == "ubound" || 
@@ -30731,6 +30726,37 @@ public:
             current_module_dependencies, diag);
     }
 
+    // The type of the assumed-rank selector `name` of select rank, in a
+    // block where it has rank `rank`, in a subscripted reference or as an
+    // intrinsic argument: a descriptor of that rank, but a rank-one
+    // assumed-size array in a `rank (*)` block (F2023 11.1.10.3), whose
+    // lower bound is 1 and upper bound unknown.
+    ASR::ttype_t* select_rank_view_type(const std::string& name,
+            int rank, ASR::ttype_t* elem_type, const Location& loc) {
+        if (assumed_size_selectors.find(name) == assumed_size_selectors.end()) {
+            return ASRUtils::create_array_type_with_empty_dims(al, rank, elem_type);
+        }
+        Vec<ASR::dimension_t> dims;
+        dims.reserve(al, 1);
+        ASR::dimension_t dim;
+        dim.loc = loc;
+        dim.m_start = nullptr;
+        dim.m_length = nullptr;
+        dims.push_back(al, dim);
+        return ASRUtils::make_Array_t_util(al, loc, elem_type, dims.p, dims.size(),
+            ASR::abiType::Source, false,
+            ASR::array_physical_typeType::UnboundedPointerArray, true, true);
+    }
+
+    // The physical type an assumed-rank selector is cast to for the view
+    // `view_type` of it (a scalar in a `rank (0)` block).
+    static ASR::array_physical_typeType select_rank_view_physical_type(
+            ASR::ttype_t* view_type) {
+        return ASRUtils::is_array(view_type) ?
+            ASRUtils::extract_physical_type(view_type) :
+            ASR::array_physical_typeType::DescriptorArray;
+    }
+
     // Inside a `select rank` block the selector is known to have a specific
     // rank, so a reference to it takes part in expressions as a descriptor
     // array of that rank rather than as an assumed rank array. `expr` is
@@ -32077,16 +32103,17 @@ public:
                     ASR::down_cast<ASR::Var_t>(expr)->m_v);
                 auto it = assumed_rank_arrays.find(var_name);
                 if (it != assumed_rank_arrays.end()) {
-                    size_t rank = it->second;
+                    // In a `rank (*)` block the actual is a rank-one
+                    // assumed-size array, which an assumed-rank dummy
+                    // receives as such (F2023 8.5.8.7, 11.1.10.3).
                     ASR::ttype_t* elem_type = ASRUtils::extract_type(
                         ASRUtils::expr_type(expr));
-                    ASR::ttype_t* new_type =
-                        ASRUtils::create_array_type_with_empty_dims(
-                            al, rank, elem_type);
+                    ASR::ttype_t* new_type = select_rank_view_type(var_name,
+                        it->second, elem_type, expr->base.loc);
                     expr = ASRUtils::EXPR(ASRUtils::make_ArrayPhysicalCast_t_util(
                         al, expr->base.loc, expr,
                         ASR::array_physical_typeType::AssumedRankArray,
-                        ASR::array_physical_typeType::DescriptorArray,
+                        select_rank_view_physical_type(new_type),
                         new_type, nullptr));
                 }
             }

@@ -7,7 +7,7 @@ One branch of a `select rank` construct.
 ### Syntax
 
 ```text
-rank_stmt = RankExpr(expr rank, stmt* body)
+rank_stmt = RankExpr(expr rank, stmt* body) | RankStar(stmt* body)
 ```
 
 ### Arguments
@@ -20,7 +20,7 @@ None.
 
 ## Description
 
-There is one constructor, **RankExpr**:
+**RankExpr** is a `rank (n)` branch:
 
 | Argument | Description |
 |----------|-------------|
@@ -28,7 +28,17 @@ There is one constructor, **RankExpr**:
 | `body` | the statements of the branch. |
 
 Inside the branch the assumed-rank selector has that rank, so it can be
-indexed and sectioned.
+indexed and sectioned. It never matches an assumed-size selector.
+
+**RankStar** is a `rank (*)` branch:
+
+| Argument | Description |
+|----------|-------------|
+| `body` | the statements of the branch. |
+
+It matches an assumed-size selector, whose descriptor has the extent -1 in
+its last dimension, and is tested before every **RankExpr**. Inside the
+branch the selector is a rank-one assumed-size array.
 
 ## Examples
 

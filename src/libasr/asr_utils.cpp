@@ -13728,7 +13728,14 @@ ASR::symbol_t* import_struct_sym_as_external(Allocator& al,
 ASR::asr_t* make_ArrayPhysicalCast_t_util(Allocator &al, const Location &a_loc,
     ASR::expr_t* a_arg, ASR::array_physical_typeType a_old, ASR::array_physical_typeType a_new,
     ASR::ttype_t* a_type, ASR::expr_t* a_value) {
-    if( ASR::is_a<ASR::ArrayPhysicalCast_t>(*a_arg) ) {
+    // A cast of a cast is folded into one cast of the original array, except
+    // for a cast of an assumed-rank array to an assumed-size array (the
+    // selector of a `rank (*)` block, F2023 11.1.10.3): its shape is not the
+    // shape in the assumed-rank descriptor, so it must be kept.
+    if( ASR::is_a<ASR::ArrayPhysicalCast_t>(*a_arg) &&
+        !(ASR::down_cast<ASR::ArrayPhysicalCast_t>(a_arg)->m_old ==
+            ASR::array_physical_typeType::AssumedRankArray &&
+          ASRUtils::is_assumed_size_array(ASRUtils::expr_type(a_arg))) ) {
         ASR::ArrayPhysicalCast_t* a_arg_ = ASR::down_cast<ASR::ArrayPhysicalCast_t>(a_arg);
         a_arg = a_arg_->m_arg;
         a_old = ASRUtils::extract_physical_type(ASRUtils::expr_type(a_arg_->m_arg));
