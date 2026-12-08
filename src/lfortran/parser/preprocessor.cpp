@@ -677,6 +677,10 @@ CPreprocessor::CPreprocessor(CompilerOptions &compiler_options)
     macro_definitions["__DATE__"] = md;
     md.expansion = "\"" + format_time(tm) + "\"";
     macro_definitions["__TIME__"] = md;
+    if (compiler_options.openmp) {
+        md.expansion = "201511";
+        macro_definitions["_OPENMP"] = md;
+    }
     // After the predefined macros, which -U can undefine
     for (const CPreprocessorMacroOption &option
             : compiler_options.c_preprocessor_macro_options) {
