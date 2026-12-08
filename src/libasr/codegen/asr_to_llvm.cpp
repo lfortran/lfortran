@@ -17783,15 +17783,83 @@ public:
                 return;
             }
 
+            // Shared helper to unwrap a DescriptorArray target into its raw data
+            // pointer (and optionally descriptor pointer / LLVM array type).
+            struct DescriptorTargetInfo {
+                llvm::Value* data_ptr = nullptr;
+                llvm::Value* desc_ptr = nullptr;
+                llvm::Type* arr_type = nullptr;
+                bool is_descriptor = false;
+            };
+            auto unwrap_descriptor_target = [&](ASR::expr_t* target_expr,
+                                                ASR::ttype_t* target_type,
+                                                llvm::Value* target_val,
+                                                llvm::Type* elem_llvm_type = nullptr) -> DescriptorTargetInfo {
+                DescriptorTargetInfo info;
+                info.data_ptr = target_val;
+                ASR::ttype_t* unwrapped =
+                    ASRUtils::type_get_past_allocatable_pointer(target_type);
+                // The characters of a descriptor string array are behind its string descriptor
+                bool is_descriptor_string_tgt = ASRUtils::is_array_of_strings(target_type) &&
+                    ASRUtils::get_string_type(target_type)->m_physical_type ==
+                        ASR::string_physical_typeType::DescriptorString &&
+                    !ASRUtils::is_inline_character_struct_member(target_expr);
+                if (ASR::is_a<ASR::Array_t>(*unwrapped)) {
+                    ASR::Array_t* tgt_arr = ASR::down_cast<ASR::Array_t>(unwrapped);
+                    if (tgt_arr->m_physical_type ==
+                            ASR::array_physical_typeType::DescriptorArray) {
+                        info.is_descriptor = true;
+                        bool created_alloca = false;
+                        if (!target_val->getType()->isPointerTy()) {
+                            llvm::Value* alloca_ = llvm_utils->CreateAlloca(
+                                target_val->getType(), nullptr, "transfer_dest");
+                            builder->CreateStore(target_val, alloca_);
+                            target_val = alloca_;
+                            created_alloca = true;
+                        }
+                        if (elem_llvm_type == nullptr) {
+                            elem_llvm_type = llvm_utils->get_type_from_ttype_t_util(
+                                target_expr, ASRUtils::extract_type(target_type),
+                                module.get());
+                        }
+                        info.arr_type = arr_descr->get_array_type(
+                            target_expr, unwrapped, elem_llvm_type, false);
+                        // Handle extra indirection for allocatable/pointer members.
+                        // Skip when we created an alloca from a loaded struct value:
+                        // the alloca already points to the descriptor, so dereferencing
+                        // through the allocatable pointer would double-dereference.
+                        if (LLVM::is_llvm_pointer(*target_type) && !created_alloca) {
+                            target_val = builder->CreateLoad(
+                                info.arr_type->getPointerTo(), target_val);
+                        }
+                        info.desc_ptr = target_val;
+                        if (is_descriptor_string_tgt) {
+                            info.data_ptr = llvm_utils->get_stringArray_data(
+                                target_type, info.desc_ptr);
+                        } else {
+                            llvm::Value* data_ptr_ptr = arr_descr->get_pointer_to_data(
+                                info.arr_type, info.desc_ptr);
+                            info.data_ptr = builder->CreateLoad(
+                                elem_llvm_type->getPointerTo(), data_ptr_ptr);
+                        }
+                    } else if (is_descriptor_string_tgt) {
+                        info.data_ptr = llvm_utils->get_stringArray_data(
+                            target_type, target_val);
+                    }
+                }
+                return info;
+            };
+
             // Whole-array BitCast from a non-string scalar source to a
             // contiguous non-character array target (e.g., transfer(struct,
             // int_array), transfer(complex, int_array), transfer(int64,
-            // int32_array)). Lower as a bounded memcpy of min(src_bytes,
+            // int32_array)). Lower as a bounded memmove of min(src_bytes,
             // dest_bytes) bytes.
             ASR::ttype_t* bc_src_type = ASRUtils::expr_type(bc->m_source);
             ASR::ttype_t* bc_tgt_type = ASRUtils::expr_type(x.m_target);
             if (!ASRUtils::is_array(bc_src_type) &&
                 !ASRUtils::is_string_only(bc_src_type) &&
+                ASRUtils::is_array(bc->m_type) &&
                 ASRUtils::is_array(bc_tgt_type) &&
                 !ASRUtils::is_character(*ASRUtils::extract_type(bc_tgt_type))) {
                 ASR::expr_t* tgt_expr =
@@ -17826,40 +17894,12 @@ public:
                 is_assignment_target = is_assignment_target_copy;
                 llvm::Value* dest_ptr = tmp;
 
-                ASR::ttype_t* tgt_unwrapped =
-                    ASRUtils::type_get_past_allocatable_pointer(tgt_type);
                 llvm::Type* llvm_tgt_elem_type =
                     llvm_utils->get_type_from_ttype_t_util(
                         tgt_expr, ASRUtils::extract_type(tgt_type), module.get());
-                llvm::Value* dest_desc = nullptr;
-                llvm::Type* llvm_tgt_arr_type = nullptr;
-                bool is_descriptor_tgt = false;
-                if (ASR::is_a<ASR::Array_t>(*tgt_unwrapped)) {
-                    ASR::Array_t* tgt_arr = ASR::down_cast<ASR::Array_t>(tgt_unwrapped);
-                    if (tgt_arr->m_physical_type ==
-                            ASR::array_physical_typeType::DescriptorArray) {
-                        is_descriptor_tgt = true;
-                        bool created_alloca = false;
-                        if (!dest_ptr->getType()->isPointerTy()) {
-                            llvm::Value* alloca_ = llvm_utils->CreateAlloca(
-                                dest_ptr->getType(), nullptr, "transfer_dest");
-                            builder->CreateStore(dest_ptr, alloca_);
-                            dest_ptr = alloca_;
-                            created_alloca = true;
-                        }
-                        llvm_tgt_arr_type = arr_descr->get_array_type(
-                            tgt_expr, tgt_unwrapped, llvm_tgt_elem_type, false);
-                        if (LLVM::is_llvm_pointer(*tgt_type) && !created_alloca) {
-                            dest_ptr = builder->CreateLoad(
-                                llvm_tgt_arr_type->getPointerTo(), dest_ptr);
-                        }
-                        dest_desc = dest_ptr;
-                        dest_ptr = arr_descr->get_pointer_to_data(
-                            llvm_tgt_arr_type, dest_desc);
-                        dest_ptr = builder->CreateLoad(
-                            llvm_tgt_elem_type->getPointerTo(), dest_ptr);
-                    }
-                }
+                DescriptorTargetInfo dest_info = unwrap_descriptor_target(
+                    tgt_expr, tgt_type, dest_ptr, llvm_tgt_elem_type);
+                dest_ptr = dest_info.data_ptr;
 
                 llvm::Type* i64_ty = llvm::Type::getInt64Ty(context);
                 uint64_t tgt_elem_bytes =
@@ -17874,15 +17914,16 @@ public:
                         zero_i64, size_val);
                     dest_nbytes = builder->CreateMul(
                         size_val, llvm::ConstantInt::get(i64_ty, tgt_elem_bytes));
-                } else if (is_descriptor_tgt && dest_desc && llvm_tgt_arr_type) {
+                } else if (dest_info.is_descriptor && dest_info.desc_ptr &&
+                           dest_info.arr_type) {
                     llvm::Value* num_elems = llvm_utils->arr_api->get_array_size(
-                        llvm_tgt_arr_type, dest_desc, nullptr, 4);
+                        dest_info.arr_type, dest_info.desc_ptr, nullptr, 8);
                     dest_nbytes = builder->CreateMul(
-                        builder->CreateZExtOrTrunc(num_elems, i64_ty),
+                        num_elems,
                         llvm::ConstantInt::get(i64_ty, tgt_elem_bytes));
                 } else {
                     int64_t tgt_n = ASRUtils::get_fixed_size_of_array(tgt_type);
-                    if (tgt_n > 0) {
+                    if (tgt_n >= 0) {
                         dest_nbytes = llvm::ConstantInt::get(
                             i64_ty, static_cast<uint64_t>(tgt_n) * tgt_elem_bytes);
                     } else {
@@ -17914,7 +17955,7 @@ public:
                     src_ptr, llvm::Type::getInt8Ty(context)->getPointerTo());
                 llvm::Value* dest_i8 = builder->CreateBitCast(
                     dest_ptr, llvm::Type::getInt8Ty(context)->getPointerTo());
-                builder->CreateMemCpy(
+                builder->CreateMemMove(
                     dest_i8, llvm::MaybeAlign(1),
                     src_i8, llvm::MaybeAlign(1),
                     nbytes);
@@ -18004,46 +18045,8 @@ public:
                 llvm::Value* dest_ptr = tmp;
 
                 // Extract data pointer from descriptor target arrays
-                ASR::ttype_t* bc_tgt_type_unwrapped = ASRUtils::type_get_past_allocatable_pointer(bc_tgt_type);
-                // The characters of a descriptor string array are behind its string descriptor
-                bool is_descriptor_string_tgt = ASRUtils::is_array_of_strings(bc_tgt_type) &&
-                    ASRUtils::get_string_type(bc_tgt_type)->m_physical_type ==
-                        ASR::string_physical_typeType::DescriptorString &&
-                    !ASRUtils::is_inline_character_struct_member(x.m_target);
-                if (ASR::is_a<ASR::Array_t>(*bc_tgt_type_unwrapped)) {
-                    ASR::Array_t* tgt_arr = ASR::down_cast<ASR::Array_t>(bc_tgt_type_unwrapped);
-                    if (tgt_arr->m_physical_type == ASR::array_physical_typeType::DescriptorArray) {
-                        bool created_alloca = false;
-                        if (!dest_ptr->getType()->isPointerTy()) {
-                            llvm::Value* alloca_ = llvm_utils->CreateAlloca(
-                                dest_ptr->getType(), nullptr, "transfer_dest");
-                            builder->CreateStore(dest_ptr, alloca_);
-                            dest_ptr = alloca_;
-                            created_alloca = true;
-                        }
-                        llvm::Type* llvm_tgt_elem_type = llvm_utils->get_type_from_ttype_t_util(
-                            x.m_target, ASRUtils::extract_type(bc_tgt_type), module.get());
-                        llvm::Type* llvm_tgt_arr_type = arr_descr->get_array_type(
-                            x.m_target, bc_tgt_type_unwrapped,
-                            llvm_tgt_elem_type, false);
-                        // Handle extra indirection for allocatable/pointer members.
-                        // Skip when we created an alloca from a loaded struct value:
-                        // the alloca already points to the descriptor, so dereferencing
-                        // through the allocatable pointer would double-dereference.
-                        if (LLVM::is_llvm_pointer(*bc_tgt_type) && !created_alloca) {
-                            dest_ptr = builder->CreateLoad(llvm_tgt_arr_type->getPointerTo(), dest_ptr);
-                        }
-                        if (is_descriptor_string_tgt) {
-                            dest_ptr = llvm_utils->get_stringArray_data(bc_tgt_type, dest_ptr);
-                        } else {
-                            dest_ptr = arr_descr->get_pointer_to_data(llvm_tgt_arr_type, dest_ptr);
-                            dest_ptr = builder->CreateLoad(
-                                llvm_tgt_elem_type->getPointerTo(), dest_ptr);
-                        }
-                    } else if (is_descriptor_string_tgt) {
-                        dest_ptr = llvm_utils->get_stringArray_data(bc_tgt_type, dest_ptr);
-                    }
-                }
+                dest_ptr = unwrap_descriptor_target(
+                    x.m_target, bc_tgt_type, dest_ptr).data_ptr;
 
                 llvm::Value* src_i8 = builder->CreateBitCast(
                     src_ptr, llvm::Type::getInt8Ty(context)->getPointerTo());

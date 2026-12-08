@@ -3127,14 +3127,13 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
                         make_Integer_t, 1, get_index_kind(), loc),
                     idx_type, nullptr));
             }
-            ASR::ttype_t* int32_type = ASRUtils::TYPE(
-                ASR::make_Integer_t(al, loc, 4));
             Vec<ASR::dimension_t> alloc_dims;
             alloc_dims.reserve(al, 1);
             ASR::dimension_t alloc_dim;
             alloc_dim.loc = loc;
-            alloc_dim.m_start = ASRUtils::EXPR(
-                ASR::make_IntegerConstant_t(al, loc, 1, int32_type));
+            alloc_dim.m_start = make_ConstantWithKind(
+                make_IntegerConstant_t, make_Integer_t, 1,
+                get_index_kind(), loc);
             alloc_dim.m_length = len_expr;
             alloc_dims.push_back(al, alloc_dim);
             Vec<ASR::alloc_arg_t> alloc_args;
@@ -3232,6 +3231,9 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
     // generic lowering.
     bool lower_character_bitcast(const ASR::Assignment_t& x,
             ASR::BitCast_t* bc, const Location& loc) {
+        if( !ASRUtils::is_array(bc->m_type) ) {
+            return false;
+        }
         ASR::expr_t* target = ASRUtils::get_past_array_physical_cast(
             const_cast<ASR::expr_t*>(x.m_target));
         if( !ASR::is_a<ASR::Var_t>(*target) &&
@@ -4023,13 +4025,13 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
             ASR::BitCast_t* bc = ASR::down_cast<ASR::BitCast_t>(xx.m_value);
             ASR::ttype_t* src_type = ASRUtils::expr_type(bc->m_source);
 
-            if (lower_character_bitcast(x, bc, loc)) {
-                return;
-            }
-
             if (is_scalar_to_array_bitcast(bc)) {
                 pass_result.push_back(al,
                     const_cast<ASR::stmt_t*>(&(x.base)));
+                return;
+            }
+
+            if (lower_character_bitcast(x, bc, loc)) {
                 return;
             }
 

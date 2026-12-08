@@ -8,6 +8,10 @@ program transfer_51
         integer :: a, b
     end type pair
 
+    type, extends(pair) :: triple
+        integer :: c
+    end type triple
+
     type :: payload
         real(8), allocatable :: y(:)
     end type payload
@@ -16,9 +20,11 @@ program transfer_51
         type(payload), pointer :: p
     end type wrap
 
-    type(pair) :: p, p2
+    type(pair) :: p, p2, pt(1)
+    type(triple) :: tr
     type(wrap) :: w, w2
-    integer :: bits(2), lb(-1:0), sec(4), small_bits(1), big_bits(3)
+    integer :: bits(2), lb(-1:0), sec(4), small_bits(1), big_bits(3), zero_bits(0)
+    integer :: n_sz
     integer, allocatable :: abits(:)
     integer(c_int) :: wbits(2)
     complex(4) :: z, z2
@@ -103,6 +109,32 @@ program transfer_51
     elem(2) = transfer(x8, 0_4)
     if (elem(1) /= 0 .or. elem(2) /= first_half) error stop 17
 
+    ! 11. Scalar-result transfer broadcast to an array target
+    bits = 0
+    bits = transfer(x8, 0_4)
+    if (bits(1) /= first_half .or. bits(2) /= first_half) error stop 20
+
+    ! 12. Overlapping source and destination (memmove safety)
+    pt(1) = pair(3, 4)
+    pt = transfer(pt(1), pt)
+    if (pt(1)%a /= 3 .or. pt(1)%b /= 4) error stop 21
+
+    ! 13. Zero-length fixed-size target with SIZE=0
+    zero_bits = transfer(p, [0], 0)
+    if (size(zero_bits) /= 0) error stop 22
+
+    ! 14. Runtime SIZE= into strided section (allocatable temporary path)
+    n_sz = 2
+    sec = [99, 88, 77, 66]
+    sec(1:4:2) = transfer(p, [0], n_sz)
+    if (sec(1) /= 1 .or. sec(2) /= 88 .or. sec(3) /= 2 .or. sec(4) /= 66) error stop 23
+
+    ! 15. Extended derived type source passed as an expression
+    tr%a = 10
+    tr%b = 20
+    tr%c = 30
+    call check_triple(transfer(tr, [0]))
+
     print *, "ok"
 contains
     subroutine fill_assumed(src, dst)
@@ -116,4 +148,10 @@ contains
         if (size(arr) /= 2) error stop 18
         if (arr(1) /= 1 .or. arr(2) /= 2) error stop 19
     end subroutine check_arr
+
+    subroutine check_triple(arr)
+        integer, intent(in) :: arr(:)
+        if (size(arr) /= 3) error stop 24
+        if (arr(1) /= 10 .or. arr(2) /= 20 .or. arr(3) /= 30) error stop 25
+    end subroutine check_triple
 end program transfer_51
