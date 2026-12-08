@@ -1459,8 +1459,8 @@ bool set_allocation_size(
                     break;
                 }
             }
-            size_t n_dims = ASRUtils::get_fixed_size_of_array(
-                ASRUtils::expr_type(array_reshape_t->m_shape));
+            size_t n_dims = ASRUtils::extract_n_dims_from_ttype(
+                array_reshape_t->m_type);
             allocate_dims.reserve(al, n_dims);
             ASRUtils::ASRBuilder b(al, array_reshape_t->base.base.loc);
             for( size_t i = 0; i < n_dims; i++ ) {

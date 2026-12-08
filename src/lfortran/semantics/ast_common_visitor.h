@@ -22749,17 +22749,24 @@ public:
         ASR::array_physical_typeType array_physical_type = ASRUtils::extract_physical_type(
                                                             ASRUtils::expr_type(array));
         ASR::ttype_t* shape_type = ASRUtils::expr_type(newshape);
-        ASR::array_physical_typeType shape_physical_type = ASRUtils::extract_physical_type(shape_type);
-        if (shape_physical_type != ASR::array_physical_typeType::FixedSizeArray){
+        int64_t newshape_size = -1;
+        ASR::expr_t* newshape_unwrapped = ASRUtils::get_past_array_physical_cast(newshape);
+        if (ASR::is_a<ASR::ArraySection_t>(*newshape_unwrapped)) {
+            newshape_size = ASRUtils::get_fixed_size_of_ArraySection(
+                ASR::down_cast<ASR::ArraySection_t>(newshape_unwrapped));
+        } else {
+            newshape_size = ASRUtils::get_fixed_size_of_array(shape_type);
+        }
+        if (newshape_size < 0) {
             diag.add(Diagnostic("`shape` array in reshape intrinsic should be of constant size",
                             Level::Error, Stage::Semantic, {Label("not a constant size array", {newshape->base.loc})}));
             throw SemanticAbort();
         }
         // the size (i.e. number of elements) of 'newshape' array determines
         // the dimension size of 'ArrayReshape'
-        ASR::Array_t* newshape_array_type = ASR::down_cast<ASR::Array_t>(ASRUtils::expr_type(newshape));
-        LCOMPILERS_ASSERT_MSG(newshape_array_type->n_dims == 1, "newshape must be a 1D array");
-        size_t newshape_dims = ASR::down_cast<ASR::IntegerConstant_t>(newshape_array_type->m_dims[0].m_length)->m_n;
+        LCOMPILERS_ASSERT_MSG(ASRUtils::extract_n_dims_from_ttype(shape_type) == 1,
+            "newshape must be a 1D array");
+        size_t newshape_dims = static_cast<size_t>(newshape_size);
         ASR::ttype_t* arr_element_type = ASRUtils::extract_type(ASRUtils::expr_type(array));
 
         ASR::ttype_t* reshape_ttype = ASRUtils::TYPE(ASR::make_Array_t(al, arr_element_type->base.loc, arr_element_type,
