@@ -2026,7 +2026,15 @@ ASR::expr_t* create_and_allocate_temporary_variable_for_array(
         current_body->push_back(al, ASRUtils::STMT(ASR::make_Associate_t(
             al, loc, array_var_temporary, array_expr, ASR::pointer_bounds_formType::NoPointerBounds)));
     } else {
-        insert_allocate_stmt_for_array(al, array_var_temporary, allocate_size_reference, current_body);
+        // An unlimited polymorphic temporary has no declared type to be
+        // allocated with. Its assignment allocates it instead (array_op),
+        // with the dynamic type and shape of the value (F2018 10.2.1.3).
+        bool allocate_on_assignment = ASRUtils::is_allocatable(array_var_temporary) &&
+            ASRUtils::is_unlimited_polymorphic_type(
+                ASRUtils::expr_type(array_var_temporary));
+        if( !allocate_on_assignment ) {
+            insert_allocate_stmt_for_array(al, array_var_temporary, allocate_size_reference, current_body);
+        }
         bool is_array_assumed_rank = ASR::is_a<ASR::ArrayPhysicalCast_t>(*array_expr) && ASR::down_cast<ASR::ArrayPhysicalCast_t>(array_expr)->m_old == ASR::array_physical_typeType::AssumedRankArray;
         if (!is_array_assumed_rank) {
             array_expr = ASRUtils::get_past_array_physical_cast(array_expr);
@@ -2056,8 +2064,10 @@ ASR::expr_t* create_and_allocate_temporary_variable_for_array(
             exprs_with_target[array_expr] = std::make_pair(array_expr_ptr, targetType::GeneratedTarget);
             array_expr = array_expr_ptr;
         }
-        current_body->push_back(al, ASRUtils::STMT(make_Assignment_t_util(
-            al, loc, array_var_temporary, array_expr, nullptr, exprs_with_target)));
+        ASR::stmt_t* assignment = ASRUtils::STMT(make_Assignment_t_util(
+            al, loc, array_var_temporary, array_expr, nullptr, exprs_with_target));
+        ASR::down_cast<ASR::Assignment_t>(assignment)->m_realloc_lhs = allocate_on_assignment;
+        current_body->push_back(al, assignment);
     }
     return array_var_temporary;
 }
