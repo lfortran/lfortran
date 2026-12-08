@@ -4223,7 +4223,7 @@ PyMODINIT_FUNC PyInit_lpython_module_)" + fn_name + R"((void) {
 
     void visit_GoToTarget(const ASR::GoToTarget_t &x) {
         std::string goto_c_name = "__c__goto__" + std::string(x.m_name);
-        src = goto_c_name + ":\n";
+        src = goto_c_name + ": ;\n";
     }
 
     void visit_Stop(const ASR::Stop_t &x) {
