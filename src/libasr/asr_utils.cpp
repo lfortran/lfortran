@@ -1802,7 +1802,7 @@ ASR::Module_t* load_module(Allocator &al, SymbolTable *symtab,
     mod2->m_symtab->parent = symtab;
     mod2->m_loaded_from_mod = true;
     if ( is_module_defined_separately(*mod2, generate_object_code)
-            && !startswith(mod2->m_name, "lfortran_intrinsic") ) {
+            && !is_header_only_runtime_module(*mod2) ) {
         mod2->m_symtab->mark_all_variables_external(al);
     }
     LCOMPILERS_ASSERT(symtab->resolve_symbol(module_name));
@@ -1861,7 +1861,7 @@ ASR::Module_t* load_module(Allocator &al, SymbolTable *symtab,
                 mod2->m_symtab->parent = symtab;
                 mod2->m_loaded_from_mod = true;
                 if ( is_module_defined_separately(*mod2, generate_object_code)
-                        && !startswith(mod2->m_name, "lfortran_intrinsic") ) {
+                        && !is_header_only_runtime_module(*mod2) ) {
                     mod2->m_symtab->mark_all_variables_external(al);
                 }
                 rerun = true;
@@ -2322,16 +2322,21 @@ Result<ASR::TranslationUnit_t*, ErrorMessage> find_and_load_module(Allocator &al
                                                 LCompilers::LocationManager &lm) {
     std::filesystem::path runtime_library_dir { pass_options.runtime_library_dir };
     std::filesystem::path filename {msym + ".mod"};
-    std::vector<std::filesystem::path> mod_files_dirs;
+    std::vector<std::pair<std::filesystem::path, bool>> mod_files_dirs;
 
-    mod_files_dirs.push_back( runtime_library_dir );
-    mod_files_dirs.push_back( pass_options.mod_files_dir );
-    mod_files_dirs.insert(mod_files_dirs.end(),
-                          pass_options.include_dirs.begin(),
-                          pass_options.include_dirs.end());
+    if (intrinsic) {
+        mod_files_dirs.push_back({runtime_library_dir, true});
+    }
+    mod_files_dirs.push_back({pass_options.mod_files_dir, false});
+    for (const auto &inc : pass_options.include_dirs) {
+        mod_files_dirs.push_back({inc, false});
+    }
+    if (!intrinsic && !runtime_library_dir.empty()) {
+        mod_files_dirs.push_back({runtime_library_dir, true});
+    }
 
     bool found_empty_mod = false;
-    for (auto path : mod_files_dirs) {
+    for (const auto &[path, from_runtime_dir] : mod_files_dirs) {
         std::string modfile;
         std::filesystem::path full_path = path / filename;
         if (read_file(full_path.string(), modfile)) {
@@ -2349,6 +2354,12 @@ Result<ASR::TranslationUnit_t*, ErrorMessage> find_and_load_module(Allocator &al
                             pass_options.c_long_double_kind,
                             pass_options.c_pointer_kind);
                     }
+                } else if (from_runtime_dir) {
+                    // Compiler-provided runtime module (e.g. omp_lib) loaded
+                    // from the runtime library directory without a separate
+                    // object file. Record provenance on the Module node without
+                    // altering its procedures' ABIs (which may be BindC).
+                    extract_module(*asr)->m_intrinsic = true;
                 }
                 return asr;
             } else {
@@ -2359,7 +2370,7 @@ Result<ASR::TranslationUnit_t*, ErrorMessage> find_and_load_module(Allocator &al
 
     if (found_empty_mod) {
         std::string smod_suffix = "@" + msym + ".smod";
-        for (auto &path : mod_files_dirs) {
+        for (const auto &[path, from_runtime_dir] : mod_files_dirs) {
             std::filesystem::path search_dir = path.empty() ? std::filesystem::path(".") : path;
             if (!std::filesystem::is_directory(search_dir)) continue;
             for (auto &entry : std::filesystem::directory_iterator(search_dir)) {
@@ -2374,6 +2385,8 @@ Result<ASR::TranslationUnit_t*, ErrorMessage> find_and_load_module(Allocator &al
                             ASR::TranslationUnit_t* asr = res.result;
                             if (intrinsic) {
                                 set_intrinsic(asr);
+                            } else if (from_runtime_dir) {
+                                extract_module(*asr)->m_intrinsic = true;
                             }
                             return asr;
                         } else {
