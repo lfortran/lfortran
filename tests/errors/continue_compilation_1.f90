@@ -6164,3 +6164,15 @@ subroutine cc1_c_associated_invalid_arguments()
     print *, c_associated(cc1_ca_p, cc1_ca_x)  ! {Error} the 'c_ptr_2' argument of 'c_associated' must be a scalar of the type of 'c_ptr_1', type(c_ptr), found real(4)
     print *, c_associated(cc1_ca_p, null())  ! {Error} NULL() is not permitted as the C_PTR_2= argument to 'c_associated'
 end subroutine
+
+! A name in a PUBLIC or PRIVATE statement must be an entity of the module (#17799).
+module cc1_access_stmt_undeclared_m
+    implicit none
+    private
+    public :: cc1_asu_missing  ! {Error} 'cc1_asu_missing' in a public statement is not declared in module 'cc1_access_stmt_undeclared_m'
+    public :: cc1_asu_sub
+    private :: cc1_asu_also_missing  ! {Error} 'cc1_asu_also_missing' in a private statement is not declared in module 'cc1_access_stmt_undeclared_m'
+contains
+    subroutine cc1_asu_sub()
+    end subroutine
+end module
