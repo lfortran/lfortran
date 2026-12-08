@@ -8702,6 +8702,23 @@ LFORTRAN_API void _lfortran_strcpy_alloc(
     }
 }
 
+LFORTRAN_API void _lfortran_strcpy_c_alloc(
+    lfortran_allocator_t* al, char** lhs, int64_t lhs_len,
+    bool is_deferred, const char* rhs) {
+    int64_t rhs_len = (rhs != NULL) ? (int64_t)strlen(rhs) : 0;
+    int64_t target_len = is_deferred ? rhs_len : (lhs_len < 0 ? 0 : lhs_len);
+    char* buf = (char*)ALLOCATOR_ALLOC(al, (size_t)(target_len + 1));
+    int64_t copy_len = rhs_len < target_len ? rhs_len : target_len;
+    if (copy_len > 0) {
+        memcpy(buf, rhs, (size_t)copy_len);
+    }
+    if (copy_len < target_len) {
+        memset(buf + copy_len, ' ', (size_t)(target_len - copy_len));
+    }
+    buf[target_len] = '\0';
+    *lhs = buf;
+}
+
 LFORTRAN_API char* _lfortran_str_convert_kind(
     lfortran_allocator_t* al,
     const char* src, int64_t src_len,

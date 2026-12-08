@@ -420,7 +420,18 @@ class CCPPDSUtils {
                 }
                 case ASR::ttypeType::String : {
                     if (is_c) {
-                        result = "_lfortran_strcpy(&" + target + ", " + value + ", 1);";
+                        ASR::String_t* str_type = ASR::down_cast<ASR::String_t>(t);
+                        int64_t const_len = 0;
+                        if (str_type->m_len_kind == ASR::string_length_kindType::ExpressionLength &&
+                                str_type->m_len != nullptr &&
+                                ASRUtils::extract_value(str_type->m_len, const_len)) {
+                            result = "_lfortran_strcpy_c_alloc(_lfortran_get_default_allocator(), &"
+                                + target + ", (int64_t)(" + std::to_string(const_len)
+                                + "), false, " + value + ");";
+                        } else {
+                            result = "_lfortran_strcpy_c_alloc(_lfortran_get_default_allocator(), &"
+                                + target + ", (int64_t)(0), true, " + value + ");";
+                        }
                     } else {
                         result = target + " = " + value  + ";";
                     }

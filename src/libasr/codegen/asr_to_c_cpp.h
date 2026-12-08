@@ -2295,6 +2295,30 @@ PyMODINIT_FUNC PyInit_lpython_module_)" + fn_name + R"((void) {
                     } else {
                         src += alloc + indent + c_ds_api->get_deepcopy(m_target_type, value, target) + "\n";
                     }
+                } else if (!ASRUtils::is_array(m_target_type) &&
+                        ASR::is_a<ASR::String_t>(
+                            *ASRUtils::type_get_past_allocatable_pointer(m_target_type))) {
+                    ASR::String_t* target_str = ASR::down_cast<ASR::String_t>(
+                        ASRUtils::type_get_past_allocatable_pointer(m_target_type));
+                    std::string target_len_expr = "0";
+                    std::string is_deferred_str = "true";
+                    if (target_str->m_len_kind == ASR::string_length_kindType::ExpressionLength &&
+                            target_str->m_len != nullptr) {
+                        int64_t const_len = 0;
+                        if (ASRUtils::extract_value(target_str->m_len, const_len)) {
+                            target_len_expr = std::to_string(const_len);
+                        } else {
+                            std::string saved_src = src;
+                            self().visit_expr(*target_str->m_len);
+                            target_len_expr = src;
+                            src = saved_src + check_tmp_buffer();
+                        }
+                        is_deferred_str = "false";
+                    }
+                    src += alloc + indent
+                        + "_lfortran_strcpy_c_alloc(_lfortran_get_default_allocator(), &"
+                        + target + ", (int64_t)(" + target_len_expr + "), "
+                        + is_deferred_str + ", " + value + ");\n";
                 } else {
                     src += alloc + indent + c_ds_api->get_deepcopy(m_target_type, value, target) + "\n";
                 }
