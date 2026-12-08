@@ -17783,83 +17783,150 @@ public:
                 return;
             }
 
-            if (ASR::is_a<ASR::ArrayItem_t>(*x.m_target) &&
-                ASRUtils::is_array(bc->m_type) &&
-                !ASRUtils::is_string_only(ASRUtils::expr_type(bc->m_source)) &&
-                !ASRUtils::is_array(ASRUtils::expr_type(bc->m_source)) &&
-                !ASRUtils::is_character(*ASRUtils::type_get_past_array(bc->m_type)) &&
-                ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(bc->m_source)) !=
-                    ASRUtils::extract_kind_from_ttype_t(
-                        ASRUtils::type_get_past_array(bc->m_type)) &&
-                ASRUtils::get_type_byte_size(ASRUtils::expr_type(bc->m_source)) !=
-                    ASRUtils::get_type_byte_size(
-                        ASRUtils::type_get_past_array(bc->m_type))) {
-                ASR::ArrayItem_t* ai = ASR::down_cast<ASR::ArrayItem_t>(x.m_target);
-                if (ai->n_args == 1 && ai->m_args[0].m_right) {
-                    bool is_assignment_target_copy = is_assignment_target;
-                    is_assignment_target = true;
-                    visit_expr(*x.m_target);
-                    is_assignment_target = is_assignment_target_copy;
-                    llvm::Value* dest_ptr = tmp;
+            // Whole-array BitCast from a non-string scalar source to a
+            // contiguous non-character array target (e.g., transfer(struct,
+            // int_array), transfer(complex, int_array), transfer(int64,
+            // int32_array)). Lower as a bounded memcpy of min(src_bytes,
+            // dest_bytes) bytes.
+            ASR::ttype_t* bc_src_type = ASRUtils::expr_type(bc->m_source);
+            ASR::ttype_t* bc_tgt_type = ASRUtils::expr_type(x.m_target);
+            if (!ASRUtils::is_array(bc_src_type) &&
+                !ASRUtils::is_string_only(bc_src_type) &&
+                ASRUtils::is_array(bc_tgt_type) &&
+                !ASRUtils::is_character(*ASRUtils::extract_type(bc_tgt_type))) {
+                ASR::expr_t* tgt_expr =
+                    ASRUtils::get_past_array_physical_cast(x.m_target);
+                ASR::ttype_t* tgt_type = ASRUtils::expr_type(tgt_expr);
+                ASR::ttype_t* src_unwrapped =
+                    ASRUtils::type_get_past_allocatable_pointer(bc_src_type);
+                llvm::Type* src_llvm_type =
+                    llvm_utils->get_type_from_ttype_t_util(
+                        bc->m_source, src_unwrapped, module.get());
 
-                    visit_expr_wrapper(ai->m_args[0].m_right, true);
-                    llvm::Value* idx = tmp;
-
-                    visit_expr_wrapper(bc->m_source, true);
-                    llvm::Value* source_val = tmp;
-                    llvm::Value* source_alloca;
-                    if (source_val->getType()->isPointerTy()) {
-                        source_alloca = source_val;
-                    } else {
-                        source_alloca = llvm_utils->CreateAlloca(
-                            source_val->getType(), nullptr, "transfer_source");
-                        builder->CreateStore(source_val, source_alloca);
-                    }
-                    source_alloca = normalize_bitcast_struct_source(
-                        bc->m_source, source_alloca);
-
-                    llvm::Type* elem_type = llvm_utils->get_type_from_ttype_t_util(
-                        x.m_target,
-                        ASRUtils::type_get_past_array(bc->m_type),
-                        module.get());
-                    llvm::Value* src_as_elem_ptr = builder->CreateBitCast(
-                        source_alloca, elem_type->getPointerTo());
-
-                    // Map target index to zero-based source chunk index using
-                    // the target array lower bound (not always 1).
-                    llvm::Value* lower_bound = llvm::ConstantInt::get(
-                        idx->getType(), 1);
-                    ASR::dimension_t* target_dims = nullptr;
-                    size_t n_target_dims = ASRUtils::extract_dimensions_from_ttype(
-                        ASRUtils::expr_type(ai->m_v), target_dims);
-                    if (n_target_dims > 0 && target_dims[0].m_start) {
-                        int64_t ptr_loads_copy = ptr_loads;
-                        ptr_loads = 2 - !LLVM::is_llvm_pointer(
-                            *ASRUtils::expr_type(target_dims[0].m_start));
-                        this->visit_expr_wrapper(target_dims[0].m_start, true);
-                        ptr_loads = ptr_loads_copy;
-                        lower_bound = builder->CreateSExtOrTrunc(tmp, idx->getType());
-                    }
-                    llvm::Value* zero_based = builder->CreateSub(
-                        idx, lower_bound);
-                    zero_based = builder->CreateZExtOrTrunc(
-                        zero_based, llvm::Type::getInt32Ty(context));
-                    llvm::Value* elem_ptr = builder->CreateGEP(
-                        elem_type, src_as_elem_ptr, zero_based);
-                    llvm::Value* elem_val = llvm_utils->CreateLoad2(
-                        elem_type, elem_ptr);
-                    LLVM::CreateStore(*builder, elem_val, dest_ptr);
-                    return;
+                this->visit_expr_load_wrapper(bc->m_source, 2, true);
+                llvm::Value* source_val = tmp;
+                llvm::DataLayout data_layout(module->getDataLayout());
+                llvm::Value* src_ptr = nullptr;
+                uint64_t src_bytes = 0;
+                if (source_val->getType() == src_llvm_type->getPointerTo()) {
+                    src_ptr = source_val;
+                    src_bytes = data_layout.getTypeAllocSize(src_llvm_type);
+                } else {
+                    src_ptr = llvm_utils->CreateAlloca(
+                        source_val->getType(), nullptr, "transfer_src");
+                    builder->CreateStore(source_val, src_ptr);
+                    src_bytes = data_layout.getTypeAllocSize(source_val->getType());
                 }
+                src_ptr = normalize_bitcast_struct_source(
+                    bc->m_source, src_ptr);
+
+                bool is_assignment_target_copy = is_assignment_target;
+                is_assignment_target = true;
+                visit_expr(*tgt_expr);
+                is_assignment_target = is_assignment_target_copy;
+                llvm::Value* dest_ptr = tmp;
+
+                ASR::ttype_t* tgt_unwrapped =
+                    ASRUtils::type_get_past_allocatable_pointer(tgt_type);
+                llvm::Type* llvm_tgt_elem_type =
+                    llvm_utils->get_type_from_ttype_t_util(
+                        tgt_expr, ASRUtils::extract_type(tgt_type), module.get());
+                llvm::Value* dest_desc = nullptr;
+                llvm::Type* llvm_tgt_arr_type = nullptr;
+                bool is_descriptor_tgt = false;
+                if (ASR::is_a<ASR::Array_t>(*tgt_unwrapped)) {
+                    ASR::Array_t* tgt_arr = ASR::down_cast<ASR::Array_t>(tgt_unwrapped);
+                    if (tgt_arr->m_physical_type ==
+                            ASR::array_physical_typeType::DescriptorArray) {
+                        is_descriptor_tgt = true;
+                        bool created_alloca = false;
+                        if (!dest_ptr->getType()->isPointerTy()) {
+                            llvm::Value* alloca_ = llvm_utils->CreateAlloca(
+                                dest_ptr->getType(), nullptr, "transfer_dest");
+                            builder->CreateStore(dest_ptr, alloca_);
+                            dest_ptr = alloca_;
+                            created_alloca = true;
+                        }
+                        llvm_tgt_arr_type = arr_descr->get_array_type(
+                            tgt_expr, tgt_unwrapped, llvm_tgt_elem_type, false);
+                        if (LLVM::is_llvm_pointer(*tgt_type) && !created_alloca) {
+                            dest_ptr = builder->CreateLoad(
+                                llvm_tgt_arr_type->getPointerTo(), dest_ptr);
+                        }
+                        dest_desc = dest_ptr;
+                        dest_ptr = arr_descr->get_pointer_to_data(
+                            llvm_tgt_arr_type, dest_desc);
+                        dest_ptr = builder->CreateLoad(
+                            llvm_tgt_elem_type->getPointerTo(), dest_ptr);
+                    }
+                }
+
+                llvm::Type* i64_ty = llvm::Type::getInt64Ty(context);
+                uint64_t tgt_elem_bytes =
+                    data_layout.getTypeAllocSize(llvm_tgt_elem_type);
+                llvm::Value* dest_nbytes = nullptr;
+                if (bc->m_size != nullptr) {
+                    visit_expr_wrapper(bc->m_size, true);
+                    llvm::Value* size_val = builder->CreateSExtOrTrunc(tmp, i64_ty);
+                    llvm::Value* zero_i64 = llvm::ConstantInt::get(i64_ty, 0);
+                    size_val = builder->CreateSelect(
+                        builder->CreateICmpSLT(size_val, zero_i64),
+                        zero_i64, size_val);
+                    dest_nbytes = builder->CreateMul(
+                        size_val, llvm::ConstantInt::get(i64_ty, tgt_elem_bytes));
+                } else if (is_descriptor_tgt && dest_desc && llvm_tgt_arr_type) {
+                    llvm::Value* num_elems = llvm_utils->arr_api->get_array_size(
+                        llvm_tgt_arr_type, dest_desc, nullptr, 4);
+                    dest_nbytes = builder->CreateMul(
+                        builder->CreateZExtOrTrunc(num_elems, i64_ty),
+                        llvm::ConstantInt::get(i64_ty, tgt_elem_bytes));
+                } else {
+                    int64_t tgt_n = ASRUtils::get_fixed_size_of_array(tgt_type);
+                    if (tgt_n > 0) {
+                        dest_nbytes = llvm::ConstantInt::get(
+                            i64_ty, static_cast<uint64_t>(tgt_n) * tgt_elem_bytes);
+                    } else {
+                        ASR::ttype_t* bc_res_unwrapped =
+                            ASRUtils::type_get_past_allocatable_pointer(bc->m_type);
+                        if (ASR::is_a<ASR::Array_t>(*bc_res_unwrapped)) {
+                            ASR::Array_t* res_arr =
+                                ASR::down_cast<ASR::Array_t>(bc_res_unwrapped);
+                            if (res_arr->n_dims > 0 && res_arr->m_dims[0].m_length) {
+                                visit_expr_wrapper(res_arr->m_dims[0].m_length, true);
+                                llvm::Value* n_elems =
+                                    builder->CreateZExtOrTrunc(tmp, i64_ty);
+                                dest_nbytes = builder->CreateMul(
+                                    n_elems,
+                                    llvm::ConstantInt::get(i64_ty, tgt_elem_bytes));
+                            }
+                        }
+                    }
+                }
+
+                llvm::Value* src_nbytes = llvm::ConstantInt::get(i64_ty, src_bytes);
+                llvm::Value* nbytes = dest_nbytes
+                    ? builder->CreateSelect(
+                        builder->CreateICmpULT(src_nbytes, dest_nbytes),
+                        src_nbytes, dest_nbytes)
+                    : src_nbytes;
+
+                llvm::Value* src_i8 = builder->CreateBitCast(
+                    src_ptr, llvm::Type::getInt8Ty(context)->getPointerTo());
+                llvm::Value* dest_i8 = builder->CreateBitCast(
+                    dest_ptr, llvm::Type::getInt8Ty(context)->getPointerTo());
+                builder->CreateMemCpy(
+                    dest_i8, llvm::MaybeAlign(1),
+                    src_i8, llvm::MaybeAlign(1),
+                    nbytes);
+                return;
             }
 
             // Whole-array BitCast with different element sizes (e.g.,
             // transfer(int32_array, int8_mold)).  The array_op pass left this
             // assignment un-scalarised because the source and result have
             // different element counts.  Lower it as a memcpy.
-            ASR::ttype_t* bc_src_type = ASRUtils::expr_type(bc->m_source);
-            ASR::ttype_t* bc_tgt_type = ASRUtils::expr_type(x.m_target);
-            if (ASRUtils::is_array(bc_tgt_type) &&
+            if (ASRUtils::is_array(bc->m_type) &&
+                ASRUtils::is_array(bc_tgt_type) &&
                 !ASRUtils::is_string_only(bc_src_type) &&
                 (ASRUtils::is_array(bc_src_type) ||
                  ASRUtils::get_type_byte_size(ASRUtils::extract_type(bc_src_type)) !=

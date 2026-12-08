@@ -24453,6 +24453,12 @@ public:
                     ASRUtils::type_get_past_pointer(ASRUtils::expr_type(source)));
                 ASR::ttype_t* src_elem = ASRUtils::type_get_past_array(src_type);
                 int64_t src_bytes = ASRUtils::get_type_byte_size(src_elem);
+                if( ASR::is_a<ASR::StructType_t>(*src_elem) ) {
+                    int64_t struct_bytes = ASRUtils::get_struct_expr_byte_size(source);
+                    if( struct_bytes > 0 ) {
+                        src_bytes = struct_bytes;
+                    }
+                }
                 ASR::expr_t* src_len_expr = nullptr;
                 // If compile time size known, assign mold for better memory usage
                 // Else, mold-size is set to default(64) for runtime-sized sources or dynamically calculated

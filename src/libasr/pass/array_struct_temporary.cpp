@@ -1568,17 +1568,26 @@ bool set_allocation_size(
                     result_minus_one), result_elem_bytes_expr);
                 allocate_dims.push_back(al, allocate_dim);
             } else {
-                size_t mold_dims = ASRUtils::extract_n_dims_from_ttype(bit_cast->m_type);
+                ASR::dimension_t* bc_dims = nullptr;
+                size_t mold_dims = ASRUtils::extract_dimensions_from_ttype(
+                    bit_cast->m_type, bc_dims);
                 if (mold_dims != 0) {
-                    ASR::ttype_t* source_type = ASRUtils::expr_type(bit_cast->m_source);
-                    ASR::ttype_t* mold_type = ASRUtils::expr_type(bit_cast->m_mold);
-                    int source_kind = ASRUtils::extract_kind_from_ttype_t(source_type);
-                    int mold_kind = ASRUtils::extract_kind_from_ttype_t(mold_type);
-                    int source_bits = source_kind * 8;
-                    int mold_elem_bits = mold_kind * 8;
-                    int n_elems = (source_bits + mold_elem_bits - 1) / mold_elem_bits;
-                    allocate_dim.m_length = b.i32(n_elems);
-                    allocate_dims.push_back(al, allocate_dim);
+                    if (bc_dims != nullptr && bc_dims[0].m_length != nullptr) {
+                        ASRUtils::ExprStmtDuplicator duplicator(al);
+                        allocate_dim.m_length = duplicator.duplicate_expr(bc_dims[0].m_length);
+                        allocate_dims.push_back(al, allocate_dim);
+                    } else {
+                        ASR::ttype_t* source_type = ASRUtils::expr_type(bit_cast->m_source);
+                        ASR::ttype_t* mold_type = ASRUtils::expr_type(bit_cast->m_mold);
+                        int64_t source_bytes = ASRUtils::get_type_byte_size(source_type);
+                        int64_t mold_bytes = ASRUtils::get_type_byte_size(
+                            ASRUtils::extract_type(mold_type));
+                        if (source_bytes > 0 && mold_bytes > 0) {
+                            int64_t n_elems = (source_bytes + mold_bytes - 1) / mold_bytes;
+                            allocate_dim.m_length = b.i32(n_elems);
+                            allocate_dims.push_back(al, allocate_dim);
+                        }
+                    }
                 }
             }
             if (ASRUtils::is_character(*bit_cast->m_type)) {
