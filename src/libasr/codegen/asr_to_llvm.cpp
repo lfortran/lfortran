@@ -30101,14 +30101,16 @@ public:
                     *ASRUtils::get_FunctionType(
                         ASR::down_cast<ASR::Function_t>(func_subrout)),
                     *orig_arg);
-            bool bindc_descriptor_dummy = bindc_string_descriptor_dummy ||
-                (orig_arg != nullptr && x_abi == ASR::abiType::BindC &&
-                 ASR::is_a<ASR::Function_t>(*func_subrout) &&
-                 ASRUtils::is_array(orig_arg->m_type) &&
-                 (ASRUtils::extract_physical_type(orig_arg->m_type) ==
+            bool bindc_array_descriptor_dummy = orig_arg != nullptr &&
+                x_abi == ASR::abiType::BindC &&
+                ASR::is_a<ASR::Function_t>(*func_subrout) &&
+                ASRUtils::is_array(orig_arg->m_type) &&
+                (ASRUtils::extract_physical_type(orig_arg->m_type) ==
                     ASR::array_physical_typeType::DescriptorArray ||
-                  ASRUtils::extract_physical_type(orig_arg->m_type) ==
-                    ASR::array_physical_typeType::AssumedRankArray));
+                 ASRUtils::extract_physical_type(orig_arg->m_type) ==
+                    ASR::array_physical_typeType::AssumedRankArray);
+            bool bindc_descriptor_dummy = bindc_string_descriptor_dummy ||
+                bindc_array_descriptor_dummy;
             llvm::BasicBlock* absent_actual_block = nullptr;
             llvm::BasicBlock* actual_merge_block = nullptr;
             if (bindc_descriptor_dummy &&
@@ -30605,6 +30607,11 @@ public:
                     if( ASR::is_a<ASR::ArrayItem_t>(*x.m_args[i].m_value) ||
                         ASR::is_a<ASR::StructInstanceMember_t>(*x.m_args[i].m_value) ) {
                         if( ASR::is_a<ASR::StructInstanceMember_t>(*x.m_args[i].m_value) &&
+                            ASRUtils::is_array(arg_type) && bindc_array_descriptor_dummy ) {
+                            // An assumed-shape or assumed-rank dummy receives
+                            // the component's descriptor, which is converted
+                            // to a C descriptor below, as for a variable.
+                        } else if( ASR::is_a<ASR::StructInstanceMember_t>(*x.m_args[i].m_value) &&
                             ASRUtils::is_array(arg_type) ) {
                             ASR::dimension_t* arg_m_dims = nullptr;
                             size_t n_dims = ASRUtils::extract_dimensions_from_ttype(arg_type, arg_m_dims);
@@ -31300,15 +31307,25 @@ public:
                         ASRUtils::is_assumed_rank_array(orig_arg->m_type) &&
                         !ASRUtils::is_array(ASRUtils::expr_type(
                             x.m_args[i].m_value));
+                    // The storage of the descriptor pointer: the variable's
+                    // alloca, or the component's storage, which an
+                    // allocatable or pointer component passed to an
+                    // allocatable or pointer dummy is lowered to above.
+                    llvm::Value* desc_ptr_ptr = nullptr;
                     if (LLVM::is_llvm_pointer(*actual_type)
-                            && ASR::is_a<ASR::Var_t>(*x.m_args[i].m_value)
                             && !already_has_assumed_rank_desc
                             && absent_optional_pointer == nullptr) {
-                        ASR::Variable_t *arg = EXPR2VAR(x.m_args[i].m_value);
-                        uint64_t h = get_hash((ASR::asr_t*)arg);
-                        // The variable's alloca (ptr-to-ptr for
-                        // allocatable). Load once to get the descriptor ptr.
-                        llvm::Value* desc_ptr_ptr = llvm_symtab[h];
+                        if (ASR::is_a<ASR::Var_t>(*x.m_args[i].m_value)) {
+                            ASR::Variable_t *arg = EXPR2VAR(x.m_args[i].m_value);
+                            desc_ptr_ptr = llvm_symtab[get_hash((ASR::asr_t*)arg)];
+                        } else if (ASR::is_a<ASR::StructInstanceMember_t>(
+                                    *x.m_args[i].m_value) &&
+                                LLVM::is_llvm_pointer(*orig_arg->m_type)) {
+                            desc_ptr_ptr = tmp;
+                        }
+                    }
+                    if (desc_ptr_ptr != nullptr) {
+                        // Load once to get the descriptor pointer.
                         // Create the descriptor if it does not exist yet
                         llvm::Value* desc_is_null = builder->CreateICmpEQ(
                             llvm_utils->CreateLoad2(desc_type->getPointerTo(), desc_ptr_ptr),
