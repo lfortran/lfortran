@@ -17,6 +17,14 @@ Kokkos::View<T*> from_std_vector(const std::vector<T> &v)
     return r;
 }
 
+// Fortran character comparison: the shorter operand is blank-padded
+static inline int _lfortran_cpp_str_compare(const std::string &a,
+                                            const std::string &b)
+{
+    return str_compare(const_cast<char*>(a.data()), a.length(),
+                       const_cast<char*>(b.data()), b.length());
+}
+
 // Forward declarations
 namespace {
 }
@@ -36,10 +44,10 @@ void main2() {
     std::string grade_fixed="B";
     int32_t marks;
     int32_t marks_fixed=94;
-    if (grade_fixed == "A") {
+    if (_lfortran_cpp_str_compare(grade_fixed, "A") == 0) {
 std::cout<< "Excellent!"<<std::endl;
     }
-    else if (grade_fixed == "B") {
+    else if (_lfortran_cpp_str_compare(grade_fixed, "B") == 0) {
         if (a == b) {
 std::cout<< "a == b"<<std::endl;
             if (ap == bp) {
@@ -62,13 +70,13 @@ std::cout<< "c == d"<<std::endl;
             }
         }
     }
-    else if (grade_fixed == "C") {
+    else if (_lfortran_cpp_str_compare(grade_fixed, "C") == 0) {
 std::cout<< "Well done"<<std::endl;
     }
-    else if (grade_fixed == "D") {
+    else if (_lfortran_cpp_str_compare(grade_fixed, "D") == 0) {
 std::cout<< "You passed"<<std::endl;
     }
-    else if (grade_fixed == "F") {
+    else if (_lfortran_cpp_str_compare(grade_fixed, "F") == 0) {
 std::cout<< "Better try again"<<std::endl;
     }
     else {

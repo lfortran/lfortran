@@ -4409,11 +4409,19 @@ PyMODINIT_FUNC PyInit_lpython_module_)" + fn_name + R"((void) {
         src = out;
     }
 
+    // The condition that the SELECT CASE selector `lhs`, of type `t`, and
+    // the case value `rhs` satisfy the relation `op`
+    std::string select_case_compare(const std::string &lhs, const std::string &op,
+            const std::string &rhs, ASR::ttype_t* /*t*/) {
+        return lhs + " " + op + " " + rhs;
+    }
+
     void visit_Select(const ASR::Select_t& x)
     {
         std::string indent(indentation_level * indentation_spaces, ' ');
         this->visit_expr(*x.m_test);
         std::string var = std::move(src);
+        ASR::ttype_t *test_type = ASRUtils::expr_type(x.m_test);
         std::string out = indent + "if (";
         // Only a named SELECT CASE construct can be left by an EXIT.
         if (x.m_name != nullptr) {
@@ -4431,7 +4439,7 @@ PyMODINIT_FUNC PyInit_lpython_module_)" + fn_name + R"((void) {
                     if (j > 0)
                         out += " || ";
                     this->visit_expr(*case_stmt->m_test[j]);
-                    out += var + " == " + src;
+                    out += self().select_case_compare(var, "==", src, test_type);
                 }
                 out += ") {\n";
                 bracket_open--;
@@ -4460,11 +4468,12 @@ PyMODINIT_FUNC PyInit_lpython_module_)" + fn_name + R"((void) {
                     throw Abort();
                 }
                 if (left.empty()) {
-                    out += var + " <= " + right;
+                    out += self().select_case_compare(var, "<=", right, test_type);
                 } else if (right.empty()) {
-                    out += var + " >= " + left;
+                    out += self().select_case_compare(var, ">=", left, test_type);
                 } else {
-                    out += "(" + var + " >= " + left + " && " + var + " <= " + right + ")";
+                    out += "(" + self().select_case_compare(var, ">=", left, test_type)
+                        + " && " + self().select_case_compare(var, "<=", right, test_type) + ")";
                 }
                 out += ") {\n";
                 bracket_open--;

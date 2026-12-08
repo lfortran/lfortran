@@ -76,6 +76,9 @@ public:
 
     std::map<std::string, std::map<std::string,
              std::map<size_t, std::string>>> eltypedims2arraytype;
+    // Whether the generated code compares character strings (see
+    // visit_StringCompare)
+    bool is_string_compare_present = false;
 
     struct LoweredSectionDim {
         bool is_slice;
@@ -466,6 +469,23 @@ public:
             if (dims.size() == 0 && v.m_symbolic_value) {
                 this->visit_expr(*v.m_symbolic_value);
                 std::string init = src;
+                int64_t fixed_len;
+                if (ASR::is_a<ASR::String_t>(*v.m_type) &&
+                        ASRUtils::extract_value(ASR::down_cast<ASR::String_t>(
+                            v.m_type)->m_len, fixed_len)) {
+                    // Blank-pad or truncate the initial value to the length
+                    ASR::expr_t *init_value = ASRUtils::expr_value(v.m_symbolic_value);
+                    if (init_value && ASR::is_a<ASR::StringConstant_t>(*init_value)) {
+                        std::string padded = ASR::down_cast<ASR::StringConstant_t>(
+                            init_value)->m_s;
+                        padded.resize(fixed_len, ' ');
+                        init = "\"" + str_escape_c(padded) + "\"";
+                    } else {
+                        std::string len = std::to_string(fixed_len);
+                        init = "(std::string(" + init + ") + std::string(" + len
+                            + ", ' ')).substr(0, " + len + ")";
+                    }
+                }
                 sub += "=" + init;
             }
         }
@@ -475,6 +495,7 @@ public:
 
     void visit_TranslationUnit(const ASR::TranslationUnit_t &x) {
         global_scope = x.m_symtab;
+        is_string_compare_present = false;
         // All loose statements must be converted to a function, so the items
         // must be empty:
         LCOMPILERS_ASSERT(x.n_items == 0);
@@ -583,6 +604,18 @@ Kokkos::View<T*> from_std_vector(const std::vector<T> &v)
             }
         }
 
+        if (is_string_compare_present) {
+            head +=
+R"(// Fortran character comparison: the shorter operand is blank-padded
+static inline int _lfortran_cpp_str_compare(const std::string &a,
+                                            const std::string &b)
+{
+    return str_compare(const_cast<char*>(a.data()), a.length(),
+                       const_cast<char*>(b.data()), b.length());
+}
+
+)";
+        }
         src = get_final_combined_src(head, unit_src);
         current_scope = current_scope_copy;
     }
@@ -1654,7 +1687,42 @@ Kokkos::View<T*> from_std_vector(const std::vector<T> &v)
                 "array is not supported by the C++ backend yet",
                 x.base.base.loc);
         }
-        BaseCCPPVisitor<ASRToCPPVisitor>::visit_Assignment(x);
+        // Fortran blank-pads or truncates a value assigned to a fixed-length
+        // character variable to the variable's length; std::string takes the
+        // length of the value, so restore the variable's length afterwards.
+        ASR::ttype_t *target_type = ASRUtils::expr_type(x.m_target);
+        ASR::String_t *str_type = nullptr;
+        if (ASR::is_a<ASR::String_t>(*target_type) &&
+                (ASR::is_a<ASR::Var_t>(*x.m_target) ||
+                 ASR::is_a<ASR::StructInstanceMember_t>(*x.m_target))) {
+            str_type = ASR::down_cast<ASR::String_t>(target_type);
+        }
+        bool expression_length = str_type && str_type->m_len &&
+            str_type->m_len_kind == ASR::string_length_kindType::ExpressionLength;
+        bool assumed_length = str_type &&
+            str_type->m_len_kind == ASR::string_length_kindType::AssumedLength;
+        if (!expression_length && !assumed_length) {
+            BaseCCPPVisitor<ASRToCPPVisitor>::visit_Assignment(x);
+            return;
+        }
+        std::string indent(indentation_level*indentation_spaces, ' ');
+        this->visit_expr(*x.m_target);
+        std::string target = std::move(src);
+        if (expression_length) {
+            this->visit_expr(*str_type->m_len);
+            std::string len = std::move(src);
+            BaseCCPPVisitor<ASRToCPPVisitor>::visit_Assignment(x);
+            src += indent + target + ".resize(" + len + ", ' ');\n";
+        } else {
+            // A len=* dummy argument keeps the length of its actual argument
+            std::string inner_indent = indent + std::string(indentation_spaces, ' ');
+            indentation_level += 1;
+            BaseCCPPVisitor<ASRToCPPVisitor>::visit_Assignment(x);
+            indentation_level -= 1;
+            src = indent + "{\n" + inner_indent + "const std::string::size_type _lfortran_len = "
+                + target + ".length();\n" + src + inner_indent + target
+                + ".resize(_lfortran_len, ' ');\n" + indent + "}\n";
+        }
     }
 
     // The C++ type of the elements of the array value of type `type`, and
@@ -1887,6 +1955,35 @@ Kokkos::View<T*> from_std_vector(const std::vector<T> &v)
             return;
         }
         BaseCCPPVisitor<ASRToCPPVisitor>::visit_IntrinsicElementalFunction(x);
+    }
+
+    // Fortran compares character strings as if the shorter one were
+    // blank-padded to the length of the longer one, which std::string's
+    // comparison operators do not do.
+    void visit_StringCompare(const ASR::StringCompare_t &x) {
+        if (compiler_options.po.fast && x.m_value != nullptr) {
+            this->visit_expr(*x.m_value);
+            return;
+        }
+        this->visit_expr(*x.m_left);
+        std::string left = std::move(src);
+        this->visit_expr(*x.m_right);
+        std::string right = std::move(src);
+        is_string_compare_present = true;
+        src = "_lfortran_cpp_str_compare(" + left + ", " + right + ")"
+            + ASRUtils::cmpop_to_str(x.m_op) + "0";
+        last_expr_precedence = (x.m_op == ASR::cmpopType::Eq ||
+            x.m_op == ASR::cmpopType::NotEq) ? 10 : 9;
+    }
+
+    // A character selector is compared like a StringCompare
+    std::string select_case_compare(const std::string &lhs, const std::string &op,
+            const std::string &rhs, ASR::ttype_t* t) {
+        if (ASRUtils::is_character(*t)) {
+            is_string_compare_present = true;
+            return "_lfortran_cpp_str_compare(" + lhs + ", " + rhs + ") " + op + " 0";
+        }
+        return BaseCCPPVisitor<ASRToCPPVisitor>::select_case_compare(lhs, op, rhs, t);
     }
 
     void visit_StringItem(const ASR::StringItem_t& x) {

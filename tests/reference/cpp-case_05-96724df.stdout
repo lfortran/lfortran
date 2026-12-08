@@ -17,6 +17,14 @@ Kokkos::View<T*> from_std_vector(const std::vector<T> &v)
     return r;
 }
 
+// Fortran character comparison: the shorter operand is blank-padded
+static inline int _lfortran_cpp_str_compare(const std::string &a,
+                                            const std::string &b)
+{
+    return str_compare(const_cast<char*>(a.data()), a.length(),
+                       const_cast<char*>(b.data()), b.length());
+}
+
 // Forward declarations
 namespace {
 }
@@ -26,18 +34,18 @@ namespace {
 
 void main2() {
     static std::string grade="B";
-    if (grade == "A") {
+    if (_lfortran_cpp_str_compare(grade, "A") == 0) {
 std::cout<< "Excellent!"<<std::endl;
     }
-    else if (grade == "B") {
+    else if (_lfortran_cpp_str_compare(grade, "B") == 0) {
     }
-    else if (grade == "C") {
+    else if (_lfortran_cpp_str_compare(grade, "C") == 0) {
 std::cout<< "Well done"<<std::endl;
     }
-    else if (grade == "D") {
+    else if (_lfortran_cpp_str_compare(grade, "D") == 0) {
 std::cout<< "You passed"<<std::endl;
     }
-    else if (grade == "F") {
+    else if (_lfortran_cpp_str_compare(grade, "F") == 0) {
 std::cout<< "Better try again"<<std::endl;
     }
     else {
