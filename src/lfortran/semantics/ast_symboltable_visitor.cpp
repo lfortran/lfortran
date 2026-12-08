@@ -1899,9 +1899,12 @@ public:
             }
         }
 
-        // populate the external_procedures_mapping
+        // populate the external_procedures_mapping and implicit_mapping
         uint64_t hash = get_hash(tmp_);
         external_procedures_mapping[hash] = external_procedures;
+        if (compiler_options.implicit_typing) {
+            implicit_mapping[hash] = implicit_dictionary;
+        }
 
         current_scope = old_scope;
         current_function_dependencies = current_function_dependencies_copy;
