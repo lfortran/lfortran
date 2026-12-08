@@ -2036,6 +2036,31 @@ PyMODINIT_FUNC PyInit_lpython_module_)" + fn_name + R"((void) {
         }
     }
 
+    // The code of the first character of `arg`, read as unsigned so that
+    // characters above 127 stay non-negative, as an integer of `type`.
+    // A single character `s(i:i)` is read in place from `s`.
+    void lower_ichar(ASR::expr_t *arg, ASR::ttype_t *type) {
+        std::string c;
+        if (ASR::is_a<ASR::StringItem_t>(*arg)) {
+            ASR::StringItem_t *item = ASR::down_cast<ASR::StringItem_t>(arg);
+            self().visit_expr(*item->m_idx);
+            std::string idx = src;
+            self().visit_expr(*item->m_arg);
+            c = "(" + src + ")[(" + idx + ") - 1]";
+        } else {
+            self().visit_expr(*arg);
+            c = "(" + src + ")[0]";
+        }
+        int kind = ASRUtils::extract_kind_from_ttype_t(type);
+        src = "(int" + std::to_string(kind * 8) + "_t)(unsigned char)" + c;
+        last_expr_precedence = 2;
+    }
+
+    void visit_Ichar(const ASR::Ichar_t &x) {
+        CHECK_FAST_C_CPP(compiler_options, x)
+        lower_ichar(x.m_arg, x.m_type);
+    }
+
     void visit_StringRepeat(const ASR::StringRepeat_t &x) {
         CHECK_FAST_C_CPP(compiler_options, x)
         self().visit_expr(*x.m_left);
@@ -4750,6 +4775,10 @@ PyMODINIT_FUNC PyInit_lpython_module_)" + fn_name + R"((void) {
             SET_INTRINSIC_NAME(SubstrIndex, "index");
             SET_INTRINSIC_NAME(StringLenTrim, "len_trim");
             SET_INTRINSIC_NAME(StringTrim, "trim");
+            case (static_cast<int64_t>(ASRUtils::IntrinsicElementalFunctions::Ichar)) : {
+                lower_ichar(x.m_args[0], x.m_type);
+                return;
+            }
             case (static_cast<int64_t>(ASRUtils::IntrinsicElementalFunctions::FMA)) : {
                 this->visit_expr(*x.m_args[0]);
                 std::string a = src;
