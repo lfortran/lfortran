@@ -1110,6 +1110,17 @@ namespace LCompilers::CommandLineInterface {
                     add_deprecated_use(deprecated_uses, spelling,
                         "'" + spelling + "' is deprecated and has no effect; omit it "
                         "(double precision already stays kind 8, even with '--default-real-kind=8')", true);
+                } else if (f_flag == "lto" || f_flag == "lto=full") {
+                    compiler_options.lto = lc::LtoMode::Full;
+                } else if (f_flag == "lto=thin") {
+                    compiler_options.lto = lc::LtoMode::Thin;
+                } else if (f_flag == "no-lto") {
+                    compiler_options.lto = lc::LtoMode::None;
+                } else if (startswith(f_flag, "lto=")) {
+                    throw lc::LCompilersException(
+                        "The flag `-f" + f_flag + "` is not supported; "
+                        "supported values for `-flto` are: full, thin"
+                    );
                 } else {
                     std::string hint = retired_option_hint(spelling);
                     if (!hint.empty()) {
@@ -1681,6 +1692,12 @@ namespace LCompilers::CommandLineInterface {
             }
         }
 
+        if (compiler_options.lto != lc::LtoMode::None
+                && opts.arg_backend != "llvm") {
+            throw lc::LCompilersException(
+                "The `-flto` flag is only supported with the LLVM backend"
+            );
+        }
         // Parse and validate --fpe-trap values, build bitmask
         if (!fpe_traps_str.empty()) {
             std::string token;

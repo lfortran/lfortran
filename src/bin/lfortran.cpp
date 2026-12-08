@@ -1325,8 +1325,12 @@ int handle_mlir(const std::string &infile,
     } else if (emit_llvm) {
         std::cout << m->llvm_str();
     } else {
-        // LLVM -> Machine code (saves to an object file)
-        e.save_object_file(*(m->llvm_m), outfile);
+        // LLVM -> Machine code (saves to an object file or bitcode for LTO)
+        if (compiler_options.lto != LCompilers::LtoMode::None) {
+            e.save_bitcode_file(*(m->llvm_m), outfile);
+        } else {
+            e.save_object_file(*(m->llvm_m), outfile);
+        }
     }
     return 0;
 }
@@ -1597,7 +1601,11 @@ int compile_llvm_to_object_file(const std::string& infile,
     LCompilers::LLVMEvaluator e(compiler_options);
 
     std::unique_ptr<LCompilers::LLVMModule> m = e.parse_module2(input, infile);
-    e.save_object_file(*(m->m_m), outfile);
+    if (compiler_options.lto != LCompilers::LtoMode::None) {
+        e.save_bitcode_file(*(m->m_m), outfile);
+    } else {
+        e.save_object_file(*(m->m_m), outfile);
+    }
 
     return 0;
 }
@@ -5052,6 +5060,18 @@ static bool check_external_linker_options(const std::string &linker_crt,
     return false;
 }
 
+static bool is_llvm_bitcode_file(const std::string &path)
+{
+    std::ifstream in(path, std::ios::binary);
+    unsigned char magic[4] = {0, 0, 0, 0};
+    if (!in.read(reinterpret_cast<char *>(magic), 4)) {
+        return false;
+    }
+    // Raw LLVM bitcode ("BC\xc0\xde") or Darwin bitcode wrapper (0x0b17c0de LE)
+    return (magic[0] == 'B' && magic[1] == 'C' && magic[2] == 0xc0 && magic[3] == 0xde)
+        || (magic[0] == 0xde && magic[1] == 0xc0 && magic[2] == 0x17 && magic[3] == 0x0b);
+}
+
 // The `File` inputs are objects, archives or other files for the linker,
 // in command line order with the libraries and linker arguments
 // outfile will become the executable
@@ -5162,6 +5182,21 @@ int link_executable(const std::vector<LCompilers::LinkInput> &inputs,
     if (backend == Backend::llvm || backend == Backend::mlir) {
         std::string run_cmd = "", compile_cmd = "";
         bool device_driver_links = false;
+        bool external_is_clang = false;
+        std::string external_cc_name;
+        bool has_bitcode_inputs = false;
+        for (const auto &s : infiles) {
+            if (is_llvm_bitcode_file(s)) {
+                has_bitcode_inputs = true;
+                break;
+            }
+        }
+        const bool lto_link = compiler_options.lto != LCompilers::LtoMode::None
+            || has_bitcode_inputs;
+        const std::string lto_flag =
+            (compiler_options.lto == LCompilers::LtoMode::Thin)
+                ? " -flto=thin"
+                : (lto_link ? " -flto" : "");
         std::vector<std::string> lld_extra_objects;
         std::vector<std::string> lld_extra_libs;
         std::string lld_runtime_lib = "lfortran_runtime";
@@ -5190,6 +5225,11 @@ int link_executable(const std::vector<LCompilers::LinkInput> &inputs,
             }
         }
         if (t == "x86_64-pc-windows-msvc") {
+            if (lto_link) {
+                std::cerr << "linking with -flto is not supported with MSVC link.exe yet; "
+                    "use -c to emit LLVM bitcode" << std::endl;
+                return 10;
+            }
             compile_cmd = "link /NOLOGO /OUT:" + outfile + " "
                 + LCompilers::msvc_link_args(inputs);
             compile_cmd += runtime_library_dir + "\\lfortran_runtime_static.lib";
@@ -5210,6 +5250,7 @@ int link_executable(const std::vector<LCompilers::LinkInput> &inputs,
                 }
                 CC = std::string(wasi_sdk_path) + "/bin/clang";
                 options = " --target=wasm32-wasi -nostartfiles -Wl,--entry=_start -Wl,-lwasi-emulated-process-clocks";
+                options += lto_flag;
                 runtime_lib = "lfortran_runtime_wasm_wasi.o";
                 compile_cmd = CC + options + " -o " + outfile + " ";
             } else if (LCompilers::endswith(t, "emscripten")) {
@@ -5223,6 +5264,7 @@ int link_executable(const std::vector<LCompilers::LinkInput> &inputs,
                 if (!compiler_options.emcc_embed.empty()) {
                     options += " --embed-file " + compiler_options.emcc_embed;
                 }
+                options += lto_flag;
                 runtime_lib = "lfortran_runtime_wasm_emcc.o";
                 compile_cmd = CC + options + " -o " + outfile +
                      (compiler_options.wasm_html ? ".html " : " ");
@@ -5261,9 +5303,16 @@ int link_executable(const std::vector<LCompilers::LinkInput> &inputs,
                 CC += "clang";
             }
 
+            external_cc_name = std::filesystem::path(CC).filename().string();
+            external_is_clang = external_cc_name.find("clang") != std::string::npos;
+
             if (compiler_options.target != "" &&
                     CC.find("clang" ) != std::string::npos) {
                 options = " -target " + compiler_options.target;
+            }
+
+            if (lto_link && external_is_clang) {
+                options += lto_flag;
             }
 
             if (static_executable) {
@@ -5594,11 +5643,22 @@ int link_executable(const std::vector<LCompilers::LinkInput> &inputs,
                 runtime_library_dir, lld_runtime_lib, static_executable,
                 shared_executable, verbose, lld_extra_libs,
                 resolved_openmp_lib_dir,
-                compiler_options.openmp, t, linker_crt, sysroot);
+                compiler_options.openmp, t, linker_crt, sysroot,
+                compiler_options.po.fast && lto_link);
 #else
             err = 1;
 #endif
         } else {
+            if (lto_link && !device_driver_links && !external_is_clang
+                    && t != "x86_64-pc-windows-msvc"
+                    && !LCompilers::startswith(t, "wasm")
+                    && (external_cc_name.find("gcc") != std::string::npos
+                        || external_cc_name.find("g++") != std::string::npos)) {
+                std::cerr << "linking LLVM bitcode with -flto is not supported with `"
+                    << external_cc_name << "`; use --linker=lld or --linker=clang"
+                    << std::endl;
+                return 10;
+            }
             if (verbose) {
                 compile_cmd += " -v";
                 std::cout << compile_cmd << std::endl;
