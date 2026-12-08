@@ -6402,8 +6402,8 @@ LFORTRAN_API char* _lcompilers_string_format_fortran(lfortran_allocator_t* al, c
                         if (isnan(real_val)) {
                             snprintf(formatted, sizeof(formatted), "NaN");
                         } else if (isinf(real_val)) {
-                            const char* inf_long = (real_val < 0) ? "-Infinity" : "Infinity";
-                            const char* inf_short = (real_val < 0) ? "-Inf" : "Inf";
+                            const char* inf_long = (real_val < 0) ? "-Infinity" : (is_SP_specifier ? "+Infinity" : "Infinity");
+                            const char* inf_short = (real_val < 0) ? "-Inf" : (is_SP_specifier ? "+Inf" : "Inf");
                             if (width > 0 && (int)strlen(inf_long) > width) {
                                 snprintf(formatted, sizeof(formatted), "%s", inf_short);
                             } else {
@@ -6418,8 +6418,8 @@ LFORTRAN_API char* _lcompilers_string_format_fortran(lfortran_allocator_t* al, c
                                 format_long_double_fortran(formatted, real_val);
                             }
                             if (leading_zero == LEADING_ZERO_SUPPRESS) suppress_leading_zero(formatted);
-                            if (leading_zero != LEADING_ZERO_PROCESSOR_DEFINED &&
-                                    is_SP_specifier && !signbit(real_val) && isfinite(real_val)) {
+                            if (is_SP_specifier && !signbit(real_val) && isfinite(real_val) &&
+                                    strlen(formatted) + 1 < sizeof(formatted)) {
                                 memmove(formatted + 1, formatted, strlen(formatted) + 1);
                                 formatted[0] = '+';
                             }
@@ -6439,6 +6439,11 @@ LFORTRAN_API char* _lcompilers_string_format_fortran(lfortran_allocator_t* al, c
                             // Fortran F format always includes a decimal point
                             if (dec_places == 0 && strchr(formatted, '.') == NULL) {
                                 strcat(formatted, ".");
+                            }
+                            if (is_SP_specifier && !signbit(real_val) &&
+                                    strlen(formatted) + 1 < sizeof(formatted)) {
+                                memmove(formatted + 1, formatted, strlen(formatted) + 1);
+                                formatted[0] = '+';
                             }
                         } else {
                             int exp = 0;
@@ -6477,8 +6482,8 @@ LFORTRAN_API char* _lcompilers_string_format_fortran(lfortran_allocator_t* al, c
                             }
                             snprintf(formatted, sizeof(formatted), "%s%s", mantissa, exponent);
                             if (leading_zero == LEADING_ZERO_SUPPRESS) suppress_leading_zero(formatted);
-                            if (leading_zero != LEADING_ZERO_PROCESSOR_DEFINED &&
-                                    is_SP_specifier && !signbit(real_val)) {
+                            if (is_SP_specifier && !signbit(real_val) &&
+                                    strlen(formatted) + 1 < sizeof(formatted)) {
                                 memmove(formatted + 1, formatted, strlen(formatted) + 1);
                                 formatted[0] = '+';
                             }
@@ -6495,7 +6500,7 @@ LFORTRAN_API char* _lcompilers_string_format_fortran(lfortran_allocator_t* al, c
                                     width > 0 && (int)strlen(formatted) > width) {
                                 if (formatted[0] == '0' && formatted[1] == '.') {
                                     memmove(formatted, formatted + 1, strlen(formatted));
-                                } else if (formatted[0] == '-' && formatted[1] == '0' && formatted[2] == '.') {
+                                } else if ((formatted[0] == '-' || formatted[0] == '+') && formatted[1] == '0' && formatted[2] == '.') {
                                     memmove(formatted + 1, formatted + 2, strlen(formatted) - 1);
                                 }
                             }
@@ -6561,10 +6566,14 @@ LFORTRAN_API char* _lcompilers_string_format_fortran(lfortran_allocator_t* al, c
                                s_info.current_element_type == INTEGER_16_TYPE ||
                                s_info.current_element_type == INTEGER_32_TYPE ||
                                s_info.current_element_type == INTEGER_64_TYPE) {
-                        snprintf(buffer, sizeof(buffer), "%"PRId64, integer_val);
-                        int64_t buf_len = strlen(buffer);
-                        result = write_to_result_at_pos(al, result, &result_extent, result_len, buffer, buf_len);
-                        result_len += buf_len;
+                        char int_fmt[32];
+                        snprintf(int_fmt, sizeof(int_fmt), "I%d", width);
+                        char* temp_buf = (char*)internal_malloc(1); temp_buf[0] = '\0';
+                        handle_integer(int_fmt, integer_val, &temp_buf, is_SP_specifier);
+                        int64_t temp_len = strlen(temp_buf);
+                        result = write_to_result_at_pos(al, result, &result_extent, result_len, temp_buf, temp_len);
+                        result_len += temp_len;
+                        internal_free(temp_buf);
                     } else if (s_info.current_element_type == CHAR_PTR_TYPE ||
                         s_info.current_element_type == STRING_DESCRIPTOR_TYPE) {
                         result = write_to_result_at_pos(al, result, &result_extent, result_len, char_val, s_info.current_arg_info.current_string_len);
