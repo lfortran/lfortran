@@ -50,7 +50,7 @@ std::string format_type(const std::string &dims, const std::string &type,
     return fmt;
 }
 
-std::string trim_dims(std::string &dims) {
+std::string trim_dims(const std::string &dims) {
     std::string trimmed;
     bool last_is_digit = true;
     size_t i = 0;
@@ -115,29 +115,31 @@ public:
         return dims;
     }
 
-    bool is_array_type_available(std::string& encoded_type_name, std::string& dims,
+    bool is_array_type_available(const std::string& encoded_type_name,
+                                 const std::string& dims,
                                  size_t n_dims) {
+        std::string dims_copy = trim_dims(dims);
         return eltypedims2arraytype.find(encoded_type_name) != eltypedims2arraytype.end() &&
-               eltypedims2arraytype[encoded_type_name].find(dims) !=
+               eltypedims2arraytype[encoded_type_name].find(dims_copy) !=
                eltypedims2arraytype[encoded_type_name].end() &&
-               eltypedims2arraytype[encoded_type_name][dims].find(n_dims) !=
-               eltypedims2arraytype[encoded_type_name][dims].end();
+               eltypedims2arraytype[encoded_type_name][dims_copy].find(n_dims) !=
+               eltypedims2arraytype[encoded_type_name][dims_copy].end();
     }
 
     std::string get_array_type(std::string type_name, std::string encoded_type_name,
                                std::string& dims,
                                size_t n_dims, bool make_ptr=true) {
-        if( is_array_type_available(encoded_type_name, dims, n_dims) ) {
+        std::string dims_copy = trim_dims(dims);
+        if( is_array_type_available(encoded_type_name, dims_copy, n_dims) ) {
             if( make_ptr ) {
-                return eltypedims2arraytype[encoded_type_name][dims][n_dims] + "*";
+                return eltypedims2arraytype[encoded_type_name][dims_copy][n_dims] + "*";
             } else {
-                return eltypedims2arraytype[encoded_type_name][dims][n_dims];
+                return eltypedims2arraytype[encoded_type_name][dims_copy][n_dims];
             }
         }
 
         std::string struct_name;
         std::string new_array_type;
-        std::string dims_copy = trim_dims(dims);
         std::string name = encoded_type_name + "_" + dims_copy + "_" + std::to_string(n_dims);
         struct_name = "struct " + name;
         std::string array_data = format_type("*", type_name, "data", false, false, true, "*");
@@ -146,10 +148,9 @@ public:
                             std::to_string(n_dims) + "];\n    bool is_allocated;\n\n";
         std::string constructor = "    " + name + "(" + array_data + "_): data{data_} {};\n};\n";
         new_array_type += constructor;
-        type_name = name + "*";
-        eltypedims2arraytype[encoded_type_name][dims][n_dims] = name;
+        eltypedims2arraytype[encoded_type_name][dims_copy][n_dims] = name;
         array_types_decls += "\n" + new_array_type + "\n";
-        return type_name;
+        return make_ptr ? name + "*" : name;
     }
 
     void generate_array_decl(std::string& sub, std::string v_m_name,
@@ -716,6 +717,23 @@ Kokkos::View<T*> from_std_vector(const std::vector<T> &v)
             || ASRUtils::is_complex(*element);
     }
 
+    // Unwrap non-SIMD ArrayPhysicalCast nodes, which are no-ops in the
+    // C++ descriptor representation.
+    static ASR::expr_t *unwrap_array_physical_cast(ASR::expr_t *x) {
+        while (ASR::is_a<ASR::ArrayPhysicalCast_t>(*x)) {
+            ASR::ArrayPhysicalCast_t *cast = ASR::down_cast<ASR::ArrayPhysicalCast_t>(x);
+            if (cast->m_new == ASR::array_physical_typeType::SIMDArray) {
+                break;
+            }
+            x = cast->m_arg;
+        }
+        return x;
+    }
+
+    static bool is_whole_array_var(ASR::expr_t *x) {
+        return ASR::is_a<ASR::Var_t>(*unwrap_array_physical_cast(x));
+    }
+
     // Whether `x` is an array expression whose elements can be computed one
     // at a time from the elements of whole arrays and broadcast scalars.
     bool is_elemental_array_expr(ASR::expr_t *x) {
@@ -723,6 +741,7 @@ Kokkos::View<T*> from_std_vector(const std::vector<T> &v)
             return false;
         }
         if (compiler_options.po.fast && !ASR::is_a<ASR::ArrayBroadcast_t>(*x)
+                && !ASR::is_a<ASR::ArrayPhysicalCast_t>(*x)
                 && ASRUtils::expr_value(x)) {
             // --fast lowers the compile-time value instead.
             return false;
@@ -731,6 +750,11 @@ Kokkos::View<T*> from_std_vector(const std::vector<T> &v)
             case ASR::exprType::Var:
                 return ASR::is_a<ASR::Variable_t>(*ASRUtils::symbol_get_past_external(
                     ASR::down_cast<ASR::Var_t>(x)->m_v));
+            case ASR::exprType::ArrayPhysicalCast: {
+                ASR::ArrayPhysicalCast_t *cast = ASR::down_cast<ASR::ArrayPhysicalCast_t>(x);
+                return cast->m_new != ASR::array_physical_typeType::SIMDArray
+                    && is_elemental_array_expr(cast->m_arg);
+            }
             case ASR::exprType::ArrayBroadcast:
                 return !ASRUtils::is_array(ASRUtils::expr_type(
                     ASR::down_cast<ASR::ArrayBroadcast_t>(x)->m_array));
@@ -790,6 +814,11 @@ Kokkos::View<T*> from_std_vector(const std::vector<T> &v)
         switch (x->type) {
             case ASR::exprType::Var:
                 return x;
+            case ASR::exprType::ArrayPhysicalCast: {
+                ASR::ArrayPhysicalCast_t *cast = ASR::down_cast<ASR::ArrayPhysicalCast_t>(x);
+                return cast->m_new != ASR::array_physical_typeType::SIMDArray
+                    ? find_array_variable(cast->m_arg) : nullptr;
+            }
             case ASR::exprType::IntegerBinOp: {
                 ASR::IntegerBinOp_t *op = ASR::down_cast<ASR::IntegerBinOp_t>(x);
                 ASR::expr_t *left = find_array_variable(op->m_left);
@@ -978,7 +1007,7 @@ Kokkos::View<T*> from_std_vector(const std::vector<T> &v)
             BaseCCPPVisitor<ASRToCPPVisitor>::visit_expr(x);
             return;
         }
-        if (is_array && !ASR::is_a<ASR::Var_t>(x) && is_elemental_array_expr(e)) {
+        if (is_array && !is_whole_array_var(e) && is_elemental_array_expr(e)) {
             src = array_temporary(e);
             last_expr_precedence = 2;
             return;
@@ -1032,7 +1061,7 @@ Kokkos::View<T*> from_std_vector(const std::vector<T> &v)
     }
 
     void visit_Assignment(const ASR::Assignment_t &x) {
-        if (ASR::is_a<ASR::Var_t>(*x.m_target)
+        if (is_whole_array_var(x.m_target)
                 && is_elemental_array_expr(x.m_target)
                 && is_elemental_array_expr(x.m_value)) {
             std::string indent(indentation_level*indentation_spaces, ' ');
@@ -1050,7 +1079,7 @@ Kokkos::View<T*> from_std_vector(const std::vector<T> &v)
             return;
         }
         if (ASRUtils::is_array(ASRUtils::expr_type(x.m_target))
-                && !ASR::is_a<ASR::Var_t>(*x.m_value)
+                && !is_whole_array_var(x.m_value)
                 && is_elemental_array_expr(x.m_value)) {
             throw CodeGenError("assigning an array expression to this "
                 "array is not supported by the C++ backend yet",

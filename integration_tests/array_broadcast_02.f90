@@ -5,6 +5,7 @@ implicit none
 real :: a(3), b(3), c(3)
 complex :: z(2), w(2)
 integer(8) :: n(3), m(3)
+integer :: iv(4)
 integer :: ncalls, k
 
 a(1) = 2.0
@@ -72,7 +73,64 @@ if (ncalls /= 2) error stop 15
 write(*,*) b + 1.0
 write(*,*) "n:", n
 
+a = 2.0
+call wrapper(a)
+call wrapper_n(3, a)
+
+iv = 2
+call check(iv + 1.0, 3.0)
+
+a = 2.0
+call add1(a)
+if (a(1) /= 3.0 .or. a(2) /= 3.0 .or. a(3) /= 3.0) error stop 16
+
+a = 2.0
+b = 5.0
+call test_mixed(a, b)
+if (a(1) /= 6.0 .or. a(2) /= 6.0 .or. a(3) /= 6.0) error stop 17
+
+c = 0.0
+call fill_out(c, 7.0)
+if (c(1) /= 7.0 .or. c(2) /= 7.0 .or. c(3) /= 7.0) error stop 18
+call fill_out_explicit(c, 9.0)
+if (c(1) /= 9.0 .or. c(2) /= 9.0 .or. c(3) /= 9.0) error stop 19
+
 contains
+
+subroutine wrapper(x)
+real, intent(in) :: x(:)
+call check(x + 1.0, 3.0)
+end subroutine
+
+subroutine wrapper_n(n, x)
+integer, intent(in) :: n
+real, intent(in) :: x(n)
+call check(x + 1.0, 3.0)
+end subroutine
+
+subroutine add1(y)
+real, intent(inout) :: y(3)
+y = y + 1.0
+call check(y + 1.0, 4.0)
+end subroutine
+
+subroutine test_mixed(x, y)
+real, intent(inout) :: x(:)
+real, intent(inout) :: y(3)
+x = y + 1.0
+end subroutine
+
+subroutine fill_out(x, v)
+real, intent(out) :: x(:)
+real, intent(in) :: v
+x = v
+end subroutine
+
+subroutine fill_out_explicit(x, v)
+real, intent(out) :: x(3)
+real, intent(in) :: v
+x = v
+end subroutine
 
 subroutine check(x, v)
 real, intent(in) :: x(:)
