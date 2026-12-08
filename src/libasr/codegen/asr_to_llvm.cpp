@@ -29998,7 +29998,7 @@ public:
     }
 
     void visit_SyncMemory(const ASR::SyncMemory_t & /* x */) {
-        // No-op: coarray sync memory is not yet supported at runtime
+        builder->CreateFence(llvm::AtomicOrdering::SequentiallyConsistent);
     }
 
     void visit_GpuThreadIndex(const ASR::GpuThreadIndex_t & /* x */) {
