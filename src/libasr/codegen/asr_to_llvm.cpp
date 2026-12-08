@@ -14497,7 +14497,8 @@ public:
                 if (!ASR::is_a<ASR::Variable_t>(*s)) return false;
                 ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(s);
                 if (!is_scalar_plain_type_for_avail_ext(v->m_type)) return false;
-                if (v->m_storage == ASR::storage_typeType::Parameter && v->m_value != nullptr) {
+                if (v->m_storage == ASR::storage_typeType::Parameter) {
+                    if (v->m_value == nullptr) return false;
                     return is_expr_eligible_for_avail_ext(v->m_value, fn_symtab);
                 }
                 if (v->m_parent_symtab == fn_symtab) return true;
@@ -14655,11 +14656,15 @@ public:
                 return false;
             }
             if (!is_scalar_plain_type_for_avail_ext(v->m_type)) return false;
-            if (v->m_value && !is_expr_eligible_for_avail_ext(v->m_value, x.m_symtab)) {
-                return false;
-            }
-            if (v->m_symbolic_value && !is_expr_eligible_for_avail_ext(v->m_symbolic_value, x.m_symtab)) {
-                return false;
+            if (v->m_storage == ASR::storage_typeType::Parameter) {
+                if (!v->m_value || !is_expr_eligible_for_avail_ext(v->m_value, x.m_symtab)) {
+                    return false;
+                }
+            } else {
+                ASR::expr_t *init = v->m_value ? v->m_value : v->m_symbolic_value;
+                if (init && !is_expr_eligible_for_avail_ext(init, x.m_symtab)) {
+                    return false;
+                }
             }
         }
         int stmt_count = 0;
