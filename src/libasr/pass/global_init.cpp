@@ -600,6 +600,52 @@ class GlobalInitWireVisitor {
                 }
             }
             for (ASR::Module_t *s : submodules) wire_submodule(s, module_order);
+            if (!separate_compilation && !ASRUtils::main_program_present(unit)) {
+                wire_global_procedures(module_order);
+            }
+        }
+
+        // Outside separate compilation, the object file of a file of global
+        // procedures without a program defines the modules of that file
+        // (`host_only_object`), and the program, compiled on its own, may not
+        // use them. Nothing then initializes them unless one of these
+        // procedures, the only way into them from such a program, does it.
+        // Each global procedure therefore first runs their initializers, in
+        // dependency order, each of which runs once however many procedures
+        // and programs call it.
+        void wire_global_procedures(const std::vector<std::string> &module_order) {
+            std::vector<ASR::Function_t*> inits;
+            for (auto &name : module_order) {
+                ASR::symbol_t *sym = unit.m_symtab->get_symbol(name);
+                if (sym == nullptr || !ASR::is_a<ASR::Module_t>(*sym)) continue;
+                ASR::Module_t *m = ASR::down_cast<ASR::Module_t>(sym);
+                if (m->m_loaded_from_mod || !m->m_host_only_object) continue;
+                ASR::Function_t *fn = global_init_of(sym);
+                if (fn == nullptr || ASRUtils::get_FunctionType(fn)->m_abi
+                        == ASR::abiType::ExternalUndefined) {
+                    continue;
+                }
+                inits.push_back(fn);
+            }
+            if (inits.empty()) return;
+            for (auto &item : unit.m_symtab->get_scope()) {
+                if (!ASR::is_a<ASR::Function_t>(*item.second)) continue;
+                ASR::Function_t *f = ASR::down_cast<ASR::Function_t>(item.second);
+                if ((unit.m_global_init && item.first == unit.m_global_init)
+                        || ASRUtils::get_FunctionType(f)->m_deftype
+                            != ASR::deftypeType::Implementation) {
+                    continue;
+                }
+                const Location &loc = f->base.base.loc;
+                Vec<ASR::stmt_t*> body;
+                body.reserve(al, f->n_body + inits.size());
+                for (ASR::Function_t *fn : inits) {
+                    body.push_back(al, call_of(f->m_symtab, fn, loc));
+                }
+                for (size_t i = 0; i < f->n_body; i++) body.push_back(al, f->m_body[i]);
+                f->m_body = body.p;
+                f->n_body = body.size();
+            }
         }
 
         // Nothing outside a submodule can name its variables, so nothing
@@ -690,11 +736,12 @@ class GlobalInitWireVisitor {
                 ASR::Function_t *fn = global_init_of(sym);
                 if (fn == nullptr) continue;
                 // Outside separate compilation, a module only declared here
-                // is either defined in its own object file (`host_only_object`),
-                // which the program initializes like any other, or one that
-                // only submodules read back from `.smod` files use. The
-                // definitions of the latter are in their object files, whose
-                // procedures initialize it (see `wire_submodule`).
+                // is either defined in its own object file (`host_only_object`,
+                // e.g., compiled separately or with global procedures), which
+                // the program initializes like any other, or one that only
+                // submodules read back from `.smod` files use. The definitions
+                // of the latter are in their object files, whose procedures
+                // initialize it (see `wire_submodule`).
                 if (!separate_compilation && !m->m_host_only_object
                         && ASRUtils::get_FunctionType(fn)->m_abi
                             == ASR::abiType::ExternalUndefined) {

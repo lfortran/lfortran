@@ -2022,7 +2022,8 @@ static inline void set_function_result_lbounds_to_one(Allocator& al,
 // Only declares what the modules of `u` define, for a translation unit whose
 // object file does not define them. A submodule that `u` compiles from source
 // is the exception: its object file defines it, whatever else is in `u`. So
-// are the modules in `keep`.
+// are the modules in `keep`, and the modules `u` defines that
+// `mark_modules_as_host_only_objects` marked.
 void mark_modules_as_external(const LCompilers::ASR::TranslationUnit_t &u,
     const std::set<LCompilers::ASR::Module_t*> &keep = {});
 
@@ -2045,6 +2046,12 @@ std::vector<ASR::Module_t*> modules_used_only_by_loaded_submodules(
 // Only declares what the submodules read back from `.smod` files define: the
 // object file of each submodule's own source defines it.
 void mark_loaded_submodules_as_external(const LCompilers::ASR::TranslationUnit_t &u);
+
+// Marks the modules `u` defines (not loaded from a module file) as defined in
+// the object file `u` compiles to, so that a translation unit that loads one
+// of them from its module file does not define it again. A module with
+// submodules and a submodule are left as they are.
+void mark_modules_as_host_only_objects(const ASR::TranslationUnit_t &u);
 
 // Returns a string as long as `string_type` with every character equal to
 // `fill`, or nullptr when that length is not known at compile time.

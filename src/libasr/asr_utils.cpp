@@ -5575,6 +5575,10 @@ void mark_modules_as_external(const LCompilers::ASR::TranslationUnit_t &u,
             LCompilers::ASR::Module_t *m = LCompilers::ASR::down_cast<LCompilers::ASR::Module_t>(item.second);
             if (m->m_parent_module && !m->m_loaded_from_mod) continue;
             if (keep.count(m)) continue;
+            if (!m->m_loaded_from_mod && m->m_host_only_object) {
+                // The object file of this translation unit defines it.
+                continue;
+            }
             if (!is_header_only_runtime_module(*m)) {
                 m->m_symtab->mark_all_variables_external(al);
             }
@@ -5726,6 +5730,19 @@ void mark_loaded_submodules_as_external(const LCompilers::ASR::TranslationUnit_t
             LCompilers::ASR::Module_t *m = LCompilers::ASR::down_cast<LCompilers::ASR::Module_t>(item.second);
             if (m->m_parent_module && m->m_loaded_from_mod) {
                 m->m_symtab->mark_all_variables_external(al);
+            }
+        }
+    }
+}
+
+void mark_modules_as_host_only_objects(const ASR::TranslationUnit_t &u)
+{
+    for (auto &item : u.m_symtab->get_scope()) {
+        if (ASR::is_a<ASR::Module_t>(*item.second)) {
+            ASR::Module_t *m = ASR::down_cast<ASR::Module_t>(item.second);
+            if (!m->m_loaded_from_mod && !m->m_parent_module
+                    && !m->m_has_submodules) {
+                m->m_host_only_object = true;
             }
         }
     }

@@ -52,6 +52,7 @@
 #include <libasr/codegen/asr_to_metal.h>
 #include <libasr/codegen/asr_to_cuda.h>
 #include <libasr/asr_utils.h>
+#include <libasr/pass/gpu_decline.h>
 #include <libasr/asr_verify.h>
 #include <libasr/modfile.h>
 #include <libasr/config.h>
@@ -1369,6 +1370,27 @@ int compile_src_to_object_file(const std::string &infile,
         return 1;
     }
 
+    // In the default mode, the object file of the main program defines the
+    // modules the main program uses. An object file of global procedures or
+    // BLOCK DATA without a main program is linked with it, but the main
+    // program need not use the modules defined in the same file, so this
+    // object file defines them, as with `--separate-compilation`. Their module
+    // files record that (Module.host_only_object), so a main program that
+    // uses them does not define them again. With a GPU device selected, the
+    // main program also defines the deferring twins of their procedures
+    // (gpu_launch_sync), so they are left to it.
+    bool global_procedures_object = !LCompilers::ASRUtils::main_program_present(*asr)
+        && arg_c
+        && (compiler_options.generate_code_for_global_procedures
+            || LCompilers::ASRUtils::block_data_present(*asr))
+        && !compiler_options.separate_compilation;
+    bool defines_own_modules = global_procedures_object && !from_asr
+        && LCompilers::gpu_device_selected(compiler_options.po)
+            == LCompilers::GpuDevice::None;
+    if (defines_own_modules) {
+        LCompilers::ASRUtils::mark_modules_as_host_only_objects(*asr);
+    }
+
     // Save .mod files generated from Fortran source.
     if (!from_asr) {
         t1 = std::chrono::high_resolution_clock::now();
@@ -1408,11 +1430,10 @@ int compile_src_to_object_file(const std::string &infile,
     // so that they are not compiled again; the same holds for the modules
     // that a BLOCK DATA program unit or a submodule uses. A submodule
     // compiled from this file is the exception: its code is defined in this
-    // object file, and only here.
-    if (!LCompilers::ASRUtils::main_program_present(*asr) && arg_c
-            && (compiler_options.generate_code_for_global_procedures
-                || LCompilers::ASRUtils::block_data_present(*asr)
-                || local_submodule)
+    // object file, and only here. So are the modules marked above, defined
+    // in the same file as global procedures or BLOCK DATA.
+    if ((global_procedures_object || (local_submodule && arg_c
+                && !LCompilers::ASRUtils::main_program_present(*asr)))
             && !compiler_options.separate_compilation) {
         // The modules that only the submodules compiled here use, and not
         // their ancestors, are not known to a program compiled before them,
@@ -1453,9 +1474,12 @@ int compile_src_to_object_file(const std::string &infile,
     // The object files of a submodule and of its ancestors call each other's
     // procedures, which each of them may or may not pass arrays to by data,
     // so both keep the procedures that take the array descriptors as well.
+    // So does the object file that defines the modules of a file with global
+    // procedures, as the main program may call any of their procedures.
     // This holds for this file only, not for the next file of the command.
     bool skip_removal = compiler_options.po.skip_removal_of_unused_procedures_in_pass_array_by_data;
-    if (LCompilers::ASRUtils::submodule_or_ancestor_present(*asr)) {
+    if (LCompilers::ASRUtils::submodule_or_ancestor_present(*asr)
+            || defines_own_modules) {
         compiler_options.po.skip_removal_of_unused_procedures_in_pass_array_by_data = true;
     }
     diagnostics.diagnostics.clear();
