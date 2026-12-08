@@ -5216,17 +5216,17 @@ semantic error: a bound in a pointer bounds specification or remapping list must
 semantic error: output of an implied-do loop with run-time bounds or step and values of different types, including derived types, is not supported yet
     --> tests/errors/continue_compilation_1.f90:3693:25
      |
-3693 |     print '(*(i0,1x))', ((x(1), j=1,2), y(1), i=1,n)  ! {Error} run-time bounds or step is not supported yet
-     |                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+3693 |     print '(*(i0,1x))', (x, y(1), i=1,n)  ! {Error} run-time bounds or step is not supported yet
+     |                         ^^^^^^^^^^^^^^^^ 
      |
-3693 |     print '(*(i0,1x))', ((x(1), j=1,2), y(1), i=1,n)  ! {Error} run-time bounds or step is not supported yet
-     |                                                   ~ not a constant expression
+3693 |     print '(*(i0,1x))', (x, y(1), i=1,n)  ! {Error} run-time bounds or step is not supported yet
+     |                                       ~ not a constant expression
 
 semantic error: output of an implied-do loop with more than 256 iterations, bounds that are not all literals and values of different types, including derived types, is not supported yet
     --> tests/errors/continue_compilation_1.f90:3695:25
      |
-3695 |     print '(*(i0,1x))', ((x(1), j=1,2), y(1), i=1,m)  ! {Error} more than 256 iterations, bounds that are not all literals ... is not supported yet
-     |                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+3695 |     print '(*(i0,1x))', (x, y(1), i=1,m)  ! {Error} more than 256 iterations, bounds that are not all literals ... is not supported yet
+     |                         ^^^^^^^^^^^^^^^^ 
 
 semantic error: unformatted output of an implied-do loop with values of different types, including derived types, is not supported yet
     --> tests/errors/continue_compilation_1.f90:3696:15
@@ -5237,8 +5237,8 @@ semantic error: unformatted output of an implied-do loop with values of differen
 semantic error: output of an implied-do loop with more than 1000 values of different derived types is not supported yet
     --> tests/errors/continue_compilation_1.f90:3702:25
      |
-3702 |     print '(*(i0,1x))', ((x(1), j=1,2), y(1), i=1,334)  ! {Error} more than 1000 values ... is not supported yet
-     |                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+3702 |     print '(*(i0,1x))', (x, y(1), i=1,501)  ! {Error} more than 1000 values ... is not supported yet
+     |                         ^^^^^^^^^^^^^^^^^^ 
 
 semantic error: defined output of the elements of a polymorphic array is not supported yet
     --> tests/errors/continue_compilation_1.f90:3733:29
