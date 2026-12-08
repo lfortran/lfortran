@@ -13,7 +13,7 @@
                                 (ExternalSymbol
                                     4
                                     c_bool
-                                    57 c_bool
+                                    68 c_bool
                                     lfortran_intrinsic_iso_c_binding
                                     []
                                     c_bool
@@ -23,7 +23,7 @@
                                 (ExternalSymbol
                                     4
                                     c_funptr
-                                    57 c_funptr
+                                    68 c_funptr
                                     lfortran_intrinsic_iso_c_binding
                                     []
                                     c_funptr
@@ -33,17 +33,27 @@
                                 (ExternalSymbol
                                     4
                                     c_int
-                                    57 c_int
+                                    68 c_int
                                     lfortran_intrinsic_iso_c_binding
                                     []
                                     c_int
+                                    Public
+                                ),
+                            c_intptr_t:
+                                (ExternalSymbol
+                                    4
+                                    c_intptr_t
+                                    68 c_intptr_t
+                                    lfortran_intrinsic_iso_c_binding
+                                    []
+                                    c_intptr_t
                                     Public
                                 ),
                             c_long:
                                 (ExternalSymbol
                                     4
                                     c_long
-                                    57 c_long
+                                    68 c_long
                                     lfortran_intrinsic_iso_c_binding
                                     []
                                     c_long
@@ -334,11 +344,94 @@
                                     .false.
                                     ()
                                 ),
+                            c_omp_test_lock:
+                                (Function
+                                    (SymbolTable
+                                        10
+                                        {
+                                            c_omp_test_lock:
+                                                (Variable
+                                                    10
+                                                    c_omp_test_lock
+                                                    []
+                                                    ReturnVar
+                                                    ()
+                                                    ()
+                                                    Default
+                                                    (Integer 4)
+                                                    ()
+                                                    BindC
+                                                    Private
+                                                    Required
+                                                    .false.
+                                                    .false.
+                                                    .false.
+                                                    ()
+                                                    .false.
+                                                    .false.
+                                                    .false.
+                                                    NotMethod
+                                                    ()
+                                                    []
+                                                    ()
+                                                ),
+                                            svar:
+                                                (Variable
+                                                    10
+                                                    svar
+                                                    []
+                                                    InOut
+                                                    ()
+                                                    ()
+                                                    Default
+                                                    (Integer 8)
+                                                    ()
+                                                    BindC
+                                                    Public
+                                                    Required
+                                                    .false.
+                                                    .false.
+                                                    .false.
+                                                    ()
+                                                    .false.
+                                                    .false.
+                                                    .false.
+                                                    NotMethod
+                                                    ()
+                                                    []
+                                                    ()
+                                                )
+                                        })
+                                    c_omp_test_lock
+                                    (FunctionType
+                                        [(Integer 8)]
+                                        (Integer 4)
+                                        BindC
+                                        Interface
+                                        "omp_test_lock"
+                                        .false.
+                                        .false.
+                                        .false.
+                                        .false.
+                                        .false.
+                                        []
+                                        .false.
+                                        Host
+                                    )
+                                    []
+                                    [(Var 10 svar)]
+                                    []
+                                    (Var 10 c_omp_test_lock)
+                                    Private
+                                    .false.
+                                    .false.
+                                    ()
+                                ),
                             c_ptr:
                                 (ExternalSymbol
                                     4
                                     c_ptr
-                                    57 c_ptr
+                                    68 c_ptr
                                     lfortran_intrinsic_iso_c_binding
                                     []
                                     c_ptr
@@ -347,7 +440,7 @@
                             gomp_atomic_end:
                                 (Function
                                     (SymbolTable
-                                        10
+                                        11
                                         {
                                             
                                         })
@@ -379,7 +472,7 @@
                             gomp_atomic_start:
                                 (Function
                                     (SymbolTable
-                                        11
+                                        12
                                         {
                                             
                                         })
@@ -411,7 +504,7 @@
                             gomp_barrier:
                                 (Function
                                     (SymbolTable
-                                        12
+                                        13
                                         {
                                             
                                         })
@@ -443,7 +536,7 @@
                             gomp_critical_end:
                                 (Function
                                     (SymbolTable
-                                        13
+                                        14
                                         {
                                             
                                         })
@@ -475,11 +568,11 @@
                             gomp_critical_name_end:
                                 (Function
                                     (SymbolTable
-                                        14
+                                        15
                                         {
                                             pptr:
                                                 (Variable
-                                                    14
+                                                    15
                                                     pptr
                                                     []
                                                     InOut
@@ -525,7 +618,7 @@
                                         Host
                                     )
                                     []
-                                    [(Var 14 pptr)]
+                                    [(Var 15 pptr)]
                                     []
                                     ()
                                     Public
@@ -536,11 +629,11 @@
                             gomp_critical_name_start:
                                 (Function
                                     (SymbolTable
-                                        15
+                                        16
                                         {
                                             pptr:
                                                 (Variable
-                                                    15
+                                                    16
                                                     pptr
                                                     []
                                                     InOut
@@ -586,7 +679,7 @@
                                         Host
                                     )
                                     []
-                                    [(Var 15 pptr)]
+                                    [(Var 16 pptr)]
                                     []
                                     ()
                                     Public
@@ -597,7 +690,7 @@
                             gomp_critical_start:
                                 (Function
                                     (SymbolTable
-                                        16
+                                        17
                                         {
                                             
                                         })
@@ -629,11 +722,11 @@
                             gomp_loop_auto_next:
                                 (Function
                                     (SymbolTable
-                                        17
+                                        18
                                         {
                                             gomp_loop_auto_next:
                                                 (Variable
-                                                    17
+                                                    18
                                                     gomp_loop_auto_next
                                                     []
                                                     ReturnVar
@@ -659,7 +752,7 @@
                                                 ),
                                             iend:
                                                 (Variable
-                                                    17
+                                                    18
                                                     iend
                                                     []
                                                     Unspecified
@@ -685,7 +778,7 @@
                                                 ),
                                             istart:
                                                 (Variable
-                                                    17
+                                                    18
                                                     istart
                                                     []
                                                     Unspecified
@@ -728,10 +821,10 @@
                                         Host
                                     )
                                     []
-                                    [(Var 17 istart)
-                                    (Var 17 iend)]
+                                    [(Var 18 istart)
+                                    (Var 18 iend)]
                                     []
-                                    (Var 17 gomp_loop_auto_next)
+                                    (Var 18 gomp_loop_auto_next)
                                     Public
                                     .false.
                                     .false.
@@ -740,11 +833,11 @@
                             gomp_loop_auto_start:
                                 (Function
                                     (SymbolTable
-                                        18
+                                        19
                                         {
                                             end:
                                                 (Variable
-                                                    18
+                                                    19
                                                     end
                                                     []
                                                     Unspecified
@@ -770,7 +863,7 @@
                                                 ),
                                             gomp_loop_auto_start:
                                                 (Variable
-                                                    18
+                                                    19
                                                     gomp_loop_auto_start
                                                     []
                                                     ReturnVar
@@ -796,7 +889,7 @@
                                                 ),
                                             iend:
                                                 (Variable
-                                                    18
+                                                    19
                                                     iend
                                                     []
                                                     Unspecified
@@ -822,7 +915,7 @@
                                                 ),
                                             incr:
                                                 (Variable
-                                                    18
+                                                    19
                                                     incr
                                                     []
                                                     Unspecified
@@ -848,7 +941,7 @@
                                                 ),
                                             istart:
                                                 (Variable
-                                                    18
+                                                    19
                                                     istart
                                                     []
                                                     Unspecified
@@ -874,7 +967,7 @@
                                                 ),
                                             start:
                                                 (Variable
-                                                    18
+                                                    19
                                                     start
                                                     []
                                                     Unspecified
@@ -920,13 +1013,13 @@
                                         Host
                                     )
                                     []
-                                    [(Var 18 start)
-                                    (Var 18 end)
-                                    (Var 18 incr)
-                                    (Var 18 istart)
-                                    (Var 18 iend)]
+                                    [(Var 19 start)
+                                    (Var 19 end)
+                                    (Var 19 incr)
+                                    (Var 19 istart)
+                                    (Var 19 iend)]
                                     []
-                                    (Var 18 gomp_loop_auto_start)
+                                    (Var 19 gomp_loop_auto_start)
                                     Public
                                     .false.
                                     .false.
@@ -935,11 +1028,11 @@
                             gomp_loop_dynamic_next:
                                 (Function
                                     (SymbolTable
-                                        19
+                                        20
                                         {
                                             gomp_loop_dynamic_next:
                                                 (Variable
-                                                    19
+                                                    20
                                                     gomp_loop_dynamic_next
                                                     []
                                                     ReturnVar
@@ -965,7 +1058,7 @@
                                                 ),
                                             iend:
                                                 (Variable
-                                                    19
+                                                    20
                                                     iend
                                                     []
                                                     Unspecified
@@ -991,7 +1084,7 @@
                                                 ),
                                             istart:
                                                 (Variable
-                                                    19
+                                                    20
                                                     istart
                                                     []
                                                     Unspecified
@@ -1034,10 +1127,10 @@
                                         Host
                                     )
                                     []
-                                    [(Var 19 istart)
-                                    (Var 19 iend)]
+                                    [(Var 20 istart)
+                                    (Var 20 iend)]
                                     []
-                                    (Var 19 gomp_loop_dynamic_next)
+                                    (Var 20 gomp_loop_dynamic_next)
                                     Public
                                     .false.
                                     .false.
@@ -1046,11 +1139,11 @@
                             gomp_loop_dynamic_start:
                                 (Function
                                     (SymbolTable
-                                        20
+                                        21
                                         {
                                             chunk:
                                                 (Variable
-                                                    20
+                                                    21
                                                     chunk
                                                     []
                                                     Unspecified
@@ -1076,7 +1169,7 @@
                                                 ),
                                             end:
                                                 (Variable
-                                                    20
+                                                    21
                                                     end
                                                     []
                                                     Unspecified
@@ -1102,7 +1195,7 @@
                                                 ),
                                             gomp_loop_dynamic_start:
                                                 (Variable
-                                                    20
+                                                    21
                                                     gomp_loop_dynamic_start
                                                     []
                                                     ReturnVar
@@ -1128,7 +1221,7 @@
                                                 ),
                                             iend:
                                                 (Variable
-                                                    20
+                                                    21
                                                     iend
                                                     []
                                                     Unspecified
@@ -1154,7 +1247,7 @@
                                                 ),
                                             incr:
                                                 (Variable
-                                                    20
+                                                    21
                                                     incr
                                                     []
                                                     Unspecified
@@ -1180,7 +1273,7 @@
                                                 ),
                                             istart:
                                                 (Variable
-                                                    20
+                                                    21
                                                     istart
                                                     []
                                                     Unspecified
@@ -1206,7 +1299,7 @@
                                                 ),
                                             start:
                                                 (Variable
-                                                    20
+                                                    21
                                                     start
                                                     []
                                                     Unspecified
@@ -1253,14 +1346,14 @@
                                         Host
                                     )
                                     []
-                                    [(Var 20 start)
-                                    (Var 20 end)
-                                    (Var 20 incr)
-                                    (Var 20 chunk)
-                                    (Var 20 istart)
-                                    (Var 20 iend)]
+                                    [(Var 21 start)
+                                    (Var 21 end)
+                                    (Var 21 incr)
+                                    (Var 21 chunk)
+                                    (Var 21 istart)
+                                    (Var 21 iend)]
                                     []
-                                    (Var 20 gomp_loop_dynamic_start)
+                                    (Var 21 gomp_loop_dynamic_start)
                                     Public
                                     .false.
                                     .false.
@@ -1269,7 +1362,7 @@
                             gomp_loop_end:
                                 (Function
                                     (SymbolTable
-                                        21
+                                        22
                                         {
                                             
                                         })
@@ -1301,7 +1394,7 @@
                             gomp_loop_end_nowait:
                                 (Function
                                     (SymbolTable
-                                        22
+                                        23
                                         {
                                             
                                         })
@@ -1333,11 +1426,11 @@
                             gomp_loop_guided_next:
                                 (Function
                                     (SymbolTable
-                                        23
+                                        24
                                         {
                                             gomp_loop_guided_next:
                                                 (Variable
-                                                    23
+                                                    24
                                                     gomp_loop_guided_next
                                                     []
                                                     ReturnVar
@@ -1363,7 +1456,7 @@
                                                 ),
                                             iend:
                                                 (Variable
-                                                    23
+                                                    24
                                                     iend
                                                     []
                                                     Unspecified
@@ -1389,7 +1482,7 @@
                                                 ),
                                             istart:
                                                 (Variable
-                                                    23
+                                                    24
                                                     istart
                                                     []
                                                     Unspecified
@@ -1432,10 +1525,10 @@
                                         Host
                                     )
                                     []
-                                    [(Var 23 istart)
-                                    (Var 23 iend)]
+                                    [(Var 24 istart)
+                                    (Var 24 iend)]
                                     []
-                                    (Var 23 gomp_loop_guided_next)
+                                    (Var 24 gomp_loop_guided_next)
                                     Public
                                     .false.
                                     .false.
@@ -1444,11 +1537,11 @@
                             gomp_loop_guided_start:
                                 (Function
                                     (SymbolTable
-                                        24
+                                        25
                                         {
                                             chunk:
                                                 (Variable
-                                                    24
+                                                    25
                                                     chunk
                                                     []
                                                     Unspecified
@@ -1474,7 +1567,7 @@
                                                 ),
                                             end:
                                                 (Variable
-                                                    24
+                                                    25
                                                     end
                                                     []
                                                     Unspecified
@@ -1500,7 +1593,7 @@
                                                 ),
                                             gomp_loop_guided_start:
                                                 (Variable
-                                                    24
+                                                    25
                                                     gomp_loop_guided_start
                                                     []
                                                     ReturnVar
@@ -1526,7 +1619,7 @@
                                                 ),
                                             iend:
                                                 (Variable
-                                                    24
+                                                    25
                                                     iend
                                                     []
                                                     Unspecified
@@ -1552,7 +1645,7 @@
                                                 ),
                                             incr:
                                                 (Variable
-                                                    24
+                                                    25
                                                     incr
                                                     []
                                                     Unspecified
@@ -1578,7 +1671,7 @@
                                                 ),
                                             istart:
                                                 (Variable
-                                                    24
+                                                    25
                                                     istart
                                                     []
                                                     Unspecified
@@ -1604,7 +1697,7 @@
                                                 ),
                                             start:
                                                 (Variable
-                                                    24
+                                                    25
                                                     start
                                                     []
                                                     Unspecified
@@ -1651,14 +1744,14 @@
                                         Host
                                     )
                                     []
-                                    [(Var 24 start)
-                                    (Var 24 end)
-                                    (Var 24 incr)
-                                    (Var 24 chunk)
-                                    (Var 24 istart)
-                                    (Var 24 iend)]
+                                    [(Var 25 start)
+                                    (Var 25 end)
+                                    (Var 25 incr)
+                                    (Var 25 chunk)
+                                    (Var 25 istart)
+                                    (Var 25 iend)]
                                     []
-                                    (Var 24 gomp_loop_guided_start)
+                                    (Var 25 gomp_loop_guided_start)
                                     Public
                                     .false.
                                     .false.
@@ -1667,11 +1760,11 @@
                             gomp_loop_runtime_next:
                                 (Function
                                     (SymbolTable
-                                        25
+                                        26
                                         {
                                             gomp_loop_runtime_next:
                                                 (Variable
-                                                    25
+                                                    26
                                                     gomp_loop_runtime_next
                                                     []
                                                     ReturnVar
@@ -1697,7 +1790,7 @@
                                                 ),
                                             iend:
                                                 (Variable
-                                                    25
+                                                    26
                                                     iend
                                                     []
                                                     Unspecified
@@ -1723,7 +1816,7 @@
                                                 ),
                                             istart:
                                                 (Variable
-                                                    25
+                                                    26
                                                     istart
                                                     []
                                                     Unspecified
@@ -1766,10 +1859,10 @@
                                         Host
                                     )
                                     []
-                                    [(Var 25 istart)
-                                    (Var 25 iend)]
+                                    [(Var 26 istart)
+                                    (Var 26 iend)]
                                     []
-                                    (Var 25 gomp_loop_runtime_next)
+                                    (Var 26 gomp_loop_runtime_next)
                                     Public
                                     .false.
                                     .false.
@@ -1778,11 +1871,11 @@
                             gomp_loop_runtime_start:
                                 (Function
                                     (SymbolTable
-                                        26
+                                        27
                                         {
                                             end:
                                                 (Variable
-                                                    26
+                                                    27
                                                     end
                                                     []
                                                     Unspecified
@@ -1808,7 +1901,7 @@
                                                 ),
                                             gomp_loop_runtime_start:
                                                 (Variable
-                                                    26
+                                                    27
                                                     gomp_loop_runtime_start
                                                     []
                                                     ReturnVar
@@ -1834,7 +1927,7 @@
                                                 ),
                                             iend:
                                                 (Variable
-                                                    26
+                                                    27
                                                     iend
                                                     []
                                                     Unspecified
@@ -1860,7 +1953,7 @@
                                                 ),
                                             incr:
                                                 (Variable
-                                                    26
+                                                    27
                                                     incr
                                                     []
                                                     Unspecified
@@ -1886,7 +1979,7 @@
                                                 ),
                                             istart:
                                                 (Variable
-                                                    26
+                                                    27
                                                     istart
                                                     []
                                                     Unspecified
@@ -1912,7 +2005,7 @@
                                                 ),
                                             start:
                                                 (Variable
-                                                    26
+                                                    27
                                                     start
                                                     []
                                                     Unspecified
@@ -1958,13 +2051,13 @@
                                         Host
                                     )
                                     []
-                                    [(Var 26 start)
-                                    (Var 26 end)
-                                    (Var 26 incr)
-                                    (Var 26 istart)
-                                    (Var 26 iend)]
+                                    [(Var 27 start)
+                                    (Var 27 end)
+                                    (Var 27 incr)
+                                    (Var 27 istart)
+                                    (Var 27 iend)]
                                     []
-                                    (Var 26 gomp_loop_runtime_start)
+                                    (Var 27 gomp_loop_runtime_start)
                                     Public
                                     .false.
                                     .false.
@@ -1973,11 +2066,11 @@
                             gomp_loop_static_next:
                                 (Function
                                     (SymbolTable
-                                        27
+                                        28
                                         {
                                             gomp_loop_static_next:
                                                 (Variable
-                                                    27
+                                                    28
                                                     gomp_loop_static_next
                                                     []
                                                     ReturnVar
@@ -2003,7 +2096,7 @@
                                                 ),
                                             iend:
                                                 (Variable
-                                                    27
+                                                    28
                                                     iend
                                                     []
                                                     Unspecified
@@ -2029,7 +2122,7 @@
                                                 ),
                                             istart:
                                                 (Variable
-                                                    27
+                                                    28
                                                     istart
                                                     []
                                                     Unspecified
@@ -2072,10 +2165,10 @@
                                         Host
                                     )
                                     []
-                                    [(Var 27 istart)
-                                    (Var 27 iend)]
+                                    [(Var 28 istart)
+                                    (Var 28 iend)]
                                     []
-                                    (Var 27 gomp_loop_static_next)
+                                    (Var 28 gomp_loop_static_next)
                                     Public
                                     .false.
                                     .false.
@@ -2084,11 +2177,11 @@
                             gomp_loop_static_start:
                                 (Function
                                     (SymbolTable
-                                        28
+                                        29
                                         {
                                             chunk:
                                                 (Variable
-                                                    28
+                                                    29
                                                     chunk
                                                     []
                                                     Unspecified
@@ -2114,7 +2207,7 @@
                                                 ),
                                             end:
                                                 (Variable
-                                                    28
+                                                    29
                                                     end
                                                     []
                                                     Unspecified
@@ -2140,7 +2233,7 @@
                                                 ),
                                             gomp_loop_static_start:
                                                 (Variable
-                                                    28
+                                                    29
                                                     gomp_loop_static_start
                                                     []
                                                     ReturnVar
@@ -2166,7 +2259,7 @@
                                                 ),
                                             iend:
                                                 (Variable
-                                                    28
+                                                    29
                                                     iend
                                                     []
                                                     Unspecified
@@ -2192,7 +2285,7 @@
                                                 ),
                                             incr:
                                                 (Variable
-                                                    28
+                                                    29
                                                     incr
                                                     []
                                                     Unspecified
@@ -2218,7 +2311,7 @@
                                                 ),
                                             istart:
                                                 (Variable
-                                                    28
+                                                    29
                                                     istart
                                                     []
                                                     Unspecified
@@ -2244,7 +2337,7 @@
                                                 ),
                                             start:
                                                 (Variable
-                                                    28
+                                                    29
                                                     start
                                                     []
                                                     Unspecified
@@ -2291,14 +2384,14 @@
                                         Host
                                     )
                                     []
-                                    [(Var 28 start)
-                                    (Var 28 end)
-                                    (Var 28 incr)
-                                    (Var 28 chunk)
-                                    (Var 28 istart)
-                                    (Var 28 iend)]
+                                    [(Var 29 start)
+                                    (Var 29 end)
+                                    (Var 29 incr)
+                                    (Var 29 chunk)
+                                    (Var 29 istart)
+                                    (Var 29 iend)]
                                     []
-                                    (Var 28 gomp_loop_static_start)
+                                    (Var 29 gomp_loop_static_start)
                                     Public
                                     .false.
                                     .false.
@@ -2307,11 +2400,11 @@
                             gomp_parallel:
                                 (Function
                                     (SymbolTable
-                                        29
+                                        30
                                         {
                                             data:
                                                 (Variable
-                                                    29
+                                                    30
                                                     data
                                                     []
                                                     Unspecified
@@ -2339,7 +2432,7 @@
                                                 ),
                                             flags:
                                                 (Variable
-                                                    29
+                                                    30
                                                     flags
                                                     []
                                                     Unspecified
@@ -2365,7 +2458,7 @@
                                                 ),
                                             fn:
                                                 (Variable
-                                                    29
+                                                    30
                                                     fn
                                                     []
                                                     Unspecified
@@ -2393,7 +2486,7 @@
                                                 ),
                                             num_threads:
                                                 (Variable
-                                                    29
+                                                    30
                                                     num_threads
                                                     []
                                                     Unspecified
@@ -2442,10 +2535,10 @@
                                         Host
                                     )
                                     []
-                                    [(Var 29 fn)
-                                    (Var 29 data)
-                                    (Var 29 num_threads)
-                                    (Var 29 flags)]
+                                    [(Var 30 fn)
+                                    (Var 30 data)
+                                    (Var 30 num_threads)
+                                    (Var 30 flags)]
                                     []
                                     ()
                                     Public
@@ -2456,7 +2549,7 @@
                             gomp_sections_end:
                                 (Function
                                     (SymbolTable
-                                        30
+                                        31
                                         {
                                             
                                         })
@@ -2488,11 +2581,11 @@
                             gomp_sections_next:
                                 (Function
                                     (SymbolTable
-                                        31
+                                        32
                                         {
                                             gomp_sections_next:
                                                 (Variable
-                                                    31
+                                                    32
                                                     gomp_sections_next
                                                     []
                                                     ReturnVar
@@ -2536,7 +2629,7 @@
                                     []
                                     []
                                     []
-                                    (Var 31 gomp_sections_next)
+                                    (Var 32 gomp_sections_next)
                                     Public
                                     .false.
                                     .false.
@@ -2545,11 +2638,11 @@
                             gomp_sections_start:
                                 (Function
                                     (SymbolTable
-                                        32
+                                        33
                                         {
                                             count:
                                                 (Variable
-                                                    32
+                                                    33
                                                     count
                                                     []
                                                     Unspecified
@@ -2575,7 +2668,7 @@
                                                 ),
                                             gomp_sections_start:
                                                 (Variable
-                                                    32
+                                                    33
                                                     gomp_sections_start
                                                     []
                                                     ReturnVar
@@ -2617,9 +2710,9 @@
                                         Host
                                     )
                                     []
-                                    [(Var 32 count)]
+                                    [(Var 33 count)]
                                     []
-                                    (Var 32 gomp_sections_start)
+                                    (Var 33 gomp_sections_start)
                                     Public
                                     .false.
                                     .false.
@@ -2628,11 +2721,11 @@
                             gomp_task:
                                 (Function
                                     (SymbolTable
-                                        33
+                                        34
                                         {
                                             arg_align:
                                                 (Variable
-                                                    33
+                                                    34
                                                     arg_align
                                                     []
                                                     Unspecified
@@ -2658,7 +2751,7 @@
                                                 ),
                                             arg_size:
                                                 (Variable
-                                                    33
+                                                    34
                                                     arg_size
                                                     []
                                                     Unspecified
@@ -2684,7 +2777,7 @@
                                                 ),
                                             cpyfn:
                                                 (Variable
-                                                    33
+                                                    34
                                                     cpyfn
                                                     []
                                                     Unspecified
@@ -2712,7 +2805,7 @@
                                                 ),
                                             data:
                                                 (Variable
-                                                    33
+                                                    34
                                                     data
                                                     []
                                                     Unspecified
@@ -2740,7 +2833,7 @@
                                                 ),
                                             depend:
                                                 (Variable
-                                                    33
+                                                    34
                                                     depend
                                                     []
                                                     Unspecified
@@ -2768,7 +2861,7 @@
                                                 ),
                                             flags:
                                                 (Variable
-                                                    33
+                                                    34
                                                     flags
                                                     []
                                                     Unspecified
@@ -2794,7 +2887,7 @@
                                                 ),
                                             fn:
                                                 (Variable
-                                                    33
+                                                    34
                                                     fn
                                                     []
                                                     Unspecified
@@ -2822,7 +2915,7 @@
                                                 ),
                                             if_clause:
                                                 (Variable
-                                                    33
+                                                    34
                                                     if_clause
                                                     []
                                                     Unspecified
@@ -2879,14 +2972,14 @@
                                         Host
                                     )
                                     []
-                                    [(Var 33 fn)
-                                    (Var 33 data)
-                                    (Var 33 cpyfn)
-                                    (Var 33 arg_size)
-                                    (Var 33 arg_align)
-                                    (Var 33 if_clause)
-                                    (Var 33 flags)
-                                    (Var 33 depend)]
+                                    [(Var 34 fn)
+                                    (Var 34 data)
+                                    (Var 34 cpyfn)
+                                    (Var 34 arg_size)
+                                    (Var 34 arg_align)
+                                    (Var 34 if_clause)
+                                    (Var 34 flags)
+                                    (Var 34 depend)]
                                     []
                                     ()
                                     Public
@@ -2897,7 +2990,7 @@
                             gomp_taskwait:
                                 (Function
                                     (SymbolTable
-                                        34
+                                        35
                                         {
                                             
                                         })
@@ -2929,11 +3022,11 @@
                             gomp_teams:
                                 (Function
                                     (SymbolTable
-                                        35
+                                        36
                                         {
                                             data:
                                                 (Variable
-                                                    35
+                                                    36
                                                     data
                                                     []
                                                     Unspecified
@@ -2961,7 +3054,7 @@
                                                 ),
                                             fn:
                                                 (Variable
-                                                    35
+                                                    36
                                                     fn
                                                     []
                                                     Unspecified
@@ -2989,7 +3082,7 @@
                                                 ),
                                             num_teams:
                                                 (Variable
-                                                    35
+                                                    36
                                                     num_teams
                                                     []
                                                     Unspecified
@@ -3015,7 +3108,7 @@
                                                 ),
                                             thread_limit:
                                                 (Variable
-                                                    35
+                                                    36
                                                     thread_limit
                                                     []
                                                     Unspecified
@@ -3064,10 +3157,124 @@
                                         Host
                                     )
                                     []
-                                    [(Var 35 fn)
-                                    (Var 35 data)
-                                    (Var 35 num_teams)
-                                    (Var 35 thread_limit)]
+                                    [(Var 36 fn)
+                                    (Var 36 data)
+                                    (Var 36 num_teams)
+                                    (Var 36 thread_limit)]
+                                    []
+                                    ()
+                                    Public
+                                    .false.
+                                    .false.
+                                    ()
+                                ),
+                            omp_destroy_lock:
+                                (Function
+                                    (SymbolTable
+                                        37
+                                        {
+                                            svar:
+                                                (Variable
+                                                    37
+                                                    svar
+                                                    []
+                                                    InOut
+                                                    ()
+                                                    ()
+                                                    Default
+                                                    (Integer 8)
+                                                    ()
+                                                    BindC
+                                                    Public
+                                                    Required
+                                                    .false.
+                                                    .false.
+                                                    .false.
+                                                    ()
+                                                    .false.
+                                                    .false.
+                                                    .false.
+                                                    NotMethod
+                                                    ()
+                                                    []
+                                                    ()
+                                                )
+                                        })
+                                    omp_destroy_lock
+                                    (FunctionType
+                                        [(Integer 8)]
+                                        ()
+                                        BindC
+                                        Interface
+                                        "omp_destroy_lock"
+                                        .false.
+                                        .false.
+                                        .false.
+                                        .false.
+                                        .false.
+                                        []
+                                        .false.
+                                        Host
+                                    )
+                                    []
+                                    [(Var 37 svar)]
+                                    []
+                                    ()
+                                    Public
+                                    .false.
+                                    .false.
+                                    ()
+                                ),
+                            omp_destroy_nest_lock:
+                                (Function
+                                    (SymbolTable
+                                        38
+                                        {
+                                            nvar:
+                                                (Variable
+                                                    38
+                                                    nvar
+                                                    []
+                                                    InOut
+                                                    ()
+                                                    ()
+                                                    Default
+                                                    (Integer 8)
+                                                    ()
+                                                    BindC
+                                                    Public
+                                                    Required
+                                                    .false.
+                                                    .false.
+                                                    .false.
+                                                    ()
+                                                    .false.
+                                                    .false.
+                                                    .false.
+                                                    NotMethod
+                                                    ()
+                                                    []
+                                                    ()
+                                                )
+                                        })
+                                    omp_destroy_nest_lock
+                                    (FunctionType
+                                        [(Integer 8)]
+                                        ()
+                                        BindC
+                                        Interface
+                                        "omp_destroy_nest_lock"
+                                        .false.
+                                        .false.
+                                        .false.
+                                        .false.
+                                        .false.
+                                        []
+                                        .false.
+                                        Host
+                                    )
+                                    []
+                                    [(Var 38 nvar)]
                                     []
                                     ()
                                     Public
@@ -3078,11 +3285,11 @@
                             omp_get_active_level:
                                 (Function
                                     (SymbolTable
-                                        36
+                                        39
                                         {
                                             omp_get_active_level:
                                                 (Variable
-                                                    36
+                                                    39
                                                     omp_get_active_level
                                                     []
                                                     ReturnVar
@@ -3126,7 +3333,7 @@
                                     []
                                     []
                                     []
-                                    (Var 36 omp_get_active_level)
+                                    (Var 39 omp_get_active_level)
                                     Public
                                     .false.
                                     .false.
@@ -3135,11 +3342,11 @@
                             omp_get_ancestor_thread_num:
                                 (Function
                                     (SymbolTable
-                                        37
+                                        40
                                         {
                                             level:
                                                 (Variable
-                                                    37
+                                                    40
                                                     level
                                                     []
                                                     Unspecified
@@ -3165,7 +3372,7 @@
                                                 ),
                                             omp_get_ancestor_thread_num:
                                                 (Variable
-                                                    37
+                                                    40
                                                     omp_get_ancestor_thread_num
                                                     []
                                                     ReturnVar
@@ -3207,9 +3414,9 @@
                                         Host
                                     )
                                     []
-                                    [(Var 37 level)]
+                                    [(Var 40 level)]
                                     []
-                                    (Var 37 omp_get_ancestor_thread_num)
+                                    (Var 40 omp_get_ancestor_thread_num)
                                     Public
                                     .false.
                                     .false.
@@ -3218,11 +3425,11 @@
                             omp_get_dynamic:
                                 (Function
                                     (SymbolTable
-                                        38
+                                        41
                                         {
                                             omp_get_dynamic:
                                                 (Variable
-                                                    38
+                                                    41
                                                     omp_get_dynamic
                                                     []
                                                     ReturnVar
@@ -3266,7 +3473,7 @@
                                     [c_omp_get_dynamic]
                                     []
                                     [(Assignment
-                                        (Var 38 omp_get_dynamic)
+                                        (Var 41 omp_get_dynamic)
                                         (IntegerCompare
                                             (FunctionCall
                                                 4 c_omp_get_dynamic
@@ -3287,7 +3494,7 @@
                                         .false.
                                         .false.
                                     )]
-                                    (Var 38 omp_get_dynamic)
+                                    (Var 41 omp_get_dynamic)
                                     Public
                                     .false.
                                     .false.
@@ -3296,11 +3503,11 @@
                             omp_get_level:
                                 (Function
                                     (SymbolTable
-                                        39
+                                        42
                                         {
                                             omp_get_level:
                                                 (Variable
-                                                    39
+                                                    42
                                                     omp_get_level
                                                     []
                                                     ReturnVar
@@ -3344,7 +3551,7 @@
                                     []
                                     []
                                     []
-                                    (Var 39 omp_get_level)
+                                    (Var 42 omp_get_level)
                                     Public
                                     .false.
                                     .false.
@@ -3353,11 +3560,11 @@
                             omp_get_max_threads:
                                 (Function
                                     (SymbolTable
-                                        40
+                                        43
                                         {
                                             omp_get_max_threads:
                                                 (Variable
-                                                    40
+                                                    43
                                                     omp_get_max_threads
                                                     []
                                                     ReturnVar
@@ -3401,7 +3608,7 @@
                                     []
                                     []
                                     []
-                                    (Var 40 omp_get_max_threads)
+                                    (Var 43 omp_get_max_threads)
                                     Public
                                     .false.
                                     .false.
@@ -3410,11 +3617,11 @@
                             omp_get_nested:
                                 (Function
                                     (SymbolTable
-                                        41
+                                        44
                                         {
                                             omp_get_nested:
                                                 (Variable
-                                                    41
+                                                    44
                                                     omp_get_nested
                                                     []
                                                     ReturnVar
@@ -3458,7 +3665,7 @@
                                     [c_omp_get_nested]
                                     []
                                     [(Assignment
-                                        (Var 41 omp_get_nested)
+                                        (Var 44 omp_get_nested)
                                         (IntegerCompare
                                             (FunctionCall
                                                 4 c_omp_get_nested
@@ -3479,7 +3686,7 @@
                                         .false.
                                         .false.
                                     )]
-                                    (Var 41 omp_get_nested)
+                                    (Var 44 omp_get_nested)
                                     Public
                                     .false.
                                     .false.
@@ -3488,11 +3695,11 @@
                             omp_get_num_procs:
                                 (Function
                                     (SymbolTable
-                                        42
+                                        45
                                         {
                                             omp_get_num_procs:
                                                 (Variable
-                                                    42
+                                                    45
                                                     omp_get_num_procs
                                                     []
                                                     ReturnVar
@@ -3536,7 +3743,7 @@
                                     []
                                     []
                                     []
-                                    (Var 42 omp_get_num_procs)
+                                    (Var 45 omp_get_num_procs)
                                     Public
                                     .false.
                                     .false.
@@ -3545,11 +3752,11 @@
                             omp_get_num_teams:
                                 (Function
                                     (SymbolTable
-                                        43
+                                        46
                                         {
                                             omp_get_num_teams:
                                                 (Variable
-                                                    43
+                                                    46
                                                     omp_get_num_teams
                                                     []
                                                     ReturnVar
@@ -3593,7 +3800,7 @@
                                     []
                                     []
                                     []
-                                    (Var 43 omp_get_num_teams)
+                                    (Var 46 omp_get_num_teams)
                                     Public
                                     .false.
                                     .false.
@@ -3602,11 +3809,11 @@
                             omp_get_num_threads:
                                 (Function
                                     (SymbolTable
-                                        44
+                                        47
                                         {
                                             omp_get_num_threads:
                                                 (Variable
-                                                    44
+                                                    47
                                                     omp_get_num_threads
                                                     []
                                                     ReturnVar
@@ -3650,7 +3857,7 @@
                                     []
                                     []
                                     []
-                                    (Var 44 omp_get_num_threads)
+                                    (Var 47 omp_get_num_threads)
                                     Public
                                     .false.
                                     .false.
@@ -3659,11 +3866,11 @@
                             omp_get_schedule:
                                 (Function
                                     (SymbolTable
-                                        45
+                                        48
                                         {
                                             chunk_size:
                                                 (Variable
-                                                    45
+                                                    48
                                                     chunk_size
                                                     []
                                                     Out
@@ -3689,7 +3896,7 @@
                                                 ),
                                             kind:
                                                 (Variable
-                                                    45
+                                                    48
                                                     kind
                                                     []
                                                     Out
@@ -3732,8 +3939,8 @@
                                         Host
                                     )
                                     []
-                                    [(Var 45 kind)
-                                    (Var 45 chunk_size)]
+                                    [(Var 48 kind)
+                                    (Var 48 chunk_size)]
                                     []
                                     ()
                                     Public
@@ -3744,11 +3951,11 @@
                             omp_get_team_num:
                                 (Function
                                     (SymbolTable
-                                        46
+                                        49
                                         {
                                             omp_get_team_num:
                                                 (Variable
-                                                    46
+                                                    49
                                                     omp_get_team_num
                                                     []
                                                     ReturnVar
@@ -3792,7 +3999,7 @@
                                     []
                                     []
                                     []
-                                    (Var 46 omp_get_team_num)
+                                    (Var 49 omp_get_team_num)
                                     Public
                                     .false.
                                     .false.
@@ -3801,11 +4008,11 @@
                             omp_get_team_size:
                                 (Function
                                     (SymbolTable
-                                        47
+                                        50
                                         {
                                             level:
                                                 (Variable
-                                                    47
+                                                    50
                                                     level
                                                     []
                                                     Unspecified
@@ -3831,7 +4038,7 @@
                                                 ),
                                             omp_get_team_size:
                                                 (Variable
-                                                    47
+                                                    50
                                                     omp_get_team_size
                                                     []
                                                     ReturnVar
@@ -3873,9 +4080,9 @@
                                         Host
                                     )
                                     []
-                                    [(Var 47 level)]
+                                    [(Var 50 level)]
                                     []
-                                    (Var 47 omp_get_team_size)
+                                    (Var 50 omp_get_team_size)
                                     Public
                                     .false.
                                     .false.
@@ -3884,11 +4091,11 @@
                             omp_get_thread_limit:
                                 (Function
                                     (SymbolTable
-                                        48
+                                        51
                                         {
                                             omp_get_thread_limit:
                                                 (Variable
-                                                    48
+                                                    51
                                                     omp_get_thread_limit
                                                     []
                                                     ReturnVar
@@ -3932,7 +4139,7 @@
                                     []
                                     []
                                     []
-                                    (Var 48 omp_get_thread_limit)
+                                    (Var 51 omp_get_thread_limit)
                                     Public
                                     .false.
                                     .false.
@@ -3941,11 +4148,11 @@
                             omp_get_thread_num:
                                 (Function
                                     (SymbolTable
-                                        49
+                                        52
                                         {
                                             omp_get_thread_num:
                                                 (Variable
-                                                    49
+                                                    52
                                                     omp_get_thread_num
                                                     []
                                                     ReturnVar
@@ -3989,7 +4196,7 @@
                                     []
                                     []
                                     []
-                                    (Var 49 omp_get_thread_num)
+                                    (Var 52 omp_get_thread_num)
                                     Public
                                     .false.
                                     .false.
@@ -3998,11 +4205,11 @@
                             omp_get_wtime:
                                 (Function
                                     (SymbolTable
-                                        50
+                                        53
                                         {
                                             omp_get_wtime:
                                                 (Variable
-                                                    50
+                                                    53
                                                     omp_get_wtime
                                                     []
                                                     ReturnVar
@@ -4046,7 +4253,7 @@
                                     []
                                     []
                                     []
-                                    (Var 50 omp_get_wtime)
+                                    (Var 53 omp_get_wtime)
                                     Public
                                     .false.
                                     .false.
@@ -4055,11 +4262,11 @@
                             omp_in_parallel:
                                 (Function
                                     (SymbolTable
-                                        51
+                                        54
                                         {
                                             omp_in_parallel:
                                                 (Variable
-                                                    51
+                                                    54
                                                     omp_in_parallel
                                                     []
                                                     ReturnVar
@@ -4103,7 +4310,7 @@
                                     [c_omp_in_parallel]
                                     []
                                     [(Assignment
-                                        (Var 51 omp_in_parallel)
+                                        (Var 54 omp_in_parallel)
                                         (IntegerCompare
                                             (FunctionCall
                                                 4 c_omp_in_parallel
@@ -4124,10 +4331,176 @@
                                         .false.
                                         .false.
                                     )]
-                                    (Var 51 omp_in_parallel)
+                                    (Var 54 omp_in_parallel)
                                     Public
                                     .false.
                                     .false.
+                                    ()
+                                ),
+                            omp_init_lock:
+                                (Function
+                                    (SymbolTable
+                                        55
+                                        {
+                                            svar:
+                                                (Variable
+                                                    55
+                                                    svar
+                                                    []
+                                                    Out
+                                                    ()
+                                                    ()
+                                                    Default
+                                                    (Integer 8)
+                                                    ()
+                                                    BindC
+                                                    Public
+                                                    Required
+                                                    .false.
+                                                    .false.
+                                                    .false.
+                                                    ()
+                                                    .false.
+                                                    .false.
+                                                    .false.
+                                                    NotMethod
+                                                    ()
+                                                    []
+                                                    ()
+                                                )
+                                        })
+                                    omp_init_lock
+                                    (FunctionType
+                                        [(Integer 8)]
+                                        ()
+                                        BindC
+                                        Interface
+                                        "omp_init_lock"
+                                        .false.
+                                        .false.
+                                        .false.
+                                        .false.
+                                        .false.
+                                        []
+                                        .false.
+                                        Host
+                                    )
+                                    []
+                                    [(Var 55 svar)]
+                                    []
+                                    ()
+                                    Public
+                                    .false.
+                                    .false.
+                                    ()
+                                ),
+                            omp_init_nest_lock:
+                                (Function
+                                    (SymbolTable
+                                        56
+                                        {
+                                            nvar:
+                                                (Variable
+                                                    56
+                                                    nvar
+                                                    []
+                                                    Out
+                                                    ()
+                                                    ()
+                                                    Default
+                                                    (Integer 8)
+                                                    ()
+                                                    BindC
+                                                    Public
+                                                    Required
+                                                    .false.
+                                                    .false.
+                                                    .false.
+                                                    ()
+                                                    .false.
+                                                    .false.
+                                                    .false.
+                                                    NotMethod
+                                                    ()
+                                                    []
+                                                    ()
+                                                )
+                                        })
+                                    omp_init_nest_lock
+                                    (FunctionType
+                                        [(Integer 8)]
+                                        ()
+                                        BindC
+                                        Interface
+                                        "omp_init_nest_lock"
+                                        .false.
+                                        .false.
+                                        .false.
+                                        .false.
+                                        .false.
+                                        []
+                                        .false.
+                                        Host
+                                    )
+                                    []
+                                    [(Var 56 nvar)]
+                                    []
+                                    ()
+                                    Public
+                                    .false.
+                                    .false.
+                                    ()
+                                ),
+                            omp_lock_kind:
+                                (Variable
+                                    4
+                                    omp_lock_kind
+                                    [c_intptr_t]
+                                    Local
+                                    (Var 4 c_intptr_t)
+                                    (IntegerConstant 8 (Integer 4) Decimal)
+                                    Parameter
+                                    (Integer 4)
+                                    ()
+                                    Source
+                                    Public
+                                    Required
+                                    .false.
+                                    .false.
+                                    .false.
+                                    ()
+                                    .false.
+                                    .false.
+                                    .false.
+                                    NotMethod
+                                    ()
+                                    []
+                                    ()
+                                ),
+                            omp_nest_lock_kind:
+                                (Variable
+                                    4
+                                    omp_nest_lock_kind
+                                    [c_intptr_t]
+                                    Local
+                                    (Var 4 c_intptr_t)
+                                    (IntegerConstant 8 (Integer 4) Decimal)
+                                    Parameter
+                                    (Integer 4)
+                                    ()
+                                    Source
+                                    Public
+                                    Required
+                                    .false.
+                                    .false.
+                                    .false.
+                                    ()
+                                    .false.
+                                    .false.
+                                    .false.
+                                    NotMethod
+                                    ()
+                                    []
                                     ()
                                 ),
                             omp_sched_auto:
@@ -4263,11 +4636,11 @@
                             omp_set_dynamic:
                                 (Function
                                     (SymbolTable
-                                        52
+                                        57
                                         {
                                             dynamic_threads:
                                                 (Variable
-                                                    52
+                                                    57
                                                     dynamic_threads
                                                     []
                                                     In
@@ -4309,10 +4682,10 @@
                                         Host
                                     )
                                     [c_omp_set_dynamic]
-                                    [(Var 52 dynamic_threads)]
+                                    [(Var 57 dynamic_threads)]
                                     [(If
                                         ()
-                                        (Var 52 dynamic_threads)
+                                        (Var 57 dynamic_threads)
                                         [(SubroutineCall
                                             4 c_omp_set_dynamic
                                             ()
@@ -4334,14 +4707,128 @@
                                     .false.
                                     ()
                                 ),
+                            omp_set_lock:
+                                (Function
+                                    (SymbolTable
+                                        58
+                                        {
+                                            svar:
+                                                (Variable
+                                                    58
+                                                    svar
+                                                    []
+                                                    InOut
+                                                    ()
+                                                    ()
+                                                    Default
+                                                    (Integer 8)
+                                                    ()
+                                                    BindC
+                                                    Public
+                                                    Required
+                                                    .false.
+                                                    .false.
+                                                    .false.
+                                                    ()
+                                                    .false.
+                                                    .false.
+                                                    .false.
+                                                    NotMethod
+                                                    ()
+                                                    []
+                                                    ()
+                                                )
+                                        })
+                                    omp_set_lock
+                                    (FunctionType
+                                        [(Integer 8)]
+                                        ()
+                                        BindC
+                                        Interface
+                                        "omp_set_lock"
+                                        .false.
+                                        .false.
+                                        .false.
+                                        .false.
+                                        .false.
+                                        []
+                                        .false.
+                                        Host
+                                    )
+                                    []
+                                    [(Var 58 svar)]
+                                    []
+                                    ()
+                                    Public
+                                    .false.
+                                    .false.
+                                    ()
+                                ),
+                            omp_set_nest_lock:
+                                (Function
+                                    (SymbolTable
+                                        59
+                                        {
+                                            nvar:
+                                                (Variable
+                                                    59
+                                                    nvar
+                                                    []
+                                                    InOut
+                                                    ()
+                                                    ()
+                                                    Default
+                                                    (Integer 8)
+                                                    ()
+                                                    BindC
+                                                    Public
+                                                    Required
+                                                    .false.
+                                                    .false.
+                                                    .false.
+                                                    ()
+                                                    .false.
+                                                    .false.
+                                                    .false.
+                                                    NotMethod
+                                                    ()
+                                                    []
+                                                    ()
+                                                )
+                                        })
+                                    omp_set_nest_lock
+                                    (FunctionType
+                                        [(Integer 8)]
+                                        ()
+                                        BindC
+                                        Interface
+                                        "omp_set_nest_lock"
+                                        .false.
+                                        .false.
+                                        .false.
+                                        .false.
+                                        .false.
+                                        []
+                                        .false.
+                                        Host
+                                    )
+                                    []
+                                    [(Var 59 nvar)]
+                                    []
+                                    ()
+                                    Public
+                                    .false.
+                                    .false.
+                                    ()
+                                ),
                             omp_set_nested:
                                 (Function
                                     (SymbolTable
-                                        53
+                                        60
                                         {
                                             nested:
                                                 (Variable
-                                                    53
+                                                    60
                                                     nested
                                                     []
                                                     In
@@ -4383,10 +4870,10 @@
                                         Host
                                     )
                                     [c_omp_set_nested]
-                                    [(Var 53 nested)]
+                                    [(Var 60 nested)]
                                     [(If
                                         ()
-                                        (Var 53 nested)
+                                        (Var 60 nested)
                                         [(SubroutineCall
                                             4 c_omp_set_nested
                                             ()
@@ -4411,11 +4898,11 @@
                             omp_set_num_threads:
                                 (Function
                                     (SymbolTable
-                                        54
+                                        61
                                         {
                                             n:
                                                 (Variable
-                                                    54
+                                                    61
                                                     n
                                                     []
                                                     Unspecified
@@ -4457,7 +4944,7 @@
                                         Host
                                     )
                                     []
-                                    [(Var 54 n)]
+                                    [(Var 61 n)]
                                     []
                                     ()
                                     Public
@@ -4468,11 +4955,11 @@
                             omp_set_schedule:
                                 (Function
                                     (SymbolTable
-                                        55
+                                        62
                                         {
                                             chunk_size:
                                                 (Variable
-                                                    55
+                                                    62
                                                     chunk_size
                                                     []
                                                     Unspecified
@@ -4498,7 +4985,7 @@
                                                 ),
                                             kind:
                                                 (Variable
-                                                    55
+                                                    62
                                                     kind
                                                     []
                                                     Unspecified
@@ -4541,8 +5028,309 @@
                                         Host
                                     )
                                     []
-                                    [(Var 55 kind)
-                                    (Var 55 chunk_size)]
+                                    [(Var 62 kind)
+                                    (Var 62 chunk_size)]
+                                    []
+                                    ()
+                                    Public
+                                    .false.
+                                    .false.
+                                    ()
+                                ),
+                            omp_test_lock:
+                                (Function
+                                    (SymbolTable
+                                        63
+                                        {
+                                            omp_test_lock:
+                                                (Variable
+                                                    63
+                                                    omp_test_lock
+                                                    []
+                                                    ReturnVar
+                                                    ()
+                                                    ()
+                                                    Default
+                                                    (Logical 4)
+                                                    ()
+                                                    Source
+                                                    Public
+                                                    Required
+                                                    .false.
+                                                    .false.
+                                                    .false.
+                                                    ()
+                                                    .false.
+                                                    .false.
+                                                    .false.
+                                                    NotMethod
+                                                    ()
+                                                    []
+                                                    ()
+                                                ),
+                                            svar:
+                                                (Variable
+                                                    63
+                                                    svar
+                                                    []
+                                                    InOut
+                                                    ()
+                                                    ()
+                                                    Default
+                                                    (Integer 8)
+                                                    ()
+                                                    Source
+                                                    Public
+                                                    Required
+                                                    .false.
+                                                    .false.
+                                                    .false.
+                                                    ()
+                                                    .false.
+                                                    .false.
+                                                    .false.
+                                                    NotMethod
+                                                    ()
+                                                    []
+                                                    ()
+                                                )
+                                        })
+                                    omp_test_lock
+                                    (FunctionType
+                                        [(Integer 8)]
+                                        (Logical 4)
+                                        Source
+                                        Implementation
+                                        ()
+                                        .false.
+                                        .false.
+                                        .false.
+                                        .false.
+                                        .false.
+                                        []
+                                        .false.
+                                        Host
+                                    )
+                                    [c_omp_test_lock]
+                                    [(Var 63 svar)]
+                                    [(Assignment
+                                        (Var 63 omp_test_lock)
+                                        (IntegerCompare
+                                            (FunctionCall
+                                                4 c_omp_test_lock
+                                                ()
+                                                [((Var 63 svar))]
+                                                (Integer 4)
+                                                ()
+                                                ()
+                                            )
+                                            NotEq
+                                            (IntegerConstant 0 (Integer 4) Decimal)
+                                            (Logical 4)
+                                            ()
+                                        )
+                                        ()
+                                        .false.
+                                        .false.
+                                        .false.
+                                        .false.
+                                    )]
+                                    (Var 63 omp_test_lock)
+                                    Public
+                                    .false.
+                                    .false.
+                                    ()
+                                ),
+                            omp_test_nest_lock:
+                                (Function
+                                    (SymbolTable
+                                        64
+                                        {
+                                            nvar:
+                                                (Variable
+                                                    64
+                                                    nvar
+                                                    []
+                                                    InOut
+                                                    ()
+                                                    ()
+                                                    Default
+                                                    (Integer 8)
+                                                    ()
+                                                    BindC
+                                                    Public
+                                                    Required
+                                                    .false.
+                                                    .false.
+                                                    .false.
+                                                    ()
+                                                    .false.
+                                                    .false.
+                                                    .false.
+                                                    NotMethod
+                                                    ()
+                                                    []
+                                                    ()
+                                                ),
+                                            omp_test_nest_lock:
+                                                (Variable
+                                                    64
+                                                    omp_test_nest_lock
+                                                    []
+                                                    ReturnVar
+                                                    ()
+                                                    ()
+                                                    Default
+                                                    (Integer 4)
+                                                    ()
+                                                    BindC
+                                                    Public
+                                                    Required
+                                                    .false.
+                                                    .false.
+                                                    .false.
+                                                    ()
+                                                    .false.
+                                                    .false.
+                                                    .false.
+                                                    NotMethod
+                                                    ()
+                                                    []
+                                                    ()
+                                                )
+                                        })
+                                    omp_test_nest_lock
+                                    (FunctionType
+                                        [(Integer 8)]
+                                        (Integer 4)
+                                        BindC
+                                        Interface
+                                        "omp_test_nest_lock"
+                                        .false.
+                                        .false.
+                                        .false.
+                                        .false.
+                                        .false.
+                                        []
+                                        .false.
+                                        Host
+                                    )
+                                    []
+                                    [(Var 64 nvar)]
+                                    []
+                                    (Var 64 omp_test_nest_lock)
+                                    Public
+                                    .false.
+                                    .false.
+                                    ()
+                                ),
+                            omp_unset_lock:
+                                (Function
+                                    (SymbolTable
+                                        65
+                                        {
+                                            svar:
+                                                (Variable
+                                                    65
+                                                    svar
+                                                    []
+                                                    InOut
+                                                    ()
+                                                    ()
+                                                    Default
+                                                    (Integer 8)
+                                                    ()
+                                                    BindC
+                                                    Public
+                                                    Required
+                                                    .false.
+                                                    .false.
+                                                    .false.
+                                                    ()
+                                                    .false.
+                                                    .false.
+                                                    .false.
+                                                    NotMethod
+                                                    ()
+                                                    []
+                                                    ()
+                                                )
+                                        })
+                                    omp_unset_lock
+                                    (FunctionType
+                                        [(Integer 8)]
+                                        ()
+                                        BindC
+                                        Interface
+                                        "omp_unset_lock"
+                                        .false.
+                                        .false.
+                                        .false.
+                                        .false.
+                                        .false.
+                                        []
+                                        .false.
+                                        Host
+                                    )
+                                    []
+                                    [(Var 65 svar)]
+                                    []
+                                    ()
+                                    Public
+                                    .false.
+                                    .false.
+                                    ()
+                                ),
+                            omp_unset_nest_lock:
+                                (Function
+                                    (SymbolTable
+                                        66
+                                        {
+                                            nvar:
+                                                (Variable
+                                                    66
+                                                    nvar
+                                                    []
+                                                    InOut
+                                                    ()
+                                                    ()
+                                                    Default
+                                                    (Integer 8)
+                                                    ()
+                                                    BindC
+                                                    Public
+                                                    Required
+                                                    .false.
+                                                    .false.
+                                                    .false.
+                                                    ()
+                                                    .false.
+                                                    .false.
+                                                    .false.
+                                                    NotMethod
+                                                    ()
+                                                    []
+                                                    ()
+                                                )
+                                        })
+                                    omp_unset_nest_lock
+                                    (FunctionType
+                                        [(Integer 8)]
+                                        ()
+                                        BindC
+                                        Interface
+                                        "omp_unset_nest_lock"
+                                        .false.
+                                        .false.
+                                        .false.
+                                        .false.
+                                        .false.
+                                        []
+                                        .false.
+                                        Host
+                                    )
+                                    []
+                                    [(Var 66 nvar)]
                                     []
                                     ()
                                     Public
@@ -4570,7 +5358,7 @@
                                 (ExternalSymbol
                                     2
                                     c_bool
-                                    57 c_bool
+                                    68 c_bool
                                     lfortran_intrinsic_iso_c_binding
                                     []
                                     c_bool
@@ -4580,7 +5368,7 @@
                                 (ExternalSymbol
                                     2
                                     c_funptr
-                                    57 c_funptr
+                                    68 c_funptr
                                     lfortran_intrinsic_iso_c_binding
                                     []
                                     c_funptr
@@ -4590,17 +5378,27 @@
                                 (ExternalSymbol
                                     2
                                     c_int
-                                    57 c_int
+                                    68 c_int
                                     lfortran_intrinsic_iso_c_binding
                                     []
                                     c_int
+                                    Public
+                                ),
+                            c_intptr_t:
+                                (ExternalSymbol
+                                    2
+                                    c_intptr_t
+                                    68 c_intptr_t
+                                    lfortran_intrinsic_iso_c_binding
+                                    []
+                                    c_intptr_t
                                     Public
                                 ),
                             c_long:
                                 (ExternalSymbol
                                     2
                                     c_long
-                                    57 c_long
+                                    68 c_long
                                     lfortran_intrinsic_iso_c_binding
                                     []
                                     c_long
@@ -4610,7 +5408,7 @@
                                 (ExternalSymbol
                                     2
                                     c_ptr
-                                    57 c_ptr
+                                    68 c_ptr
                                     lfortran_intrinsic_iso_c_binding
                                     []
                                     c_ptr
@@ -5032,6 +5830,26 @@
                                     []
                                     ()
                                 ),
+                            omp_destroy_lock:
+                                (ExternalSymbol
+                                    2
+                                    omp_destroy_lock
+                                    4 omp_destroy_lock
+                                    omp_lib
+                                    []
+                                    omp_destroy_lock
+                                    Public
+                                ),
+                            omp_destroy_nest_lock:
+                                (ExternalSymbol
+                                    2
+                                    omp_destroy_nest_lock
+                                    4 omp_destroy_nest_lock
+                                    omp_lib
+                                    []
+                                    omp_destroy_nest_lock
+                                    Public
+                                ),
                             omp_get_active_level:
                                 (ExternalSymbol
                                     2
@@ -5192,6 +6010,46 @@
                                     omp_in_parallel
                                     Public
                                 ),
+                            omp_init_lock:
+                                (ExternalSymbol
+                                    2
+                                    omp_init_lock
+                                    4 omp_init_lock
+                                    omp_lib
+                                    []
+                                    omp_init_lock
+                                    Public
+                                ),
+                            omp_init_nest_lock:
+                                (ExternalSymbol
+                                    2
+                                    omp_init_nest_lock
+                                    4 omp_init_nest_lock
+                                    omp_lib
+                                    []
+                                    omp_init_nest_lock
+                                    Public
+                                ),
+                            omp_lock_kind:
+                                (ExternalSymbol
+                                    2
+                                    omp_lock_kind
+                                    4 omp_lock_kind
+                                    omp_lib
+                                    []
+                                    omp_lock_kind
+                                    Public
+                                ),
+                            omp_nest_lock_kind:
+                                (ExternalSymbol
+                                    2
+                                    omp_nest_lock_kind
+                                    4 omp_nest_lock_kind
+                                    omp_lib
+                                    []
+                                    omp_nest_lock_kind
+                                    Public
+                                ),
                             omp_sched_auto:
                                 (ExternalSymbol
                                     2
@@ -5252,6 +6110,26 @@
                                     omp_set_dynamic
                                     Public
                                 ),
+                            omp_set_lock:
+                                (ExternalSymbol
+                                    2
+                                    omp_set_lock
+                                    4 omp_set_lock
+                                    omp_lib
+                                    []
+                                    omp_set_lock
+                                    Public
+                                ),
+                            omp_set_nest_lock:
+                                (ExternalSymbol
+                                    2
+                                    omp_set_nest_lock
+                                    4 omp_set_nest_lock
+                                    omp_lib
+                                    []
+                                    omp_set_nest_lock
+                                    Public
+                                ),
                             omp_set_nested:
                                 (ExternalSymbol
                                     2
@@ -5280,6 +6158,46 @@
                                     omp_lib
                                     []
                                     omp_set_schedule
+                                    Public
+                                ),
+                            omp_test_lock:
+                                (ExternalSymbol
+                                    2
+                                    omp_test_lock
+                                    4 omp_test_lock
+                                    omp_lib
+                                    []
+                                    omp_test_lock
+                                    Public
+                                ),
+                            omp_test_nest_lock:
+                                (ExternalSymbol
+                                    2
+                                    omp_test_nest_lock
+                                    4 omp_test_nest_lock
+                                    omp_lib
+                                    []
+                                    omp_test_nest_lock
+                                    Public
+                                ),
+                            omp_unset_lock:
+                                (ExternalSymbol
+                                    2
+                                    omp_unset_lock
+                                    4 omp_unset_lock
+                                    omp_lib
+                                    []
+                                    omp_unset_lock
+                                    Public
+                                ),
+                            omp_unset_nest_lock:
+                                (ExternalSymbol
+                                    2
+                                    omp_unset_nest_lock
+                                    4 omp_unset_nest_lock
+                                    omp_lib
+                                    []
+                                    omp_unset_nest_lock
                                     Public
                                 )
                         })
