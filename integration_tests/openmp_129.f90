@@ -1,5 +1,5 @@
 program openmp_129
-    use openmp_127_helper, only: helper_val
+    use modules_102_helper, only: helper_val
     implicit none
     integer :: x, s, i
     x = 0

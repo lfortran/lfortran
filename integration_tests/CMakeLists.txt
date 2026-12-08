@@ -7131,7 +7131,7 @@ RUN(NAME openmp_126 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp)
 RUN(NAME openmp_127 LABELS gfortran llvm_omp GFORTRAN_ARGS -fopenmp)
 RUN(NAME openmp_128 LABELS gfortran llvm_omp GFORTRAN_ARGS -fopenmp)
 RUN(NAME openmp_129 LABELS gfortran llvm_omp
-    EXTRAFILES openmp_127_mod.f90 GFORTRAN_ARGS -fopenmp) # !$omp lowering with user omp_lib.mod in module dir (#18037)
+    EXTRAFILES modules_102_mod.f90 GFORTRAN_ARGS -fopenmp) # !$omp lowering with user omp_lib.mod in module dir (#18037)
 if (TARGET openmp_129)
     set_target_properties(openmp_129 PROPERTIES
         Fortran_MODULE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/modules/openmp_129)
