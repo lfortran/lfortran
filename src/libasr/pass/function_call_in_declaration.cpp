@@ -1006,8 +1006,9 @@ private:
 
         void visit_expr(const ASR::expr_t &b){
             if(
-                is_call_to_function(&b) &&
-                is_non_scalar(ASRUtils::expr_type(&b))
+                (is_call_to_function(&b) &&
+                is_non_scalar(ASRUtils::expr_type(&b))) ||
+                (!function_calls_only && ASR::is_a<ASR::ArraySection_t>(b))
             ){
                 found = true;
                 return;
@@ -1799,6 +1800,84 @@ public:
         if (!to_fn) return;
         const_cast<ASR::FunctionPointerCast_t&>(x).m_type =
             ASRUtils::import_procedure_type(al, to_fn->m_function_signature, current_scope);
+    }
+
+    template <typename CallT>
+    void sync_call_array_cast_types(const CallT &x) {
+        if (!current_scope || x.n_args == 0) return;
+        ASR::symbol_t* callee = ASRUtils::symbol_get_past_external(x.m_name);
+        if (!callee) return;
+        callee = ASRUtils::symbol_get_past_StructMethodDeclaration(callee);
+        ASR::Function_t* fn = rewritten_function(callee);
+        if (!fn) return;
+        ASR::FunctionType_t* ft = ASRUtils::get_FunctionType(*fn);
+        if (!ft) return;
+
+        size_t limit = std::min(x.n_args, ft->n_arg_types);
+        for (size_t i = 0; i < limit; i++) {
+            ASR::expr_t* arg = x.m_args[i].m_value;
+            if (!arg || !ASR::is_a<ASR::ArrayPhysicalCast_t>(*arg)) continue;
+            ASR::ArrayPhysicalCast_t* arr_cast = ASR::down_cast<ASR::ArrayPhysicalCast_t>(arg);
+            if (!ASR::is_a<ASR::Array_t>(*arr_cast->m_type)) continue;
+            ASR::ttype_t* formal_t = ASRUtils::type_get_past_allocatable_pointer(ft->m_arg_types[i]);
+            if (!ASR::is_a<ASR::Array_t>(*formal_t)) continue;
+
+            ASR::Array_t* cast_arr = ASR::down_cast<ASR::Array_t>(arr_cast->m_type);
+            ASR::Array_t* formal_arr = ASR::down_cast<ASR::Array_t>(formal_t);
+            if (cast_arr->n_dims != formal_arr->n_dims) continue;
+            if (formal_arr->m_physical_type == ASR::array_physical_typeType::AssumedRankArray) continue;
+
+            ASRUtils::ReplaceFunctionParamWithArg r(al, x.m_args, x.n_args);
+            SetChar temp_deps;
+            temp_deps.reserve(al, 1);
+            ASRUtils::CheckSymbolReplacer c(al, current_scope, temp_deps);
+            ASRUtils::ExprStmtDuplicator dup(al);
+            dup.allow_procedure_calls = true;
+
+            Vec<ASR::dimension_t> new_dims;
+            new_dims.reserve(al, formal_arr->n_dims);
+            bool valid = true;
+            for (size_t d = 0; d < formal_arr->n_dims; d++) {
+                ASR::dimension_t dim;
+                dim.loc = arg->base.loc;
+                if (formal_arr->m_dims[d].m_start == nullptr &&
+                        formal_arr->m_dims[d].m_length == nullptr) {
+                    if (arr_cast->m_new == ASR::array_physical_typeType::DescriptorArray) {
+                        valid = false;
+                        break;
+                    }
+                    dim.m_start = nullptr;
+                    dim.m_length = nullptr;
+                    new_dims.push_back(al, dim);
+                    continue;
+                }
+                ASR::expr_t* repl_start = r.replace_FunctionParam_with_arg(formal_arr->m_dims[d].m_start);
+                ASR::expr_t* repl_len = r.replace_FunctionParam_with_arg(formal_arr->m_dims[d].m_length);
+                dim.m_start = (repl_start == formal_arr->m_dims[d].m_start) ? dup.duplicate_expr(repl_start) : repl_start;
+                dim.m_length = (repl_len == formal_arr->m_dims[d].m_length) ? dup.duplicate_expr(repl_len) : repl_len;
+                bool start_ok = (dim.m_start == nullptr) || c.check_and_update_symbols(dim.m_start);
+                bool len_ok = (dim.m_length == nullptr) || c.check_and_update_symbols(dim.m_length);
+                if (!start_ok || !len_ok) {
+                    valid = false;
+                    break;
+                }
+                new_dims.push_back(al, dim);
+            }
+            if (valid) {
+                arr_cast->m_type = ASRUtils::duplicate_type(
+                    al, arr_cast->m_type, &new_dims, cast_arr->m_physical_type, true);
+            }
+        }
+    }
+
+    void visit_SubroutineCall(const ASR::SubroutineCall_t &x) {
+        ASR::ASRPassBaseWalkVisitor<SyncRewrittenSignatures>::visit_SubroutineCall(x);
+        sync_call_array_cast_types(x);
+    }
+
+    void visit_FunctionCall(const ASR::FunctionCall_t &x) {
+        ASR::ASRPassBaseWalkVisitor<SyncRewrittenSignatures>::visit_FunctionCall(x);
+        sync_call_array_cast_types(x);
     }
 
     void visit_Function(const ASR::Function_t &x) {
