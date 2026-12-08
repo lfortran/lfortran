@@ -1035,6 +1035,7 @@ RUN(NAME functions_72 LABELS llvm) # callback carriers and transitive dispatch (
 RUN(NAME functions_73 LABELS gfortran llvm)
 RUN(NAME functions_74 LABELS gfortran llvm) # explicit-shape results sized by size() of a dummy, internal function result inside matmul (#2767)
 RUN(NAME functions_75 LABELS gfortran llvm) # character result length that is a reduction over an assumed-shape dummy (#17233)
+RUN(NAME functions_76 LABELS gfortran llvm) # function result shape declared with a standalone DIMENSION statement (#18616)
 
 RUN(NAME common_01 LABELS gfortran)
 

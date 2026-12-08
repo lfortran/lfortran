@@ -3604,6 +3604,19 @@ public:
                 type = ASRUtils::TYPE(ASR::make_Pointer_t(al, x.base.base.loc, type));
             }
 
+            // Apply standalone DIMENSION (or other pending attribute-only) declarations
+            // parsed earlier in this function's specification part.
+            auto pending_it = symbols_having_only_attributes_without_type.find(return_var_name);
+            if (pending_it != symbols_having_only_attributes_without_type.end()) {
+                ASR::Variable_t *pending_var = ASR::down_cast<ASR::Variable_t>(pending_it->second);
+                if (pending_var->m_type && ASRUtils::is_array_t(pending_var->m_type)) {
+                    type = make_array_of_declared_element_type(
+                        x.base.base.loc, pending_var->m_type,
+                        type, current_procedure_abi_type, false);
+                }
+                symbols_having_only_attributes_without_type.erase(pending_it);
+            }
+
             SetChar variable_dependencies_vec;
             variable_dependencies_vec.reserve(al, 1);
             ASRUtils::collect_variable_dependencies(al, variable_dependencies_vec, type);
@@ -3621,10 +3634,14 @@ public:
         } else {
             bool is_alloc_standalone = assgnd_allocatable.count(return_var_name);
             bool is_ptr_standalone = assgnd_pointer.count(return_var_name);
+            ASR::symbol_t* existing_return_sym = current_scope->get_symbol(return_var_name);
+            bool is_explicitly_typed = explicitly_typed_variables.count(existing_return_sym) > 0;
 
             if (return_type && !(x.n_attributes == 0 && compiler_options.implicit_typing && compiler_options.implicit_interface)) {
-                // Bypass the strict F23 guard if the duplicate was just caused by a standalone attribute
-                if (!is_alloc_standalone && !is_ptr_standalone) {
+                // Bypass the duplicate return-type error if the symbol in
+                // current_scope was only implicitly created by a standalone
+                // attribute statement (e.g., DIMENSION, ALLOCATABLE, POINTER).
+                if (is_explicitly_typed) {
                     diag.add(diag::Diagnostic(
                         "Cannot specify the return type twice",
                         diag::Level::Error, diag::Stage::Semantic, {
@@ -3633,18 +3650,49 @@ public:
                 }
             }
             // Extract the variable from the local scope
-            return_var = (ASR::asr_t*) current_scope->get_symbol(return_var_name);
+            return_var = (ASR::asr_t*) existing_return_sym;
             ASR::Variable_t* return_variable = ASR::down_cast2<ASR::Variable_t>(return_var);
             return_variable->m_intent = ASRUtils::intent_return_var;
             if (return_variable->m_common_block) {
                 reject_common_block_function_result(*return_variable);
             }
 
-            if (return_type && (is_alloc_standalone || is_ptr_standalone)) {
+            if (return_type && !is_explicitly_typed) {
                 Vec<ASR::dimension_t> dummy_dims;
                 dummy_dims.reserve(al, 0);
-                ASR::symbol_t* dummy_type_decl = nullptr;
-                return_variable->m_type = determine_type(x.base.base.loc, return_var_name, (AST::decl_attribute_t*)return_type, false, false, dummy_dims, nullptr, dummy_type_decl, current_procedure_abi_type);
+                ASR::symbol_t* return_type_decl = nullptr;
+                ASR::ttype_t* declared_type = determine_type(
+                    x.base.base.loc, return_var_name,
+                    (AST::decl_attribute_t*)return_type, false, false,
+                    dummy_dims, nullptr, return_type_decl, current_procedure_abi_type);
+                bool was_allocatable = ASRUtils::is_allocatable(return_variable->m_type) || is_alloc_standalone;
+                bool was_pointer = ASRUtils::is_pointer(return_variable->m_type) || is_ptr_standalone;
+                for (size_t i = 0; i < x.n_attributes; i++) {
+                    if (AST::is_a<AST::SimpleAttribute_t>(*x.m_attributes[i])) {
+                        AST::SimpleAttribute_t *sa = AST::down_cast<AST::SimpleAttribute_t>(x.m_attributes[i]);
+                        if (sa->m_attr == AST::simple_attributeType::AttrAllocatable) {
+                            was_allocatable = true;
+                        } else if (sa->m_attr == AST::simple_attributeType::AttrPointer) {
+                            was_pointer = true;
+                        }
+                    }
+                }
+                if (return_variable->m_type && ASRUtils::is_array_t(return_variable->m_type)) {
+                    return_variable->m_type = make_array_of_declared_element_type(
+                        x.base.base.loc, return_variable->m_type,
+                        declared_type, current_procedure_abi_type, false);
+                } else {
+                    return_variable->m_type = declared_type;
+                }
+                if (was_allocatable && !ASRUtils::is_allocatable(return_variable->m_type)) {
+                    return_variable->m_type = ASRUtils::TYPE(ASR::make_Allocatable_t(al, x.base.base.loc, return_variable->m_type));
+                }
+                if (was_pointer && !ASRUtils::is_pointer(return_variable->m_type)) {
+                    return_variable->m_type = ASRUtils::TYPE(ASR::make_Pointer_t(al, x.base.base.loc, return_variable->m_type));
+                }
+                if (return_type_decl != nullptr) {
+                    return_variable->m_type_declaration = return_type_decl;
+                }
             }
 
             if (is_alloc_standalone && !ASRUtils::is_allocatable(return_variable->m_type)) {
