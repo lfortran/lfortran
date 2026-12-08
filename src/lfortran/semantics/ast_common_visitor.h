@@ -4267,14 +4267,20 @@ public:
 	ASR::symbol_t *get_sym = current_scope->get_symbol(sym);
 	// get actual variable from SymTab, not the current line
 	if (get_sym == nullptr) {
+	    ASR::ttype_t* typ = nullptr;
 	    if (compiler_options.implicit_typing) {
+		auto it = implicit_dictionary.find(std::string(1, sym[0]));
+		if (it != implicit_dictionary.end()) {
+		    typ = it->second;
+		}
+	    }
+	    if (typ != nullptr) {
 		ASR::intentType intent;
 		if (is_proc_arg) {
 		    intent = ASRUtils::intent_unspecified;
 		} else {
 		    intent = ASRUtils::intent_local;
 		}
-		ASR::ttype_t* typ = implicit_dictionary.at(std::string(1,sym[0]));
 		get_sym = declare_implicit_variable2(s.loc, sym, intent, typ);
 	    } else {
 		if (symbols_having_only_attributes_without_type.find(sym) == symbols_having_only_attributes_without_type.end()) {
