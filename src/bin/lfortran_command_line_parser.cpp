@@ -190,6 +190,24 @@ namespace LCompilers::CommandLineInterface {
         parser.app.require_subcommand(0, 1);
     }
 
+    // GFortran spells some options with a single dash. CLI11 reads a single
+    // dash as a group of one-letter flags, so `-cpp` would become `-c` and an
+    // unknown `-pp`. Rewrite them to their LFortran spelling, up to `--`.
+    static void translate_gfortran_spellings(std::vector<std::string> &args,
+                                            size_t first) {
+        for (size_t i = first; i < args.size(); ++i) {
+            std::string &arg = args[i];
+            if (arg == "--") {
+                break;
+            }
+            if (arg == "-cpp") {
+                arg = "--cpp";
+            } else if (arg == "-nocpp") {
+                arg = "--no-cpp";
+            }
+        }
+    }
+
     static bool try_fast_compile_only_parse(int argc, const char *const *argv,
                                             LFortranCommandLineParser &parser) {
         if (argv == nullptr || argc <= 1) {
@@ -329,9 +347,9 @@ namespace LCompilers::CommandLineInterface {
         app.add_flag("--coarray", compiler_options.po.coarray, "Enable coarray")->group(group_language_options);
 
         // Preprocessing-related flags
-        app.add_flag("--cpp", opts.cpp, "Enable C preprocessing")->group(group_preprocessing_options);
+        app.add_flag("--cpp", opts.cpp, "Enable C preprocessing (also -cpp)")->group(group_preprocessing_options);
         app.add_flag("--cpp-infer", opts.cpp_infer, "Use heuristics to infer if a file needs preprocessing")->group(group_preprocessing_options);
-        app.add_flag("--no-cpp", opts.no_cpp, "Disable C preprocessing")->group(group_preprocessing_options);
+        app.add_flag("--no-cpp", opts.no_cpp, "Disable C preprocessing (also -nocpp)")->group(group_preprocessing_options);
         app.add_flag("--no-prescan", opts.arg_no_prescan, "Turn off prescanning")->group(group_preprocessing_options);
         app.add_flag("--show-prescan", opts.show_prescan, "Show the source code after prescanning and exit")->group(group_preprocessing_options);
 
@@ -480,8 +498,18 @@ namespace LCompilers::CommandLineInterface {
         }
 
         if (argv != nullptr) {
-            app.parse(argc, argv);
+            std::vector<std::string> arg_strings(argv, argv + argc);
+            translate_gfortran_spellings(arg_strings, 1);
+            std::vector<const char *> translated_argv;
+            for (const std::string &arg : arg_strings) {
+                translated_argv.push_back(arg.c_str());
+            }
+            app.parse(argc, translated_argv.data());
         } else {
+            // CLI11 takes this vector in reverse order
+            std::reverse(args.begin(), args.end());
+            translate_gfortran_spellings(args, 0);
+            std::reverse(args.begin(), args.end());
             app.parse(args);
         }
 

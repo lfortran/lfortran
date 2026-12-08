@@ -171,3 +171,32 @@ TEST_CASE("Emscripten settings reach the link command in order without shell spl
     CHECK(options.find(" '-sEXPORT_NAME=\"my module\"'") != std::string::npos);
 #endif
 }
+
+TEST_CASE("GFortran spellings -cpp and -nocpp are single options")
+{
+    const char *cpp[] = {"lfortran", "-cpp", "-DX", "input.f90"};
+    LFortranCommandLineParser cpp_parser(4, cpp);
+    REQUIRE_NOTHROW(cpp_parser.parse());
+    CHECK(cpp_parser.opts.cpp);
+    CHECK(!cpp_parser.opts.arg_c);
+    CHECK(cpp_parser.opts.arg_files == std::vector<std::string>{"input.f90"});
+
+    const char *cpp_c[] = {"lfortran", "-c", "-cpp", "input.f90"};
+    LFortranCommandLineParser cpp_c_parser(4, cpp_c);
+    REQUIRE_NOTHROW(cpp_c_parser.parse());
+    CHECK(cpp_c_parser.opts.cpp);
+    CHECK(cpp_c_parser.opts.arg_c);
+
+    const char *nocpp[] = {"lfortran", "-nocpp", "input.F90"};
+    LFortranCommandLineParser nocpp_parser(3, nocpp);
+    REQUIRE_NOTHROW(nocpp_parser.parse());
+    CHECK(nocpp_parser.opts.no_cpp);
+    CHECK(!nocpp_parser.opts.cpp);
+
+    // The vector form, as the language server passes it, is reversed
+    std::vector<std::string> args = {"input.f90", "-cpp"};
+    LFortranCommandLineParser vector_parser(args);
+    REQUIRE_NOTHROW(vector_parser.parse());
+    CHECK(vector_parser.opts.cpp);
+    CHECK(!vector_parser.opts.arg_c);
+}

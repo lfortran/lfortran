@@ -28,7 +28,7 @@ LFortran is a modern interactive Fortran compiler based on LLVM.
 - `--version`: Display compiler version information
 - `-W TEXT ...`: Linker flags
 - `-f TEXT ...`: All `-f*` flags (only -fPIC, -fPIE, -fdefault-integer-8, -fdefault-real-8 & -fdefault-double-8 supported for now)
-- `--cpp`: Enable C preprocessing
+- `--cpp`: Enable C preprocessing (GFortran spelling `-cpp` is also accepted)
 - `--fixed-form`: Use fixed form Fortran source parsing
 - `--fixed-form-infer`: Use heuristics to infer if a file is in fixed form
 - `--no-prescan`: Turn off prescan

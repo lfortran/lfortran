@@ -262,7 +262,7 @@ compilation options, output options, link options and so on.
 
 ### Source code processing
 
-* `--cpp`, Enable C preprocessing
+* `--cpp` (or `-cpp`), Enable C preprocessing; `--no-cpp` (or `-nocpp`) disables it
 * `-E`, Preprocess only; do not compile, assemble or link
 
 With `--cpp`, `#line <number> ["filename"]` and numeric line markers

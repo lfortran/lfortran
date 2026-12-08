@@ -6558,6 +6558,10 @@ RUN(NAME cpp_pre_160 LABELS gfortran llvm
     EXTRA_ARGS --cpp
     GFORTRAN_ARGS -cpp)
 
+RUN(NAME cpp_flag_01 LABELS gfortran llvm
+    EXTRA_ARGS -cpp -DCPP_FLAG_01
+    GFORTRAN_ARGS -cpp -DCPP_FLAG_01)
+
 RUN(NAME cpp_pre_161 LABELS gfortran llvm
     EXTRA_ARGS --cpp
     GFORTRAN_ARGS -cpp)
