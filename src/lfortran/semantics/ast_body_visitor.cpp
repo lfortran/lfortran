@@ -12191,7 +12191,8 @@ public:
     void visit_IfArithmetic(const AST::IfArithmetic_t &x) {
         visit_expr(*x.m_test);
         ASR::expr_t *test_int = ASRUtils::EXPR(tmp);
-        ASR::ttype_t *test_int_type = ASRUtils::expr_type(test_int);
+        ASR::ttype_t *test_int_type = ASRUtils::type_get_past_allocatable_pointer(
+            ASRUtils::expr_type(test_int));
         bool is_int  = ASR::is_a<ASR::Integer_t>(*test_int_type);
         bool is_real = ASR::is_a<ASR::Real_t>(*test_int_type);
         if (!is_int && !is_real) {
