@@ -2789,6 +2789,10 @@ public:
     std::map<uint64_t, std::vector<std::string>> &explicit_intrinsic_procedures_mapping;
     std::map<std::string, std::vector<AST::decl_stmt_t*>> entry_point_mapping;
     std::vector<std::string> external_procedures;
+    // Names of named BLOCK DATA program units in the current translation unit,
+    // collected up front so `EXTERNAL bd` recognizes a BLOCK DATA unit even
+    // when the BLOCK DATA unit appears later in the file.
+    std::set<std::string> tu_block_data_names;
     // The names that each scoping unit references as a procedure, keyed by
     // the `counter` of its symbol table, see `record_procedure_references()`.
     // The symbol table and body visitors share it, so that the body visitor
@@ -8110,17 +8114,31 @@ public:
     }
 
     void create_external_function(std::string sym, Location loc, ASR::ttype_t* determined_type = nullptr) {
+        ASR::symbol_t *sym_ = current_scope->resolve_symbol(sym);
+        ASR::symbol_t *local_sym = current_scope->get_symbol(sym);
+        bool is_dummy_arg = std::find(current_procedure_args.begin(),
+            current_procedure_args.end(), sym) != current_procedure_args.end();
+        // In Fortran (F2018 8.5.9, 14.3), an EXTERNAL statement may name a
+        // BLOCK DATA program unit, which is not a procedure and has no
+        // interface. Do not require --implicit-interface or create a bogus
+        // external Function_t for it.
+        bool sym_is_block_data = sym_ && ASR::is_a<ASR::BlockData_t>(
+            *ASRUtils::symbol_get_past_external(sym_));
+        if (!determined_type && !local_sym && !is_dummy_arg
+                && assgnd_pointer.count(sym) == 0
+                && (sym_is_block_data || tu_block_data_names.count(sym) > 0)) {
+            return;
+        }
         if (compiler_options.implicit_interface) {
             bool is_subroutine = false;
             external_procedures.push_back(sym);
-            ASR::symbol_t *sym_ = current_scope->resolve_symbol(sym);
-            ASR::symbol_t *local_sym = current_scope->get_symbol(sym);
             // The EXTERNAL attribute makes `sym` a local name of this scope,
-            // which hides a generic interface accessible from the host (F2023
-            // 19.5.1.4). Such a generic does not define the characteristics of
-            // the external procedure.
-            if (sym_ && !local_sym && ASR::is_a<ASR::GenericProcedure_t>(
-                    *ASRUtils::symbol_get_past_external(sym_))) {
+            // which hides a generic interface or block data unit accessible
+            // from the host/global scope (F2023 19.5.1.4). Such an entity does
+            // not define the characteristics of the external procedure.
+            if (sym_ && !local_sym && (ASR::is_a<ASR::GenericProcedure_t>(
+                    *ASRUtils::symbol_get_past_external(sym_))
+                    || sym_is_block_data)) {
                 sym_ = nullptr;
             }
             bool is_optional_dummy = (local_sym &&
@@ -8129,9 +8147,7 @@ public:
                     ASR::presenceType::Optional) ||
                 (!local_sym && assgnd_presence.count(sym) &&
                 assgnd_presence[sym] == ASR::presenceType::Optional &&
-                std::find(current_procedure_args.begin(),
-                    current_procedure_args.end(), sym)
-                    != current_procedure_args.end());
+                is_dummy_arg);
             // Respect the default accessibility of the enclosing scope (e.g. a
             // module `private` statement) as well as any explicit access already
             // assigned to this name. An external procedure declared in a
