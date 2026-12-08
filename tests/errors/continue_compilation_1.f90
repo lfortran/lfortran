@@ -5881,3 +5881,21 @@ type(cc1_pit_t), pointer :: cc1_pit_q3(:) => cc1_pit_g([1,2])  ! {Error} the poi
 type(cc1_pit_t), pointer :: cc1_pit_q4 => cc1_pit_g(1:2)  ! {Error} rank mismatch in pointer initialization of `cc1_pit_q4`
 type(cc1_pit_t), pointer :: cc1_pit_q5 => cc1_pit_gu(2)  ! {Error} type mismatch in pointer initialization of `cc1_pit_q5`
 end module cc1_pointer_init_target
+
+! An array constructor value that is a structure constructor of another
+! derived type, or of an extension of the type-spec's type, must be
+! diagnosed (C7122, #16106).
+subroutine cc1_ac_struct_ctor_type_spec()
+    implicit none
+    type :: cc1_acsc_a
+        integer :: i = 1
+    end type
+    type :: cc1_acsc_b
+        real :: r = 2
+    end type
+    type, extends(cc1_acsc_a) :: cc1_acsc_c
+    end type
+    type(cc1_acsc_a), allocatable :: cc1_acsc_x(:)
+    cc1_acsc_x = [cc1_acsc_a :: cc1_acsc_b()]  ! {Error} an array constructor value must be of the derived type that the type-spec specifies
+    cc1_acsc_x = [cc1_acsc_a :: cc1_acsc_c()]  ! {Error} an array constructor value must be of the derived type that the type-spec specifies
+end subroutine
