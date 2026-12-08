@@ -22,6 +22,8 @@ typedef struct { sf2_t p; float z; } snest_t;
 typedef struct { float v[2]; int n; } sarr_t;
 typedef struct { double v[3]; } sdarr_t;
 typedef struct { float a, b; double c; } sfd_t;
+typedef struct { long long x, y; } sll_t;
+typedef int (*int_fn_t)(int);
 
 /* Checksums of the values received: sum of (field position) * value */
 double c_s16(s16_t s) { return s.a + 2*s.b; }
@@ -66,6 +68,20 @@ int c_mix(int a, s16_t x, double b, s24i_t y, sf3_t z, s16_t w, int c,
     return n;
 }
 
+/* A callback and four integers take five of the six System V integer
+ * registers, so the 16-byte integer structure is passed in memory. Returns
+ * the number of wrong values. */
+int c_cb(int_fn_t cb, int a, int b, int c, int d, sll_t s)
+{
+    int n = 0;
+    n += cb(7) != 14;
+    n += a != 1 || b != 2 || c != 3 || d != 4;
+    n += s.x != 5 || s.y != 6;
+    return n;
+}
+
+int c_twice(int i) { return 2*i; }
+
 /* Implemented in Fortran: they return the same checksums and then modify
  * their dummy argument, which must not change the actual argument */
 double f_s16(s16_t s);
@@ -84,6 +100,7 @@ double f_sfd(sfd_t s);
 int f_mix(int a, s16_t x, double b, s24i_t y, sf3_t z, s16_t w, int c,
           s16_t v, sif_t p, double d, sif_t q, s6_t r, int64_t e, sif_t t,
           s16_t u, double f, sd4_t g, int h);
+int f_cb(int_fn_t cb, int a, int b, int c, int d, sll_t s);
 
 /* Calls the Fortran procedures by value; returns the number of errors */
 int c_call_fortran(void)
@@ -108,6 +125,7 @@ int c_call_fortran(void)
     sif_t p = {17, 18}, q = {20, 21}, t = {26, 27};
     s6_t r = {22, 23, 24};
     sd4_t g = {31, 32, 33, 34};
+    sll_t sll = {5, 6};
 
     n += f_s16(s16) != 5;
     n += f_s24(s24) != 14;
@@ -123,6 +141,7 @@ int c_call_fortran(void)
     n += f_sdarr(sdarr) != 14;
     n += f_sfd(sfd) != 14;
     n += f_mix(1, x, 4, y, z, w, 14, v, p, 19, q, r, 25, t, u, 30, g, 35);
+    n += f_cb(c_twice, 1, 2, 3, 4, sll);
 
     /* The Fortran procedures modified their copies only */
     n += s16.a != 1 || s16.b != 2;
@@ -139,5 +158,6 @@ int c_call_fortran(void)
     n += sdarr.v[0] != 1 || sdarr.v[2] != 3;
     n += sfd.a != 1 || sfd.c != 3;
     n += x.a != 2 || g.d != 34 || r.c != 24 || u.b != 29;
+    n += sll.x != 5 || sll.y != 6;
     return n;
 }

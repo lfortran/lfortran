@@ -7,7 +7,7 @@
 ! A procedure that modifies its VALUE dummy changes only its own copy.
 module bindc_struct_value_01_mod
     use iso_c_binding, only: c_int, c_int32_t, c_int64_t, c_short, &
-        c_signed_char, c_float, c_double
+        c_signed_char, c_float, c_double, c_long_long
     implicit none
 
     type, bind(c) :: s16_t
@@ -59,6 +59,9 @@ module bindc_struct_value_01_mod
     type, bind(c) :: sfd_t
         real(c_float) :: a, b
         real(c_double) :: c
+    end type
+    type, bind(c) :: sll_t
+        integer(c_long_long) :: x, y
     end type
 
     type :: holder_t
@@ -135,6 +138,27 @@ module bindc_struct_value_01_mod
         end function
         integer(c_int) function c_call_fortran() bind(c)
             import :: c_int
+        end function
+    end interface
+
+    abstract interface
+        integer(c_int) function int_fn(i) bind(c)
+            import :: c_int
+            integer(c_int), value :: i
+        end function
+    end interface
+
+    interface
+        ! The dummy procedure takes an integer register too
+        integer(c_int) function c_cb(cb, a, b, c, d, s) bind(c)
+            import :: c_int, sll_t, int_fn
+            procedure(int_fn) :: cb
+            integer(c_int), value :: a, b, c, d
+            type(sll_t), value :: s
+        end function
+        integer(c_int) function c_twice(i) bind(c)
+            import :: c_int
+            integer(c_int), value :: i
         end function
     end interface
 
@@ -255,6 +279,25 @@ contains
         f_mix = n
     end function
 
+    ! The values c_cb checks, received from C or Fortran
+    integer(c_int) function f_cb(cb, a, b, c, d, s) bind(c)
+        procedure(int_fn) :: cb
+        integer(c_int), value :: a, b, c, d
+        type(sll_t), value :: s
+        integer(c_int) :: n
+        n = 0
+        if (cb(7) /= 14) n = n + 1
+        if (a /= 1 .or. b /= 2 .or. c /= 3 .or. d /= 4) n = n + 1
+        if (s%x /= 5 .or. s%y /= 6) n = n + 1
+        s%x = -1
+        f_cb = n
+    end function
+
+    integer(c_int) function twice(i) bind(c)
+        integer(c_int), value :: i
+        twice = 2*i
+    end function
+
     ! A VALUE dummy passed on by value to C and to Fortran
     real(c_double) function forward_s24i(s) bind(c)
         type(s24i_t), value :: s
@@ -296,6 +339,7 @@ program bindc_struct_value_01
     type(sfd_t) :: sfd
     type(holder_t) :: h
     type(holder_t), pointer :: hp
+    type(sll_t) :: sll
     procedure(s24_fn), pointer :: fp24
     procedure(s16_fn), pointer :: fp16
 
@@ -419,6 +463,14 @@ program bindc_struct_value_01
         s6_t(22_c_signed_char, 23_c_short, 24_c_signed_char), &
         25_c_int64_t, sif_t(26, 27), s16_t(28, 29), 30.0_c_double, &
         sd4_t(31, 32, 33, 34), 35) /= 0) error stop 92
+
+    ! A dummy procedure before the structure takes a register too
+    sll = sll_t(5, 6)
+    if (c_cb(twice, 1, 2, 3, 4, sll) /= 0) error stop 94
+    if (c_cb(c_twice, 1, 2, 3, 4, sll_t(5, 6)) /= 0) error stop 95
+    if (f_cb(twice, 1, 2, 3, 4, sll) /= 0) error stop 96
+    if (f_cb(c_twice, 1, 2, 3, 4, sll_t(5, 6)) /= 0) error stop 97
+    if (sll%x /= 5 .or. sll%y /= 6) error stop 98
 
     ! C calls the Fortran procedures
     if (c_call_fortran() /= 0) error stop 93

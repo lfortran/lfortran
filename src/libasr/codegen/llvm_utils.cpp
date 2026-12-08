@@ -1809,6 +1809,9 @@ namespace LCompilers {
                     ASRUtils::symbol_get_past_external(ASR::down_cast<ASR::Var_t>(
                     x.m_args[i])->m_v));
                 llvm::Type* type = get_function_type(*fn, module)->getPointerTo();
+                if (count_sysv_regs) {
+                    count_sysv_arg_registers(type, free_int_regs, free_sse_regs);
+                }
                 args.push_back(type);
             } else {
                 throw CodeGenError("Argument type not implemented");
