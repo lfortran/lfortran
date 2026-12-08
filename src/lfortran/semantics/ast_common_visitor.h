@@ -31586,8 +31586,8 @@ public:
     // Returns the value of an object of the derived type `type_sym` that is
     // only default initialized, or nullptr if the type has no default
     // initialization, that is, if no direct component of it has a default
-    // initializer. A component without one is left undefined. A
-    // parameterized derived type is not handled. The value is the
+    // initializer or is allocatable. A component without one is left
+    // undefined. A parameterized derived type is not handled. The value is the
     // constructor `type_sym()` would be if every component could be omitted,
     // so it is folded into a constant wherever that constructor would be.
     ASR::expr_t* get_default_initialized_struct_value(ASR::symbol_t* type_sym,
@@ -31617,8 +31617,12 @@ public:
                     // component undefined would lose it.
                     return nullptr;
                 }
-                arg.m_value = member_var->m_value != nullptr ? member_var->m_value
-                    : get_default_initialized_component_value(member_var, loc);
+                if (ASRUtils::is_allocatable(member_var->m_type)) {
+                    has_default_initialization = true;
+                } else {
+                    arg.m_value = member_var->m_value != nullptr ? member_var->m_value
+                        : get_default_initialized_component_value(member_var, loc);
+                }
             }
             if (arg.m_value != nullptr) {
                 has_default_initialization = true;

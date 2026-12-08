@@ -1185,10 +1185,11 @@ namespace LCompilers {
                     // there is no previous value to reset there. A component
                     // that is not allocatable reaches this lowering with a
                     // value: the frontend requires a data source or a default
-                    // for it (a pointer component's `=> null()` counts) and
-                    // fills the default in. See #13304 — a derived-type
-                    // component whose own components are all allocatable would
-                    // need this guard revisited.
+                    // for it (a pointer component's `=> null()` counts, and an
+                    // omitted derived-type component whose type has default
+                    // initialization or allocatable components is filled in as
+                    // a nested StructConstructor whose own omitted allocatable
+                    // components are deallocated when it is lowered).
                     if( inside_symtab || !ASRUtils::is_allocatable(
                             ASRUtils::symbol_type(member)) ) {
                         continue ;
