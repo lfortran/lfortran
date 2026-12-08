@@ -1341,12 +1341,16 @@ class ASRToLLVMVisitor;
                 });
                 return;
             }
-            call_final_of_allocatable_local(v, llvm_var, struct_sym);
-            // An array temporary that an ASR pass made, such as the one that
-            // holds an array constructor, has function results as its
-            // elements: each of them is an entity of its own.
-            check_userDefinedFinalizer_then_finalize(llvm_var, v->m_type, struct_sym, false,
-                ASRUtils::is_compiler_generated_name(v->m_name));
+            with_final_subroutines(
+                call_final_subroutines_ &&
+                v->m_storage != ASR::storage_typeType::TemporaryValue, [&]() {
+                    call_final_of_allocatable_local(v, llvm_var, struct_sym);
+                    // An array temporary that an ASR pass made, such as the one that
+                    // holds an array constructor, has function results as its
+                    // elements: each of them is an entity of its own.
+                    check_userDefinedFinalizer_then_finalize(llvm_var, v->m_type, struct_sym, false,
+                        ASRUtils::is_compiler_generated_name(v->m_name));
+            });
 
             // For non-allocatable DescriptorArray of strings, the cached
             // finalize function only frees the character data but not the
@@ -2634,17 +2638,11 @@ class ASRToLLVMVisitor;
                 }
             } else {
                 key += ASRUtils::get_type_code(t_past, false, false, false);
+                if (!call_final_subroutines_ && ASRUtils::is_class_type(t_past)) {
+                    key += "_no_final";
+                }
             }
             return key; 
-        }
-
-        /// Generates code with `fin` that calls final subroutines or not.
-        template <typename Fn>
-        void with_final_subroutines(const bool call_final_subroutines, Fn fin) {
-            const bool saved = call_final_subroutines_;
-            call_final_subroutines_ = call_final_subroutines;
-            fin();
-            call_final_subroutines_ = saved;
         }
 
         /// The vtable slot of the finalizer function of the current mode.
@@ -3206,6 +3204,15 @@ class ASRToLLVMVisitor;
     public:
 
 /*>>>>>>>>>>>>>>>>>>>>> Entry <<<<<<<<<<<<<<<<<<<<<<< */
+
+        /// Generates code with `fin` that calls final subroutines or not.
+        template <typename Fn>
+        void with_final_subroutines(const bool call_final_subroutines, Fn fin) {
+            const bool saved = call_final_subroutines_;
+            call_final_subroutines_ = call_final_subroutines;
+            fin();
+            call_final_subroutines_ = saved;
+        }
 
         /**
          * Call the final subroutine of `struct_sym` whose dummy argument is a

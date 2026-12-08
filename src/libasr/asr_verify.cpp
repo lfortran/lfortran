@@ -2034,6 +2034,27 @@ public:
                 (x.m_intent == intentType::Out || x.m_intent == intentType::InOut),
                 "result argument must be an output dummy of a lowered function");
         }
+        if (x.m_storage == storage_typeType::TemporaryValue) {
+            asr_t *owner = x.m_parent_symtab->asr_owner;
+            bool valid_owner = owner != nullptr && (
+                owner->type == asrType::unit ||
+                (is_a<symbol_t>(*owner) && (
+                    is_a<Function_t>(*down_cast<symbol_t>(owner)) ||
+                    is_a<Program_t>(*down_cast<symbol_t>(owner)) ||
+                    is_a<Block_t>(*down_cast<symbol_t>(owner)) ||
+                    is_a<AssociateBlock_t>(*down_cast<symbol_t>(owner)))));
+            require_id(valid_owner,
+                "asr.verify.variable.temporary_value.owner",
+                "temporary value variable must belong to a program, procedure, "
+                "block, associate block, or global scope");
+            require_id(x.m_intent == intentType::Local &&
+                    x.m_symbolic_value == nullptr &&
+                    x.m_value == nullptr &&
+                    x.m_common_block == nullptr &&
+                    x.n_codims == 0,
+                "asr.verify.variable.temporary_value",
+                "temporary value variable must be a plain local without an initializer");
+        }
         std::string current_name_copy = current_name;
         current_name = x.m_name;
         variable_dependencies.clear();

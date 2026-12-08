@@ -4331,6 +4331,16 @@ public:
             realloc_condition = builder->CreateOr(realloc_condition,
                 builder->CreateICmpNE(current_str_len, desired_str_len));
         }
+        bool call_final_subroutines = true;
+        if (ASR::is_a<ASR::Var_t>(*x.m_args[0].m_a)) {
+            ASR::symbol_t* sym = ASRUtils::symbol_get_past_external(
+                ASR::down_cast<ASR::Var_t>(x.m_args[0].m_a)->m_v);
+            if (ASR::is_a<ASR::Variable_t>(*sym) &&
+                    ASR::down_cast<ASR::Variable_t>(sym)->m_storage ==
+                        ASR::storage_typeType::TemporaryValue) {
+                call_final_subroutines = false;
+            }
+        }
         llvm_utils->create_if_else(realloc_condition, [=]() {
             if (realloc_struct_sym != nullptr) {
                 llvm_utils->create_if_else(is_allocated, [=]() {
@@ -4339,8 +4349,10 @@ public:
                     visit_expr_load_wrapper(x.m_args[0].m_a, 1, true);
                     llvm::Value* desc_ptr = tmp;
                     ptr_loads = saved_ptr_loads;
-                    llvm_symtab_finalizer.finalize_before_deallocate(
-                        desc_ptr, realloc_arg_type, realloc_struct_sym, false);
+                    llvm_symtab_finalizer.with_final_subroutines(call_final_subroutines, [&]() {
+                        llvm_symtab_finalizer.finalize_before_deallocate(
+                            desc_ptr, realloc_arg_type, realloc_struct_sym, false);
+                    });
                     ASR::ttype_t* element_type = ASRUtils::type_get_past_array(
                         realloc_storage_type);
                     if (ASRUtils::non_unlimited_polymorphic_class(element_type)) {
@@ -4522,11 +4534,15 @@ public:
             ASR::expr_t* tmp_expr = x.m_vars[i];
             ASR::symbol_t* curr_obj = nullptr;
             ASR::abiType abt = ASR::abiType::Source;
+            bool call_final_subroutines = true;
             if( ASR::is_a<ASR::Var_t>(*tmp_expr) ) {
                 const ASR::Var_t* tmp_var = ASR::down_cast<ASR::Var_t>(tmp_expr);
                 curr_obj = tmp_var->m_v;
                 ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(
                                     symbol_get_past_external(curr_obj));
+                if (v->m_storage == ASR::storage_typeType::TemporaryValue) {
+                    call_final_subroutines = false;
+                }
                 int64_t ptr_loads_copy = ptr_loads;
                 ptr_loads = 0;
                 if (!ASRUtils::is_class_type(ASRUtils::extract_type(v->m_type))) {
@@ -4676,11 +4692,13 @@ public:
                         // by finalize_before_deallocate, through the finalizer in
                         // its vtable, so the final procedures of the declared
                         // type are not called here as well.
-                        if (struct_sym != nullptr &&
-                                !ASRUtils::is_class_type(ASRUtils::extract_type(cur_type))) {
-                            llvm_symtab_finalizer.call_scalar_final_procedure(tmp, struct_sym);
-                        }
-                        llvm_symtab_finalizer.finalize_before_deallocate(tmp, cur_type, struct_sym, in_struct);
+                        llvm_symtab_finalizer.with_final_subroutines(call_final_subroutines, [&]() {
+                            if (struct_sym != nullptr &&
+                                    !ASRUtils::is_class_type(ASRUtils::extract_type(cur_type))) {
+                                llvm_symtab_finalizer.call_scalar_final_procedure(tmp, struct_sym);
+                            }
+                            llvm_symtab_finalizer.finalize_before_deallocate(tmp, cur_type, struct_sym, in_struct);
+                        });
                         // Deallocate data of class first
                         if( ASRUtils::is_pointer(cur_type) || 
                             !ASR::is_a<ASR::StructType_t>(*ASRUtils::type_get_past_allocatable_pointer(cur_type)) ) { // TODO : Clean this by coordinating with `finalize_before_deallocate()`
@@ -4717,12 +4735,14 @@ public:
                     llvm::Type* llvm_data_type = llvm_utils->get_el_type(tmp_expr, element_type, module.get());
                     llvm::Value *cond = arr_descr->get_is_allocated_flag(tmp, tmp_expr);
                     llvm_utils->create_if_else(cond, [=]() {
-                        if (struct_sym != nullptr && !ASRUtils::is_class_type(element_type)) {
-                            llvm_symtab_finalizer.finalize_array_before_deallocate(tmp,
-                                ASRUtils::type_get_past_allocatable_pointer(cur_type), struct_sym);
-                        } else {
-                            llvm_symtab_finalizer.finalize_before_deallocate(tmp, cur_type, struct_sym, in_struct);
-                        }
+                        llvm_symtab_finalizer.with_final_subroutines(call_final_subroutines, [&]() {
+                            if (struct_sym != nullptr && !ASRUtils::is_class_type(element_type)) {
+                                llvm_symtab_finalizer.finalize_array_before_deallocate(tmp,
+                                    ASRUtils::type_get_past_allocatable_pointer(cur_type), struct_sym);
+                            } else {
+                                llvm_symtab_finalizer.finalize_before_deallocate(tmp, cur_type, struct_sym, in_struct);
+                            }
+                        });
 
                         if (ASRUtils::non_unlimited_polymorphic_class(element_type)) {
                             // Non-unlimited polymorphic class arrays use a single
@@ -18828,8 +18848,13 @@ public:
             }
 
             if (is_value_unlimited_polymorphic) {
+                llvm::Value* finalize_target = nullptr;
+                if (x.m_new_target || x.m_new_allocation) {
+                    finalize_target = llvm::ConstantInt::getFalse(context);
+                }
                 llvm_utils->deepcopy(x.m_value, value, target,
-                    asr_target_type, asr_value_type, module.get());
+                    asr_target_type, asr_value_type, module.get(), false,
+                    finalize_target);
             } else {
                 llvm::Type* target_llvm_type = llvm_utils->get_type_from_ttype_t_util(
                     x.m_target, ASRUtils::extract_type(asr_target_type), module.get());

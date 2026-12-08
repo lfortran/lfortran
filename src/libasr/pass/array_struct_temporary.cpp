@@ -3319,6 +3319,77 @@ bool can_rhs_refer_to_lhs(Allocator &al, ASR::expr_t* lhs, ASR::expr_t* rhs,
     return false;
 }
 
+// The designator that `x`, a substring or a complex part designator
+// (`%re`, `%im`) of a designator, is a part of, e.g. `b%s` for `b%s(1:2)`.
+// Any other expression is returned as it is.
+static ASR::expr_t* get_past_substring_and_complex_part(ASR::expr_t* x) {
+    while( true ) {
+        switch( x->type ) {
+            case ASR::exprType::StringSection:
+                x = ASR::down_cast<ASR::StringSection_t>(x)->m_arg;
+                break;
+            case ASR::exprType::StringItem:
+                x = ASR::down_cast<ASR::StringItem_t>(x)->m_arg;
+                break;
+            case ASR::exprType::StringPhysicalCast:
+                x = ASR::down_cast<ASR::StringPhysicalCast_t>(x)->m_arg;
+                break;
+            case ASR::exprType::ComplexRe:
+                x = ASR::down_cast<ASR::ComplexRe_t>(x)->m_arg;
+                break;
+            case ASR::exprType::ComplexIm:
+                x = ASR::down_cast<ASR::ComplexIm_t>(x)->m_arg;
+                break;
+            default:
+                return x;
+        }
+    }
+}
+
+// Whether the second actual argument `value` of a defined assignment may
+// share storage with the first one, `target`. Only a variable, or a
+// component, element, section, substring or complex part of one, can; the
+// result of an operation or of a function reference is a value of its own.
+// They do not share storage if both are unaliased designators (see
+// is_unaliased_designator) of two different variables, neither of them a
+// dummy argument that a call associates with the same variable as another
+// one (see DummiesSharingActualCollector).
+bool may_defined_assignment_value_share_target(ASR::expr_t* target,
+        ASR::expr_t* value, const DummiesSharingActualType& dummies_sharing_actual) {
+    if( is_class_to_struct_view_of_variable(value) ) {
+        value = ASR::down_cast<ASR::Cast_t>(
+            ASRUtils::get_past_array_physical_cast(value))->m_arg;
+    }
+    value = get_past_substring_and_complex_part(
+        ASRUtils::get_past_array_physical_cast(value));
+    switch( value->type ) {
+        case ASR::exprType::Var:
+        case ASR::exprType::StructInstanceMember:
+        case ASR::exprType::ArrayItem:
+        case ASR::exprType::ArraySection:
+            break;
+        default:
+            return false;
+    }
+    if( is_class_to_struct_view_of_variable(target) ) {
+        target = ASR::down_cast<ASR::Cast_t>(
+            ASRUtils::get_past_array_physical_cast(target))->m_arg;
+    }
+    target = get_past_substring_and_complex_part(
+        ASRUtils::get_past_array_physical_cast(target));
+    ASR::symbol_t* value_root = get_root_var(value);
+    ASR::symbol_t* target_root = get_root_var(target);
+    if( value_root == nullptr || target_root == nullptr ||
+            !is_unaliased_designator(value) || !is_unaliased_designator(target) ) {
+        return true;
+    }
+    value_root = get_associated_symbol(ASRUtils::symbol_get_past_external(value_root));
+    target_root = get_associated_symbol(ASRUtils::symbol_get_past_external(target_root));
+    return value_root == target_root ||
+        dummies_sharing_actual.count(value_root) > 0 ||
+        dummies_sharing_actual.count(target_root) > 0;
+}
+
 // Whether `x` is an array of integer, real or complex numbers whose element
 // type is that of `y`.
 bool is_numeric_array_of_element_type(ASR::ttype_t* x, ASR::ttype_t* y) {
@@ -5098,6 +5169,171 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
         }
     }
 
+    // F2023 15.4.3.4.3: the defined assignment `x1 = x2` is the call
+    // `call s(x1, (x2))`, so the second dummy argument is associated with
+    // the value of `x2`, not with the variable. A value that may share
+    // storage with `x1`, such as `b` in `b = b` or `b%n` in `b = b%n`, is
+    // copied into a temporary before the call, so that defining the first
+    // dummy argument does not change the second.
+    // The value of `(x2)` is not a Fortran variable: copying into the
+    // temporary must not invoke component/parent type-bound assignment(=)
+    // (F2023 10.2.1.3), and freeing the temporary's storage (on re-execution
+    // in a loop or at scope exit) must not invoke user FINAL subroutines
+    // (F2023 7.5.6.3), represented explicitly via TemporaryValue storage.
+    void copy_defined_assignment_value_sharing_target(ASR::Assignment_t& x) {
+        ASR::SubroutineCall_t* call = ASR::down_cast<ASR::SubroutineCall_t>(
+            x.m_overloaded);
+        if( call->n_args != 2 || call->m_args[0].m_value == nullptr ||
+                call->m_args[1].m_value == nullptr ||
+                !may_defined_assignment_value_share_target(call->m_args[0].m_value,
+                    call->m_args[1].m_value, dummies_sharing_actual) ) {
+            return;
+        }
+        ASR::expr_t* value = call->m_args[1].m_value;
+        ASR::expr_t* designator = ASRUtils::get_past_array_physical_cast(value);
+        ASR::ttype_t* type = ASRUtils::expr_type(designator);
+        std::string name_hint = "_defined_assignment_value_";
+        ASR::expr_t* temporary = nullptr;
+        if( ASRUtils::is_array(type) ) {
+            if( ASR::is_a<ASR::StructType_t>(*ASRUtils::extract_type(type)) ) {
+                // Use an allocatable TemporaryValue array so repeated
+                // executions (e.g. in loops) release prior elements without
+                // FINAL, allocate fresh storage, and copy elements with
+                // m_new_target = true (no FINAL, no component/parent
+                // defined assignment).
+                const Location& loc = designator->base.loc;
+                size_t value_n_dims = ASRUtils::extract_n_dims_from_ttype(type);
+                ASR::ttype_t* arr_type = ASRUtils::create_array_type_with_empty_dims(
+                    al, value_n_dims, type);
+                ASR::ttype_t* temp_type = ASRUtils::TYPE(
+                    ASRUtils::make_Allocatable_t_util(al, loc, arr_type));
+                std::string var_name = PassUtils::temporary_name(
+                    current_scope, name_hint);
+                ASR::symbol_t* temp_sym = ASR::down_cast<ASR::symbol_t>(
+                    ASRUtils::make_Variable_t_util(
+                        al, loc, current_scope, s2c(al, var_name), nullptr, 0,
+                        ASR::intentType::Local, nullptr, nullptr,
+                        ASR::storage_typeType::TemporaryValue, temp_type,
+                        ASRUtils::get_struct_sym_from_struct_expr(designator),
+                        ASR::abiType::Source, ASR::accessType::Public,
+                        ASR::presenceType::Required, false));
+                current_scope->add_symbol(var_name, temp_sym);
+                temporary = ASRUtils::EXPR(ASR::make_Var_t(al, loc, temp_sym));
+                ASR::expr_t* rhs = designator;
+                if( (ASR::is_a<ASR::ArraySection_t>(*rhs) &&
+                     !ASRUtils::is_array_indexed_with_array_indices(
+                         ASR::down_cast<ASR::ArraySection_t>(rhs))) ||
+                    (ASR::is_a<ASR::ArrayItem_t>(*rhs) &&
+                     !ASRUtils::is_array_indexed_with_array_indices(
+                         ASR::down_cast<ASR::ArrayItem_t>(rhs)) &&
+                     ASRUtils::struct_base_lending_shape(
+                         ASR::down_cast<ASR::ArrayItem_t>(rhs)) == nullptr) ) {
+                    ASR::ttype_t* ptr_type = ASRUtils::TYPE(ASR::make_Pointer_t(
+                        al, loc, ASRUtils::create_array_type_with_empty_dims(
+                            al, value_n_dims, ASRUtils::expr_type(rhs))));
+                    ASR::expr_t* array_expr_ptr = create_temporary_variable_for_array(
+                        al, rhs->base.loc, current_scope,
+                        "_array_section_pointer_", ptr_type, rhs);
+                    current_body->push_back(al, ASRUtils::STMT(ASR::make_Associate_t(
+                        al, loc, array_expr_ptr, rhs,
+                        ASR::pointer_bounds_formType::NoPointerBounds)));
+                    exprs_with_target[rhs] = std::make_pair(
+                        array_expr_ptr, targetType::GeneratedTarget);
+                    rhs = array_expr_ptr;
+                }
+                if( ASRUtils::is_class_type(ASRUtils::extract_type(type)) ) {
+                    // Polymorphic arrays (class(T) and class(*)) need SOURCE=
+                    // so array_op preserves the dynamic type via mold
+                    // allocation and copies elements with m_new_target = true.
+                    Vec<ASR::expr_t*> dealloc_args; dealloc_args.reserve(al, 1);
+                    dealloc_args.push_back(al, temporary);
+                    current_body->push_back(al, ASRUtils::STMT(
+                        ASR::make_ImplicitDeallocate_t(al, loc,
+                            dealloc_args.p, dealloc_args.n)));
+                    Vec<ASR::dimension_t> allocate_dims;
+                    bool add_allocated_check = false;
+                    ASR::expr_t* len_allocate_expr = nullptr;
+                    ASRUtils::ArraySizeStatements size_stmts{current_body, current_scope};
+                    if( set_allocation_size(al, rhs, temporary, allocate_dims,
+                            value_n_dims, add_allocated_check, len_allocate_expr,
+                            &size_stmts) ) {
+                        current_body->push_back(al, ASRUtils::ASRBuilder(al, loc).Allocate(
+                            temporary, allocate_dims.p, allocate_dims.n, nullptr, rhs));
+                    } else {
+                        current_body->push_back(al, ASRUtils::ASRBuilder(al, loc).Allocate(
+                            temporary, nullptr, 0, nullptr, rhs));
+                    }
+                } else {
+                    insert_allocate_stmt_for_array(
+                        al, temporary, designator, current_body);
+                    current_body->push_back(al, ASRUtils::STMT(
+                        ASRUtils::make_Assignment_t_util(
+                            al, loc, temporary, rhs, nullptr, false, false, true)));
+                }
+            } else {
+                temporary = create_and_allocate_temporary_variable_for_array(
+                    designator, name_hint, al, current_body, current_scope,
+                    exprs_with_target);
+            }
+        } else if( ASR::is_a<ASR::StructType_t>(*ASRUtils::extract_type(type)) ) {
+            // Scalar derived type (polymorphic or non-polymorphic): an
+            // allocatable TemporaryValue variable preserves dynamic type for
+            // polymorphic values, releases any prior execution's storage
+            // without FINAL, and copies via SOURCE= without invoking FINAL
+            // or component/parent type-bound assignment(=).
+            const Location& loc = designator->base.loc;
+            ASR::ttype_t* elem_type = ASRUtils::type_get_past_allocatable_pointer(type);
+            ASR::ttype_t* temp_type = ASRUtils::TYPE(ASR::make_Allocatable_t(
+                al, loc, ASRUtils::duplicate_type(al, elem_type)));
+            std::string var_name = PassUtils::temporary_name(
+                current_scope, name_hint);
+            ASR::symbol_t* temp_sym = ASR::down_cast<ASR::symbol_t>(
+                ASRUtils::make_Variable_t_util(
+                    al, loc, current_scope, s2c(al, var_name), nullptr, 0,
+                    ASR::intentType::Local, nullptr, nullptr,
+                    ASR::storage_typeType::TemporaryValue, temp_type,
+                    ASRUtils::get_struct_sym_from_struct_expr(designator),
+                    ASR::abiType::Source, ASR::accessType::Public,
+                    ASR::presenceType::Required, false));
+            current_scope->add_symbol(var_name, temp_sym);
+            temporary = ASRUtils::EXPR(ASR::make_Var_t(al, loc, temp_sym));
+            Vec<ASR::expr_t*> dealloc_args; dealloc_args.reserve(al, 1);
+            dealloc_args.push_back(al, temporary);
+            current_body->push_back(al, ASRUtils::STMT(
+                ASR::make_ImplicitDeallocate_t(al, loc,
+                    dealloc_args.p, dealloc_args.n)));
+            current_body->push_back(al, ASRUtils::ASRBuilder(al, loc).Allocate(
+                temporary, nullptr, 0, nullptr, designator));
+        } else {
+            temporary = create_and_declare_temporary_variable_for_scalar(
+                designator, name_hint, al, current_body, current_scope,
+                exprs_with_target);
+        }
+        ASR::expr_t* uncast_temporary = temporary;
+        if( ASR::is_a<ASR::ArrayPhysicalCast_t>(*value) ) {
+            temporary = rebuild_array_physical_cast(al,
+                ASR::down_cast<ASR::ArrayPhysicalCast_t>(value), temporary);
+        } else if( ASRUtils::is_array(type) &&
+                !ASRUtils::is_elemental(call->m_name) ) {
+            ASR::array_physical_typeType temp_phys =
+                ASRUtils::extract_physical_type(ASRUtils::expr_type(temporary));
+            ASR::array_physical_typeType value_phys =
+                ASRUtils::extract_physical_type(ASRUtils::expr_type(value));
+            if( temp_phys != value_phys ) {
+                temporary = ASRUtils::EXPR(ASRUtils::make_ArrayPhysicalCast_t_util(
+                    al, value->base.loc, temporary, temp_phys, value_phys,
+                    ASRUtils::duplicate_type(al, ASRUtils::expr_type(value)),
+                    nullptr));
+            }
+        }
+        call->m_args[1].m_value = temporary;
+        if( x.m_value == value ) {
+            x.m_value = temporary;
+        } else if( x.m_value == designator ) {
+            x.m_value = uncast_temporary;
+        }
+    }
+
     void visit_Assignment(const ASR::Assignment_t& x) {
         ASR::Assignment_t& xx = const_cast<ASR::Assignment_t&>(x);
         if ((ASR::is_a<ASR::ComplexRe_t>(*x.m_target) ||
@@ -5327,6 +5563,10 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
                     xx.m_value = struct_var_temporary;
                 }
             }
+        }
+        if( !inside_where && xx.m_overloaded != nullptr &&
+                ASR::is_a<ASR::SubroutineCall_t>(*xx.m_overloaded) ) {
+            copy_defined_assignment_value_sharing_target(xx);
         }
         ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>::visit_Assignment(x);
         lhs_var = nullptr;
