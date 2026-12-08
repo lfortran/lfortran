@@ -530,6 +530,9 @@ class CCPPDSUtils {
                 case ASR::ttypeType::SymbolicExpression: {
                     return "%s";
                 }
+                case ASR::ttypeType::Allocatable: {
+                    return get_print_type(ASRUtils::type_get_past_allocatable(t), deref_ptr);
+                }
                 case ASR::ttypeType::Pointer: {
                     if( !deref_ptr ) {
                         return "%p";

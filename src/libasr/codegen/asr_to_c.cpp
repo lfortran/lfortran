@@ -1709,9 +1709,11 @@ R"(    // Initialise Numpy
                     && n_values > 0) {
                 tmp_gen += " ";
             }
-        } else if (ASR::is_a<ASR::String_t>(*ASRUtils::expr_type(x.m_text))) {
+        } else if (ASR::is_a<ASR::String_t>(
+                *ASRUtils::type_get_past_allocatable_pointer(ASRUtils::expr_type(x.m_text)))) {
             this->visit_expr(*x.m_text);
-            src = indent + "printf(\"%s\\n\"," + src + ");\n";
+            bracket_open--;
+            src = this->check_tmp_buffer() + indent + "printf(\"%s\\n\"," + src + ");\n";
             return;
         } else {
             throw CodeGenError("print statment supported for stringformat and single character argument",
@@ -1721,6 +1723,7 @@ R"(    // Initialise Numpy
         for (size_t i=0; i<n_values; i++) {
             this->visit_expr(*(str_fmt->m_args[i]));
             ASR::ttype_t* value_type = ASRUtils::expr_type(str_fmt->m_args[i]);
+            ASR::ttype_t* unwrapped_type = ASRUtils::type_get_past_allocatable(value_type);
             if( ASRUtils::is_array(value_type) ) {
                 src += "->data";
             }
@@ -1740,7 +1743,7 @@ R"(    // Initialise Numpy
                 out += indent + p_func + "(" + src + ");\n";
                 continue;
             }
-            if (ASR::is_a<ASR::Logical_t>(*value_type) && !ASRUtils::is_array(value_type)) {
+            if (ASR::is_a<ASR::Logical_t>(*unwrapped_type) && !ASRUtils::is_array(value_type)) {
                 // Fortran list-directed output prints a logical as T or F
                 tmp_gen += "%s";
                 v.push_back("(" + src + ") ? \"T\" : \"F\"");
@@ -1748,7 +1751,7 @@ R"(    // Initialise Numpy
                 tmp_gen +=c_ds_api->get_print_type(value_type, ASR::is_a<ASR::ArrayItem_t>(*(str_fmt->m_args[i])));
                 v.push_back(src);
             }
-            if (ASR::is_a<ASR::Complex_t>(*value_type)) {
+            if (ASR::is_a<ASR::Complex_t>(*unwrapped_type)) {
                 v.pop_back();
                 v.push_back("creal(" + src + ")");
                 v.push_back("cimag(" + src + ")");
