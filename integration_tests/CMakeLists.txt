@@ -3777,6 +3777,7 @@ RUN(NAME c_pointer_associated_empty_01 LABELS gfortran c) # LLVM zero-sized TARG
 RUN(NAME c_associated_fixed_component_01 LABELS gfortran llvm c)
 RUN(NAME c_scalar_allocatable_dummy_01 LABELS gfortran llvm c)
 RUN(NAME c_string_assign_01 LABELS gfortran llvm c)
+RUN(NAME c_string_slice_01 LABELS gfortran llvm c)
 RUN(NAME derived_types_263 LABELS gfortran llvm) # substring of a character component of an array of derived-type objects, also as an ASSOCIATE selector
 # Pointer components of depth 10 must not expand into a huge .mod (#19495).
 # The size check is LFortran's module format; GFortran's .mod is unrelated.

@@ -1979,8 +1979,20 @@ PyMODINIT_FUNC PyInit_lpython_module_)" + fn_name + R"((void) {
     void visit_StringSection(const ASR::StringSection_t& x) {
         CHECK_FAST_C_CPP(compiler_options, x)
         self().visit_expr(*x.m_arg);
-        std::string arg, left, right, step, left_present, rig_present;
-        arg = src;
+        std::string arg = src;
+        bool is_step_one = !x.m_step ||
+            (ASR::is_a<ASR::IntegerConstant_t>(*x.m_step) &&
+             ASR::down_cast<ASR::IntegerConstant_t>(x.m_step)->m_n == 1);
+        if (x.m_start && x.m_end && is_step_one) {
+            self().visit_expr(*x.m_start);
+            std::string left = src;
+            self().visit_expr(*x.m_end);
+            std::string right = src;
+            src = "_lfortran_str_slice_fortran_alloc(_lfortran_get_default_allocator(), "
+                + arg + ", " + left + ", " + right + ")";
+            return;
+        }
+        std::string left, right, step, left_present, rig_present;
         if (x.m_start) {
             self().visit_expr(*x.m_start);
             left = src;
@@ -2003,8 +2015,9 @@ PyMODINIT_FUNC PyInit_lpython_module_)" + fn_name + R"((void) {
         } else {
             step = "1";
         }
-        src = "_lfortran_str_slice_alloc(_lfortran_get_default_allocator(), " + arg + ", " + left + ", " + right + ", " + \
-                    step + ", " + left_present + ", " + rig_present + ")";
+        src = "_lfortran_str_slice_alloc(_lfortran_get_default_allocator(), "
+            + arg + ", (int64_t)strlen(" + arg + "), " + left + ", " + right + ", "
+            + step + ", " + left_present + ", " + rig_present + ")";
     }
 
     void visit_StringChr(const ASR::StringChr_t& x) {
