@@ -1518,6 +1518,7 @@ RUN(NAME pointer_24 LABELS gfortran llvm)
 RUN(NAME pointer_25 LABELS gfortran llvm) # DIMENSION statement on one of several scalar pointers/allocatables
 RUN(NAME pointer_26 LABELS gfortran llvm) # binary operations with mixed-kind pointer arrays and associate names (#16976)
 RUN(NAME pointer_27 LABELS gfortran llvm) # null(obj%ptr) after pointer => null() in sibling subroutine (#19803)
+RUN(NAME pointer_28 LABELS gfortran llvm) # scalar pointer as the leftmost operand of an actual argument expression (#17051)
 RUN(NAME pointer_section_01 LABELS gfortran llvm)
 RUN(NAME pointer_section_02 LABELS gfortran llvm)
 RUN(NAME pointer_section_03 LABELS gfortran llvm)
