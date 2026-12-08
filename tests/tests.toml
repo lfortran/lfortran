@@ -8560,6 +8560,13 @@ filename = "../integration_tests/legacy_array_sections_26.f90"
 semantics_only_cc = true
 options = "--legacy-array-sections"
 
+# The portability warning for an element of a pointer or assumed-shape array
+# passed to an implicit-interface explicit-shape or assumed-size dummy.
+[[test]]
+filename = "../integration_tests/legacy_array_sections_37.f90"
+semantics_only_cc = true
+options = "--legacy-array-sections"
+
 [[test]]
 filename = "../integration_tests/real128_literal_02.f90"
 semantics_only_cc = true

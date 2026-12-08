@@ -19888,11 +19888,52 @@ public:
         return nullptr;
     }
 
+    // A procedure defined at translation-unit scope (outside any module,
+    // host procedure, or explicit interface block) — or a synthesized interface
+    // copy of such a procedure filed inside a module — has an implicit interface
+    // at the call site.
+    static bool has_implicit_interface_for_call(ASR::Function_t *f,
+            const std::map<ASR::symbol_t*, ASR::symbol_t*> &external_proc_defs) {
+        return ASRUtils::is_tu_scope(f->m_symtab->parent) ||
+            external_proc_defs.count(reinterpret_cast<ASR::symbol_t*>(f)) > 0;
+    }
+
     // Whether the array element `actual` is sequence associated with the
     // array dummy argument `dummy`.
     static bool is_sequence_associable_element(ASR::expr_t *actual, ASR::expr_t *dummy) {
         return is_sequence_associable_dummy(ASRUtils::expr_type(dummy)) &&
             element_of_nonsequence_array(actual) == nullptr;
+    }
+
+    // Check whether `actual` (an ArrayItem) may be sequence-associated with
+    // `dummy` under `--legacy-array-sections`. For an implicit-interface call
+    // to an explicit-shape or assumed-size dummy, an element of a non-polymorphic
+    // pointer, assumed-shape, or non-contiguous array is accepted with a warning
+    // as a legacy extension; all other cases are rejected as semantic errors.
+    static void check_sequence_associable_element(diag::Diagnostics &diag,
+            ASR::expr_t *actual, ASR::expr_t *dummy, bool has_implicit_interface) {
+        if (is_sequence_associable_element(actual, dummy)) {
+            return;
+        }
+        if (has_implicit_interface &&
+                is_sequence_associable_dummy(ASRUtils::expr_type(dummy))) {
+            ASR::expr_t *array = ASR::down_cast<ASR::ArrayItem_t>(actual)->m_v;
+            ASR::ttype_t *array_type = ASRUtils::expr_type(array);
+            const char *nonsequence_element = element_of_nonsequence_array(actual);
+            if (nonsequence_element != nullptr &&
+                    !ASRUtils::is_class_type(ASRUtils::extract_type(array_type))) {
+                diag.add(diag::Diagnostic(
+                    std::string("Passing an ") + nonsequence_element +
+                        " to an array dummy argument is non-standard; "
+                        "allowed as a legacy extension for an implicit interface",
+                    diag::Level::Warning, diag::Stage::Semantic, {
+                        diag::Label(nonsequence_element, {actual->base.loc}),
+                        diag::Label("array dummy argument", {dummy->base.loc})
+                    }));
+                return;
+            }
+        }
+        report_array_element_for_array_dummy(diag, actual, dummy);
     }
 
     // A scalar actual argument requires a scalar dummy argument. The only
@@ -19976,11 +20017,14 @@ public:
             Allocator& al;
             diag::Diagnostics& diag;
             int default_integer_kind;
+            const std::map<ASR::symbol_t*, ASR::symbol_t*>& external_proc_defs;
             ReplaceArrayItemWithArraySection replacer;
         public:
             ASR::expr_t** current_expr;
-            LegacyArraySectionsVisitor(Allocator& al_, diag::Diagnostics& diag_, int default_integer_kind_) :
-                al(al_), diag(diag_), default_integer_kind(default_integer_kind_), replacer(al_, default_integer_kind_), current_expr(nullptr) {}
+            LegacyArraySectionsVisitor(Allocator& al_, diag::Diagnostics& diag_, int default_integer_kind_,
+                    const std::map<ASR::symbol_t*, ASR::symbol_t*>& external_proc_defs_) :
+                al(al_), diag(diag_), default_integer_kind(default_integer_kind_),
+                external_proc_defs(external_proc_defs_), replacer(al_, default_integer_kind_), current_expr(nullptr) {}
 
             void call_replacer_() {
                 replacer.current_expr = current_expr;
@@ -20045,9 +20089,8 @@ public:
                         // array element designator, so it is left unchanged.
                         if ( arg_expr != nullptr && ASR::is_a<ASR::ArrayItem_t>(*arg_expr) &&
                                 !ASRUtils::is_array(ASRUtils::expr_type(arg_expr)) ) {
-                            if (!is_sequence_associable_element(arg_expr, f->m_args[arg_i])) {
-                                report_array_element_for_array_dummy(diag, arg_expr, f->m_args[arg_i]);
-                            }
+                            check_sequence_associable_element(diag, arg_expr, f->m_args[arg_i],
+                                has_implicit_interface_for_call(f, external_proc_defs));
                             ASR::ArrayItem_t* array_item = ASR::down_cast<ASR::ArrayItem_t>(arg_expr);
                             ASR::ttype_t* array_type = ASRUtils::expr_type(array_item->m_v);
                             ASR::ttype_t* section_type =
@@ -20134,7 +20177,7 @@ public:
     };
 
         if ( legacy_array_sections ) {
-            LegacyArraySectionsVisitor v(al, diag, default_integer_kind);
+            LegacyArraySectionsVisitor v(al, diag, default_integer_kind, external_procedure_definitions);
             ASR::asr_t* asr_owner = current_scope->asr_owner;
             if ( ASR::is_a<ASR::symbol_t>(*asr_owner) ) {
                 ASR::symbol_t* sym = ASR::down_cast<ASR::symbol_t>(asr_owner);
@@ -20302,10 +20345,9 @@ public:
                         // Only explicit-shape and assumed-size dummies are sequence
                         // associated with the elements that start at the actual element,
                         // and only when the elements that follow it in the array follow
-                        // it in memory.
-                        if (!is_sequence_associable_element(arg_expr, f->m_args[i])) {
-                            report_array_element_for_array_dummy(diag, arg_expr, f->m_args[i]);
-                        }
+                        // it in memory (or as a legacy extension for implicit interfaces).
+                        check_sequence_associable_element(diag, arg_expr, f->m_args[i],
+                            has_implicit_interface_for_call(f, external_procedure_definitions));
 
                         // When element types differ (e.g., complex actual vs real dummy),
                         // skip the ArrayItem→ArraySection transformation and let
