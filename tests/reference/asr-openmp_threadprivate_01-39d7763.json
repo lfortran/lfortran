@@ -1,0 +1,13 @@
+{
+    "basename": "asr-openmp_threadprivate_01-39d7763",
+    "cmd": "lfortran --semantics-only --continue-compilation --no-color {infile}",
+    "infile": "tests/errors/openmp_threadprivate_01.f90",
+    "infile_hash": "532a0a3c01135748d9d88141764e0778a85e7816a4243fd8d2c7dbfb",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "asr-openmp_threadprivate_01-39d7763.stderr",
+    "stderr_hash": "daec35366ef9f4f720a0d4dd2c535a7159c4f9d620f46cad06b61974",
+    "returncode": 1
+}

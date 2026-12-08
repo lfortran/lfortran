@@ -26,8 +26,8 @@ Function(symbol_table symtab, identifier name,
 | `body` | the statements of the procedure. Empty for an interface (`deftype=Interface`) and for an external procedure. |
 | `return_var` | the result variable of a function, as a `Var`; `nil` for a subroutine. |
 | `access` | `Public` or `Private`, from the module's access specification. |
-| `deterministic` | `true` when the procedure returns the same result and outputs for the same arguments: no reads or writes of mutable non-local, module, host-associated, `Save`, `Threadprivate`, or `CommonBlock` state, no I/O, no `Stop`/`ErrorStop`, no `Allocate`/`Deallocate`, and no non-deterministic or impure calls. |
-| `side_effect_free` | `true` when a call has no observable effects outside its return value and non-`Intent(In)` dummy arguments: no writes to mutable non-local, `Save`, `Threadprivate`, or `CommonBlock` state, no I/O, no `Stop`/`ErrorStop`, no `Allocate`/`Deallocate`, and no impure calls. |
+| `deterministic` | `true` when the procedure returns the same result and outputs for the same arguments: no reads or writes of mutable non-local, module, host-associated, `Save`, `ThreadPrivate`, or `CommonBlock` state, no I/O, no `Stop`/`ErrorStop`, no `Allocate`/`Deallocate`, and no non-deterministic or impure calls. |
+| `side_effect_free` | `true` when a call has no observable effects outside its return value and non-`Intent(In)` dummy arguments: no writes to mutable non-local, `Save`, `ThreadPrivate`, or `CommonBlock` state, no I/O, no `Stop`/`ErrorStop`, no `Allocate`/`Deallocate`, and no impure calls. |
 | `module_file` | the module file the procedure was loaded from, when it was; `nil` otherwise. |
 | `gpu` | the finalized GPU kernel layout, or `nil`. Records buffer and scalar bindings, workspace extents and parameters, and the device call graph. |
 | `interface_body` | facts about an interface body (`deftype=Interface`), or `nil`. See [interface_body](../helper_nodes/interface_body.md). |

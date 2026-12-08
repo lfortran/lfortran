@@ -1,0 +1,59 @@
+semantic error: malformed `!$omp threadprivate(...)` directive: variable list missing or empty
+ --> tests/errors/openmp_threadprivate_01.f90:4:5
+  |
+4 |     !$omp threadprivate
+  |     ^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: malformed `!$omp threadprivate(...)` directive: variable list missing or empty
+ --> tests/errors/openmp_threadprivate_01.f90:9:5
+  |
+9 |     !$omp threadprivate()
+  |     ^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: malformed `!$omp threadprivate(...)` directive: variable list missing or empty
+  --> tests/errors/openmp_threadprivate_01.f90:14:5
+   |
+14 |     !$omp threadprivate(x
+   |     ^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: malformed `!$omp threadprivate(...)` directive: unexpected text after variable list
+  --> tests/errors/openmp_threadprivate_01.f90:19:5
+   |
+19 |     !$omp threadprivate(x) extra
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: malformed `!$omp threadprivate(...)` directive: empty variable name in list
+  --> tests/errors/openmp_threadprivate_01.f90:24:5
+   |
+24 |     !$omp threadprivate(x,)
+   |     ^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: symbol `y` named in `!$omp threadprivate(...)` is not declared in this scope
+  --> tests/errors/openmp_threadprivate_01.f90:29:5
+   |
+29 |     !$omp threadprivate(y)
+   |     ^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: symbol `t` named in `!$omp threadprivate(...)` is not a variable
+  --> tests/errors/openmp_threadprivate_01.f90:36:5
+   |
+36 |     !$omp threadprivate(t)
+   |     ^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: symbol `x` named in `!$omp threadprivate(...)` cannot have the parameter attribute
+  --> tests/errors/openmp_threadprivate_01.f90:41:5
+   |
+41 |     !$omp threadprivate(x)
+   |     ^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: threadprivate variable 'x' in a common block is not supported yet
+  --> tests/errors/openmp_threadprivate_01.f90:46:22
+   |
+46 |     common /otp_blk/ x
+   |                      ^ 
+
+semantic error: symbol `x` named in `!$omp threadprivate(...)` must be a module variable
+  --> tests/errors/openmp_threadprivate_01.f90:52:5
+   |
+52 |     !$omp threadprivate(x)
+   |     ^^^^^^^^^^^^^^^^^^^^^^ 

@@ -101,7 +101,7 @@ static bool has_saved_state(ASR::Function_t* x) {
                 ASR::storage_typeType storage =
                     ASR::down_cast<ASR::Variable_t>(sym)->m_storage;
                 if ((storage == ASR::storage_typeType::Save ||
-                        storage == ASR::storage_typeType::Threadprivate) &&
+                        storage == ASR::storage_typeType::ThreadPrivate) &&
                         !ASRUtils::is_frame_slot(*ASR::down_cast<ASR::Variable_t>(sym))) {
                     return true;
                 }
@@ -1337,7 +1337,7 @@ class EditProcedureCallsVisitor : public ASR::ASRPassBaseWalkVisitor<EditProcedu
                         ASR::ttype_t* element = ASRUtils::type_get_past_array(
                             ASRUtils::type_get_past_allocatable_pointer(var->m_type));
                         if (var->m_storage == ASR::storage_typeType::Save ||
-                                var->m_storage == ASR::storage_typeType::Threadprivate ||
+                                var->m_storage == ASR::storage_typeType::ThreadPrivate ||
                                 var->m_common_block ||
                                 !(ASRUtils::is_integer(*element) || ASRUtils::is_real(*element) ||
                                   ASRUtils::is_complex(*element) || ASRUtils::is_logical(*element))) {

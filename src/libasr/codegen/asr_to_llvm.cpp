@@ -9319,7 +9319,7 @@ public:
         } else {
             throw CodeGenError("Variable type not supported " + ASRUtils::type_to_str_python_symbol(x.m_type, x.m_type_declaration), x.base.base.loc);
         }
-        if (x.m_storage == ASR::storage_typeType::Threadprivate) {
+        if (x.m_storage == ASR::storage_typeType::ThreadPrivate) {
             if (llvm::GlobalVariable *gv = module->getNamedGlobal(llvm_var_name)) {
                 gv->setThreadLocalMode(llvm::GlobalValue::GeneralDynamicTLSModel);
             }
@@ -14743,7 +14743,7 @@ public:
             if (!ASR::is_a<ASR::Variable_t>(*item.second)) return false;
             ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(item.second);
             if (v->m_storage == ASR::storage_typeType::Save ||
-                    v->m_storage == ASR::storage_typeType::Threadprivate ||
+                    v->m_storage == ASR::storage_typeType::ThreadPrivate ||
                     v->m_common_block != nullptr ||
                     v->m_presence == ASR::presenceType::Optional) {
                 return false;

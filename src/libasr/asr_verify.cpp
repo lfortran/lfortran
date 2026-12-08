@@ -1344,7 +1344,7 @@ public:
         }
         return !is_symtab_inside(v->m_parent_symtab, fn_symtab) ||
             v->m_storage == ASR::storage_typeType::Save ||
-            v->m_storage == ASR::storage_typeType::Threadprivate ||
+            v->m_storage == ASR::storage_typeType::ThreadPrivate ||
             v->m_common_block != nullptr;
     }
 
@@ -1394,7 +1394,7 @@ public:
                 ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(item.second);
                 require_with_loc_id(
                     v->m_storage != ASR::storage_typeType::Save &&
-                    v->m_storage != ASR::storage_typeType::Threadprivate &&
+                    v->m_storage != ASR::storage_typeType::ThreadPrivate &&
                     v->m_common_block == nullptr,
                     "asr.verify.function.purity_persistent_var",
                     "Function '" + func_name + "' marked deterministic or "
