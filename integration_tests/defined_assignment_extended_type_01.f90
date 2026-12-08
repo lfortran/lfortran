@@ -180,10 +180,90 @@ contains
 
 end module
 
+! The specific for the extended type is listed first. An object of the parent
+! type is not type compatible with a dummy of the extended type, polymorphic
+! or not, so the assignment skips that specific and takes a later one.
+module defined_assignment_extended_type_01_mod4
+    implicit none
+
+    type :: rbase_t
+        integer :: b = 0
+    end type
+
+    type, extends(rbase_t) :: rchild_t
+        integer :: c = 0
+    end type
+
+    interface assignment(=)
+        module procedure rchild_copy, rbase_copy, rchild_from_base
+        module procedure rchild_from_int, rbase_from_int
+    end interface
+
+contains
+
+    subroutine rchild_copy(lhs, rhs)
+        type(rchild_t), intent(inout) :: lhs
+        type(rchild_t), intent(in) :: rhs
+        lhs%b = rhs%b + 1000
+        lhs%c = rhs%c + 1000
+    end subroutine
+
+    subroutine rbase_copy(lhs, rhs)
+        type(rbase_t), intent(inout) :: lhs
+        type(rbase_t), intent(in) :: rhs
+        lhs%b = rhs%b + 1100
+    end subroutine
+
+    subroutine rchild_from_base(lhs, rhs)
+        type(rchild_t), intent(inout) :: lhs
+        type(rbase_t), intent(in) :: rhs
+        lhs%b = rhs%b + 1200
+    end subroutine
+
+    subroutine rchild_from_int(lhs, rhs)
+        class(rchild_t), intent(inout) :: lhs
+        integer, intent(in) :: rhs
+        lhs%b = rhs + 1300
+    end subroutine
+
+    subroutine rbase_from_int(lhs, rhs)
+        type(rbase_t), intent(inout) :: lhs
+        integer, intent(in) :: rhs
+        lhs%b = rhs + 1400
+    end subroutine
+
+    subroutine check_extended_type_listed_first()
+        type(rbase_t) :: x, y
+        type(rchild_t) :: a, b
+
+        ! Neither operand matches the non-polymorphic dummies of rchild_copy.
+        y%b = 1
+        x = y
+        if (x%b /= 1101) error stop
+
+        b%b = 1
+        b%c = 2
+        a = b
+        if (a%b /= 1001 .or. a%c /= 1002) error stop
+
+        ! Only the right-hand side does not match rchild_copy.
+        a = y
+        if (a%b /= 1201 .or. a%c /= 1002) error stop
+
+        ! The variable does not match the polymorphic dummy of rchild_from_int.
+        x = 3
+        if (x%b /= 1403) error stop
+        a = 4
+        if (a%b /= 1304 .or. a%c /= 1002) error stop
+    end subroutine
+
+end module
+
 program defined_assignment_extended_type_01
     use defined_assignment_extended_type_01_mod1
     use defined_assignment_extended_type_01_mod2, only: other_t
     use defined_assignment_extended_type_01_mod3, only: check_interface_block
+    use defined_assignment_extended_type_01_mod4, only: check_extended_type_listed_first
     implicit none
     type(base_t) :: x, y
     type(child_t) :: a, b
@@ -257,6 +337,7 @@ program defined_assignment_extended_type_01
     if (ea(1)%b /= 603 .or. ea(1)%c /= 606) error stop
 
     call check_interface_block()
+    call check_extended_type_listed_first()
 
     print *, a%b, a%c, g1%g, p1%p, o1%o, ea(1)%b
 end program
