@@ -3101,6 +3101,8 @@ public:
         // lookup, exactly as with CUDA.
         emit_gpu_metal_source_registration(x);
 
+        llvm_utils->add_bindc_byval_call_attributes(*module);
+
         LCOMPILERS_ASSERT_MSG(llvm_utils->stringFormat_return.all_clean(),
                         "`_lcompilers_string_format_fortran()` Return Not Freed");
     }
@@ -13102,6 +13104,25 @@ public:
                             llvm::Value* cast_ptr = builder->CreateBitCast(
                                 arg_alloca, internal_type->getPointerTo());
                             llvm_sym = llvm_utils->CreateLoad2(internal_type, cast_ptr);
+                        }
+                    }
+                    // A VALUE dummy of an interoperable derived type
+                    // receives the structure by the C ABI: in registers,
+                    // copied here into a local structure, or as a pointer
+                    // to a copy that the callee owns, which is a `byval`
+                    // one for x86-64 System V.
+                    if (LLVM::is_bindc_value_struct_dummy(*arg)) {
+                        llvm::StructType* st = llvm::cast<llvm::StructType>(
+                            llvm_utils->get_type_from_ttype_t_util(
+                                x.m_args[asr_arg_idx], arg->m_type, module.get()));
+                        if (!llvm_arg.getType()->isPointerTy()) {
+                            llvm_sym = llvm_utils->bindc_value_struct_from_arg(
+                                &llvm_arg, st, std::string(arg->m_name) + "_value");
+                        } else if (llvm_utils->bindc_value_struct_ptr_is_byval()) {
+                            for (const llvm::Attribute &attr :
+                                    llvm_utils->get_bindc_byval_attributes(st)) {
+                                llvm_arg.addAttr(attr);
+                            }
                         }
                     }
                     // A VALUE dummy passed by value is stored in a local
@@ -30878,9 +30899,9 @@ public:
                                             // E.g.:
                                             // i32* -> i32
                                             // {double,double}* -> {double,double}
-                                            // StructType is excluded because the LLVM function
-                                            // signature always uses a pointer for struct args,
-                                            // even with bind(C) + value.
+                                            // StructType is excluded: a structure is passed
+                                            // by the C ABI below
+                                            // (LLVMUtils::bindc_value_struct_to_arg).
                                             tmp = llvm_utils->CreateLoad2(arg_llvm_type, tmp);
                                         }
                                     }
@@ -32359,6 +32380,25 @@ public:
                     absent_actual_block);
                 cfi->addIncoming(tmp, present_end_block);
                 tmp = cfi;
+            }
+
+            // A VALUE dummy of an interoperable derived type of a bind(c)
+            // procedure receives the structure by the C ABI of the target
+            if (orig_arg && x_abi == ASR::abiType::BindC &&
+                    ASR::is_a<ASR::Function_t>(*func_subrout) &&
+                    LLVM::is_bindc_value_struct_dummy(*orig_arg)) {
+                std::vector<llvm::Type*> param_types = llvm_utils->convert_args(
+                    *ASR::down_cast<ASR::Function_t>(func_subrout), module.get());
+                LCOMPILERS_ASSERT(i < param_types.size());
+                llvm::StructType* st = llvm::cast<llvm::StructType>(
+                    llvm_utils->get_type_from_ttype_t_util(orig_arg->m_type,
+                        orig_arg->m_type_declaration, module.get()));
+                if (!tmp->getType()->isPointerTy()) {
+                    llvm::AllocaInst* value = llvm_utils->CreateAlloca(tmp->getType());
+                    builder->CreateStore(tmp, value);
+                    tmp = value;
+                }
+                tmp = llvm_utils->bindc_value_struct_to_arg(tmp, st, param_types[i]);
             }
 
             // For bind(C) calls, ensure the argument type matches the
