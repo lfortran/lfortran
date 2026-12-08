@@ -7652,12 +7652,10 @@ public:
         if (ASR::symbol_t *sym = current_scope->get_symbol(key)) {
             return ASR::down_cast<ASR::CommonBlock_t>(sym);
         }
-        // The storage keeps the global name it had when a common block was
-        // a variable of a module generated for it, so that object files
-        // compiled before still link with new ones.
-        std::string spelled = name.empty() ? "blank#block" : name;
-        std::string link_name = "__module_file_common_block_" + spelled
-            + "_struct_instance_" + spelled;
+        // Use the conventional Fortran external symbol spelling (`<name>_`
+        // for named COMMON, `__BLNK__` for blank COMMON) so COMMON blocks
+        // interoperate with C and libraries built by other Fortran compilers.
+        std::string link_name = name.empty() ? "__BLNK__" : (name + "_");
         ASR::symbol_t *sym = ASR::down_cast<ASR::symbol_t>(
             ASR::make_CommonBlock_t(al, loc, current_scope, s2c(al, key),
                 name.empty() ? nullptr : s2c(al, name), s2c(al, link_name),
