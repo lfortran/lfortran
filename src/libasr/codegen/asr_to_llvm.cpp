@@ -13933,54 +13933,24 @@ public:
     }
 
     // Inside Fortran, the descriptor of a `type(*)` array holds a polymorphic
-    // box with the address of the data, and strides counted in elements of
-    // its run-time elem_len (see convert_to_polymorphic_arg). Its C
-    // descriptor `cfi` holds the data address itself and byte strides, so box
-    // the data of `desc`, made from `cfi` by cfi_to_internal, and redo its
-    // strides.
+    // box with the address of the data (see convert_to_polymorphic_arg), but
+    // `desc`, made by cfi_to_internal from a C descriptor, holds the data
+    // address itself; box it.
     void box_assumed_type_cfi_data(llvm::Type* desc_type, llvm::Value* desc,
-            llvm::Type* box_type, llvm::Value* cfi, int n_dims) {
-        using CMODescriptor = LLVMArrUtils::SimpleCMODescriptor;
-        llvm::StructType* cfi_type = arr_descr->get_cfi_type(box_type, n_dims);
-        llvm::Value* cfi_ptr = builder->CreateBitCast(cfi,
-            cfi_type->getPointerTo());
-        llvm::Type* i64 = llvm::Type::getInt64Ty(context);
-        llvm::Value* elem_len = llvm_utils->CreateLoad2(i64,
-            llvm_utils->create_gep2(cfi_type, cfi_ptr,
-                CMODescriptor::CFI_FIELD_ELEM_LEN));
-        // Zero-length elements keep their byte strides
-        llvm::Value* one = llvm::ConstantInt::get(i64, 1);
-        elem_len = builder->CreateSelect(builder->CreateICmpEQ(elem_len,
-            llvm::ConstantInt::get(i64, 0)), one, elem_len);
-        llvm::Type* dim_type = arr_descr->get_dimension_descriptor_type();
-        llvm::Value* cfi_dims = llvm_utils->create_gep2(
-            llvm::ArrayType::get(dim_type, n_dims),
-            llvm_utils->create_gep2(cfi_type, cfi_ptr,
-                CMODescriptor::CFI_FIELD_DIMS), 0);
-        llvm::Value* dims = arr_descr->get_pointer_to_dimension_descriptor_array(
-            desc_type, desc);
-        for (int r = 0; r < n_dims; r++) {
-            llvm::Value* sm = llvm_utils->CreateLoad2(i64,
-                llvm_utils->create_gep2(dim_type,
-                    llvm_utils->create_ptr_gep2(dim_type, cfi_dims, r),
-                    CMODescriptor::DIM_STRIDE));
-            builder->CreateStore(builder->CreateSDiv(sm, elem_len),
-                arr_descr->get_stride(
-                    llvm_utils->create_ptr_gep2(dim_type, dims, r), false));
-        }
-        arr_descr->update_folded_offset(desc_type, desc, n_dims);
-        llvm::Value* data = llvm_utils->CreateLoad2(llvm_utils->i8_ptr,
-            llvm_utils->create_gep2(cfi_type, cfi_ptr,
-                CMODescriptor::CFI_FIELD_BASE_ADDR));
+            llvm::Type* box_type) {
+        llvm::Value* data_ptr = arr_descr->get_pointer_to_data(desc_type, desc);
+        llvm::Value* data = llvm_utils->CreateLoad2(box_type->getPointerTo(),
+            data_ptr);
+        llvm::StructType* box_struct = llvm::cast<llvm::StructType>(box_type);
         llvm::Value* box = llvm_utils->CreateAlloca(box_type, nullptr,
             "cfi_type_star_box");
         builder->CreateStore(llvm::Constant::getNullValue(
-                llvm::cast<llvm::StructType>(box_type)->getElementType(0)),
+                box_struct->getElementType(0)),
             llvm_utils->create_gep2(box_type, box, 0));
-        builder->CreateStore(data, llvm_utils->create_gep2(box_type, box,
-            POLYMORPHIC_BOX_DATA_FIELD));
-        builder->CreateStore(box,
-            arr_descr->get_pointer_to_data(desc_type, desc));
+        builder->CreateStore(builder->CreateBitCast(data,
+                box_struct->getElementType(POLYMORPHIC_BOX_DATA_FIELD)),
+            llvm_utils->create_gep2(box_type, box, POLYMORPHIC_BOX_DATA_FIELD));
+        builder->CreateStore(box, data_ptr);
     }
 
     // The CFI attribute of a C descriptor of an entity of type `t`.
@@ -14350,7 +14320,9 @@ public:
                     }
                 } else {
                     // An assumed-shape `type(*)` dummy holds its data address
-                    // in a polymorphic box; its C descriptor holds the address
+                    // in a polymorphic box, with strides counted in elements
+                    // of its run-time elem_len; its C descriptor holds the
+                    // address and byte strides
                     bool box_cfi_data = ASRUtils::is_assumed_type_dummy(arg) &&
                         phys == ASR::array_physical_typeType::DescriptorArray;
                     // sym_val is the CFI descriptor pointer directly.
@@ -14371,10 +14343,11 @@ public:
                         builder->CreateCondBr(is_null, merge_bb, convert_bb);
                         builder->SetInsertPoint(convert_bb);
                         llvm::Value* internal_desc = arr_descr->cfi_to_internal(
-                            desc_type, elem_llvm_type, sym_val, n_dims, elem_size);
+                            desc_type, elem_llvm_type, sym_val, n_dims, elem_size,
+                            nullptr, box_cfi_data);
                         if (box_cfi_data) {
                             box_assumed_type_cfi_data(desc_type, internal_desc,
-                                elem_llvm_type, sym_val, n_dims);
+                                elem_llvm_type);
                         }
                         // The conversion may end in a later block (assumed rank)
                         llvm::BasicBlock* convert_end_bb = builder->GetInsertBlock();
@@ -14387,10 +14360,11 @@ public:
                         llvm_symtab[h] = phi;
                     } else {
                         llvm::Value* internal_desc = arr_descr->cfi_to_internal(
-                            desc_type, elem_llvm_type, sym_val, n_dims, elem_size);
+                            desc_type, elem_llvm_type, sym_val, n_dims, elem_size,
+                            nullptr, box_cfi_data);
                         if (box_cfi_data) {
                             box_assumed_type_cfi_data(desc_type, internal_desc,
-                                elem_llvm_type, sym_val, n_dims);
+                                elem_llvm_type);
                         }
                         llvm_symtab[h] = internal_desc;
                     }

@@ -53,6 +53,10 @@ module assumed_type_bindc_desc_01_mod
         integer(c_int) function from_c() bind(c, name='assumed_type_bindc_desc_01_from_c')
             import :: c_int
         end function
+        integer(c_int) function info_from_c() &
+                bind(c, name='assumed_type_bindc_desc_01_info_from_c')
+            import :: c_int
+        end function
     end interface
 contains
 
@@ -72,6 +76,36 @@ contains
         sum_c = sum(p)
     end function
 
+    ! Bind(c) procedures with type(*) assumed-shape dummies, called from
+    ! Fortran and from C: 1000 * the first element + 10 * the extents
+    ! (100 * the first one for rank 2), plus 1 if contiguous
+    integer(c_int) function info1(x) bind(c, name='assumed_type_bindc_desc_01_info1')
+        type(*), intent(in), target :: x(:)
+        integer(c_int), pointer :: p
+        call c_f_pointer(c_loc(x), p)
+        info1 = p * 1000 + size(x) * 10
+        if (is_contiguous(x)) info1 = info1 + 1
+    end function
+
+    integer(c_int) function info2(x) bind(c, name='assumed_type_bindc_desc_01_info2')
+        type(*), intent(in), target :: x(:,:)
+        integer(c_int), pointer :: p
+        call c_f_pointer(c_loc(x), p)
+        info2 = p * 1000 + size(x, 1) * 100 + size(x, 2) * 10
+        if (is_contiguous(x)) info2 = info2 + 1
+    end function
+
+    ! -1 if x is absent
+    integer(c_int) function info_opt(x) bind(c, name='assumed_type_bindc_desc_01_info_opt')
+        type(*), intent(in), optional, target :: x(:)
+        integer(c_int), pointer :: p
+        info_opt = -1
+        if (.not. present(x)) return
+        call c_f_pointer(c_loc(x), p)
+        info_opt = p * 1000 + size(x) * 10
+        if (is_contiguous(x)) info_opt = info_opt + 1
+    end function
+
 end module
 
 program assumed_type_bindc_desc_01
@@ -85,8 +119,12 @@ program assumed_type_bindc_desc_01
     real(c_double), target :: r(4) = [1.5d0, 2.5d0, 3.5d0, 4.5d0]
     integer(c_int), allocatable, target :: al(:)
     integer(c_int), pointer :: p(:)
+    integer(c_int), target :: v(12), w(3, 4)
+    integer :: k
 
     m = reshape([1, 2, 3, 4, 5, 6], [3, 2])
+    v = [(k, k = 1, 12)]
+    w = reshape(v, [3, 4])
 
     ! The case of the issue: a whole integer(c_int) array
     if (check1(a, c_loc(a(1)), 4_c_size_t, 1, [3_c_intptr_t], &
@@ -134,6 +172,20 @@ program assumed_type_bindc_desc_01
         [4_c_intptr_t]) /= 1) error stop 19
     if (check_rank(b(1:5:2), c_loc(b(1)), 4_c_size_t, 1, [3_c_intptr_t], &
         [8_c_intptr_t]) /= 1) error stop 20
+
+    ! Size, contiguity and first element of the type(*) dummy of a Fortran
+    ! bind(c) procedure: whole arrays and sections, rank 1 and 2, optional
+    if (info1(v) /= 1121) error stop 21
+    if (info1(v(2:11:3)) /= 2040) error stop 22
+    if (info2(w) /= 1341) error stop 23
+    if (info2(w(:, 2:3)) /= 4321) error stop 24
+    if (info2(w(1:2, :)) /= 1240) error stop 25
+    if (info2(w(2:3, 1:4:2)) /= 2220) error stop 26
+    if (info_opt() /= -1) error stop 27
+    if (info_opt(v) /= 1121) error stop 28
+    if (info_opt(v(2:11:3)) /= 2040) error stop 29
+    ! The same, called from C
+    if (info_from_c() /= 1) error stop 30
 
     print *, 'ok'
 end program

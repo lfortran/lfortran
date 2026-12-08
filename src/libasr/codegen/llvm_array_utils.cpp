@@ -2325,7 +2325,7 @@ namespace LCompilers {
                 llvm::Type* internal_type,
                 llvm::Type* el_type, llvm::Value* cfi_desc,
                 int n_dims, uint64_t elem_size,
-                llvm::Value* internal_desc) {
+                llvm::Value* internal_desc, bool runtime_elem_len) {
             llvm::StructType* cfi_type = get_cfi_type(el_type, n_dims);
             llvm::Value* internal = internal_desc ? internal_desc
                 : create_descriptor_alloca(
@@ -2366,6 +2366,15 @@ namespace LCompilers {
             // Copy dims, converting byte strides to element strides
             llvm::Value* elem_size_val = llvm::ConstantInt::get(
                 context, llvm::APInt(64, elem_size));
+            if (runtime_elem_len) {
+                // Zero-length elements keep their byte strides
+                llvm::Type* i64 = llvm::Type::getInt64Ty(context);
+                llvm::Value* elem_len = llvm_utils->CreateLoad2(i64,
+                    llvm_utils->create_gep2(cfi_type, cfi_ptr, CFI_FIELD_ELEM_LEN));
+                elem_size_val = builder->CreateSelect(
+                    builder->CreateICmpEQ(elem_len, llvm::ConstantInt::get(i64, 0)),
+                    llvm::ConstantInt::get(i64, 1), elem_len);
+            }
             llvm::Value* src_dim_arr = llvm_utils->create_gep2(
                 cfi_type, cfi_ptr, CFI_FIELD_DIMS);
             src_dim_arr = llvm_utils->create_gep2(
