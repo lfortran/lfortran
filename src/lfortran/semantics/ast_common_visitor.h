@@ -28135,11 +28135,15 @@ public:
                             for( size_t j = 0; j < args.size(); j++ ) {
                                 args_copy.push_back(al, args[j]);
                             }
+                            bool has_passed_object = is_class_procedure && !is_nopass && x.n_member >= 1;
+                            Vec<ASR::expr_t*> explicit_dummies;
+                            ASR::Function_t explicit_interface = make_explicit_interface(
+                                f, has_passed_object, gp->m_procs[i], explicit_dummies);
                             visit_kwargs(args_copy, x.m_keywords, x.n_keywords,
-                                f->m_args, f->n_args, x.base.base.loc, f,
-                                diags, x.n_member, is_nopass);
+                                explicit_interface.m_args, explicit_interface.n_args,
+                                x.base.base.loc, &explicit_interface, diags);
                             // Add 'this' if type-bound and not nopass
-                            if (is_class_procedure && !is_nopass && x.n_member >= 1) {
+                            if (has_passed_object) {
                                 ASR::call_arg_t this_arg;
                                 this_arg.loc = v_expr->base.loc;
                                 this_arg.m_value = v_expr;
@@ -28154,7 +28158,7 @@ public:
                                                     diag.add(Diagnostic(msg, Level::Error, Stage::Semantic, {Label("", {loc})}));
                                                     throw SemanticAbort();
                                                 },
-                                            false, false, &pending_implicit_dummy_procedure);
+                                            false, has_passed_object, &pending_implicit_dummy_procedure);
                             if( idx == i ) {
                                 function_found = true;
                                 args.n = 0;

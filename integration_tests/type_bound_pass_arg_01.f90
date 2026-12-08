@@ -13,6 +13,7 @@ module type_bound_pass_arg_01_mod
         procedure, pass(res) :: set_opt
         procedure, pass(res) :: compute_third
         generic :: gen_set => set_third
+        generic :: gen_compute => compute_third
     end type
 
 contains
@@ -104,6 +105,16 @@ program type_bound_pass_arg_01
 
     call c%gen_set(old=b, n=17)
     if (c%total /= 117) error stop
+
+    ! Generic type-bound function with PASS(res) on 3rd dummy
+    r = c%gen_compute(4, b)
+    if (r /= 221) error stop
+
+    r = c%gen_compute(old=b, n=6)
+    if (r /= 223) error stop
+
+    r = c%gen_compute(5, old=b)
+    if (r /= 222) error stop
 
     print *, "ok"
 end program
