@@ -7,6 +7,7 @@
 #include <libasr/pass/replace_implied_do_loops.h>
 #include <libasr/pass/pass_utils.h>
 #include <libasr/pass/intrinsic_function_registry.h>
+#include <libasr/pass/intrinsic_array_function_registry.h>
 #include <libasr/pass/symbol_expr_substitution.h>
 #include <libasr/diagnostics.h>
 
@@ -194,12 +195,15 @@ class ReplaceArrayConstant: public ASR::BaseExprReplacer<ReplaceArrayConstant> {
     // deferred dims) we drill into operands/arguments to find an
     // ArraySection or Var whose size can be computed from bounds alone.
     ASR::expr_t* get_array_expr_size(ASR::expr_t* expr) {
+        expr = ASRUtils::get_past_array_physical_cast(expr);
         ASR::ttype_t* type = ASRUtils::type_get_past_allocatable(
             ASRUtils::type_get_past_pointer(ASRUtils::expr_type(expr)));
 
         // Fixed-size arrays: known at compile time
         if( ASRUtils::is_fixed_size_array(type) ) {
-            return nullptr; // handled by caller via const_elements
+            return make_ConstantWithKind(make_IntegerConstant_t, make_Integer_t,
+                ASRUtils::get_fixed_size_of_array(type), get_index_kind(),
+                expr->base.loc);
         }
 
         // If the type carries explicit dimension lengths, compute the
@@ -218,21 +222,51 @@ class ReplaceArrayConstant: public ASR::BaseExprReplacer<ReplaceArrayConstant> {
         }
 
         // Otherwise, find the first array operand whose size is
-        // representable without the loop variable.
+        // representable without the loop variable. Prefer non-broadcast
+        // array operands because RemoveArrayProcessingNodeVisitor strips
+        // ArrayBroadcast back to its scalar operand in array_struct_temporary.
         auto first_array_arg = [&](ASR::expr_t** args, size_t n) -> ASR::expr_t* {
             for( size_t j = 0; j < n; j++ ) {
-                if( args[j] && ASRUtils::is_array(ASRUtils::expr_type(args[j])) )
+                if( args[j] ) {
+                    ASR::expr_t* inner = ASRUtils::get_past_array_physical_cast(args[j]);
+                    if( ASRUtils::is_array(ASRUtils::expr_type(inner)) &&
+                        !ASR::is_a<ASR::ArrayBroadcast_t>(*inner) ) {
+                        return args[j];
+                    }
+                }
+            }
+            for( size_t j = 0; j < n; j++ ) {
+                if( args[j] && ASRUtils::is_array(ASRUtils::expr_type(args[j])) ) {
                     return args[j];
+                }
             }
             return nullptr;
         };
 
-        if( ASR::is_a<ASR::FunctionCall_t>(*expr) ) {
+        if( ASR::is_a<ASR::ArrayBroadcast_t>(*expr) ) {
+            auto* bc = ASR::down_cast<ASR::ArrayBroadcast_t>(expr);
+            if( ASRUtils::is_array(ASRUtils::expr_type(bc->m_array)) ) {
+                ASR::expr_t* r = get_array_expr_size(bc->m_array);
+                if( r ) return r;
+            }
+            if( bc->m_shape && ASR::is_a<ASR::IntrinsicArrayFunction_t>(*bc->m_shape) ) {
+                auto* af = ASR::down_cast<ASR::IntrinsicArrayFunction_t>(bc->m_shape);
+                if( af->m_arr_intrinsic_id == static_cast<int64_t>(ASRUtils::IntrinsicArrayFunctions::Shape) &&
+                    af->n_args >= 1 && ASRUtils::is_array(ASRUtils::expr_type(af->m_args[0])) ) {
+                    ASR::expr_t* r = get_array_expr_size(af->m_args[0]);
+                    if( r ) return r;
+                }
+            }
+        } else if( ASR::is_a<ASR::FunctionCall_t>(*expr) ) {
             ASR::FunctionCall_t* fc = ASR::down_cast<ASR::FunctionCall_t>(expr);
-            for( size_t j = 0; j < fc->n_args; j++ ) {
-                if( fc->m_args[j].m_value &&
-                    ASRUtils::is_array(ASRUtils::expr_type(fc->m_args[j].m_value)) ) {
-                    ASR::expr_t* r = get_array_expr_size(fc->m_args[j].m_value);
+            for( size_t pass = 0; pass < 2; pass++ ) {
+                for( size_t j = 0; j < fc->n_args; j++ ) {
+                    ASR::expr_t* arg = fc->m_args[j].m_value;
+                    if( !arg ) continue;
+                    ASR::expr_t* inner = ASRUtils::get_past_array_physical_cast(arg);
+                    if( !ASRUtils::is_array(ASRUtils::expr_type(inner)) ) continue;
+                    if( pass == 0 && ASR::is_a<ASR::ArrayBroadcast_t>(*inner) ) continue;
+                    ASR::expr_t* r = get_array_expr_size(arg);
                     if( r ) return r;
                 }
             }
@@ -240,24 +274,34 @@ class ReplaceArrayConstant: public ASR::BaseExprReplacer<ReplaceArrayConstant> {
             auto* ef = ASR::down_cast<ASR::IntrinsicElementalFunction_t>(expr);
             ASR::expr_t* a = first_array_arg(ef->m_args, ef->n_args);
             if( a ) { ASR::expr_t* r = get_array_expr_size(a); if( r ) return r; }
-        } else if( ASR::is_a<ASR::RealBinOp_t>(*expr) ) {
-            auto* bo = ASR::down_cast<ASR::RealBinOp_t>(expr);
-            ASR::expr_t* ops[2] = {bo->m_left, bo->m_right};
+        } else if( ASRUtils::is_binop_expr(expr) ) {
+            ASR::expr_t* ops[2] = {
+                ASRUtils::extract_member_from_binop(expr, 0),
+                ASRUtils::extract_member_from_binop(expr, 1)
+            };
             ASR::expr_t* a = first_array_arg(ops, 2);
             if( a ) { ASR::expr_t* r = get_array_expr_size(a); if( r ) return r; }
-        } else if( ASR::is_a<ASR::IntegerBinOp_t>(*expr) ) {
-            auto* bo = ASR::down_cast<ASR::IntegerBinOp_t>(expr);
-            ASR::expr_t* ops[2] = {bo->m_left, bo->m_right};
-            ASR::expr_t* a = first_array_arg(ops, 2);
-            if( a ) { ASR::expr_t* r = get_array_expr_size(a); if( r ) return r; }
-        } else if( ASR::is_a<ASR::RealUnaryMinus_t>(*expr) ) {
-            auto* uo = ASR::down_cast<ASR::RealUnaryMinus_t>(expr);
-            ASR::expr_t* r = get_array_expr_size(uo->m_arg);
+        } else if( ASRUtils::is_unaryop_expr(expr) ) {
+            ASR::expr_t* r = get_array_expr_size(ASRUtils::extract_member_from_unaryop(expr));
             if( r ) return r;
-        } else if( ASR::is_a<ASR::IntegerUnaryMinus_t>(*expr) ) {
-            auto* uo = ASR::down_cast<ASR::IntegerUnaryMinus_t>(expr);
-            ASR::expr_t* r = get_array_expr_size(uo->m_arg);
-            if( r ) return r;
+        } else if( ASR::is_a<ASR::Cast_t>(*expr) ) {
+            auto* c = ASR::down_cast<ASR::Cast_t>(expr);
+            if( ASRUtils::is_array(ASRUtils::expr_type(c->m_arg)) ) {
+                ASR::expr_t* r = get_array_expr_size(c->m_arg);
+                if( r ) return r;
+            }
+        } else if( ASR::is_a<ASR::ComplexRe_t>(*expr) ) {
+            auto* c = ASR::down_cast<ASR::ComplexRe_t>(expr);
+            if( ASRUtils::is_array(ASRUtils::expr_type(c->m_arg)) ) {
+                ASR::expr_t* r = get_array_expr_size(c->m_arg);
+                if( r ) return r;
+            }
+        } else if( ASR::is_a<ASR::ComplexIm_t>(*expr) ) {
+            auto* c = ASR::down_cast<ASR::ComplexIm_t>(expr);
+            if( ASRUtils::is_array(ASRUtils::expr_type(c->m_arg)) ) {
+                ASR::expr_t* r = get_array_expr_size(c->m_arg);
+                if( r ) return r;
+            }
         }
 
         // Leaf array expressions (ArraySection, Var, etc.)
