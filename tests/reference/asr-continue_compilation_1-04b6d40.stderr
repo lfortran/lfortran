@@ -7559,6 +7559,12 @@ semantic error: NULL() is not permitted as the C_PTR_2= argument to 'c_associate
 6165 |     print *, c_associated(cc1_ca_p, null())  ! {Error} NULL() is not permitted as the C_PTR_2= argument to 'c_associated'
      |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
 
+semantic error: no specific procedure of the generic 'ieee_logb' matches the arguments
+    --> tests/errors/continue_compilation_1.f90:6299:14
+     |
+6299 |     print *, ieee_logb(cc1_igns_x)  ! {Error} no specific procedure of the generic 'ieee_logb' matches the arguments
+     |              ^^^^^^^^^^^^^^^^^^^^^ 
+
 semantic error: branch to label 20 enters a DO loop from outside it
     --> tests/errors/continue_compilation_1.f90:4024:9
      |

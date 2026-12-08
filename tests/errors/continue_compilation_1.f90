@@ -6289,3 +6289,12 @@ subroutine cc1_equivalence_common_ptr_comp_struct()
     common /cc1_eq_sp/ u, x, y
     equivalence (arr(1), u), (arr(2), x)  ! {Error} equivalence between two common block variables is not allowed
 end subroutine
+
+! A generic of ieee_arithmetic without a specific procedure for the type of
+! its argument is accessible, so the error is about the arguments (#15388).
+subroutine cc1_ieee_generic_no_specific()
+    use, intrinsic :: ieee_arithmetic, only: ieee_logb
+    integer :: cc1_igns_x
+    cc1_igns_x = 1
+    print *, ieee_logb(cc1_igns_x)  ! {Error} no specific procedure of the generic 'ieee_logb' matches the arguments
+end subroutine
