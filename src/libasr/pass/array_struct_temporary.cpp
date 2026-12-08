@@ -8113,6 +8113,50 @@ class ReplaceModuleVarWithValue:
 
     ReplaceModuleVarWithValue(Allocator& al_): al(al_), current_scope(nullptr) {}
 
+    static bool is_scalar_module_parameter_var(ASR::expr_t* expr) {
+        if (expr == nullptr || !ASR::is_a<ASR::Var_t>(*expr)) {
+            return false;
+        }
+        ASR::symbol_t* sym = ASRUtils::symbol_get_past_external(
+            ASR::down_cast<ASR::Var_t>(expr)->m_v);
+        if (!ASR::is_a<ASR::Variable_t>(*sym)) {
+            return false;
+        }
+        ASR::Variable_t* v = ASR::down_cast<ASR::Variable_t>(sym);
+        return v->m_storage == ASR::storage_typeType::Parameter &&
+            v->m_value != nullptr &&
+            v->m_parent_symtab != nullptr &&
+            v->m_parent_symtab->asr_owner != nullptr &&
+            check_if_ASR_owner_is_module(v->m_parent_symtab->asr_owner) &&
+            !ASRUtils::is_array(v->m_type) &&
+            !ASRUtils::is_character(*v->m_type);
+    }
+
+    void replace_FunctionCall(ASR::FunctionCall_t* x) {
+        for (size_t i = 0; i < x->n_args; i++) {
+            if (x->m_args[i].m_value != nullptr &&
+                    !is_scalar_module_parameter_var(x->m_args[i].m_value)) {
+                ASR::expr_t** current_expr_copy = current_expr;
+                current_expr = &(x->m_args[i].m_value);
+                replace_expr(x->m_args[i].m_value);
+                current_expr = current_expr_copy;
+            }
+        }
+        replace_ttype(x->m_type);
+        if (call_replacer_on_value && x->m_value != nullptr) {
+            ASR::expr_t** current_expr_copy = current_expr;
+            current_expr = &(x->m_value);
+            replace_expr(x->m_value);
+            current_expr = current_expr_copy;
+        }
+        if (x->m_dt != nullptr) {
+            ASR::expr_t** current_expr_copy = current_expr;
+            current_expr = &(x->m_dt);
+            replace_expr(x->m_dt);
+            current_expr = current_expr_copy;
+        }
+    }
+
     void replace_Var(ASR::Var_t* x) {
         if( !ASR::is_a<ASR::Variable_t>(
                 *ASRUtils::symbol_get_past_external(x->m_v)) ) {
@@ -8175,6 +8219,59 @@ class TransformVariableInitialiser:
         replacer.current_expr = current_expr;
         replacer.current_scope = current_scope;
         replacer.replace_expr(*current_expr);
+    }
+
+    // Preserve direct scalar module PARAMETER actual arguments as Var nodes so
+    // backends can place them in read-only static storage instead of folding
+    // them into unnamed literals that lower to caller-local stack allocas.
+    void visit_SubroutineCall(const ASR::SubroutineCall_t& x) {
+        ASR::SubroutineCall_t& xx = const_cast<ASR::SubroutineCall_t&>(x);
+        for (size_t i = 0; i < xx.n_args; i++) {
+            if (xx.m_args[i].m_value != nullptr &&
+                    !ReplaceModuleVarWithValue::is_scalar_module_parameter_var(
+                        xx.m_args[i].m_value)) {
+                visit_call_arg(xx.m_args[i]);
+            }
+        }
+        if (xx.m_dt != nullptr) {
+            ASR::expr_t** current_expr_copy = current_expr;
+            current_expr = &(xx.m_dt);
+            call_replacer();
+            current_expr = current_expr_copy;
+            if (xx.m_dt && visit_expr_after_replacement) {
+                visit_expr(*xx.m_dt);
+            }
+        }
+    }
+
+    void visit_FunctionCall(const ASR::FunctionCall_t& x) {
+        ASR::FunctionCall_t& xx = const_cast<ASR::FunctionCall_t&>(x);
+        for (size_t i = 0; i < xx.n_args; i++) {
+            if (xx.m_args[i].m_value != nullptr &&
+                    !ReplaceModuleVarWithValue::is_scalar_module_parameter_var(
+                        xx.m_args[i].m_value)) {
+                visit_call_arg(xx.m_args[i]);
+            }
+        }
+        visit_ttype(*xx.m_type);
+        if (xx.m_value != nullptr && call_replacer_on_value) {
+            ASR::expr_t** current_expr_copy = current_expr;
+            current_expr = &(xx.m_value);
+            call_replacer();
+            current_expr = current_expr_copy;
+            if (xx.m_value && visit_expr_after_replacement) {
+                visit_expr(*xx.m_value);
+            }
+        }
+        if (xx.m_dt != nullptr) {
+            ASR::expr_t** current_expr_copy = current_expr;
+            current_expr = &(xx.m_dt);
+            call_replacer();
+            current_expr = current_expr_copy;
+            if (xx.m_dt && visit_expr_after_replacement) {
+                visit_expr(*xx.m_dt);
+            }
+        }
     }
 
     void visit_Variable(const ASR::Variable_t &x) {

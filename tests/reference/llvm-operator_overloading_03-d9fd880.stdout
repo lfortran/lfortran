@@ -8,11 +8,13 @@ target datalayout = "..."
 @serialization_info = private unnamed_addr constant [16 x i8] c"S-DESC-K1-4,L32\00", align 1
 @string_const_data = private constant [4 x i8] c"T>T:"
 @string_const = private global %string_descriptor { i8* getelementptr inbounds ([4 x i8], [4 x i8]* @string_const_data, i32 0, i32 0), i64 4 }
+@t = private unnamed_addr constant i32 1
 @1 = private unnamed_addr constant [5 x i8] c"%s%s\00", align 1
 @2 = private unnamed_addr constant [2 x i8] c"\0A\00", align 1
 @serialization_info.1 = private unnamed_addr constant [16 x i8] c"S-DESC-K1-4,L32\00", align 1
 @string_const_data.2 = private constant [4 x i8] c"T>F:"
 @string_const.3 = private global %string_descriptor { i8* getelementptr inbounds ([4 x i8], [4 x i8]* @string_const_data.2, i32 0, i32 0), i64 4 }
+@f = private unnamed_addr constant i32 0
 @3 = private unnamed_addr constant [5 x i8] c"%s%s\00", align 1
 @4 = private unnamed_addr constant [2 x i8] c"\0A\00", align 1
 @serialization_info.4 = private unnamed_addr constant [16 x i8] c"S-DESC-K1-4,L32\00", align 1
@@ -141,7 +143,7 @@ define i32 @main(i32 %0, i8** %1) {
   store i32 0, i32* %f, align 4
   %t = alloca i32, align 4
   store i32 1, i32* %t, align 4
-  %19 = call i32 @__module_operator_overloading_01_overload_comp_m_greater_than_inverse(i32* %t, i32* %t)
+  %19 = call i32 @__module_operator_overloading_01_overload_comp_m_greater_than_inverse(i32* @t, i32* @t)
   store i32 %19, i32* %17, align 4
   %20 = call i8* (i8*, i8*, i64, i8*, i64*, i32, i32, i32, i32, i32, i32, i32, i32, i8**, ...) @_lcompilers_string_format_fortran(i8* %16, i8* null, i64 0, i8* getelementptr inbounds ([16 x i8], [16 x i8]* @serialization_info, i32 0, i32 0), i64* %18, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i8** null, %string_descriptor* @string_const, i32* %17)
   %21 = load i64, i64* %18, align 8
@@ -163,7 +165,7 @@ free_nonnull:                                     ; preds = %.entry
   br label %free_done
 
 free_done:                                        ; preds = %free_nonnull, %.entry
-  %30 = call i32 @__module_operator_overloading_01_overload_comp_m_greater_than_inverse(i32* %t, i32* %f)
+  %30 = call i32 @__module_operator_overloading_01_overload_comp_m_greater_than_inverse(i32* @t, i32* @f)
   store i32 %30, i32* %14, align 4
   %31 = call i8* (i8*, i8*, i64, i8*, i64*, i32, i32, i32, i32, i32, i32, i32, i32, i8**, ...) @_lcompilers_string_format_fortran(i8* %16, i8* null, i64 0, i8* getelementptr inbounds ([16 x i8], [16 x i8]* @serialization_info.1, i32 0, i32 0), i64* %15, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i8** null, %string_descriptor* @string_const.3, i32* %14)
   %32 = load i64, i64* %15, align 8
@@ -185,7 +187,7 @@ free_nonnull2:                                    ; preds = %free_done
   br label %free_done3
 
 free_done3:                                       ; preds = %free_nonnull2, %free_done
-  %41 = call i32 @__module_operator_overloading_01_overload_comp_m_greater_than_inverse(i32* %f, i32* %t)
+  %41 = call i32 @__module_operator_overloading_01_overload_comp_m_greater_than_inverse(i32* @f, i32* @t)
   store i32 %41, i32* %12, align 4
   %42 = call i8* (i8*, i8*, i64, i8*, i64*, i32, i32, i32, i32, i32, i32, i32, i32, i8**, ...) @_lcompilers_string_format_fortran(i8* %16, i8* null, i64 0, i8* getelementptr inbounds ([16 x i8], [16 x i8]* @serialization_info.4, i32 0, i32 0), i64* %13, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i8** null, %string_descriptor* @string_const.6, i32* %12)
   %43 = load i64, i64* %13, align 8
@@ -207,7 +209,7 @@ free_nonnull5:                                    ; preds = %free_done3
   br label %free_done6
 
 free_done6:                                       ; preds = %free_nonnull5, %free_done3
-  %52 = call i32 @__module_operator_overloading_01_overload_comp_m_greater_than_inverse(i32* %f, i32* %f)
+  %52 = call i32 @__module_operator_overloading_01_overload_comp_m_greater_than_inverse(i32* @f, i32* @f)
   store i32 %52, i32* %10, align 4
   %53 = call i8* (i8*, i8*, i64, i8*, i64*, i32, i32, i32, i32, i32, i32, i32, i32, i8**, ...) @_lcompilers_string_format_fortran(i8* %16, i8* null, i64 0, i8* getelementptr inbounds ([16 x i8], [16 x i8]* @serialization_info.7, i32 0, i32 0), i64* %11, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i8** null, %string_descriptor* @string_const.9, i32* %10)
   %54 = load i64, i64* %11, align 8
@@ -229,7 +231,7 @@ free_nonnull8:                                    ; preds = %free_done6
   br label %free_done9
 
 free_done9:                                       ; preds = %free_nonnull8, %free_done6
-  %63 = call i32 @__module_operator_overloading_01_overload_comp_m_less_than_inverse(i32* %t, i32* %t)
+  %63 = call i32 @__module_operator_overloading_01_overload_comp_m_less_than_inverse(i32* @t, i32* @t)
   store i32 %63, i32* %8, align 4
   %64 = call i8* (i8*, i8*, i64, i8*, i64*, i32, i32, i32, i32, i32, i32, i32, i32, i8**, ...) @_lcompilers_string_format_fortran(i8* %16, i8* null, i64 0, i8* getelementptr inbounds ([16 x i8], [16 x i8]* @serialization_info.10, i32 0, i32 0), i64* %9, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i8** null, %string_descriptor* @string_const.12, i32* %8)
   %65 = load i64, i64* %9, align 8
@@ -251,7 +253,7 @@ free_nonnull11:                                   ; preds = %free_done9
   br label %free_done12
 
 free_done12:                                      ; preds = %free_nonnull11, %free_done9
-  %74 = call i32 @__module_operator_overloading_01_overload_comp_m_less_than_inverse(i32* %t, i32* %f)
+  %74 = call i32 @__module_operator_overloading_01_overload_comp_m_less_than_inverse(i32* @t, i32* @f)
   store i32 %74, i32* %6, align 4
   %75 = call i8* (i8*, i8*, i64, i8*, i64*, i32, i32, i32, i32, i32, i32, i32, i32, i8**, ...) @_lcompilers_string_format_fortran(i8* %16, i8* null, i64 0, i8* getelementptr inbounds ([16 x i8], [16 x i8]* @serialization_info.13, i32 0, i32 0), i64* %7, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i8** null, %string_descriptor* @string_const.15, i32* %6)
   %76 = load i64, i64* %7, align 8
@@ -273,7 +275,7 @@ free_nonnull14:                                   ; preds = %free_done12
   br label %free_done15
 
 free_done15:                                      ; preds = %free_nonnull14, %free_done12
-  %85 = call i32 @__module_operator_overloading_01_overload_comp_m_less_than_inverse(i32* %f, i32* %t)
+  %85 = call i32 @__module_operator_overloading_01_overload_comp_m_less_than_inverse(i32* @f, i32* @t)
   store i32 %85, i32* %4, align 4
   %86 = call i8* (i8*, i8*, i64, i8*, i64*, i32, i32, i32, i32, i32, i32, i32, i32, i8**, ...) @_lcompilers_string_format_fortran(i8* %16, i8* null, i64 0, i8* getelementptr inbounds ([16 x i8], [16 x i8]* @serialization_info.16, i32 0, i32 0), i64* %5, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i8** null, %string_descriptor* @string_const.18, i32* %4)
   %87 = load i64, i64* %5, align 8
@@ -295,7 +297,7 @@ free_nonnull17:                                   ; preds = %free_done15
   br label %free_done18
 
 free_done18:                                      ; preds = %free_nonnull17, %free_done15
-  %96 = call i32 @__module_operator_overloading_01_overload_comp_m_less_than_inverse(i32* %f, i32* %f)
+  %96 = call i32 @__module_operator_overloading_01_overload_comp_m_less_than_inverse(i32* @f, i32* @f)
   store i32 %96, i32* %2, align 4
   %97 = call i8* (i8*, i8*, i64, i8*, i64*, i32, i32, i32, i32, i32, i32, i32, i32, i8**, ...) @_lcompilers_string_format_fortran(i8* %16, i8* null, i64 0, i8* getelementptr inbounds ([16 x i8], [16 x i8]* @serialization_info.19, i32 0, i32 0), i64* %3, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i8** null, %string_descriptor* @string_const.21, i32* %2)
   %98 = load i64, i64* %3, align 8

@@ -30,6 +30,31 @@ static bool is_array_element_designator(ASR::expr_t* arg) {
     return ASR::is_a<ASR::ArrayItem_t>(*arg);
 }
 
+// True if the actual argument `arg` designates a named constant (parameter)
+// or a component of one. Keeping it preserves the parameter identity for
+// backends so its storage is read-only static data rather than a stack
+// temporary in the caller.
+static bool is_parameter_call_arg_designator(ASR::expr_t* arg) {
+    if (arg == nullptr || ASRUtils::is_character(*ASRUtils::expr_type(arg))) {
+        return false;
+    }
+    while (arg != nullptr) {
+        if (ASR::is_a<ASR::Var_t>(*arg)) {
+            ASR::symbol_t* sym = ASRUtils::symbol_get_past_external(
+                ASR::down_cast<ASR::Var_t>(arg)->m_v);
+            return ASR::is_a<ASR::Variable_t>(*sym) &&
+                ASR::down_cast<ASR::Variable_t>(sym)->m_storage ==
+                    ASR::storage_typeType::Parameter;
+        }
+        if (ASR::is_a<ASR::StructInstanceMember_t>(*arg)) {
+            arg = ASR::down_cast<ASR::StructInstanceMember_t>(arg)->m_v;
+        } else {
+            return false;
+        }
+    }
+    return false;
+}
+
 class CompileTimeValueReplacer: public ASR::BaseExprReplacer<CompileTimeValueReplacer> {
 
     private:
@@ -56,6 +81,16 @@ class CompileTimeValueReplacer: public ASR::BaseExprReplacer<CompileTimeValueRep
             ASR::expr_t* arg = args[i].m_value;
             if (arg && is_array_element_designator(arg)) {
                 element_sequence_args.insert(arg);
+            } else if (arg && is_parameter_call_arg_designator(arg)) {
+                ASR::expr_t* cur = arg;
+                while (cur != nullptr) {
+                    element_sequence_args.insert(cur);
+                    if (ASR::is_a<ASR::StructInstanceMember_t>(*cur)) {
+                        cur = ASR::down_cast<ASR::StructInstanceMember_t>(cur)->m_v;
+                    } else {
+                        break;
+                    }
+                }
             }
         }
     }

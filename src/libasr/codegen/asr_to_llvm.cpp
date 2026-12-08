@@ -1112,6 +1112,9 @@ public:
     // Read-only globals holding the values of local named constant arrays,
     // keyed by their (uniqued) initializer, so that equal constants share one.
     std::map<llvm::Constant*, llvm::GlobalVariable*> named_array_constant_globals;
+    // Read-only globals holding the values of named constants (parameters)
+    // passed by reference, keyed by their (uniqued) initializer.
+    std::map<llvm::Constant*, llvm::GlobalVariable*> named_constant_globals;
     int64_t global_struct_count = 0;
     int64_t null_array_descriptor_count;
     int64_t global_deep_count;
@@ -7844,6 +7847,76 @@ public:
             }
         }
         return false;
+    }
+
+    std::string parameter_constant_global_name(ASR::expr_t* expr) {
+        std::string suffix;
+        while (expr != nullptr) {
+            if (ASR::is_a<ASR::Var_t>(*expr)) {
+                ASR::symbol_t* sym = ASRUtils::symbol_get_past_external(
+                    ASR::down_cast<ASR::Var_t>(expr)->m_v);
+                if (ASR::is_a<ASR::Variable_t>(*sym)) {
+                    ASR::Variable_t* v = ASR::down_cast<ASR::Variable_t>(sym);
+                    ASR::symbol_t* owner = ASRUtils::get_asr_owner(&v->base);
+                    if (owner && ASR::is_a<ASR::Module_t>(*owner)) {
+                        return "__module_" +
+                            std::string(ASR::down_cast<ASR::Module_t>(owner)->m_name) +
+                            "_" + std::string(v->m_name) + suffix;
+                    }
+                    return std::string(v->m_name) + suffix;
+                }
+                break;
+            }
+            if (ASR::is_a<ASR::StructInstanceMember_t>(*expr)) {
+                ASR::StructInstanceMember_t* m =
+                    ASR::down_cast<ASR::StructInstanceMember_t>(expr);
+                suffix = "." + std::string(ASRUtils::symbol_name(m->m_m)) + suffix;
+                expr = m->m_v;
+            } else if (ASR::is_a<ASR::ArrayItem_t>(*expr)) {
+                expr = ASR::down_cast<ASR::ArrayItem_t>(expr)->m_v;
+            } else if (ASR::is_a<ASR::ArraySection_t>(*expr)) {
+                expr = ASR::down_cast<ASR::ArraySection_t>(expr)->m_v;
+            } else {
+                break;
+            }
+        }
+        return "parameter_const";
+    }
+
+    // A named constant (parameter) is never written, so when passed by
+    // reference its compile-time constant value is placed in read-only static
+    // storage rather than a caller-local stack alloca. Its address then stays
+    // valid after the caller returns (e.g. when saved by an external callback).
+    llvm::GlobalVariable* get_named_constant_global(llvm::Constant* init,
+            const std::string& name) {
+        auto it = named_constant_globals.find(init);
+        if (it != named_constant_globals.end() &&
+                it->second->getParent() == module.get()) {
+            return it->second;
+        }
+        llvm::GlobalVariable* global = new llvm::GlobalVariable(*module,
+            init->getType(), true, llvm::GlobalValue::PrivateLinkage,
+            init, name);
+        global->setUnnamedAddr(llvm::GlobalValue::UnnamedAddr::Global);
+        named_constant_globals[init] = global;
+        return global;
+    }
+
+    llvm::Value* materialize_parameter_arg_storage(ASR::expr_t* actual_expr,
+            llvm::Value* val, llvm::Type* expected_type) {
+        if (val->getType()->isIntegerTy() && expected_type->isIntegerTy() &&
+                val->getType() != expected_type) {
+            val = builder->CreateZExtOrTrunc(val, expected_type);
+        }
+        if (llvm::Constant* const_val = llvm::dyn_cast<llvm::Constant>(val)) {
+            if (const_val->getType() == expected_type) {
+                return get_named_constant_global(const_val,
+                    parameter_constant_global_name(actual_expr));
+            }
+        }
+        llvm::AllocaInst* target = get_call_arg_alloca(expected_type);
+        builder->CreateStore(val, target);
+        return target;
     }
 
     bool needs_common_linkage_for_global(const ASR::Variable_t &x) {
@@ -30185,9 +30258,14 @@ public:
             if (orig_arg == nullptr && x.m_args[i].m_value != nullptr) {
                 this->visit_expr_wrapper(x.m_args[i].m_value, true);
                 if (!tmp->getType()->isPointerTy()) {
-                    llvm::AllocaInst *target = get_call_arg_alloca(tmp->getType());
-                    builder->CreateStore(tmp, target);
-                    tmp = target;
+                    if (is_parameter_designator(x.m_args[i].m_value)) {
+                        tmp = materialize_parameter_arg_storage(
+                            x.m_args[i].m_value, tmp, tmp->getType());
+                    } else {
+                        llvm::AllocaInst *target = get_call_arg_alloca(tmp->getType());
+                        builder->CreateStore(tmp, target);
+                        tmp = target;
+                    }
                 }
                 args.push_back(tmp);
                 continue;
@@ -30278,6 +30356,33 @@ public:
                             using_deep_copy = true;
                         } else {
                             tmp = llvm_symtab[h];
+                        }
+                        if (!using_deep_copy &&
+                                arg->m_storage == ASR::storage_typeType::Parameter &&
+                                !arg->m_is_volatile &&
+                                arg->m_value != nullptr &&
+                                !ASRUtils::is_array(arg->m_type) &&
+                                !ASRUtils::is_string_only(arg->m_type) &&
+                                llvm::isa<llvm::AllocaInst>(tmp)) {
+                            llvm::Type* slot_type =
+                                llvm::cast<llvm::AllocaInst>(tmp)->getAllocatedType();
+                            llvm::Value* saved_tmp = tmp;
+                            this->visit_expr_wrapper(arg->m_value, true);
+                            llvm::Value* const_candidate = tmp;
+                            if (const_candidate->getType()->isIntegerTy() &&
+                                    slot_type->isIntegerTy() &&
+                                    const_candidate->getType() != slot_type) {
+                                const_candidate = builder->CreateZExtOrTrunc(
+                                    const_candidate, slot_type);
+                            }
+                            if (llvm::Constant* const_val =
+                                    llvm::dyn_cast<llvm::Constant>(const_candidate);
+                                    const_val && const_val->getType() == slot_type) {
+                                tmp = get_named_constant_global(const_val,
+                                    parameter_constant_global_name(x.m_args[i].m_value));
+                            } else {
+                                tmp = saved_tmp;
+                            }
                         }
                         if( !ASRUtils::is_array(arg->m_type) ) {
 
@@ -30512,9 +30617,8 @@ public:
                                 !ASR::is_a<ASR::ArrayConstant_t>(*arg->m_value) ) {
                                 llvm::Type* alloca_type = llvm_utils->get_type_from_ttype_t_util(
                                     arg->m_type, arg->m_type_declaration, module.get());
-                                llvm::AllocaInst *target = get_call_arg_alloca(alloca_type);
-                                builder->CreateStore(tmp, target);
-                                tmp = target;
+                                tmp = materialize_parameter_arg_storage(
+                                    x.m_args[i].m_value, tmp, alloca_type);
                             }
                         }
                     }
@@ -30870,9 +30974,14 @@ public:
                         // Value is not a pointer but callee expects pointer - allocate temp storage
                         llvm::Type* struct_llvm_type = llvm_utils->get_type_from_ttype_t_util(
                             x.m_args[i].m_value, arg_type, module.get());
-                        llvm::AllocaInst *target = get_call_arg_alloca(struct_llvm_type);
-                        builder->CreateStore(value, target);
-                        tmp = target;
+                        if (is_parameter_designator(x.m_args[i].m_value)) {
+                            tmp = materialize_parameter_arg_storage(
+                                x.m_args[i].m_value, value, struct_llvm_type);
+                        } else {
+                            llvm::AllocaInst *target = get_call_arg_alloca(struct_llvm_type);
+                            builder->CreateStore(value, target);
+                            tmp = target;
+                        }
                     } else {
                         tmp = value;
                     }
@@ -30997,42 +31106,47 @@ public:
                             !ASRUtils::is_character(*arg_type) &&
                             !ASRUtils::is_class_type(arg_type) &&
                             (!ASR::is_a<ASR::StructInstanceMember_t>(*x.m_args[i].m_value) || ASRUtils::is_value_constant(x.m_args[i].m_value)) ) {
-                            llvm::AllocaInst *target = get_call_arg_alloca(target_type);
                             if( ASR::is_a<ASR::Tuple_t>(*arg_type) ||
                                 ASR::is_a<ASR::List_t>(*arg_type) ) {
-                                    if (ASR::is_a<ASR::List_t>(*arg_type)) {
-                                        ASR::List_t* list_t = ASR::down_cast<ASR::List_t>(
-                                            arg_type);
-                                        std::string tc = ASRUtils::get_type_code(
-                                            list_t->m_type, false, false);
-                                        list_api->free_data_using_type(tc, target, module.get());
-                                        llvm_utils->deepcopy(x.m_args[i].m_value, value, target, arg_type, arg_type, module.get());
-                                        list_call_arg_to_finalize[target] = tc;
-                                    } else {
-                                        llvm_utils->deepcopy(x.m_args[i].m_value, value, target, arg_type, arg_type, module.get());
-                                    }
-                                    // Free source temp data for ListConstant only.
-                                    // Other non-Var sources (e.g., ListItem) may hold
-                                    // shallow-copy data pointers shared with a parent
-                                    // list, so they must NOT be freed here.
-                                    if (ASR::is_a<ASR::List_t>(*arg_type) &&
-                                        ASR::is_a<ASR::ListConstant_t>(*x.m_args[i].m_value)) {
-                                        ASR::List_t* list_t = ASR::down_cast<ASR::List_t>(
-                                            arg_type);
-                                        std::string tc = ASRUtils::get_type_code(
-                                            list_t->m_type, false, false);
-                                        list_api->free_data_using_type(
-                                            tc, value, module.get());
-                                    }
+                                llvm::AllocaInst *target = get_call_arg_alloca(target_type);
+                                if (ASR::is_a<ASR::List_t>(*arg_type)) {
+                                    ASR::List_t* list_t = ASR::down_cast<ASR::List_t>(
+                                        arg_type);
+                                    std::string tc = ASRUtils::get_type_code(
+                                        list_t->m_type, false, false);
+                                    list_api->free_data_using_type(tc, target, module.get());
+                                    llvm_utils->deepcopy(x.m_args[i].m_value, value, target, arg_type, arg_type, module.get());
+                                    list_call_arg_to_finalize[target] = tc;
+                                } else {
+                                    llvm_utils->deepcopy(x.m_args[i].m_value, value, target, arg_type, arg_type, module.get());
+                                }
+                                // Free source temp data for ListConstant only.
+                                // Other non-Var sources (e.g., ListItem) may hold
+                                // shallow-copy data pointers shared with a parent
+                                // list, so they must NOT be freed here.
+                                if (ASR::is_a<ASR::List_t>(*arg_type) &&
+                                    ASR::is_a<ASR::ListConstant_t>(*x.m_args[i].m_value)) {
+                                    ASR::List_t* list_t = ASR::down_cast<ASR::List_t>(
+                                        arg_type);
+                                    std::string tc = ASRUtils::get_type_code(
+                                        list_t->m_type, false, false);
+                                    list_api->free_data_using_type(
+                                        tc, value, module.get());
+                                }
+                                tmp = target;
+                            } else if (is_parameter_designator(x.m_args[i].m_value)) {
+                                tmp = materialize_parameter_arg_storage(
+                                    x.m_args[i].m_value, value, target_type);
                             } else {
+                                llvm::AllocaInst *target = get_call_arg_alloca(target_type);
                                 if (value->getType()->isIntegerTy() &&
                                         target_type->isIntegerTy() &&
                                         value->getType() != target_type) {
                                     value = builder->CreateZExtOrTrunc(value, target_type);
                                 }
                                 builder->CreateStore(value, target);
+                                tmp = target;
                             }
-                            tmp = target;
                         } else {
                             tmp = value;
                         }
@@ -31827,10 +31941,19 @@ public:
                     if (tmp->getType() != expected_type) {
                         if (!tmp->getType()->isPointerTy() && expected_type->isPointerTy()) {
                             // Non-pointer value (e.g. loaded struct) needs to become
-                            // a pointer for the callee. Store to a temp alloca.
-                            llvm::AllocaInst *target = get_call_arg_alloca(tmp->getType());
-                            builder->CreateStore(tmp, target);
-                            tmp = target;
+                            // a pointer for the callee. Store to a temp alloca, or
+                            // place a named constant in read-only static storage.
+                            if (is_parameter_designator(x.m_args[i].m_value)) {
+                                tmp = materialize_parameter_arg_storage(
+                                    x.m_args[i].m_value, tmp, tmp->getType());
+                                if (tmp->getType() != expected_type) {
+                                    tmp = builder->CreateBitCast(tmp, expected_type);
+                                }
+                            } else {
+                                llvm::AllocaInst *target = get_call_arg_alloca(tmp->getType());
+                                builder->CreateStore(tmp, target);
+                                tmp = target;
+                            }
                         } else if (tmp->getType()->isPointerTy() && !expected_type->isPointerTy()) {
                             // A pointer (e.g. the address of an array element or a
                             // struct member) is being passed to a by-value bind(C)

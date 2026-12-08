@@ -2659,6 +2659,9 @@ RUN(NAME parameter_35 LABELS gfortran llvm) # implied-shape parameter with expli
 RUN(NAME parameter_36 LABELS gfortran llvm) # implied-shape parameter with a lower bound in a later dimension
 RUN(NAME parameter_37 LABELS gfortran llvm) # substring of a parameter array element
 RUN(NAME parameter_38 LABELS gfortran llvm) # separate PARAMETER statement broadcasting a scalar to an array
+RUN(NAME parameter_39 LABELS gfortran llvm) # address of scalar/struct parameter stays valid after call return (#17788)
+RUN(NAME parameter_40 LABELS gfortran llvm EXTRAFILES parameter_40c.c
+    EXTRA_ARGS --implicit-interface --mangle-underscore-external) # address of module parameter stays valid in external and bind(c) callbacks (#17788)
 
 RUN(NAME fortuno_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 
