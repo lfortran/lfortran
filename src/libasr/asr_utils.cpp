@@ -355,6 +355,28 @@ std::vector<std::string> determine_class_procedure_declaration_order(
 
 ASR::symbol_t* get_struct_sym_from_struct_expr(ASR::expr_t* expression)
 {
+    // Primitive intrinsic types (and arrays/pointers/allocatables/references
+    // to them) never carry a derived-type declaration, even when produced from
+    // a derived-type operand (e.g. `shape(u)`, `lbound(u)`, `allocated(u)`,
+    // `present(u)`, `same_type_as(u, v)`, `sizeof(u)`).
+    if (!ASR::is_a<ASR::Var_t>(*expression)) {
+        ASR::ttype_t* expr_t = ASRUtils::expr_type(expression);
+        if (expr_t != nullptr) {
+            ASR::ttype_t* base_t = ASRUtils::extract_type(expr_t);
+            if (ASR::is_a<ASR::Reference_t>(*base_t)) {
+                base_t = ASRUtils::extract_type(
+                    ASR::down_cast<ASR::Reference_t>(base_t)->m_type);
+            }
+            if (ASR::is_a<ASR::Integer_t>(*base_t) ||
+                ASR::is_a<ASR::UnsignedInteger_t>(*base_t) ||
+                ASR::is_a<ASR::Real_t>(*base_t) ||
+                ASR::is_a<ASR::Complex_t>(*base_t) ||
+                ASR::is_a<ASR::Logical_t>(*base_t) ||
+                ASR::is_a<ASR::String_t>(*base_t)) {
+                return nullptr;
+            }
+        }
+    }
     // The idea behind this utility function is that every struct expression
     // must eventually resolve to either `Var` or `StructInstanceMember`.
     switch (expression->type) {
