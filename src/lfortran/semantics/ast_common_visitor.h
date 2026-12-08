@@ -20521,7 +20521,8 @@ public:
     ASR::asr_t* create_GenericProcedureWithASTNode(const AST::FuncCallOrArray_t& x,
                 Vec<ASR::call_arg_t>& args, ASR::symbol_t *v, bool is_dt_present=false) {
         const Location& loc = x.base.base.loc;
-        ASR::GenericProcedure_t *p = ASR::down_cast<ASR::GenericProcedure_t>(v);
+        ASR::GenericProcedure_t *p = ASR::down_cast<ASR::GenericProcedure_t>(
+            ASRUtils::symbol_get_past_external(v));
         scalarize_ieee_support_inquiry_args(&p->base, args, is_dt_present);
         int idx = ASRUtils::select_generic_procedure(args, *p, loc,
                 [&](const std::string &msg, const Location &loc) {
@@ -20530,6 +20531,14 @@ public:
                     },
                 false, is_dt_present, &pending_implicit_dummy_procedure);
         if( idx == -1 ) {
+            // F2018 15.5.5.2: the host's generic of the same name is tried
+            // before the structure constructor.
+            ASR::symbol_t* host_generic = host_constructor_generic(v,
+                to_lower(x.m_func));
+            if (host_generic) {
+                return create_GenericProcedureWithASTNode(x, args,
+                    host_generic, is_dt_present);
+            }
             ASR::symbol_t* tmp_v = current_scope->resolve_symbol(to_lower(x.m_func));
             if (tmp_v && ASR::is_a<ASR::Struct_t>(*ASRUtils::symbol_get_past_external(tmp_v))) {
                 return create_DerivedTypeConstructor(x, tmp_v);
@@ -28830,6 +28839,27 @@ public:
         return nullptr;
     }
 
+    // The generic `~name` of the host of the scope that holds `generic`,
+    // if `generic` is a generic `~name` extending the structure constructor
+    // of the derived type `name`.
+    ASR::symbol_t* host_constructor_generic(ASR::symbol_t* generic,
+            const std::string &name) {
+        std::string generic_name = "~" + name;
+        if (ASRUtils::symbol_name(generic) != generic_name) {
+            return nullptr;
+        }
+        SymbolTable* host = ASRUtils::symbol_parent_symtab(generic)->parent;
+        if (!host) {
+            return nullptr;
+        }
+        ASR::symbol_t* host_generic = host->resolve_symbol(generic_name);
+        if (!host_generic || !ASR::is_a<ASR::GenericProcedure_t>(
+                *ASRUtils::symbol_get_past_external(host_generic))) {
+            return nullptr;
+        }
+        return host_generic;
+    }
+
     void visit_FuncCallOrArray(const AST::FuncCallOrArray_t &x) {
         // An actual argument of the form `( cond ? a : b )` is a conditional
         // argument (R1526). It is expanded before the reference is resolved,
@@ -29316,77 +29346,94 @@ public:
                     LCOMPILERS_ASSERT(ASR::is_a<ASR::GenericProcedure_t>(*f2))
                     ASR::GenericProcedure_t* gp = ASR::down_cast<ASR::GenericProcedure_t>(f2);
                     bool function_found = false;
-                    // F2023 15.5.5.2: try non-elemental specifics before elemental ones
-                    // so a matching non-elemental specific with omitted optional dummies
-                    // wins over an earlier-declared elemental specific.
-                    for (bool want_elemental : {false, true}) {
-                        for( int i = 0; i < (int) gp->n_procs; i++ ) {
-                            if (ASRUtils::is_elemental(gp->m_procs[i]) != want_elemental) {
-                                continue;
-                            }
-                            bool is_nopass = false;
-                            bool is_class_procedure = false;
-                            ASR::symbol_t* f4 = ASRUtils::symbol_get_past_external(gp->m_procs[i]);
-                            if( !ASR::is_a<ASR::Function_t>(*f4) && !ASR::is_a<ASR::StructMethodDeclaration_t>(*f4) ) {
-                                diag.add(Diagnostic(std::string(ASRUtils::symbol_name(f4)) +
-                                " is not a function.",
-                                Level::Error, Stage::Semantic, {Label("", {x.base.base.loc})}));
-                                throw SemanticAbort();
-                            }
-                            if (ASR::is_a<ASR::StructMethodDeclaration_t>(*f4)) {
-                                ASR::StructMethodDeclaration_t* f5 = ASR::down_cast<ASR::StructMethodDeclaration_t>(f4);
-                                f4 = ASRUtils::symbol_get_past_external(f5->m_proc);
-                                is_nopass = f5->m_is_nopass;
-                                is_class_procedure = true;
-                            }
-                            ASR::Function_t *f = ASR::down_cast<ASR::Function_t>(f4);
-                            diag::Diagnostics diags;
+                    // F2018 15.5.5.2: a reference that matches no specific of a
+                    // generic `~name` extending a structure constructor is
+                    // resolved with the host's generic of the same name before
+                    // it is treated as a structure constructor.
+                    while (true) {
+                        // F2023 15.5.5.2: try non-elemental specifics before elemental ones
+                        // so a matching non-elemental specific with omitted optional dummies
+                        // wins over an earlier-declared elemental specific.
+                        for (bool want_elemental : {false, true}) {
+                            for( int i = 0; i < (int) gp->n_procs; i++ ) {
+                                if (ASRUtils::is_elemental(gp->m_procs[i]) != want_elemental) {
+                                    continue;
+                                }
+                                bool is_nopass = false;
+                                bool is_class_procedure = false;
+                                ASR::symbol_t* f4 = ASRUtils::symbol_get_past_external(gp->m_procs[i]);
+                                if( !ASR::is_a<ASR::Function_t>(*f4) && !ASR::is_a<ASR::StructMethodDeclaration_t>(*f4) ) {
+                                    diag.add(Diagnostic(std::string(ASRUtils::symbol_name(f4)) +
+                                    " is not a function.",
+                                    Level::Error, Stage::Semantic, {Label("", {x.base.base.loc})}));
+                                    throw SemanticAbort();
+                                }
+                                if (ASR::is_a<ASR::StructMethodDeclaration_t>(*f4)) {
+                                    ASR::StructMethodDeclaration_t* f5 = ASR::down_cast<ASR::StructMethodDeclaration_t>(f4);
+                                    f4 = ASRUtils::symbol_get_past_external(f5->m_proc);
+                                    is_nopass = f5->m_is_nopass;
+                                    is_class_procedure = true;
+                                }
+                                ASR::Function_t *f = ASR::down_cast<ASR::Function_t>(f4);
+                                diag::Diagnostics diags;
 
-                            bool is_dt_present = is_class_procedure && x.n_member >= 1;
-                            bool has_passed_object = is_dt_present && !is_nopass;
-                            Vec<ASR::call_arg_t> args_copy;
-                            args_copy.reserve(al, args.size() + x.n_keywords + (is_dt_present ? 1 : 0));
-                            for( size_t j = 0; j < args.size(); j++ ) {
-                                args_copy.push_back(al, args[j]);
+                                bool is_dt_present = is_class_procedure && x.n_member >= 1;
+                                bool has_passed_object = is_dt_present && !is_nopass;
+                                Vec<ASR::call_arg_t> args_copy;
+                                args_copy.reserve(al, args.size() + x.n_keywords + (is_dt_present ? 1 : 0));
+                                for( size_t j = 0; j < args.size(); j++ ) {
+                                    args_copy.push_back(al, args[j]);
+                                }
+                                Vec<ASR::expr_t*> explicit_dummies;
+                                ASR::Function_t explicit_interface = make_explicit_interface(
+                                    f, has_passed_object, gp->m_procs[i], explicit_dummies);
+                                visit_kwargs(args_copy, x.m_keywords, x.n_keywords,
+                                    explicit_interface.m_args, explicit_interface.n_args,
+                                    x.base.base.loc, &explicit_interface, diags);
+                                // Add the object of a type-bound call, also for a
+                                // nopass specific: like a positional call, the
+                                // arguments start with it, and resolution places it
+                                // at the passed-object dummy or drops it for NOPASS.
+                                if (is_dt_present) {
+                                    ASR::call_arg_t this_arg;
+                                    this_arg.loc = v_expr->base.loc;
+                                    this_arg.m_value = v_expr;
+                                    args_copy.push_front(al, this_arg);
+                                }
+                                if( diags.has_error() ) {
+                                    continue ;
+                                }
+                                scalarize_ieee_support_inquiry_args(f2, args_copy, is_dt_present);
+                                int idx = ASRUtils::select_generic_procedure(args_copy, *gp, x.base.base.loc,
+                                                [&](const std::string &msg, const Location &loc) {
+                                                        diag.add(Diagnostic(msg, Level::Error, Stage::Semantic, {Label("", {loc})}));
+                                                        throw SemanticAbort();
+                                                    },
+                                                false, is_dt_present, &pending_implicit_dummy_procedure);
+                                if( idx == i ) {
+                                    function_found = true;
+                                    args.n = 0;
+                                    args.from_pointer_n_copy(al, args_copy.p , args_copy.size() );
+                                    args_with_mdt.n = 0;
+                                    args_with_mdt.from_pointer_n_copy(al, args_copy.p , args_copy.size() );
+                                    break;
+                                }
                             }
-                            Vec<ASR::expr_t*> explicit_dummies;
-                            ASR::Function_t explicit_interface = make_explicit_interface(
-                                f, has_passed_object, gp->m_procs[i], explicit_dummies);
-                            visit_kwargs(args_copy, x.m_keywords, x.n_keywords,
-                                explicit_interface.m_args, explicit_interface.n_args,
-                                x.base.base.loc, &explicit_interface, diags);
-                            // Add the object of a type-bound call, also for a
-                            // nopass specific: like a positional call, the
-                            // arguments start with it, and resolution places it
-                            // at the passed-object dummy or drops it for NOPASS.
-                            if (is_dt_present) {
-                                ASR::call_arg_t this_arg;
-                                this_arg.loc = v_expr->base.loc;
-                                this_arg.m_value = v_expr;
-                                args_copy.push_front(al, this_arg);
-                            }
-                            if( diags.has_error() ) {
-                                continue ;
-                            }
-                            scalarize_ieee_support_inquiry_args(f2, args_copy, is_dt_present);
-                            int idx = ASRUtils::select_generic_procedure(args_copy, *gp, x.base.base.loc,
-                                            [&](const std::string &msg, const Location &loc) {
-                                                    diag.add(Diagnostic(msg, Level::Error, Stage::Semantic, {Label("", {loc})}));
-                                                    throw SemanticAbort();
-                                                },
-                                            false, is_dt_present, &pending_implicit_dummy_procedure);
-                            if( idx == i ) {
-                                function_found = true;
-                                args.n = 0;
-                                args.from_pointer_n_copy(al, args_copy.p , args_copy.size() );
-                                args_with_mdt.n = 0;
-                                args_with_mdt.from_pointer_n_copy(al, args_copy.p , args_copy.size() );
+                            if (function_found) {
                                 break;
                             }
                         }
                         if (function_found) {
                             break;
                         }
+                        ASR::symbol_t* host_generic =
+                            host_constructor_generic(v, var_name);
+                        if (!host_generic) {
+                            break;
+                        }
+                        v = host_generic;
+                        f2 = ASRUtils::symbol_get_past_external(v);
+                        gp = ASR::down_cast<ASR::GenericProcedure_t>(f2);
                     }
                     if( !function_found ) {
                         // First check if default structConstructor is there
@@ -34360,8 +34407,10 @@ public:
     // A generic interface `~name` extending the structure constructor of a
     // derived type imported by a USE statement is imported after the type.
     // Imported from several modules, it gets the specifics of each (F2018
-    // C1515); imported into a procedure, it hides a host's generic of the
-    // same name, like any other use-associated generic.
+    // C1515). Imported into a procedure, it is a generic of the procedure's
+    // own scope; the host's generic of the same name is used only for a
+    // reference that matches none of its specifics (F2018 15.5.5.2, see
+    // host_constructor_generic).
     bool deferred_use_symbol_importable(const std::string &local_sym) {
         ASR::symbol_t *existing = current_scope->get_symbol(local_sym);
         return existing == nullptr ||

@@ -16,7 +16,7 @@ contains
     function from_int(i) result(r)
         integer, intent(in) :: i
         type(tt) :: r
-        r%x = i
+        r%x = 10*i
     end function
 
     function twice(i) result(r)
@@ -48,7 +48,7 @@ contains
         use derived_types_generic_host_local_01_b_mod, uu => tt
         type(uu) :: u, v, w
         u = uu(7)
-        if (abs(u%x - 7.0) > 1e-6) error stop
+        if (abs(u%x - 70.0) > 1e-6) error stop
         v = uu("abcdef")
         if (abs(v%x - 6.0) > 1e-6) error stop
         w = uu(1.5)
@@ -63,12 +63,17 @@ module derived_types_generic_host_local_01_d_mod
 contains
     subroutine check_host()
         use derived_types_generic_host_local_01_b_mod, only: tt
-        type(tt) :: u, v
+        type(tt) :: u, v, w, z
         u = tt("abcdef")
         if (abs(u%x - 6.0) > 1e-6) error stop
         v = tt(1.5)
         if (abs(v%x - 1.5) > 1e-6) error stop
-        print *, u%x, v%x
+        ! Matches only a specific of the host's generic `tt`
+        w = tt(4)
+        if (abs(w%x - 40.0) > 1e-6) error stop
+        z = tt(i=5)
+        if (abs(z%x - 50.0) > 1e-6) error stop
+        print *, u%x, v%x, w%x, z%x
     end subroutine
 end module
 
@@ -80,13 +85,13 @@ program derived_types_generic_host_local_01
     implicit none
     type(tt) :: u, v, w, z
     u = tt(3)
-    if (abs(u%x - 3.0) > 1e-6) error stop
+    if (abs(u%x - 30.0) > 1e-6) error stop
     v = tt("abcd")
     if (abs(v%x - 4.0) > 1e-6) error stop
     w = tt(2.5)
     if (abs(w%x - 2.5) > 1e-6) error stop
     z = twice(5)
-    if (abs(z%x - 10.0) > 1e-6) error stop
+    if (abs(z%x - 100.0) > 1e-6) error stop
     print *, u%x, v%x, w%x, z%x
     call check_renamed()
     call check_host()
