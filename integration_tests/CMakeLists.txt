@@ -1118,6 +1118,7 @@ RUN(NAME array_bound_12 LABELS gfortran llvm)
 RUN(NAME array_bound_13 LABELS gfortran llvm) # allocatable or pointer bound read through a getter
 RUN(NAME array_bound_14 LABELS gfortran llvm) # allocatable integer scalar as a bound
 RUN(NAME array_bound_15 LABELS gfortran llvm c cpp) # lbound and ubound with dim in the C and C++ backends
+RUN(NAME array_bound_16 LABELS gfortran llvm cpp) # lbound and ubound of a zero-extent dimension
 RUN(NAME arrays_op_1 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc llvmStackArray wasm fortran)
 RUN(NAME arrays_op_2 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc llvmStackArray wasm fortran)
 RUN(NAME arrays_op_3 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc llvmStackArray wasm fortran)
