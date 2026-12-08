@@ -17098,10 +17098,12 @@ public:
     // and `null_args`, and returns how many leading components it gives: all
     // the components of an ancestor type when it is a value of that type (an
     // extension, see `get_positional_ancestor()`), and the first component
-    // otherwise.
+    // otherwise. `gives_ancestor` is set to whether it gives an ancestor.
     size_t visit_first_struct_constructor_arg(AST::fnarg_t& arg,
             ASR::symbol_t* struct_sym, const std::vector<ASR::symbol_t*>& members,
-            Vec<ASR::call_arg_t>& vals, std::vector<NullReference>& null_args) {
+            Vec<ASR::call_arg_t>& vals, std::vector<NullReference>& null_args,
+            bool& gives_ancestor) {
+        gives_ancestor = false;
         visit_struct_constructor_args(&arg, 1, members, vals, null_args);
         ASR::expr_t* value = vals[0].m_value;
         ASR::Struct_t* struct_type = ASR::down_cast<ASR::Struct_t>(
@@ -17148,6 +17150,7 @@ public:
             value, n_ancestor_args, diag);
         vals = ancestor_vals;
         null_args.assign(n_ancestor_args, NullReference::none);
+        gives_ancestor = true;
         return n_ancestor_args;
     }
 
@@ -17728,8 +17731,9 @@ public:
             // The first argument of an extended type may give a whole
             // ancestor, so the arguments after it give the components from
             // the ones it covers on.
+            bool gives_ancestor = false;
             size_t n_given = visit_first_struct_constructor_arg(x.m_args[0], v,
-                info.members, vals, null_args);
+                info.members, vals, null_args, gives_ancestor);
             size_t n_rest = x.n_args - 1;
             if (n_given + n_rest > info.members.size()) {
                 error_too_many_constructor_args(diag, extra_argument_loc(x.m_args,
@@ -17741,8 +17745,9 @@ public:
             visit_struct_constructor_args(x.m_args + 1, n_rest, info.members,
                 rest_vals, rest_null_args, n_given);
             // A first argument that gives a whole ancestor is the parent
-            // component, which has the accessibility of the parent type.
-            if (n_given == 1) {
+            // component, which has the accessibility of the parent type, so
+            // only a first argument that gives the first component is checked.
+            if (!gives_ancestor) {
                 check_constructor_components_accessible(x.m_args, 1, info.members);
             }
             check_constructor_components_accessible(x.m_args + 1, n_rest,

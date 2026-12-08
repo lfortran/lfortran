@@ -2,13 +2,15 @@
 ! module that defines its type, including its procedures, type-bound
 ! procedures and submodules. Outside it, a constructor may omit a private
 ! component that has default initialization and give values to the public
-! components only (C7107, #16102). A generic interface named like the type
-! overrides the constructor and is not checked.
+! components only (C7107, #16102). A whole parent given positionally is the
+! parent component, even when the parent type has a single, private
+! component. A generic interface named like the type overrides the
+! constructor and is not checked.
 module derived_types_private_component_02_m
     implicit none
     private
-    public :: acc_t, rec_t, vec_t, base_t, zero_acc, make_acc, acc_value, &
-        rec_sum, vec_sum, base_sum, reset
+    public :: acc_t, rec_t, vec_t, base_t, one_t, zero_acc, make_acc, &
+        acc_value, rec_sum, vec_sum, base_sum, make_one, one_value, reset
 
     type :: acc_t
         private
@@ -37,6 +39,11 @@ module derived_types_private_component_02_m
     type :: base_t
         integer :: p = 1
         integer, private :: q = 2
+    end type
+
+    type :: one_t
+        private
+        integer :: s = 1
     end type
 
     type(acc_t), parameter :: zero_acc = acc_t(0, -1, [0, 0])
@@ -90,6 +97,17 @@ contains
         base_sum = b%p + b%q
     end function
 
+    function make_one(s) result(o)
+        integer, intent(in) :: s
+        type(one_t) :: o
+        o = one_t(s)
+    end function
+
+    integer function one_value(o)
+        class(one_t), intent(in) :: o
+        one_value = o%s
+    end function
+
 end module
 
 submodule (derived_types_private_component_02_m) derived_types_private_component_02_s
@@ -103,10 +121,13 @@ contains
 end submodule
 
 module derived_types_private_component_02_ext
-    use derived_types_private_component_02_m, only: base_t
+    use derived_types_private_component_02_m, only: base_t, one_t, make_one
     implicit none
     type, extends(base_t) :: child_t
         integer :: r = 5
+    end type
+    type, extends(one_t) :: kid_t
+        integer :: k = 0
     end type
 contains
     function make_child(p, r) result(c)
@@ -115,6 +136,12 @@ contains
         c = child_t(p)
         if (c%r /= 5) error stop
         c%r = r
+    end function
+
+    function make_kid(s, k) result(c)
+        integer, intent(in) :: s, k
+        type(kid_t) :: c
+        c = kid_t(make_one(s), k)
     end function
 end module
 
@@ -126,6 +153,7 @@ program derived_types_private_component_02
     type(rec_t) :: r
     type(vec_t) :: v
     type(child_t) :: ch
+    type(kid_t) :: kd
 
     c = acc_t()
     if (acc_value(c) /= 0) error stop
@@ -156,5 +184,14 @@ program derived_types_private_component_02
     if (base_sum(ch) /= 12 .or. ch%r /= 1) error stop
     ch = make_child(20, 2)
     if (base_sum(ch) /= 22 .or. ch%r /= 2) error stop
+
+    kd = kid_t(one_t=make_one(7), k=2)
+    if (one_value(kd) /= 7 .or. kd%k /= 2) error stop
+    kd = kid_t(make_one(8), 3)
+    if (one_value(kd%one_t) /= 8 .or. kd%k /= 3) error stop
+    kd = make_kid(9, 4)
+    if (one_value(kd) /= 9 .or. kd%k /= 4) error stop
+    kd = kid_t(k=5)
+    if (one_value(kd) /= 1 .or. kd%k /= 5) error stop
     print *, "ok"
 end program

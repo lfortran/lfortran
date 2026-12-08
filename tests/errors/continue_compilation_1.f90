@@ -5648,3 +5648,25 @@ subroutine cc1_private_ctor_use()
     w = cc1_pc_outer_t(k=1, inner=cc1_pc_t(pub=3))
     print *, x%pub, w%k
 end subroutine
+
+! A positional first argument that is not a whole parent gives the first
+! component, here the single, private component of the parent (C7107, #16102).
+module cc1_private_one_def
+    implicit none
+    type :: cc1_po_t
+        private
+        integer :: s = 1
+    end type
+end module
+
+subroutine cc1_private_one_use()
+    use cc1_private_one_def
+    implicit none
+    type, extends(cc1_po_t) :: cc1_po_kid_t
+        integer :: k = 0
+    end type
+    type(cc1_po_kid_t) :: x
+    x = cc1_po_kid_t(8, 3)  ! {Error} component 's' of derived type 'cc1_po_t' is private and cannot be accessed outside module 'cc1_private_one_def'
+    x = cc1_po_kid_t(k=3)
+    print *, x%k
+end subroutine
