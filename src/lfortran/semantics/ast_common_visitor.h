@@ -18243,7 +18243,7 @@ public:
             } else {
                 ASR::ttype_t* final_type;
                 if (is_arg_array) {
-                  ASR::ttype_t *op_type = ASRUtils::type_get_past_pointer(ASRUtils::expr_type(v_Var));
+                  ASR::ttype_t *op_type = ASRUtils::type_get_past_allocatable_pointer(ASRUtils::expr_type(v_Var));
                   final_type = vector_subscript_result_type(op_type, args);
                 } else {
                   final_type = ASRUtils::type_get_past_pointer(
@@ -21017,6 +21017,7 @@ public:
     // `a(idx)` has one dimension per vector subscript, as long as that subscript.
     ASR::ttype_t* vector_subscript_result_type(ASR::ttype_t* array_type,
             const Vec<ASR::array_index_t> &indices) {
+        array_type = ASRUtils::type_get_past_allocatable_pointer(array_type);
         Vec<ASR::dimension_t> dims;
         dims.reserve(al, indices.size());
         for (size_t i = 0; i < indices.size(); i++) {
