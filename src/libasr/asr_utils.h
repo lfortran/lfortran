@@ -180,9 +180,10 @@ ASR::symbol_t* resolve_struct_defined_assignment_proc(ASR::Struct_t* s);
 // into the variable, so this reports whether assigning to `struct_sym` does
 // either, in which case the value has to exist before the variable is
 // written: built straight into the variable it would skip them.
-// Only a component declared by the type itself is looked at. A component the
-// type inherits is written through the parent component, which is a component
-// of derived type in its own right (F2018 7.5.7.2) and is copied as one.
+// A component the type inherits is written through the parent component,
+// which is a component of derived type in its own right (F2018 7.5.7.2): the
+// parent type's defined assignment applies to it, and when it has none, the
+// parent component is assigned component by component in the same way.
 bool struct_assignment_is_more_than_a_copy(ASR::symbol_t* struct_sym);
 
 // Whether finalizing an entity of the derived type `struct_sym` does anything

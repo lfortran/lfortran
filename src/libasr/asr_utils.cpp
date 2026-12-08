@@ -3569,7 +3569,18 @@ bool struct_assignment_is_more_than_a_copy(ASR::symbol_t* struct_sym) {
             return true;
         }
     }
-    return false;
+    // The parent component is a component of derived type as well (F2018
+    // 7.5.7.2): it is assigned through the defined assignment of the parent
+    // type, or else in the way this type is, component by component.
+    if (struct_t->m_parent == nullptr) {
+        return false;
+    }
+    ASR::symbol_t* parent = ASRUtils::symbol_get_past_external(
+        struct_t->m_parent);
+    return ASR::is_a<ASR::Struct_t>(*parent) &&
+        (resolve_struct_defined_assignment_proc(
+            ASR::down_cast<ASR::Struct_t>(parent)) != nullptr ||
+         struct_assignment_is_more_than_a_copy(parent));
 }
 
 // `visited` guards against a malformed cyclic type or parent chain.

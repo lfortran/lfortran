@@ -3827,6 +3827,7 @@ RUN(NAME defined_assignment_elemental_01 LABELS gfortran llvm)
 RUN(NAME defined_assignment_elemental_02 LABELS gfortran llvm)
 RUN(NAME defined_assignment_override_01 LABELS gfortran llvm)
 RUN(NAME defined_assignment_extended_type_01 LABELS gfortran llvm)
+RUN(NAME defined_assignment_extended_type_02 LABELS gfortran llvm)
 RUN(NAME defined_assignment_same_name_01 LABELS gfortran llvm)
 RUN(NAME defined_assignment_free_interface_01 LABELS gfortran llvm flang)
 
