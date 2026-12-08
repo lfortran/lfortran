@@ -8056,6 +8056,14 @@ filename = "asr/verify/unary_op_assumed_rank_operand.asr"
 asr = true
 
 [[test]]
+filename = "asr/verify/array_item_allocatable_type.asr"
+asr = true
+
+[[test]]
+filename = "asr/verify/array_item_pointer_type.asr"
+asr = true
+
+[[test]]
 filename = "asr/verify/array_item_element_kind_mismatch.asr"
 asr = true
 

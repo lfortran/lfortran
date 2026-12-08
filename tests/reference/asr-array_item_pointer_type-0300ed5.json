@@ -1,0 +1,13 @@
+{
+    "basename": "asr-array_item_pointer_type-0300ed5",
+    "cmd": "lfortran --show-asr --no-color {infile} -o {outfile}",
+    "infile": "tests/asr/verify/array_item_pointer_type.asr",
+    "infile_hash": "c6d39e4e12895fa5d88daa0cfbaf2a10a5d8cfa92b41dfae6c9c8ab1",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "asr-array_item_pointer_type-0300ed5.stderr",
+    "stderr_hash": "db2b96f3fc61078a8504819ea4a6727d15860debc7bd85cb6b1d0acc",
+    "returncode": 2
+}

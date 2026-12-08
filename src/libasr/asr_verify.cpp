@@ -3159,6 +3159,12 @@ public:
     }
 
     void visit_ArrayItem(const ArrayItem_t &x) {
+        if (x.m_type != nullptr) {
+            require_id(!ASRUtils::is_allocatable(x.m_type) &&
+                !ASRUtils::is_pointer(x.m_type),
+                "asr.verify.array_item.allocatable_or_pointer",
+                "ArrayItem::m_type must not be Allocatable or Pointer");
+        }
         require_id(!x.m_in_bounds || !ASRUtils::is_array(x.m_type),
             "asr.verify.array_item.in_bounds_array",
             "only a reference to a single element can be known to be in bounds");
