@@ -2794,6 +2794,9 @@ public:
     // The symbol table and body visitors share it, so that the body visitor
     // sees what `access_cell_procedure()` recorded.
     std::map<uint32_t, std::set<std::string>> &procedure_references;
+    // The names that each scoping unit references in a CALL statement, keyed
+    // by the `counter` of its symbol table, see `record_procedure_references()`.
+    std::map<uint32_t, std::set<std::string>> subroutine_call_references;
 
     // Attributes defined before declaration
     std::map<std::string, ASR::symbol_t*> symbols_having_only_attributes_without_type;
@@ -8389,12 +8392,16 @@ public:
                 public AST::BaseWalkVisitor<ProcedureReferenceFinder> {
         public:
             std::set<std::string> &names;
-            ProcedureReferenceFinder(std::set<std::string> &names)
-                : names{names} {}
+            std::set<std::string> &subroutine_calls;
+            ProcedureReferenceFinder(std::set<std::string> &names,
+                    std::set<std::string> &subroutine_calls)
+                : names{names}, subroutine_calls{subroutine_calls} {}
 
             void visit_SubroutineCall(const AST::SubroutineCall_t &x) {
                 if (x.n_member == 0) {
-                    names.insert(to_lower(x.m_name));
+                    std::string n = to_lower(x.m_name);
+                    names.insert(n);
+                    subroutine_calls.insert(n);
                 }
                 AST::BaseWalkVisitor<ProcedureReferenceFinder>
                     ::visit_SubroutineCall(x);
@@ -8422,7 +8429,8 @@ public:
             }
         };
         std::set<std::string> names;
-        ProcedureReferenceFinder finder(names);
+        std::set<std::string> subroutine_calls;
+        ProcedureReferenceFinder finder(names, subroutine_calls);
         for (size_t i = 0; i < n_items; i++) {
             finder.visit_decl_stmt(*items[i]);
         }
@@ -8430,6 +8438,10 @@ public:
         // for a declaration it left out, see `access_cell_procedure()`.
         if (!names.empty()) {
             procedure_references[scope->counter].insert(names.begin(), names.end());
+        }
+        if (!subroutine_calls.empty()) {
+            subroutine_call_references[scope->counter].insert(
+                subroutine_calls.begin(), subroutine_calls.end());
         }
     }
 
