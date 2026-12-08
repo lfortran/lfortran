@@ -57,6 +57,9 @@ program openmp_132
     call check_sub(q)
     if (b /= 42) error stop 12
 
+    ! intent(in) scalar pointer dummy arguments in parallel and teams regions
+    call check_intent_in(q, sp)
+
 contains
 
     subroutine check_sub(p)
@@ -74,6 +77,32 @@ contains
         !$omp barrier
         if (p /= 42) error stop 15
         !$omp end parallel
+    end subroutine
+
+    subroutine check_intent_in(p, bp)
+        integer, pointer, intent(in) :: p
+        type(box_t), pointer, intent(in) :: bp
+
+        !$omp parallel
+        if (.not. associated(p)) error stop 16
+        if (p /= 42) error stop 17
+        if (.not. associated(bp)) error stop 18
+        if (bp%val /= 25) error stop 19
+        !$omp end parallel
+
+        !$omp parallel shared(p, bp)
+        if (.not. associated(p)) error stop 20
+        if (p /= 42) error stop 21
+        if (.not. associated(bp)) error stop 22
+        if (bp%val /= 25) error stop 23
+        !$omp end parallel
+
+        !$omp teams
+        if (.not. associated(p)) error stop 24
+        if (p /= 42) error stop 25
+        if (.not. associated(bp)) error stop 26
+        if (bp%val /= 25) error stop 27
+        !$omp end teams
     end subroutine
 
 end program
