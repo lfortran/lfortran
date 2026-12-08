@@ -4731,11 +4731,6 @@ PyMODINIT_FUNC PyInit_lpython_module_)" + fn_name + R"((void) {
         return "std::real(" + a + ")";
     }
 
-    static std::string integer_c_type(ASR::ttype_t *t) {
-        int kind = ASRUtils::extract_kind_from_ttype_t(t);
-        return "int" + std::to_string(kind * 8) + "_t";
-    }
-
     void visit_IntrinsicElementalFunction(const ASR::IntrinsicElementalFunction_t &x) {
         CHECK_FAST_C_CPP(compiler_options, x);
         std::string out;
@@ -4834,27 +4829,19 @@ PyMODINIT_FUNC PyInit_lpython_module_)" + fn_name + R"((void) {
                 }
                 headers.insert("math.h");
                 std::string a = intrinsic_arg(x, 0);
-                src = "(" + integer_c_type(x.m_type) + ")(" + func + "(" + a + "))";
+                src = "(" + CUtils::get_c_type_from_ttype_t(x.m_type) + ")(" + func + "(" + a + "))";
                 last_expr_precedence = 2;
                 return;
             }
             case (static_cast<int64_t>(ASRUtils::IntrinsicElementalFunctions::Real)) : {
                 std::string a = real_part_of_intrinsic_arg(x, 0);
-                int kind = ASRUtils::extract_kind_from_ttype_t(x.m_type);
-                std::string type;
-                switch (kind) {
-                    case 4: type = "float"; break;
-                    case 8: type = "double"; break;
-                    default: throw CodeGenError("real: unsupported kind "
-                        + std::to_string(kind), x.base.base.loc);
-                }
-                src = "(" + type + ")(" + a + ")";
+                src = "(" + CUtils::get_c_type_from_ttype_t(x.m_type) + ")(" + a + ")";
                 last_expr_precedence = 2;
                 return;
             }
             case (static_cast<int64_t>(ASRUtils::IntrinsicElementalFunctions::Int)) : {
                 std::string a = real_part_of_intrinsic_arg(x, 0);
-                src = "(" + integer_c_type(x.m_type) + ")(" + a + ")";
+                src = "(" + CUtils::get_c_type_from_ttype_t(x.m_type) + ")(" + a + ")";
                 last_expr_precedence = 2;
                 return;
             }
@@ -4874,7 +4861,7 @@ PyMODINIT_FUNC PyInit_lpython_module_)" + fn_name + R"((void) {
                     src = "copysign(fabs(" + a + "), " + b + ")";
                 } else {
                     src = c_utils_functions->get_integer_sign(
-                        integer_c_type(x.m_type)) + "(" + a + ", " + b + ")";
+                        CUtils::get_c_type_from_ttype_t(x.m_type)) + "(" + a + ", " + b + ")";
                 }
                 last_expr_precedence = 2;
                 return;
