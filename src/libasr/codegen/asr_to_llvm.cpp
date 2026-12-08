@@ -30534,11 +30534,8 @@ public:
                     this->visit_expr_wrapper(x.m_args[i].m_value);
                 }
                 if( x_abi == ASR::abiType::BindC ) {
-                    if( (ASR::is_a<ASR::ArrayItem_t>(*x.m_args[i].m_value) &&
-                         orig_arg_intent ==  ASR::intentType::In) ||
-                        ASR::is_a<ASR::StructInstanceMember_t>(*x.m_args[i].m_value) ||
-                        (ASR::is_a<ASR::CPtr_t>(*arg_type) &&
-                         ASR::is_a<ASR::StructInstanceMember_t>(*x.m_args[i].m_value)) ) {
+                    if( ASR::is_a<ASR::ArrayItem_t>(*x.m_args[i].m_value) ||
+                        ASR::is_a<ASR::StructInstanceMember_t>(*x.m_args[i].m_value) ) {
                         if( ASR::is_a<ASR::StructInstanceMember_t>(*x.m_args[i].m_value) &&
                             ASRUtils::is_array(arg_type) ) {
                             ASR::dimension_t* arg_m_dims = nullptr;
@@ -30554,13 +30551,22 @@ public:
                                         llvm::Type::getInt32Ty(context), llvm::APInt(32, 0)));
                             }
                         } else if (orig_arg && orig_arg->m_abi == ASR::abiType::BindC &&
-                                   orig_arg->m_value_attr) {
-                            // Only load scalar StructInstanceMember for true BindC
-                            // pass-by-value (m_value_attr = true). For implicit
-                            // interfaces, m_value_attr is false and the callee
-                            // expects a pointer.
+                                   orig_arg->m_value_attr &&
+                                   !ASR::is_a<ASR::String_t>(*arg_type) &&
+                                   !ASR::is_a<ASR::StructType_t>(*arg_type)) {
+                            // Load scalar ArrayItem / StructInstanceMember for true BindC
+                            // pass-by-value (m_value_attr = true), regardless of intent
+                            // (VALUE dummies may omit intent(in)). String_t and StructType_t
+                            // are handled below.
                             llvm::Type* load_type = llvm_utils->get_type_from_ttype_t_util(x.m_args[i].m_value, arg_type, module.get());
                             tmp = llvm_utils->CreateLoad2(load_type, tmp);
+                        } else if (ASR::is_a<ASR::ArrayItem_t>(*x.m_args[i].m_value) &&
+                                   orig_arg && ASR::is_a<ASR::CPtr_t>(*arg_type) &&
+                                   LLVM::is_cptr_dummy_passed_by_value(*orig_arg)) {
+                            // A non-VALUE intent(in) bind(C) CPtr dummy is also passed
+                            // as void*; dereference the void** element pointer.
+                            llvm::Type* cptr_type = llvm::Type::getVoidTy(context)->getPointerTo();
+                            tmp = llvm_utils->CreateLoad2(cptr_type, tmp);
                         }
                     }
                 }
