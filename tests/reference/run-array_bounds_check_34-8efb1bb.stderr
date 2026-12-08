@@ -1,0 +1,5 @@
+runtime error: Array 'x' index out of bounds. Tried to access index -1 of dimension 2, but the lower bound is 0.
+ --> tests/errors/array_bounds_check_34.f90:8:9
+  |
+8 |         x(1, k) = 1
+  |         ^^^^^^^
