@@ -2,7 +2,7 @@
 ! later procedures, generics, operators, assignment, USE-associated and
 ! renamed names, a submodule procedure, types, constants, a namelist group,
 ! an abstract interface, a procedure pointer, enumerators, an interface body
-! and an intrinsic procedure.
+! and an intrinsic procedure, also re-exported through a USE.
 module access_stmt_01_base
 implicit none
 private
@@ -95,8 +95,8 @@ use iso_c_binding, only: c_int
 implicit none
 private
 public :: renamed, c_int, red, green, ext2, dt, write(formatted), cb_var
-public :: sqrt, cos
-intrinsic :: sqrt
+public :: sqrt, cos, cpu_time
+intrinsic :: sqrt, cpu_time
 real, intrinsic :: cos
 enum, bind(c)
     enumerator :: red = 1, green
@@ -132,6 +132,13 @@ subroutine wf(dtv, unit, iotype, v_list, iostat, iomsg)
 end subroutine
 end module
 
+module access_stmt_01_reexport
+use access_stmt_01_extra
+implicit none
+private
+public :: sqrt, cpu_time
+end module
+
 submodule (access_stmt_01_mod) access_stmt_01_smod
 contains
 module procedure smod_sub
@@ -142,6 +149,7 @@ end submodule
 program access_stmt_01_main
 use access_stmt_01_mod
 use access_stmt_01_extra
+use access_stmt_01_reexport
 implicit none
 type(my_t) :: a, b
 integer :: i
@@ -167,5 +175,6 @@ pptr => later_sub
 if (renamed /= 1 .or. red /= 1 .or. green /= 2 .or. c_int /= 4) error stop
 t = dt(5)
 if (t%v /= 5) error stop
+if (abs(sqrt(4.0) - 2.0) > 1e-5) error stop
 print *, i, a%v
 end program

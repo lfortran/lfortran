@@ -1410,12 +1410,38 @@ public:
             const std::string &module_name,
             const std::map<std::string, ASR::ttype_t*> &module_implicit_dictionary) {
         // Names of used modules and of procedures with the INTRINSIC
-        // attribute, which have no symbol of their own in the module.
+        // attribute, which have no symbol of their own in the module. An
+        // intrinsic procedure that a used module makes public has no symbol
+        // here either, so an intrinsic procedure name that a USE statement
+        // can bring in is accepted as well.
+        auto is_fortran_intrinsic = [&](const std::string &name) {
+            return !is_non_fortran_registry_intrinsic(name) &&
+                (is_intrinsic_registry_function(name) ||
+                 is_intrinsic_registry_subroutine(name) ||
+                 intrinsic_procedures.is_intrinsic(name));
+        };
         std::set<std::string> other_names;
+        bool use_without_only = false;
         for (size_t i = 0; i < n_items; i++) {
             if (AST::is_a<AST::Use_t>(*items[i])) {
-                other_names.insert(to_lower(
-                    AST::down_cast<AST::Use_t>(items[i])->m_module));
+                AST::Use_t *u = AST::down_cast<AST::Use_t>(items[i]);
+                other_names.insert(to_lower(u->m_module));
+                if (!u->m_only_present) {
+                    use_without_only = true;
+                }
+                for (size_t j = 0; j < u->n_symbols; j++) {
+                    if (AST::is_a<AST::UseSymbol_t>(*u->m_symbols[j])) {
+                        AST::UseSymbol_t *us = AST::down_cast<AST::UseSymbol_t>(
+                            u->m_symbols[j]);
+                        if (is_fortran_intrinsic(to_lower(us->m_remote_sym))) {
+                            if (us->m_local_rename) {
+                                other_names.insert(to_lower(us->m_local_rename));
+                            } else {
+                                other_names.insert(to_lower(us->m_remote_sym));
+                            }
+                        }
+                    }
+                }
             } else if (AST::is_a<AST::Declaration_t>(*items[i])) {
                 AST::Declaration_t *d = AST::down_cast<AST::Declaration_t>(items[i]);
                 for (size_t j = 0; j < d->n_attributes; j++) {
@@ -1458,7 +1484,8 @@ public:
                 std::string name = to_lower(d->m_syms[j].m_name);
                 if (current_scope->get_symbol(name) != nullptr ||
                         current_scope->get_symbol("~" + name) != nullptr ||
-                        other_names.count(name) > 0) {
+                        other_names.count(name) > 0 ||
+                        (use_without_only && is_fortran_intrinsic(name))) {
                     continue;
                 }
                 auto implicit_type = module_implicit_dictionary.find(
