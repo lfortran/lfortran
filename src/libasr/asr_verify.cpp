@@ -685,6 +685,9 @@ public:
         require(!(x.m_weak_definition && x.m_parent_module),
             "A submodule cannot be a weak definition: the object file of its "
             "own source is the one that defines it");
+        require(!(x.m_weak_definition && x.m_host_only_object),
+            "A module with its own object file (host_only_object) cannot be "
+            "a weak definition");
         id_symtab_map[x.m_symtab->counter] = x.m_symtab;
         verify_global_init(x.m_global_init, x.m_symtab, "Module",
             x.base.base.loc);

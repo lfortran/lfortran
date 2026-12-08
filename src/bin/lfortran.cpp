@@ -1422,7 +1422,10 @@ int compile_src_to_object_file(const std::string &infile,
         // well.
         std::set<LCompilers::ASR::Module_t*> owned;
         if (local_submodule) {
-            owned = LCompilers::ASRUtils::local_submodules_owned_modules(*asr);
+            for (LCompilers::ASR::Module_t *m :
+                    LCompilers::ASRUtils::local_submodules_owned_modules(*asr)) {
+                if (!m->m_host_only_object) owned.insert(m);
+            }
         }
         LCompilers::ASRUtils::mark_modules_as_external(*asr, owned);
         for (LCompilers::ASR::Module_t *m : owned) {

@@ -255,6 +255,19 @@ def check(lfortran, workdir, flags):
             write(cwd, "p.f90", PROGRAM_R)
             compile(lfortran, cwd, flags, order)
             link_and_run(lfortran, cwd, flags, "41 22", rmsp)
+    # A submodule using a separately-compiled (host_only_object) module must
+    # not mark it weak_definition, while still running its initializer when the
+    # program does not use it.
+    for prog, expected in [(PROGRAM, "41"), (PROGRAM_R, "41 22")]:
+        for order in [["m", "p", "s"], ["m", "s", "p"]]:
+            with tempfile.TemporaryDirectory(dir=workdir) as cwd:
+                write(cwd, "r.f90", MODULE_R.format(value=1))
+                write(cwd, "m.f90", MODULE_PARENT)
+                write(cwd, "s.f90", SUBMODULE_R)
+                write(cwd, "p.f90", prog)
+                compile(lfortran, cwd, flags + ["--separate-compilation"], ["r"])
+                compile(lfortran, cwd, flags, order)
+                link_and_run(lfortran, cwd, flags, expected, rmsp)
 
 
 def main():

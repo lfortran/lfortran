@@ -2011,6 +2011,10 @@ void load_dependent_submodules(Allocator &al, SymbolTable *symtab,
                 symtab->add_symbol(item, (ASR::symbol_t*)mod2);
                 mod2->m_symtab->parent = symtab;
                 mod2->m_loaded_from_mod = true;
+                if ( is_module_defined_separately(*mod2, false)
+                        && !is_header_only_runtime_module(*mod2) ) {
+                    mod2->m_symtab->mark_all_variables_external(al);
+                }
                 dependent_modules_with_not_yet_loaded_submodules.push_back(mod2);
                 rerun = true;
             }
