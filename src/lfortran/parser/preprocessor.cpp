@@ -307,6 +307,26 @@ public:
 // Fortran line helpers (shared for free-form line joining & literal scanning)
 // ---------------------------------------------------------------------------
 
+// Returns the length of an OpenMP sentinel at `p` (`!$` conditional
+// compilation sentinel or `!$omp` directive sentinel), or 0 if `p` starts a
+// regular Fortran `!` comment.
+size_t omp_sentinel_len(const unsigned char *p) {
+    if (p[0] != '!' || p[1] != '$') return 0;
+    unsigned char c = p[2];
+    if (c == ' ' || c == '\t' || c == '&' || c == '\n' || c == '\r' || c == '\0') {
+        return 2;
+    }
+    if ((p[2] == 'o' || p[2] == 'O')
+            && (p[3] == 'm' || p[3] == 'M')
+            && (p[4] == 'p' || p[4] == 'P')) {
+        unsigned char after = p[5];
+        if (!(std::isalnum(after) || after == '_')) {
+            return 5;
+        }
+    }
+    return 0;
+}
+
 // Joins each of the last `n_join` lines of the free-form Fortran text that a
 // macro replacement wrote to `output` from `start` with the line after it, as
 // the prescanner joins a continuation line, or removes it if it is a blank or
@@ -1442,8 +1462,18 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 continue;
             }
 
-            // Fortran `!` comment to end of line
+            // Fortran `!` comment to end of line (except OpenMP `!$` / `!$omp`
+            // sentinels at line start, where the rest of the line is scanned
+            // for macro expansion)
             if (*cur == '!') {
+                if (conditionals.is_enabled() && at_line_start(cur)) {
+                    if (size_t slen = omp_sentinel_len(cur)) {
+                        const unsigned char *tok = cur;
+                        cur += slen;
+                        writer.append_verbatim(tok, cur);
+                        continue;
+                    }
+                }
                 const unsigned char *tok = cur;
                 while (*cur != '\n' && *cur != '\0') cur++;
                 if (*cur == '\n') cur++;
