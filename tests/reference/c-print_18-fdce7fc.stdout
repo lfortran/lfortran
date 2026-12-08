@@ -81,7 +81,7 @@ int main(int argc, char* argv[])
         _lfortran_printf("%s%s", (const fchar *) __lfortran_record, (uint32_t) __lfortran_record_len, 1, (const fchar *) "\n", 1);
         ALLOCATOR_DEALLOC(_lfortran_get_default_allocator(), __lfortran_record);
     }
-__c__goto__100:
+__c__goto__100: ;
     {
         const char *__lfortran_record_fmt = "(\"done\")";
         int64_t __lfortran_record_len;
