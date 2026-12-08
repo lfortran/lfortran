@@ -7462,6 +7462,14 @@ public:
                             al, loc, guard_type, arr->m_dims, arr->n_dims,
                             ASR::array_physical_typeType::AssumedRankArray, ASR::memory_spaceType::Global));
                     }
+                } else if (arr->m_physical_type == ASR::array_physical_typeType::UnboundedPointerArray) {
+                    // Assumed-size arrays have no upper bound to store in a
+                    // descriptor; keep UnboundedPointerArray without wrapping
+                    // in Pointer_t (which would force DescriptorArray).
+                    is_ptr = false;
+                    result = ASRUtils::make_Array_t_util(
+                        al, loc, guard_type, arr->m_dims, arr->n_dims,
+                        ASR::abiType::Source, false, arr->m_physical_type, true);
                 } else {
                     result = ASRUtils::make_Array_t_util(
                         al, loc, guard_type, arr->m_dims, arr->n_dims,
@@ -7972,7 +7980,10 @@ public:
                         ASR::ttype_t* target_type = ASRUtils::type_get_past_allocatable(
                             selector_variable ? selector_variable_type
                                 : ASRUtils::expr_type(m_selector));
-                        if (!ASR::is_a<ASR::Pointer_t>(*target_type)) {
+                        if (!ASR::is_a<ASR::Pointer_t>(*target_type) &&
+                            !(ASRUtils::is_array(target_type) &&
+                              ASRUtils::extract_physical_type(target_type) ==
+                                  ASR::array_physical_typeType::UnboundedPointerArray)) {
                             target_type = ASRUtils::make_Pointer_t_util(al, class_default->base.base.loc, target_type);
                         }
                         assoc_variable->m_type = target_type;
