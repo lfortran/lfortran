@@ -28838,51 +28838,17 @@ public:
         return nullptr;
     }
 
-    // F2023 15.5.5.2p4: a reference to the generic name `name` that matches
-    // none of the specifics of `generic` is resolved with the generic of the
-    // same name of the host of the scoping unit that declares `generic`, if
-    // the host's generic agrees with the reference on being a function
-    // (`is_function`) or a subroutine. Returns that generic of the host, or
-    // nullptr. For a generic `~name` extending the structure constructor of
-    // the derived type `name`, it is the host's generic `~name`. A generic
-    // bound to a type has no host.
+    // ASRUtils::host_generic for a reference to the generic name `name`: the
+    // generic is the entity `~name` (extending the structure constructor of
+    // the derived type `name`) or `name` of its scope.
     ASR::symbol_t* host_generic(ASR::symbol_t* generic,
             const std::string &name, bool is_function) {
         SymbolTable* scope = ASRUtils::symbol_parent_symtab(generic);
         std::string generic_name = "~" + name;
         if (scope->get_symbol(generic_name) != generic) {
             generic_name = name;
-            if (scope->get_symbol(generic_name) != generic) {
-                return nullptr;
-            }
         }
-        if (scope->asr_owner && ASR::is_a<ASR::symbol_t>(*scope->asr_owner)
-                && ASR::is_a<ASR::Struct_t>(
-                    *ASR::down_cast<ASR::symbol_t>(scope->asr_owner))) {
-            return nullptr;
-        }
-        SymbolTable* host = scope->parent;
-        if (!host) {
-            return nullptr;
-        }
-        ASR::symbol_t* host_sym = host->resolve_symbol(generic_name);
-        if (!host_sym || !ASR::is_a<ASR::GenericProcedure_t>(
-                *ASRUtils::symbol_get_past_external(host_sym))) {
-            return nullptr;
-        }
-        ASR::GenericProcedure_t* gp = ASR::down_cast<ASR::GenericProcedure_t>(
-            ASRUtils::symbol_get_past_external(host_sym));
-        if (gp->n_procs == 0) {
-            return nullptr;
-        }
-        for (size_t i = 0; i < gp->n_procs; i++) {
-            ASR::Function_t* specific = ASRUtils::get_function(gp->m_procs[i]);
-            if (specific == nullptr ||
-                    (specific->m_return_var != nullptr) != is_function) {
-                return nullptr;
-            }
-        }
-        return host_sym;
+        return ASRUtils::host_generic(generic, generic_name, is_function);
     }
 
     void visit_FuncCallOrArray(const AST::FuncCallOrArray_t &x) {
@@ -30672,7 +30638,11 @@ public:
         }
     }
 
-    void visit_DefTOp(ASR::expr_t* first_operand, ASR::expr_t* second_operand, const std::string op, const Location loc) {
+    // The interface operator is looked up in the current scope, or is
+    // `generic` if given.
+    void visit_DefTOp(ASR::expr_t* first_operand, ASR::expr_t* second_operand,
+            const std::string op, const Location loc,
+            ASR::symbol_t* generic=nullptr) {
         bool is_binary = (second_operand != nullptr);
 
         ASR::Struct_t *first_struct = nullptr;
@@ -30706,13 +30676,17 @@ public:
         std::string new_op = op;
         ASR::symbol_t* op_sym = nullptr;
         ASR::symbol_t* operator_sym = nullptr;
+        if (generic != nullptr) {
+            op_sym = generic;
+            operator_sym = ASRUtils::symbol_get_past_external(generic);
+        }
 
         // Interface operators are stored as `~~op`. Do not look the operator
         // up under the bare name when an operand is a derived type: that name
         // is a specific procedure when the operator and one of its procedures
         // are both called `op`, and the procedure would be called for every
         // operand type. Type-bound generics are `~def_op~op` on the type.
-        if (first_struct == nullptr) {
+        if (first_struct == nullptr && operator_sym == nullptr) {
             new_op = update_custom_op_name(new_op);
             op_sym = current_scope->resolve_symbol(to_lower(new_op));
             operator_sym = ASRUtils::symbol_get_past_external(op_sym);
@@ -31031,6 +31005,17 @@ public:
                     matched = true;
                     break;
                 }
+            }
+        }
+
+        if (!matched && op_sym != nullptr) {
+            // F2023 15.5.5.2p4: an operation that matches no specific of the
+            // operator is resolved with the host's operator of the same name.
+            ASR::symbol_t* host_sym = ASRUtils::host_generic(op_sym,
+                to_lower(update_custom_op_name(op)), true);
+            if (host_sym != nullptr) {
+                visit_DefTOp(first_operand, second_operand, op, loc, host_sym);
+                return;
             }
         }
 
