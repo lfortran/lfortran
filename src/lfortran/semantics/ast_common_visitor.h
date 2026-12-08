@@ -10103,15 +10103,6 @@ public:
                                     enum_init_val++;
                                 } else if (sa->m_attr == AST::simple_attributeType
                                         ::AttrPointer) {
-                                    if (!compiler_options.implicit_interface) {
-                                        diag.add(Diagnostic(
-                                            "standalone pointer attribute declaration requires "
-                                            "`--implicit-interface`",
-                                            Level::Error, Stage::Semantic, {
-                                                Label("",{x.base.base.loc})
-                                            }));
-                                        throw SemanticAbort();
-                                    }
                                     ASR::symbol_t* sym_ = current_scope->get_symbol(sym);
                                     if (sym_) {
                                         ASR::symbol_t* sym_past_external =
