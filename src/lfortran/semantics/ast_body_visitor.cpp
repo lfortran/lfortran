@@ -3243,7 +3243,7 @@ public:
             ASRUtils::ImpliedDoExpansion expansion =
                 ASRUtils::expand_implied_do_loop(al, idl, expanded);
             if (expansion.blocker == ASRUtils::ImpliedDoExpansionBlocker::None ||
-                    ASRUtils::can_wrap_tuple_io_items(idl)) {
+                    ASRUtils::can_wrap_tuple_io_items(al, idl)) {
                 return;
             }
             switch (expansion.blocker) {

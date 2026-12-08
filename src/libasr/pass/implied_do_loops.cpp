@@ -1461,12 +1461,17 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
         }
 
         // Items of different types: one struct per iteration, so one array holds them all.
-        ASR::expr_t* wrap_tuple_io_items(ASR::ImpliedDoLoop_t* idl) {
+        ASR::expr_t* wrap_tuple_io_items(ASR::ImpliedDoLoop_t* idl,
+                std::vector<ASR::symbol_t*> enclosing = {}) {
             ASR::expr_t* item = nullptr;
             if (idl->n_values == 1 && ASR::is_a<ASR::ImpliedDoLoop_t>(*idl->m_values[0])) {
-                item = wrap_tuple_io_items(ASR::down_cast<ASR::ImpliedDoLoop_t>(idl->m_values[0]));
+                if (ASR::is_a<ASR::Var_t>(*idl->m_var)) {
+                    enclosing.push_back(ASR::down_cast<ASR::Var_t>(idl->m_var)->m_v);
+                }
+                item = wrap_tuple_io_items(
+                    ASR::down_cast<ASR::ImpliedDoLoop_t>(idl->m_values[0]), enclosing);
             } else {
-                item = make_io_tuple_item(idl);
+                item = make_io_tuple_item(idl, enclosing);
             }
             if (!item) {
                 return nullptr;
@@ -1479,18 +1484,21 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
                 idl->m_increment, ASRUtils::expr_type(item), nullptr));
         }
 
-        ASR::expr_t* make_io_tuple_item(ASR::ImpliedDoLoop_t* idl) {
-            if (!ASRUtils::can_wrap_tuple_io_items(idl)) {
+        ASR::expr_t* make_io_tuple_item(ASR::ImpliedDoLoop_t* idl,
+                const std::vector<ASR::symbol_t*> &enclosing = {}) {
+            Vec<ASR::expr_t*> items;
+            items.reserve(al, idl->n_values);
+            if (!ASRUtils::flatten_tuple_io_items(al, idl, items, enclosing)) {
                 return nullptr;
             }
             const Location& loc = idl->base.base.loc;
             Vec<ASR::ttype_t*> member_types;
-            member_types.reserve(al, idl->n_values);
+            member_types.reserve(al, items.size());
             Vec<ASR::symbol_t*> member_type_decls;
-            member_type_decls.reserve(al, idl->n_values);
+            member_type_decls.reserve(al, items.size());
             std::set<std::string> dependency_names;
-            for (size_t i = 0; i < idl->n_values; i++) {
-                ASR::expr_t* value = idl->m_values[i];
+            for (size_t i = 0; i < items.size(); i++) {
+                ASR::expr_t* value = items[i];
                 ASR::ttype_t* type = ASRUtils::type_get_past_allocatable_pointer(
                     ASRUtils::expr_type(value));
                 ASR::symbol_t* type_decl = nullptr;
@@ -1543,11 +1551,11 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
                 ASRUtils::make_StructType_t_util(al, loc, sym, true);
             struct_scope->add_symbol(name, sym);
             Vec<ASR::call_arg_t> args;
-            args.reserve(al, idl->n_values);
-            for (size_t i = 0; i < idl->n_values; i++) {
+            args.reserve(al, items.size());
+            for (size_t i = 0; i < items.size(); i++) {
                 ASR::call_arg_t arg;
-                arg.loc = idl->m_values[i]->base.loc;
-                arg.m_value = idl->m_values[i];
+                arg.loc = items[i]->base.loc;
+                arg.m_value = items[i];
                 args.push_back(al, arg);
             }
             return ASRUtils::EXPR(ASR::make_StructConstructor_t(al, loc, sym,
@@ -1594,13 +1602,69 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
             do_loop_head.m_increment = x->m_increment;
 
             Vec<ASR::stmt_t*> do_loop_body; do_loop_body.reserve(al, 1);
-            
+
+            if (x->n_values == 1 && ASR::is_a<ASR::ImpliedDoLoop_t>(*x->m_values[0])) {
+                do_loop_body.push_back(al, create_do_loop_form_idl(
+                    ASR::down_cast<ASR::ImpliedDoLoop_t>(x->m_values[0]), source));
+                return ASRUtils::STMT(ASRUtils::make_DoLoop_t_util(al, x->base.base.loc,
+                    nullptr, do_loop_head, do_loop_body.p, do_loop_body.size(), nullptr, 0));
+            }
+
             Vec<ASR::expr_t*> args;
             args.reserve(al, x->n_values);
             for (size_t i = 0; i < x->n_values; i++ ) {
                 if ( ASR::is_a<ASR::ImpliedDoLoop_t>(*x->m_values[i]) ) {
-                    do_loop_body.push_back(al, create_do_loop_form_idl(
-                        ASR::down_cast<ASR::ImpliedDoLoop_t>(x->m_values[i]), source));
+                    ASR::ImpliedDoLoop_t* nested_idl =
+                        ASR::down_cast<ASR::ImpliedDoLoop_t>(x->m_values[i]);
+                    Vec<ASR::expr_t*> expanded_values;
+                    expanded_values.reserve(al, 8);
+                    if (expand_implied_do_loop_flat(nested_idl, expanded_values)) {
+                        for (size_t j = 0; j < expanded_values.size(); j++) {
+                            args.push_back(al, expanded_values[j]);
+                        }
+                        continue;
+                    }
+                    ASR::expr_t* nested_val = x->m_values[i];
+                    bool can_materialize = true;
+                    if (ASR::is_a<ASR::Tuple_t>(*nested_idl->m_type)) {
+                        ASR::expr_t* wrapped = wrap_tuple_io_items(nested_idl);
+                        if (wrapped) {
+                            nested_val = wrapped;
+                        } else {
+                            can_materialize = false;
+                        }
+                    } else if (implied_do_loop_has_varying_string_length(nested_idl) ||
+                               implied_do_loop_has_string_trim(nested_idl)) {
+                        if (character_io_items(nested_idl)) {
+                            nested_val = wrap_character_io_items(nested_val);
+                        } else {
+                            can_materialize = false;
+                        }
+                    }
+                    if (can_materialize) {
+                        ASR::expr_t* arr_expr = ASRUtils::EXPR(
+                            create_array_constant(source, nested_val));
+                        Vec<ASR::stmt_t*> saved_pass_result = pass_result;
+                        bool saved_remove = remove_original_statement;
+                        pass_result.p = nullptr;
+                        pass_result.n = 0;
+                        pass_result.max = 0;
+                        pass_result.reserve(al, 4);
+                        replacer.result_var = nested_val;
+                        resultvar2value[nested_val] = arr_expr;
+                        ASR::expr_t** saved_current_expr = current_expr;
+                        current_expr = &arr_expr;
+                        this->call_replacer();
+                        current_expr = saved_current_expr;
+                        for (size_t j = 0; j < pass_result.size(); j++) {
+                            do_loop_body.push_back(al, pass_result[j]);
+                        }
+                        pass_result = saved_pass_result;
+                        remove_original_statement = saved_remove;
+                        args.push_back(al, arr_expr);
+                    } else {
+                        do_loop_body.push_back(al, create_do_loop_form_idl(nested_idl, source));
+                    }
                 } else {
                     args.push_back(al, x->m_values[i]);
                 }
