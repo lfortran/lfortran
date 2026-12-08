@@ -285,6 +285,10 @@ public:
             al, x.base.base.loc, s2c(al, ""), str_type_len_2));
             empty_print_endl = ASRUtils::STMT(ASR::make_Print_t(al, x.base.base.loc, empty_space));
             ASR::StringFormat_t* format = ASR::down_cast<ASR::StringFormat_t>(x.m_text);
+            if (format->n_args == 0) {
+                remove_original_stmt = false;
+                return;
+            }
             for (size_t i=0; i<format->n_args; i++) {
                 if (ASR::is_a<ASR::ImpliedDoLoop_t>(*format->m_args[i])) {
                     ASR::ImpliedDoLoop_t* idl = ASR::down_cast<ASR::ImpliedDoLoop_t>(format->m_args[i]);
