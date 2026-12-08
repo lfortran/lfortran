@@ -12,8 +12,6 @@
 #include<unordered_set>
 
 
-extern std::string lcompilers_unique_ID_separate_compilation;
-
 /*
 ASR pass for replacing symbol names with some new name, mostly because
 we want to generate unique symbols for each generated ASR output

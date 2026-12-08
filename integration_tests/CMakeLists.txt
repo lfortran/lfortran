@@ -7931,6 +7931,23 @@ RUN(NAME separate_compilation_86 LABELS gfortran llvm EXTRAFILES separate_compil
 RUN(NAME separate_compilation_87 LABELS gfortran llvm EXTRAFILES separate_compilation_87a.f90 EXTRA_ARGS --separate-compilation) # store read by a procedure whose body the .mod omits is not dead (#20831)
 RUN(NAME separate_compilation_88 LABELS gfortran llvm EXTRAFILES separate_compilation_88a.f90 separate_compilation_88b.f90 separate_compilation_88c.f90 EXTRA_ARGS --implicit-interface) # module file of a module that follows an external procedure importing a component type in the same file (#20603)
 RUN(NAME separate_compilation_89 LABELS gfortran llvm EXTRAFILES separate_compilation_89a.f90 EXTRA_ARGS --separate-compilation) # separately-compiled derived-type-returning functions with saved state and assumed-shape array arguments (#19934)
+RUN(NAME separate_compilation_90 LABELS gfortran llvm EXTRAFILES separate_compilation_90a.f90 separate_compilation_90b.f90 EXTRA_ARGS --separate-compilation) # getters and intrinsic implementations generated in several object files link (#17332)
+RUN(NAME separate_compilation_91 LABELS gfortran llvm EXTRAFILES separate_compilation_91a.f90 separate_compilation_91b.f90 separate_compilation_91c.f90 EXTRA_ARGS --separate-compilation) # same modfiles and object files every compilation (#17332)
+# Compiles the sources of separate_compilation_91 twice and compares the
+# modfiles and object files, which are LFortran's own.
+list(APPEND LFORTRAN_REGISTERED_TESTS separate_compilation_91_deterministic)
+if (LFORTRAN_BACKEND STREQUAL "llvm" AND NOT LFORTRAN_SMOKE
+        AND NOT "separate_compilation_91_deterministic" IN_LIST LFORTRAN_EXCLUDE_TESTS)
+    add_test(NAME separate_compilation_91_deterministic
+        COMMAND ${CMAKE_COMMAND}
+            -DCOMPILER=lfortran
+            -DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}
+            -DWORKDIR=${CMAKE_CURRENT_BINARY_DIR}/separate_compilation_91_deterministic
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/separate_compilation_91.cmake)
+    set_tests_properties(separate_compilation_91_deterministic PROPERTIES
+        LABELS "llvm"
+        WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+endif()
 
 RUN(NAME no_explicit_return_type_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc
     EXTRA_ARGS --implicit-typing)

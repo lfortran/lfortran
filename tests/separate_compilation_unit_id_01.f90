@@ -1,5 +1,6 @@
-! The getter of `n` is named with the ID of the compilation unit. The ID is
-! derived from the source file, so the name is the same in every compilation.
+! The getter of `n`, which the modfile of separate_compilation_unit_id_01_b
+! stores, is named without the ID of the compilation unit, so the name is the
+! same in every compilation.
 module separate_compilation_unit_id_01_a
 implicit none
 integer :: n = 4
