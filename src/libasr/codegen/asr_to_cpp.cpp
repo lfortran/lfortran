@@ -447,6 +447,19 @@ public:
                 extract_dimensions(v.m_type)
                 dims = convert_dims(n_dims, m_dims, size);
                 sub = format_type(dims, "std::string", v.m_name, use_ref, dummy);
+                ASR::String_t *str_type = ASR::is_a<ASR::String_t>(*v.m_type)
+                    ? ASR::down_cast<ASR::String_t>(v.m_type) : nullptr;
+                ASR::symbol_t *owner = ASR::down_cast<ASR::symbol_t>(
+                    v.m_parent_symtab->asr_owner);
+                if (str_type && str_type->m_len && !dummy && !v.m_symbolic_value &&
+                        str_type->m_len_kind == ASR::string_length_kindType::ExpressionLength &&
+                        (ASR::is_a<ASR::Function_t>(*owner) ||
+                         ASR::is_a<ASR::Program_t>(*owner))) {
+                    // A fixed-length local has its length (blanks) before
+                    // its first assignment, e.g. as a len=* actual argument
+                    this->visit_expr(*str_type->m_len);
+                    sub += " = std::string(" + src + ", ' ')";
+                }
             } else if (ASR::is_a<ASR::StructType_t>(*v.m_type)) {
                 std::string der_type_name = ASRUtils::symbol_name(v.m_type_declaration);
                 std::string encoded_type_name = "x" + der_type_name;

@@ -26,7 +26,7 @@ namespace {
 
 void main2() {
     static std::string fmt="(f6.2)    ";
-    std::string lfortran_iomsg;
+    std::string lfortran_iomsg = std::string(0, ' ');
     {
         std::string __lfortran_record_fmt = "(f8.3)";
         float __lfortran_record_item0 =   3.14159011840820312e+00;
