@@ -1781,6 +1781,11 @@ class ParallelRegionVisitor :
                     // Create the If statement with the processed body
                     ASR::stmt_t* if_stmt = b.If(x.m_test, if_body, else_body);
                     nested_lowered_body.push_back(if_stmt);
+            } else {
+                ASR::If_t& xx = const_cast<ASR::If_t&>(x);
+                transform_stmts(xx.m_body, xx.n_body);
+                if (failed()) return;
+                transform_stmts(xx.m_orelse, xx.n_orelse);
             }
         }
 
