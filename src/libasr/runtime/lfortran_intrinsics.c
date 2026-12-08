@@ -22209,6 +22209,36 @@ static void to_lowercase(char *str) {
     }
 }
 
+// Helper to split a parenthesized complex namelist token "(re, im)"
+static bool split_nml_complex(const char *value_str, char *re_buf, size_t re_cap,
+                              char *im_buf, size_t im_cap) {
+    const char *start = strchr(value_str, '(');
+    const char *end = strchr(value_str, ')');
+    if (!start || !end || end <= start) return false;
+    const char *re_start = start + 1;
+    const char *comma = strchr(re_start, ',');
+    if (!comma || comma >= end) return false;
+
+    while (re_start < comma && isspace((unsigned char)*re_start)) re_start++;
+    const char *re_end = comma;
+    while (re_end > re_start && isspace((unsigned char)re_end[-1])) re_end--;
+    size_t re_len = (size_t)(re_end - re_start);
+    if (re_len == 0 || re_len >= re_cap) return false;
+    memcpy(re_buf, re_start, re_len);
+    re_buf[re_len] = '\0';
+
+    const char *im_start = comma + 1;
+    while (im_start < end && isspace((unsigned char)*im_start)) im_start++;
+    const char *im_end = end;
+    while (im_end > im_start && isspace((unsigned char)im_end[-1])) im_end--;
+    size_t im_len = (size_t)(im_end - im_start);
+    if (im_len == 0 || im_len >= im_cap) return false;
+    memcpy(im_buf, im_start, im_len);
+    im_buf[im_len] = '\0';
+
+    return true;
+}
+
 // Helper to parse a value into a namelist item
 static void parse_nml_value(const char *value_str, lfortran_nml_item_t *item, int64_t index) {
     void *ptr = (char*)item->data + index * get_item_stride(item);
@@ -22225,12 +22255,24 @@ static void parse_nml_value(const char *value_str, lfortran_nml_item_t *item, in
         case LFORTRAN_NML_INT8:
             *(int64_t*)ptr = (int64_t)atoll(value_str);
             break;
-        case LFORTRAN_NML_REAL4:
-            *(float*)ptr = (float)lf_c_atof(value_str);
+        case LFORTRAN_NML_REAL4: {
+            float v = 0.0f;
+            if (parse_fortran_float(value_str, &v)) {
+                *(float*)ptr = v;
+            } else {
+                *(float*)ptr = (float)lf_c_atof(value_str);
+            }
             break;
-        case LFORTRAN_NML_REAL8:
-            *(double*)ptr = lf_c_atof(value_str);
+        }
+        case LFORTRAN_NML_REAL8: {
+            double v = 0.0;
+            if (parse_fortran_double(value_str, &v)) {
+                *(double*)ptr = v;
+            } else {
+                *(double*)ptr = lf_c_atof(value_str);
+            }
             break;
+        }
         case LFORTRAN_NML_LOGICAL1:
         case LFORTRAN_NML_LOGICAL2:
         case LFORTRAN_NML_LOGICAL4:
@@ -22248,12 +22290,30 @@ static void parse_nml_value(const char *value_str, lfortran_nml_item_t *item, in
         }
         case LFORTRAN_NML_COMPLEX4: {
             struct _lfortran_complex_32 *c = (struct _lfortran_complex_32*)ptr;
-            lf_c_sscanf(value_str, "(%f,%f)", &c->re, &c->im);
+            char re_buf[128], im_buf[128];
+            if (split_nml_complex(value_str, re_buf, sizeof(re_buf),
+                                  im_buf, sizeof(im_buf))) {
+                float re = 0.0f, im = 0.0f;
+                if (parse_fortran_float(re_buf, &re) &&
+                        parse_fortran_float(im_buf, &im)) {
+                    c->re = re;
+                    c->im = im;
+                }
+            }
             break;
         }
         case LFORTRAN_NML_COMPLEX8: {
             struct _lfortran_complex_64 *c = (struct _lfortran_complex_64*)ptr;
-            lf_c_sscanf(value_str, "(%lf,%lf)", &c->re, &c->im);
+            char re_buf[128], im_buf[128];
+            if (split_nml_complex(value_str, re_buf, sizeof(re_buf),
+                                  im_buf, sizeof(im_buf))) {
+                double re = 0.0, im = 0.0;
+                if (parse_fortran_double(re_buf, &re) &&
+                        parse_fortran_double(im_buf, &im)) {
+                    c->re = re;
+                    c->im = im;
+                }
+            }
             break;
         }
         case LFORTRAN_NML_CHAR: {
