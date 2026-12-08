@@ -1440,7 +1440,7 @@ int compile_src_to_object_file(const std::string &infile,
             Allocator al(4*1024);
             for (LCompilers::ASR::Module_t *m :
                     LCompilers::ASRUtils::modules_used_only_by_loaded_submodules(*asr)) {
-                if (!LCompilers::startswith(m->m_name, "lfortran_intrinsic")) {
+                if (!m->m_intrinsic) {
                     m->m_symtab->mark_all_variables_external(al);
                 }
             }
