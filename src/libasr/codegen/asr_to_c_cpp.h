@@ -3963,6 +3963,23 @@ PyMODINIT_FUNC PyInit_lpython_module_)" + fn_name + R"((void) {
                     + size_str + ")";
                 out += ";\n";
                 out += indent + sym + "->is_allocated = true;\n";
+            } else if (!is_c && ASRUtils::is_allocatable(type) &&
+                    ASRUtils::is_character(*type)) {
+                // A scalar string is a std::string in C++, so allocating it
+                // sizes the string to the requested length.
+                ASR::expr_t* len_expr = x.m_args[i].m_len_expr;
+                if (!len_expr && x.m_args[i].m_type) {
+                    len_expr = ASRUtils::get_string_type(
+                        x.m_args[i].m_type)->m_len;
+                }
+                if (!len_expr) {
+                    len_expr = ASRUtils::get_string_type(type)->m_len;
+                }
+                if (len_expr) {
+                    self().visit_expr(*len_expr);
+                    out += indent + sym + " = std::string(std::max<int64_t>("
+                        + src + ", 0), ' ');\n";
+                }
             } else {
                 ASR::ttype_t* elem =
                     ASRUtils::type_get_past_allocatable_pointer(type);

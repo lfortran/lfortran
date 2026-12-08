@@ -754,6 +754,9 @@ Kokkos::View<T*> from_std_vector(const std::vector<T> &v)
 
     void visit_StringLen(const ASR::StringLen_t &x) {
         this->visit_expr(*x.m_arg);
+        if (ASR::is_a<ASR::StringConstant_t>(*x.m_arg)) {
+            src = "std::string(" + src + ")";
+        }
         src = src + ".length()";
     }
 
