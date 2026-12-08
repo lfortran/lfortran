@@ -5,14 +5,20 @@ program minmax_04
     ! behavior is target-dependent (e.g. x86_64 vs arm64).
     use, intrinsic :: ieee_arithmetic, only: ieee_is_nan
     implicit none
-    real(4), parameter :: qn4 = transfer(2143289344, 1.0_4)
+    real(4), parameter :: qn4 = transfer(2143289344_4, 1.0_4)
     real(8), parameter :: qn8 = transfer(9221120237041090560_8, 1.0_8)
+    real(16), parameter :: qn16 = real(qn8, 16)
     real(4), parameter :: fmax4_a = max(qn4, 1.0_4), fmax4_b = max(1.0_4, qn4)
     real(4), parameter :: fmin4_a = min(qn4, 1.0_4), fmin4_b = min(1.0_4, qn4)
     real(8), parameter :: fmax8_a = max(qn8, 1.0_8), fmax8_b = max(1.0_8, qn8)
     real(8), parameter :: fmin8_a = min(qn8, 1.0_8), fmin8_b = min(1.0_8, qn8)
     real(8), parameter :: fmax8_3 = max(1.0_8, 2.0_8, qn8)
     real(8), parameter :: fmin8_3 = min(2.0_8, 1.0_8, qn8)
+    real(16), parameter :: fmax16_a = max(qn16, 1.0_16), fmax16_b = max(1.0_16, qn16)
+    real(16), parameter :: fmin16_a = min(qn16, 1.0_16), fmin16_b = min(1.0_16, qn16)
+    real(16), parameter :: fmax16_3 = max(1.0_16, 2.0_16, qn16)
+    real(16), parameter :: fmin16_3 = min(2.0_16, 1.0_16, qn16)
+    real(16), parameter :: fmax16_nn = max(qn16, qn16), fmin16_nn = min(qn16, qn16)
 
     real(4) :: z4, nan4, one4, two4
     real(8) :: z8, nan8, one8, two8
@@ -25,6 +31,10 @@ program minmax_04
     if (fmax8_a /= 1.0_8 .or. fmax8_b /= 1.0_8) error stop 3
     if (fmin8_a /= 1.0_8 .or. fmin8_b /= 1.0_8) error stop 4
     if (fmax8_3 /= 2.0_8 .or. fmin8_3 /= 1.0_8) error stop 5
+    if (fmax16_a /= 1.0_16 .or. fmax16_b /= 1.0_16) error stop 32
+    if (fmin16_a /= 1.0_16 .or. fmin16_b /= 1.0_16) error stop 33
+    if (fmax16_3 /= 2.0_16 .or. fmin16_3 /= 1.0_16) error stop 34
+    if (fmax16_nn == fmax16_nn .or. fmin16_nn == fmin16_nn) error stop 35
 
     ! Runtime real(4) with NaN in second / last position
     z4 = 0.0_4
