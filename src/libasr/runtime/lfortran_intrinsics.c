@@ -11482,10 +11482,13 @@ _lfortran_open(int32_t unit_num,
             fd = open_read_ahead(f_name_c);
         }
 #endif
-        if (!fd) fd = fopen(f_name_c, access_mode);
+        char fopen_mode[8];
+        snprintf(fopen_mode, sizeof(fopen_mode), "%s%s", access_mode,
+                 unit_file_bin ? "b" : "");
+        if (!fd) fd = fopen(f_name_c, fopen_mode);
         if (!fd && !ini_action && strcmp(access_mode, "r+") == 0
                 && (errno == EACCES || errno == EROFS || errno == EPERM)) {
-            fd = fopen(f_name_c, "r");
+            fd = fopen(f_name_c, unit_file_bin ? "rb" : "r");
             if (fd) {
                 write_access = false;
             }
@@ -11857,7 +11860,7 @@ LFORTRAN_API void _lfortran_inquire(const fchar* f_name_data, int64_t f_name_len
         if (name != NULL) {
             _lfortran_copy_str_and_pad(name, name_len, c_f_name_data, strlen(c_f_name_data), 1);
         }
-        FILE *fp = fopen(c_f_name_data, "r");
+        FILE *fp = fopen(c_f_name_data, "rb");
 
         if (fp != NULL) {
             *exists = true;
