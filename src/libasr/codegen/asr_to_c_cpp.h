@@ -4003,19 +4003,47 @@ PyMODINIT_FUNC PyInit_lpython_module_)" + fn_name + R"((void) {
             } else {
                 ASR::ttype_t* elem =
                     ASRUtils::type_get_past_allocatable_pointer(type);
-                std::string ty;
-                if (ASR::is_a<ASR::StructType_t>(*elem)) {
-                    ASR::symbol_t* derived = ASRUtils::symbol_get_past_external(
-                        ASRUtils::get_struct_sym_from_struct_expr(tmp_expr));
-                    LCOMPILERS_ASSERT(derived &&
-                        ASR::is_a<ASR::Struct_t>(*derived));
-                    ty = std::string("struct ") + ASRUtils::symbol_name(derived);
+                if (is_c && ASR::is_a<ASR::String_t>(*elem)) {
+                    ASR::String_t* str_type = ASR::down_cast<ASR::String_t>(elem);
+                    ASR::expr_t* len_expr = x.m_args[i].m_len_expr;
+                    if (!len_expr &&
+                            str_type->m_len_kind == ASR::string_length_kindType::ExpressionLength) {
+                        len_expr = str_type->m_len;
+                    }
+                    if (len_expr) {
+                        headers.insert("inttypes.h");
+                        self().visit_expr(*len_expr);
+                        std::string len_str = std::move(src);
+                        out += check_tmp_buffer();
+                        out += indent + "{\n";
+                        out += indent + "    int64_t __libasr_str_len = (int64_t)(" + len_str + ");\n";
+                        out += indent + "    if (__libasr_str_len < 0) __libasr_str_len = 0;\n";
+                        out += indent + "    " + sym +
+                            " = (char*) _lfortran_calloc_alloc(_lfortran_get_default_allocator(),"
+                            " (size_t)__libasr_str_len + 1, sizeof(char));\n";
+                        out += indent + "    if (__libasr_str_len > 0) memset(" + sym +
+                            ", ' ', (size_t)__libasr_str_len);\n";
+                        out += indent + "}\n";
+                    } else {
+                        out += indent + sym +
+                            " = (char*) _lfortran_calloc_alloc(_lfortran_get_default_allocator(),"
+                            " 1, sizeof(char));\n";
+                    }
                 } else {
-                    ty = CUtils::get_c_type_from_ttype_t(elem);
+                    std::string ty;
+                    if (ASR::is_a<ASR::StructType_t>(*elem)) {
+                        ASR::symbol_t* derived = ASRUtils::symbol_get_past_external(
+                            ASRUtils::get_struct_sym_from_struct_expr(tmp_expr));
+                        LCOMPILERS_ASSERT(derived &&
+                            ASR::is_a<ASR::Struct_t>(*derived));
+                        ty = std::string("struct ") + ASRUtils::symbol_name(derived);
+                    } else {
+                        ty = CUtils::get_c_type_from_ttype_t(elem);
+                    }
+                    out += indent + sym + " = (" + ty +
+                        "*) _lfortran_calloc_alloc(_lfortran_get_default_allocator(),"
+                        " 1, sizeof(" + ty + "));\n";
                 }
-                out += indent + sym + " = (" + ty +
-                    "*) _lfortran_calloc_alloc(_lfortran_get_default_allocator(),"
-                    " 1, sizeof(" + ty + "));\n";
             }
         }
         src = out;
