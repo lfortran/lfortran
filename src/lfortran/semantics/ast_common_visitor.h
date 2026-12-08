@@ -24360,7 +24360,7 @@ public:
         // IFIX(A) is INT(A) for a default real A (table 16.2). The registry
         // accepts any real kind; the default kind is a frontend decision.
         if (intrinsic_name == "ifix" && !args.empty() && args[0] != nullptr) {
-            ASR::ttype_t *arg_type = ASRUtils::type_get_past_array(
+            ASR::ttype_t *arg_type = ASRUtils::extract_type(
                 ASRUtils::expr_type(args[0]));
             if (is_real(*arg_type)) {
                 int kind = ASRUtils::extract_kind_from_ttype_t(arg_type);
@@ -24404,7 +24404,7 @@ public:
             }
             if (argument_type == "int4") {
                 if (args[i] != nullptr) {
-                    ASR::ttype_t *arg_type = ASRUtils::type_get_past_array(ASRUtils::expr_type(args[i]));
+                    ASR::ttype_t *arg_type = ASRUtils::extract_type(ASRUtils::expr_type(args[i]));
                     if (!is_integer(*arg_type)) {
                         diag.add(Diagnostic("Argument " + std::to_string(i + 1) + " of " + intrinsic_name +
                                             " must be of integer type",
@@ -24414,7 +24414,7 @@ public:
                 }
             } else if (argument_type == "real") {
                 if (args[i] != nullptr) {
-                    ASR::ttype_t *arg_type = ASRUtils::type_get_past_array(ASRUtils::expr_type(args[i]));
+                    ASR::ttype_t *arg_type = ASRUtils::extract_type(ASRUtils::expr_type(args[i]));
                     if (!is_real(*arg_type)) {
                         diag.add(Diagnostic("Argument " + std::to_string(i + 1) + " of " + intrinsic_name +
                                             " must be of real type",
@@ -24424,7 +24424,7 @@ public:
                 }
             } else if (argument_type == "real4") {
                 if (args[i] != nullptr) {
-                    ASR::ttype_t *arg_type = ASRUtils::type_get_past_array(ASRUtils::expr_type(args[i]));
+                    ASR::ttype_t *arg_type = ASRUtils::extract_type(ASRUtils::expr_type(args[i]));
                     int kind = ASRUtils::extract_kind_from_ttype_t(arg_type);
                     // "real4" in intrinsic_mapping is the default real kind
                     // (tables 16.2 and 16.3), which -fdefault-real-8 sets to 8.
@@ -24438,7 +24438,7 @@ public:
                 }
             } else if (argument_type == "real8") {
                 if (args[i] != nullptr) {
-                    ASR::ttype_t *arg_type = ASRUtils::type_get_past_array(ASRUtils::expr_type(args[i]));
+                    ASR::ttype_t *arg_type = ASRUtils::extract_type(ASRUtils::expr_type(args[i]));
                     int kind = ASRUtils::extract_kind_from_ttype_t(arg_type);
                     if (!is_real(*arg_type) || kind != 8) {
                         diag.add(Diagnostic("Argument " + std::to_string(i + 1) + " of " + intrinsic_name +
@@ -24449,7 +24449,7 @@ public:
                 }
             } else if (argument_type == "complex") {
                 if (args[i] != nullptr) {
-                    ASR::ttype_t *arg_type = ASRUtils::type_get_past_array(ASRUtils::expr_type(args[i]));
+                    ASR::ttype_t *arg_type = ASRUtils::extract_type(ASRUtils::expr_type(args[i]));
                     if (!is_complex(*arg_type)) {
                         diag.add(Diagnostic("Argument " + std::to_string(i + 1) + " of " + intrinsic_name +
                                             " must be of complex type",
@@ -24459,7 +24459,7 @@ public:
                 }
             } else if (argument_type == "complex4") {
                 if (args[i] != nullptr) {
-                    ASR::ttype_t *arg_type = ASRUtils::type_get_past_array(ASRUtils::expr_type(args[i]));
+                    ASR::ttype_t *arg_type = ASRUtils::extract_type(ASRUtils::expr_type(args[i]));
                     int kind = ASRUtils::extract_kind_from_ttype_t(arg_type);
                     // "complex4" is default complex, the complex of the
                     // default real kind, not a fixed kind 4.
@@ -24473,7 +24473,7 @@ public:
                 }
             } else if (argument_type == "complex8") {
                 if (args[i] != nullptr) {
-                    ASR::ttype_t *arg_type = ASRUtils::type_get_past_array(ASRUtils::expr_type(args[i]));
+                    ASR::ttype_t *arg_type = ASRUtils::extract_type(ASRUtils::expr_type(args[i]));
                     int kind = ASRUtils::extract_kind_from_ttype_t(arg_type);
                     if (!is_complex(*arg_type) || kind != 8) {
                         diag.add(Diagnostic("Argument " + std::to_string(i + 1) + " of " + intrinsic_name +
