@@ -35157,6 +35157,17 @@ public:
             if (op_proc) {
                 return op_proc;
             }
+            // F2023 15.5.5.2p4: an operation that matches no specific of the
+            // operator is resolved with the host's operator of the same name.
+            for (ASR::symbol_t* host_sym = ASRUtils::host_generic(sym,
+                        intrinsic_op_name, true); host_sym != nullptr;
+                    host_sym = ASRUtils::host_generic(host_sym,
+                        intrinsic_op_name, true)) {
+                op_proc = get_custom_op_proc(host_sym, args, x, false);
+                if (op_proc) {
+                    return op_proc;
+                }
+            }
         }
 
         left_symbol = resolve_struct_symbol(left);

@@ -2393,11 +2393,14 @@ bool use_overloaded(ASR::expr_t* left, ASR::expr_t* right,
                     const std::function<void (const std::string &, const Location &)> err,
                     ASR::symbol_t* generic=nullptr);
 
+// The operator `op_name` is looked up in `curr_scope` (or the type of
+// `operand`), or is `generic` if given.
 bool use_overloaded_unary_op(ASR::expr_t* operand, const std::string& op_name,
     SymbolTable* curr_scope, ASR::asr_t*& asr, Allocator &al,
     const Location& loc, SetChar& current_function_dependencies,
     SetChar& current_module_dependencies,
-    const std::function<void (const std::string &, const Location &)> err);
+    const std::function<void (const std::string &, const Location &)> err,
+    ASR::symbol_t* generic=nullptr);
 
 bool is_op_overloaded(ASR::binopType op, std::string& intrinsic_op_name,
                       SymbolTable* curr_scope, ASR::Struct_t* left_struct=nullptr);
