@@ -27,7 +27,7 @@ int link_with_lld(
         const std::vector<std::string> &linker_flags,
         const std::vector<std::string> &extra_libs,
         const std::string &openmp_lib_dir, bool openmp,
-        const std::string &triple);
+        const std::string &triple, bool lto_o3 = false);
 
 #else
 
