@@ -1471,9 +1471,10 @@ namespace LCompilers {
                 result_type = result_desc_type;
             } else {
                 int result_rank = 15;
-                ASR::array_physical_typeType shape_phys =
-                    ASRUtils::extract_physical_type(asr_shape_type);
-                if (shape_phys == ASR::array_physical_typeType::FixedSizeArray) {
+                if (asr_result_type != nullptr) {
+                    result_rank = (int)ASRUtils::extract_n_dims_from_ttype(asr_result_type);
+                } else if (ASRUtils::extract_physical_type(asr_shape_type) ==
+                        ASR::array_physical_typeType::FixedSizeArray) {
                     result_rank = (int)ASRUtils::get_fixed_size_of_array(asr_shape_type);
                 }
                 result_type = get_array_type_for_rank(llvm_data_type, result_rank);
@@ -1738,7 +1739,9 @@ namespace LCompilers {
                 update_folded_offset_dynamic(result_type, reshaped, n_dims);
 
                 if (has_order) {
-                    int64_t rank = ASRUtils::get_fixed_size_of_array(asr_shape_type);
+                    int64_t rank = asr_result_type != nullptr
+                        ? static_cast<int64_t>(ASRUtils::extract_n_dims_from_ttype(asr_result_type))
+                        : ASRUtils::get_fixed_size_of_array(asr_shape_type);
                     LCOMPILERS_ASSERT(rank > 0);
 
                     ASR::ttype_t* asr_order_type = ASRUtils::expr_type(order_expr);

@@ -10624,14 +10624,30 @@ int64_t get_fixed_size_of_ArraySection(ASR::ArraySection_t* x) {
     }
     int64_t array_size = 1;
     for (size_t i = 0; i < x->n_args; i++) {
-        if (x->m_args[i].m_left && x->m_args[i].m_right && ASRUtils::is_value_constant(x->m_args[i].m_right) &&
-            ASRUtils::is_value_constant(x->m_args[i].m_left)) {
-            ASR::IntegerConstant_t* start = ASR::down_cast<ASR::IntegerConstant_t>(ASRUtils::expr_value(x->m_args[i].m_left));
-            ASR::IntegerConstant_t* end = ASR::down_cast<ASR::IntegerConstant_t>(ASRUtils::expr_value(x->m_args[i].m_right));
-            array_size = array_size * (end->m_n - start->m_n + 1);
-        } else {
-            return -1;
+        if (x->m_args[i].m_step != nullptr) {
+            int64_t start = 0, end = 0, step = 1;
+            if (x->m_args[i].m_left && x->m_args[i].m_right &&
+                ASRUtils::extract_value(ASRUtils::expr_value(x->m_args[i].m_left), start) &&
+                ASRUtils::extract_value(ASRUtils::expr_value(x->m_args[i].m_right), end) &&
+                ASRUtils::extract_value(ASRUtils::expr_value(x->m_args[i].m_step), step) &&
+                step != 0) {
+                int64_t dim_len = ((step > 0 && start > end) || (step < 0 && start < end))
+                    ? 0
+                    : (end - start) / step + 1;
+                array_size *= dim_len;
+            } else {
+                return -1;
+            }
+        } else if (x->m_args[i].m_right != nullptr &&
+                   ASRUtils::is_array(ASRUtils::expr_type(x->m_args[i].m_right))) {
+            int64_t vs_size = ASRUtils::get_fixed_size_of_array(
+                ASRUtils::expr_type(x->m_args[i].m_right));
+            if (vs_size < 0) {
+                return -1;
+            }
+            array_size *= vs_size;
         }
+        // Scalar subscript drops a dimension and contributes factor 1.
     }
     return array_size;
 }

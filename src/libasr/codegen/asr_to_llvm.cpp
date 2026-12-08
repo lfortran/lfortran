@@ -6457,6 +6457,9 @@ public:
                 if (LLVM::is_llvm_pointer(*x_m_array_type)) {
                     array = llvm_utils->CreateLoad2(array_type->getPointerTo(), array);
                 }
+                if (LLVM::is_llvm_pointer(*ASRUtils::expr_type(x.m_shape))) {
+                    shape = llvm_utils->CreateLoad2(shape_type->getPointerTo(), shape);
+                }
                 tmp = arr_descr->reshape(array_type, array, llvm_data_type, shape_type, shape, asr_shape_type, module.get(),
                     const_cast<ASR::expr_t*>(x.m_array), asr_data_type,
                     result_desc_type, order, x.m_order, result, x.m_type);
@@ -6603,12 +6606,15 @@ public:
                         ASRUtils::type_get_past_pointer(shape_expr_type)));
                     llvm::Type* llvm_shape_type = llvm_utils->get_el_type(x.m_shape, shape_elem_type, module.get());
                     llvm::Type* shape_array_type = llvm_utils->get_type_from_ttype_t_util(
-                        x.m_shape, shape_expr_type, module.get());
+                        x.m_shape, ASRUtils::type_get_past_allocatable_pointer(shape_expr_type), module.get());
 
                     llvm::Value* shape_data_base = shape;
                     ASR::array_physical_typeType shape_physical_type = ASRUtils::extract_physical_type(shape_expr_type);
                     if (shape_physical_type == ASR::array_physical_typeType::DescriptorArray) {
-                        shape_data_base = llvm_utils->create_gep2(shape_array_type, shape, 0);
+                        if (LLVM::is_llvm_pointer(*shape_expr_type)) {
+                            shape_data_base = llvm_utils->CreateLoad2(shape_array_type->getPointerTo(), shape_data_base);
+                        }
+                        shape_data_base = llvm_utils->create_gep2(shape_array_type, shape_data_base, 0);
                         shape_data_base = llvm_utils->CreateLoad2(llvm_shape_type->getPointerTo(), shape_data_base);
                     } else if (shape_physical_type == ASR::array_physical_typeType::FixedSizeArray &&
                                 !ASRUtils::expr_value(x.m_shape)) {
@@ -6744,6 +6750,9 @@ public:
                     if (x.m_order != nullptr) {
                         this->visit_expr(*x.m_order);
                         order = tmp;
+                    }
+                    if (LLVM::is_llvm_pointer(*ASRUtils::expr_type(x.m_shape))) {
+                        shape = llvm_utils->CreateLoad2(shape_type->getPointerTo(), shape);
                     }
                     tmp = arr_descr->reshape(array_type, array, llvm_data_type,
                         shape_type, shape, asr_shape_type, module.get(),
