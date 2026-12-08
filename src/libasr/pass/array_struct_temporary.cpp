@@ -357,13 +357,14 @@ const std::vector<ASR::exprType>& exprs_with_no_type = {
 static inline ASR::asr_t* make_Assignment_t_util(
     Allocator &al, const Location &a_loc, ASR::expr_t* a_target,
     ASR::expr_t* a_value, ASR::stmt_t* a_overloaded,
-    ExprsWithTargetType& exprs_with_target) {
+    ExprsWithTargetType& exprs_with_target, bool a_new_target=false) {
     ASRUtils::ExprStmtDuplicator expr_duplicator(al);
     a_target = expr_duplicator.duplicate_expr(a_target);
     a_value = expr_duplicator.duplicate_expr(a_value);
 
     exprs_with_target[a_value] = std::make_pair(a_target, targetType::GeneratedTarget);
-    return ASRUtils::make_Assignment_t_util(al, a_loc, a_target, a_value, a_overloaded, false, false);
+    return ASRUtils::make_Assignment_t_util(al, a_loc, a_target, a_value, a_overloaded, false, false,
+        a_new_target);
 }
 
 /*
@@ -2064,8 +2065,19 @@ ASR::expr_t* create_and_allocate_temporary_variable_for_struct(
             allocate_stmts, unallocated_stmts);
             current_body->push_back(al, assign_stmt);
         } else {
+            // The temporary is a new object that the assignment only
+            // defines with the value: it is not finalized first, and its
+            // components, the parent component included, are not assigned
+            // by defined assignment (F2018 10.2.1.3, 7.5.6.3), e.g. by an
+            // assignment(=) that an extended type inherits. An allocatable
+            // temporary is still allocated by the assignment, and a
+            // finalizable result is returned into a variable that is
+            // finalized after the statement (subroutine_from_function).
+            bool new_target = !is_allocatable_temporary &&
+                !ASRUtils::is_finalizable_function_reference(struct_expr);
             current_body->push_back(al, ASRUtils::STMT(make_Assignment_t_util(
-                al, loc, struct_var_temporary, struct_expr, nullptr, exprs_with_target)));
+                al, loc, struct_var_temporary, struct_expr, nullptr, exprs_with_target,
+                new_target)));
         }
     } 
     return struct_var_temporary;
