@@ -2033,6 +2033,11 @@ static void handle_en(char* format, fmt_real val, bool extended, int scale, char
     internal_free(final_result);
 }
 
+// Whether the value whose exact digits are `digits` (any '.' is skipped)
+// rounds away from zero when the digits from `round_pos` on are dropped:
+// RU and RD by the sign, RZ never, RC ('c') to the nearest value with ties
+// away from zero, and RN, RP and the default mode ('n') to the nearest value
+// with ties to the even digit, as with gfortran.
 static bool should_round_up_digits(const char *digits, int round_pos,
                                    char rounding_mode, bool is_negative) {
     int len = (int)strlen(digits);
@@ -2041,7 +2046,7 @@ static bool should_round_up_digits(const char *digits, int round_pos,
     }
     bool has_nonzero = false;
     for (int i = round_pos; i < len; i++) {
-        if (digits[i] != '0') {
+        if (digits[i] != '0' && digits[i] != '.') {
             has_nonzero = true;
             break;
         }
@@ -2058,7 +2063,20 @@ static bool should_round_up_digits(const char *digits, int round_pos,
     if (rounding_mode == 'z') {
         return false;
     }
-    return digits[round_pos] >= '5';
+    if (digits[round_pos] != '5') {
+        return digits[round_pos] > '5';
+    }
+    for (int i = round_pos + 1; i < len; i++) {
+        if (digits[i] != '0' && digits[i] != '.') {
+            return true;
+        }
+    }
+    if (rounding_mode == 'c') {
+        return true;
+    }
+    int i = round_pos - 1;
+    while (i >= 0 && digits[i] == '.') i--;
+    return i >= 0 && (digits[i] - '0') % 2 == 1;
 }
 
 static char* fmt_g_fixed(fmt_real x, int decimals, bool extended,
@@ -2219,6 +2237,11 @@ static void f128_load(const lf_float128 *v, f128_dec *o, int nkeep) {
  * digits are a short exact prefix that would otherwise be padded with zeros. */
 static bool f128_remainder_rounds(const f128_dec *o, int keep, char rounding_mode) {
     if (keep < o->nd) {
+        /* A remainder past the stored digits breaks a tie. */
+        if (o->sticky && keep == o->nd - 1 && o->digits[keep] == '5' &&
+                (rounding_mode == 'n' || rounding_mode == 'c')) {
+            return true;
+        }
         return should_round_up_digits(o->digits, keep, rounding_mode, o->negative);
     }
     if (!o->sticky) {
