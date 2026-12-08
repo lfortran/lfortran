@@ -29982,6 +29982,38 @@ public:
         return actual;
     }
 
+    // Loads a complex actual argument (held as a pointer to {float, float} or
+    // {double, double}) using the platform-specific bind(C) VALUE ABI,
+    // matching LLVMUtils::get_arg_type_from_ttype_t.
+    llvm::Value* load_bindc_complex_value_arg(llvm::Value* ptr,
+            ASR::ttype_t* arg_type, llvm::Type* arg_llvm_type) {
+        if (startswith(compiler_options.target, "wasm")) {
+            return ptr;
+        }
+        int c_kind = ASRUtils::extract_kind_from_ttype_t(arg_type);
+        if (c_kind == 4) {
+            llvm::Type* type_fx2 = nullptr;
+            if (compiler_options.platform == Platform::Windows) {
+                // ptr is {float, float}*, type_fx2 is i64
+                type_fx2 = llvm::Type::getInt64Ty(context);
+            } else if (compiler_options.platform == Platform::macOS_ARM) {
+                // ptr is {float, float}*, type_fx2 is [2 x float]
+                type_fx2 = llvm::ArrayType::get(llvm::Type::getFloatTy(context), 2);
+            } else {
+                // ptr is {float, float}*, type_fx2 is <2 x float>
+                type_fx2 = FIXED_VECTOR_TYPE::get(llvm::Type::getFloatTy(context), 2);
+            }
+            llvm::Value* c32_as_abi_ptr = builder->CreateBitCast(ptr, type_fx2->getPointerTo());
+            return llvm_utils->CreateLoad2(type_fx2, c32_as_abi_ptr);
+        }
+        LCOMPILERS_ASSERT(c_kind == 8 || c_kind == 10 || c_kind == 16)
+        if (compiler_options.platform == Platform::Windows) {
+            // 128-bit aggregate type is passed by reference
+            return ptr;
+        }
+        return llvm_utils->CreateLoad2(arg_llvm_type, ptr);
+    }
+
     template <typename T>
     std::vector<llvm::Value*> convert_call_args(const T &x, bool skip_self = false, size_t skip_self_idx = 0) {
         std::vector<llvm::Value *> args;
@@ -30216,39 +30248,7 @@ public:
                                     ASR::ttype_t* arg_type = arg->m_type;
                                     llvm::Type* arg_llvm_type = llvm_utils->get_type_from_ttype_t_util(arg_type, arg->m_type_declaration, module.get());
                                     if (ASR::is_a<ASR::Complex_t>(*arg_type)) {
-                                        if (!startswith(compiler_options.target, "wasm")) {
-                                            int c_kind = ASRUtils::extract_kind_from_ttype_t(arg_type);
-                                            if (c_kind == 4) {
-                                                if (compiler_options.platform == Platform::Windows) {
-                                                    // tmp is {float, float}*
-                                                    // type_fx2 is i64
-                                                    llvm::Type* type_fx2 = llvm::Type::getInt64Ty(context);
-                                                    llvm::Value* c32_as_i64_ptr = builder->CreateBitCast(tmp, type_fx2->getPointerTo());
-                                                    tmp = llvm_utils->CreateLoad2(type_fx2, c32_as_i64_ptr);
-                                                } else if (compiler_options.platform == Platform::macOS_ARM) {
-                                                    // tmp is {float, float}*
-                                                    // type_fx2 is [2 x float]
-                                                    llvm::Type* type_fx2 = llvm::ArrayType::get(llvm::Type::getFloatTy(context), 2);
-                                                    // we bitcast complex_type_4 to [2 x float]*
-                                                    llvm::Value *complex_as_array_ptr = builder->CreateBitCast(tmp, type_fx2->getPointerTo());
-                                                    tmp = llvm_utils->CreateLoad2(type_fx2, complex_as_array_ptr);
-                                                } else {
-                                                    // tmp is {float, float}*
-                                                    // type_fx2 is <2 x float>
-                                                    llvm::Type* type_fx2 = FIXED_VECTOR_TYPE::get(llvm::Type::getFloatTy(context), 2);
-                                                    llvm::Value* c32_as_vec2_ptr = builder->CreateBitCast(tmp, type_fx2->getPointerTo());
-                                                    tmp = llvm_utils->CreateLoad2(type_fx2, c32_as_vec2_ptr);
-                                                }
-                                            } else {
-                                                LCOMPILERS_ASSERT(c_kind == 8 || c_kind == 10 || c_kind == 16)
-                                                if (c_kind == 8 && compiler_options.platform == Platform::Windows) {
-                                                    // 128 bit aggregate type is passed by reference
-                                                } else {
-                                                    // Pass by value
-                                                    tmp = llvm_utils->CreateLoad2(arg_llvm_type, tmp);
-                                                }
-                                            }
-                                        }
+                                        tmp = load_bindc_complex_value_arg(tmp, arg_type, arg_llvm_type);
                                     } else if (is_a<ASR::CPtr_t>(*arg_type)) {
                                         if (!LLVM::is_cptr_dummy_held_by_value(*arg)) {
                                             // A CPtr variable other than a
@@ -30627,7 +30627,11 @@ public:
                             // (VALUE dummies may omit intent(in)). String_t and StructType_t
                             // are handled below.
                             llvm::Type* load_type = llvm_utils->get_type_from_ttype_t_util(x.m_args[i].m_value, arg_type, module.get());
-                            tmp = llvm_utils->CreateLoad2(load_type, tmp);
+                            if (ASR::is_a<ASR::Complex_t>(*arg_type)) {
+                                tmp = load_bindc_complex_value_arg(tmp, arg_type, load_type);
+                            } else {
+                                tmp = llvm_utils->CreateLoad2(load_type, tmp);
+                            }
                         } else if (ASR::is_a<ASR::ArrayItem_t>(*x.m_args[i].m_value) &&
                                    orig_arg && ASR::is_a<ASR::CPtr_t>(*arg_type) &&
                                    LLVM::is_cptr_dummy_passed_by_value(*orig_arg)) {
