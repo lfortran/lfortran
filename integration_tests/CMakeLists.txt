@@ -8901,6 +8901,8 @@ RUN(NAME nocapture_readonly_01 LABELS gfortran llvm EXTRAFILES nocapture_readonl
 RUN(NAME math_vec_loop_01 LABELS gfortran llvm)
 RUN(NAME pointer_array_inplace_01 LABELS gfortran llvm)
 RUN(NAME pointer_array_overlap_01 LABELS gfortran llvm)
+RUN(NAME pointer_array_overlap_02 LABELS gfortran llvm)
+RUN(NAME pointer_array_overlap_03 LABELS llvm)
 RUN(NAME array_cast_inplace_01 LABELS gfortran llvm)
 RUN(NAME array_cast_inplace_02 LABELS gfortran llvm)
 RUN(NAME arrays_folded_offset_01 LABELS gfortran llvm)
