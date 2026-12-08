@@ -11482,10 +11482,18 @@ _lfortran_open(int32_t unit_num,
             fd = open_read_ahead(f_name_c);
         }
 #endif
-        if (!fd) fd = fopen(f_name_c, access_mode);
+        if (!fd) {
+            // An unformatted file is opened in binary mode. In text mode the
+            // Windows C runtime turns "\r\n" into "\n" on input and "\n" into
+            // "\r\n" on output, and stops reading at a 0x1A byte.
+            char mode[4];
+            snprintf(mode, sizeof(mode), "%s%s", access_mode,
+                unit_file_bin ? "b" : "");
+            fd = fopen(f_name_c, mode);
+        }
         if (!fd && !ini_action && strcmp(access_mode, "r+") == 0
                 && (errno == EACCES || errno == EROFS || errno == EPERM)) {
-            fd = fopen(f_name_c, "r");
+            fd = fopen(f_name_c, unit_file_bin ? "rb" : "r");
             if (fd) {
                 write_access = false;
             }
