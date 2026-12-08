@@ -5,7 +5,8 @@ implicit none
 logical :: ex, op
 logical(8) :: ex8
 integer :: ios, num
-integer(8) :: sz
+integer(8) :: sz, rl8
+integer(2) :: rl2
 character(len=9) :: frm, acc
 
 ex = .true.
@@ -34,6 +35,14 @@ if (num /= -1) error stop 8
 if (ios /= 0) error stop 9
 if (frm /= "UNDEFINED") error stop 10
 if (acc /= "UNDEFINED") error stop 11
+
+! RECL= of another kind than the runtime's integer(4)
+rl8 = 7
+rl2 = 7
+inquire(unit=73, recl=rl8)
+if (rl8 /= -1) error stop 14
+inquire(file="inquire_23_missing.txt", recl=rl2)
+if (rl2 /= -1) error stop 15
 
 call check_missing("inquire_23_missing.txt", ex, num)
 if (ex) error stop 12
