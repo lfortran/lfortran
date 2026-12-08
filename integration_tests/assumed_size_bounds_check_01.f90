@@ -1,6 +1,7 @@
 ! Valid element accesses of assumed-size dummy arrays: the default run-time
 ! bounds check covers every dimension except the upper bound of the last.
 module assumed_size_bounds_check_01_m
+    use iso_c_binding, only: c_int
     implicit none
     type :: t
         integer :: v
@@ -56,9 +57,9 @@ contains
         nth = iachar(c(n)(2:2))
     end function
 
-    integer function cget(x, i, j) bind(c)
-        integer, intent(in) :: x(2, *)
-        integer, value :: i, j
+    integer(c_int) function cget(x, i, j) bind(c)
+        integer(c_int), intent(in) :: x(2, *)
+        integer(c_int), value :: i, j
         cget = x(i, j)
     end function
 
@@ -76,10 +77,12 @@ contains
 end module
 
 program assumed_size_bounds_check_01
+    use iso_c_binding, only: c_int
     use assumed_size_bounds_check_01_m
     implicit none
     real :: a(3, 4), b(10)
     integer :: c(2, 3, 5)
+    integer(c_int) :: ca(2, 3, 5)
     character(len=1) :: s(4) = ['a', 'b', 'c', 'd']
     character(len=2) :: cs(3) = ['ab', 'cd', 'ef']
     type(t) :: tv(3)
@@ -100,7 +103,8 @@ program assumed_size_bounds_check_01
     tv%v = [1, 2, 3]
     if (vsum(tv, 3) /= 6) error stop
     if (nth(cs, 3) /= iachar('f')) error stop
-    c(2, 3, 5) = 7
-    if (cget(c, 2, 15) /= 7) error stop
+    ca = 0_c_int
+    ca(2, 3, 5) = 7_c_int
+    if (cget(ca, 2_c_int, 15_c_int) /= 7_c_int) error stop
     print *, "ok"
 end program

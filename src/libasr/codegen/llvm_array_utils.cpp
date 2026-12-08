@@ -1142,11 +1142,12 @@ namespace LCompilers {
                     if (dim_size == nullptr) {
                         // The extent of the last dimension of an assumed-size
                         // array is not known, but its lower bound is.
+                        LCOMPILERS_ASSERT(r == n_args - 1);
                         if (check_for_bounds) {
                             llvm::Value* dimension = llvm::ConstantInt::get(llvm::Type::getInt32Ty(context), llvm::APInt(32, r + 1));
                             llvm_utils->generate_runtime_error(
                                 builder->CreateICmpSLT(req_idx, lval),
-                                "Array '%s' index out of bounds. Tried to access index %d of dimension %d, but the lower bound is %d.",
+                                "Array '%s' index out of bounds. Tried to access index %lld of dimension %d, but the lower bound is %lld.",
                                 {LLVMUtils::RuntimeLabel("", {loc})},
                                 infile,
                                 lm,
@@ -1155,8 +1156,7 @@ namespace LCompilers {
                                 dimension,
                                 lval);
                         }
-                        prod = llvm::ConstantInt::get(context, llvm::APInt(index_bit_width, 0));
-                        continue;
+                        break;
                     }
                     if (dim_size->getType()->isPointerTy()) {
                         dim_size = llvm_utils->CreateLoad2(index_type, dim_size);
