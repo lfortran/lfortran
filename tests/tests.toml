@@ -8925,3 +8925,9 @@ asr = true
 filename = "ieee_arithmetic_separate_compilation_01.f90"
 llvm = true
 options = "--separate-compilation --mangle-underscore"
+
+# A program that uses ieee_arithmetic only with real(8) gets no real(10) or
+# real(16) code, which not every target can compile (#18669).
+[[test]]
+filename = "../integration_tests/test_ieee_real8_only_01.f90"
+llvm = true

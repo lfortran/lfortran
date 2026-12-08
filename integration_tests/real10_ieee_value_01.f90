@@ -1,6 +1,6 @@
 program real10_ieee_value_01
-    ! ieee_value and the sign and inquiry functions of ieee_arithmetic for
-    ! real(10), whatever its storage on the target.
+    ! ieee_value and the sign, classification and inquiry functions of
+    ! ieee_arithmetic for real(10), whatever its storage on the target.
     use, intrinsic :: ieee_arithmetic
     implicit none
     integer, parameter :: xp = 10
@@ -46,6 +46,26 @@ program real10_ieee_value_01
     if (.not. (ieee_copy_sign(pinf, -1.0_xp) < -huge(x))) error stop
     if (.not. ieee_is_negative(ieee_copy_sign(pzero, ninf))) error stop
 
+    if (.not. (ieee_class(qnan) == ieee_quiet_nan)) error stop
+    if (.not. (ieee_class(snan) == ieee_signaling_nan)) error stop
+    if (.not. (ieee_class(pinf) == ieee_positive_inf)) error stop
+    if (.not. (ieee_class(ninf) == ieee_negative_inf)) error stop
+    if (.not. (ieee_class(pzero) == ieee_positive_zero)) error stop
+    if (.not. (ieee_class(nzero) == ieee_negative_zero)) error stop
+    if (.not. (ieee_class(pden) == ieee_positive_denormal)) error stop
+    if (.not. (ieee_class(nden) == ieee_negative_denormal)) error stop
+    if (.not. (ieee_class(pnorm) == ieee_positive_normal)) error stop
+    if (.not. (ieee_class(nnorm) == ieee_negative_normal)) error stop
+    if (.not. (ieee_class(huge(x)) == ieee_positive_normal)) error stop
+    if (.not. (ieee_class(-tiny(x)) == ieee_negative_normal)) error stop
+
+    if (.not. (ieee_is_normal(x) .and. ieee_is_normal(-huge(x)))) error stop
+    if (.not. (ieee_is_normal(pzero) .and. ieee_is_normal(nzero))) error stop
+    if (.not. ieee_is_normal(tiny(x))) error stop
+    if (ieee_is_normal(pden) .or. ieee_is_normal(nden)) error stop
+    if (ieee_is_normal(pinf) .or. ieee_is_normal(ninf)) error stop
+    if (ieee_is_normal(qnan) .or. ieee_is_normal(snan)) error stop
+
     ! Normal values beyond the range of real(8), computed at run time
     big = 1.0e300_xp
     big = big * big
@@ -53,6 +73,12 @@ program real10_ieee_value_01
     small = small * small
     if (.not. (big > 1.0e300_xp .and. small > 0.0_xp)) error stop
     if (.not. (ieee_is_finite(big) .and. ieee_is_finite(-big))) error stop
+    if (.not. (ieee_is_normal(big) .and. ieee_is_normal(-big))) error stop
+    if (.not. (ieee_is_normal(small) .and. ieee_is_normal(-small))) error stop
+    if (.not. (ieee_class(big) == ieee_positive_normal)) error stop
+    if (.not. (ieee_class(-big) == ieee_negative_normal)) error stop
+    if (.not. (ieee_class(small) == ieee_positive_normal)) error stop
+    if (.not. (ieee_class(-small) == ieee_negative_normal)) error stop
 
     if (.not. ieee_support_datatype(x)) error stop
     if (.not. ieee_support_inf(x)) error stop

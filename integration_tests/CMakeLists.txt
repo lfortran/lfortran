@@ -5084,6 +5084,8 @@ RUN(NAME test_ieee_is_normal_02 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc NO
 RUN(NAME test_ieee_nan_value LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME test_ieee_value_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc NO_FAST_MATH)
 RUN(NAME test_ieee_value_02 LABELS gfortran llvm NO_FAST_MATH)
+RUN(NAME test_ieee_class_01 LABELS gfortran llvm NO_FAST_MATH)
+RUN(NAME test_ieee_real8_only_01 LABELS gfortran llvm NO_FAST_MATH)
 RUN(NAME test_ieee_is_finite LABELS gfortran llvm llvm_wasm llvm_wasm_emcc NO_FAST)
 RUN(NAME test_ieee_unordered LABELS gfortran llvm llvm_wasm llvm_wasm_emcc NO_FAST)
 RUN(NAME test_ieee_support LABELS gfortran llvm llvm_wasm llvm_wasm_emcc NO_FAST)

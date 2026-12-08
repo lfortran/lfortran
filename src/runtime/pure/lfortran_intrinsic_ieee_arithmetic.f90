@@ -46,7 +46,7 @@ module lfortran_intrinsic_ieee_arithmetic
     end type
 
     interface ieee_class
-        module procedure spieee_class, dpieee_class
+        module procedure spieee_class, dpieee_class, qpieee_class, xpieee_class
     end interface
 
     interface operator(==)
@@ -82,7 +82,7 @@ module lfortran_intrinsic_ieee_arithmetic
     end interface
     
     interface ieee_is_normal
-        module procedure spieee_is_normal, dpieee_is_normal
+        module procedure spieee_is_normal, dpieee_is_normal, qpieee_is_normal, xpieee_is_normal
     end interface
 
     interface ieee_unordered
@@ -993,6 +993,96 @@ module lfortran_intrinsic_ieee_arithmetic
         end select
     end function
 
+    elemental function xpieee_class(x) result(y)
+        real(10), intent(in) :: x
+        type(ieee_class_type) :: y
+        real(8) :: d
+        real(10) :: inf, qnan, dmin, nmin
+        integer(8) :: bits(2), inf_bits(2), quiet_bit(2)
+        integer :: i
+        logical :: negative, denormal
+        negative = sign(1.0_10, x) < 0.0_10
+        d = transfer(int(z'7FF0000000000000', kind=8), d)
+        inf = d
+        if (x /= x) then
+            ! The quiet bit, as in xpieee_value
+            d = transfer(int(z'7FF8000000000000', kind=8), d)
+            qnan = d
+            inf_bits = transfer([inf, 0.0_10], inf_bits, 2)
+            quiet_bit = ieor(transfer([qnan, 0.0_10], quiet_bit, 2), inf_bits)
+            if (quiet_bit(1) /= 0_8) quiet_bit(2) = 0_8
+            bits = transfer([x, 0.0_10], bits, 2)
+            if (iand(bits(1), quiet_bit(1)) /= 0_8 .or. &
+                    iand(bits(2), quiet_bit(2)) /= 0_8) then
+                y = ieee_quiet_nan
+            else
+                y = ieee_signaling_nan
+            end if
+        else if (abs(x) == inf) then
+            if (negative) then
+                y = ieee_negative_inf
+            else
+                y = ieee_positive_inf
+            end if
+        else if (x == 0.0_10) then
+            if (negative) then
+                y = ieee_negative_zero
+            else
+                y = ieee_positive_zero
+            end if
+        else
+            ! tiny(x) is never below the smallest normal value N, but it is
+            ! above it where real(10) is binary128 (#17203). Below N, and up
+            ! to 2*N, adjacent values are the smallest denormal dmin apart;
+            ! from 2*N they are 2*dmin apart, so 2*N is the smallest power of
+            ! two to which adding dmin is rounded away. That takes at most
+            ! 113 doublings.
+            denormal = .false.
+            if (abs(x) < tiny(x)) then
+                dmin = transfer([1_8, 0_8], dmin)
+                nmin = dmin
+                do i = 1, 128
+                    if (nmin + dmin == nmin) exit
+                    nmin = 2 * nmin
+                end do
+                denormal = abs(x) < nmin / 2
+            end if
+            if (denormal .and. negative) then
+                y = ieee_negative_denormal
+            else if (denormal) then
+                y = ieee_positive_denormal
+            else if (negative) then
+                y = ieee_negative_normal
+            else
+                y = ieee_positive_normal
+            end if
+        end if
+    end function
+
+    ! Normal or zero, as classified by xpieee_class
+    elemental function xpieee_is_normal(x) result(r)
+        real(10), intent(in) :: x
+        logical :: r
+        real(8) :: d
+        real(10) :: inf, dmin, nmin
+        integer :: i
+        d = transfer(int(z'7FF0000000000000', kind=8), d)
+        inf = d
+        if (x /= x .or. abs(x) == inf) then
+            r = .false.
+        else if (x == 0.0_10 .or. .not. (abs(x) < tiny(x))) then
+            r = .true.
+        else
+            dmin = transfer([1_8, 0_8], dmin)
+            nmin = dmin
+            do i = 1, 128
+                if (nmin + dmin == nmin) exit
+                nmin = 2 * nmin
+            end do
+            r = .not. (abs(x) < nmin / 2)
+        end if
+    end function
+
     elemental function xpieee_is_nan(x) result(r)
         real(10), intent(in) :: x
         logical :: r
@@ -1071,6 +1161,58 @@ module lfortran_intrinsic_ieee_arithmetic
         case default
             y = x
         end select
+    end function
+
+    elemental function qpieee_class(x) result(y)
+        use iso_fortran_env, only: real128, int64
+        real(real128), intent(in) :: x
+        type(ieee_class_type) :: y
+        ! The low 64 bits of the fraction come first, then the sign, the
+        ! 15-bit exponent and the high 48 bits of the fraction.
+        integer(int64) :: bits(2), expo, frac_hi
+        bits = transfer(x, bits)
+        expo = iand(ishft(bits(2), -48), int(z'7FFF', kind=8))
+        frac_hi = iand(bits(2), int(z'0000FFFFFFFFFFFF', kind=8))
+        if (expo == int(z'7FFF', kind=8)) then
+            if (frac_hi == 0_int64 .and. bits(1) == 0_int64) then
+                if (bits(2) < 0_int64) then
+                    y = ieee_negative_inf
+                else
+                    y = ieee_positive_inf
+                end if
+            else if (iand(frac_hi, int(z'0000800000000000', kind=8)) /= 0_int64) then
+                y = ieee_quiet_nan
+            else
+                y = ieee_signaling_nan
+            end if
+        else if (expo == 0_int64) then
+            if (frac_hi == 0_int64 .and. bits(1) == 0_int64) then
+                if (bits(2) < 0_int64) then
+                    y = ieee_negative_zero
+                else
+                    y = ieee_positive_zero
+                end if
+            else
+                if (bits(2) < 0_int64) then
+                    y = ieee_negative_denormal
+                else
+                    y = ieee_positive_denormal
+                end if
+            end if
+        else
+            if (bits(2) < 0_int64) then
+                y = ieee_negative_normal
+            else
+                y = ieee_positive_normal
+            end if
+        end if
+    end function
+
+    elemental function qpieee_is_normal(x) result(r)
+        use iso_fortran_env, only: real128
+        real(real128), intent(in) :: x
+        logical :: r
+        r = x == 0.0_real128 .or. (abs(x) >= tiny(x) .and. abs(x) <= huge(x))
     end function
 
     elemental function qpieee_is_nan(x) result(r)
