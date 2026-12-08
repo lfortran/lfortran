@@ -34566,7 +34566,13 @@ public:
                 std::string remote_sym = to_be_imported_later.front().first;
                 std::string local_sym = to_be_imported_later.front().second;
                 to_be_imported_later.pop();
-                if( current_scope->resolve_symbol(local_sym) == nullptr ) {
+                // A generic interface extending the structure constructor of
+                // a derived type, imported from several modules, gets the
+                // specifics of each (F2018 C1515).
+                ASR::symbol_t *existing = current_scope->resolve_symbol(local_sym);
+                if( existing == nullptr ||
+                        (existing == current_scope->get_symbol(local_sym) &&
+                         ASR::is_a<ASR::GenericProcedure_t>(*existing)) ) {
                     import_symbols_util(m, written, remote_sym, local_sym,
                                         to_be_imported_later, x.base.base.loc);
                 }

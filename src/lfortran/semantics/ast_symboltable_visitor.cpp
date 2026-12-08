@@ -5512,8 +5512,12 @@ public:
             std::string sym_name_str = proc.first;
             if( current_scope->get_symbol(proc.first) != nullptr ) {
                 ASR::symbol_t* der_type_name = current_scope->get_symbol(proc.first);
+                // A use-associated derived type keeps its name as well: the
+                // generic interface extends its structure constructor.
                 if( der_type_name->type == ASR::symbolType::Struct ||
-                    der_type_name->type == ASR::symbolType::Function ) {
+                    der_type_name->type == ASR::symbolType::Function ||
+                    ASR::is_a<ASR::Struct_t>(
+                        *ASRUtils::symbol_get_past_external(der_type_name)) ) {
                     sym_name_str = "~" + proc.first;
                 }
             }
