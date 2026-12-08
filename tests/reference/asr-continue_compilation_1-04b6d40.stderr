@@ -2201,6 +2201,42 @@ semantic error: variable 'a' has no explicit type
 5454 |     dimension a(3)  ! {Error} variable 'a' has no explicit type
      |               ^^^^ 
 
+semantic error: result 'r' of pure function 'cc1_ppr_iface' cannot have a polymorphic allocatable ultimate component
+    --> tests/errors/continue_compilation_1.f90:5540:32
+     |
+5540 |             type(cc1_ppr_w) :: r  ! {Error} result 'r' of pure function 'cc1_ppr_iface' cannot have a polymorphic allocatable ultimate component
+     |                                ^ 
+
+semantic error: result 'r' of pure function 'cc1_ppr_comp' cannot have a polymorphic allocatable ultimate component
+    --> tests/errors/continue_compilation_1.f90:5545:28
+     |
+5545 |         type(cc1_ppr_w) :: r  ! {Error} result 'r' of pure function 'cc1_ppr_comp' cannot have a polymorphic allocatable ultimate component
+     |                            ^ 
+
+semantic error: result 'r' of pure function 'cc1_ppr_nested' cannot have a polymorphic allocatable ultimate component
+    --> tests/errors/continue_compilation_1.f90:5549:29
+     |
+5549 |         type(cc1_ppr_w2) :: r(n)  ! {Error} result 'r' of pure function 'cc1_ppr_nested' cannot have a polymorphic allocatable ultimate component
+     |                             ^^^^ 
+
+semantic error: result 'r' of pure function 'cc1_ppr_parent' cannot have a polymorphic allocatable ultimate component
+    --> tests/errors/continue_compilation_1.f90:5553:28
+     |
+5553 |         type(cc1_ppr_e) :: r  ! {Error} result 'r' of pure function 'cc1_ppr_parent' cannot have a polymorphic allocatable ultimate component
+     |                            ^ 
+
+semantic error: result 'r' of pure function 'cc1_ppr_class' cannot be both polymorphic and allocatable
+    --> tests/errors/continue_compilation_1.f90:5556:42
+     |
+5556 |         class(cc1_ppr_t), allocatable :: r  ! {Error} result 'r' of pure function 'cc1_ppr_class' cannot be both polymorphic and allocatable
+     |                                          ^ 
+
+semantic error: result 'r' of pure function 'cc1_ppr_star' cannot be both polymorphic and allocatable
+    --> tests/errors/continue_compilation_1.f90:5560:34
+     |
+5560 |         class(*), allocatable :: r(:)  ! {Error} result 'r' of pure function 'cc1_ppr_star' cannot be both polymorphic and allocatable
+     |                                  ^^^^ 
+
 semantic error: Restriction type mismatch with provided function argument
     --> tests/errors/continue_compilation_1.f90:1832:33
      |

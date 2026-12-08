@@ -5518,3 +5518,46 @@ subroutine cc1_dble_float_dfloat_args()
     print *, float(x=2)
     print *, dfloat(x=2)
 end subroutine
+
+! C1584: the result of a pure function shall not be both polymorphic and
+! allocatable, or have a polymorphic allocatable ultimate component (#16109).
+module cc1_pure_poly_result
+    implicit none
+    type :: cc1_ppr_t
+        integer :: i = 0
+    end type
+    type :: cc1_ppr_w
+        class(cc1_ppr_t), allocatable :: c
+    end type
+    type :: cc1_ppr_w2
+        type(cc1_ppr_w) :: inner
+    end type
+    type, extends(cc1_ppr_w) :: cc1_ppr_e
+    end type
+    abstract interface
+        pure function cc1_ppr_iface() result(r)
+            import :: cc1_ppr_w
+            type(cc1_ppr_w) :: r  ! {Error} result 'r' of pure function 'cc1_ppr_iface' cannot have a polymorphic allocatable ultimate component
+        end function
+    end interface
+contains
+    pure function cc1_ppr_comp() result(r)
+        type(cc1_ppr_w) :: r  ! {Error} result 'r' of pure function 'cc1_ppr_comp' cannot have a polymorphic allocatable ultimate component
+    end function
+    pure function cc1_ppr_nested(n) result(r)
+        integer, intent(in) :: n
+        type(cc1_ppr_w2) :: r(n)  ! {Error} result 'r' of pure function 'cc1_ppr_nested' cannot have a polymorphic allocatable ultimate component
+    end function
+    elemental function cc1_ppr_parent(i) result(r)
+        integer, intent(in) :: i
+        type(cc1_ppr_e) :: r  ! {Error} result 'r' of pure function 'cc1_ppr_parent' cannot have a polymorphic allocatable ultimate component
+    end function
+    pure function cc1_ppr_class() result(r)
+        class(cc1_ppr_t), allocatable :: r  ! {Error} result 'r' of pure function 'cc1_ppr_class' cannot be both polymorphic and allocatable
+        allocate(r)
+    end function
+    pure function cc1_ppr_star() result(r)
+        class(*), allocatable :: r(:)  ! {Error} result 'r' of pure function 'cc1_ppr_star' cannot be both polymorphic and allocatable
+        allocate(integer :: r(1))
+    end function
+end module cc1_pure_poly_result
