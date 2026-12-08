@@ -14568,6 +14568,82 @@ Result<ASR::TranslationUnit_t*> body_visitor(Allocator &al,
         localise.visit_TranslationUnit(*tu);
     }
 
+    // A procedure body can introduce types copied from host-associated
+    // variables (e.g., via ArrayBroadcast, ArrayPhysicalCast, ArraySection)
+    // whose dimensions or string lengths contain FunctionCalls (such as
+    // __lcompilers_get_* getters for use-associated bounds). Those calls are
+    // not created while visiting the internal procedure, so they are absent
+    // from its current_function_dependencies. Collect any missing procedure
+    // dependencies while preserving existing dependency order.
+    class CollectMissingFunctionDependencies :
+            public ASR::BaseWalkVisitor<CollectMissingFunctionDependencies> {
+    public:
+        Allocator &al;
+        SymbolTable *current_scope = nullptr;
+        SetChar *current_deps = nullptr;
+
+        CollectMissingFunctionDependencies(Allocator &al_) : al(al_) {}
+
+        void record_call_dependency(ASR::symbol_t *sym) {
+            if (!current_deps || !current_scope || !sym) return;
+            ADD_ASR_DEPENDENCIES(current_scope, sym, (*current_deps));
+        }
+
+        void visit_Function(const ASR::Function_t &x) {
+            ASR::Function_t &xx = const_cast<ASR::Function_t &>(x);
+            SymbolTable *saved_scope = current_scope;
+            SetChar *saved_deps = current_deps;
+
+            SetChar func_deps;
+            func_deps.from_pointer_n_copy(al, xx.m_dependencies, xx.n_dependencies);
+            current_scope = xx.m_symtab;
+            current_deps = &func_deps;
+
+            ASR::BaseWalkVisitor<CollectMissingFunctionDependencies>::visit_Function(x);
+
+            if (func_deps.size() != xx.n_dependencies) {
+                xx.m_dependencies = func_deps.p;
+                xx.n_dependencies = func_deps.size();
+            }
+
+            current_scope = saved_scope;
+            current_deps = saved_deps;
+        }
+
+        void visit_Block(const ASR::Block_t &x) {
+            SymbolTable *saved_scope = current_scope;
+            current_scope = x.m_symtab;
+            ASR::BaseWalkVisitor<CollectMissingFunctionDependencies>::visit_Block(x);
+            current_scope = saved_scope;
+        }
+
+        void visit_AssociateBlock(const ASR::AssociateBlock_t &x) {
+            SymbolTable *saved_scope = current_scope;
+            current_scope = x.m_symtab;
+            ASR::BaseWalkVisitor<CollectMissingFunctionDependencies>::visit_AssociateBlock(x);
+            current_scope = saved_scope;
+        }
+
+        void visit_FunctionCall(const ASR::FunctionCall_t &x) {
+            record_call_dependency(x.m_name);
+            ASR::BaseWalkVisitor<CollectMissingFunctionDependencies>::visit_FunctionCall(x);
+        }
+
+        void visit_SubroutineCall(const ASR::SubroutineCall_t &x) {
+            record_call_dependency(x.m_name);
+            ASR::BaseWalkVisitor<CollectMissingFunctionDependencies>::visit_SubroutineCall(x);
+        }
+
+        void visit_StringFormat(const ASR::StringFormat_t &x) {
+            for (size_t i = 0; i < x.n_dtio_bindings; i++) {
+                record_call_dependency(x.m_dtio_bindings[i].m_procedure);
+            }
+            ASR::BaseWalkVisitor<CollectMissingFunctionDependencies>::visit_StringFormat(x);
+        }
+    };
+    CollectMissingFunctionDependencies collect_deps(al);
+    collect_deps.visit_TranslationUnit(*tu);
+
     return tu;
 }
 
