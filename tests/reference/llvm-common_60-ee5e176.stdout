@@ -5,7 +5,7 @@ target datalayout = "..."
 %array.1 = type { double*, i64, i32, i8, i8, i8, i8, i64, i64, [1 x %dimension_descriptor] }
 %dimension_descriptor = type { i64, i64, i64 }
 
-@__module_file_common_block_common_60_blk_struct_instance_common_60_blk = common global [28 x i8] zeroinitializer, align 8
+@common_60_blk_ = common global [28 x i8] zeroinitializer, align 8
 @0 = private unnamed_addr constant [63 x i8] c"__libasr_created__subroutine_call_common_60_bump_all_real____0\00", align 1
 @1 = private unnamed_addr constant [41 x i8] c"tests/../integration_tests/common_60.f90\00", align 1
 @2 = private unnamed_addr constant [1 x i8] zeroinitializer, align 1
@@ -796,7 +796,7 @@ do_loop.body:                                     ; preds = %do_loop.head, %ifco
   %7 = sub i64 %6, 1
   %8 = mul i64 1, %7
   %9 = add i64 0, %8
-  %10 = getelementptr [7 x i32], [7 x i32]* bitcast ([28 x i8]* @__module_file_common_block_common_60_blk_struct_instance_common_60_blk to [7 x i32]*), i32 0, i64 %9
+  %10 = getelementptr [7 x i32], [7 x i32]* bitcast ([28 x i8]* @common_60_blk_ to [7 x i32]*), i32 0, i64 %9
   store i32 0, i32* %10, align 4
   br label %do_loop.head
 
@@ -808,9 +808,9 @@ do_loop.head:                                     ; preds = %do_loop.body
   br i1 %13, label %do_loop.end, label %do_loop.body
 
 do_loop.end:                                      ; preds = %do_loop.head, %ifcont4
-  store double 2.500000e+00, double* bitcast (i8* getelementptr inbounds ([28 x i8], [28 x i8]* @__module_file_common_block_common_60_blk_struct_instance_common_60_blk, i32 0, i64 4) to double*), align 4
-  call void @common_60_bump(double* bitcast (i8* getelementptr inbounds ([28 x i8], [28 x i8]* @__module_file_common_block_common_60_blk_struct_instance_common_60_blk, i32 0, i64 4) to double*))
-  %14 = load double, double* bitcast (i8* getelementptr inbounds ([28 x i8], [28 x i8]* @__module_file_common_block_common_60_blk_struct_instance_common_60_blk, i32 0, i64 4) to double*), align 4
+  store double 2.500000e+00, double* bitcast (i8* getelementptr inbounds ([28 x i8], [28 x i8]* @common_60_blk_, i32 0, i64 4) to double*), align 4
+  call void @common_60_bump(double* bitcast (i8* getelementptr inbounds ([28 x i8], [28 x i8]* @common_60_blk_, i32 0, i64 4) to double*))
+  %14 = load double, double* bitcast (i8* getelementptr inbounds ([28 x i8], [28 x i8]* @common_60_blk_, i32 0, i64 4) to double*), align 4
   %15 = fcmp une double %14, 3.500000e+00
   br i1 %15, label %then5, label %else6
 
@@ -824,10 +824,10 @@ else6:                                            ; preds = %do_loop.end
   br label %ifcont7
 
 ifcont7:                                          ; preds = %else6, %then5
-  store double 1.000000e+00, double* getelementptr ([3 x double], [3 x double]* bitcast (i8* getelementptr inbounds ([28 x i8], [28 x i8]* @__module_file_common_block_common_60_blk_struct_instance_common_60_blk, i32 0, i64 4) to [3 x double]*), i32 0, i64 1), align 4
-  store double 7.000000e+00, double* getelementptr ([3 x double], [3 x double]* bitcast (i8* getelementptr inbounds ([28 x i8], [28 x i8]* @__module_file_common_block_common_60_blk_struct_instance_common_60_blk, i32 0, i64 4) to [3 x double]*), i32 0, i64 2), align 4
+  store double 1.000000e+00, double* getelementptr ([3 x double], [3 x double]* bitcast (i8* getelementptr inbounds ([28 x i8], [28 x i8]* @common_60_blk_, i32 0, i64 4) to [3 x double]*), i32 0, i64 1), align 4
+  store double 7.000000e+00, double* getelementptr ([3 x double], [3 x double]* bitcast (i8* getelementptr inbounds ([28 x i8], [28 x i8]* @common_60_blk_, i32 0, i64 4) to [3 x double]*), i32 0, i64 2), align 4
   %16 = getelementptr %array.1, %array.1* %array_descriptor, i32 0, i32 0
-  store double* getelementptr ([3 x double], [3 x double]* bitcast (i8* getelementptr inbounds ([28 x i8], [28 x i8]* @__module_file_common_block_common_60_blk_struct_instance_common_60_blk, i32 0, i64 4) to [3 x double]*), i32 0, i32 0), double** %16, align 8
+  store double* getelementptr ([3 x double], [3 x double]* bitcast (i8* getelementptr inbounds ([28 x i8], [28 x i8]* @common_60_blk_, i32 0, i64 4) to [3 x double]*), i32 0, i32 0), double** %16, align 8
   %17 = getelementptr %array.1, %array.1* %array_descriptor, i32 0, i32 7
   store i64 0, i64* %17, align 8
   %18 = getelementptr %array.1, %array.1* %array_descriptor, i32 0, i32 3
@@ -850,12 +850,12 @@ ifcont7:                                          ; preds = %else6, %then5
   %28 = getelementptr %array.1, %array.1* %array_descriptor, i32 0, i32 5
   store i8 0, i8* %28, align 1
   call void @common_60_bump_all(%array.1* %array_descriptor)
-  %29 = load double, double* getelementptr ([3 x double], [3 x double]* bitcast (i8* getelementptr inbounds ([28 x i8], [28 x i8]* @__module_file_common_block_common_60_blk_struct_instance_common_60_blk, i32 0, i64 4) to [3 x double]*), i32 0, i64 0), align 4
+  %29 = load double, double* getelementptr ([3 x double], [3 x double]* bitcast (i8* getelementptr inbounds ([28 x i8], [28 x i8]* @common_60_blk_, i32 0, i64 4) to [3 x double]*), i32 0, i64 0), align 4
   %30 = fcmp une double %29, 4.500000e+00
-  %31 = load double, double* getelementptr ([3 x double], [3 x double]* bitcast (i8* getelementptr inbounds ([28 x i8], [28 x i8]* @__module_file_common_block_common_60_blk_struct_instance_common_60_blk, i32 0, i64 4) to [3 x double]*), i32 0, i64 1), align 4
+  %31 = load double, double* getelementptr ([3 x double], [3 x double]* bitcast (i8* getelementptr inbounds ([28 x i8], [28 x i8]* @common_60_blk_, i32 0, i64 4) to [3 x double]*), i32 0, i64 1), align 4
   %32 = fcmp une double %31, 2.000000e+00
   %33 = or i1 %30, %32
-  %34 = load double, double* getelementptr ([3 x double], [3 x double]* bitcast (i8* getelementptr inbounds ([28 x i8], [28 x i8]* @__module_file_common_block_common_60_blk_struct_instance_common_60_blk, i32 0, i64 4) to [3 x double]*), i32 0, i64 2), align 4
+  %34 = load double, double* getelementptr ([3 x double], [3 x double]* bitcast (i8* getelementptr inbounds ([28 x i8], [28 x i8]* @common_60_blk_, i32 0, i64 4) to [3 x double]*), i32 0, i64 2), align 4
   %35 = fcmp une double %34, 8.000000e+00
   %36 = or i1 %33, %35
   br i1 %36, label %then8, label %else9
@@ -870,7 +870,7 @@ else9:                                            ; preds = %ifcont7
   br label %ifcont10
 
 ifcont10:                                         ; preds = %else9, %then8
-  %37 = load i32, i32* getelementptr ([7 x i32], [7 x i32]* bitcast ([28 x i8]* @__module_file_common_block_common_60_blk_struct_instance_common_60_blk to [7 x i32]*), i32 0, i64 0), align 4
+  %37 = load i32, i32* getelementptr ([7 x i32], [7 x i32]* bitcast ([28 x i8]* @common_60_blk_ to [7 x i32]*), i32 0, i64 0), align 4
   %38 = icmp ne i32 %37, 0
   br i1 %38, label %then11, label %else12
 

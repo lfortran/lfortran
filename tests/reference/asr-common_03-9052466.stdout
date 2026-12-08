@@ -96,7 +96,7 @@
                                     3
                                     common~
                                     ()
-                                    __module_file_common_block_blank#block_struct_instance_blank#block
+                                    __BLNK__
                                     [3 z1
                                     3 z2]
                                     []
@@ -109,7 +109,7 @@
                                     3
                                     common~b
                                     b
-                                    __module_file_common_block_b_struct_instance_b
+                                    b_
                                     [3 d
                                     3 e
                                     3 f]
@@ -123,7 +123,7 @@
                                     3
                                     common~c
                                     c
-                                    __module_file_common_block_c_struct_instance_c
+                                    c_
                                     [3 c
                                     3 g
                                     3 h
@@ -138,7 +138,7 @@
                                     3
                                     common~sample
                                     sample
-                                    __module_file_common_block_sample_struct_instance_sample
+                                    sample_
                                     [3 a
                                     3 b
                                     3 i]
@@ -508,7 +508,7 @@
                                     2
                                     common~sample
                                     sample
-                                    __module_file_common_block_sample_struct_instance_sample
+                                    sample_
                                     [2 a
                                     2 b
                                     2 i]
