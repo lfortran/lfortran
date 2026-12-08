@@ -2141,6 +2141,19 @@ R"(    // Initialise Numpy
         src = "strlen(" + src + ")";
     }
 
+    void visit_Ichar(const ASR::Ichar_t &x) {
+        if (x.m_value != nullptr) {
+            this->visit_expr(*x.m_value);
+            return;
+        }
+        this->visit_expr(*x.m_arg);
+        std::string arg = std::move(src);
+        headers.insert("inttypes.h");
+        std::string ret_type = CUtils::get_c_type_from_ttype_t(x.m_type);
+        src = "((" + ret_type + ")(unsigned char)((" + arg + ")[0]))";
+        last_expr_precedence = 2;
+    }
+
     void visit_OMPRegion(const ASR::OMPRegion_t &x) {
         std::string opening_pragma;
         if (x.m_region == ASR::omp_region_typeType::Parallel) {
