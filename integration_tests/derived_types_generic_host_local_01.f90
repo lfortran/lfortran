@@ -40,9 +40,43 @@ contains
     end function
 end module
 
+module derived_types_generic_host_local_01_c_mod
+    implicit none
+contains
+    subroutine check_renamed()
+        use derived_types_generic_host_local_01_a_mod, uu => tt
+        use derived_types_generic_host_local_01_b_mod, uu => tt
+        type(uu) :: u, v, w
+        u = uu(7)
+        if (abs(u%x - 7.0) > 1e-6) error stop
+        v = uu("abcdef")
+        if (abs(v%x - 6.0) > 1e-6) error stop
+        w = uu(1.5)
+        if (abs(w%x - 1.5) > 1e-6) error stop
+        print *, u%x, v%x, w%x
+    end subroutine
+end module
+
+module derived_types_generic_host_local_01_d_mod
+    use derived_types_generic_host_local_01_a_mod, only: tt
+    implicit none
+contains
+    subroutine check_host()
+        use derived_types_generic_host_local_01_b_mod, only: tt
+        type(tt) :: u, v
+        u = tt("abcdef")
+        if (abs(u%x - 6.0) > 1e-6) error stop
+        v = tt(1.5)
+        if (abs(v%x - 1.5) > 1e-6) error stop
+        print *, u%x, v%x
+    end subroutine
+end module
+
 program derived_types_generic_host_local_01
     use derived_types_generic_host_local_01_a_mod, only: tt, twice
     use derived_types_generic_host_local_01_b_mod, only: tt
+    use derived_types_generic_host_local_01_c_mod, only: check_renamed
+    use derived_types_generic_host_local_01_d_mod, only: check_host
     implicit none
     type(tt) :: u, v, w, z
     u = tt(3)
@@ -54,4 +88,6 @@ program derived_types_generic_host_local_01
     z = twice(5)
     if (abs(z%x - 10.0) > 1e-6) error stop
     print *, u%x, v%x, w%x, z%x
+    call check_renamed()
+    call check_host()
 end program

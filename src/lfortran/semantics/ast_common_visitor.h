@@ -34357,6 +34357,17 @@ public:
         }
     }
 
+    // A generic interface `~name` extending the structure constructor of a
+    // derived type imported by a USE statement is imported after the type.
+    // Imported from several modules, it gets the specifics of each (F2018
+    // C1515); imported into a procedure, it hides a host's generic of the
+    // same name, like any other use-associated generic.
+    bool deferred_use_symbol_importable(const std::string &local_sym) {
+        ASR::symbol_t *existing = current_scope->get_symbol(local_sym);
+        return existing == nullptr ||
+            ASR::is_a<ASR::GenericProcedure_t>(*existing);
+    }
+
     void import_use_symbols(ASR::Module_t *m, const AST::Use_t &x) {
         // Diagnostics name the module as written in the USE statement.
         std::string written = to_lower(x.m_module);
@@ -34455,7 +34466,7 @@ public:
                 std::string remote_sym = to_be_imported_with_renaming.front().first;
                 std::string local_sym = to_be_imported_with_renaming.front().second;
                 to_be_imported_with_renaming.pop();
-                if( current_scope->resolve_symbol(local_sym) == nullptr ) {
+                if( deferred_use_symbol_importable(local_sym) ) {
                     import_symbols_util(m, written, remote_sym, local_sym,
                                         to_be_imported_with_renaming, x.base.base.loc);
                     symbols_already_imported_with_renaming.push_back(remote_sym);
@@ -34566,13 +34577,7 @@ public:
                 std::string remote_sym = to_be_imported_later.front().first;
                 std::string local_sym = to_be_imported_later.front().second;
                 to_be_imported_later.pop();
-                // A generic interface extending the structure constructor of
-                // a derived type, imported from several modules, gets the
-                // specifics of each (F2018 C1515).
-                ASR::symbol_t *existing = current_scope->resolve_symbol(local_sym);
-                if( existing == nullptr ||
-                        (existing == current_scope->get_symbol(local_sym) &&
-                         ASR::is_a<ASR::GenericProcedure_t>(*existing)) ) {
+                if( deferred_use_symbol_importable(local_sym) ) {
                     import_symbols_util(m, written, remote_sym, local_sym,
                                         to_be_imported_later, x.base.base.loc);
                 }
