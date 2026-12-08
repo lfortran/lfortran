@@ -9862,7 +9862,8 @@ namespace Max {
         }
         // For character arguments the result has the length of the longest
         // argument, and a shorter selected argument is blank-padded to it.
-        ASR::ttype_t *return_type = ASRUtils::expr_type(args[0]);
+        ASR::ttype_t *return_type = ASRUtils::type_get_past_allocatable(
+            ASRUtils::type_get_past_pointer(ASRUtils::expr_type(args[0])));
         if (ASRUtils::is_character(*return_type)) {
             return_type = set_longest_string_length(al, loc, return_type, args.p, args.size());
         }
@@ -9902,10 +9903,11 @@ namespace Max {
             }
         }
         // String or args contain FunctionCall: create wrapper function
-        declare_basic_variables("_lcompilers_max0_" + type_to_str_python_expr(arg_types[0], new_args[0].m_value));
-        int64_t kind = extract_kind_from_ttype_t(arg_types[0]);
+        ASR::ttype_t *arg0_type = ASRUtils::extract_type(arg_types[0]);
+        declare_basic_variables("_lcompilers_max0_" + type_to_str_python_expr(arg0_type, new_args[0].m_value));
+        int64_t kind = extract_kind_from_ttype_t(arg0_type);
         ASR::ttype_t* function_return_type = return_type;
-        if (ASRUtils::is_string_only(arg_types[0])) {
+        if (ASRUtils::is_string_only(arg0_type)) {
             for (size_t i = 0; i < new_args.size(); i++) {
                 fill_func_arg("x" + std::to_string(i), TYPE(ASR::make_String_t(al, loc, kind,
                     nullptr, ASR::AssumedLength, ASR::DescriptorString)));
@@ -9915,11 +9917,11 @@ namespace Max {
             function_return_type = TYPE(ASR::make_String_t(al, loc, kind,
                 longest_string_length(al, loc, args.p, args.size()),
                 ASR::ExpressionLength, ASR::DescriptorString));
-        } else if (ASR::is_a<ASR::Real_t>(*arg_types[0])) {
+        } else if (ASR::is_a<ASR::Real_t>(*arg0_type)) {
             for (size_t i = 0; i < new_args.size(); i++) {
                 fill_func_arg("x" + std::to_string(i), ASRUtils::TYPE(ASR::make_Real_t(al, loc, kind)));
             }
-        } else if (ASR::is_a<ASR::Integer_t>(*arg_types[0])) {
+        } else if (ASR::is_a<ASR::Integer_t>(*arg0_type)) {
             for (size_t i = 0; i < new_args.size(); i++) {
                 fill_func_arg("x" + std::to_string(i), ASRUtils::TYPE(ASR::make_Integer_t(al, loc, kind)));
             }
@@ -10144,7 +10146,8 @@ namespace Min {
         }
         // For character arguments the result has the length of the longest
         // argument, and a shorter selected argument is blank-padded to it.
-        ASR::ttype_t *return_type = ASRUtils::expr_type(args[0]);
+        ASR::ttype_t *return_type = ASRUtils::type_get_past_allocatable(
+            ASRUtils::type_get_past_pointer(ASRUtils::expr_type(args[0])));
         if (ASRUtils::is_character(*return_type)) {
             return_type = set_longest_string_length(al, loc, return_type, args.p, args.size());
         }
@@ -10184,9 +10187,10 @@ namespace Min {
             }
         }
         // String or args contain FunctionCall: create wrapper function
-        declare_basic_variables("_lcompilers_min0_" + type_to_str_python_expr(arg_types[0], new_args[0].m_value));
-        int64_t kind = extract_kind_from_ttype_t(arg_types[0]);
-        if (ASR::is_a<ASR::String_t>(*arg_types[0])) {
+        ASR::ttype_t *arg0_type = ASRUtils::extract_type(arg_types[0]);
+        declare_basic_variables("_lcompilers_min0_" + type_to_str_python_expr(arg0_type, new_args[0].m_value));
+        int64_t kind = extract_kind_from_ttype_t(arg0_type);
+        if (ASR::is_a<ASR::String_t>(*arg0_type)) {
             for (size_t i = 0; i < new_args.size(); i++) {
                 fill_func_arg("x" + std::to_string(i), TYPE(ASR::make_String_t(al, loc, kind,
                     nullptr, ASR::AssumedLength, ASR::DescriptorString)));
@@ -10197,11 +10201,11 @@ namespace Min {
                 longest_string_length(al, loc, args.p, args.size()),
                 ASR::string_length_kindType::ExpressionLength,
                 ASR::string_physical_typeType::DescriptorString));
-        } else if (ASR::is_a<ASR::Real_t>(*arg_types[0])) {
+        } else if (ASR::is_a<ASR::Real_t>(*arg0_type)) {
             for (size_t i = 0; i < new_args.size(); i++) {
                 fill_func_arg("x" + std::to_string(i), ASRUtils::TYPE(ASR::make_Real_t(al, loc, kind)));
             }
-        } else if (ASR::is_a<ASR::Integer_t>(*arg_types[0])) {
+        } else if (ASR::is_a<ASR::Integer_t>(*arg0_type)) {
             for (size_t i = 0; i < new_args.size(); i++) {
                 fill_func_arg("x" + std::to_string(i), ASRUtils::TYPE(ASR::make_Integer_t(al, loc, kind)));
             }
@@ -10214,7 +10218,7 @@ namespace Min {
                 b.Assignment(result, args[i])
             }, {}));
         }
-        if (ASR::is_a<ASR::String_t>(*arg_types[0])) {
+        if (ASR::is_a<ASR::String_t>(*arg0_type)) {
             Vec<ASR::expr_t*> caller_args; caller_args.reserve(al, new_args.size());
             for (size_t i = 0; i < new_args.size(); i++) {
                 caller_args.push_back(al, new_args[i].m_value);

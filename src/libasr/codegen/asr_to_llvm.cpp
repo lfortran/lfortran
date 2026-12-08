@@ -5183,12 +5183,10 @@ public:
 
     void generate_MinMax(ASR::expr_t** m_args, size_t n_args, bool is_max) {
         LCOMPILERS_ASSERT(n_args >= 2);
-        this->visit_expr_wrapper(m_args[0], true);
-        llvm::Value *result = tmp;
+        llvm::Value *result = get_math_intrinsic_arg_value(m_args[0]);
         llvm::Type *val_type = result->getType();
         for (size_t i = 1; i < n_args; i++) {
-            this->visit_expr_wrapper(m_args[i], true);
-            llvm::Value *arg = tmp;
+            llvm::Value *arg = get_math_intrinsic_arg_value(m_args[i]);
             if (val_type->isFloatingPointTy()) {
                 // Use ordered comparison for Fortran-compatible NaN propagation
                 // If either operand is NaN, comparison returns false, preserving result
