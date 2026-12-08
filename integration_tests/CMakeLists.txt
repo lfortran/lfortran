@@ -5440,6 +5440,7 @@ RUN(NAME nested_vars_34 LABELS gfortran llvm) # explicit-shape host array passed
 RUN(NAME nested_vars_35 LABELS gfortran llvm) # host frame member of a dummy procedure with an assumed-length character dummy
 RUN(NAME nested_vars_36 LABELS gfortran llvm) # host assumed-length, assumed-shape character array used by an internal procedure
 RUN(NAME nested_vars_37 LABELS gfortran llvm) # internal procedure using host arrays with use-associated bounds (#18261)
+RUN(NAME nested_vars_38 LABELS gfortran llvm) # internal function character result length using host variable (#20091)
 
 # No `wasm` label: the wasm backend does not support host association yet
 RUN(NAME pass_array_by_data_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc llvmStackArray c)
