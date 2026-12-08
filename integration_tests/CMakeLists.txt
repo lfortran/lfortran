@@ -3872,6 +3872,8 @@ RUN(NAME derived_types_269 LABELS gfortran llvm EXTRAFILES derived_types_269_m1.
 RUN(NAME derived_types_270 LABELS gfortran llvm) # host generic referenced where another type or function with a generic of the same name is use associated (#20106)
 RUN(NAME derived_types_271 LABELS gfortran llvm) # local entity named like a host derived type that also has a generic interface, string(1:1) and string(2) (#20106)
 RUN(NAME modfile_struct_const_array_01 LABELS gfortran llvm EXTRAFILES modfile_struct_const_array_01_m1.f90 modfile_struct_const_array_01_m2.f90) # constants of use-associated derived types in executable statements, reloaded from the module file (#19174)
+RUN(NAME derived_types_272 LABELS gfortran llvm) # multi-level renamed wrapper derived types with default structure constructor initializers (#20108)
+RUN(NAME derived_types_273 LABELS gfortran llvm EXTRAFILES derived_types_273_m0.f90 derived_types_273_m1.f90 derived_types_273_m2.f90) # separate compilation of 2-level renamed wrapper derived types with default structure constructor initializers (#20108)
 RUN(NAME derived_types_same_name_01 LABELS gfortran llvm EXTRAFILES derived_types_same_name_01_base.f90 derived_types_same_name_01_small.f90 derived_types_same_name_01_big.f90 EXTRA_ARGS --separate-compilation --realloc-lhs-arrays) # two modules with a private derived type of the same name, vtable and type info must not be shared
 RUN(NAME derived_types_private_component_01 LABELS gfortran llvm) # private components are accessible within their module, its procedures and submodules (#16146)
 RUN(NAME derived_types_private_component_02 LABELS gfortran llvm) # structure constructors with private components within their module, and with only public components outside it (#16102)
