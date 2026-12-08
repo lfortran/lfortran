@@ -3782,6 +3782,7 @@ RUN(NAME c_string_trim_01 LABELS gfortran llvm c)
 RUN(NAME c_string_ichar_01 LABELS gfortran llvm c)
 RUN(NAME c_string_substr_assign_01 LABELS gfortran llvm c)
 RUN(NAME c_string_print_01 LABELS gfortran llvm c)
+RUN(NAME c_string_save_01 LABELS gfortran llvm c)
 RUN(NAME derived_types_263 LABELS gfortran llvm) # substring of a character component of an array of derived-type objects, also as an ASSOCIATE selector
 # Pointer components of depth 10 must not expand into a huge .mod (#19495).
 # The size check is LFortran's module format; GFortran's .mod is unrelated.

@@ -563,14 +563,6 @@ public:
                 bool is_fixed_size = true;
                 dims = convert_dims_c(n_dims, m_dims, v_m_type, is_fixed_size);
                 sub = format_type_c(dims, "char *", v.m_name, use_ref, dummy);
-                if(v.m_intent == ASRUtils::intent_local &&
-                    !(ASR::is_a<ASR::symbol_t>(*v.m_parent_symtab->asr_owner) &&
-                      ASR::is_a<ASR::Struct_t>(
-                        *ASR::down_cast<ASR::symbol_t>(v.m_parent_symtab->asr_owner))) &&
-                    !(dims.size() == 0 && v.m_symbolic_value) && !do_not_initialize) {
-                    sub += " = NULL";
-                    return sub;
-                }
             } else if (ASR::is_a<ASR::StructType_t>(*v_m_type)) {
                 std::string indent(indentation_level*indentation_spaces, ' ');
                 std::string der_type_name = ASRUtils::symbol_name(
@@ -736,12 +728,16 @@ public:
                     }
                 }
             }
-            if (dims.empty() && ASRUtils::is_allocatable(v.m_type) &&
-                    !is_array && v.m_intent == ASRUtils::intent_local &&
+            bool is_struct_member = ASR::is_a<ASR::symbol_t>(*v.m_parent_symtab->asr_owner) &&
+                ASR::is_a<ASR::Struct_t>(
+                    *ASR::down_cast<ASR::symbol_t>(
+                        v.m_parent_symtab->asr_owner));
+            if (dims.empty() &&
+                    ((ASRUtils::is_allocatable(v.m_type) && !is_array) ||
+                     ASRUtils::is_character(*v_m_type)) &&
+                    v.m_intent == ASRUtils::intent_local &&
                     !v.m_symbolic_value && !do_not_initialize &&
-                    !ASR::is_a<ASR::Struct_t>(
-                        *ASR::down_cast<ASR::symbol_t>(
-                            v.m_parent_symtab->asr_owner))) {
+                    !is_struct_member) {
                 sub += " = NULL";
             }
         }
