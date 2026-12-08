@@ -20531,13 +20531,12 @@ public:
                     },
                 false, is_dt_present, &pending_implicit_dummy_procedure);
         if( idx == -1 ) {
-            // F2018 15.5.5.2: the host's generic of the same name is tried
-            // before the structure constructor.
-            ASR::symbol_t* host_generic = host_constructor_generic(v,
-                to_lower(x.m_func));
-            if (host_generic) {
+            // F2023 15.5.5.2p4: the host's generic of the same name is
+            // tried before the structure constructor and the intrinsic.
+            ASR::symbol_t* host_sym = host_generic(v, to_lower(x.m_func), true);
+            if (host_sym) {
                 return create_GenericProcedureWithASTNode(x, args,
-                    host_generic, is_dt_present);
+                    host_sym, is_dt_present);
             }
             ASR::symbol_t* tmp_v = current_scope->resolve_symbol(to_lower(x.m_func));
             if (tmp_v && ASR::is_a<ASR::Struct_t>(*ASRUtils::symbol_get_past_external(tmp_v))) {
@@ -28839,25 +28838,51 @@ public:
         return nullptr;
     }
 
-    // The generic `~name` of the host of the scope that holds `generic`,
-    // if `generic` is a generic `~name` extending the structure constructor
-    // of the derived type `name`.
-    ASR::symbol_t* host_constructor_generic(ASR::symbol_t* generic,
-            const std::string &name) {
+    // F2023 15.5.5.2p4: a reference to the generic name `name` that matches
+    // none of the specifics of `generic` is resolved with the generic of the
+    // same name of the host of the scoping unit that declares `generic`, if
+    // the host's generic agrees with the reference on being a function
+    // (`is_function`) or a subroutine. Returns that generic of the host, or
+    // nullptr. For a generic `~name` extending the structure constructor of
+    // the derived type `name`, it is the host's generic `~name`. A generic
+    // bound to a type has no host.
+    ASR::symbol_t* host_generic(ASR::symbol_t* generic,
+            const std::string &name, bool is_function) {
+        SymbolTable* scope = ASRUtils::symbol_parent_symtab(generic);
         std::string generic_name = "~" + name;
-        if (ASRUtils::symbol_name(generic) != generic_name) {
+        if (scope->get_symbol(generic_name) != generic) {
+            generic_name = name;
+            if (scope->get_symbol(generic_name) != generic) {
+                return nullptr;
+            }
+        }
+        if (scope->asr_owner && ASR::is_a<ASR::symbol_t>(*scope->asr_owner)
+                && ASR::is_a<ASR::Struct_t>(
+                    *ASR::down_cast<ASR::symbol_t>(scope->asr_owner))) {
             return nullptr;
         }
-        SymbolTable* host = ASRUtils::symbol_parent_symtab(generic)->parent;
+        SymbolTable* host = scope->parent;
         if (!host) {
             return nullptr;
         }
-        ASR::symbol_t* host_generic = host->resolve_symbol(generic_name);
-        if (!host_generic || !ASR::is_a<ASR::GenericProcedure_t>(
-                *ASRUtils::symbol_get_past_external(host_generic))) {
+        ASR::symbol_t* host_sym = host->resolve_symbol(generic_name);
+        if (!host_sym || !ASR::is_a<ASR::GenericProcedure_t>(
+                *ASRUtils::symbol_get_past_external(host_sym))) {
             return nullptr;
         }
-        return host_generic;
+        ASR::GenericProcedure_t* gp = ASR::down_cast<ASR::GenericProcedure_t>(
+            ASRUtils::symbol_get_past_external(host_sym));
+        if (gp->n_procs == 0) {
+            return nullptr;
+        }
+        for (size_t i = 0; i < gp->n_procs; i++) {
+            ASR::Function_t* specific = ASRUtils::get_function(gp->m_procs[i]);
+            if (specific == nullptr ||
+                    (specific->m_return_var != nullptr) != is_function) {
+                return nullptr;
+            }
+        }
+        return host_sym;
     }
 
     void visit_FuncCallOrArray(const AST::FuncCallOrArray_t &x) {
@@ -29346,10 +29371,10 @@ public:
                     LCOMPILERS_ASSERT(ASR::is_a<ASR::GenericProcedure_t>(*f2))
                     ASR::GenericProcedure_t* gp = ASR::down_cast<ASR::GenericProcedure_t>(f2);
                     bool function_found = false;
-                    // F2018 15.5.5.2: a reference that matches no specific of a
-                    // generic `~name` extending a structure constructor is
-                    // resolved with the host's generic of the same name before
-                    // it is treated as a structure constructor.
+                    // F2023 15.5.5.2p4: a reference that matches no specific of
+                    // the generic is resolved with the host's generic of the
+                    // same name before it is treated as a structure
+                    // constructor or an intrinsic.
                     while (true) {
                         // F2023 15.5.5.2: try non-elemental specifics before elemental ones
                         // so a matching non-elemental specific with omitted optional dummies
@@ -29426,12 +29451,11 @@ public:
                         if (function_found) {
                             break;
                         }
-                        ASR::symbol_t* host_generic =
-                            host_constructor_generic(v, var_name);
-                        if (!host_generic) {
+                        ASR::symbol_t* host_sym = host_generic(v, var_name, true);
+                        if (!host_sym) {
                             break;
                         }
-                        v = host_generic;
+                        v = host_sym;
                         f2 = ASRUtils::symbol_get_past_external(v);
                         gp = ASR::down_cast<ASR::GenericProcedure_t>(f2);
                     }
@@ -34410,7 +34434,7 @@ public:
     // C1515). Imported into a procedure, it is a generic of the procedure's
     // own scope; the host's generic of the same name is used only for a
     // reference that matches none of its specifics (F2018 15.5.5.2, see
-    // host_constructor_generic).
+    // host_generic).
     bool deferred_use_symbol_importable(const std::string &local_sym) {
         ASR::symbol_t *existing = current_scope->get_symbol(local_sym);
         return existing == nullptr ||

@@ -11122,7 +11122,7 @@ public:
     void process_call_args_and_kwargs(
         const AST::SubroutineCall_t &x,
         Vec<ASR::call_arg_t>& args,
-        ASR::symbol_t* original_sym,
+        ASR::symbol_t*& original_sym,
         diag::Diagnostics& diag,
         ASR::expr_t* v_expr,
         Allocator& al,
@@ -11197,82 +11197,98 @@ public:
         // handle GenericProcedure
         if (ASR::is_a<ASR::GenericProcedure_t>(*f2)) {
             ASR::GenericProcedure_t* f3 = ASR::down_cast<ASR::GenericProcedure_t>(f2);
+            std::string generic_name = f3->m_name;
             bool function_found = false;
             bool is_nopass = false;
-            // F2023 15.5.5.2: try non-elemental specifics before elemental ones
-            // so a matching non-elemental specific with omitted optional dummies
-            // wins over an earlier-declared elemental specific.
-            for (bool want_elemental : {false, true}) {
-                for (size_t i = 0; i < f3->n_procs && !function_found; i++) {
-                    if (ASRUtils::is_elemental(f3->m_procs[i]) != want_elemental) {
-                        continue;
-                    }
-                    bool proc_is_nopass = false;
-                    bool is_class_procedure = false;
-                    ASR::symbol_t* f4 = ASRUtils::symbol_get_past_external(f3->m_procs[i]);
-                    if (ASR::is_a<ASR::StructMethodDeclaration_t>(*f4)) {
-                        ASR::StructMethodDeclaration_t* f5 = ASR::down_cast<ASR::StructMethodDeclaration_t>(f4);
-                        f4 = ASRUtils::symbol_get_past_external(f5->m_proc);
-                        proc_is_nopass = f5->m_is_nopass;
-                        is_class_procedure = true;
-                        is_nopass = proc_is_nopass;
-                    }
-                    if (!ASR::is_a<ASR::Function_t>(*f4)) {
-                        diag.add(Diagnostic(
-                            std::string(ASRUtils::symbol_name(f4)) + " is not a function/subroutine.",
-                            Level::Error, Stage::Semantic, {
-                                Label("", {x.base.base.loc})
-                            }));
-                        throw SemanticAbort();
-                    }
-
-                    if (x.n_keywords > 0) {
-                        ASR::Function_t* f = ASR::down_cast<ASR::Function_t>(f4);
-                        diag::Diagnostics diags;
-                        Vec<ASR::call_arg_t> args_;
-                        args_.from_pointer_n_copy(al, args.p, args.size());
-                        bool is_dt_present = is_class_procedure && x.n_member > 0 && v_expr != nullptr;
-                        Vec<ASR::expr_t*> explicit_dummies;
-                        ASR::Function_t explicit_interface = make_explicit_interface(
-                            f, is_dt_present && !proc_is_nopass, f3->m_procs[i], explicit_dummies);
-                        visit_kwargs(args_, x.m_keywords, x.n_keywords,
-                                     explicit_interface.m_args, explicit_interface.n_args,
-                                     x.base.base.loc, &explicit_interface, diags);
-                        if (is_dt_present) {
-                            ASR::call_arg_t this_arg;
-                            this_arg.loc = x.m_member[0].loc;
-                            this_arg.m_value = v_expr;
-                            args_.push_front(al, this_arg);
+            // F2023 15.5.5.2p4: a reference that matches no specific of the
+            // generic is resolved with the host's generic of the same name.
+            while (true) {
+                // F2023 15.5.5.2: try non-elemental specifics before elemental ones
+                // so a matching non-elemental specific with omitted optional dummies
+                // wins over an earlier-declared elemental specific.
+                for (bool want_elemental : {false, true}) {
+                    for (size_t i = 0; i < f3->n_procs && !function_found; i++) {
+                        if (ASRUtils::is_elemental(f3->m_procs[i]) != want_elemental) {
+                            continue;
                         }
-                        if (!diags.has_error()) {
-                            if (static_cast<size_t>(ASRUtils::select_generic_procedure(args_, *f3, x.base.base.loc,
-                                [&](const std::string& msg, const Location& loc) {
-                                    diag.add(Diagnostic(
-                                        msg,
-                                        Level::Error, Stage::Semantic, {
-                                            Label("", {loc})
-                                        }));
-                                    throw SemanticAbort();
-                                }, false, is_dt_present, &pending_implicit_dummy_procedure)) == i) {
-                                function_found = true;
-                                is_nopass = proc_is_nopass;
-                                args.n = 0;
-                                if (is_dt_present) {
-                                    args.from_pointer_n_copy(al, args_.p + 1, args_.size() - 1);
-                                } else {
-                                    args.from_pointer_n_copy(al, args_.p, args_.size());
+                        bool proc_is_nopass = false;
+                        bool is_class_procedure = false;
+                        ASR::symbol_t* f4 = ASRUtils::symbol_get_past_external(f3->m_procs[i]);
+                        if (ASR::is_a<ASR::StructMethodDeclaration_t>(*f4)) {
+                            ASR::StructMethodDeclaration_t* f5 = ASR::down_cast<ASR::StructMethodDeclaration_t>(f4);
+                            f4 = ASRUtils::symbol_get_past_external(f5->m_proc);
+                            proc_is_nopass = f5->m_is_nopass;
+                            is_class_procedure = true;
+                            is_nopass = proc_is_nopass;
+                        }
+                        if (!ASR::is_a<ASR::Function_t>(*f4)) {
+                            diag.add(Diagnostic(
+                                std::string(ASRUtils::symbol_name(f4)) + " is not a function/subroutine.",
+                                Level::Error, Stage::Semantic, {
+                                    Label("", {x.base.base.loc})
+                                }));
+                            throw SemanticAbort();
+                        }
+
+                        if (x.n_keywords > 0) {
+                            ASR::Function_t* f = ASR::down_cast<ASR::Function_t>(f4);
+                            diag::Diagnostics diags;
+                            Vec<ASR::call_arg_t> args_;
+                            args_.from_pointer_n_copy(al, args.p, args.size());
+                            bool is_dt_present = is_class_procedure && x.n_member > 0 && v_expr != nullptr;
+                            Vec<ASR::expr_t*> explicit_dummies;
+                            ASR::Function_t explicit_interface = make_explicit_interface(
+                                f, is_dt_present && !proc_is_nopass, f3->m_procs[i], explicit_dummies);
+                            visit_kwargs(args_, x.m_keywords, x.n_keywords,
+                                         explicit_interface.m_args, explicit_interface.n_args,
+                                         x.base.base.loc, &explicit_interface, diags);
+                            if (is_dt_present) {
+                                ASR::call_arg_t this_arg;
+                                this_arg.loc = x.m_member[0].loc;
+                                this_arg.m_value = v_expr;
+                                args_.push_front(al, this_arg);
+                            }
+                            if (!diags.has_error()) {
+                                if (static_cast<size_t>(ASRUtils::select_generic_procedure(args_, *f3, x.base.base.loc,
+                                    [&](const std::string& msg, const Location& loc) {
+                                        diag.add(Diagnostic(
+                                            msg,
+                                            Level::Error, Stage::Semantic, {
+                                                Label("", {loc})
+                                            }));
+                                        throw SemanticAbort();
+                                    }, false, is_dt_present, &pending_implicit_dummy_procedure)) == i) {
+                                    function_found = true;
+                                    is_nopass = proc_is_nopass;
+                                    args.n = 0;
+                                    if (is_dt_present) {
+                                        args.from_pointer_n_copy(al, args_.p + 1, args_.size() - 1);
+                                    } else {
+                                        args.from_pointer_n_copy(al, args_.p, args_.size());
+                                    }
                                 }
                             }
                         }
                     }
+                    if (function_found) {
+                        break;
+                    }
                 }
-                if (function_found) {
+                if (function_found || x.n_keywords == 0 || x.n_member > 0) {
                     break;
                 }
+                ASR::symbol_t* host_sym = host_generic(original_sym,
+                    to_lower(x.m_name), false);
+                if (!host_sym) {
+                    break;
+                }
+                original_sym = host_sym;
+                f3 = ASR::down_cast<ASR::GenericProcedure_t>(
+                    ASRUtils::symbol_get_past_external(host_sym));
             }
             if (!function_found && x.n_keywords > 0) {
                 diag.add(Diagnostic(
-                    "No matching function found for the call to generic procedure, " + std::string(f3->m_name),
+                    "No matching function found for the call to generic procedure, " + generic_name,
                     Level::Error, Stage::Semantic, {
                         Label("", {x.base.base.loc})
                     }));
@@ -11854,7 +11870,8 @@ public:
                                 throw SemanticAbort();
                                 }, true, is_dt_present, &pending_implicit_dummy_procedure);
                 } else {
-                    idx = ASRUtils::select_generic_procedure(args, *p, x.base.base.loc,
+                    auto select = [&](ASR::GenericProcedure_t* gp, bool raise_error) {
+                        return ASRUtils::select_generic_procedure(args, *gp, x.base.base.loc,
                             [&](const std::string &msg, const Location &loc) {
                                 diag.add(Diagnostic(
                                     msg,
@@ -11862,7 +11879,27 @@ public:
                                         Label("",{loc})
                                     }));
                                 throw SemanticAbort();
-                                }, true, false, &pending_implicit_dummy_procedure);
+                                }, raise_error, false, &pending_implicit_dummy_procedure);
+                    };
+                    idx = select(p, false);
+                    // F2023 15.5.5.2p4: a reference that matches no specific
+                    // of the generic is resolved with the host's generic of
+                    // the same name.
+                    ASR::symbol_t* host_sym = original_sym;
+                    while (idx == -1 && (host_sym = host_generic(host_sym,
+                            sub_name, false)) != nullptr) {
+                        ASR::GenericProcedure_t* host_p =
+                            ASR::down_cast<ASR::GenericProcedure_t>(
+                                ASRUtils::symbol_get_past_external(host_sym));
+                        idx = select(host_p, false);
+                        if (idx != -1) {
+                            p = host_p;
+                            original_sym = host_sym;
+                        }
+                    }
+                    if (idx == -1) {
+                        idx = select(p, true);
+                    }
                 }
                 ASR::symbol_t* func_sym = p->m_procs[idx];
 
