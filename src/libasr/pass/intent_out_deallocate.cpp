@@ -660,6 +660,49 @@ class IntentOutDeallocateVisitor : public ASR::BaseWalkVisitor<IntentOutDealloca
         }
     }
 
+    // Default-initialize the elements of derived-type array components (that
+    // have no default of their own) of `struct_expr` and of its derived-type
+    // components: what the code generator's entry initialization of a scalar
+    // `intent(out)` dummy leaves out.
+    void emit_array_element_default_init_stmts(
+            ASR::expr_t* struct_expr,
+            ASR::Struct_t* struct_type,
+            SymbolTable* current_scope,
+            const Location& loc,
+            Vec<ASR::stmt_t*>& out_stmts) {
+        for (ASR::Struct_t* st = struct_type; st != nullptr;
+                st = st->m_parent ? ASR::down_cast<ASR::Struct_t>(
+                    ASRUtils::symbol_get_past_external(st->m_parent))
+                    : nullptr) {
+            for (auto& m : st->m_symtab->get_scope()) {
+                if (!ASR::is_a<ASR::Variable_t>(*m.second)) continue;
+                ASR::Variable_t* m_var = ASR::down_cast<ASR::Variable_t>(
+                    m.second);
+                if (m_var->m_symbolic_value != nullptr) continue;
+                ASR::Struct_t* m_struct = component_struct_type(m_var);
+                if (m_struct != nullptr &&
+                        !ASRUtils::is_class_type(m_var->m_type)) {
+                    ASR::expr_t* nested_expr = ASRUtils::EXPR(
+                        ASRUtils::getStructInstanceMember_t(al, loc,
+                            (ASR::asr_t*)struct_expr, m.second, m.second,
+                            current_scope));
+                    emit_array_element_default_init_stmts(nested_expr,
+                        m_struct, current_scope, loc, out_stmts);
+                    continue;
+                }
+                ASR::Struct_t* elem_struct = array_component_struct_type(m_var);
+                if (elem_struct != nullptr) {
+                    ASR::expr_t* arr_expr = ASRUtils::EXPR(
+                        ASRUtils::getStructInstanceMember_t(al, loc,
+                            (ASR::asr_t*)struct_expr, m.second, m.second,
+                            current_scope));
+                    emit_array_component_default_init_stmts(arr_expr,
+                        elem_struct, nullptr, current_scope, loc, out_stmts);
+                }
+            }
+        }
+    }
+
     // Whether finalizing an entity of this type emits anything: the type has
     // a final subroutine, or one of its components (or a component it
     // inherits) is of a type for which this holds.  A component whose type
@@ -1292,7 +1335,8 @@ public:
                         local_binding, call_args.p, call_args.n, var_expr,
                         false)));
             } else {
-                if (has_finalizer || entry_stmts.size() > 0) {
+                bool default_init = has_finalizer || entry_stmts.size() > 0;
+                if (default_init) {
                     // Finalization leaves the dummy with whatever its final
                     // subroutines left behind, so its default initialization
                     // is applied afterwards (F2018 8.5.10).  A component that
@@ -1302,6 +1346,10 @@ public:
                 }
                 emit_struct_cleanup_stmts(var_expr, struct_type, xx.m_symtab,
                     loc, logical_type, cleanup);
+                if (!default_init) {
+                    emit_array_element_default_init_stmts(var_expr,
+                        struct_type, xx.m_symtab, loc, cleanup);
+                }
             }
             for (size_t k = 0; k < entry_stmts.size(); k++) {
                 ASR::stmt_t* wrapped_stmt = wrap_optional_check(loc,
