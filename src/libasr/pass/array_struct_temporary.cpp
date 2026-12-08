@@ -1548,10 +1548,13 @@ bool set_allocation_size(
                     result_elem_bytes_expr = b.Mul(result_elem_bytes_expr, b.i32(char_kind));
                 }
             }
+            ASR::dimension_t* type_dims = nullptr;
+            size_t type_n_dims = ASRUtils::extract_dimensions_from_ttype(
+                bit_cast->m_type, type_dims);
             if (bit_cast->m_size) {
                 allocate_dim.m_length = bit_cast->m_size;
                 allocate_dims.push_back(al, allocate_dim);
-            } else if (ASRUtils::extract_n_dims_from_ttype(bit_cast->m_type) == 1 &&
+            } else if (type_n_dims == 1 &&
                     source_elem_bytes_expr && result_elem_bytes_expr) {
                 // ceiling(bytes of the source / bytes of one result element)
                 ASR::ttype_t* size_type = ASRUtils::expr_type(int32_one);
@@ -1566,6 +1569,10 @@ bool set_allocation_size(
                         b.i32(1));
                 allocate_dim.m_length = b.Div(b.Add(source_bytes,
                     result_minus_one), result_elem_bytes_expr);
+                allocate_dims.push_back(al, allocate_dim);
+            } else if (type_n_dims == 1 && type_dims[0].m_length) {
+                // The extent computed from the size of the source
+                allocate_dim.m_length = type_dims[0].m_length;
                 allocate_dims.push_back(al, allocate_dim);
             } else {
                 size_t mold_dims = ASRUtils::extract_n_dims_from_ttype(bit_cast->m_type);
@@ -6207,14 +6214,27 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
     }
 
     void visit_BitCast(const ASR::BitCast_t& x) {
-        ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>::visit_BitCast(x);
         ASR::BitCast_t& xx = const_cast<ASR::BitCast_t&>(x);
-        // The backend reads the bytes of the source in order, so it gets a contiguous copy
-        if( current_body != nullptr && ASRUtils::is_array(ASRUtils::expr_type(x.m_source)) &&
-                !ASRUtils::is_simply_contiguous(x.m_source) ) {
-            xx.m_source = create_and_allocate_temporary_variable_for_array(x.m_source,
-                "_transfer_source_", al, current_body, current_scope, exprs_with_target);
+        if (current_body != nullptr && ASRUtils::is_array(ASRUtils::expr_type(x.m_source))) {
+            bool needs_temp_for_type = ASRUtils::is_array(x.m_type) &&
+                !ASRUtils::is_fixed_size_array(x.m_type) &&
+                is_temporary_needed(x.m_source);
+            bool needs_contiguous_copy = !ASRUtils::is_simply_contiguous(x.m_source);
+            if (needs_temp_for_type || needs_contiguous_copy) {
+                // Evaluate the source once into a contiguous temporary: the
+                // backend reads the source bytes in order, and a runtime-sized
+                // result computes its extent from the size of the source.
+                std::vector<ASR::expr_t*> original_source = {x.m_source};
+                visit_expr(*x.m_source);
+                xx.m_source = create_and_allocate_temporary_variable_for_array(x.m_source,
+                    "_transfer_source_", al, current_body, current_scope, exprs_with_target);
+                if (ASRUtils::is_array(x.m_type) && !ASRUtils::is_fixed_size_array(x.m_type)) {
+                    xx.m_type = rebind_prepared_actuals_in_type(al, x.m_type,
+                        original_source, &xx.m_source);
+                }
+            }
         }
+        ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>::visit_BitCast(x);
     }
 
     void visit_ArrayIsContiguous(const ASR::ArrayIsContiguous_t& x) {
