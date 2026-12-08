@@ -798,7 +798,9 @@ class ASRBuilder {
                                 Vec<ASR::ttype_t*>&, ASR::ttype_t *, Vec<ASR::call_arg_t>&, int64_t, int),
                                 int index_kind = 4) {
         Vec<ASR::ttype_t*> arg_types; arg_types.reserve(al, types.size());
-        for (auto &x: types) arg_types.push_back(al, x);
+        for (auto &x: types) {
+            arg_types.push_back(al, ASRUtils::type_get_past_allocatable_pointer(x));
+        }
 
         Vec<ASR::call_arg_t> new_args; new_args.reserve(al, args.size());
         for (auto &x: args) {

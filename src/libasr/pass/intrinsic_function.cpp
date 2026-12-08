@@ -152,7 +152,11 @@ class ReplaceIntrinsicFunctions: public ASR::BaseExprReplacer<ReplaceIntrinsicFu
         Vec<ASR::ttype_t*> arg_types;
         arg_types.reserve(al, x->n_args);
         for( size_t i = 0; i < x->n_args; i++ ) {
-            arg_types.push_back(al, ASRUtils::expr_type(x->m_args[i]));
+            // Elemental intrinsics take non-allocatable, non-pointer value
+            // arguments; unwrapping here prevents Allocatable/Pointer wrappers
+            // from leaking into generated helper names and dummy types.
+            arg_types.push_back(al, ASRUtils::type_get_past_allocatable_pointer(
+                ASRUtils::expr_type(x->m_args[i])));
         }
         ASR::ttype_t* type = nullptr;
         type = ASRUtils::extract_type(x->m_type);
