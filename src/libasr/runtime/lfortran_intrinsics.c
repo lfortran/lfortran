@@ -19118,6 +19118,16 @@ LFORTRAN_API void _lfortran_file_write(int32_t unit_num, int32_t* iostat, const 
     }
 }
 
+static int64_t utf8_codepoint_count(const char *s, int64_t byte_len) {
+    int64_t count = 0;
+    for (int64_t i = 0; i < byte_len; ) {
+        int seq = utf8_sequence_length((unsigned char)s[i]);
+        i += (seq == 0 || i + seq > byte_len) ? 1 : seq;
+        count++;
+    }
+    return count;
+}
+
 LFORTRAN_API void _lfortran_string_write(lfortran_allocator_t* al, char **str_holder, bool is_allocatable, bool is_deferred,
     bool is_array_unit, int32_t char_kind, int64_t array_size, int64_t* len, int32_t* iostat, const char* format,
     int64_t format_len, ...) {
@@ -19145,9 +19155,9 @@ LFORTRAN_API void _lfortran_string_write(lfortran_allocator_t* al, char **str_ho
 
     // Detect "\b" to raise error
     if(str_len > 0 && str[0] == '\b'){
+        va_end(args);
         if(iostat == NULL){
-            str = str + 1;
-            fprintf(stderr, "%.*s", (int)str_len, str);
+            fprintf(stderr, "%.*s", (int)(str_len - 1), str + 1);
             error_exit();
         } else { // Delegate error handling to the user.
             *iostat = 11;
@@ -19155,41 +19165,46 @@ LFORTRAN_API void _lfortran_string_write(lfortran_allocator_t* al, char **str_ho
         }
     }
 
-    char *s = (char *) internal_malloc(str_len * sizeof(char) + end_len * sizeof(char) + 1);
-
-    // If format changed, we need to change the hardcoded format passed to sprintf
-    if (strcmp(format, "%s"))
-        sprintf(s, "%.*s", (int)str_len, str);
-    else
-        sprintf(s, "%.*s%.*s", (int)str_len, str, (int)end_len, end_data);
+    int32_t write_iostat = 0;
 
     // Internal WRITE must not reallocate an already-allocated target string.
     // For character array internal files, each '\n' in formatted text denotes
     // the next record (array element).
-    if (*str_holder != NULL) {
+    if (*str_holder != NULL || (!is_allocatable && !is_deferred)) {
         if (is_array_unit && array_size <= 0) {
-            if (iostat != NULL) *iostat = -1;
-            internal_free(s);
-            va_end(args);
-            return;
+            write_iostat = -1;
         } else if (is_array_unit) {
             int64_t rec = 0;
             int64_t start = 0;
-            while (rec < array_size && start <= str_len) {
+            while (start <= str_len) {
                 int64_t end = start;
                 while (end < str_len && str[end] != '\n') {
                     end++;
                 }
-                if (char_kind > 1) {
-                    // The record is UTF-8; the target holds code units.
-                    _lfortran_utf8_to_unicode(str + start, end - start,
-                        (*str_holder) + rec * (*len) * char_kind, *len, char_kind);
-                } else {
-                    _lfortran_copy_str_and_pad(
-                        (*str_holder) + rec * (*len),
-                        *len,
-                        str + start,
-                        end - start, 1);
+                if (rec >= array_size) {
+                    write_iostat = -1;
+                    break;
+                }
+                int64_t rec_byte_len = end - start;
+                int64_t rec_char_len = (char_kind > 1)
+                    ? utf8_codepoint_count(str + start, rec_byte_len)
+                    : rec_byte_len;
+                if (rec_char_len > *len) {
+                    write_iostat = -2;
+                    break;
+                }
+                if (*str_holder != NULL && *len > 0) {
+                    if (char_kind > 1) {
+                        // The record is UTF-8; the target holds code units.
+                        _lfortran_utf8_to_unicode(str + start, rec_byte_len,
+                            (*str_holder) + rec * (*len) * char_kind, *len, char_kind);
+                    } else {
+                        _lfortran_copy_str_and_pad(
+                            (*str_holder) + rec * (*len),
+                            *len,
+                            str + start,
+                            rec_byte_len, 1);
+                    }
                 }
                 rec++;
                 if (end >= str_len) {
@@ -19200,20 +19215,24 @@ LFORTRAN_API void _lfortran_string_write(lfortran_allocator_t* al, char **str_ho
 
             // Remaining records (beyond the output list) are left
             // unchanged, per the Fortran standard.
-        } else if (char_kind > 1) {
-            _lfortran_utf8_to_unicode(str, str_len, *str_holder, *len, char_kind);
         } else {
-            _lfortran_copy_str_and_pad(*str_holder, *len, str, str_len, 1);
+            int64_t str_char_len = (char_kind > 1)
+                ? utf8_codepoint_count(str, str_len)
+                : str_len;
+            if (str_char_len > *len) {
+                write_iostat = -2;
+            } else if (*str_holder != NULL && *len > 0) {
+                if (char_kind > 1) {
+                    _lfortran_utf8_to_unicode(str, str_len, *str_holder, *len, char_kind);
+                } else {
+                    _lfortran_copy_str_and_pad(*str_holder, *len, str, str_len, 1);
+                }
+            }
         }
     } else if (char_kind > 1) {
         // A deferred length kind 4 target takes one character per code point
         // of the record.
-        int64_t char_count = 0;
-        for (int64_t i = 0; i < str_len; ) {
-            int seq = utf8_sequence_length((unsigned char)str[i]);
-            i += (seq == 0 || i + seq > str_len) ? 1 : seq;
-            char_count++;
-        }
+        int64_t char_count = utf8_codepoint_count(str, str_len);
         char* decoded = (char*)internal_malloc((size_t)(char_count * char_kind + 1));
         _lfortran_utf8_to_unicode(str, str_len, decoded, char_count, char_kind);
         _lfortran_strcpy_alloc(al, str_holder, len, is_allocatable, is_deferred,
@@ -19223,10 +19242,16 @@ LFORTRAN_API void _lfortran_string_write(lfortran_allocator_t* al, char **str_ho
         _lfortran_strcpy_alloc(al, str_holder, len, is_allocatable, is_deferred, str, str_len, 1);
     }
 
-    internal_free(s);
-
     va_end(args);
-    if(iostat != NULL) *iostat = dtio_iostat;
+    int32_t final_iostat = (dtio_iostat != 0) ? dtio_iostat : write_iostat;
+    if (iostat != NULL) {
+        *iostat = final_iostat;
+    } else if (write_iostat != 0) {
+        fprintf(stderr, "Runtime Error: %s\n",
+            write_iostat == -1 ? "End of file in internal write"
+                               : "End of record in internal write");
+        error_exit();
+    }
 }
 
 // A separator was already consumed before the position the per-record
