@@ -5405,6 +5405,7 @@ RUN(NAME external_41 LABELS gfortran llvm EXTRAFILES external_41b.f90 external_4
 RUN(NAME external_42 LABELS gfortran llvm EXTRAFILES external_42c.c) # an interface-declared external as pointer target and actual argument (#18387)
 RUN(NAME external_43 LABELS gfortran llvm EXTRAFILES external_43_procs.f90) # modules defined with global procedures, used or not by the program (#17288, #17795)
 RUN(NAME external_44 LABELS gfortran llvm EXTRAFILES external_44_mod.f90 external_44_procs.f90) # a module only global procedures use, defined only in its module file (#17288)
+RUN(NAME external_45 LABELS gfortran llvm EXTRAFILES external_45_a.f90 external_45_b.f90) # a module defined with the global procedures of another file, used only by global procedures (#17288)
 RUN(NAME external_string_arg_01 LABELS gfortran llvm
     EXTRAFILES external_string_arg_01_stubs.c)
 RUN(NAME external_string_arg_02 LABELS gfortran llvm

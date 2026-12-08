@@ -2043,6 +2043,11 @@ std::set<ASR::Module_t*> local_submodules_owned_modules(const ASR::TranslationUn
 std::vector<ASR::Module_t*> modules_used_only_by_loaded_submodules(
     const ASR::TranslationUnit_t &u);
 
+// The names of the modules of `u` whose symbols `scope`, or a scope nested in
+// it, imports, and of the modules they use, directly or through others.
+std::set<std::string> imported_module_closure(const ASR::TranslationUnit_t &u,
+    SymbolTable *scope);
+
 // The modules of `u` read back from module files that the global procedures
 // and BLOCK DATA of `u`, or the modules `u` defines, use directly or through
 // other modules, and that no other object file is known to define

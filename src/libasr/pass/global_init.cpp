@@ -608,28 +608,25 @@ class GlobalInitWireVisitor {
         // Outside separate compilation, the object file of a file of global
         // procedures without a program defines the modules of that file
         // (`host_only_object`), and copies of the modules they use that only
-        // module files define (`weak_definition`). The program, compiled on its
-        // own, may not use them, and nothing then initializes them unless one
-        // of these procedures, the only way into them from such a program,
-        // does it. Each global procedure therefore first runs their
-        // initializers, in dependency order, each of which runs once however
-        // many procedures and programs call it.
+        // module files define (`weak_definition`). Modules that the object
+        // file of another such file defines (loaded `host_only_object`) are
+        // initialized there. The program, compiled on its own, may not use
+        // any of them, and nothing then initializes them unless one of these
+        // procedures, the only way into them from such a program, does it.
+        // Each global procedure therefore first runs the initializers of
+        // those of them it uses, directly or through other modules, in
+        // dependency order, each of which runs once however many procedures
+        // and programs call it.
         void wire_global_procedures(const std::vector<std::string> &module_order) {
-            std::vector<ASR::Function_t*> inits;
+            std::vector<std::pair<std::string, ASR::Function_t*>> inits;
             for (auto &name : module_order) {
                 ASR::symbol_t *sym = unit.m_symtab->get_symbol(name);
                 if (sym == nullptr || !ASR::is_a<ASR::Module_t>(*sym)) continue;
                 ASR::Module_t *m = ASR::down_cast<ASR::Module_t>(sym);
-                if (!m->m_weak_definition
-                        && (m->m_loaded_from_mod || !m->m_host_only_object)) {
-                    continue;
-                }
+                if (!m->m_weak_definition && !m->m_host_only_object) continue;
                 ASR::Function_t *fn = global_init_of(sym);
-                if (fn == nullptr || ASRUtils::get_FunctionType(fn)->m_abi
-                        == ASR::abiType::ExternalUndefined) {
-                    continue;
-                }
-                inits.push_back(fn);
+                if (fn == nullptr) continue;
+                inits.push_back({name, fn});
             }
             if (inits.empty()) return;
             for (auto &item : unit.m_symtab->get_scope()) {
@@ -640,12 +637,16 @@ class GlobalInitWireVisitor {
                             != ASR::deftypeType::Implementation) {
                     continue;
                 }
+                std::set<std::string> used = ASRUtils::imported_module_closure(
+                    unit, f->m_symtab);
                 const Location &loc = f->base.base.loc;
                 Vec<ASR::stmt_t*> body;
                 body.reserve(al, f->n_body + inits.size());
-                for (ASR::Function_t *fn : inits) {
-                    body.push_back(al, call_of(f->m_symtab, fn, loc));
+                for (auto &init : inits) {
+                    if (!used.count(init.first)) continue;
+                    body.push_back(al, call_of(f->m_symtab, init.second, loc));
                 }
+                if (body.size() == 0) continue;
                 for (size_t i = 0; i < f->n_body; i++) body.push_back(al, f->m_body[i]);
                 f->m_body = body.p;
                 f->n_body = body.size();

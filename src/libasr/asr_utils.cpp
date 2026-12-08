@@ -5660,6 +5660,15 @@ void add_imported_module_names(SymbolTable *scope, std::set<std::string> &names)
 
 } // anonymous namespace
 
+std::set<std::string> imported_module_closure(const ASR::TranslationUnit_t &u,
+        SymbolTable *scope)
+{
+    std::set<std::string> names, closure;
+    add_imported_module_names(scope, names);
+    for (auto &name : names) add_module_closure(u, name, closure);
+    return closure;
+}
+
 std::vector<ASR::Module_t*> submodule_owned_modules(const ASR::TranslationUnit_t &u,
         const ASR::Module_t &s)
 {
