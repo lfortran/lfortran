@@ -193,10 +193,17 @@ TEST_CASE("GFortran spellings -cpp and -nocpp are single options")
     CHECK(nocpp_parser.opts.no_cpp);
     CHECK(!nocpp_parser.opts.cpp);
 
-    // The vector form, as the language server passes it, is reversed
+    // The vector form takes the arguments in CLI11's reversed order
     std::vector<std::string> args = {"input.f90", "-cpp"};
     LFortranCommandLineParser vector_parser(args);
     REQUIRE_NOTHROW(vector_parser.parse());
     CHECK(vector_parser.opts.cpp);
     CHECK(!vector_parser.opts.arg_c);
+
+    // After `--` every argument is a file
+    const char *dashdash[] = {"lfortran", "--", "-cpp"};
+    LFortranCommandLineParser dashdash_parser(3, dashdash);
+    REQUIRE_NOTHROW(dashdash_parser.parse());
+    CHECK(!dashdash_parser.opts.cpp);
+    CHECK(dashdash_parser.opts.arg_files == std::vector<std::string>{"-cpp"});
 }
