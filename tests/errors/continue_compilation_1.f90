@@ -5616,3 +5616,35 @@ subroutine cc1_private_component_use()
     print *, y%cc1_pc_outer_t%hidden  ! {Error} component 'hidden' of derived type 'cc1_pc_outer_t' is private and cannot be accessed outside module 'cc1_private_component_def'
     print *, x%pub, w%k, w%inner%pub, y%c, y%cc1_pc_outer_t%k
 end subroutine
+
+! A structure constructor outside the module that defines a type must not
+! give a value to a private component of it, positionally or by keyword, nor
+! to an inherited one (C7107, #16102).
+module cc1_private_ctor_ext
+    use cc1_private_component_def
+    implicit none
+    type, extends(cc1_pc_outer_t) :: cc1_pc_ctor_child_t
+        integer :: c = 0
+    end type
+contains
+    subroutine cc1_private_ctor_ext_use()
+        type(cc1_pc_ctor_child_t) :: y
+        y = cc1_pc_ctor_child_t(inner=cc1_pc_t(), hidden=1, c=2)  ! {Error} component 'hidden' of derived type 'cc1_pc_outer_t' is private and cannot be accessed outside module 'cc1_private_component_def'
+        y = cc1_pc_ctor_child_t(1, cc1_pc_t(), 2, 3)  ! {Error} component 'hidden' of derived type 'cc1_pc_outer_t' is private and cannot be accessed outside module 'cc1_private_component_def'
+        y = cc1_pc_ctor_child_t(k=1, inner=cc1_pc_t(), c=2)
+    end subroutine
+end module
+
+subroutine cc1_private_ctor_use()
+    use cc1_private_component_def
+    implicit none
+    type(cc1_pc_t) :: x
+    type(cc1_pc_outer_t) :: w
+    x = cc1_pc_t(5)  ! {Error} component 'n' of derived type 'cc1_pc_t' is private and cannot be accessed outside module 'cc1_private_component_def'
+    x = cc1_pc_t(pub=2, n=5)  ! {Error} component 'n' of derived type 'cc1_pc_t' is private and cannot be accessed outside module 'cc1_private_component_def'
+    w = cc1_pc_outer_t(1, cc1_pc_t(), 2)  ! {Error} component 'hidden' of derived type 'cc1_pc_outer_t' is private and cannot be accessed outside module 'cc1_private_component_def'
+    x = cc1_pc_t()
+    x = cc1_pc_t(pub=2)
+    w = cc1_pc_outer_t(k=1, inner=cc1_pc_t(pub=3))
+    print *, x%pub, w%k
+end subroutine

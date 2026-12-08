@@ -17654,6 +17654,35 @@ public:
         return args[first_extra].m_end->base.loc;
     }
 
+    // F2018 C7107: each component given a value in a structure constructor
+    // must be accessible where the constructor is. `args[i]` gives the value
+    // of `members[first_member + i]`.
+    void check_constructor_components_accessible(AST::fnarg_t* args, size_t n,
+            const std::vector<ASR::symbol_t*>& members, size_t first_member = 0) {
+        for (size_t i = 0; i < n && first_member + i < members.size(); i++) {
+            ASR::symbol_t* member = members[first_member + i];
+            if (member != nullptr) {
+                check_component_accessible(member, args[i].m_end != nullptr
+                    ? args[i].m_end->base.loc : args[i].loc);
+            }
+        }
+    }
+
+    // The keyword arguments of a structure constructor for the components
+    // `members` (a parent component keyword names none of them).
+    void check_constructor_components_accessible(AST::keyword_t* kwargs,
+            size_t n, const std::vector<ASR::symbol_t*>& members) {
+        for (size_t i = 0; i < n; i++) {
+            std::string name = to_lower(kwargs[i].m_arg);
+            for (ASR::symbol_t* member : members) {
+                if (member != nullptr && name == ASRUtils::symbol_name(member)) {
+                    check_component_accessible(member, kwargs[i].m_value->base.loc);
+                    break;
+                }
+            }
+        }
+    }
+
     ASR::asr_t* create_DerivedTypeConstructor(const AST::FuncCallOrArray_t& x,
             ASR::symbol_t *v, bool is_const = false) {
         const Location& loc = x.base.base.loc;
@@ -17694,6 +17723,7 @@ public:
             visit_struct_constructor_args(x.m_args, x.n_args, kind_members, vals, null_args);
         } else if (is_pdt || x.n_args == 0) {
             visit_struct_constructor_args(x.m_args, x.n_args, info.members, vals, null_args);
+            check_constructor_components_accessible(x.m_args, x.n_args, info.members);
         } else {
             // The first argument of an extended type may give a whole
             // ancestor, so the arguments after it give the components from
@@ -17710,6 +17740,13 @@ public:
             std::vector<NullReference> rest_null_args;
             visit_struct_constructor_args(x.m_args + 1, n_rest, info.members,
                 rest_vals, rest_null_args, n_given);
+            // A first argument that gives a whole ancestor is the parent
+            // component, which has the accessibility of the parent type.
+            if (n_given == 1) {
+                check_constructor_components_accessible(x.m_args, 1, info.members);
+            }
+            check_constructor_components_accessible(x.m_args + 1, n_rest,
+                info.members, n_given);
             for (size_t i = 0; i < rest_vals.size(); i++) {
                 vals.push_back(al, rest_vals[i]);
                 null_args.push_back(rest_null_args[i]);
@@ -17727,6 +17764,8 @@ public:
             std::vector<NullReference> component_null_args;
             visit_struct_constructor_args(x.m_subargs, x.n_subargs, component_members,
                 components, component_null_args);
+            check_constructor_components_accessible(x.m_subargs, x.n_subargs,
+                component_members);
             Vec<ASR::call_arg_t> combined;
             combined.reserve(al, info.members.size());
             std::vector<NullReference> combined_null_args(info.members.size(),
@@ -17752,6 +17791,8 @@ public:
             vals = combined;
             null_args = combined_null_args;
         }
+        check_constructor_components_accessible(x.m_keywords, x.n_keywords,
+            info.members);
         if (is_pdt) {
             visit_kwargs(vals, x.m_keywords, x.n_keywords, loc, v, diag, false, false,
                 &null_args);
