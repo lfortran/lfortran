@@ -4339,6 +4339,7 @@ RUN(NAME string_124 LABELS gfortran llvm) # module character array initialized w
 RUN(NAME string_125 LABELS gfortran llvm) # no leak of a long fixed-length character function result (#6444)
 RUN(NAME string_126 LABELS gfortran llvm wasm) # character concatenation in WASM backend (#20080)
 RUN(NAME string_127 LABELS gfortran llvm) # negative character length in function result clamps to zero (#15234)
+RUN(NAME string_128 LABELS gfortran llvm) # negative character length in automatic variables clamps to zero (#15234)
 RUN(NAME string_compare_01 LABELS gfortran llvm)
 RUN(NAME string_array_concat_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME string_array_concat_02 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
