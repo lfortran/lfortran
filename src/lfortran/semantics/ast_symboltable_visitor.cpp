@@ -1861,6 +1861,8 @@ public:
             current_scope->add_symbol("entry__lcompilers", entry_lcompilers_sym);
         }
 
+        std::vector<std::string> current_procedure_args_copy = current_procedure_args;
+        current_procedure_args.clear();
         bool has_alternate_returns = false;
         for (auto it: vector_args) {
             char *arg = it.m_arg;
@@ -1924,6 +1926,37 @@ public:
             func_deps.push_back(al, s2c(al, itr));
         }
 
+        // Rebind Var references inside duplicated array dimension expressions
+        // from old_scope to current_scope before building FunctionType_t so
+        // FunctionParam indices are computed against current_scope's arguments.
+        struct RebindEntryDimVars : public ASR::BaseWalkVisitor<RebindEntryDimVars> {
+            SymbolTable *old_scope;
+            SymbolTable *new_scope;
+            RebindEntryDimVars(SymbolTable *old_s, SymbolTable *new_s)
+                : old_scope(old_s), new_scope(new_s) {}
+            void visit_Var(const ASR::Var_t &x) {
+                ASR::Var_t &v = const_cast<ASR::Var_t&>(x);
+                if (v.m_v && ASRUtils::symbol_parent_symtab(v.m_v) == old_scope) {
+                    std::string name = ASRUtils::symbol_name(v.m_v);
+                    if (ASR::symbol_t *s = new_scope->resolve_symbol(name)) {
+                        v.m_v = s;
+                    }
+                }
+            }
+        };
+        RebindEntryDimVars rebind_dims(old_scope, current_scope);
+        for (auto &item: current_scope->get_scope()) {
+            if (ASR::is_a<ASR::Variable_t>(*item.second)) {
+                ASR::Variable_t* var = ASR::down_cast<ASR::Variable_t>(item.second);
+                if (var->m_type) {
+                    rebind_dims.visit_ttype(*var->m_type);
+                }
+                if (std::find(current_procedure_args.begin(), current_procedure_args.end(), item.first) != current_procedure_args.end()) {
+                    var->m_intent = ASR::intentType::Unspecified;
+                }
+            }
+        }
+
         // An entry returns its own result variable; the master takes them all as arguments.
         ASR::expr_t* return_var_expr = nullptr;
         for (auto &name: result_names) {
@@ -1959,30 +1992,6 @@ public:
             if (ASR::is_a<ASR::Function_t>(*item.second)) {
                 ASR::Function_t* func = ASR::down_cast<ASR::Function_t>(current_scope->resolve_symbol(item.first));
                 update_duplicated_nodes(al, func->m_symtab);
-            } else if (ASR::is_a<ASR::Variable_t>(*item.second)) {
-                ASR::Variable_t* var = ASR::down_cast<ASR::Variable_t>(current_scope->resolve_symbol(item.first));
-                ASR::ttype_t* var_type = var->m_type;
-                if (var_type->type == ASR::ttypeType::Array) {
-                    ASR::Array_t* arr_type = ASR::down_cast<ASR::Array_t>(var_type);
-                    for (size_t i = 0; i < arr_type->n_dims; i++) {
-                        ASR::dimension_t dim = arr_type->m_dims[i];
-                        ASR::expr_t* dim_length = dim.m_length;
-                        if (dim_length && ASR::is_a<ASR::Var_t>(*dim_length)) {
-                            ASR::Var_t* dim_length_var = ASR::down_cast<ASR::Var_t>(dim_length);
-                            ASR::symbol_t* dim_length_sym = dim_length_var->m_v;
-                            std::string dim_length_sym_name = ASRUtils::symbol_name(dim_length_sym);
-                            ASR::symbol_t* dim_length_sym_in_scope = current_scope->resolve_symbol(dim_length_sym_name);
-                            if (dim_length_sym_in_scope) {
-                                dim_length_var->m_v = dim_length_sym_in_scope;
-                            }
-                        }
-                    }
-                }
-                // check if variable is in current current_procedure_args
-                if (std::find(current_procedure_args.begin(), current_procedure_args.end(), item.first) != current_procedure_args.end()) {
-                    // if yes, then make var->m_intent = ASR::intentType::Unspecified
-                    var->m_intent = ASR::intentType::Unspecified;
-                }
             }
         }
 
@@ -2000,7 +2009,7 @@ public:
         current_scope = old_scope;
         current_function_dependencies = current_function_dependencies_copy;
         external_procedures = copy_external_procedure;
-        current_procedure_args.clear();
+        current_procedure_args = current_procedure_args_copy;
     }
 
     static void remove_unused_assumed_length_locals(SymbolTable *scope) {

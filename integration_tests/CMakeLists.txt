@@ -6259,6 +6259,8 @@ RUN(NAME entry_32 LABELS gfortran llvm) # an ENTRY called through an interface b
 RUN(NAME entry_33 LABELS gfortran llvm) # an ENTRY as pointer target and actual argument (#18387)
 RUN(NAME entry_34 LABELS gfortran llvm EXTRA_ARGS --implicit-typing) # IMPLICIT typing in subprograms with ENTRY (#19870)
 RUN(NAME entry_35 LABELS gfortran llvm EXTRA_ARGS --implicit-interface)
+RUN(NAME entry_assumed_size_01 LABELS gfortran llvm) # assumed-size ENTRY-only dummies with explicit interfaces and modules (#17785)
+RUN(NAME entry_assumed_size_02 LABELS gfortran llvm EXTRA_ARGS --implicit-interface) # assumed-size ENTRY-only dummies with implicit interfaces (#17785)
 
 RUN(NAME character_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc fortran)
 RUN(NAME character_02 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)

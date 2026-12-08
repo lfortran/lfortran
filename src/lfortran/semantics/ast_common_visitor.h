@@ -2694,6 +2694,20 @@ public:
     // `current_procedure_args`, they are known before it, see
     // `cell_procedure_for_declaration()`.
     std::vector<std::string> current_entry_args;
+
+    bool is_current_procedure_arg(const std::string &name) const {
+        return std::find(current_procedure_args.begin(),
+            current_procedure_args.end(), name) != current_procedure_args.end();
+    }
+
+    bool is_current_entry_arg(const std::string &name) const {
+        return !is_derived_type && std::find(current_entry_args.begin(),
+            current_entry_args.end(), name) != current_entry_args.end();
+    }
+
+    bool is_current_dummy_arg(const std::string &name) const {
+        return is_current_procedure_arg(name) || is_current_entry_arg(name);
+    }
     // The result name and its declaring function scope are available before
     // the function's ASR owner and return variable have been constructed.
     std::string current_procedure_result;
@@ -4417,8 +4431,7 @@ public:
 
     void dimension_variable(AST::var_sym_t const & s, const Location& loc) {
 	std::string sym = to_lower(s.m_name);
-	bool is_proc_arg = (std::find(current_procedure_args.begin(),
-	    current_procedure_args.end(), sym) != current_procedure_args.end());
+	bool is_dummy_arg = is_current_dummy_arg(sym);
 	ASR::symbol_t *get_sym = current_scope->get_symbol(sym);
 	// get actual variable from SymTab, not the current line
 	if (get_sym == nullptr) {
@@ -4431,7 +4444,7 @@ public:
 	    }
 	    if (typ != nullptr) {
 		ASR::intentType intent;
-		if (is_proc_arg) {
+		if (is_dummy_arg) {
 		    intent = ASRUtils::intent_unspecified;
 		} else {
 		    intent = ASRUtils::intent_local;
@@ -4441,7 +4454,7 @@ public:
 		if (symbols_having_only_attributes_without_type.find(sym) == symbols_having_only_attributes_without_type.end()) {
 	            ASR::intentType intent;
 	            ASR::abiType abi;
-	            if (is_proc_arg) {
+	            if (is_dummy_arg) {
 	                intent = ASRUtils::intent_unspecified;
 	                abi = current_procedure_abi_type;
 	            } else {
@@ -4469,7 +4482,7 @@ public:
                 is_char_type = ASR::is_a<ASR::String_t>(*v->m_type);
             }
 	    process_dims(al, dims, s.m_dim, s.n_dim, is_compile_time, is_char_type,
-	                 is_proc_arg, s.m_name);
+	                 is_dummy_arg, s.m_name);
 
 	    bool is_star_dimension = false;
 
@@ -4503,11 +4516,11 @@ public:
 		            diag::Label("", {s.loc})}));
 		    throw SemanticAbort();
 		}
-		ASR::abiType abi = is_proc_arg ? current_procedure_abi_type
-		                               : ASR::abiType::Source;
+		ASR::abiType abi = is_dummy_arg ? current_procedure_abi_type
+		                                : ASR::abiType::Source;
 	        if (!ASRUtils::ttype_set_dimensions(&(v->m_type), dims.data(),
 	                                            dims.size(), al,
-	                                            abi, is_proc_arg,
+	                                            abi, is_dummy_arg,
 	                                            is_star_dimension)) {
 	            diag.add(Diagnostic(
 			         "Cannot set dimension for variable of non-numerical type",
@@ -4523,10 +4536,10 @@ public:
 	            	v->m_dependencies = variable_dependencies_vec.p;
 	            	v->n_dependencies = variable_dependencies_vec.size();
             } else {
-		ASR::abiType abi = is_proc_arg ? current_procedure_abi_type
-		                               : ASR::abiType::Source;
+		ASR::abiType abi = is_dummy_arg ? current_procedure_abi_type
+		                                : ASR::abiType::Source;
                 v->m_type = ASRUtils::make_Array_t_util(al, loc, nullptr,
-                    dims.p, dims.size(), abi, is_proc_arg,
+                    dims.p, dims.size(), abi, is_dummy_arg,
                     ASR::array_physical_typeType::DescriptorArray, false,
                     is_star_dimension);
                 symbols_having_only_attributes_without_type[sym] = get_sym;
@@ -4694,8 +4707,7 @@ public:
         if (var->m_intent != ASRUtils::intent_local) {
             return false;
         }
-        if (std::find(current_procedure_args.begin(), current_procedure_args.end(),
-                to_lower(std::string(var->m_name))) != current_procedure_args.end()) {
+        if (is_current_dummy_arg(to_lower(std::string(var->m_name)))) {
             return false;
         }
         // A variable in a common block is a permitted primary.
@@ -11802,9 +11814,7 @@ public:
                         AST::var_sym_t* s = &x.m_syms[j];
                         std::string sym = to_lower(s->m_name);
                         // Check if intent is used on a non-argument variable
-                        bool is_argument = std::find(current_procedure_args.begin(),
-                                current_procedure_args.end(), sym) !=
-                                current_procedure_args.end();
+                        bool is_argument = is_current_dummy_arg(sym);
                         if (!is_argument) {
                             diag.add(Diagnostic(
                                 "Intent attribute can only be applied to procedure arguments",
@@ -12102,16 +12112,9 @@ public:
                         }
                     }
                 }
-                ASR::intentType s_intent;
-                bool is_argument = false;
-                if (std::find(current_procedure_args.begin(),
-                        current_procedure_args.end(), to_lower(s.m_name)) !=
-                        current_procedure_args.end()) {
-                    s_intent = ASRUtils::intent_unspecified;
-                    is_argument = true;
-                } else {
-                    s_intent = ASRUtils::intent_local;
-                }
+                bool is_argument = is_current_dummy_arg(to_lower(s.m_name));
+                ASR::intentType s_intent = is_argument
+                    ? ASRUtils::intent_unspecified : ASRUtils::intent_local;
                 ASR::abiType s_abi = (is_argument || is_procedure_result(s.m_name))
                     ? current_procedure_abi_type : ASR::abiType::Source;
                 Vec<ASR::dimension_t> dims;
@@ -12430,7 +12433,7 @@ public:
                     for(size_t i=0; i<s.n_dim; i++) {
                         if (s.m_dim[i].m_end_star== AST::dimension_typeType::AssumedRank) is_assumed_rank = true;
                     }
-                    if (is_assumed_rank && s_intent == ASRUtils::intent_local ) {
+                    if (is_assumed_rank && !is_argument) {
                         diag.semantic_error_label("Assumed-rank variable '" + std::string(s.m_name) + "' must be a dummy argument.",
                             {s.loc},
                             "");
