@@ -17983,23 +17983,24 @@ static void process_fmt_items_read(InputSource *inputSource,
             continue;
         }
         bool negative_scale_factor = false;
-        if (fmt_pos < fmt_len && fmt[fmt_pos] == '-') {
-            negative_scale_factor = true;
+        if (fmt_pos < fmt_len && (fmt[fmt_pos] == '-' || fmt[fmt_pos] == '+')) {
+            negative_scale_factor = (fmt[fmt_pos] == '-');
             fmt_pos++;
             repeat_count = 0;
-            bool has_negative_repeat_count = false;
+            bool has_signed_repeat_count = false;
             while (fmt_pos < fmt_len && isdigit((unsigned char)fmt[fmt_pos])) {
-                has_negative_repeat_count = true;
+                has_signed_repeat_count = true;
                 repeat_count = repeat_count * 10 + (fmt[fmt_pos] - '0');
                 fmt_pos++;
             }
-            if (!has_negative_repeat_count) repeat_count = 1;
+            if (!has_signed_repeat_count) repeat_count = 1;
         }
+        if (fmt_pos >= fmt_len) break;
         char spec = toupper(fmt[fmt_pos++]);
         if (spec == 'P') {
             *scale_factor = repeat_count;
             if (negative_scale_factor) *scale_factor = -(*scale_factor);
-            repeat_count = 1;
+            continue;
         }
         
         // DC / DP switch the decimal edit mode from this point in the format

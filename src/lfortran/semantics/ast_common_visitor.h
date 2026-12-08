@@ -1787,10 +1787,22 @@ inline void validate_format_string(const std::string& fmt_str, const Location& l
             i++;
             size_t j = i;
             while (j < content.length() && std::isspace(content[j])) j++;
-            
-            if (j < content.length()) {
-                char next = std::toupper(content[j]);
-                if (next == 'F' || next == 'E' || next == 'D' || next == 'G') {
+            // F2018 13.2.1 (R1303 / C1302): the comma may be omitted between a P
+            // edit descriptor and an immediately following F, E, EN, ES, EX, D,
+            // or G edit descriptor, possibly preceded by a repeat specification.
+            size_t peek = j;
+            while (peek < content.length() && std::isdigit(content[peek])) peek++;
+            while (peek < content.length() && std::isspace(content[peek])) peek++;
+            if (peek < content.length()) {
+                char next = std::toupper(content[peek]);
+                bool is_p_comma_optional = (next == 'F' || next == 'E' || next == 'G');
+                if (next == 'D') {
+                    size_t k = peek + 1;
+                    while (k < content.length() && std::isspace(content[k])) k++;
+                    char d_next = (k < content.length()) ? std::toupper(content[k]) : '\0';
+                    is_p_comma_optional = (d_next != 'T' && d_next != 'C' && d_next != 'P');
+                }
+                if (is_p_comma_optional) {
                     prev_desc = DescType::NONE;
                     i = j;
                     continue;
