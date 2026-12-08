@@ -2303,6 +2303,9 @@ void load_dependent_submodules(Allocator &al, SymbolTable *symtab,
                                const std::function<void (const std::string &, const Location &)> err,
                                LCompilers::LocationManager &lm);
 
+std::vector<std::filesystem::path> get_mod_files_dirs(
+    const LCompilers::PassOptions &pass_options);
+
 Result<ASR::TranslationUnit_t*, ErrorMessage> find_and_load_module(Allocator &al, const std::string &msym,
                                                 SymbolTable &symtab, bool intrinsic,
                                                 LCompilers::PassOptions& pass_options,
