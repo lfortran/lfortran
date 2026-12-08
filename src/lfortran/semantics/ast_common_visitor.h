@@ -28407,7 +28407,7 @@ public:
                             diag::Diagnostics diags;
 
                             Vec<ASR::call_arg_t> args_copy;
-                            args_copy.reserve(al, args.size() + x.n_keywords + (is_class_procedure && !is_nopass ? 1 : 0));
+                            args_copy.reserve(al, args.size() + x.n_keywords + (is_class_procedure ? 1 : 0));
                             for( size_t j = 0; j < args.size(); j++ ) {
                                 args_copy.push_back(al, args[j]);
                             }
@@ -28418,8 +28418,12 @@ public:
                             visit_kwargs(args_copy, x.m_keywords, x.n_keywords,
                                 explicit_interface.m_args, explicit_interface.n_args,
                                 x.base.base.loc, &explicit_interface, diags);
-                            // Add 'this' if type-bound and not nopass
-                            if (has_passed_object) {
+                            // Add the object of a type-bound call, also for a
+                            // nopass specific: like a positional call, the
+                            // arguments start with it, and the selection and
+                            // the call drop it for a nopass specific.
+                            bool is_dt_present = is_class_procedure && x.n_member >= 1;
+                            if (is_dt_present) {
                                 ASR::call_arg_t this_arg;
                                 this_arg.loc = v_expr->base.loc;
                                 this_arg.m_value = v_expr;
@@ -28428,13 +28432,13 @@ public:
                             if( diags.has_error() ) {
                                 continue ;
                             }
-                            scalarize_ieee_support_inquiry_args(f2, args_copy);
+                            scalarize_ieee_support_inquiry_args(f2, args_copy, is_dt_present);
                             int idx = ASRUtils::select_generic_procedure(args_copy, *gp, x.base.base.loc,
                                             [&](const std::string &msg, const Location &loc) {
                                                     diag.add(Diagnostic(msg, Level::Error, Stage::Semantic, {Label("", {loc})}));
                                                     throw SemanticAbort();
                                                 },
-                                            false, has_passed_object, &pending_implicit_dummy_procedure);
+                                            false, is_dt_present, &pending_implicit_dummy_procedure);
                             if( idx == i ) {
                                 function_found = true;
                                 args.n = 0;
