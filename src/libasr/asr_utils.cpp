@@ -16923,6 +16923,49 @@ void order_select_type_guards(ASR::type_stmt_t **guards, size_t n) {
         });
 }
 
+std::string get_unit_ID(const ASR::TranslationUnit_t &unit) {
+    // The kind and the name of each defined entity, in the order of the names
+    // in the symbol table
+    std::string entities;
+    for (auto &item : unit.m_symtab->get_scope()) {
+        ASR::symbol_t *sym = item.second;
+        if (ASR::is_a<ASR::Module_t>(*sym)) {
+            ASR::Module_t *m = ASR::down_cast<ASR::Module_t>(sym);
+            if (!m->m_loaded_from_mod && !m->m_intrinsic) {
+                entities += std::string("module ")
+                    + (m->m_parent_module ? m->m_parent_module : "") + ":"
+                    + m->m_name + '\0';
+            }
+        } else if (ASR::is_a<ASR::Program_t>(*sym)) {
+            entities += std::string("program ") + symbol_name(sym) + '\0';
+        } else if (ASR::is_a<ASR::BlockData_t>(*sym)) {
+            entities += std::string("block data ") + symbol_name(sym) + '\0';
+        } else if (ASR::is_a<ASR::Function_t>(*sym)) {
+            ASR::FunctionType_t *type = get_FunctionType(
+                ASR::down_cast<ASR::Function_t>(sym));
+            if (type->m_deftype == ASR::deftypeType::Implementation) {
+                entities += std::string("procedure ") + symbol_name(sym)
+                    + ":" + (type->m_bindc_name ? type->m_bindc_name : "")
+                    + '\0';
+            }
+        }
+    }
+    // 64-bit FNV-1a
+    uint64_t hash = 14695981039346656037ULL;
+    for (unsigned char c : entities) {
+        hash ^= c;
+        hash *= 1099511628211ULL;
+    }
+    const std::string digits =
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+    std::string id;
+    for (int i = 0; i < 11; i++) {
+        id += digits[hash % digits.size()];
+        hash /= digits.size();
+    }
+    return id;
+}
+
 } // namespace ASRUtils
 
 

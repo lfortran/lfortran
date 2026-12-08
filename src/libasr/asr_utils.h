@@ -140,6 +140,14 @@ bool is_iso_c_null_symbol(SymbolTable* scope, ASR::symbol_t* sym);
 bool is_iso_c_ptr_type_symbol(SymbolTable* scope, ASR::symbol_t* sym);
 bool is_iso_c_funptr_type_symbol(SymbolTable* scope, ASR::symbol_t* sym);
 bool is_iso_fortran_env_team_type_symbol(SymbolTable* scope, ASR::symbol_t* sym);
+
+// An ID of the translation unit `unit`, derived from the global identifiers
+// of the entities that it defines: its modules and submodules, programs,
+// block data and external procedures. These are unique in a program, so
+// every unit of a program gets a different ID, and compiling the same source
+// again gives the same ID.
+std::string get_unit_ID(const ASR::TranslationUnit_t &unit);
+
 ASR::cptr_kindType cptr_kind_from_type_declaration(SymbolTable* scope,
         ASR::symbol_t* type_decl);
 ASR::ttype_t* make_cptr_type(Allocator& al, const Location& loc,

@@ -97,7 +97,6 @@
 #define MAGENTA "\033[35m"   // Magenta for 'File reading' and 'Src -> ASR'
 #define RED        "\033[31m"   // Red for 'Time taken by pass' and 'ASR -> ASR passes'
 
-extern std::string lcompilers_unique_ID_separate_compilation;   // Used in naming unique symbols during separate compilation
 extern std::string lcompilers_commandline_options;
 
 namespace {
@@ -128,38 +127,6 @@ LCompilers::TempDir temp_dir(TEMP_DIR_PREFIX);
 // the source files (`<name>.o`, `<name>.o.c`, ...): no source file can then
 // replace one of them
 constexpr const char *TEMP_LINK_DIR = "link";
-
-// The unique ID of the compilation unit being compiled.
-// Used in naming unique symbols during separate compilation.
-std::string LCOMPILERS_UNIQUE_ID = LCompilers::get_unique_ID();
-
-// Derives the unit ID from the source file, so that compiling the same file
-// again gives the same symbol names, modfile and object file, while the
-// symbols that every unit generates still differ between the units of a
-// program. The macro definitions are part of it, since one file can be
-// compiled into several units that differ only in them.
-void set_unit_ID(const std::string &infile,
-        const CompilerOptions &compiler_options) {
-    if (!compiler_options.separate_compilation
-            && !compiler_options.generate_code_for_global_procedures) {
-        lcompilers_unique_ID_separate_compilation = "";
-        return;
-    }
-    std::string data = std::filesystem::path(infile).filename().string();
-    data += '\0';
-    std::string input;
-    if (read_file(infile, input)) {
-        data += input;
-    }
-    for (const LCompilers::CPreprocessorMacroOption &option
-            : compiler_options.c_preprocessor_macro_options) {
-        data += '\0';
-        data += option.undefine ? "-U" : "-D";
-        data += option.text;
-    }
-    LCOMPILERS_UNIQUE_ID = LCompilers::get_content_ID(data);
-    lcompilers_unique_ID_separate_compilation = LCOMPILERS_UNIQUE_ID;
-}
 
 void print_one_component(std::string component) {
     std::istringstream ss(component);
@@ -1384,7 +1351,6 @@ int compile_src_to_object_file(const std::string &infile,
             asr_text_allocator, fe, lm, diagnostics,
             from_asr && found_main != nullptr);
     t2 = std::chrono::high_resolution_clock::now();
-    lcompilers_unique_ID_separate_compilation = compiler_options.separate_compilation ? LCOMPILERS_UNIQUE_ID : "";
 
     time_src_to_asr = std::chrono::duration_cast<std::chrono::microseconds>(t2 - t1).count();
     std::cerr << diagnostics.render(lm, compiler_options);
@@ -3056,10 +3022,6 @@ int main_app(int argc, char *argv[]) {
         }
     }
 
-    lcompilers_unique_ID_separate_compilation = ( parser.opts.compiler_options.separate_compilation || compiler_options.generate_code_for_global_procedures ) ? LCOMPILERS_UNIQUE_ID : "";
-    if (opts.arg_files.size() > 0) {
-        set_unit_ID(opts.arg_file, compiler_options);
-    }
     if (parser.opts.compiler_options.separate_compilation) {
         compiler_options.po.intrinsic_symbols_mangling = true;
         compiler_options.po.intrinsic_module_name_mangling = true;
@@ -3440,7 +3402,6 @@ int main_app(int argc, char *argv[]) {
         };
         std::string tmp_o;
         if (opts.from_asr && arg_file == opts.arg_file) {
-            set_unit_ID(arg_file, compiler_options);
             any_asr_src = true;
             tmp_o = temp_object_file();
 #ifdef HAVE_LFORTRAN_LLVM
@@ -3455,7 +3416,6 @@ int main_app(int argc, char *argv[]) {
 #endif
         } else if (endswith(arg_file, ".f90") || endswith(arg_file, ".f") ||
             endswith(arg_file, ".F90") || endswith(arg_file, ".F")) {
-            set_unit_ID(arg_file, compiler_options);
             any_fortran_src = true;
             if (backend == Backend::x86) {
                 return compile_to_binary_x86(arg_file, outfile,

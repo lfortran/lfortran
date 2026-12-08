@@ -7355,6 +7355,23 @@ RUN(NAME separate_compilation_78 LABELS gfortran llvm EXTRAFILES separate_compil
 RUN(NAME separate_compilation_79 LABELS gfortran llvm EXTRAFILES separate_compilation_79a.f90 separate_compilation_79b.f90 EXTRA_ARGS --separate-compilation --mangle-underscore) # helpers for the declarations of a used module's procedure in two object files link (#19708)
 RUN(NAME separate_compilation_80 LABELS gfortran llvm EXTRAFILES separate_compilation_80a.f90) # reload modfile with imported stat=/errmsg= in deallocate (#20002)
 RUN(NAME separate_compilation_81 LABELS gfortran llvm EXTRAFILES separate_compilation_81a.f90 EXTRA_ARGS --separate-compilation --fast) # local PARAMETER in .mod procedure under --separate-compilation --fast (#19964)
+RUN(NAME separate_compilation_84 LABELS gfortran llvm EXTRAFILES separate_compilation_84a.f90 separate_compilation_84b.f90 EXTRA_ARGS --separate-compilation) # getters and intrinsic implementations generated in several object files link (#17332)
+RUN(NAME separate_compilation_85 LABELS gfortran llvm EXTRAFILES separate_compilation_85a.f90 separate_compilation_85b.f90 separate_compilation_85c.f90 EXTRA_ARGS --separate-compilation) # same modfiles and object files every compilation (#17332)
+# Compiles the sources of separate_compilation_85 twice and compares the
+# modfiles and object files, which are LFortran's own.
+list(APPEND LFORTRAN_REGISTERED_TESTS separate_compilation_85_deterministic)
+if (LFORTRAN_BACKEND STREQUAL "llvm" AND NOT LFORTRAN_SMOKE
+        AND NOT "separate_compilation_85_deterministic" IN_LIST LFORTRAN_EXCLUDE_TESTS)
+    add_test(NAME separate_compilation_85_deterministic
+        COMMAND ${CMAKE_COMMAND}
+            -DCOMPILER=lfortran
+            -DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}
+            -DWORKDIR=${CMAKE_CURRENT_BINARY_DIR}/separate_compilation_85_deterministic
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/separate_compilation_85.cmake)
+    set_tests_properties(separate_compilation_85_deterministic PROPERTIES
+        LABELS "llvm"
+        WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+endif()
 
 RUN(NAME no_explicit_return_type_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc
     EXTRA_ARGS --implicit-typing)

@@ -4,6 +4,7 @@
 #include <iostream>
 
 #include <libasr/asr.h>
+#include <libasr/asr_utils.h>
 #include <libasr/string_utils.h>
 #include <libasr/alloc.h>
 
@@ -121,6 +122,31 @@ namespace LCompilers {
         unsigned when = RunAlways;
     };
 
+    // Sets the ID of the translation unit whose passes run, for as long as
+    // they run. Under separate compilation the symbols that the passes
+    // generate are named with it; the symbols of the semantics, which a
+    // modfile stores, never are, so compiling a source twice gives the same
+    // modfile, object file and names.
+    class UnitIDScope {
+        std::string saved_ID;
+
+        public:
+        UnitIDScope(const ASR::TranslationUnit_t &unit,
+                const PassOptions &pass_options)
+                : saved_ID(lcompilers_unique_ID_separate_compilation) {
+            lcompilers_unique_ID_separate_compilation
+                = pass_options.separate_compilation
+                    ? ASRUtils::get_unit_ID(unit) : "";
+        }
+
+        ~UnitIDScope() {
+            lcompilers_unique_ID_separate_compilation = saved_ID;
+        }
+
+        UnitIDScope(const UnitIDScope &) = delete;
+        UnitIDScope &operator=(const UnitIDScope &) = delete;
+    };
+
     class PassManager {
         private:
 
@@ -222,6 +248,7 @@ namespace LCompilers {
                            std::vector<std::string>& passes, PassOptions &pass_options,
                            diag::Diagnostics &diagnostics,
                            double &cummulative_time_taken_by_passes_in_microseconds) {
+            UnitIDScope unit_ID_scope(*asr, pass_options);
             pass_options.diagnostics = &diagnostics;
             if (pass_options.pass_cumulative) {
                 passes = cumulative_passes(passes);

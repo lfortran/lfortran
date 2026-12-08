@@ -7664,18 +7664,11 @@ llvm = true
 options = "-c --separate-compilation"
 extrafiles = "../integration_tests/modules_99_m1.f90"
 
-# The names that carry the ID of the compilation unit are the same in every
-# compilation of a file (#17332).
+# The semantics names the symbols that a modfile stores without the ID of the
+# compilation unit, so they are the same in every compilation (#17332).
 [[test]]
 filename = "separate_compilation_unit_id_01.f90"
 asr = true
-options = "--separate-compilation"
-
-# The name of a compiler-generated function does not depend on where the
-# compiler allocated its symbol table (#17332).
-[[test]]
-filename = "separate_compilation_unit_id_02.f90"
-llvm = true
 options = "--separate-compilation"
 
 [[test]]
