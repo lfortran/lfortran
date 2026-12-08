@@ -5682,6 +5682,173 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
     }
 
     template <typename T>
+    void rebind_and_simplify_call_arg_cast_dims(T& xx) {
+        if (!current_scope || !current_body || inside_where) {
+            return;
+        }
+        ASR::symbol_t* callee = ASRUtils::symbol_get_past_external(xx.m_name);
+        ASR::FunctionType_t* func_type = nullptr;
+        if (ASR::is_a<ASR::Function_t>(*callee) ||
+            ASR::is_a<ASR::StructMethodDeclaration_t>(*callee) ||
+            ASR::is_a<ASR::Variable_t>(*callee)) {
+            if (ASR::Function_t* func = ASRUtils::get_function(callee)) {
+                func_type = ASRUtils::get_FunctionType(*func);
+            }
+        }
+
+        for (size_t i = 0; i < xx.n_args; i++) {
+            if (!xx.m_args[i].m_value ||
+                !ASR::is_a<ASR::ArrayPhysicalCast_t>(*xx.m_args[i].m_value)) {
+                continue;
+            }
+            ASR::ArrayPhysicalCast_t* cast =
+                ASR::down_cast<ASR::ArrayPhysicalCast_t>(xx.m_args[i].m_value);
+            if (!ASRUtils::is_array(cast->m_type)) {
+                continue;
+            }
+
+            // Re-instantiate dependent dummy dimensions in cast->m_type from
+            // the callee's FunctionType using the prepared actuals so that
+            // cast->m_type does not keep stale copies of pre-simplification
+            // sections or array expressions.
+            if (func_type && i < func_type->n_arg_types &&
+                ASRUtils::is_array(func_type->m_arg_types[i]) &&
+                !ASRUtils::is_pointer(ASRUtils::type_get_past_allocatable(
+                    ASRUtils::expr_type(cast->m_arg)))) {
+                ASR::ttype_t* orig_t = ASRUtils::type_get_past_allocatable_pointer(
+                    func_type->m_arg_types[i]);
+                ASR::ttype_t* cast_t = ASRUtils::type_get_past_allocatable_pointer(
+                    cast->m_type);
+                ASR::Array_t* orig_arg_array_t = ASR::is_a<ASR::Array_t>(*orig_t)
+                    ? ASR::down_cast<ASR::Array_t>(orig_t) : nullptr;
+                ASR::Array_t* cast_array_t = ASR::is_a<ASR::Array_t>(*cast_t)
+                    ? ASR::down_cast<ASR::Array_t>(cast_t) : nullptr;
+                if (orig_arg_array_t && cast_array_t &&
+                    orig_arg_array_t->n_dims == cast_array_t->n_dims &&
+                    orig_arg_array_t->m_physical_type != ASR::array_physical_typeType::AssumedRankArray &&
+                    !ASRUtils::is_fixed_size_array(orig_arg_array_t->m_dims, orig_arg_array_t->n_dims)) {
+                    class CheckFunctionParams: public ASR::BaseWalkVisitor<CheckFunctionParams> {
+                    public:
+                        ASR::call_arg_t* args;
+                        size_t n_args;
+                        bool found = false;
+                        bool missing_arg = false;
+                        CheckFunctionParams(ASR::call_arg_t* args_, size_t n_args_)
+                            : args(args_), n_args(n_args_) {}
+                        void visit_FunctionParam(const ASR::FunctionParam_t& fp) {
+                            found = true;
+                            if (fp.m_param_number < 0 ||
+                                static_cast<size_t>(fp.m_param_number) >= n_args ||
+                                !args[fp.m_param_number].m_value) {
+                                missing_arg = true;
+                            }
+                        }
+                    } check_fp(xx.m_args, xx.n_args);
+                    for (size_t d = 0; d < orig_arg_array_t->n_dims; d++) {
+                        if (orig_arg_array_t->m_dims[d].m_start) {
+                            check_fp.visit_expr(*orig_arg_array_t->m_dims[d].m_start);
+                        }
+                        if (orig_arg_array_t->m_dims[d].m_length) {
+                            check_fp.visit_expr(*orig_arg_array_t->m_dims[d].m_length);
+                        }
+                    }
+                    if (check_fp.found && !check_fp.missing_arg) {
+                        Vec<ASR::dimension_t> dims;
+                        dims.from_pointer_n_copy(al, orig_arg_array_t->m_dims, orig_arg_array_t->n_dims);
+                        ASRUtils::ReplaceFunctionParamWithArg r(al, xx.m_args, xx.n_args);
+                        SetChar temp_deps;
+                        temp_deps.reserve(al, 1);
+                        ASRUtils::CheckSymbolReplacer c(al, current_scope, temp_deps);
+                        ASRUtils::ExprStmtDuplicator dup(al);
+                        dup.allow_procedure_calls = true;
+                        dup.success = true;
+                        class NormalizeCastDims: public ASR::BaseExprReplacer<NormalizeCastDims> {
+                            Allocator& al;
+                        public:
+                            NormalizeCastDims(Allocator& al_): al(al_) {}
+                            void replace_ArrayPhysicalCast(ASR::ArrayPhysicalCast_t* c_node) {
+                                ASR::BaseExprReplacer<NormalizeCastDims>::replace_ArrayPhysicalCast(c_node);
+                                *this->current_expr = rebuild_array_physical_cast(al, c_node);
+                            }
+                        } norm(al);
+                        bool valid = true;
+                        for (size_t d = 0; d < dims.size(); d++) {
+                            dims.p[d].loc = cast->base.base.loc;
+                            if (dims[d].m_length == nullptr && dims[d].m_start == nullptr) {
+                                if (cast->m_new == ASR::array_physical_typeType::DescriptorArray) {
+                                    valid = false;
+                                    break;
+                                }
+                                continue;
+                            }
+                            if (dims[d].m_length) {
+                                ASR::expr_t* repl = r.replace_FunctionParam_with_arg(dims[d].m_length);
+                                dims.p[d].m_length = (repl == dims[d].m_length)
+                                    ? dup.duplicate_expr(repl) : repl;
+                                norm.current_expr = &dims.p[d].m_length;
+                                norm.replace_expr(dims.p[d].m_length);
+                            }
+                            if (dims[d].m_start) {
+                                ASR::expr_t* repl = r.replace_FunctionParam_with_arg(dims[d].m_start);
+                                dims.p[d].m_start = (repl == dims[d].m_start)
+                                    ? dup.duplicate_expr(repl) : repl;
+                                norm.current_expr = &dims.p[d].m_start;
+                                norm.replace_expr(dims.p[d].m_start);
+                            }
+                            valid = c.check_and_update_symbols(dims[d].m_length) &&
+                                    c.check_and_update_symbols(dims[d].m_start);
+                            if (!valid) break;
+                        }
+                        if (valid) {
+                            ASR::ttype_t* new_type = ASRUtils::duplicate_type_mutable(
+                                al, cast->m_type, &dims, cast->m_new, true);
+                            cast->m_type = ASR::intern_ttype_tree(al, new_type);
+                        }
+                    }
+                }
+            }
+
+            // Simplify any non-constant expressions (e.g. array sections or
+            // reductions) remaining in cast->m_type dimensions, since
+            // visit_ttype is intentionally a no-op in ArgSimplifier.
+            ASR::dimension_t* cast_dims = nullptr;
+            size_t n_cast_dims = ASRUtils::extract_dimensions_from_ttype(cast->m_type, cast_dims);
+            auto is_complex_dim = [](ASR::expr_t* e) {
+                return e != nullptr &&
+                       !ASR::is_a<ASR::Var_t>(*e) &&
+                       !ASRUtils::is_value_constant(ASRUtils::expr_value(e));
+            };
+            bool has_complex_dim = false;
+            for (size_t d = 0; d < n_cast_dims; d++) {
+                if (is_complex_dim(cast_dims[d].m_start) ||
+                    is_complex_dim(cast_dims[d].m_length)) {
+                    has_complex_dim = true;
+                    break;
+                }
+            }
+            if (has_complex_dim) {
+                ASR::ttype_t* new_type = ASRUtils::duplicate_type_mutable(al, cast->m_type);
+                ASR::dimension_t* new_dims = nullptr;
+                size_t n_new_dims = ASRUtils::extract_dimensions_from_ttype(new_type, new_dims);
+                ASR::expr_t* lhs_var_copy = lhs_var;
+                lhs_var = nullptr;
+                for (size_t d = 0; d < n_new_dims; d++) {
+                    if (is_complex_dim(new_dims[d].m_start)) {
+                        hoist_reductions_lowered_to_loop(&new_dims[d].m_start);
+                        visit_expr(*new_dims[d].m_start);
+                    }
+                    if (is_complex_dim(new_dims[d].m_length)) {
+                        hoist_reductions_lowered_to_loop(&new_dims[d].m_length);
+                        visit_expr(*new_dims[d].m_length);
+                    }
+                }
+                lhs_var = lhs_var_copy;
+                cast->m_type = ASR::intern_ttype_tree(al, new_type);
+            }
+        }
+    }
+
+    template <typename T>
     void visit_Call(const T& x, const std::string& name_hint) {
         // LCOMPILERS_ASSERT(!x.m_dt || !ASRUtils::is_array(ASRUtils::expr_type(x.m_dt)));
         Vec<ASR::call_arg_t> x_m_args; x_m_args.reserve(al, x.n_args);
@@ -5725,6 +5892,7 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
         if (replaced_call_arg) {
             ASRUtils::rematch_call_args(al, xx);
         }
+        rebind_and_simplify_call_arg_cast_dims(xx);
         replaced_call_arg = replaced_call_arg_copy;
     }
 
