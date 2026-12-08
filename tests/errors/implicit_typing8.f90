@@ -28,3 +28,16 @@ program dim_untyped_prog
     implicit none
     dimension b(2)
 end program
+
+integer function dim_untyped_function_dummy(x)
+    implicit none
+    dimension x(3)
+    dim_untyped_function_dummy = 1
+end function
+
+! The function result gets its type from the prefix; only `q` is untyped.
+integer function dim_typed_result()
+    implicit none
+    dimension dim_typed_result(2), q(3)
+    dim_typed_result = 1
+end function
