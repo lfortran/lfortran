@@ -28462,6 +28462,37 @@ public:
         }
     }
 
+    // A generic interface named like a derived type or a function of its
+    // scope is stored in that scope as "~name". Returns the one that `name`
+    // refers to in the current scope, or nullptr if there is none. An entity
+    // `name` of an inner scope hides the generic of an enclosing scope, the
+    // same way it hides the entity the generic shares its name with, unless
+    // `name` is generic in the inner scope as well and so extends the generic
+    // of its host: the inner symbol is a generic interface, or it refers to
+    // an entity whose own scope has a generic named like it, which is not
+    // always imported along with the entity.
+    ASR::symbol_t* resolve_same_name_generic(const std::string &name) {
+        std::string generic_name = "~" + name;
+        for (SymbolTable *scope = current_scope; scope != nullptr;
+                scope = scope->parent) {
+            ASR::symbol_t *generic = scope->get_symbol(generic_name);
+            if (generic != nullptr) {
+                return generic;
+            }
+            ASR::symbol_t *local = scope->get_symbol(name);
+            if (local != nullptr) {
+                ASR::symbol_t *orig = ASRUtils::symbol_get_past_external(local);
+                if (!ASR::is_a<ASR::GenericProcedure_t>(*orig)
+                        && ASRUtils::symbol_parent_symtab(orig)->get_symbol(
+                            "~" + std::string(ASRUtils::symbol_name(orig)))
+                            == nullptr) {
+                    return nullptr;
+                }
+            }
+        }
+        return nullptr;
+    }
+
     void visit_FuncCallOrArray(const AST::FuncCallOrArray_t &x) {
         // An actual argument of the form `( cond ? a : b )` is a conditional
         // argument (R1526). It is expanded before the reference is resolved,
@@ -28512,7 +28543,7 @@ public:
             // e.g.; see: integration_tests/derived_types_64.f90
             // Ignore operator symbols like `~div` (CustomOperator) and do not
             // let a `~name` generic shadow a variable/array `name`.
-            ASR::symbol_t* tilde_v = current_scope->resolve_symbol("~" + var_name);
+            ASR::symbol_t* tilde_v = resolve_same_name_generic(var_name);
             ASR::symbol_t* plain_v = current_scope->resolve_symbol(var_name);
             if (tilde_v && ASR::is_a<ASR::GenericProcedure_t>(
                     *ASRUtils::symbol_get_past_external(tilde_v)) &&
@@ -31228,7 +31259,7 @@ public:
             return nullptr;
         }
         std::string name = to_lower(x.m_func);
-        ASR::symbol_t *s = current_scope->resolve_symbol("~" + name);
+        ASR::symbol_t *s = resolve_same_name_generic(name);
         if (s == nullptr) {
             s = current_scope->resolve_symbol(name);
         }
