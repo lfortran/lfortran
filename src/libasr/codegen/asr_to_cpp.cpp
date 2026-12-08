@@ -1860,25 +1860,45 @@ Kokkos::View<T*> from_std_vector(const std::vector<T> &v)
         last_expr_precedence = 2;
     }
 
-    void visit_StringConcat(const ASR::StringConcat_t &x) {
-        this->visit_expr(*x.m_left);
+    void emit_string_concat(ASR::expr_t *left_expr, ASR::expr_t *right_expr) {
+        this->visit_expr(*left_expr);
         std::string left = std::move(src);
         int left_precedence = last_expr_precedence;
-        this->visit_expr(*x.m_right);
+        this->visit_expr(*right_expr);
         std::string right = std::move(src);
         int right_precedence = last_expr_precedence;
         last_expr_precedence = 6;
+        std::string out;
         if (left_precedence <= last_expr_precedence) {
-            src += "std::string(" + left + ")";
+            out += "std::string(" + left + ")";
         } else {
-            src += left;
+            out += left;
         }
-        src += " + "; // handle only concatenation for now
+        out += " + "; // handle only concatenation for now
         if (right_precedence <= last_expr_precedence) {
-            src += "std::string(" + right + ")";
+            out += "std::string(" + right + ")";
         } else {
-            src += right;
+            out += right;
         }
+        src = std::move(out);
+    }
+
+    void visit_StringConcat(const ASR::StringConcat_t &x) {
+        emit_string_concat(x.m_left, x.m_right);
+    }
+
+    void visit_IntrinsicElementalFunction(const ASR::IntrinsicElementalFunction_t &x) {
+        if (x.m_intrinsic_id == static_cast<int64_t>(
+                ASRUtils::IntrinsicElementalFunctions::StringConcat)) {
+            if (compiler_options.po.fast && x.m_value != nullptr) {
+                this->visit_expr(*x.m_value);
+                return;
+            }
+            LCOMPILERS_ASSERT(x.n_args == 2);
+            emit_string_concat(x.m_args[0], x.m_args[1]);
+            return;
+        }
+        BaseCCPPVisitor<ASRToCPPVisitor>::visit_IntrinsicElementalFunction(x);
     }
 
     void visit_StringItem(const ASR::StringItem_t& x) {
@@ -1893,8 +1913,11 @@ Kokkos::View<T*> from_std_vector(const std::vector<T> &v)
         this->visit_expr(*x.m_arg);
         if (ASR::is_a<ASR::StringConstant_t>(*x.m_arg)) {
             src = "std::string(" + src + ")";
+        } else if (last_expr_precedence > 2) {
+            src = "(" + src + ")";
         }
         src = src + ".length()";
+        last_expr_precedence = 2;
     }
 
     // Lowers an item of list-directed output to an operand of `<<`.
