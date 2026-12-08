@@ -8902,6 +8902,8 @@ RUN(NAME derived_types_array_const_item_01 LABELS gfortran llvm)
 
 RUN(NAME pointer_intent_in_comp_01 LABELS gfortran llvm)
 
+RUN(NAME derived_types_char_array_print_01 LABELS gfortran llvm)
+
 if (LFORTRAN_SMOKE)
     get_property(smoke_tests DIRECTORY PROPERTY TESTS)
     list(LENGTH smoke_tests smoke_count)

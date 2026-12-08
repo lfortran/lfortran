@@ -4430,6 +4430,12 @@ typedef struct serialization_info{
     int32_t current_dtio_index;
     int64_t current_dtio_bytes;
     char* temp_char_pp; // Dummy container (Should be removed)
+    // True when `current_element_type` is an element of a consecutive-memory
+    // character array (i.e. `array_sizes_stack` had a positive array count on
+    // top when this element was parsed). Recorded when parsing the element
+    // because `move_to_next_element` mutates `array_sizes_stack` for the next
+    // element before calling `move_containing_ptr_next` to advance past this one.
+    bool current_is_string_array_elem;
 } Serialization_Info;
 
 
@@ -4469,10 +4475,7 @@ void set_string_length(Serialization_Info* s_info){
         // Empty arrays have no descriptor to inspect.
         if (!stack_empty(s_info->array_sizes_stack) &&
             get_stack_top(s_info->array_sizes_stack) == 0) return;
-        if (!stack_empty(s_info->array_sizes_stack) &&
-            get_stack_top(s_info->array_sizes_stack) > 0 &&
-            (s_info->current_element_type == CHAR_PTR_TYPE ||
-             s_info->current_element_type == STRING_DESCRIPTOR_TYPE)) return; // Character array has a shared element length.
+        if (s_info->current_is_string_array_elem) return; // Character array has a shared element length.
             ASSERT_MSG(s_info->current_element_type != CHAR_PTR_TYPE,
                     "ICE:%s\n","Not supported -- Can't deduce length for CCHAR");
             s_info->current_arg_info.current_string_len = 
@@ -4551,10 +4554,7 @@ void move_containing_ptr_next(Serialization_Info* s_info){
         16/*FLOAT_128: 16 bytes = 128 bits*/,
         REAL10_SIZE/*FLOAT_80*/,
         0/*DTIO: the size is serialized with each element*/ };
-    if( !stack_empty(s_info->array_sizes_stack) && 
-        (get_stack_top(s_info->array_sizes_stack) > 0) && 
-        (s_info->current_element_type == CHAR_PTR_TYPE ||
-            s_info->current_element_type == STRING_DESCRIPTOR_TYPE)){ // Array of strings (Consecutive memory)
+    if (s_info->current_is_string_array_elem) { // Array of strings (Consecutive memory)
         char* arr_str_ptr = *(char**)s_info->current_arg_info.current_arg;
         s_info->temp_char_pp =  arr_str_ptr + s_info->current_arg_info.current_string_len;
         s_info->current_arg_info.current_arg = (void*)&s_info->temp_char_pp;
@@ -4703,6 +4703,10 @@ void set_current_PrimitiveType(Serialization_Info* s_info){
         error_exit();
         break;
     }
+    s_info->current_is_string_array_elem =
+        !stack_empty(s_info->array_sizes_stack) &&
+        get_stack_top(s_info->array_sizes_stack) > 0 &&
+        (*PrimitiveType == CHAR_PTR_TYPE || *PrimitiveType == STRING_DESCRIPTOR_TYPE);
 }
 
 /*
@@ -4777,6 +4781,7 @@ bool move_to_next_element(struct serialization_info* s_info, bool peek){
                 ASSERT(stack_empty(s_info->array_serialiation_start_index));
                 s_info->current_arg_info.current_arg = va_arg(*s_info->current_arg_info.args, void*);
                 s_info->current_element_type = NONE_TYPE; // Important to set type to none when moving from whole argument to another
+                s_info->current_is_string_array_elem = false;
                 s_info->pending_padding = 0; // Trailing padding of the previous argument.
             } 
         } else if(cur == '\0'){ // End of Serialization.
@@ -4784,6 +4789,7 @@ bool move_to_next_element(struct serialization_info* s_info, bool peek){
                     stack_empty(s_info->array_serialiation_start_index));
             s_info->current_arg_info.current_arg = NULL;
             s_info->current_element_type = NONE_TYPE;
+            s_info->current_is_string_array_elem = false;
             s_info->pending_padding = 0;
             return false;
         } else { // Type
@@ -5658,6 +5664,7 @@ LFORTRAN_API char* _lcompilers_string_format_fortran(lfortran_allocator_t* al, c
     s_info.current_stop = 0;
     s_info.current_arg_info.args = &args;
     s_info.current_element_type = NONE_TYPE;
+    s_info.current_is_string_array_elem = false;
     s_info.current_arg_info.is_complex = false;
     s_info.current_arg_info.current_string_kind = 1;
     s_info.array_sizes.current_index = 0;
