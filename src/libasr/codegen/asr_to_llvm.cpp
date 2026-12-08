@@ -15613,6 +15613,11 @@ public:
         ptr_loads = 0;
         visit_expr_wrapper(x.m_ptr, false);
         ptr = tmp;
+        auto cptr_var_needs_load = [](const ASR::Variable_t& v) {
+            return !LLVM::is_cptr_dummy_held_by_value(v)
+                && !(v.m_storage == ASR::storage_typeType::Parameter
+                    && v.m_value != nullptr);
+        };
         // A character-array pointer is associated when the string descriptor it owns has data.
         bool ptr_is_char_desc_array = ASRUtils::is_array_of_strings(p_type)
             && ASRUtils::extract_physical_type(p_type) == ASR::array_physical_typeType::DescriptorArray;
@@ -15680,10 +15685,7 @@ public:
             llvm::Type* p_llvm_type = llvm_utils->get_type_from_ttype_t_util(x.m_ptr, p_type, module.get());
             bool load_cptr = true;
             if (ASR::is_a<ASR::CPtr_t>(*p_type) && ASR::is_a<ASR::Var_t>(*x.m_ptr)) {
-                ASR::Variable_t* p_var = ASRUtils::EXPR2VAR(x.m_ptr);
-                load_cptr = !LLVM::is_cptr_dummy_held_by_value(*p_var)
-                    && !(p_var->m_storage == ASR::storage_typeType::Parameter
-                        && p_var->m_value != nullptr);
+                load_cptr = cptr_var_needs_load(*ASRUtils::EXPR2VAR(x.m_ptr));
             } else if (ASR::is_a<ASR::CPtr_t>(*p_type)
                     && (ASRUtils::expr_value(x.m_ptr) != nullptr
                         || !(ASR::is_a<ASR::ArrayItem_t>(*x.m_ptr)
@@ -15762,15 +15764,19 @@ public:
             llvm::Value* tgt = tmp;
             bool load_tgt = false;
             if (ASR::is_a<ASR::Var_t>(*x.m_tgt)) {
-                ASR::Variable_t* t_var = ASRUtils::EXPR2VAR(x.m_tgt);
-                load_tgt = !LLVM::is_cptr_dummy_held_by_value(*t_var);
+                load_tgt = cptr_var_needs_load(*ASRUtils::EXPR2VAR(x.m_tgt));
             }
             if (load_tgt) {
                 llvm::Type* t_llvm_type = llvm_utils->get_type_from_ttype_t_util(
                     x.m_tgt, ASRUtils::expr_type(x.m_tgt), module.get());
                 tgt = llvm_utils->CreateLoad2(t_llvm_type, tgt);
             }
-            tmp = builder->CreateICmpEQ(to_int64(ptr), to_int64(tgt));
+            // A C null pointer is not associated, even with another one.
+            llvm::Value* ptr_int = to_int64(ptr);
+            tmp = builder->CreateAnd(
+                builder->CreateICmpNE(ptr_int,
+                    llvm::ConstantInt::get(llvm_utils->getIntType(8, false), 0)),
+                builder->CreateICmpEQ(ptr_int, to_int64(tgt)));
             return ;
         }
         // The data field of the non-null class wrapper {VTable*, data*} of a
