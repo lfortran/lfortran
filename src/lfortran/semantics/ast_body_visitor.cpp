@@ -13919,13 +13919,14 @@ public:
                             throw SemanticAbort();
                         }
                     }
-                    ASR::symbol_t *sym = current_scope->get_symbol(s);
-                    if (!sym || !ASR::is_a<ASR::Variable_t>(*sym)) {
+                    ASR::symbol_t *sym = current_scope->resolve_symbol(to_lower(s));
+                    ASR::symbol_t *sym_target = sym ? ASRUtils::symbol_get_past_external(sym) : nullptr;
+                    if (!sym_target || !ASR::is_a<ASR::Variable_t>(*sym_target)) {
                         diag.add(Diagnostic("The clause variable `" + s + "` is not declared or not a variable", Level::Error, Stage::Semantic, {Label("", {loc})}));
                         throw SemanticAbort();
                     }
                     if(is_array_section) {
-                        ASR::Variable_t *var = ASR::down_cast<ASR::Variable_t>(sym);
+                        ASR::Variable_t *var = ASR::down_cast<ASR::Variable_t>(sym_target);
                         if (!ASRUtils::is_array(var->m_type)) {
                             diag.add(Diagnostic("The clause variable `" + s + "` is not an array", Level::Error, Stage::Semantic, {Label("", {loc})}));
                             throw SemanticAbort();
