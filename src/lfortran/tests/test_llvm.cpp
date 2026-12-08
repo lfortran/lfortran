@@ -13053,6 +13053,108 @@ end module dead_assert_test_mod
     }
     CHECK(residual_calls.empty());
 }
+
+TEST_CASE("unused_functions separate compilation provenance and GenericProcedure cleanup") {
+    // 1. A user-defined Public global procedure whose name begins with
+    // `_lcompilers_` must not be deleted by `unused_functions` under
+    // `--separate-compilation`: local-helper provenance is `m_access == Private`,
+    // not a name prefix.
+    {
+        Allocator al(64*1024*1024);
+        LCompilers::diag::Diagnostics d;
+        CompilerOptions co;
+        co.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
+        co.platform = LCompilers::get_platform();
+        co.separate_compilation = true;
+        co.po.separate_compilation = true;
+        const char *src = R"(subroutine _lcompilers_user_sub(x)
+    integer, intent(inout) :: x
+    x = x + 1
+end subroutine
+)";
+        LCompilers::LocationManager lm;
+        LCompilers::LocationManager::FileLocations fl;
+        fl.in_filename = "user_lc.f90";
+        lm.files.push_back(fl);
+        lm.file_ends.push_back(LCompilers::LFortran::source_offset(std::strlen(src)));
+        LCompilers::Result<LCompilers::LFortran::AST::TranslationUnit_t*> ast_res =
+            LCompilers::LFortran::parse(al, src, d, co);
+        REQUIRE(ast_res.ok);
+        LCompilers::Result<LCompilers::ASR::TranslationUnit_t*> asr_res =
+            LCompilers::LFortran::ast_to_asr(al, *ast_res.result, d, nullptr, false, co, lm);
+        REQUIRE(asr_res.ok);
+        LCompilers::LLVMEvaluator e(co);
+        LCompilers::PassManager lpm;
+        lpm.use_default_passes();
+        LCompilers::Result<std::unique_ptr<LCompilers::LLVMModule>> res =
+            LCompilers::asr_to_llvm(*asr_res.result, d, e.get_context(),
+                e.get_target_config(), al, lpm, co, "", "", "", lm);
+        REQUIRE(res.ok);
+        bool found = false;
+        for (llvm::Function &f : *res.result->m_m) {
+            if (!f.isDeclaration()
+                    && f.getName().str().find("_lcompilers_user_sub") != std::string::npos) {
+                found = true;
+                break;
+            }
+        }
+        CHECK(found);
+    }
+
+    // 2. When `unused_functions` removes an unused intrinsic ExternalSymbol
+    // alias (`a`) while keeping another alias (`b`) to the same intrinsic
+    // procedure, any `GenericProcedure` naming `a` must drop `a` from `m_procs`.
+    {
+        Allocator al(64*1024*1024);
+        LCompilers::diag::Diagnostics d;
+        CompilerOptions co;
+        co.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
+        co.platform = LCompilers::get_platform();
+        co.separate_compilation = true;
+        co.po.separate_compilation = true;
+        co.po.always_run = false;
+        const char *src = R"(module edge_gp_mod
+    use, intrinsic :: ieee_arithmetic, only: a => dpieee_is_nan, b => dpieee_is_nan
+    implicit none
+    interface my_is_nan
+        module procedure a
+    end interface
+contains
+    logical function f(x)
+        real(8), intent(in) :: x
+        f = b(x)
+    end function
+end module
+)";
+        LCompilers::LocationManager lm;
+        LCompilers::LocationManager::FileLocations fl;
+        fl.in_filename = "edge_gp_mod.f90";
+        lm.files.push_back(fl);
+        lm.file_ends.push_back(LCompilers::LFortran::source_offset(std::strlen(src)));
+        LCompilers::Result<LCompilers::LFortran::AST::TranslationUnit_t*> ast_res =
+            LCompilers::LFortran::parse(al, src, d, co);
+        REQUIRE(ast_res.ok);
+        LCompilers::Result<LCompilers::ASR::TranslationUnit_t*> asr_res =
+            LCompilers::LFortran::ast_to_asr(al, *ast_res.result, d, nullptr, false, co, lm);
+        REQUIRE(asr_res.ok);
+        LCompilers::ASR::TranslationUnit_t *asr = asr_res.result;
+        LCompilers::PassManager lpm;
+        lpm.use_default_passes();
+        lpm.apply_passes(al, asr, co.po, d);
+        REQUIRE(!d.has_error());
+
+        LCompilers::ASR::symbol_t *mod_sym = asr->m_symtab->get_symbol("edge_gp_mod");
+        REQUIRE(mod_sym != nullptr);
+        LCompilers::ASR::Module_t *mod = LCompilers::ASR::down_cast<LCompilers::ASR::Module_t>(mod_sym);
+        CHECK(mod->m_symtab->get_symbol("a") == nullptr);
+        CHECK(mod->m_symtab->get_symbol("b") != nullptr);
+        CHECK(mod->m_symtab->get_symbol("f") != nullptr);
+        LCompilers::ASR::symbol_t *gp_sym = mod->m_symtab->get_symbol("my_is_nan");
+        REQUIRE(gp_sym != nullptr);
+        REQUIRE(LCompilers::ASR::is_a<LCompilers::ASR::GenericProcedure_t>(*gp_sym));
+        CHECK(LCompilers::ASR::down_cast<LCompilers::ASR::GenericProcedure_t>(gp_sym)->n_procs == 0);
+    }
+}
 #endif // __EMSCRIPTEN__
 
 TEST_CASE("FortranEvaluator a procedure cell allocates a notebook array") {

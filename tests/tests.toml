@@ -8917,3 +8917,11 @@ run = true
 [[test]]
 filename = "errors/integer16_overflow.f90"
 asr = true
+
+# A module compiled on its own does not define the procedures of
+# ieee_arithmetic that it does not call, such as those of kinds 10 and 16,
+# which not every target can compile (#18669). The names carry no unit ID.
+[[test]]
+filename = "ieee_arithmetic_separate_compilation_01.f90"
+llvm = true
+options = "--separate-compilation --mangle-underscore"
