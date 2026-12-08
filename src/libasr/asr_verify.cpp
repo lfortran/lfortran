@@ -6507,6 +6507,19 @@ public:
                     vars = c->m_vars; n_vars = c->n_vars;
                     break;
                 }
+                case ASR::omp_clauseType::OMPIf: {
+                    ASR::OMPIf_t *c =
+                        ASR::down_cast<ASR::OMPIf_t>(x.m_clauses[i]);
+                    require(c->m_condition != nullptr,
+                        "the condition of an OMPIf clause must not be null");
+                    ASR::ttype_t *t = ASRUtils::type_get_past_allocatable_pointer(
+                        ASRUtils::expr_type(c->m_condition));
+                    require(ASR::is_a<ASR::Logical_t>(*t)
+                        && !ASRUtils::is_array(t),
+                        "the condition of an OMPIf clause must be a "
+                        "scalar logical");
+                    break;
+                }
                 case ASR::omp_clauseType::OMPOverwrite: {
                     ASR::OMPOverwrite_t *c =
                         ASR::down_cast<ASR::OMPOverwrite_t>(x.m_clauses[i]);
