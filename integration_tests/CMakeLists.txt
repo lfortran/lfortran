@@ -2476,6 +2476,7 @@ RUN(NAME intrinsics_450 LABELS llvm) # storage_size struct alignment
 RUN(NAME intrinsics_451 LABELS gfortran llvm) # findloc with character ExpressionLength
 RUN(NAME intrinsics_452 LABELS gfortran llvm) # findloc with Pointer-wrapped ExpressionLength
 RUN(NAME findloc_value_kind_01 LABELS gfortran llvm)
+RUN(NAME findloc_mask_kind_01 LABELS gfortran llvm) # mask of a non-default logical kind (#20008)
 RUN(NAME findloc_value_mixed_01 LABELS llvm) # not gfortran: GFortran converts VALUE to the type and kind of ARRAY
 RUN(NAME findloc_int8_parameter_01 LABELS gfortran llvm)
 RUN(NAME findloc_value_component_01 LABELS gfortran llvm)
