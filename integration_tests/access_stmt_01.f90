@@ -1,7 +1,8 @@
 ! Names in PUBLIC and PRIVATE statements that are entities of the module:
 ! later procedures, generics, operators, assignment, USE-associated and
 ! renamed names, a submodule procedure, types, constants, a namelist group,
-! an abstract interface, a procedure pointer, enumerators and an interface body.
+! an abstract interface, a procedure pointer, enumerators, an interface body
+! and an intrinsic procedure.
 module access_stmt_01_base
 implicit none
 private
@@ -94,6 +95,9 @@ use iso_c_binding, only: c_int
 implicit none
 private
 public :: renamed, c_int, red, green, ext2, dt, write(formatted), cb_var
+public :: sqrt, cos
+intrinsic :: sqrt
+real, intrinsic :: cos
 enum, bind(c)
     enumerator :: red = 1, green
 end enum

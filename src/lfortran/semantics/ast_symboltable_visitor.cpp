@@ -1388,19 +1388,37 @@ public:
     }
 
     // Each name in a PUBLIC or PRIVATE statement of a module shall be the
-    // name of a variable, procedure, derived type, named constant, namelist
-    // group or generic of the module, or of a module it uses. Called once the
+    // name of a variable, procedure (including one in an INTRINSIC
+    // statement), derived type, named constant, namelist group or generic of
+    // the module, or of a module it uses. Called once the
     // module, including its contained procedures and generics, is complete.
     // A name that implicit typing applies to declares an implicitly typed
     // variable, so it is not reported.
     void check_access_stmt_names(AST::decl_stmt_t **items, size_t n_items,
             const std::string &module_name,
             const std::map<std::string, ASR::ttype_t*> &module_implicit_dictionary) {
-        std::set<std::string> used_modules;
+        // Names of used modules and of procedures with the INTRINSIC
+        // attribute, which have no symbol of their own in the module.
+        std::set<std::string> other_names;
         for (size_t i = 0; i < n_items; i++) {
             if (AST::is_a<AST::Use_t>(*items[i])) {
-                used_modules.insert(to_lower(
+                other_names.insert(to_lower(
                     AST::down_cast<AST::Use_t>(items[i])->m_module));
+            } else if (AST::is_a<AST::Declaration_t>(*items[i])) {
+                AST::Declaration_t *d = AST::down_cast<AST::Declaration_t>(items[i]);
+                for (size_t j = 0; j < d->n_attributes; j++) {
+                    if (AST::is_a<AST::SimpleAttribute_t>(*d->m_attributes[j]) &&
+                            AST::down_cast<AST::SimpleAttribute_t>(
+                                d->m_attributes[j])->m_attr ==
+                                AST::simple_attributeType::AttrIntrinsic) {
+                        for (size_t k = 0; k < d->n_syms; k++) {
+                            if (d->m_syms[k].m_name != nullptr) {
+                                other_names.insert(to_lower(d->m_syms[k].m_name));
+                            }
+                        }
+                        break;
+                    }
+                }
             }
         }
         bool undeclared = false;
@@ -1428,7 +1446,7 @@ public:
                 std::string name = to_lower(d->m_syms[j].m_name);
                 if (current_scope->get_symbol(name) != nullptr ||
                         current_scope->get_symbol("~" + name) != nullptr ||
-                        used_modules.count(name) > 0) {
+                        other_names.count(name) > 0) {
                     continue;
                 }
                 auto implicit_type = module_implicit_dictionary.find(
