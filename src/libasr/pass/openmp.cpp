@@ -706,11 +706,29 @@ static ASR::symbol_t* import_procedure_implementation(Allocator &al,
             if (moved == nullptr) {
                 return nullptr;
             }
+            // Other object files can have copies of procedures of the same
+            // name, so the module is named after the program unit that
+            // contains the procedure, a global name. A copy made from a weak
+            // copy of a module is itself one (Module.weak_definition).
+            SymbolTable* unit_scope = owner_scope;
+            while (unit_scope->parent != tu_scope) {
+                unit_scope = unit_scope->parent;
+            }
+            ASR::symbol_t* unit = ASR::down_cast<ASR::symbol_t>(unit_scope->asr_owner);
+            std::string unit_name = ASRUtils::symbol_name(unit);
+            bool weak_definition = false;
+            if (ASR::is_a<ASR::Module_t>(*unit)) {
+                ASR::Module_t* unit_module = ASR::down_cast<ASR::Module_t>(unit);
+                if (unit_module->m_parent_module) {
+                    unit_name = std::string(unit_module->m_parent_module) + "_" + unit_name;
+                }
+                weak_definition = unit_module->m_weak_definition;
+            }
             char* module_name = s2c(al, tu_scope->get_unique_name(
-                "lcompilers_user_defined_functions"));
+                "lcompilers_user_defined_functions_" + unit_name));
             ASR::symbol_t* module = ASR::down_cast<ASR::symbol_t>(ASR::make_Module_t(al,
                 fn->base.base.loc, module_scope, module_name, nullptr, nullptr, 0,
-                false, false, false, false, false, nullptr));
+                false, false, false, false, weak_definition, nullptr));
             tu_scope->add_symbol(module_name, module);
             module_scope->add_symbol(fn->m_name, moved);
             // Recorded before the copy's body is visited, which can refer to
