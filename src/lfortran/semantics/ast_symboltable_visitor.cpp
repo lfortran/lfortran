@@ -1082,6 +1082,7 @@ public:
         // not carry over to a same-named entity of this module.
         assgnd_access.clear();
         access_spec_locs.clear();
+        size_t n_errors_before = count_errors();
         SymbolTable *parent_scope = current_scope;
         current_scope = al.make_new<SymbolTable>(parent_scope);
         access_spec_scope = current_scope;
@@ -1363,7 +1364,10 @@ public:
         } catch (SemanticAbort &) {
             if (!compiler_options.continue_compilation) throw;
         }
-        if (x.class_type == AST::modType::Module) {
+        // An entity of a module with errors may be missing because of them,
+        // so the check runs only for a module without errors.
+        if (x.class_type == AST::modType::Module &&
+                count_errors() == n_errors_before) {
             check_access_stmt_names(x.m_items, x.n_items, to_lower(x.m_name),
                 module_implicit_dictionary);
         }
@@ -1385,6 +1389,14 @@ public:
         current_scope = parent_scope;
         initialize_has_submodules(m);
         dflt_access = ASR::Public;
+    }
+
+    size_t count_errors() const {
+        size_t n = 0;
+        for (const auto &d : diag.diagnostics) {
+            if (d.level == diag::Level::Error) n++;
+        }
+        return n;
     }
 
     // Each name in a PUBLIC or PRIVATE statement of a module shall be the
