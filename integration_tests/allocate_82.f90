@@ -81,6 +81,7 @@ program allocate_82
     if (.not. allocated(cp)) error stop
     cp = c_loc(tgt)
     if (.not. c_associated(cp, c_loc(tgt))) error stop
+    deallocate(cp)
 
     call check_equal(3.0, 4)
     call check_equal(-1.5, 0)
