@@ -8854,6 +8854,12 @@ LFORTRAN_API int str_compare(char *s1, int64_t s1_len, char *s2, int64_t s2_len)
     return 0;
 }
 
+LFORTRAN_API int _lfortran_str_compare_c(const char *s1, const char *s2) {
+    int64_t s1_len = s1 ? (int64_t)strlen(s1) : 0;
+    int64_t s2_len = s2 ? (int64_t)strlen(s2) : 0;
+    return str_compare((char *)s1, s1_len, (char *)s2, s2_len);
+}
+
 LFORTRAN_API char* _lfortran_float_to_str4_alloc(lfortran_allocator_t* al, float num)
 {
     char* res = (char*)ALLOCATOR_ALLOC(al, 40);
