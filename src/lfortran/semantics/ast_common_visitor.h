@@ -21216,7 +21216,11 @@ public:
             ASR::expr_t* val = arg.m_value;
             if (val && ASR::is_a<ASR::FunctionCall_t>(*val)) {
                 ASR::ttype_t* ret_type = ASRUtils::expr_type(val);
-                ASR::ttype_t* base_type = ASRUtils::type_get_past_array(ret_type);
+                // A derived-type result, allocatable or not, is left to
+                // the array_struct_temporary pass, which defines its
+                // temporary without an intrinsic assignment.
+                ASR::ttype_t* base_type = ASRUtils::type_get_past_array(
+                    ASRUtils::type_get_past_allocatable(ret_type));
                 if (ASRUtils::is_array(ret_type) ||
                     ASR::is_a<ASR::StructType_t>(*base_type)) {
                     new_args.push_back(al, arg);
