@@ -566,6 +566,33 @@ public:
         ASR::Block_t* block_t = ASR::down_cast<ASR::Block_t>(
             ASR::down_cast<ASR::symbol_t>(block));
 
+        // A BLOCK construct cannot contain IMPLICIT statements (F2018 C1107);
+        // it inherits the enclosing scoping unit's implicit typing rules.
+        struct ImplicitDictionaryScope {
+            std::map<std::string, ASR::ttype_t*> &target;
+            std::map<std::string, ASR::ttype_t*> saved;
+            explicit ImplicitDictionaryScope(
+                    std::map<std::string, ASR::ttype_t*> &dict)
+                : target{dict}, saved{dict} {}
+            ~ImplicitDictionaryScope() { target = std::move(saved); }
+            ImplicitDictionaryScope(const ImplicitDictionaryScope &) = delete;
+            ImplicitDictionaryScope &operator=(const ImplicitDictionaryScope &) = delete;
+        } implicit_dictionary_scope(implicit_dictionary);
+        if (compiler_options.implicit_typing) {
+            implicit_dictionary.clear();
+            for (SymbolTable *s = parent_scope; s != nullptr; s = s->parent) {
+                if (s->asr_owner == nullptr) continue;
+                auto it = implicit_mapping.find(get_hash(s->asr_owner));
+                if (it != implicit_mapping.end() && !it->second.empty()) {
+                    implicit_dictionary = it->second;
+                    break;
+                }
+            }
+            if (!implicit_dictionary.empty()) {
+                implicit_mapping[get_hash(block)] = implicit_dictionary;
+            }
+        }
+
         for (size_t i=0; i<x.n_items; i++) {
             if (!AST::is_kind(*x.m_items[i], AST::DeclStmtKind::Use)) continue;
             try {
