@@ -6505,27 +6505,33 @@ class ReplaceExprWithTemporary: public ASR::BaseExprReplacer<ReplaceExprWithTemp
         x->m_type = rebind_prepared_actuals_in_type(al, x->m_type,
             original_args, x->m_args);
         std::string name_hint = std::string("_intrinsic_array_function_") + ASRUtils::get_array_intrinsic_name(x->m_arr_intrinsic_id);
-        if (!(is_current_expr_linked_to_target(exprs_with_target, current_expr) || ASRUtils::is_array(x->m_type))) {
-            force_replace_current_expr_for_scalar(current_expr, name_hint, al, current_body, current_scope, exprs_with_target);
-        } else if ((is_current_expr_linked_to_target(exprs_with_target, current_expr) &&
-            static_cast<int64_t>(ASRUtils::IntrinsicArrayFunctions::Transpose) == x->m_arr_intrinsic_id &&
-            exprs_with_target[*current_expr].second == targetType::OriginalTarget) ||
-            (is_current_expr_linked_to_target(exprs_with_target, current_expr) &&
+        bool is_linked_to_target = is_current_expr_linked_to_target(exprs_with_target, current_expr);
+        if (!ASRUtils::is_array(x->m_type)) {
+            if (!is_linked_to_target ||
                 exprs_with_target[*current_expr].second ==
-                    targetType::GeneratedTargetPointerForArraySection) ||
-            (is_current_expr_linked_to_target(exprs_with_target, current_expr) && ((
-             ASRUtils::is_array(ASRUtils::expr_type(exprs_with_target[*current_expr].first)) ||
-             ASRUtils::is_array(x->m_type)) &&
-             is_common_symbol_present_in_lhs_and_rhs(al, exprs_with_target[*current_expr].first, *current_expr, dummies_sharing_actual)))
+                    targetType::GeneratedTargetPointerForArraySection ||
+                ASRUtils::is_array(ASRUtils::expr_type(exprs_with_target[*current_expr].first)) ||
+                is_common_symbol_present_in_lhs_and_rhs(
+                    al, exprs_with_target[*current_expr].first, *current_expr, dummies_sharing_actual)) {
+                force_replace_current_expr_for_scalar(current_expr, name_hint, al, current_body, current_scope, exprs_with_target);
+            } else {
+                replace_current_expr(x, name_hint);
+            }
+        } else if (is_linked_to_target && (
+            (static_cast<int64_t>(ASRUtils::IntrinsicArrayFunctions::Transpose) == x->m_arr_intrinsic_id &&
+             exprs_with_target[*current_expr].second == targetType::OriginalTarget) ||
+            exprs_with_target[*current_expr].second ==
+                targetType::GeneratedTargetPointerForArraySection ||
+            is_common_symbol_present_in_lhs_and_rhs(
+                al, exprs_with_target[*current_expr].first, *current_expr, dummies_sharing_actual))
         ) {
             // x = transpose(x), where 'x' is user-variable
             // needs have a temporary, there might be more
             // intrinsic array functions needing this
             force_replace_current_expr_for_array(current_expr, name_hint, al, current_body, current_scope,
                                                 exprs_with_target, is_assignment_target_array_section_item);
-        } else if (is_current_expr_linked_to_target(exprs_with_target, current_expr) &&
+        } else if (is_linked_to_target &&
                 exprs_with_target[*current_expr].second == targetType::OriginalTarget &&
-                ASRUtils::is_array(x->m_type) &&
                 ASRUtils::is_allocatable(x->m_type) &&
                 !ASRUtils::is_allocatable(exprs_with_target[*current_expr].first)) {
             // An intrinsic array function can have an allocatable result, such
