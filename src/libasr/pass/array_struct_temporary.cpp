@@ -2046,12 +2046,10 @@ ASR::expr_t* create_and_allocate_temporary_variable_for_struct(
         // assignment (F2018 10.2.1.3, 7.5.6.3), e.g. by an assignment(=)
         // that an extended type inherits. A finalizable result is returned
         // into a variable that is finalized after the statement
-        // (subroutine_from_function). A new target is not allocated by the
-        // assignment, so an allocatable temporary, e.g. for an allocatable
-        // function result, is one only when it is a nonpolymorphic scalar,
-        // which is allocated here when it is not allocated, with or without
-        // realloc_lhs; a polymorphic or array one is still allocated by the
-        // intrinsic assignment.
+        // (subroutine_from_function). A polymorphic or array allocatable
+        // temporary, and a constructor component source, keep the
+        // intrinsic assignment, which allocates them with the dynamic type
+        // or shape of the value, or leaves them unallocated.
         bool new_target =
             !ASRUtils::is_finalizable_function_reference(struct_expr) &&
             (!is_allocatable_temporary ||
@@ -2083,7 +2081,13 @@ ASR::expr_t* create_and_allocate_temporary_variable_for_struct(
             allocate_stmts, unallocated_stmts);
             current_body->push_back(al, assign_stmt);
         } else {
-            if (is_allocatable_temporary && new_target) {
+            // A new target is not allocated by the assignment. A function
+            // result is returned into the temporary itself, or allocates it
+            // only when it is copied (subroutine_from_function); allocated
+            // here, it would be a default-initialised object that is
+            // deallocated, and finalized, before the call.
+            if (is_allocatable_temporary && new_target &&
+                    !ASR::is_a<ASR::FunctionCall_t>(*struct_expr)) {
                 ASRUtils::ASRBuilder builder(al, loc);
                 Vec<ASR::expr_t*> allocated_args; allocated_args.reserve(al, 1);
                 allocated_args.push_back(al, struct_var_temporary);
