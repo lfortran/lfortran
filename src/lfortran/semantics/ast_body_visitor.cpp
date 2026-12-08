@@ -15071,6 +15071,206 @@ Result<ASR::TranslationUnit_t*> body_visitor(Allocator &al,
     CollectMissingFunctionDependencies collect_deps(al);
     collect_deps.visit_TranslationUnit(*tu);
 
+    // The compile time value of an expression can hold constants of a derived
+    // type that come from a named constant of another module: the value of
+    // `[k]`, of `a = k` for an array `a`, of `ka(2:1:-1)`, `ka(1)` or
+    // `reshape([k], [1, 1])`. They name the type with a symbol of the module
+    // that declares the named constant, and that symbol table is not part of
+    // the module file of the unit that holds the expression. Name the type
+    // with a symbol the scope of the expression can reach, wherever such a
+    // value is stored.
+    class TtypeStructConstantAnchorer :
+            public ASR::BaseExprReplacer<TtypeStructConstantAnchorer> {
+        Allocator &al;
+        SymbolTable *scope;
+        bool do_anchor;
+
+        static bool has_unanchored_struct_constant(
+                ASR::expr_t *expr, SymbolTable *scope) {
+            if (expr == nullptr) return false;
+            switch (expr->type) {
+                case ASR::exprType::StructConstant: {
+                    auto *x = ASR::down_cast<ASR::StructConstant_t>(expr);
+                    if (!ASRUtils::is_named_from(x->m_dt_sym, scope)) {
+                        return true;
+                    }
+                    for (size_t i = 0; i < x->n_args; i++) {
+                        if (has_unanchored_struct_constant(
+                                x->m_args[i].m_value, scope)) {
+                            return true;
+                        }
+                    }
+                    return false;
+                }
+                case ASR::exprType::ArrayConstant: {
+                    auto *x = ASR::down_cast<ASR::ArrayConstant_t>(expr);
+                    if (!ASR::is_a<ASR::StructType_t>(
+                            *ASRUtils::extract_type(x->m_type)) ||
+                            x->m_data == nullptr || x->m_n_data == 0) {
+                        return false;
+                    }
+                    int64_t n = x->m_n_data /
+                        static_cast<int64_t>(sizeof(ASR::expr_t*));
+                    ASR::expr_t **data = static_cast<ASR::expr_t**>(x->m_data);
+                    for (int64_t i = 0; i < n; i++) {
+                        if (has_unanchored_struct_constant(data[i], scope)) {
+                            return true;
+                        }
+                    }
+                    return false;
+                }
+                default:
+                    return false;
+            }
+        }
+
+    public:
+        bool needed = false;
+
+        TtypeStructConstantAnchorer(Allocator &al_, SymbolTable *scope_,
+                bool do_anchor_)
+            : al(al_), scope(scope_), do_anchor(do_anchor_) {}
+
+        void replace_StructConstant(ASR::StructConstant_t *x) {
+            ASR::expr_t *expr = ASRUtils::EXPR((ASR::asr_t *)x);
+            if (do_anchor) {
+                *current_expr = ASRUtils::anchor_struct_constants(
+                    al, expr, scope);
+            } else if (has_unanchored_struct_constant(expr, scope)) {
+                needed = true;
+            }
+        }
+
+        void replace_ArrayConstant(ASR::ArrayConstant_t *x) {
+            ASR::expr_t *expr = ASRUtils::EXPR((ASR::asr_t *)x);
+            if (do_anchor) {
+                *current_expr = ASRUtils::anchor_struct_constants(
+                    al, expr, scope);
+            } else if (has_unanchored_struct_constant(expr, scope)) {
+                needed = true;
+            }
+        }
+
+        // The member types of a derived type belong to its Struct.
+        void replace_StructType(ASR::StructType_t * /*x*/) {}
+    };
+
+    class TtypeDuplicator :
+            public ASR::BaseExprStmtDuplicator<TtypeDuplicator> {
+    public:
+        TtypeDuplicator(Allocator &al_) : BaseExprStmtDuplicator(al_) {}
+
+        // Keep StructType nodes shared with their Struct definition and avoid
+        // recursing into self-referential derived types.
+        ASR::asr_t *duplicate_StructType(ASR::StructType_t *x) {
+            return (ASR::asr_t *)x;
+        }
+    };
+
+    class AnchorStructConstants :
+            public ASR::CallReplacerOnExpressionsVisitor<AnchorStructConstants> {
+    public:
+        Allocator &al;
+
+        AnchorStructConstants(Allocator &al_) : al(al_) {}
+
+        static SymbolTable *anchoring_scope(SymbolTable *scope) {
+            // A derived type's own scope holds its members. An import of a
+            // type used by a member's initializer belongs next to the type.
+            while (scope != nullptr && scope->parent != nullptr &&
+                    ASR::is_a<ASR::symbol_t>(*scope->asr_owner) &&
+                    ASR::is_a<ASR::Struct_t>(
+                        *ASR::down_cast<ASR::symbol_t>(scope->asr_owner))) {
+                scope = scope->parent;
+            }
+            return scope;
+        }
+
+        ASR::ttype_t *anchor_ttype(ASR::ttype_t *type, SymbolTable *scope) {
+            if (type == nullptr || type->intern_id != 0 || scope == nullptr) {
+                return type;
+            }
+            TtypeStructConstantAnchorer checker(al, scope, false);
+            checker.replace_ttype(type);
+            if (!checker.needed) {
+                return type;
+            }
+            ASR::ttype_t *new_type = TtypeDuplicator(al).duplicate_ttype(type);
+            TtypeStructConstantAnchorer(al, scope, true).replace_ttype(new_type);
+            return new_type;
+        }
+
+        void call_replacer() {
+            ASR::expr_t *expr = *current_expr;
+            if (expr == nullptr) {
+                return;
+            }
+            SymbolTable *scope = anchoring_scope(current_scope);
+            if (ASR::is_a<ASR::StructConstant_t>(*expr) ||
+                    ASR::is_a<ASR::ArrayConstant_t>(*expr)) {
+                *current_expr = ASRUtils::anchor_struct_constants(al, expr, scope);
+                return;
+            }
+            if (ASR::ttype_t **type_field = ASR::expr_type_field(expr)) {
+                if (*type_field != nullptr) {
+                    *type_field = anchor_ttype(*type_field, scope);
+                }
+            }
+            if (ASR::is_a<ASR::TypeInquiry_t>(*expr)) {
+                ASR::TypeInquiry_t *ti = ASR::down_cast<ASR::TypeInquiry_t>(expr);
+                ti->m_arg_type = anchor_ttype(ti->m_arg_type, scope);
+            }
+        }
+
+        void visit_Variable(const ASR::Variable_t &x) {
+            ASR::CallReplacerOnExpressionsVisitor<AnchorStructConstants>::visit_Variable(x);
+            SymbolTable *scope = anchoring_scope(x.m_parent_symtab);
+            const_cast<ASR::Variable_t &>(x).m_type =
+                anchor_ttype(x.m_type, scope);
+        }
+
+        void visit_Function(const ASR::Function_t &x) {
+            ASR::CallReplacerOnExpressionsVisitor<AnchorStructConstants>::visit_Function(x);
+            SymbolTable *scope = anchoring_scope(x.m_symtab);
+            const_cast<ASR::Function_t &>(x).m_function_signature =
+                anchor_ttype(x.m_function_signature, scope);
+        }
+
+        void visit_Allocate(const ASR::Allocate_t &x) {
+            ASR::CallReplacerOnExpressionsVisitor<AnchorStructConstants>::visit_Allocate(x);
+            SymbolTable *scope = anchoring_scope(current_scope);
+            for (size_t i = 0; i < x.n_args; i++) {
+                if (x.m_args[i].m_type != nullptr) {
+                    x.m_args[i].m_type = anchor_ttype(x.m_args[i].m_type, scope);
+                }
+            }
+        }
+
+        void visit_TypeStmtType(const ASR::TypeStmtType_t &x) {
+            ASR::CallReplacerOnExpressionsVisitor<AnchorStructConstants>::visit_TypeStmtType(x);
+            SymbolTable *scope = anchoring_scope(current_scope);
+            const_cast<ASR::TypeStmtType_t &>(x).m_type =
+                anchor_ttype(x.m_type, scope);
+        }
+
+        // The constants are shared with the module that declares them: they
+        // are copied above and never changed in place.
+        void visit_StructConstant(const ASR::StructConstant_t & /*x*/) {}
+        void visit_ArrayConstant(const ASR::ArrayConstant_t & /*x*/) {}
+
+        // Types can be shared across scopes/modules, so they are handled via
+        // check-then-duplicate in `anchor_ttype` instead of in-place traversal.
+        void visit_ttype(const ASR::ttype_t & /*x*/) {}
+
+        // A module loaded from its file names only what it can reach.
+        void visit_Module(const ASR::Module_t &x) {
+            if (x.m_loaded_from_mod) return;
+            ASR::CallReplacerOnExpressionsVisitor<AnchorStructConstants>::visit_Module(x);
+        }
+    };
+    AnchorStructConstants anchor_constants(al);
+    anchor_constants.visit_TranslationUnit(*tu);
+
     return tu;
 }
 
