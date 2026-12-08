@@ -1526,6 +1526,12 @@ namespace LCompilers {
             }
             return llvm::FunctionType::get(return_type, {}, false)->getPointerTo();
         }
+        if (ASR::is_a<ASR::StructType_t>(*x.m_return_var_type)) {
+            // Lowered as `get_function_type` lowers a derived-type result of
+            // an opaque procedure. The type does not name the derived type.
+            return llvm::FunctionType::get(llvm::Type::getVoidTy(context),
+                {llvm::Type::getInt8Ty(context)->getPointerTo()}, false)->getPointerTo();
+        }
         llvm::Type* return_type = get_type_from_ttype_t_util(nullptr,
             x.m_return_var_type, module);
         return llvm::FunctionType::get(return_type, {}, false)->getPointerTo();
@@ -1616,12 +1622,12 @@ namespace LCompilers {
                         // subroutine_from_function returns the result of
                         // its definition and of every interface it is
                         // referenced through in a last argument. Only its
-                        // address is used, typed as those are.
-                        llvm::Type* result_type = get_type_from_ttype_t_util(
-                            x.m_return_var, return_var_type0, module);
+                        // address is used, cast to those interfaces, so
+                        // the result is an untyped pointer parameter, as
+                        // in `get_opaque_procedure_ptr_type`.
                         return llvm::FunctionType::get(
                             llvm::Type::getVoidTy(context),
-                            {result_type->getPointerTo()}, false);
+                            {llvm::Type::getInt8Ty(context)->getPointerTo()}, false);
                     }
                     throw CodeGenError("StructType return type not implemented yet");
                     break;

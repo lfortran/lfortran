@@ -1,7 +1,7 @@
 ! External functions with an implicit interface whose result is of derived
 ! type, declared with `type(t), external :: f`, with a separate EXTERNAL
 ! statement, or only with a type declaration statement, also as (optional)
-! dummy procedures.
+! dummy procedures that procedures with an explicit interface are passed to.
 
 ! Defined in the same file as its references
 function make_suite_n(n) result(suite)
@@ -80,11 +80,30 @@ subroutine type_only(n)
     end block
 end subroutine type_only
 
-module implicit_interface_124_optional_m
-    use implicit_interface_124_m, only: test_suite
-    implicit none
+! Dummy procedures of procedures with an explicit interface. The derived type
+! is accessible only in the procedures, not where their interfaces are.
+module implicit_interface_124_dummy_m
 contains
+
+    function module_make() result(suite)
+        use implicit_interface_124_m, only: test_suite
+        implicit none
+        type(test_suite) :: suite
+        suite%n = 21
+    end function module_make
+
+    integer function external_dummy_explicit(f) result(n)
+        use implicit_interface_124_m, only: test_suite
+        implicit none
+        type(test_suite), external :: f
+        type(test_suite) :: suite
+        suite = f()
+        n = suite%n
+    end function external_dummy_explicit
+
     integer function optional_dummy(f) result(n)
+        use implicit_interface_124_m, only: test_suite
+        implicit none
         type(test_suite), external, optional :: f
         type(test_suite) :: suite
         n = -1
@@ -93,11 +112,41 @@ contains
             n = suite%n
         end if
     end function optional_dummy
-end module implicit_interface_124_optional_m
+
+    ! `f` is implicitly typed until its type is declared
+    integer function optional_then_type(f) result(n)
+        use implicit_interface_124_m, only: test_suite
+        optional :: f
+        external :: f
+        type(test_suite) :: f
+        type(test_suite) :: suite
+        n = -1
+        if (present(f)) then
+            suite = f()
+            n = suite%n
+        end if
+    end function optional_then_type
+
+    integer function external_optional_then_type(f) result(n)
+        use implicit_interface_124_m, only: test_suite
+        external :: f
+        optional :: f
+        type(test_suite) :: f
+        type(test_suite) :: suite
+        n = -1
+        if (present(f)) then
+            suite = f()
+            n = suite%n
+        end if
+    end function external_optional_then_type
+
+end module implicit_interface_124_dummy_m
 
 program implicit_interface_124
     use implicit_interface_124_m, only: test_suite, runner
-    use implicit_interface_124_optional_m, only: optional_dummy
+    use implicit_interface_124_dummy_m, only: module_make, &
+        external_dummy_explicit, optional_dummy, optional_then_type, &
+        external_optional_then_type
     implicit none
     type(test_suite), external :: make_suite, make_suite_n
     external :: external_dummy, typed_dummy
@@ -143,12 +192,26 @@ program implicit_interface_124
     call type_only(n)
     if (n /= 45) error stop
 
+    if (external_dummy_explicit(make_suite) /= 42) error stop
+    if (external_dummy_explicit(module_make) /= 21) error stop
+    if (external_dummy_explicit(internal_make) /= 13) error stop
+
     if (optional_dummy() /= -1) error stop
     if (optional_dummy(make_suite) /= 42) error stop
+    if (optional_dummy(module_make) /= 21) error stop
+    if (optional_then_type() /= -1) error stop
+    if (optional_then_type(make_suite) /= 42) error stop
+    if (external_optional_then_type() /= -1) error stop
+    if (external_optional_then_type(make_suite) /= 42) error stop
 
     print *, "ok"
 
 contains
+
+    function internal_make() result(made)
+        type(test_suite) :: made
+        made%n = 13
+    end function internal_make
 
     subroutine take(other, expected)
         class(test_suite), intent(in) :: other
