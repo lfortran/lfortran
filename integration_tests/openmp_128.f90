@@ -2,8 +2,10 @@ program openmp_128
 use omp_lib
 implicit none
 
-integer(kind=omp_lock_kind) :: lk
-integer(kind=omp_nest_lock_kind) :: nlk
+integer(kind=omp_lock_kind) :: lk, locks(2)
+integer(kind=omp_nest_lock_kind) :: nlk, nlocks(2)
+integer(kind=omp_lock_kind), parameter :: lock_sentinel = int(z'11223344', omp_lock_kind)
+integer(kind=omp_nest_lock_kind), parameter :: nest_sentinel = int(z'11223344', omp_nest_lock_kind)
 integer :: i, counter, depth
 logical :: acquired
 
@@ -62,6 +64,35 @@ end do
 if (counter /= 400) error stop 12
 
 call omp_destroy_nest_lock(nlk)
+
+! Verify lock and nested lock operations do not overflow adjacent array elements
+locks(1) = 0
+locks(2) = lock_sentinel
+call omp_init_lock(locks(1))
+if (locks(2) /= lock_sentinel) error stop 13
+call omp_set_lock(locks(1))
+if (locks(2) /= lock_sentinel) error stop 14
+if (omp_test_lock(locks(1))) error stop 15
+if (locks(2) /= lock_sentinel) error stop 16
+call omp_unset_lock(locks(1))
+if (locks(2) /= lock_sentinel) error stop 17
+call omp_destroy_lock(locks(1))
+if (locks(2) /= lock_sentinel) error stop 18
+
+nlocks(1) = 0
+nlocks(2) = nest_sentinel
+call omp_init_nest_lock(nlocks(1))
+if (nlocks(2) /= nest_sentinel) error stop 19
+call omp_set_nest_lock(nlocks(1))
+if (nlocks(2) /= nest_sentinel) error stop 20
+depth = omp_test_nest_lock(nlocks(1))
+if (depth /= 2) error stop 21
+if (nlocks(2) /= nest_sentinel) error stop 22
+call omp_unset_nest_lock(nlocks(1))
+call omp_unset_nest_lock(nlocks(1))
+if (nlocks(2) /= nest_sentinel) error stop 23
+call omp_destroy_nest_lock(nlocks(1))
+if (nlocks(2) /= nest_sentinel) error stop 24
 
 print *, "ok"
 end program openmp_128

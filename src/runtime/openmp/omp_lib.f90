@@ -253,53 +253,53 @@ function c_omp_in_parallel() bind(c, name="omp_in_parallel")
     integer(c_int) :: c_omp_in_parallel
 end function c_omp_in_parallel
 
-subroutine omp_init_lock(svar) bind(c, name="omp_init_lock")
+subroutine omp_init_lock(svar) bind(c, name="omp_init_lock_")
     import :: omp_lock_kind
     integer(omp_lock_kind), intent(out) :: svar
 end subroutine omp_init_lock
 
-subroutine omp_destroy_lock(svar) bind(c, name="omp_destroy_lock")
+subroutine omp_destroy_lock(svar) bind(c, name="omp_destroy_lock_")
     import :: omp_lock_kind
     integer(omp_lock_kind), intent(inout) :: svar
 end subroutine omp_destroy_lock
 
-subroutine omp_set_lock(svar) bind(c, name="omp_set_lock")
+subroutine omp_set_lock(svar) bind(c, name="omp_set_lock_")
     import :: omp_lock_kind
     integer(omp_lock_kind), intent(inout) :: svar
 end subroutine omp_set_lock
 
-subroutine omp_unset_lock(svar) bind(c, name="omp_unset_lock")
+subroutine omp_unset_lock(svar) bind(c, name="omp_unset_lock_")
     import :: omp_lock_kind
     integer(omp_lock_kind), intent(inout) :: svar
 end subroutine omp_unset_lock
 
-function c_omp_test_lock(svar) bind(c, name="omp_test_lock")
+function c_omp_test_lock(svar) bind(c, name="omp_test_lock_")
     import :: c_int, omp_lock_kind
     integer(omp_lock_kind), intent(inout) :: svar
     integer(c_int) :: c_omp_test_lock
 end function c_omp_test_lock
 
-subroutine omp_init_nest_lock(nvar) bind(c, name="omp_init_nest_lock")
+subroutine omp_init_nest_lock(nvar) bind(c, name="omp_init_nest_lock_")
     import :: omp_nest_lock_kind
     integer(omp_nest_lock_kind), intent(out) :: nvar
 end subroutine omp_init_nest_lock
 
-subroutine omp_destroy_nest_lock(nvar) bind(c, name="omp_destroy_nest_lock")
+subroutine omp_destroy_nest_lock(nvar) bind(c, name="omp_destroy_nest_lock_")
     import :: omp_nest_lock_kind
     integer(omp_nest_lock_kind), intent(inout) :: nvar
 end subroutine omp_destroy_nest_lock
 
-subroutine omp_set_nest_lock(nvar) bind(c, name="omp_set_nest_lock")
+subroutine omp_set_nest_lock(nvar) bind(c, name="omp_set_nest_lock_")
     import :: omp_nest_lock_kind
     integer(omp_nest_lock_kind), intent(inout) :: nvar
 end subroutine omp_set_nest_lock
 
-subroutine omp_unset_nest_lock(nvar) bind(c, name="omp_unset_nest_lock")
+subroutine omp_unset_nest_lock(nvar) bind(c, name="omp_unset_nest_lock_")
     import :: omp_nest_lock_kind
     integer(omp_nest_lock_kind), intent(inout) :: nvar
 end subroutine omp_unset_nest_lock
 
-function omp_test_nest_lock(nvar) bind(c, name="omp_test_nest_lock")
+function omp_test_nest_lock(nvar) bind(c, name="omp_test_nest_lock_")
     import :: c_int, omp_nest_lock_kind
     integer(omp_nest_lock_kind), intent(inout) :: nvar
     integer(c_int) :: omp_test_nest_lock

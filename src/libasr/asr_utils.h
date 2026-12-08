@@ -97,9 +97,7 @@ inline std::string strip_genericprocedure_suffix(const std::string &sym_name) {
 // do not ship a separate compiled object file; their procedures are emitted
 // into each translation unit that uses them and merged by the linker.
 inline bool is_header_only_runtime_module(const ASR::Module_t &m) {
-    return m.m_intrinsic
-        || startswith(m.m_name, "lfortran_intrinsic")
-        || (m.m_loaded_from_mod && std::strcmp(m.m_name, "omp_lib") == 0);
+    return m.m_intrinsic || startswith(m.m_name, "lfortran_intrinsic");
 }
 
 // True when a module loaded from its `.mod` file already has its procedures
