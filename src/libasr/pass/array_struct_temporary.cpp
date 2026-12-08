@@ -7842,8 +7842,10 @@ class ReplaceExprWithTemporaryVisitor:
     }
 
     void visit_FileWrite(const ASR::FileWrite_t& x) {
-        // Skip temporary creation inside FileWrite Nodes
-        // for char array units as array_op pass handles element-wise looping.
+        // Skip temporary creation for character array internal file units:
+        // m_unit is an output target (array-section units are copied back
+        // earlier in this pass, and other non-contiguous array units are
+        // handled with copy-back in string_format_array_args).
         ASR::FileWrite_t& xx = const_cast<ASR::FileWrite_t&>(x);
         ASR::expr_t* saved = xx.m_unit;
         if (saved && ASRUtils::is_character(*ASRUtils::expr_type(saved))

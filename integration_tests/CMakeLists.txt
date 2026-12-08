@@ -5759,6 +5759,7 @@ RUN(NAME write_53 LABELS gfortran llvm)
 RUN(NAME write_54 LABELS gfortran llvm)
 RUN(NAME write_55 LABELS gfortran llvm)
 RUN(NAME write_56 LABELS gfortran llvm) # literal-only format, no data items (#17008)
+RUN(NAME select_type_write_array_01 LABELS gfortran llvm)
 
 RUN(NAME write_fortran_01 LABELS gfortran llvm fortran)
 RUN(NAME write_fortran_02 LABELS gfortran llvm fortran)
