@@ -771,6 +771,17 @@ Kokkos::View<T*> from_std_vector(const std::vector<T> &v)
             || is_elemental_array_expr(x);
     }
 
+    // Whether the scalar `x` has the same value however often it is
+    // evaluated while the elements of an array are assigned: a constant or
+    // a scalar variable, which no element of the array can be.
+    bool is_element_invariant(ASR::expr_t *x) {
+        if (ASRUtils::expr_value(x)) {
+            return true;
+        }
+        return ASR::is_a<ASR::Var_t>(*x) && ASR::is_a<ASR::Variable_t>(
+            *ASRUtils::symbol_get_past_external(ASR::down_cast<ASR::Var_t>(x)->m_v));
+    }
+
     // A whole array that the elemental array expression `x` refers to.
     ASR::expr_t *find_array_variable(ASR::expr_t *x) {
         if (!ASRUtils::is_array(ASRUtils::expr_type(x))) {
@@ -938,6 +949,17 @@ Kokkos::View<T*> from_std_vector(const std::vector<T> &v)
                 array_element_index.clear();
                 BaseCCPPVisitor<ASRToCPPVisitor>::visit_expr(x);
                 array_element_index = std::move(saved_index);
+                if (!is_element_invariant(e)) {
+                    // The right-hand side is evaluated before any element
+                    // is assigned, so the scalar is evaluated once, before
+                    // the loop over the elements.
+                    std::string indent(indentation_level*indentation_spaces, ' ');
+                    std::string name = new_array_name("scalar");
+                    array_temporaries += indent + "const auto " + name + " = "
+                        + src + ";\n";
+                    src = name;
+                    last_expr_precedence = 2;
+                }
                 return;
             }
             if (!is_elemental_array_expr(e)) {
@@ -961,13 +983,32 @@ Kokkos::View<T*> from_std_vector(const std::vector<T> &v)
             last_expr_precedence = 2;
             return;
         }
+        if (is_array && is_arithmetic_op(e) && !ASRUtils::expr_value(e)) {
+            // Its operands are not whole arrays and scalars.
+            throw CodeGenError("this array expression is not supported "
+                "by the C++ backend yet", x.base.loc);
+        }
         BaseCCPPVisitor<ASRToCPPVisitor>::visit_expr(x);
+    }
+
+    static bool is_arithmetic_op(ASR::expr_t *x) {
+        switch (x->type) {
+            case ASR::exprType::IntegerBinOp:
+            case ASR::exprType::RealBinOp:
+            case ASR::exprType::ComplexBinOp:
+            case ASR::exprType::IntegerUnaryMinus:
+            case ASR::exprType::RealUnaryMinus:
+            case ASR::exprType::ComplexUnaryMinus:
+                return true;
+            default:
+                return false;
+        }
     }
 
     void visit_ArrayBroadcast(const ASR::ArrayBroadcast_t &x) {
         if (array_element_index.empty()) {
-            throw CodeGenError("this array broadcast is not supported by the "
-                "C++ backend yet", x.base.base.loc);
+            throw CodeGenError("using a scalar as an array here is not "
+                "supported by the C++ backend yet", x.base.base.loc);
         }
         // The broadcast scalar is every element.
         visit_expr(*x.m_array);
@@ -1007,6 +1048,13 @@ Kokkos::View<T*> from_std_vector(const std::vector<T> &v)
             }
             src = assign_array_elements(target, x.m_value, extents, indent);
             return;
+        }
+        if (ASRUtils::is_array(ASRUtils::expr_type(x.m_target))
+                && !ASR::is_a<ASR::Var_t>(*x.m_value)
+                && is_elemental_array_expr(x.m_value)) {
+            throw CodeGenError("assigning an array expression to this "
+                "array is not supported by the C++ backend yet",
+                x.base.base.loc);
         }
         BaseCCPPVisitor<ASRToCPPVisitor>::visit_Assignment(x);
     }
@@ -1124,12 +1172,11 @@ Kokkos::View<T*> from_std_vector(const std::vector<T> &v)
                 return;
             }
         }
-        std::string out = indent + "std::cout ", sep;
         //HACKISH way to handle print refactoring (always using stringformat).
         // TODO : Implement stringformat visitor.
         ASR::StringFormat_t* str_fmt;
         size_t n_values = 0;
-        sep = "\" \"";
+        std::string sep = "\" \"";
         if(ASR::is_a<ASR::StringFormat_t>(*x.m_text)) {
             str_fmt = ASR::down_cast<ASR::StringFormat_t>(x.m_text);
             if (str_fmt->n_dtio_bindings > 0) {
@@ -1145,26 +1192,34 @@ Kokkos::View<T*> from_std_vector(const std::vector<T> &v)
             throw CodeGenError("print statment supported for stringformat and single character argument",
                 x.base.base.loc);
         }
-        for (size_t i=0; i<n_values; i++) {
-            ASR::expr_t *arg = str_fmt->m_args[i];
+        src = list_directed_output(str_fmt->m_args, n_values, sep, indent);
+    }
+
+    // Writes the list-directed output items `args` to std::cout, separated
+    // by `sep` (if not empty); the elements of an array are written one by
+    // one, separated by spaces.
+    std::string list_directed_output(ASR::expr_t **args, size_t n_args,
+            const std::string &sep, const std::string &indent) {
+        std::string out = indent + "std::cout ";
+        for (size_t i=0; i<n_args; i++) {
+            ASR::expr_t *arg = args[i];
             if (is_elemental_array_expr(arg)) {
-                // The elements of an array are printed one by one.
                 if (out != indent + "std::cout ") {
                     out += ";\n";
                 } else {
                     out.clear();
                 }
-                out += print_array_elements(arg, sep, indent);
+                out += print_array_elements(arg, "\" \"", indent);
                 out += indent + "std::cout ";
             } else {
                 out += "<< " + list_directed_item(arg) + " ";
             }
-            if (i+1 != n_values) {
+            if (i+1 != n_args && !sep.empty()) {
                 out += "<< " + sep + " ";
             }
         }
         out += "<< std::endl;\n";
-        src = out;
+        return out;
     }
 
     void visit_FileWrite(const ASR::FileWrite_t &x) {
@@ -1191,24 +1246,20 @@ Kokkos::View<T*> from_std_vector(const std::vector<T> &v)
                 return;
             }
         }
-        std::string out = indent + "std::cout ";
         //HACKISH way to handle print refactoring (always using stringformat).
         // TODO : Implement stringformat visitor.
-        ASR::StringFormat_t* str_fmt = nullptr;
+        ASR::expr_t **values = x.m_values;
         size_t n_values = x.n_values;
         if(x.n_values > 0 && x.m_values[0] && ASR::is_a<ASR::StringFormat_t>(*x.m_values[0])) {
-            str_fmt = ASR::down_cast<ASR::StringFormat_t>(x.m_values[0]);
+            ASR::StringFormat_t* str_fmt = ASR::down_cast<ASR::StringFormat_t>(x.m_values[0]);
             if (str_fmt->n_dtio_bindings > 0) {
                 throw CodeGenError("user-defined derived-type output is not "
                     "supported by the C++ backend yet", x.base.base.loc);
             }
+            values = str_fmt->m_args;
             n_values = str_fmt->n_args;
         }
-        for (size_t i=0; i<n_values; i++) {
-            out += "<< " + list_directed_item(str_fmt ? str_fmt->m_args[i] : x.m_values[i]) + " ";
-        }
-        out += "<< std::endl;\n";
-        src = out;
+        src = list_directed_output(values, n_values, "", indent);
     }
 
     /*
