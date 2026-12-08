@@ -18294,6 +18294,15 @@ public:
                 }, []() {});
                 data_ptr = llvm_utils->CreateLoad2(llvm_utils->i8_ptr, data_field_ptr);
                 target = builder->CreateBitCast(data_ptr, value_llvm_type->getPointerTo());
+                // A component is lowered to its storage, whatever ptr_loads
+                // is. The storage of an allocatable or pointer component
+                // holds the address of the value, which a variable gives
+                // with one load.
+                if (ASR::is_a<ASR::StructInstanceMember_t>(*x.m_value) &&
+                        LLVM::is_llvm_pointer(*asr_value_type) &&
+                        !ASRUtils::is_array(asr_value_type)) {
+                    value = llvm_utils->CreateLoad2(value_llvm_type->getPointerTo(), value);
+                }
                 // With ptr_loads=0, variables produce a pointer while
                 // constants produce a value directly.  deepcopy for scalar
                 // intrinsic types expects a loaded value, so load only when
