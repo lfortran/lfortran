@@ -897,6 +897,10 @@ public:
     Vec<ASR::stmt_t*> pass_result;
     ASR::TranslationUnit_t &tt;
     std::map<ASR::symbol_t*, CapturedArrayBounds> captured;
+    // Set when only the procedures defined elsewhere that this translation
+    // unit uses need their declarations rewritten, see
+    // PassUtils::procedures_defined_elsewhere_used.
+    const std::set<const ASR::Function_t*>* used_defined_elsewhere = nullptr;
 
 
 
@@ -1101,6 +1105,14 @@ public:
 /*  Construct Visitors Mustn't Visit The Body  */
 
     void visit_Function(const ASR::Function_t &x) { // NO Body Visiting
+        // A procedure defined elsewhere that this translation unit never
+        // uses only gets declared here, which needs no helper function.
+        bool interface_only = used_defined_elsewhere
+            && ASRUtils::is_defined_elsewhere(x);
+        if (interface_only && used_defined_elsewhere->find(&x)
+                == used_defined_elsewhere->end()) {
+            return;
+        }
         SymbolTable* current_scope_copy = current_scope;
         current_scope = x.m_symtab;
         if (capture_array_bounds(x.m_symtab,
@@ -1112,12 +1124,54 @@ public:
             } while (rewriter.added_associate_names);
         }
         this->visit_ttype(*x.m_function_signature); // Visit signature first to handle returnVar
-        for( auto sym: x.m_symtab->get_scope() ) {
-            visit_symbol(*sym.second);
+        if (interface_only) {
+            visit_interface_declarations(x);
+        } else {
+            for( auto sym: x.m_symtab->get_scope() ) {
+                visit_symbol(*sym.second);
+            }
         }
         current_scope = current_scope_copy;
     }
-    
+
+    /*
+        Of a procedure defined elsewhere, only the declarations a caller here
+        can evaluate are rewritten: those of its dummy arguments and result,
+        and of the locals they depend on, such as captured array bounds. Its
+        other locals are compiled in the translation unit that defines it, so
+        helpers for them would be dead here. They could also call procedures
+        that PassUtils::procedures_defined_elsewhere_used does not include,
+        whose declarations later passes would then not lower.
+    */
+    void visit_interface_declarations(const ASR::Function_t &x) {
+        std::vector<ASR::symbol_t*> pending;
+        std::set<ASR::symbol_t*> seen;
+        auto add = [&](ASR::symbol_t* sym) {
+            if (sym != nullptr && ASR::is_a<ASR::Variable_t>(*sym)
+                    && ASRUtils::symbol_parent_symtab(sym) == x.m_symtab
+                    && seen.insert(sym).second) {
+                pending.push_back(sym);
+            }
+        };
+        for (size_t i = 0; i < x.n_args; i++) {
+            if (ASR::is_a<ASR::Var_t>(*x.m_args[i])) {
+                add(ASR::down_cast<ASR::Var_t>(x.m_args[i])->m_v);
+            }
+        }
+        if (x.m_return_var && ASR::is_a<ASR::Var_t>(*x.m_return_var)) {
+            add(ASR::down_cast<ASR::Var_t>(x.m_return_var)->m_v);
+        }
+        while (!pending.empty()) {
+            ASR::symbol_t* sym = pending.back();
+            pending.pop_back();
+            ASR::Variable_t* v = ASR::down_cast<ASR::Variable_t>(sym);
+            for (size_t i = 0; i < v->n_dependencies; i++) {
+                add(x.m_symtab->get_symbol(v->m_dependencies[i]));
+            }
+            visit_symbol(*sym);
+        }
+    }
+
     template<typename T>
     void visit_construct(const T &x){ // NO Body Visiting
         SymbolTable* current_scope_copy = current_scope;
@@ -1435,8 +1489,14 @@ static void rewrite_enclosing_unit_signatures(FunctionTypeVisitor &v,
 }
 
 void pass_replace_function_call_in_declaration(Allocator &al, ASR::TranslationUnit_t &unit,
-                        const LCompilers::PassOptions& /*pass_options*/) {
+                        const LCompilers::PassOptions& pass_options) {
     FunctionTypeVisitor v(al, unit);
+    std::set<const ASR::Function_t*> used_defined_elsewhere;
+    if (pass_options.skip_bodies_defined_elsewhere) {
+        used_defined_elsewhere =
+            PassUtils::procedures_defined_elsewhere_used(unit);
+        v.used_defined_elsewhere = &used_defined_elsewhere;
+    }
     PassUtils::make_new_tu_functions_private(unit, [&]() {
         v.visit_TranslationUnit(unit);
         rewrite_enclosing_unit_signatures(v, unit);

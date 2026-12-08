@@ -321,6 +321,17 @@ namespace LCompilers {
     void make_new_tu_functions_private(ASR::TranslationUnit_t &unit,
         const std::function<void()> &instantiate);
 
+    // The procedures defined in another translation unit
+    // (`ASRUtils::is_defined_elsewhere`) whose dummy argument and result
+    // declarations the code compiled in this one can evaluate: those it
+    // calls or otherwise names, those named in the declarations of such a
+    // procedure, and, conservatively, every procedure bound to a derived
+    // type, which code a pass creates can call. A code generator that only
+    // declares the procedures defined elsewhere needs the declarations of
+    // no others lowered.
+    std::set<const ASR::Function_t*> procedures_defined_elsewhere_used(
+        ASR::TranslationUnit_t &unit);
+
 
         ASR::asr_t* make_Assignment_t_util(Allocator &al, const Location &a_loc,
             ASR::expr_t* a_target, ASR::expr_t* a_value,

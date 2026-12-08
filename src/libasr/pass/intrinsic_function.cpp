@@ -233,6 +233,8 @@ class ReplaceIntrinsicFunctionsVisitor : public ASR::CallReplacerOnExpressionsVi
         bool in_debugcheck = false;
         bool in_ttype = false;
         bool skip_bodies_defined_elsewhere;
+        // See PassUtils::procedures_defined_elsewhere_used.
+        std::set<const ASR::Function_t*> used_defined_elsewhere;
 
         ReplaceIntrinsicFunctionsVisitor(Allocator& al_, SymbolTable* global_scope_,
             std::map<ASR::symbol_t*, ASRUtils::IntrinsicArrayFunctions>& func2intrinsicid_,
@@ -248,7 +250,10 @@ class ReplaceIntrinsicFunctionsVisitor : public ASR::CallReplacerOnExpressionsVi
         void visit_Function(const ASR::Function_t& x) {
             if (skip_bodies_defined_elsewhere
                     && ASRUtils::is_defined_elsewhere(x)) {
-                visit_interface(x);
+                if (used_defined_elsewhere.find(&x)
+                        != used_defined_elsewhere.end()) {
+                    visit_interface(x);
+                }
                 return;
             }
             bool saved = replacer.in_device;
@@ -260,8 +265,9 @@ class ReplaceIntrinsicFunctionsVisitor : public ASR::CallReplacerOnExpressionsVi
 
         // Of a procedure defined elsewhere, only what a caller here can read
         // is lowered: the declarations of its dummy arguments and result, and
-        // its signature. Its body and locals are compiled, with the
-        // intrinsics they call, in the translation unit that defines it.
+        // its signature, if code compiled here uses the procedure. Its body
+        // and locals are compiled, with the intrinsics they call, in the
+        // translation unit that defines it.
         void visit_interface(const ASR::Function_t& x) {
             SymbolTable* current_scope_copy = current_scope;
             current_scope = x.m_symtab;
@@ -555,6 +561,10 @@ void pass_replace_intrinsic_function(Allocator &al, ASR::TranslationUnit_t &unit
     std::map<ASR::symbol_t*, ASRUtils::IntrinsicArrayFunctions> func2intrinsicid;
     ReplaceIntrinsicFunctionsVisitor v(al, unit.m_symtab, func2intrinsicid, index_kind,
         pass_options.skip_bodies_defined_elsewhere);
+    if (pass_options.skip_bodies_defined_elsewhere) {
+        v.used_defined_elsewhere =
+            PassUtils::procedures_defined_elsewhere_used(unit);
+    }
     PassUtils::make_new_tu_functions_private(unit, [&]() {
         v.visit_TranslationUnit(unit);
     });

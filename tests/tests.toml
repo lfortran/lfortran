@@ -7638,6 +7638,14 @@ llvm = true
 options = "-c --separate-compilation"
 extrafiles = "../integration_tests/modules_100_m1.f90"
 
+# A module that uses another without calling its procedures defines none of
+# the intrinsics or helpers that their declarations call (#19708).
+[[test]]
+filename = "../integration_tests/modules_99_m2.f90"
+llvm = true
+options = "-c --separate-compilation"
+extrafiles = "../integration_tests/modules_99_m1.f90"
+
 [[test]]
 filename = "../integration_tests/operator_overloading_12.f90"
 asr = true
