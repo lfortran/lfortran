@@ -263,6 +263,9 @@ LFORTRAN_API int32_t _lfortran_getcwd(char* buffer, int64_t length);
 LFORTRAN_API int32_t _lfortran_chdir(char* name, int64_t length);
 LFORTRAN_API void _lfortran_copy_str_and_pad(char* lhs, int64_t lhs_len, char* rhs, int64_t rhs_len, int32_t char_kind);
 LFORTRAN_API int64_t _lfortran_str_len(char* s);
+static inline int64_t _lfortran_str_len_clamp(int64_t len) {
+    return len > 0 ? len : 0;
+}
 LFORTRAN_API int _lfortran_str_ord(char** s);
 LFORTRAN_API int _lfortran_str_ord_c(char* s);
 LFORTRAN_API char* _lfortran_str_chr_alloc(lfortran_allocator_t* al, uint8_t c);
@@ -274,8 +277,12 @@ LFORTRAN_API int8_t* _lfortran_realloc_alloc(lfortran_allocator_t* al, int8_t* p
 LFORTRAN_API int8_t* _lfortran_calloc_alloc(lfortran_allocator_t* al, int64_t count, int64_t size);
 LFORTRAN_API void _lfortran_free_alloc(lfortran_allocator_t* al, char* ptr);
 LFORTRAN_API char* _lfortran_str_item_alloc(lfortran_allocator_t* al, char* s, int64_t s_len, int64_t idx);
+LFORTRAN_API char* _lfortran_str_item_c_alloc(lfortran_allocator_t* al, char* s, int64_t idx);
 LFORTRAN_API char* _lfortran_str_slice_fortran_alloc(lfortran_allocator_t* al, char* s, int64_t start, int64_t end);
 LFORTRAN_API char* _lfortran_str_slice_alloc(lfortran_allocator_t* al, char* s, int64_t s_len,
+                        int64_t idx1, int64_t idx2, int64_t step,
+                        bool idx1_present, bool idx2_present);
+LFORTRAN_API char* _lfortran_str_slice_c_alloc(lfortran_allocator_t* al, char* s,
                         int64_t idx1, int64_t idx2, int64_t step,
                         bool idx1_present, bool idx2_present);
 LFORTRAN_API char* _lfortran_str_slice_assign_alloc(lfortran_allocator_t* al, char* s, int64_t s_len,

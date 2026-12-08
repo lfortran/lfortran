@@ -2015,8 +2015,8 @@ PyMODINIT_FUNC PyInit_lpython_module_)" + fn_name + R"((void) {
         } else {
             step = "1";
         }
-        src = "_lfortran_str_slice_alloc(_lfortran_get_default_allocator(), "
-            + arg + ", (int64_t)strlen(" + arg + "), " + left + ", " + right + ", "
+        src = "_lfortran_str_slice_c_alloc(_lfortran_get_default_allocator(), "
+            + arg + ", " + left + ", " + right + ", "
             + step + ", " + left_present + ", " + rig_present + ")";
     }
 

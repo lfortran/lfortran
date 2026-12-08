@@ -5,7 +5,7 @@ program c_string_slice_01
     character(5) :: s5
     character(3) :: s3
     character(:), allocatable :: a
-    integer :: i, j, n
+    integer :: i, j, n, calls
 
     s = "hello     "
 
@@ -71,6 +71,11 @@ program c_string_slice_01
     ! Assumed-length dummy argument
     call check_assumed("abcdef    ")
 
+    ! Single evaluation of string expression in len_trim (StringItem)
+    calls = 0
+    if (len_trim(get_str()) /= 5) error stop 25
+    if (calls /= 1) error stop 26
+
     print *, "ok"
 contains
 
@@ -82,5 +87,11 @@ contains
         if (len(sub) /= 4) error stop 23
         if (sub /= "bcde") error stop 24
     end subroutine
+
+    function get_str() result(res)
+        character(10) :: res
+        calls = calls + 1
+        res = "hello     "
+    end function
 
 end program

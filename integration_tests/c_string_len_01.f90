@@ -7,7 +7,7 @@ program c_string_len_01
     character(4) :: arr(2)
     character(len=:), allocatable :: d
     integer(8) :: k8
-    integer :: i, j
+    integer :: i, j, calls
 
     ! Unassigned compile-time fixed-length locals (including zero and negative)
     if (len(s) /= 5) error stop 1
@@ -32,6 +32,14 @@ program c_string_len_01
     i = 4
     j = 2
     if (len(s(i:j)) /= 0) error stop 8
+
+    ! Single evaluation of non-constant length expression
+    calls = 0
+    if (len(s(1:inc(4))) /= 4) error stop 12
+    if (calls /= 1) error stop 13
+    calls = 0
+    if (len(s(4:inc(2))) /= 0) error stop 14
+    if (calls /= 1) error stop 15
 
     ! Assumed-length dummy argument
     call check_assumed("abcd", 4)
@@ -70,4 +78,10 @@ contains
         l8 = len(a, kind=8)
         if (l8 /= int(expected, 8)) error stop 31
     end subroutine
+
+    integer function inc(val)
+        integer, intent(in) :: val
+        calls = calls + 1
+        inc = val
+    end function
 end program

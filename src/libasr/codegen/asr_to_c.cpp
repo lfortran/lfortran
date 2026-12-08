@@ -2014,8 +2014,8 @@ R"(    // Initialise Numpy
         std::string idx = std::move(src);
         this->visit_expr(*x.m_arg);
         std::string str = std::move(src);
-        src = "_lfortran_str_item_alloc(_lfortran_get_default_allocator(), "
-            + str + ", (int64_t)strlen(" + str + "), " + idx + ")";
+        src = "_lfortran_str_item_c_alloc(_lfortran_get_default_allocator(), "
+            + str + ", " + idx + ")";
     }
 
     std::string generate_map_clauses(ASR::OMPMap_t* m) {
@@ -2154,6 +2154,22 @@ R"(    // Initialise Numpy
             last_expr_precedence = 2;
             return;
         }
+        if (ASR::is_a<ASR::StringSection_t>(*x.m_arg)) {
+            ASR::StringSection_t *sec = ASR::down_cast<ASR::StringSection_t>(x.m_arg);
+            bool is_step_one = !sec->m_step ||
+                (ASR::is_a<ASR::IntegerConstant_t>(*sec->m_step) &&
+                 ASR::down_cast<ASR::IntegerConstant_t>(sec->m_step)->m_n == 1);
+            if (sec->m_start != nullptr && sec->m_end != nullptr && is_step_one) {
+                this->visit_expr(*sec->m_start);
+                std::string left = std::move(src);
+                this->visit_expr(*sec->m_end);
+                std::string right = std::move(src);
+                src = "((" + ret_type + ")_lfortran_str_len_clamp((int64_t)("
+                    + right + ") - (int64_t)(" + left + ") + 1))";
+                last_expr_precedence = 2;
+                return;
+            }
+        }
         ASR::ttype_t *arg_type = ASRUtils::extract_type(
             ASRUtils::expr_type(x.m_arg));
         if (ASR::is_a<ASR::String_t>(*arg_type)) {
@@ -2169,8 +2185,8 @@ R"(    // Initialise Numpy
                 }
                 this->visit_expr(*str_type->m_len);
                 std::string len_expr = std::move(src);
-                src = "((" + ret_type + ")(((int64_t)(" + len_expr + ")) > 0 ? ((int64_t)("
-                    + len_expr + ")) : 0))";
+                src = "((" + ret_type + ")_lfortran_str_len_clamp((int64_t)("
+                    + len_expr + ")))";
                 last_expr_precedence = 2;
                 return;
             }

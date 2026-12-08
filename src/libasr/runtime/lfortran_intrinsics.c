@@ -9000,6 +9000,10 @@ LFORTRAN_API char* _lfortran_str_item_alloc(lfortran_allocator_t* al, char* s, i
     return res;
 }
 
+LFORTRAN_API char* _lfortran_str_item_c_alloc(lfortran_allocator_t* al, char* s, int64_t idx) {
+    return _lfortran_str_item_alloc(al, s, s ? (int64_t)strlen(s) : 0, idx);
+}
+
 // Specific For Fortran Strings
 LFORTRAN_API char* _lfortran_str_slice_fortran_alloc(lfortran_allocator_t* al, char* s, int64_t start, int64_t end){
     if( (start<=0) || (end <=0) || (end < start) ){
@@ -9061,6 +9065,13 @@ LFORTRAN_API char* _lfortran_str_slice_alloc(lfortran_allocator_t* al, char* s, 
     }
     dest_char[d_i] = '\0';
     return dest_char;
+}
+
+LFORTRAN_API char* _lfortran_str_slice_c_alloc(lfortran_allocator_t* al, char* s,
+                        int64_t idx1, int64_t idx2, int64_t step,
+                        bool idx1_present, bool idx2_present) {
+    return _lfortran_str_slice_alloc(al, s, s ? (int64_t)strlen(s) : 0,
+                                     idx1, idx2, step, idx1_present, idx2_present);
 }
 
 LFORTRAN_API char* _lfortran_str_slice_assign_alloc(lfortran_allocator_t* al, char* s, int64_t s_len,
