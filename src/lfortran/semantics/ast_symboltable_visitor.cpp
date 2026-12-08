@@ -812,6 +812,7 @@ public:
         report_saved_without_declaration();
         validate_pending_contiguous();
         tu_block_data_names.clear();
+        report_untyped_attribute_symbols();
         global_scope = nullptr;
         tmp = tmp0;
         if (pre_declared_array_dims.size() > 0) {
@@ -1223,6 +1224,7 @@ public:
             }
         }
         complete_common_blocks(x.m_items, x.n_items);
+        report_untyped_attribute_symbols();
         for (size_t i=0; i<x.n_items; i++) {
             if (!AST::is_kind(*x.m_items[i], AST::DeclStmtKind::Declaration)) continue;
             if (!is_equivalence_declaration(x.m_items[i])) continue;
@@ -1606,6 +1608,7 @@ public:
             }
         }
         complete_common_blocks(x.m_items, x.n_items);
+        report_untyped_attribute_symbols();
         for (size_t i=0; i<x.n_items; i++) {
             if (!AST::is_kind(*x.m_items[i], AST::DeclStmtKind::Declaration)) continue;
             if (!is_equivalence_declaration(x.m_items[i])) continue;
@@ -2211,6 +2214,7 @@ public:
         in_Subroutine = old_in_Subroutine;
         is_Function = false;
         validate_pending_contiguous();
+        report_untyped_attribute_symbols();
         // The internal procedures start from this procedure's implicit
         // typing rules (F2018 8.7 p4).
         if (compiler_options.implicit_typing) {
@@ -2644,6 +2648,7 @@ public:
             is_Function = false;
         }
         complete_common_blocks(x.m_items, x.n_items);
+        report_untyped_attribute_symbols();
         for (size_t i=0; i<x.n_items; i++) {
             if (!AST::is_kind(*x.m_items[i], AST::DeclStmtKind::Declaration)) continue;
             if (!is_equivalence_declaration(x.m_items[i])) continue;
@@ -3313,6 +3318,7 @@ public:
             is_Function = false;
         }
         complete_common_blocks(x.m_items, x.n_items);
+        report_untyped_attribute_symbols();
         for (size_t i=0; i<x.n_items; i++) {
             if (!AST::is_kind(*x.m_items[i], AST::DeclStmtKind::Declaration)) continue;
             if (!is_equivalence_declaration(x.m_items[i])) continue;
@@ -4713,6 +4719,7 @@ public:
         // views of the blocks. Its EQUIVALENCE statements are not visited
         // otherwise, so their objects are checked here.
         complete_common_blocks(x.m_items, x.n_items);
+        report_untyped_attribute_symbols();
         for (size_t i=0; i<x.n_items; i++) {
             if (!is_equivalence_declaration(x.m_items[i])) continue;
             AST::Declaration_t *d = AST::down_cast<AST::Declaration_t>(x.m_items[i]);

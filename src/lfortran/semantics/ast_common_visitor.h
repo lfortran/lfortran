@@ -4312,7 +4312,7 @@ public:
 	                intent = ASRUtils::intent_local;
 	                abi = ASR::abiType::Source;
 	            }
-	            get_sym = ASR::down_cast<ASR::symbol_t>(ASRUtils::make_Variable_t_util(al, loc, current_scope,
+	            get_sym = ASR::down_cast<ASR::symbol_t>(ASRUtils::make_Variable_t_util(al, s.loc, current_scope,
 	                                                    s2c(al, sym), nullptr, 0, intent, nullptr,
 	                                                    nullptr, ASR::storage_typeType::Default, nullptr, nullptr,
 	                                                    abi, ASR::accessType::Public, ASR::presenceType::Required,
@@ -8308,6 +8308,26 @@ public:
                 Label("", {s.loc})}));
         }
         saved_before_declaration.clear();
+    }
+
+    // A DIMENSION statement naming an entity that no type declaration later
+    // declares leaves it without a type (F2018 8.7).
+    void report_untyped_attribute_symbols() {
+        bool has_untyped = false;
+        for (const auto &entry : symbols_having_only_attributes_without_type) {
+            if (current_scope && current_scope->get_symbol(entry.first) != nullptr) {
+                continue;
+            }
+            diag.add(Diagnostic(
+                "variable '" + entry.first + "' has no explicit type",
+                Level::Error, Stage::Semantic, {
+                    Label("", {entry.second->base.loc})}));
+            has_untyped = true;
+        }
+        symbols_having_only_attributes_without_type.clear();
+        if (has_untyped && !compiler_options.continue_compilation) {
+            throw SemanticAbort();
+        }
     }
 
     // Turn the dummy procedure `sym`, declared by an interface body as
@@ -14067,6 +14087,7 @@ public:
                                 symbol_variable->m_type = type;
                             }
                             variable_added_to_symtab->m_type = symbol_variable->m_type;
+                            symbols_having_only_attributes_without_type.erase(sym);
                         } else {
                             variable_added_to_symtab->m_type = type;
                         }

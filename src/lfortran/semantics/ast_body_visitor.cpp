@@ -595,6 +595,17 @@ public:
             }
         }
         report_saved_without_declaration();
+        try {
+            report_untyped_attribute_symbols();
+        } catch (const SemanticAbort &a) {
+            if (!compiler_options.continue_compilation) {
+                current_scope = parent_scope;
+                from_block = false;
+                external_procedures = saved_external_procedures;
+                all_loops_blocks_nesting--;
+                throw a;
+            }
+        }
         if (block_interfaces) {
             std::unique_ptr<BlockInterfaceVisitor> interfaces
                 = std::move(block_interfaces);
