@@ -2057,6 +2057,44 @@ PyMODINIT_FUNC PyInit_lpython_module_)" + fn_name + R"((void) {
         bool is_value_dict = ASR::is_a<ASR::Dict_t>(*m_value_type);
         bool alloc_return_var = false;
         std::string indent(indentation_level*indentation_spaces, ' ');
+        if (ASR::is_a<ASR::StringSection_t>(*x.m_target) && is_c) {
+            ASR::StringSection_t* ss = ASR::down_cast<ASR::StringSection_t>(x.m_target);
+            self().visit_expr(*ss->m_arg);
+            std::string arg = src;
+            std::string left = "1";
+            if (ss->m_start) {
+                self().visit_expr(*ss->m_start);
+                left = src;
+            }
+            std::string right = "(" + arg + " != NULL ? (int64_t)strlen(" + arg + ") : 0)";
+            if (ss->m_end) {
+                self().visit_expr(*ss->m_end);
+                right = src;
+            }
+            std::string lhs_len_expr = "0";
+            ASR::ttype_t* arg_type = ASRUtils::type_get_past_allocatable_pointer(
+                ASRUtils::expr_type(ss->m_arg));
+            if (ASR::is_a<ASR::String_t>(*arg_type)) {
+                ASR::String_t* arg_str = ASR::down_cast<ASR::String_t>(arg_type);
+                if (arg_str->m_len_kind == ASR::string_length_kindType::ExpressionLength &&
+                        arg_str->m_len != nullptr) {
+                    int64_t const_len = 0;
+                    if (ASRUtils::extract_value(arg_str->m_len, const_len)) {
+                        lhs_len_expr = std::to_string(const_len);
+                    } else {
+                        self().visit_expr(*arg_str->m_len);
+                        lhs_len_expr = src;
+                    }
+                }
+            }
+            self().visit_expr(*x.m_value);
+            std::string value = src;
+            src = check_tmp_buffer() + indent
+                + "_lfortran_str_slice_assign_c_alloc(_lfortran_get_default_allocator(), &"
+                + arg + ", (int64_t)(" + lhs_len_expr + "), (int64_t)(" + left
+                + "), (int64_t)(" + right + "), " + value + ");\n";
+            return;
+        }
         if (ASR::is_a<ASR::ComplexRe_t>(*x.m_target) ||
                 ASR::is_a<ASR::ComplexIm_t>(*x.m_target)) {
             bool is_re = ASR::is_a<ASR::ComplexRe_t>(*x.m_target);
