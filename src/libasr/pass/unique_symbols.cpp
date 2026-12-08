@@ -287,7 +287,7 @@ class SymbolRenameVisitor: public ASR::BaseWalkVisitor<SymbolRenameVisitor> {
             if (!has_binding_label
                     && (ASRUtils::is_external_procedure_interface(f_type)
                         || global_definition)) {
-                std::string name = x.m_name;
+                std::string name = ASRUtils::strip_genericprocedure_suffix(x.m_name);
                 bool has_reserved_prefix = (startswith(name, "_lfortran") ||
                                             startswith(name, "_lpython") ||
                                             startswith(name, "_lcompilers"));
