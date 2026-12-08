@@ -4,7 +4,7 @@ program openmp_if_01
 
     integer, parameter :: n = 16
     integer :: i, a(n), total, nthreads, ndata, threshold, fp_val
-    logical :: cond, in_par, run_par, was_par
+    logical :: cond, in_par, run_par, was_par, outer_c, inner_c
 
     ! 1. parallel if(.false.) with num_threads(4): inactive parallel region, 1 thread
     cond = .false.
@@ -117,6 +117,34 @@ program openmp_if_01
     !$omp end parallel
     if (fp_val /= 42) error stop 18
     if (in_par) error stop 19
+
+    ! 7. Nested parallel regions with if(cond) referencing enclosing scope vars
+    outer_c = .true.
+    inner_c = .false.
+    nthreads = -1
+    !$omp parallel if(outer_c) num_threads(2) shared(inner_c, nthreads)
+    !$omp single
+    !$omp parallel if(inner_c) num_threads(2) shared(nthreads)
+    nthreads = omp_get_num_threads()
+    !$omp end parallel
+    !$omp end single
+    !$omp end parallel
+    if (nthreads /= 1) error stop 20
+
+    outer_c = .false.
+    inner_c = .true.
+    in_par = .false.
+    nthreads = -1
+    !$omp parallel if(outer_c) num_threads(2) shared(inner_c, in_par, nthreads)
+    !$omp parallel if(inner_c) num_threads(2) shared(in_par, nthreads)
+    !$omp single
+    in_par = omp_in_parallel()
+    nthreads = omp_get_num_threads()
+    !$omp end single
+    !$omp end parallel
+    !$omp end parallel
+    if (.not. in_par) error stop 21
+    if (nthreads /= 2) error stop 22
 
     print *, "ok"
 end program openmp_if_01

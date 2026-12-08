@@ -1325,9 +1325,11 @@ class ParallelRegionVisitor :
                 if( current_scope->get_symbol(item.first) != nullptr ) {
                     continue;
                 }
-                // TODO: only import "public" symbols from the module
                 if (ASR::is_a<ASR::Function_t>(*item.second)) {
                     ASR::Function_t *mfn = ASR::down_cast<ASR::Function_t>(item.second);
+                    if (mfn->m_access == ASR::accessType::Private) {
+                        continue;
+                    }
                     ASR::asr_t *fn = ASR::make_ExternalSymbol_t(
                         al, mfn->base.base.loc,
                         /* a_symtab */ current_scope,
@@ -3086,9 +3088,16 @@ class ParallelRegionVisitor :
                 if_body.push_back(al, b.Assignment(omp_num_threads, b.i32(num_threads)));
                 Vec<ASR::stmt_t*> else_body; else_body.reserve(al, 1);
                 else_body.push_back(al, b.Assignment(omp_num_threads, b.i32(1)));
-                nested_lowered_body.push_back(ASRUtils::STMT(
+                ASR::stmt_t *if_stmt = ASRUtils::STMT(
                     ASR::make_If_t(al, x.base.base.loc, nullptr, if_cond,
-                        if_body.p, if_body.n, else_body.p, else_body.n)));
+                        if_body.p, if_body.n, else_body.p, else_body.n));
+                if (nesting_lvl > 1) {
+                    DoConcurrentStatementVisitor stmt_visitor(al, current_scope, program_procedure_copies);
+                    stmt_visitor.current_expr = nullptr;
+                    stmt_visitor.visit_stmt(*if_stmt);
+                    if (failed()) return;
+                }
+                nested_lowered_body.push_back(if_stmt);
                 num_threads_arg = omp_num_threads;
             }
 

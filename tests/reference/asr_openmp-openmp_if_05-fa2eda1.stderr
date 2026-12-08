@@ -1,0 +1,5 @@
+semantic error: expected scalar logical expression in openmp if clause
+ --> tests/errors/openmp_if_05.f90:4:1
+  |
+4 | !$omp parallel if()
+  | ^^^^^^^^^^^^^^^^^^^ 

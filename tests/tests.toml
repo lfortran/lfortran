@@ -7154,6 +7154,38 @@ asr_openmp = true
 options = "--continue-compilation"
 
 [[test]]
+filename = "errors/openmp_if_01.f90"
+asr_openmp = true
+
+[[test]]
+filename = "errors/openmp_if_02.f90"
+asr_openmp = true
+
+[[test]]
+filename = "errors/openmp_if_03.f90"
+asr_openmp = true
+
+[[test]]
+filename = "errors/openmp_if_04.f90"
+asr_openmp = true
+
+[[test]]
+filename = "errors/openmp_if_05.f90"
+asr_openmp = true
+
+[[test]]
+filename = "errors/openmp_if_06.f90"
+asr_openmp = true
+
+[[test]]
+filename = "errors/openmp_if_07.f90"
+asr_openmp = true
+
+[[test]]
+filename = "errors/openmp_if_08.f90"
+asr_openmp = true
+
+[[test]]
 filename = "errors/intrinsics3.f90"
 asr = true
 
