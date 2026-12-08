@@ -60,10 +60,18 @@ public:
         : separate_compilation(separate_compilation_) {}
 
     void visit_Module(const ASR::Module_t &x) {
-        if (ASRUtils::is_module_defined_separately(x, separate_compilation)) {
+        if (ASRUtils::is_module_defined_separately(x, separate_compilation)
+                || (x.m_parent_module && x.m_loaded_from_mod)) {
             return;
         }
         ASR::CallReplacerOnExpressionsVisitor<CollectDtioStringFormats>::visit_Module(x);
+    }
+
+    void visit_Function(const ASR::Function_t &x) {
+        if (ASRUtils::get_FunctionType(x)->m_abi == ASR::abiType::ExternalUndefined) {
+            return;
+        }
+        ASR::CallReplacerOnExpressionsVisitor<CollectDtioStringFormats>::visit_Function(x);
     }
 
     void visit_StringFormat(const ASR::StringFormat_t &x) {
