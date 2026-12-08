@@ -15692,8 +15692,8 @@ public:
 
         // Get the target and value types
         ASR::ttype_t* target_type = ASRUtils::expr_type(x.m_target);
-        ASR::ttype_t* component_elem_type = ASRUtils::type_get_past_array(
-            ASRUtils::type_get_past_pointer(target_type));
+        ASR::ttype_t* target_asr_desc_type = ASRUtils::type_get_past_pointer(target_type);
+        ASR::ttype_t* component_elem_type = ASRUtils::type_get_past_array(target_asr_desc_type);
 
         // Visit target (the pointer variable)
         int64_t ptr_loads_copy = ptr_loads;
@@ -15711,7 +15711,7 @@ public:
 
         // Get LLVM types
         llvm::Type* target_desc_type = llvm_utils->get_type_from_ttype_t_util(
-            x.m_target, ASRUtils::type_get_past_pointer(target_type), module.get());
+            x.m_target, target_asr_desc_type, module.get());
         llvm::Type* base_array_llvm_type = llvm_utils->get_type_from_ttype_t_util(
             base_expr, base_struct_array_type, module.get());
         llvm::Type* struct_llvm_type = llvm_utils->get_type_from_ttype_t_util(
@@ -15884,8 +15884,11 @@ public:
             arr_descr->get_stride(target_dim_des, false));
         arr_descr->update_folded_offset(target_desc_type, new_desc, n_dims);
 
-        // Store the new descriptor to the target pointer
-        builder->CreateStore(new_desc, target_ptr);
+        // Store the new descriptor to the target pointer, copying into its
+        // owned descriptor when present so pointers outliving this procedure
+        // (such as pointer function results) do not dangle on the stack.
+        store_descriptor_to_pointer_target(x.m_target, target_ptr, new_desc,
+            target_desc_type, target_asr_desc_type);
     }
 
     /*
@@ -16399,39 +16402,47 @@ public:
                 llvm_utils->CreateLoad2(wrapper_llvm_type->getPointerTo(), data_field));
             builder->CreateStore(wrapper_ptr, data_field);
         }
+        store_descriptor_to_pointer_target(x.m_target, target_desc, target,
+            target_type, target_desc_type);
+    }
+
+    void store_descriptor_to_pointer_target(ASR::expr_t* target_expr,
+            llvm::Value* target_desc, llvm::Value* temp_desc,
+            llvm::Type* target_type, ASR::ttype_t* target_desc_type) {
         // A pointer array owns its descriptor: a local one on the stack of
         // its own scope, a module one in static storage and a component one
-        // on the heap, freed with the enclosing object. The section
-        // descriptor above is a temporary of this procedure, so copy it into
+        // on the heap, freed with the enclosing object. The temporary
+        // descriptor above lives on this procedure's stack, so copy it into
         // the descriptor the pointer owns. Storing its address instead would
         // leave the pointer referring to a dead stack slot after return, and
         // the finalizer of a derived type would free that stack slot.
         llvm::Value* owned_desc = llvm_utils->CreateLoad2(
             target_type->getPointerTo(), target_desc);
         // The descriptor of a pointer array variable of this procedure is
-        // on its stack, so the section is copied into it without testing
+        // on its stack, so the descriptor is copied into it without testing
         // it, which lets LLVM keep the descriptor in registers.
         if (!ASRUtils::is_character(*target_desc_type) &&
-                owns_stack_descriptor(x.m_target)) {
-            builder->CreateStore(llvm_utils->CreateLoad2(target_type, target),
+                owns_stack_descriptor(target_expr)) {
+            builder->CreateStore(llvm_utils->CreateLoad2(target_type, temp_desc),
                 owned_desc);
             return;
         }
+        ASR::ttype_t* target_elem_type = ASRUtils::extract_type(target_desc_type);
         llvm_utils->create_if_else(builder->CreateIsNull(owned_desc), [&]() {
-            builder->CreateStore(target, target_desc);
+            builder->CreateStore(temp_desc, target_desc);
         }, [&]() {
             if (!ASRUtils::is_character(*target_desc_type)) {
-                builder->CreateStore(llvm_utils->CreateLoad2(target_type, target),
+                builder->CreateStore(llvm_utils->CreateLoad2(target_type, temp_desc),
                     owned_desc);
                 return;
             }
-            // Keep the string descriptor the pointer owns and copy the section's one into it.
+            // Keep the string descriptor the pointer owns and copy the temporary's one into it.
             llvm::Type* str_desc_type = llvm_utils->get_type_from_ttype_t_util(
-                x.m_target, target_elem_type, module.get());
+                target_expr, target_elem_type, module.get());
             llvm::Value* data_field = arr_descr->get_pointer_to_data(target_type, owned_desc);
             llvm::Value* own_str_desc = llvm_utils->CreateLoad2(
                 str_desc_type->getPointerTo(), data_field);
-            builder->CreateStore(llvm_utils->CreateLoad2(target_type, target), owned_desc);
+            builder->CreateStore(llvm_utils->CreateLoad2(target_type, temp_desc), owned_desc);
             llvm::Value* section_str_desc = llvm_utils->CreateLoad2(
                 str_desc_type->getPointerTo(), data_field);
             builder->CreateStore(own_str_desc, data_field);
