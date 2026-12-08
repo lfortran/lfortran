@@ -34874,6 +34874,11 @@ public:
                 args.push_back(tmp);
                 ptr_loads = ptr_load_copy;
             }
+            if (x.n_args == 0) {
+                // The runtime always reads the first item pointer; pass a
+                // null one when there are no data items.
+                args.push_back(llvm::ConstantPointerNull::get(llvm_utils->i8_ptr));
+            }
             // The defined output procedures: the unit passed to them
             // (INT32_MIN for an internal file), and their callbacks.
             llvm::Value* dtio_unit = llvm::ConstantInt::get(

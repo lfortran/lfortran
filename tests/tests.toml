@@ -1250,6 +1250,10 @@ filename = "../integration_tests/write_22.f90"
 run = true
 
 [[test]]
+filename = "../integration_tests/write_56.f90"
+llvm = true
+
+[[test]]
 filename = "../integration_tests/derived_types_177.f90"
 run = true
 
