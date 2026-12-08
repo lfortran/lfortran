@@ -1962,7 +1962,7 @@ PyMODINIT_FUNC PyInit_lpython_module_)" + fn_name + R"((void) {
 
     void visit_ArrayPhysicalCast(const ASR::ArrayPhysicalCast_t& x) {
         src = "";
-        this->visit_expr(*x.m_arg);
+        self().visit_expr(*x.m_arg);
         if (x.m_old == ASR::array_physical_typeType::FixedSizeArray &&
                 x.m_new == ASR::array_physical_typeType::SIMDArray) {
             std::string arr_element_type = CUtils::get_c_type_from_ttype_t(ASRUtils::expr_type(x.m_arg));
@@ -4420,7 +4420,7 @@ PyMODINIT_FUNC PyInit_lpython_module_)" + fn_name + R"((void) {
                 bracket_open--;
                 indentation_level += 1;
                 for (size_t j = 0; j < case_stmt->n_body; j++) {
-                    this->visit_stmt(*case_stmt->m_body[j]);
+                    self().visit_stmt(*case_stmt->m_body[j]);
                     out += src;
                 }
                 out += indent + "}\n";
@@ -4453,7 +4453,7 @@ PyMODINIT_FUNC PyInit_lpython_module_)" + fn_name + R"((void) {
                 bracket_open--;
                 indentation_level += 1;
                 for (size_t j = 0; j < case_stmt_range->n_body; j++) {
-                    this->visit_stmt(*case_stmt_range->m_body[j]);
+                    self().visit_stmt(*case_stmt_range->m_body[j]);
                     out += src;
                 }
                 out += indent + "}\n";
@@ -4464,7 +4464,7 @@ PyMODINIT_FUNC PyInit_lpython_module_)" + fn_name + R"((void) {
             out += indent + "else {\n";
             indentation_level += 1;
             for (size_t i = 0; i < x.n_default; i++) {
-                this->visit_stmt(*x.m_default[i]);
+                self().visit_stmt(*x.m_default[i]);
                 out += src;
             }
             out += indent + "}\n";

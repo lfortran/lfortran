@@ -9090,6 +9090,7 @@ RUN(NAME derived_types_char_array_print_01 LABELS gfortran llvm)
 RUN(NAME char_call_in_dummy_decl_01 LABELS gfortran llvm)
 
 RUN(NAME newunit_external_01 LABELS gfortran llvm EXTRAFILES newunit_external_01b.f90 newunit_external_01c.f90)
+RUN(NAME array_broadcast_01 LABELS gfortran llvm c cpp)
 
 RUN(NAME intrinsics_nearest_inf_01 LABELS gfortran llvm NO_FAST_MATH)
 

@@ -76,6 +76,14 @@ public:
     std::map<std::string, std::map<std::string,
              std::map<size_t, std::string>>> eltypedims2arraytype;
 
+    // While an elemental array expression is lowered one element at a
+    // time, the C++ expression of the linear (column-major) index of that
+    // element; empty otherwise.
+    std::string array_element_index;
+    // The temporary arrays that the statement being visited needs before it.
+    std::string array_temporaries;
+    int64_t array_name_count = 0;
+
     ASRToCPPVisitor(diag::Diagnostics &diag, CompilerOptions &co,
                     int64_t default_lower_bound)
         : BaseCCPPVisitor(diag, co.platform, co, true, true, false,
@@ -691,6 +699,318 @@ Kokkos::View<T*> from_std_vector(const std::vector<T> &v)
         last_expr_precedence = 2;
     }
 
+    // A name for a generated variable; no Fortran name starts with `_`.
+    std::string new_array_name(const std::string &kind) {
+        return "_lcompilers_" + kind + std::to_string(array_name_count++);
+    }
+
+    // Whether the C++ backend stores an array of type `t` in a descriptor
+    // with a `Kokkos::View` of its elements, which it can then access one
+    // element at a time.
+    bool is_descriptor_array(ASR::ttype_t *t) {
+        if (!ASRUtils::is_array(t) || ASRUtils::is_allocatable_or_pointer(t)) {
+            return false;
+        }
+        ASR::ttype_t *element = ASRUtils::type_get_past_array(t);
+        return ASRUtils::is_integer(*element) || ASRUtils::is_real(*element)
+            || ASRUtils::is_complex(*element);
+    }
+
+    // Whether `x` is an array expression whose elements can be computed one
+    // at a time from the elements of whole arrays and broadcast scalars.
+    bool is_elemental_array_expr(ASR::expr_t *x) {
+        if (!is_descriptor_array(ASRUtils::expr_type(x))) {
+            return false;
+        }
+        if (compiler_options.po.fast && !ASR::is_a<ASR::ArrayBroadcast_t>(*x)
+                && ASRUtils::expr_value(x)) {
+            // --fast lowers the compile-time value instead.
+            return false;
+        }
+        switch (x->type) {
+            case ASR::exprType::Var:
+                return ASR::is_a<ASR::Variable_t>(*ASRUtils::symbol_get_past_external(
+                    ASR::down_cast<ASR::Var_t>(x)->m_v));
+            case ASR::exprType::ArrayBroadcast:
+                return !ASRUtils::is_array(ASRUtils::expr_type(
+                    ASR::down_cast<ASR::ArrayBroadcast_t>(x)->m_array));
+            case ASR::exprType::IntegerBinOp: {
+                ASR::IntegerBinOp_t *op = ASR::down_cast<ASR::IntegerBinOp_t>(x);
+                return is_elemental_operand(op->m_left)
+                    && is_elemental_operand(op->m_right);
+            }
+            case ASR::exprType::RealBinOp: {
+                ASR::RealBinOp_t *op = ASR::down_cast<ASR::RealBinOp_t>(x);
+                return is_elemental_operand(op->m_left)
+                    && is_elemental_operand(op->m_right);
+            }
+            case ASR::exprType::ComplexBinOp: {
+                ASR::ComplexBinOp_t *op = ASR::down_cast<ASR::ComplexBinOp_t>(x);
+                return is_elemental_operand(op->m_left)
+                    && is_elemental_operand(op->m_right);
+            }
+            case ASR::exprType::IntegerUnaryMinus:
+                return is_elemental_operand(
+                    ASR::down_cast<ASR::IntegerUnaryMinus_t>(x)->m_arg);
+            case ASR::exprType::RealUnaryMinus:
+                return is_elemental_operand(
+                    ASR::down_cast<ASR::RealUnaryMinus_t>(x)->m_arg);
+            case ASR::exprType::ComplexUnaryMinus:
+                return is_elemental_operand(
+                    ASR::down_cast<ASR::ComplexUnaryMinus_t>(x)->m_arg);
+            case ASR::exprType::Cast:
+                return is_elemental_operand(ASR::down_cast<ASR::Cast_t>(x)->m_arg);
+            default:
+                return false;
+        }
+    }
+
+    // A scalar operand is evaluated as it is for every element.
+    bool is_elemental_operand(ASR::expr_t *x) {
+        return !ASRUtils::is_array(ASRUtils::expr_type(x))
+            || is_elemental_array_expr(x);
+    }
+
+    // A whole array that the elemental array expression `x` refers to.
+    ASR::expr_t *find_array_variable(ASR::expr_t *x) {
+        if (!ASRUtils::is_array(ASRUtils::expr_type(x))) {
+            return nullptr;
+        }
+        switch (x->type) {
+            case ASR::exprType::Var:
+                return x;
+            case ASR::exprType::IntegerBinOp: {
+                ASR::IntegerBinOp_t *op = ASR::down_cast<ASR::IntegerBinOp_t>(x);
+                ASR::expr_t *left = find_array_variable(op->m_left);
+                return left ? left : find_array_variable(op->m_right);
+            }
+            case ASR::exprType::RealBinOp: {
+                ASR::RealBinOp_t *op = ASR::down_cast<ASR::RealBinOp_t>(x);
+                ASR::expr_t *left = find_array_variable(op->m_left);
+                return left ? left : find_array_variable(op->m_right);
+            }
+            case ASR::exprType::ComplexBinOp: {
+                ASR::ComplexBinOp_t *op = ASR::down_cast<ASR::ComplexBinOp_t>(x);
+                ASR::expr_t *left = find_array_variable(op->m_left);
+                return left ? left : find_array_variable(op->m_right);
+            }
+            case ASR::exprType::IntegerUnaryMinus:
+                return find_array_variable(
+                    ASR::down_cast<ASR::IntegerUnaryMinus_t>(x)->m_arg);
+            case ASR::exprType::RealUnaryMinus:
+                return find_array_variable(
+                    ASR::down_cast<ASR::RealUnaryMinus_t>(x)->m_arg);
+            case ASR::exprType::ComplexUnaryMinus:
+                return find_array_variable(
+                    ASR::down_cast<ASR::ComplexUnaryMinus_t>(x)->m_arg);
+            case ASR::exprType::Cast:
+                return find_array_variable(ASR::down_cast<ASR::Cast_t>(x)->m_arg);
+            default:
+                return nullptr;
+        }
+    }
+
+    // The extents of the elemental array expression `x`: the constant ones
+    // of its type, otherwise those of a whole array that it refers to.
+    std::vector<std::string> elemental_extents(ASR::expr_t *x) {
+        ASR::dimension_t *m_dims = nullptr;
+        size_t n_dims = ASRUtils::extract_dimensions_from_ttype(
+            ASRUtils::expr_type(x), m_dims);
+        ASR::expr_t *array = find_array_variable(x);
+        std::string array_name;
+        if (array) {
+            visit_expr(*array);
+            array_name = src;
+        }
+        std::vector<std::string> extents;
+        for (size_t i = 0; i < n_dims; i++) {
+            int64_t length = 0;
+            if (m_dims[i].m_length && ASRUtils::extract_value(
+                    ASRUtils::expr_value(m_dims[i].m_length), length)) {
+                extents.push_back(std::to_string(length));
+            } else if (array) {
+                extents.push_back(array_name + "->dims[" + std::to_string(i)
+                    + "].length");
+            } else if (m_dims[i].m_length) {
+                visit_expr(*m_dims[i].m_length);
+                extents.push_back("(" + src + ")");
+            } else {
+                throw CodeGenError("the shape of this array expression is not "
+                    "supported by the C++ backend yet", x->base.loc);
+            }
+        }
+        return extents;
+    }
+
+    static std::string product(const std::vector<std::string> &factors) {
+        std::string out;
+        for (size_t i = 0; i < factors.size(); i++) {
+            if (i > 0) out += "*";
+            out += factors[i];
+        }
+        return out;
+    }
+
+    // The C++ expression of the element of the elemental array expression
+    // `x` at the linear index `index`.
+    std::string array_element(ASR::expr_t *x, const std::string &index) {
+        std::string saved_index = array_element_index;
+        array_element_index = index;
+        visit_expr(*x);
+        array_element_index = saved_index;
+        return src;
+    }
+
+    // Lowers the elemental array expression `x` to a temporary array that
+    // the current statement declares and fills before it, and returns it.
+    std::string array_temporary(ASR::expr_t *x) {
+        std::string indent(indentation_level*indentation_spaces, ' ');
+        ASR::ttype_t *type = ASRUtils::expr_type(x);
+        ASR::ttype_t *element = ASRUtils::type_get_past_array(type);
+        int kind = ASRUtils::extract_kind_from_ttype_t(element);
+        std::string type_name, encoded_type_name;
+        if (ASRUtils::is_integer(*element)) {
+            type_name = "int" + std::to_string(kind * 8) + "_t";
+            encoded_type_name = "i" + std::to_string(kind * 8);
+        } else if (ASRUtils::is_real(*element)) {
+            type_name = kind == 8 ? "double" : "float";
+            encoded_type_name = "f" + std::to_string(kind * 8);
+        } else {
+            type_name = kind == 8 ? "std::complex<double>" : "std::complex<float>";
+            encoded_type_name = "c" + std::to_string(kind * 8);
+        }
+        ASR::dimension_t *m_dims = nullptr;
+        size_t n_dims = ASRUtils::extract_dimensions_from_ttype(type, m_dims);
+        size_t size;
+        std::string dims = convert_dims(n_dims, m_dims, size);
+        std::string array_type = get_array_type(type_name, encoded_type_name,
+            dims, n_dims, false);
+        std::vector<std::string> extents = elemental_extents(x);
+        std::string name = new_array_name("array_tmp");
+        std::string out = indent + "Kokkos::View<" + type_name + "*> " + name
+            + "_data(\"" + name + "_data\", " + product(extents) + ");\n";
+        out += indent + array_type + " " + name + "_value(&" + name + "_data);\n";
+        out += indent + array_type + "* " + name + " = &" + name + "_value;\n";
+        for (size_t i = 0; i < n_dims; i++) {
+            std::string dim = name + "->dims[" + std::to_string(i) + "]";
+            out += indent + dim + ".lower_bound = 1;\n";
+            out += indent + dim + ".length = " + extents[i] + ";\n";
+        }
+        out += assign_array_elements(name, x, extents, indent);
+        array_temporaries += out;
+        return name;
+    }
+
+    // A loop that assigns the elements of the elemental array expression `x`
+    // to those of the array descriptor `target`.
+    std::string assign_array_elements(const std::string &target, ASR::expr_t *x,
+            const std::vector<std::string> &extents, const std::string &indent) {
+        std::string i = new_array_name("i");
+        return indent + "for (int64_t " + i + " = 0; " + i + " < "
+            + product(extents) + "; " + i + "++) {\n"
+            + indent + std::string(indentation_spaces, ' ') + target
+            + "->data->operator[](" + i + ") = " + array_element(x, i) + ";\n"
+            + indent + "}\n";
+    }
+
+    // A loop that prints the elements of the elemental array expression `x`,
+    // separated by `sep`.
+    std::string print_array_elements(ASR::expr_t *x, const std::string &sep,
+            const std::string &indent) {
+        std::string size = product(elemental_extents(x));
+        std::string i = new_array_name("i");
+        std::string indent1 = indent + std::string(indentation_spaces, ' ');
+        return indent + "for (int64_t " + i + " = 0; " + i + " < " + size
+            + "; " + i + "++) {\n"
+            + indent1 + "std::cout << " + array_element(x, i) + ";\n"
+            + indent1 + "if (" + i + " + 1 < " + size + ") std::cout << "
+            + sep + ";\n"
+            + indent + "}\n";
+    }
+
+    void visit_expr(const ASR::expr_t &x) {
+        ASR::expr_t *e = const_cast<ASR::expr_t*>(&x);
+        bool is_array = ASRUtils::is_array(ASRUtils::expr_type(e));
+        if (!array_element_index.empty()) {
+            if (!is_array) {
+                // A scalar is the same for every element.
+                std::string saved_index = std::move(array_element_index);
+                array_element_index.clear();
+                BaseCCPPVisitor<ASRToCPPVisitor>::visit_expr(x);
+                array_element_index = std::move(saved_index);
+                return;
+            }
+            if (!is_elemental_array_expr(e)) {
+                throw CodeGenError("this array expression is not supported "
+                    "by the C++ backend yet", x.base.loc);
+            }
+            if (ASR::is_a<ASR::Var_t>(x)) {
+                std::string index = std::move(array_element_index);
+                array_element_index.clear();
+                BaseCCPPVisitor<ASRToCPPVisitor>::visit_expr(x);
+                array_element_index = std::move(index);
+                src = src + "->data->operator[](" + array_element_index + ")";
+                last_expr_precedence = 2;
+                return;
+            }
+            BaseCCPPVisitor<ASRToCPPVisitor>::visit_expr(x);
+            return;
+        }
+        if (is_array && !ASR::is_a<ASR::Var_t>(x) && is_elemental_array_expr(e)) {
+            src = array_temporary(e);
+            last_expr_precedence = 2;
+            return;
+        }
+        BaseCCPPVisitor<ASRToCPPVisitor>::visit_expr(x);
+    }
+
+    void visit_ArrayBroadcast(const ASR::ArrayBroadcast_t &x) {
+        if (array_element_index.empty()) {
+            throw CodeGenError("this array broadcast is not supported by the "
+                "C++ backend yet", x.base.base.loc);
+        }
+        // The broadcast scalar is every element.
+        visit_expr(*x.m_array);
+    }
+
+    void visit_stmt(const ASR::stmt_t &x) {
+        std::string saved_temporaries = std::move(array_temporaries);
+        array_temporaries.clear();
+        BaseCCPPVisitor<ASRToCPPVisitor>::visit_stmt(x);
+        if (!array_temporaries.empty()) {
+            if (ASR::is_a<ASR::WhileLoop_t>(x)) {
+                throw CodeGenError("an array expression in a DO WHILE "
+                    "condition is not supported by the C++ backend yet",
+                    x.base.loc);
+            }
+            // The block scopes the temporaries to the statement.
+            std::string indent(indentation_level*indentation_spaces, ' ');
+            src = indent + "{\n" + array_temporaries + src + indent + "}\n";
+        }
+        array_temporaries = std::move(saved_temporaries);
+    }
+
+    void visit_Assignment(const ASR::Assignment_t &x) {
+        if (ASR::is_a<ASR::Var_t>(*x.m_target)
+                && is_elemental_array_expr(x.m_target)
+                && is_elemental_array_expr(x.m_value)) {
+            std::string indent(indentation_level*indentation_spaces, ' ');
+            visit_expr(*x.m_target);
+            std::string target = src;
+            ASR::dimension_t *m_dims = nullptr;
+            size_t n_dims = ASRUtils::extract_dimensions_from_ttype(
+                ASRUtils::expr_type(x.m_target), m_dims);
+            std::vector<std::string> extents;
+            for (size_t i = 0; i < n_dims; i++) {
+                extents.push_back(target + "->dims[" + std::to_string(i)
+                    + "].length");
+            }
+            src = assign_array_elements(target, x.m_value, extents, indent);
+            return;
+        }
+        BaseCCPPVisitor<ASRToCPPVisitor>::visit_Assignment(x);
+    }
+
     void visit_ArrayConstant(const ASR::ArrayConstant_t &x) {
         std::string indent(indentation_level * indentation_spaces, ' ');
         from_std_vector_helper = indent + "Kokkos::View<float*> r;\n";
@@ -826,7 +1146,19 @@ Kokkos::View<T*> from_std_vector(const std::vector<T> &v)
                 x.base.base.loc);
         }
         for (size_t i=0; i<n_values; i++) {
-            out += "<< " + list_directed_item(str_fmt->m_args[i]) + " ";
+            ASR::expr_t *arg = str_fmt->m_args[i];
+            if (is_elemental_array_expr(arg)) {
+                // The elements of an array are printed one by one.
+                if (out != indent + "std::cout ") {
+                    out += ";\n";
+                } else {
+                    out.clear();
+                }
+                out += print_array_elements(arg, sep, indent);
+                out += indent + "std::cout ";
+            } else {
+                out += "<< " + list_directed_item(arg) + " ";
+            }
             if (i+1 != n_values) {
                 out += "<< " + sep + " ";
             }
