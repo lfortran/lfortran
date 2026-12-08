@@ -62,9 +62,23 @@ class ReplaceArrayDimIntrinsicCalls: public ASR::BaseExprReplacer<ReplaceArrayDi
     // are replaced instead of those about dummy arguments, and a size of
     // zero extent is 0, also when its declared extent is negative.
     const std::set<ASR::symbol_t*>* arrays = nullptr;
+    bool replace_function_param_arrays = false;
+    bool replaced = false;
 
     ReplaceArrayDimIntrinsicCalls(Allocator& al_, bool fast_) : al(al_), fast(fast_)
     {}
+
+    static bool is_explicit_shape_array(ASR::ttype_t* type) {
+        if( !type || !ASR::is_a<ASR::Array_t>(*type) ) return false;
+        ASR::Array_t* array_t = ASR::down_cast<ASR::Array_t>(type);
+        if( array_t->m_physical_type == ASR::array_physical_typeType::AssumedRankArray ) return false;
+        if( array_t->n_dims == 0 ) return false;
+        for( size_t i = 0; i < array_t->n_dims; i++ ) {
+            if( array_t->m_dims[i].m_start == nullptr ||
+                    array_t->m_dims[i].m_length == nullptr ) return false;
+        }
+        return true;
+    }
 
     // Whether the inquiries about `var` are replaced. Without `arrays`,
     // they are if `argument` (whether `var` is a dummy argument that this
@@ -84,7 +98,7 @@ class ReplaceArrayDimIntrinsicCalls: public ASR::BaseExprReplacer<ReplaceArrayDi
             length = ASRUtils::EXPR(ASRUtils::make_Cast_t_value(al,
                 loc, length, ASR::cast_kindType::IntegerToInteger, type));
         }
-        if( arrays != nullptr ) {
+        if( arrays != nullptr || replace_function_param_arrays ) {
             ASRUtils::ASRBuilder b(al, loc);
             length = b.Max(length, b.i_t(0, type));
         }
@@ -169,23 +183,36 @@ class ReplaceArrayDimIntrinsicCalls: public ASR::BaseExprReplacer<ReplaceArrayDi
             return ;
         }
         ASR::expr_t* x_m_v = x->m_v;
-        if ( ASR::is_a<ASR::Cast_t>(*x_m_v) ) {
+        while( x_m_v && ASR::is_a<ASR::ArrayPhysicalCast_t>(*x_m_v) ) {
+            x_m_v = ASR::down_cast<ASR::ArrayPhysicalCast_t>(x_m_v)->m_arg;
+        }
+        if ( x_m_v && ASR::is_a<ASR::Cast_t>(*x_m_v) ) {
             ASR::Cast_t* cast = ASR::down_cast<ASR::Cast_t>(x_m_v);
-            if( ASR::is_a<ASR::Var_t>(*cast->m_arg) ) {
+            if( ASR::is_a<ASR::Var_t>(*cast->m_arg) ||
+                    (replace_function_param_arrays && ASR::is_a<ASR::FunctionParam_t>(*cast->m_arg)) ) {
                 x_m_v = cast->m_arg;
             }
         }
-        if( !ASR::is_a<ASR::Var_t>(*x_m_v) ||
+        bool is_var = x_m_v && ASR::is_a<ASR::Var_t>(*x_m_v);
+        bool is_param = replace_function_param_arrays && x_m_v &&
+            ASR::is_a<ASR::FunctionParam_t>(*x_m_v);
+        if( (!is_var && !is_param) ||
             (x->m_dim != nullptr && !ASRUtils::is_value_constant(x->m_dim)) ) {
             return ;
         }
 
-        ASR::Variable_t* v = ASRUtils::EXPR2VAR(x_m_v);
         ASR::ttype_t* array_type = ASRUtils::expr_type(x_m_v);
         ASR::dimension_t* dims = nullptr;
         int n = checked_integer_cast<int>(ASRUtils::extract_dimensions_from_ttype(array_type, dims));
-        bool is_argument = v->m_intent == ASRUtils::intent_in || v->m_intent == ASRUtils::intent_out || v->m_intent == ASRUtils::intent_inout;
-        if( !(n > 0 && is_replaced(x_m_v, is_argument) &&
+        bool should_replace = false;
+        if( is_var ) {
+            ASR::Variable_t* v = ASRUtils::EXPR2VAR(x_m_v);
+            bool is_argument = v->m_intent == ASRUtils::intent_in || v->m_intent == ASRUtils::intent_out || v->m_intent == ASRUtils::intent_inout;
+            should_replace = is_replaced(x_m_v, is_argument);
+        } else {
+            should_replace = is_explicit_shape_array(array_type);
+        }
+        if( !(n > 0 && should_replace &&
               !ASRUtils::is_dimension_empty(dims, n)) ) {
             return ;
         }
@@ -196,13 +223,14 @@ class ReplaceArrayDimIntrinsicCalls: public ASR::BaseExprReplacer<ReplaceArrayDi
             // with an integer(8) `n`, and SIZE returns its own kind
             *current_expr = extent(copy_of(dims[dim - 1].m_length), x->m_type,
                 x->base.base.loc);
+            replaced = true;
             return ;
         }
 
         ASR::expr_t* array_size = ASRUtils::EXPR(ASR::make_IntegerConstant_t(
                                     al, x->base.base.loc, 1, x->m_type));
         for( int i = 0; i < n; i++ ) {
-            ASR::expr_t* dim_length = arrays != nullptr
+            ASR::expr_t* dim_length = (arrays != nullptr || replace_function_param_arrays)
                 ? extent(copy_of(dims[i].m_length), x->m_type, x->base.base.loc)
                 : ASRUtils::EXPR(ASR::make_Cast_t(
                 al, x->base.base.loc, copy_of(dims[i].m_length), ASR::cast_kindType::IntegerToInteger, x->m_type, nullptr, nullptr));
@@ -212,19 +240,33 @@ class ReplaceArrayDimIntrinsicCalls: public ASR::BaseExprReplacer<ReplaceArrayDi
                             nullptr));
         }
         *current_expr = array_size;
+        replaced = true;
     }
 
     void replace_ArrayBound(ASR::ArrayBound_t* x) {
-        if( !ASR::is_a<ASR::Var_t>(*x->m_v) ||
+        ASR::expr_t* x_m_v = x->m_v;
+        while( x_m_v && ASR::is_a<ASR::ArrayPhysicalCast_t>(*x_m_v) ) {
+            x_m_v = ASR::down_cast<ASR::ArrayPhysicalCast_t>(x_m_v)->m_arg;
+        }
+        bool is_var = x_m_v && ASR::is_a<ASR::Var_t>(*x_m_v);
+        bool is_param = replace_function_param_arrays && x_m_v &&
+            ASR::is_a<ASR::FunctionParam_t>(*x_m_v);
+        if( (!is_var && !is_param) ||
             !ASRUtils::is_value_constant(x->m_dim) ) {
             return ;
         }
 
-        ASR::Variable_t* v = ASRUtils::EXPR2VAR(x->m_v);
-        ASR::ttype_t* array_type = ASRUtils::expr_type(x->m_v);
+        ASR::ttype_t* array_type = ASRUtils::expr_type(x_m_v);
         ASR::dimension_t* dims = nullptr;
         int n = checked_integer_cast<int>(ASRUtils::extract_dimensions_from_ttype(array_type, dims));
-        if( !(n > 0 && is_replaced(x->m_v, ASRUtils::is_arg_dummy(v->m_intent)) &&
+        bool should_replace = false;
+        if( is_var ) {
+            ASR::Variable_t* v = ASRUtils::EXPR2VAR(x_m_v);
+            should_replace = is_replaced(x_m_v, ASRUtils::is_arg_dummy(v->m_intent));
+        } else {
+            should_replace = is_explicit_shape_array(array_type);
+        }
+        if( !(n > 0 && should_replace &&
               !ASRUtils::is_dimension_empty(dims, n)) ) {
             return ;
         }
@@ -272,6 +314,7 @@ class ReplaceArrayDimIntrinsicCalls: public ASR::BaseExprReplacer<ReplaceArrayDi
             }
         }
         *current_expr = bound;
+        replaced = true;
     }
 
     // SHAPE of one of `arrays` is the array of its extents
@@ -280,10 +323,14 @@ class ReplaceArrayDimIntrinsicCalls: public ASR::BaseExprReplacer<ReplaceArrayDi
         while( array && ASR::is_a<ASR::ArrayPhysicalCast_t>(*array) ) {
             array = ASR::down_cast<ASR::ArrayPhysicalCast_t>(array)->m_arg;
         }
-        if( arrays == nullptr || x->m_arr_intrinsic_id !=
+        bool is_var_replaced = arrays != nullptr && array != nullptr &&
+            ASR::is_a<ASR::Var_t>(*array) && is_replaced(array, false);
+        bool is_param_replaced = replace_function_param_arrays && array != nullptr &&
+            ASR::is_a<ASR::FunctionParam_t>(*array) &&
+            is_explicit_shape_array(ASRUtils::expr_type(array));
+        if( x->m_arr_intrinsic_id !=
                 static_cast<int64_t>(ASRUtils::IntrinsicArrayFunctions::Shape) ||
-                array == nullptr || !ASR::is_a<ASR::Var_t>(*array) ||
-                !is_replaced(array, false) ) {
+                (!is_var_replaced && !is_param_replaced) ) {
             ASR::BaseExprReplacer<ReplaceArrayDimIntrinsicCalls>::replace_IntrinsicArrayFunction(x);
             return ;
         }
@@ -299,6 +346,7 @@ class ReplaceArrayDimIntrinsicCalls: public ASR::BaseExprReplacer<ReplaceArrayDi
         *current_expr = ASRUtils::EXPR(ASRUtils::make_ArrayConstructor_t_util(
             al, x->base.base.loc, extents.p, extents.n,
             ASRUtils::duplicate_type(al, x->m_type), ASR::arraystorageType::ColMajor));
+        replaced = true;
     }
 
 };
@@ -365,12 +413,14 @@ void replace_declared_array_inquiries(Allocator &al, ASR::ttype_t *type,
     v.visit_ttype(*type);
 }
 
-void replace_declared_array_inquiries(Allocator &al, ASR::expr_t *&expr,
-        const std::set<ASR::symbol_t*> &arrays) {
+bool replace_declared_array_inquiries(Allocator &al, ASR::expr_t *&expr,
+        const std::set<ASR::symbol_t*> &arrays, bool replace_function_params) {
     ReplaceArrayDimIntrinsicCalls replacer(al, false);
     replacer.arrays = &arrays;
+    replacer.replace_function_param_arrays = replace_function_params;
     replacer.current_expr = &expr;
     replacer.replace_expr(expr);
+    return replacer.replaced;
 }
 
 void pass_update_array_dim_intrinsic_calls(Allocator &al, ASR::TranslationUnit_t &unit,

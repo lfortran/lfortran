@@ -210,14 +210,30 @@ namespace LCompilers {
     class LocalSymbolFinder: public ASR::BaseWalkVisitor<LocalSymbolFinder> {
         public:
             bool found = false;
+            SymbolTable* target_scope = nullptr;
+            bool is_invisible_in_target(ASR::symbol_t* sym) {
+                if( !only_locally_visible(sym) ) return false;
+                if( target_scope != nullptr ) {
+                    ASR::symbol_t* past = ASRUtils::symbol_get_past_external(sym);
+                    SymbolTable* sym_scope = past ? ASRUtils::symbol_parent_symtab(past) : nullptr;
+                    for( SymbolTable* s = target_scope; s != nullptr; s = s->parent ) {
+                        if( s == sym_scope ) return false;
+                    }
+                }
+                return true;
+            }
             void visit_Var(const ASR::Var_t& x) {
-                if( only_locally_visible(x.m_v) ) found = true;
+                if( is_invisible_in_target(x.m_v) ) found = true;
                 ASR::symbol_t* v = ASRUtils::symbol_get_past_external(x.m_v);
                 if( v != nullptr && ASR::is_a<ASR::Variable_t>(*v) &&
-                    only_locally_visible(ASR::down_cast<ASR::Variable_t>(
+                    is_invisible_in_target(ASR::down_cast<ASR::Variable_t>(
                         v)->m_type_declaration) ) {
                     found = true;
                 }
+            }
+            void visit_FunctionCall(const ASR::FunctionCall_t& x) {
+                if( is_invisible_in_target(x.m_name) ) found = true;
+                ASR::BaseWalkVisitor<LocalSymbolFinder>::visit_FunctionCall(x);
             }
     };
 
@@ -246,6 +262,7 @@ namespace LCompilers {
             ASR::expr_t* expr) {
         if( caller_scope == nullptr || expr == nullptr ) return global_scope;
         LocalSymbolFinder finder;
+        finder.target_scope = global_scope;
         finder.visit_expr(*expr);
         return finder.found ? caller_scope : global_scope;
     }

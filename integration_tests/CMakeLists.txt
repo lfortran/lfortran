@@ -3042,6 +3042,7 @@ RUN(NAME interface_32 LABELS gfortran llvm EXTRAFILES interface_32_module.f90 EX
 RUN(NAME interface_33 LABELS gfortran llvm EXTRAFILES interface_33_module.f90 EXTRA_ARGS --separate-compilation)
 RUN(NAME interface_34 LABELS gfortran llvm)
 RUN(NAME interface_35 LABELS gfortran llvm)
+RUN(NAME interface_36 LABELS gfortran llvm)
 
 RUN(NAME implicit_interface_01 LABELS gfortran llvmImplicit)
 RUN(NAME implicit_interface_02 LABELS gfortran llvmImplicit)
@@ -8921,6 +8922,8 @@ RUN(NAME derived_types_array_const_item_01 LABELS gfortran llvm)
 RUN(NAME pointer_intent_in_comp_01 LABELS gfortran llvm)
 
 RUN(NAME derived_types_char_array_print_01 LABELS gfortran llvm)
+
+RUN(NAME char_call_in_dummy_decl_01 LABELS gfortran llvm)
 
 if (LFORTRAN_SMOKE)
     get_property(smoke_tests DIRECTORY PROPERTY TESTS)
