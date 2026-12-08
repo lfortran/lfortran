@@ -745,7 +745,9 @@ Kokkos::View<T*> from_std_vector(const std::vector<T> &v)
     }
 
     static bool is_array_value(ASR::expr_t *x) {
-        return ASR::is_a<ASR::ArrayConstant_t>(*unwrap_array_physical_cast(x));
+        ASR::expr_t *u = unwrap_array_physical_cast(x);
+        return ASR::is_a<ASR::ArrayConstant_t>(*u)
+            || ASR::is_a<ASR::ArrayConstructor_t>(*u);
     }
 
     // Whether `x` is an array expression whose elements can be computed one
@@ -757,6 +759,7 @@ Kokkos::View<T*> from_std_vector(const std::vector<T> &v)
         if (compiler_options.po.fast && !ASR::is_a<ASR::ArrayBroadcast_t>(*x)
                 && !ASR::is_a<ASR::ArrayPhysicalCast_t>(*x)
                 && !ASR::is_a<ASR::ArrayConstant_t>(*x)
+                && !ASR::is_a<ASR::ArrayConstructor_t>(*x)
                 && ASRUtils::expr_value(x)) {
             // --fast lowers the compile-time value instead.
             return is_elemental_array_expr(ASRUtils::expr_value(x));
@@ -766,6 +769,7 @@ Kokkos::View<T*> from_std_vector(const std::vector<T> &v)
                 return ASR::is_a<ASR::Variable_t>(*ASRUtils::symbol_get_past_external(
                     ASR::down_cast<ASR::Var_t>(x)->m_v));
             case ASR::exprType::ArrayConstant:
+            case ASR::exprType::ArrayConstructor:
                 return ASRUtils::extract_n_dims_from_ttype(ASRUtils::expr_type(x)) == 1;
             case ASR::exprType::ArrayPhysicalCast: {
                 ASR::ArrayPhysicalCast_t *cast = ASR::down_cast<ASR::ArrayPhysicalCast_t>(x);
@@ -1012,7 +1016,8 @@ Kokkos::View<T*> from_std_vector(const std::vector<T> &v)
                 throw CodeGenError("this array expression is not supported "
                     "by the C++ backend yet", x.base.loc);
             }
-            if (ASR::is_a<ASR::Var_t>(x) || ASR::is_a<ASR::ArrayConstant_t>(x)) {
+            if (ASR::is_a<ASR::Var_t>(x) || ASR::is_a<ASR::ArrayConstant_t>(x)
+                    || ASR::is_a<ASR::ArrayConstructor_t>(x)) {
                 std::string index = std::move(array_element_index);
                 array_element_index.clear();
                 BaseCCPPVisitor<ASRToCPPVisitor>::visit_expr(x);
@@ -1162,6 +1167,94 @@ Kokkos::View<T*> from_std_vector(const std::vector<T> &v)
         last_expr_precedence = 2;
     }
 
+    // Writes the expression `x` and returns it; any array temporaries that it
+    // uses are declared in `out`, right where `x` is evaluated.
+    std::string visit_expr_declaring_values(ASR::expr_t &x, std::string &out) {
+        std::string saved_temporaries = std::move(array_temporaries);
+        array_temporaries.clear();
+        visit_expr(x);
+        out += array_temporaries;
+        array_temporaries = std::move(saved_temporaries);
+        return src;
+    }
+
+    // The code that appends the elements of the items `args` of an array
+    // constructor to the vector `elements`; `n_loops` counts the loops
+    // written for the constructor.
+    std::string array_constructor_elements(ASR::expr_t **args, size_t n_args,
+            const std::string &elements, size_t &n_loops) {
+        std::string indent(indentation_level * indentation_spaces, ' ');
+        std::string out;
+        for (size_t i = 0; i < n_args; i++) {
+            ASR::expr_t *arg = args[i];
+            if (ASR::is_a<ASR::ImpliedDoLoop_t>(*arg)) {
+                ASR::ImpliedDoLoop_t *loop = ASR::down_cast<ASR::ImpliedDoLoop_t>(arg);
+                std::string suffix = std::to_string(n_loops++);
+                std::string end = elements + "_end" + suffix;
+                std::string step = elements + "_step" + suffix;
+                std::string type = CUtils::get_c_type_from_ttype_t(
+                    ASRUtils::expr_type(loop->m_var));
+                std::string var = visit_expr_declaring_values(*loop->m_var, out);
+                std::string start = visit_expr_declaring_values(*loop->m_start, out);
+                std::string end_expr = visit_expr_declaring_values(*loop->m_end, out);
+                out += indent + "const " + type + " " + end + " = " + end_expr + ";\n";
+                std::string step_expr = loop->m_increment
+                    ? visit_expr_declaring_values(*loop->m_increment, out)
+                    : std::string("1");
+                out += indent + "const " + type + " " + step + " = " + step_expr + ";\n";
+                // Declare a loop-local variable when `var` is a plain
+                // identifier so the implied-do variable stays scoped to the
+                // loop.
+                bool local = ASR::is_a<ASR::Var_t>(*loop->m_var) && var ==
+                    ASRUtils::symbol_name(ASR::down_cast<ASR::Var_t>(loop->m_var)->m_v);
+                out += indent + "for (" + (local ? type + " " : "") + var + " = "
+                    + start + "; " + step + " > 0 ? " + var + " <= " + end
+                    + " : " + var + " >= " + end + "; " + var + " += " + step + ") {\n";
+                indentation_level += 1;
+                out += array_constructor_elements(loop->m_values, loop->n_values,
+                    elements, n_loops);
+                indentation_level -= 1;
+                out += indent + "}\n";
+            } else if (ASRUtils::is_array(ASRUtils::expr_type(arg))) {
+                if (ASRUtils::extract_n_dims_from_ttype(ASRUtils::expr_type(arg)) != 1) {
+                    throw CodeGenError("an array of rank other than 1 in an array "
+                        "constructor is not supported by the C++ backend yet",
+                        arg->base.loc);
+                }
+                if (!is_elemental_array_expr(arg)) {
+                    throw CodeGenError("an array expression in an array constructor "
+                        "is not supported by the C++ backend yet", arg->base.loc);
+                }
+                std::string array = visit_expr_declaring_values(*arg, out);
+                std::string index = elements + "_index" + std::to_string(n_loops++);
+                out += indent + "for (size_t " + index + " = 0; " + index + " < "
+                    + array + "->data->extent(0); " + index + "++) {\n";
+                out += indent + "    " + elements + ".push_back(" + array
+                    + "->data->operator[](" + index + "));\n";
+                out += indent + "}\n";
+            } else {
+                std::string val = visit_expr_declaring_values(*arg, out);
+                out += indent + elements + ".push_back(" + val + ");\n";
+            }
+        }
+        return out;
+    }
+
+    void visit_ArrayConstructor(const ASR::ArrayConstructor_t &x) {
+        if (x.m_value && ASR::is_a<ASR::ArrayConstant_t>(*x.m_value)) {
+            visit_expr(*x.m_value);
+            return;
+        }
+        std::string type_name, encoded_type_name;
+        array_value_element_type(x.m_type, x.base.base.loc, type_name,
+            encoded_type_name);
+        std::string name = new_array_name("array_val");
+        size_t n_loops = 0;
+        std::string fill = array_constructor_elements(x.m_args, x.n_args,
+            name + "_elements", n_loops);
+        src = declare_array_value(name, x.m_type, x.base.base.loc, "", fill);
+        last_expr_precedence = 2;
+    }
     void visit_ArraySize(const ASR::ArraySize_t& x) {
         visit_expr(*x.m_v);
         std::string var_name = src;
