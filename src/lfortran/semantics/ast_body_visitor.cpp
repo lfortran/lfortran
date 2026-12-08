@@ -7466,6 +7466,11 @@ public:
             select_variable_m_type_declaration = ASRUtils::get_struct_sym_from_struct_expr(m_selector);
             selector_variable_dependencies = selector_variable->m_dependencies;
             selector_variable_n_dependencies = selector_variable->n_dependencies;
+        } else {
+            // A selector that is not a variable (e.g. an array element
+            // `a(1)`) has no selector variable; take the type declaration
+            // from the expression.
+            select_variable_m_type_declaration = ASRUtils::get_struct_sym_from_struct_expr(m_selector);
         }
 
         auto make_typed_selector_view_type = [&](const Location& loc,
@@ -8025,8 +8030,7 @@ public:
                         assoc_variable->m_type = target_type;
                         assoc_variable->m_type_declaration =
                             ASRUtils::import_type_declaration(al,
-                                selector_variable ? select_variable_m_type_declaration
-                                    : ASRUtils::get_struct_sym_from_struct_expr(m_selector),
+                                select_variable_m_type_declaration,
                                 current_scope);
                         assoc_variable->m_dependencies = selector_variable_dependencies;
                         assoc_variable->n_dependencies = selector_variable_n_dependencies;
