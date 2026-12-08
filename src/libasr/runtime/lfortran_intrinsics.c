@@ -8702,6 +8702,68 @@ LFORTRAN_API void _lfortran_strcpy_alloc(
     }
 }
 
+LFORTRAN_API void _lfortran_strcpy_c_alloc(
+    lfortran_allocator_t* al, char** lhs, int64_t lhs_len,
+    bool is_deferred, const char* rhs) {
+    int64_t rhs_len = (rhs != NULL) ? (int64_t)strlen(rhs) : 0;
+    int64_t target_len = is_deferred ? rhs_len : (lhs_len < 0 ? 0 : lhs_len);
+    char* buf = (char*)ALLOCATOR_ALLOC(al, (size_t)(target_len + 1));
+    int64_t copy_len = rhs_len < target_len ? rhs_len : target_len;
+    if (copy_len > 0) {
+        memcpy(buf, rhs, (size_t)copy_len);
+    }
+    if (copy_len < target_len) {
+        memset(buf + copy_len, ' ', (size_t)(target_len - copy_len));
+    }
+    buf[target_len] = '\0';
+    *lhs = buf;
+}
+
+LFORTRAN_API void _lfortran_str_slice_assign_c_alloc(
+    lfortran_allocator_t* al, char** lhs, int64_t lhs_len,
+    int64_t left, int64_t right, const char* rhs) {
+    if (left > right) {
+        return;
+    }
+    if (left < 1) {
+        left = 1;
+    }
+    int64_t cur_len = (*lhs != NULL) ? (int64_t)strlen(*lhs) : 0;
+    int64_t target_len = cur_len;
+    if (*lhs == NULL) {
+        target_len = lhs_len > 0 ? lhs_len : right;
+    } else if (lhs_len > target_len) {
+        target_len = lhs_len;
+    }
+    if (right > target_len) {
+        right = target_len;
+    }
+    if (left > right) {
+        return;
+    }
+    char* buf = (char*)ALLOCATOR_ALLOC(al, (size_t)(target_len + 1));
+    if (*lhs != NULL && cur_len > 0) {
+        int64_t copy_cur = cur_len < target_len ? cur_len : target_len;
+        memcpy(buf, *lhs, (size_t)copy_cur);
+        if (copy_cur < target_len) {
+            memset(buf + copy_cur, ' ', (size_t)(target_len - copy_cur));
+        }
+    } else if (target_len > 0) {
+        memset(buf, ' ', (size_t)target_len);
+    }
+    int64_t slice_len = right - left + 1;
+    int64_t rhs_len = (rhs != NULL) ? (int64_t)strlen(rhs) : 0;
+    int64_t copy_len = rhs_len < slice_len ? rhs_len : slice_len;
+    if (copy_len > 0) {
+        memcpy(buf + (left - 1), rhs, (size_t)copy_len);
+    }
+    if (copy_len < slice_len) {
+        memset(buf + (left - 1) + copy_len, ' ', (size_t)(slice_len - copy_len));
+    }
+    buf[target_len] = '\0';
+    *lhs = buf;
+}
+
 LFORTRAN_API char* _lfortran_str_convert_kind(
     lfortran_allocator_t* al,
     const char* src, int64_t src_len,
@@ -8790,6 +8852,12 @@ LFORTRAN_API int str_compare(char *s1, int64_t s1_len, char *s2, int64_t s2_len)
         }
     }
     return 0;
+}
+
+LFORTRAN_API int _lfortran_str_compare_c(const char *s1, const char *s2) {
+    int64_t s1_len = s1 ? (int64_t)strlen(s1) : 0;
+    int64_t s2_len = s2 ? (int64_t)strlen(s2) : 0;
+    return str_compare((char *)s1, s1_len, (char *)s2, s2_len);
 }
 
 LFORTRAN_API char* _lfortran_float_to_str4_alloc(lfortran_allocator_t* al, float num)
@@ -8932,6 +9000,10 @@ LFORTRAN_API char* _lfortran_str_item_alloc(lfortran_allocator_t* al, char* s, i
     return res;
 }
 
+LFORTRAN_API char* _lfortran_str_item_c_alloc(lfortran_allocator_t* al, char* s, int64_t idx) {
+    return _lfortran_str_item_alloc(al, s, s ? (int64_t)strlen(s) : 0, idx);
+}
+
 // Specific For Fortran Strings
 LFORTRAN_API char* _lfortran_str_slice_fortran_alloc(lfortran_allocator_t* al, char* s, int64_t start, int64_t end){
     if( (start<=0) || (end <=0) || (end < start) ){
@@ -8993,6 +9065,13 @@ LFORTRAN_API char* _lfortran_str_slice_alloc(lfortran_allocator_t* al, char* s, 
     }
     dest_char[d_i] = '\0';
     return dest_char;
+}
+
+LFORTRAN_API char* _lfortran_str_slice_c_alloc(lfortran_allocator_t* al, char* s,
+                        int64_t idx1, int64_t idx2, int64_t step,
+                        bool idx1_present, bool idx2_present) {
+    return _lfortran_str_slice_alloc(al, s, s ? (int64_t)strlen(s) : 0,
+                                     idx1, idx2, step, idx1_present, idx2_present);
 }
 
 LFORTRAN_API char* _lfortran_str_slice_assign_alloc(lfortran_allocator_t* al, char* s, int64_t s_len,
