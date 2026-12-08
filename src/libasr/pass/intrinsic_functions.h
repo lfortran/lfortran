@@ -9825,7 +9825,7 @@ namespace Max {
                     append_error(diag, "The `MAX` intrinsic requires all CHARACTER arguments to have the same kind; found kind " + std::to_string(kind) + " and " + std::to_string(arg_kind), loc);
                     return nullptr;
                 }
-                diag.semantic_warning_label("Different kinds of args in max0 is a non-standard extension", {loc},
+                diag.semantic_warning_label("Different kinds of args in max is a non-standard extension", {loc},
                 "help: ensure all arguments have the same kind to make it standard");
                 all_args_same_kind = false;
             }
@@ -10109,7 +10109,7 @@ namespace Min {
                     append_error(diag, "The `MIN` intrinsic requires all CHARACTER arguments to have the same kind; found kind " + std::to_string(kind) + " and " + std::to_string(arg_kind), loc);
                     return nullptr;
                 }
-                diag.semantic_warning_label("Different kinds of args in max0 is a non-standard extension", {loc},
+                diag.semantic_warning_label("Different kinds of args in min is a non-standard extension", {loc},
                 "help: ensure all arguments have the same kind to make it standard");
                 all_args_same_kind = false;
             }
