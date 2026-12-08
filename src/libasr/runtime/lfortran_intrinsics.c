@@ -1518,19 +1518,11 @@ static inline fmt_real fmt_pow10(int n, bool extended) {
 
 // 10^k is exact in long double for 0 <= k <= 27 (5^27 < 2^64), but 10^-k is
 // not. For a real(10) value, scaling by 10^-k with such a k therefore divides
-// by 10^k, and dividing by 10^-k multiplies by 10^k: 0.5 divided by the
-// inexact 10^-3 is just below 500, and directed rounding then gives a wrong
-// digit.
+// by 10^k.
 static inline fmt_real fmt_mul_pow10(fmt_real val, int n, bool extended) {
     if (!extended) return (double)val * pow(10, n);
     if (n < 0 && n >= -27) return val / fmt_ext_pow10(-n);
     return val * fmt_ext_pow10(n);
-}
-
-static inline fmt_real fmt_div_pow10(fmt_real val, int n, bool extended) {
-    if (!extended) return (double)val / pow(10, n);
-    if (n < 0 && n >= -27) return val * fmt_ext_pow10(-n);
-    return val / fmt_ext_pow10(n);
 }
 
 static inline int fmt_floor_log10(fmt_real x, bool extended) {
@@ -1916,7 +1908,7 @@ static void handle_en(char* format, fmt_real val, bool extended, int scale, char
 
     // Default fallback if 0
     bool is_g0_like = (width == 0 && decimal_digits == 0 && exp_digits == 0);
-    if (decimal_digits <= 0) decimal_digits = 9;
+    if (!is_g0_like && decimal_digits <= 0) decimal_digits = 9;
     
     // Store original exp_digits to know if Ee was explicitly specified
     int original_exp_digits = exp_digits;
@@ -1965,60 +1957,44 @@ static void handle_en(char* format, fmt_real val, bool extended, int scale, char
             }
         }
         return;
-    } else if (is_g0_like) {
-        // For EN0.0E0, always use engineering notation: scale exponent to multiple of 3
-        int exponent = 0;
-        fmt_real scaled_val = val;
-        if (abs_val != 0.0) {
-            exponent = fmt_floor_log10(abs_val, extended);
-            int remainder = exponent % 3;
-            if (remainder < 0) remainder += 3;
-            exponent -= remainder;
-            scaled_val = fmt_div_pow10(val, exponent, extended);
-        }
+    }
 
-        // For EN0.0E0, format with 0 decimal digits but keep the decimal point
-        char val_str[128];
-        fmt_snprintf_f(val_str, sizeof(val_str), true, 0, scaled_val, extended);
-        if (fabs(lf_c_atof(val_str)) >= 1000.0) {
-            exponent += 3;
-            scaled_val = fmt_div_pow10(val, exponent, extended);
-            fmt_snprintf_f(val_str, sizeof(val_str), true, 0, scaled_val, extended);
-        }
+    // The exponent is a multiple of three, and one to three digits come
+    // before the decimal point. A rounding carry can reach the next power
+    // of ten, whose digits are all zeros: 999.96 is 1.00E+03 in EN8.2,
+    // and 999.5 under RC/RU is 1.E+3 in EN0.0E0.
+    int exponent = 0;
+    int before = 1;
+    char* digits = NULL;
+    if (abs_val != 0.0) {
+        int sci_exp;
+        internal_free(fmt_exact_digits(val, extended, &sci_exp));
+        int remainder = sci_exp % 3;
+        if (remainder < 0) remainder += 3;
+        digits = fmt_significant_digits(val, extended, remainder + 1 + decimal_digits,
+            rounding_mode, &sci_exp);
+        remainder = sci_exp % 3;
+        if (remainder < 0) remainder += 3;
+        exponent = sci_exp - remainder;
+        before = remainder + 1;
+    }
+
+    char val_str[128];
+    int n = 0;
+    int n_digits = digits != NULL ? (int)strlen(digits) : 0;
+    if (signbit(val)) val_str[n++] = '-';
+    for (int i = 0; i < before + decimal_digits && n < (int)sizeof(val_str) - 2; i++) {
+        if (i == before) val_str[n++] = '.';
+        val_str[n++] = i < n_digits ? digits[i] : '0';
+    }
+    if (decimal_digits == 0) val_str[n++] = '.';
+    val_str[n] = '\0';
+    internal_free(digits);
+
+    if (is_g0_like) {
         snprintf(formatted_value, sizeof(formatted_value),
                 "%s%s%+d", val_str, c, exponent);  // no padding, plain exponent
     } else {
-        // The exponent is a multiple of three, and one to three digits come
-        // before the decimal point. A rounding carry can reach the next power
-        // of ten, whose digits are all zeros: 999.96 is 1.00E+03 in EN8.2.
-        int exponent = 0;
-        int before = 1;
-        char* digits = NULL;
-        if (abs_val != 0.0) {
-            int sci_exp;
-            internal_free(fmt_exact_digits(val, extended, &sci_exp));
-            int remainder = sci_exp % 3;
-            if (remainder < 0) remainder += 3;
-            digits = fmt_significant_digits(val, extended, remainder + 1 + decimal_digits,
-                rounding_mode, &sci_exp);
-            remainder = sci_exp % 3;
-            if (remainder < 0) remainder += 3;
-            exponent = sci_exp - remainder;
-            before = remainder + 1;
-        }
-
-        char val_str[128];
-        int n = 0;
-        int n_digits = digits != NULL ? (int)strlen(digits) : 0;
-        if (signbit(val)) val_str[n++] = '-';
-        for (int i = 0; i < before + decimal_digits && n < (int)sizeof(val_str) - 2; i++) {
-            if (i == before) val_str[n++] = '.';
-            val_str[n++] = i < n_digits ? digits[i] : '0';
-        }
-        if (decimal_digits == 0) val_str[n++] = '.';
-        val_str[n] = '\0';
-        internal_free(digits);
-
         // Adjust exp_digits dynamically if no explicit Ee was given
         if (original_exp_digits <= 0) {
             int abs_exp = (exponent < 0 ? -exponent : exponent);

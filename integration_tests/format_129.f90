@@ -1,6 +1,7 @@
 program format_129
     ! F, EN, G and ES editing round the exact decimal value of the binary
     ! number under the rounding mode (#17052).
+    use, intrinsic :: iso_fortran_env, only: real128
     implicit none
     real(8), parameter :: x(4) = [0.546875d0, 0.765625d0, 0.296875d0, 0.921875d0]
     character(len=40) :: s
@@ -66,6 +67,44 @@ program format_129
     if (s /= '  765.63E-03') error stop 24
     write(s, '(rn,en10.2)') 999.996d0
     if (s /= '  1.00E+03') error stop 25
+
+    ! EN0.0E0 rounding, negative values and carries
+    write(s, '(rn,en0.0e0)') 0.0d0
+    if (s /= '0.E+0') error stop 34
+    write(s, '(rn,en0.0e0)') 2.5d0
+    if (s /= '2.E+0') error stop 35
+    write(s, '(rc,en0.0e0)') 2.5d0
+    if (s /= '3.E+0') error stop 36
+    write(s, '(ru,en0.0e0)') 1.1d0
+    if (s /= '2.E+0') error stop 37
+    write(s, '(rd,en0.0e0)') 1.9d0
+    if (s /= '1.E+0') error stop 38
+    write(s, '(rz,en0.0e0)') 1.9d0
+    if (s /= '1.E+0') error stop 39
+    write(s, '(rd,en0.0e0)') -1.1d0
+    if (s /= '-2.E+0') error stop 40
+    write(s, '(ru,en0.0e0)') -1.1d0
+    if (s /= '-1.E+0') error stop 41
+    write(s, '(ru,en0.0e0)') 9.9d0
+    if (s /= '10.E+0') error stop 42
+    write(s, '(rc,en0.0e0)') 999.5d0
+    if (s /= '1.E+3') error stop 43
+    write(s, '(ru,en0.0e0)') 999.5d0
+    if (s /= '1.E+3') error stop 44
+    write(s, '(rd,en0.0e0)') -999.5d0
+    if (s /= '-1.E+3') error stop 45
+    write(s, '(ru,en0.0e0)') -999.5d0
+    if (s /= '-999.E+0') error stop 46
+
+    ! real(16) EN rounding and carries
+    write(s, '(rn,en12.2)') 0.765625_real128
+    if (s /= '  765.62E-03') error stop 47
+    write(s, '(rc,en12.2)') 0.765625_real128
+    if (s /= '  765.63E-03') error stop 48
+    write(s, '(ru,en12.2)') 9.991_real128
+    if (s /= '   10.00E+00') error stop 49
+    write(s, '(ru,en12.2)') 999.991_real128
+    if (s /= '    1.00E+03') error stop 50
 
     ! G
     write(s, '(rn,g10.2)') 0.125d0
