@@ -3979,7 +3979,8 @@ bool use_overloaded_assignment(ASR::expr_t* target, ASR::expr_t* value,
                                Allocator &al, const Location& loc,
                                SetChar& current_function_dependencies,
                                SetChar& current_module_dependencies,
-                               const std::function<void (const std::string &, const Location &)> err) {
+                               const std::function<void (const std::string &, const Location &)> err,
+                               ASR::symbol_t* generic) {
     ASR::ttype_t *target_type = ASRUtils::type_get_past_allocatable(ASRUtils::expr_type(target));
     ASR::ttype_t *value_type = ASRUtils::type_get_past_allocatable(ASRUtils::expr_type(value));
     bool found = false;
@@ -3991,7 +3992,8 @@ bool use_overloaded_assignment(ASR::expr_t* target, ASR::expr_t* value,
     if (is_intrinsic_assignment(target_type, value_type)) {
         return false;
     }
-    ASR::symbol_t* sym = curr_scope->resolve_symbol("~assign");
+    ASR::symbol_t* sym = generic != nullptr ? generic
+        : curr_scope->resolve_symbol("~assign");
     ASR::expr_t* expr_dt = nullptr;
     if (!sym) {
         // extract_type peels array/pointer/allocatable so both scalar and
@@ -4074,6 +4076,15 @@ bool use_overloaded_assignment(ASR::expr_t* target, ASR::expr_t* value,
                     err("Only functions and class procedures can be used for generic assignment statement, found " + std::to_string(proc->type), loc);
                 }
             }
+        }
+        // F2023 15.5.5.2p4: an assignment that matches no specific of the
+        // defined assignment is resolved with the host's defined assignment.
+        ASR::symbol_t* host_sym = !found ? host_generic(sym, "~assign", false)
+            : nullptr;
+        if (host_sym != nullptr) {
+            return use_overloaded_assignment(target, value, curr_scope, asr, al,
+                loc, current_function_dependencies, current_module_dependencies,
+                err, host_sym);
         }
     }
     return found;

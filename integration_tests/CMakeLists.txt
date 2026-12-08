@@ -3314,6 +3314,7 @@ RUN(NAME generic_name_13 LABELS gfortran llvm) # generic interface named lgt ove
 RUN(NAME generic_name_14 LABELS gfortran llvm)
 RUN(NAME generic_name_15 LABELS gfortran llvm)
 RUN(NAME generic_name_16 LABELS gfortran llvm)
+RUN(NAME generic_name_17 LABELS gfortran llvm)
 RUN(NAME generic_interface_dummy_procedure_01 LABELS gfortran llvm)
 RUN(NAME generic_interface_dummy_procedure_02 LABELS gfortran llvm)
 RUN(NAME generic_interface_dummy_procedure_03 LABELS gfortran llvm)

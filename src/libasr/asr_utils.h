@@ -2426,12 +2426,15 @@ bool use_overloaded(ASR::expr_t* left, ASR::expr_t* right,
 bool is_op_overloaded(ASR::logicalbinopType op, std::string& intrinsic_op_name,
                       SymbolTable* curr_scope, ASR::Struct_t* left_struct=nullptr);
 
+// The defined assignment is looked up in `curr_scope`, or is `generic` if
+// given.
 bool use_overloaded_assignment(ASR::expr_t* target, ASR::expr_t* value,
                                SymbolTable* curr_scope, ASR::asr_t*& asr,
                                Allocator &al, const Location& loc,
                                SetChar& current_function_dependencies,
                                SetChar& /*current_module_dependencies*/,
-                               const std::function<void (const std::string &, const Location &)> err);
+                               const std::function<void (const std::string &, const Location &)> err,
+                               ASR::symbol_t* generic=nullptr);
 
 bool use_overloaded_file_read_write(std::string &read_write, Vec<ASR::expr_t*> args,
                                SymbolTable* curr_scope, ASR::asr_t*& asr,
