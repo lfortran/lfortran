@@ -6572,6 +6572,30 @@ public:
                         "scalar logical");
                     break;
                 }
+                case ASR::omp_clauseType::OMPNumThreads: {
+                    ASR::OMPNumThreads_t *c =
+                        ASR::down_cast<ASR::OMPNumThreads_t>(x.m_clauses[i]);
+                    require(c->m_num_threads != nullptr,
+                        "OMPNumThreads::m_num_threads must not be null");
+                    ASR::ttype_t *t = ASRUtils::type_get_past_allocatable_pointer(
+                        ASRUtils::expr_type(c->m_num_threads));
+                    require(ASR::is_a<ASR::Integer_t>(*t)
+                        && !ASRUtils::is_array(t),
+                        "OMPNumThreads::m_num_threads must be a scalar integer");
+                    break;
+                }
+                case ASR::omp_clauseType::OMPSchedule: {
+                    ASR::OMPSchedule_t *c =
+                        ASR::down_cast<ASR::OMPSchedule_t>(x.m_clauses[i]);
+                    if (c->m_chunk_size != nullptr) {
+                        ASR::ttype_t *t = ASRUtils::type_get_past_allocatable_pointer(
+                            ASRUtils::expr_type(c->m_chunk_size));
+                        require(ASR::is_a<ASR::Integer_t>(*t)
+                            && !ASRUtils::is_array(t),
+                            "OMPSchedule::m_chunk_size must be a scalar integer");
+                    }
+                    break;
+                }
                 default: break;
             }
             for ( size_t j = 0; j < n_vars; j++ ) {

@@ -787,11 +787,13 @@ class InvolvedSymbolsCollector:
     private:
         Allocator &al;
         std::set<SymbolTable*> block_scopes;
-        // Set while walking a do-loop bound. A variable used there is private,
-        // as a bare bound is. visit_Var would mark an ordinary variable shared.
+        // Set while walking a do-loop bound or schedule chunk size. A variable
+        // used there is private, as a bare bound is. visit_Var would mark an
+        // ordinary variable shared.
         bool in_loop_bound = false;
-        // Outermost OMPRegion being analyzed; its own OMPIf condition is
-        // evaluated in the enclosing scope and must not be captured into
+        // Outermost OMPRegion being analyzed; its own OMPIf condition and
+        // num_threads expression are evaluated in the enclosing scope before
+        // launching the parallel region and must not be captured into
         // thread_data.
         const ASR::OMPRegion_t *root_region = nullptr;
 
@@ -831,6 +833,7 @@ class InvolvedSymbolsCollector:
             if (&x == root_region) {
                 for (size_t i = 0; i < x.n_clauses; i++) {
                     if (x.m_clauses[i]->type == ASR::omp_clauseType::OMPIf) continue;
+                    if (x.m_clauses[i]->type == ASR::omp_clauseType::OMPNumThreads) continue;
                     visit_omp_clause(*x.m_clauses[i]);
                 }
                 for (size_t i = 0; i < x.n_body; i++) {
@@ -987,6 +990,15 @@ class InvolvedSymbolsCollector:
             }
             in_loop_bound = saved_in_loop_bound;
             return;
+        }
+
+        void visit_OMPSchedule(const ASR::OMPSchedule_t &x) {
+            if (x.m_chunk_size) {
+                bool saved_in_loop_bound = in_loop_bound;
+                in_loop_bound = true;
+                visit_expr(*x.m_chunk_size);
+                in_loop_bound = saved_in_loop_bound;
+            }
         }
 };
 std::map<SymbolTable*, InvolvedSymbolsCollector*> involved_symbols_collector_map;
@@ -1255,6 +1267,7 @@ class ParallelRegionVisitor :
                 ReplaceNamedConstantsVisitor v(al, renamed);
                 for (size_t i = 0; i < x.n_clauses; i++) {
                     if (x.m_clauses[i]->type == ASR::omp_clauseType::OMPIf) continue;
+                    if (x.m_clauses[i]->type == ASR::omp_clauseType::OMPNumThreads) continue;
                     v.visit_omp_clause(*x.m_clauses[i]);
                 }
                 for (size_t i = 0; i < x.n_body; i++) {
@@ -2844,6 +2857,7 @@ class ParallelRegionVisitor :
 
             for(size_t i=0; i<x.n_clauses; i++){
                 if (x.m_clauses[i]->type == ASR::omp_clauseType::OMPIf) continue;
+                if (x.m_clauses[i]->type == ASR::omp_clauseType::OMPNumThreads) continue;
                 stmt_visitor.visit_omp_clause(*x.m_clauses[i]);
                 if (failed()) return nullptr;
                 clauses_heirarchial[nesting_lvl].push_back(x.m_clauses[i]);
@@ -3072,18 +3086,37 @@ class ParallelRegionVisitor :
                                     b.Var(lcompilers_interface), ASRUtils::TYPE(ASR::make_Pointer_t(al, x.base.base.loc, lcompilers_interface_func->m_function_signature)), nullptr)),
                                     ASRUtils::TYPE(ASR::make_CPtr_t(al, x.base.base.loc, ASR::cptr_kindType::CPtrUnspecified)), nullptr));
 
-            int num_threads = 0;
+            ASR::OMPNumThreads_t *num_threads_clause = nullptr;
             ASR::expr_t *if_cond = nullptr;
             for (size_t i = 0; i < x.n_clauses; i++) {
                 if (x.m_clauses[i]->type == ASR::omp_clauseType::OMPNumThreads) {
-                    num_threads = static_cast<int>(ASR::down_cast<ASR::IntegerConstant_t>(
-                        ((ASR::down_cast<ASR::OMPNumThreads_t>(x.m_clauses[i]))->m_num_threads))->m_n);
+                    num_threads_clause = ASR::down_cast<ASR::OMPNumThreads_t>(x.m_clauses[i]);
                 } else if (x.m_clauses[i]->type == ASR::omp_clauseType::OMPIf) {
                     if_cond = ASR::down_cast<ASR::OMPIf_t>(x.m_clauses[i])->m_condition;
                 }
             }
 
-            ASR::expr_t *num_threads_arg = b.i32(num_threads);
+            ASR::expr_t* num_threads_expr = nullptr;
+            if (num_threads_clause != nullptr) {
+                if (nesting_lvl > 1 && if_cond == nullptr) {
+                    // With an if clause, the If statement built below
+                    // contains this expression and is visited instead.
+                    DoConcurrentStatementVisitor num_threads_visitor(al, current_scope, program_procedure_copies);
+                    num_threads_visitor.current_expr = nullptr;
+                    num_threads_visitor.visit_omp_clause(num_threads_clause->base);
+                    if (failed()) return;
+                }
+                num_threads_expr = num_threads_clause->m_num_threads;
+            }
+            if (num_threads_expr == nullptr) {
+                num_threads_expr = b.i32(0);
+            } else if (ASRUtils::extract_kind_from_ttype_t(
+                    ASRUtils::type_get_past_allocatable_pointer(ASRUtils::expr_type(num_threads_expr))) != 4) {
+                num_threads_expr = b.i2i_t(num_threads_expr,
+                    ASRUtils::TYPE(ASR::make_Integer_t(al, x.base.base.loc, 4)));
+            }
+
+            ASR::expr_t *num_threads_arg = num_threads_expr;
             if (if_cond != nullptr) {
                 ASR::expr_t *omp_num_threads = b.Variable(
                     current_scope,
@@ -3091,7 +3124,7 @@ class ParallelRegionVisitor :
                     ASRUtils::TYPE(ASR::make_Integer_t(al, x.base.base.loc, 4)),
                     ASR::intentType::Local);
                 Vec<ASR::stmt_t*> if_body; if_body.reserve(al, 1);
-                if_body.push_back(al, b.Assignment(omp_num_threads, b.i32(num_threads)));
+                if_body.push_back(al, b.Assignment(omp_num_threads, num_threads_expr));
                 Vec<ASR::stmt_t*> else_body; else_body.reserve(al, 1);
                 else_body.push_back(al, b.Assignment(omp_num_threads, b.i32(1)));
                 ASR::stmt_t *if_stmt = ASRUtils::STMT(
@@ -3154,6 +3187,7 @@ class ParallelRegionVisitor :
             stmt_visitor.current_expr = nullptr;
             for (size_t i = 0; i < x.n_clauses; i++) {
                 if (x.m_clauses[i]->type == ASR::omp_clauseType::OMPIf) continue;
+                if (x.m_clauses[i]->type == ASR::omp_clauseType::OMPNumThreads) continue;
                 stmt_visitor.visit_omp_clause(*x.m_clauses[i]);
                 if (failed()) return;
             }
@@ -3301,7 +3335,12 @@ class ParallelRegionVisitor :
                 // Convert chunk_size to long if provided
                 ASR::expr_t* chunk_long = nullptr;
                 if (chunk_size != nullptr) {
-                    chunk_long = b.i2i_t(chunk_size, long_type);
+                    if (ASRUtils::extract_kind_from_ttype_t(
+                            ASRUtils::type_get_past_allocatable_pointer(ASRUtils::expr_type(chunk_size))) == 8) {
+                        chunk_long = chunk_size;
+                    } else {
+                        chunk_long = b.i2i_t(chunk_size, long_type);
+                    }
                 } else {
                     chunk_long = b.i64(0); // 0 means let runtime decide
                 }
@@ -4377,6 +4416,7 @@ class ParallelRegionVisitor :
             stmt_visitor.current_expr = nullptr;
             for(size_t i=0; i<x.n_clauses; i++){
                 if (x.m_clauses[i]->type == ASR::omp_clauseType::OMPIf) continue;
+                if (x.m_clauses[i]->type == ASR::omp_clauseType::OMPNumThreads) continue;
                 stmt_visitor.visit_omp_clause(*x.m_clauses[i]);
                 if (failed()) return nullptr;
                 clauses_heirarchial[nesting_lvl].push_back(x.m_clauses[i]);
