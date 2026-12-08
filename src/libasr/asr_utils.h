@@ -5725,6 +5725,10 @@ bool has_only_static_component_targets(ASR::symbol_t* struct_sym);
 // or a derived type is described through its elements or components.
 std::string get_format_type_code(ASR::ttype_t* type);
 
+// Order SELECT TYPE guards so exact TYPE IS guards precede CLASS IS guards
+// and more specific CLASS IS extensions precede their ancestors (F2018 11.1.11.3).
+void order_select_type_guards(ASR::type_stmt_t **guards, size_t n);
+
 } // namespace ASRUtils
 
 } // namespace LCompilers

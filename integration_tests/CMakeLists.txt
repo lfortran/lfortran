@@ -8957,6 +8957,7 @@ RUN(NAME arrays_reshape_66 LABELS gfortran llvm)
 RUN(NAME arrays_reshape_67 LABELS gfortran llvm)
 RUN(NAME arrays_reshape_68 LABELS gfortran llvm)
 RUN(NAME select_type_74 LABELS gfortran llvm EXTRA_ARGS --realloc-lhs-arrays)
+RUN(NAME select_type_75 LABELS gfortran llvm)
 
 RUN(NAME modules_98 LABELS gfortran llvm)
 
