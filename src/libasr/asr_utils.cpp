@@ -2655,6 +2655,36 @@ ASR::expr_t* designator_constant_value(Allocator& al, ASR::expr_t* expr) {
     return nullptr;
 }
 
+static ASR::symbol_t* find_or_name_external_symbol(
+        SymbolTable* scope, ASR::symbol_t* target,
+        const std::string& preferred_name, bool resolve_parents,
+        std::string& unique_name) {
+    auto lookup = [&](const std::string& name) -> ASR::symbol_t* {
+        return resolve_parents ? scope->resolve_symbol(name)
+                               : scope->get_symbol(name);
+    };
+    ASR::symbol_t* existing = lookup(preferred_name);
+    if (existing != nullptr &&
+            ASRUtils::symbol_get_past_external(existing) == target) {
+        unique_name = preferred_name;
+        return existing;
+    }
+    if (existing != nullptr) {
+        for (auto& item : scope->get_scope()) {
+            if (ASR::is_a<ASR::ExternalSymbol_t>(*item.second) &&
+                    ASRUtils::symbol_get_past_external(item.second) == target) {
+                unique_name = item.first;
+                return item.second;
+            }
+        }
+    }
+    unique_name = preferred_name;
+    for (int i = 1; lookup(unique_name) != nullptr; i++) {
+        unique_name = preferred_name + std::to_string(i);
+    }
+    return nullptr;
+}
+
 ASR::asr_t* getStructInstanceMember_t(Allocator& al, const Location& loc,
                             ASR::asr_t* v_var, ASR::symbol_t *v,
                             ASR::symbol_t* member, SymbolTable* current_scope) {
@@ -2674,14 +2704,17 @@ ASR::asr_t* getStructInstanceMember_t(Allocator& al, const Location& loc,
                 ASR::is_a<ASR::Program_t>(*member_owner) ||
                 ASR::is_a<ASR::Block_t>(*member_owner)) {
             mem_es = member;
-        } else if (current_scope->resolve_symbol(mem_name)) {
-            mem_es = current_scope->resolve_symbol(mem_name);
         } else {
-            mem_es = ASR::down_cast<ASR::symbol_t>(ASR::make_ExternalSymbol_t(al,
-                member->base.loc, current_scope, s2c(al, mem_name), member,
-                ASRUtils::symbol_name(ASRUtils::get_asr_owner(member)),
-                nullptr, 0, member_variable->m_name, ASR::accessType::Public));
-            current_scope->add_symbol(mem_name, mem_es);
+            std::string unique_mem_name;
+            mem_es = find_or_name_external_symbol(
+                current_scope, member, mem_name, true, unique_mem_name);
+            if (mem_es == nullptr) {
+                mem_es = ASR::down_cast<ASR::symbol_t>(ASR::make_ExternalSymbol_t(al,
+                    member->base.loc, current_scope, s2c(al, unique_mem_name), member,
+                    ASRUtils::symbol_name(ASRUtils::get_asr_owner(member)),
+                    nullptr, 0, member_variable->m_name, ASR::accessType::Public));
+                current_scope->add_symbol(unique_mem_name, mem_es);
+            }
         }
         ASR::ttype_t* member_type = ASRUtils::make_StructType_t_util(al,
             member_variable->base.base.loc, mem_es, true);
@@ -5429,13 +5462,17 @@ ASR::symbol_t* import_class_procedure(Allocator &al, const Location& loc,
         }
         if( original_sym != current_scope->resolve_symbol(class_proc_name) ) {
             std::string struct_name = ASRUtils::symbol_name(ASRUtils::get_asr_owner(original_sym));
-            std::string imported_proc_name = "1_" + struct_name + "_" + class_proc_name;
-            if( current_scope->resolve_symbol(imported_proc_name) == nullptr ) {
+            std::string base_proc_name = "1_" + struct_name + "_" + class_proc_name;
+            std::string imported_proc_name;
+            ASR::symbol_t* existing_proc = find_or_name_external_symbol(
+                current_scope, original_sym, base_proc_name, true, imported_proc_name);
+            if( existing_proc == nullptr ) {
                 ASR::symbol_t* module_sym = ASRUtils::get_asr_owner(original_sym);
                 std::string module_name = ASRUtils::symbol_name(module_sym);
-                if( current_scope->resolve_symbol(module_name) == nullptr ) {
-                    std::string imported_module_name = "1_" + module_name;
-                    if( current_scope->resolve_symbol(imported_module_name) == nullptr ) {
+                if( ASRUtils::symbol_get_past_external(current_scope->resolve_symbol(module_name)) != module_sym ) {
+                    std::string imported_module_name;
+                    if( find_or_name_external_symbol(current_scope, module_sym,
+                            "1_" + module_name, true, imported_module_name) == nullptr ) {
                         LCOMPILERS_ASSERT(ASR::is_a<ASR::Module_t>(
                             *ASRUtils::get_asr_owner(module_sym)));
                         ASR::symbol_t* imported_module = ASR::down_cast<ASR::symbol_t>(
@@ -5474,7 +5511,7 @@ ASR::symbol_t* import_class_procedure(Allocator &al, const Location& loc,
                 current_scope->add_symbol(imported_proc_name, imported_sym);
                 original_sym = imported_sym;
             } else {
-                original_sym = current_scope->resolve_symbol(imported_proc_name);
+                original_sym = existing_proc;
             }
         }
     }
@@ -12543,10 +12580,6 @@ ASR::symbol_t* import_struct_instance_member(Allocator& al,
     std::string struct_external_symbol_name = struct_t_name;
 
     if (ASRUtils::symbol_get_past_external(scope->resolve_symbol(struct_t_name)) != struct_t) {
-        struct_external_symbol_name = "1_" + struct_external_symbol_name;
-    }
-
-    if (scope->resolve_symbol(struct_external_symbol_name) == nullptr) {
         ASR::symbol_t* struct_t_module = ASRUtils::get_asr_owner(
                                             ASRUtils::symbol_get_past_external(struct_t));
         LCOMPILERS_ASSERT(struct_t_module != nullptr);
@@ -12570,19 +12603,22 @@ ASR::symbol_t* import_struct_instance_member(Allocator& al,
         }
         LCOMPILERS_ASSERT(struct_t_import_scope != nullptr);
 
-        ASR::symbol_t* struct_external_symbol = ASR::down_cast<ASR::symbol_t>(
-                                                    ASR::make_ExternalSymbol_t(al,
-                                                                            struct_member->base.loc,
-                                                                            struct_t_import_scope,
-                                                                            s2c(al, struct_external_symbol_name),
-                                                                            struct_t,
-                                                                            ASRUtils::symbol_name(struct_t_module),
-                                                                            nullptr,
-                                                                            0,
-                                                                            s2c(al, struct_t_name),
-                                                                            ASR::accessType::Public));
+        if (find_or_name_external_symbol(struct_t_import_scope, struct_t,
+                "1_" + struct_t_name, true, struct_external_symbol_name) == nullptr) {
+            ASR::symbol_t* struct_external_symbol = ASR::down_cast<ASR::symbol_t>(
+                                                        ASR::make_ExternalSymbol_t(al,
+                                                                                struct_member->base.loc,
+                                                                                struct_t_import_scope,
+                                                                                s2c(al, struct_external_symbol_name),
+                                                                                struct_t,
+                                                                                ASRUtils::symbol_name(struct_t_module),
+                                                                                nullptr,
+                                                                                0,
+                                                                                s2c(al, struct_t_name),
+                                                                                ASR::accessType::Public));
 
-        struct_t_import_scope->add_symbol(struct_external_symbol_name, struct_external_symbol);
+            struct_t_import_scope->add_symbol(struct_external_symbol_name, struct_external_symbol);
+        }
     }
 
     // A procedure-pointer component stores this member in its interface
@@ -12636,16 +12672,20 @@ ASR::symbol_t* import_struct_instance_member(Allocator& al,
             }
         }
     }
-    std::string struct_member_external_symbol_name =
+    std::string base_member_name =
         "1_" + owner_prefix + struct_t_name + "_" + struct_member_name;
-    if (member_scope->get_symbol(struct_member_external_symbol_name) == nullptr) {
-        ASR::symbol_t* struct_member_external_symbol = make_struct_member_external_symbol(
-            al, struct_member->base.loc, member_scope, struct_member_external_symbol_name,
-            struct_member, struct_external_symbol_name, ASR::accessType::Private);
-        member_scope->add_symbol(struct_member_external_symbol_name, struct_member_external_symbol);
+    std::string struct_member_external_symbol_name;
+    if (ASR::symbol_t* existing = find_or_name_external_symbol(
+            member_scope, struct_member, base_member_name, false,
+            struct_member_external_symbol_name)) {
+        return existing;
     }
+    ASR::symbol_t* struct_member_external_symbol = make_struct_member_external_symbol(
+        al, struct_member->base.loc, member_scope, struct_member_external_symbol_name,
+        struct_member, struct_external_symbol_name, ASR::accessType::Private);
+    member_scope->add_symbol(struct_member_external_symbol_name, struct_member_external_symbol);
 
-    return member_scope->get_symbol(struct_member_external_symbol_name);
+    return struct_member_external_symbol;
 }
 
 ASR::symbol_t* import_enum_member(Allocator& al, ASR::symbol_t* v,
@@ -12751,10 +12791,10 @@ ASR::symbol_t* import_struct_type(Allocator& al, ASR::symbol_t* struct_sym,
         return existing;
     }
     if (existing) {
-        ext_sym_name = "1_" + struct_name;
-        existing = target_module_scope->get_symbol(ext_sym_name);
-        if (existing && ASRUtils::symbol_get_past_external(existing) == struct_sym) {
-            return existing;
+        if (ASR::symbol_t* found = find_or_name_external_symbol(
+                target_module_scope, struct_sym, "1_" + struct_name, false,
+                ext_sym_name)) {
+            return found;
         }
     }
 
