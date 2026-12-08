@@ -986,7 +986,7 @@ R"(#include <stdio.h>
             "_lfortran_get_decimal_mode(6)",
             "_lfortran_get_sign_mode(6)",
             "_lfortran_get_round_mode(6)");
-        out += inner_indent + "_lfortran_printf(\"%s%s\", "
+        out += inner_indent + "_lfortran_printf(\"%F%s\", "
             "(const fchar *) __lfortran_record, "
             "(uint32_t) __lfortran_record_len, 1, "
             "(const fchar *) \"\\n\", 1);\n";

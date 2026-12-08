@@ -1715,8 +1715,17 @@ R"(    // Initialise Numpy
                 end_data = "__lfortran_end";
                 end_len = "strlen(__lfortran_end)";
             }
+            std::string write_fmt = "%s%s";
+            if (x.n_values == 1 && ASR::is_a<ASR::StringFormat_t>(*x.m_values[0])) {
+                ASR::StringFormat_t *sf = ASR::down_cast<ASR::StringFormat_t>(x.m_values[0]);
+                if (sf->m_fmt != nullptr) {
+                    write_fmt = "%F%s";
+                } else if (sf->m_kind == ASR::string_format_kindType::FormatFortranLeadingBlank) {
+                    write_fmt = "%L%s";
+                }
+            }
             out += inner_indent + "_lfortran_file_write(" + unit + ", " + iostat
-                + ", \"%s%s\", 4, (char *) " + data + ", (int64_t) " + len
+                + ", \"" + write_fmt + "\", 4, (char *) " + data + ", (int64_t) " + len
                 + ", (char *) " + end_data + ", (int64_t) " + end_len + ");\n";
         }
         out += iostat_copy_back;

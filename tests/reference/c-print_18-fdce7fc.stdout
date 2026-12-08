@@ -19,7 +19,7 @@ int main(int argc, char* argv[])
         float __lfortran_record_item0 =   3.14159011840820312e+00;
         int64_t __lfortran_record_len;
         char *__lfortran_record = _lcompilers_string_format_fortran(_lfortran_get_default_allocator(), __lfortran_record_fmt, strlen(__lfortran_record_fmt), "R4", &__lfortran_record_len, 0, 0, _lfortran_get_decimal_mode(6), _lfortran_get_sign_mode(6), _lfortran_get_round_mode(6), 0, 0, 0, NULL, (void *) &__lfortran_record_item0);
-        _lfortran_printf("%s%s", (const fchar *) __lfortran_record, (uint32_t) __lfortran_record_len, 1, (const fchar *) "\n", 1);
+        _lfortran_printf("%F%s", (const fchar *) __lfortran_record, (uint32_t) __lfortran_record_len, 1, (const fchar *) "\n", 1);
         ALLOCATOR_DEALLOC(_lfortran_get_default_allocator(), __lfortran_record);
     }
     {
@@ -27,7 +27,7 @@ int main(int argc, char* argv[])
         int32_t __lfortran_record_item0 = 42;
         int64_t __lfortran_record_len;
         char *__lfortran_record = _lcompilers_string_format_fortran(_lfortran_get_default_allocator(), __lfortran_record_fmt, strlen(__lfortran_record_fmt), "I4", &__lfortran_record_len, 0, 0, _lfortran_get_decimal_mode(6), _lfortran_get_sign_mode(6), _lfortran_get_round_mode(6), 0, 0, 0, NULL, (void *) &__lfortran_record_item0);
-        _lfortran_printf("%s%s", (const fchar *) __lfortran_record, (uint32_t) __lfortran_record_len, 1, (const fchar *) "\n", 1);
+        _lfortran_printf("%F%s", (const fchar *) __lfortran_record, (uint32_t) __lfortran_record_len, 1, (const fchar *) "\n", 1);
         ALLOCATOR_DEALLOC(_lfortran_get_default_allocator(), __lfortran_record);
     }
     {
@@ -37,7 +37,7 @@ int main(int argc, char* argv[])
         float __lfortran_record_item1 =   1.23456777343750000e+04;
         int64_t __lfortran_record_len;
         char *__lfortran_record = _lcompilers_string_format_fortran(_lfortran_get_default_allocator(), __lfortran_record_fmt, strlen(__lfortran_record_fmt), "S-DESC-K1,R4", &__lfortran_record_len, 0, 0, _lfortran_get_decimal_mode(6), _lfortran_get_sign_mode(6), _lfortran_get_round_mode(6), 0, 0, 0, NULL, (void *) &__lfortran_record_item0, (void *) &__lfortran_record_item1);
-        _lfortran_printf("%s%s", (const fchar *) __lfortran_record, (uint32_t) __lfortran_record_len, 1, (const fchar *) "\n", 1);
+        _lfortran_printf("%F%s", (const fchar *) __lfortran_record, (uint32_t) __lfortran_record_len, 1, (const fchar *) "\n", 1);
         ALLOCATOR_DEALLOC(_lfortran_get_default_allocator(), __lfortran_record);
     }
     {
@@ -46,7 +46,7 @@ int main(int argc, char* argv[])
         struct { const char *data; int64_t len; } __lfortran_record_item0 = { __lfortran_record_item0_data, (int64_t) strlen(__lfortran_record_item0_data) };
         int64_t __lfortran_record_len;
         char *__lfortran_record = _lcompilers_string_format_fortran(_lfortran_get_default_allocator(), __lfortran_record_fmt, strlen(__lfortran_record_fmt), "S-DESC-K1", &__lfortran_record_len, 0, 0, _lfortran_get_decimal_mode(6), _lfortran_get_sign_mode(6), _lfortran_get_round_mode(6), 0, 0, 0, NULL, (void *) &__lfortran_record_item0);
-        _lfortran_printf("%s%s", (const fchar *) __lfortran_record, (uint32_t) __lfortran_record_len, 1, (const fchar *) "\n", 1);
+        _lfortran_printf("%F%s", (const fchar *) __lfortran_record, (uint32_t) __lfortran_record_len, 1, (const fchar *) "\n", 1);
         ALLOCATOR_DEALLOC(_lfortran_get_default_allocator(), __lfortran_record);
     }
     {
@@ -54,7 +54,7 @@ int main(int argc, char* argv[])
         int32_t __lfortran_record_item0 = true;
         int64_t __lfortran_record_len;
         char *__lfortran_record = _lcompilers_string_format_fortran(_lfortran_get_default_allocator(), __lfortran_record_fmt, strlen(__lfortran_record_fmt), "L32", &__lfortran_record_len, 0, 0, _lfortran_get_decimal_mode(6), _lfortran_get_sign_mode(6), _lfortran_get_round_mode(6), 0, 0, 0, NULL, (void *) &__lfortran_record_item0);
-        _lfortran_printf("%s%s", (const fchar *) __lfortran_record, (uint32_t) __lfortran_record_len, 1, (const fchar *) "\n", 1);
+        _lfortran_printf("%F%s", (const fchar *) __lfortran_record, (uint32_t) __lfortran_record_len, 1, (const fchar *) "\n", 1);
         ALLOCATOR_DEALLOC(_lfortran_get_default_allocator(), __lfortran_record);
     }
     {
@@ -62,7 +62,7 @@ int main(int argc, char* argv[])
         float_complex_t __lfortran_record_item0 = CMPLX(  1.50000000000000000e+00,-  2.00000000000000000e+00);
         int64_t __lfortran_record_len;
         char *__lfortran_record = _lcompilers_string_format_fortran(_lfortran_get_default_allocator(), __lfortran_record_fmt, strlen(__lfortran_record_fmt), "{R4,R4}", &__lfortran_record_len, 0, 0, _lfortran_get_decimal_mode(6), _lfortran_get_sign_mode(6), _lfortran_get_round_mode(6), 0, 0, 0, NULL, (void *) &__lfortran_record_item0);
-        _lfortran_printf("%s%s", (const fchar *) __lfortran_record, (uint32_t) __lfortran_record_len, 1, (const fchar *) "\n", 1);
+        _lfortran_printf("%F%s", (const fchar *) __lfortran_record, (uint32_t) __lfortran_record_len, 1, (const fchar *) "\n", 1);
         ALLOCATOR_DEALLOC(_lfortran_get_default_allocator(), __lfortran_record);
     }
     {
@@ -70,7 +70,7 @@ int main(int argc, char* argv[])
         float __lfortran_record_item0 =   2.50000000000000000e+00;
         int64_t __lfortran_record_len;
         char *__lfortran_record = _lcompilers_string_format_fortran(_lfortran_get_default_allocator(), __lfortran_record_fmt, strlen(__lfortran_record_fmt), "R4", &__lfortran_record_len, 0, 0, _lfortran_get_decimal_mode(6), _lfortran_get_sign_mode(6), _lfortran_get_round_mode(6), 0, 0, 0, NULL, (void *) &__lfortran_record_item0);
-        _lfortran_printf("%s%s", (const fchar *) __lfortran_record, (uint32_t) __lfortran_record_len, 1, (const fchar *) "\n", 1);
+        _lfortran_printf("%F%s", (const fchar *) __lfortran_record, (uint32_t) __lfortran_record_len, 1, (const fchar *) "\n", 1);
         ALLOCATOR_DEALLOC(_lfortran_get_default_allocator(), __lfortran_record);
     }
     {
@@ -78,7 +78,7 @@ int main(int argc, char* argv[])
         int32_t __lfortran_record_item0 = 7;
         int64_t __lfortran_record_len;
         char *__lfortran_record = _lcompilers_string_format_fortran(_lfortran_get_default_allocator(), __lfortran_record_fmt, strlen(__lfortran_record_fmt), "I4", &__lfortran_record_len, 0, 0, _lfortran_get_decimal_mode(6), _lfortran_get_sign_mode(6), _lfortran_get_round_mode(6), 0, 0, 0, NULL, (void *) &__lfortran_record_item0);
-        _lfortran_printf("%s%s", (const fchar *) __lfortran_record, (uint32_t) __lfortran_record_len, 1, (const fchar *) "\n", 1);
+        _lfortran_printf("%F%s", (const fchar *) __lfortran_record, (uint32_t) __lfortran_record_len, 1, (const fchar *) "\n", 1);
         ALLOCATOR_DEALLOC(_lfortran_get_default_allocator(), __lfortran_record);
     }
 __c__goto__100: ;
@@ -86,7 +86,7 @@ __c__goto__100: ;
         const char *__lfortran_record_fmt = "(\"done\")";
         int64_t __lfortran_record_len;
         char *__lfortran_record = _lcompilers_string_format_fortran(_lfortran_get_default_allocator(), __lfortran_record_fmt, strlen(__lfortran_record_fmt), "", &__lfortran_record_len, 0, 0, _lfortran_get_decimal_mode(6), _lfortran_get_sign_mode(6), _lfortran_get_round_mode(6), 0, 0, 0, NULL, (void *) NULL);
-        _lfortran_printf("%s%s", (const fchar *) __lfortran_record, (uint32_t) __lfortran_record_len, 1, (const fchar *) "\n", 1);
+        _lfortran_printf("%F%s", (const fchar *) __lfortran_record, (uint32_t) __lfortran_record_len, 1, (const fchar *) "\n", 1);
         ALLOCATOR_DEALLOC(_lfortran_get_default_allocator(), __lfortran_record);
     }
     {
@@ -95,7 +95,7 @@ __c__goto__100: ;
         float __lfortran_record_item0 =   3.14159011840820312e+00;
         int64_t __lfortran_record_len;
         char *__lfortran_record = _lcompilers_string_format_fortran(_lfortran_get_default_allocator(), __lfortran_record_fmt, strlen(__lfortran_record_fmt), "R4", &__lfortran_record_len, 0, 0, _lfortran_get_decimal_mode(__lfortran_unit), _lfortran_get_sign_mode(__lfortran_unit), _lfortran_get_round_mode(__lfortran_unit), 0, 0, 0, NULL, (void *) &__lfortran_record_item0);
-        _lfortran_file_write(__lfortran_unit, NULL, "%s%s", 4, (char *) __lfortran_record, (int64_t) __lfortran_record_len, (char *) "\n", (int64_t) 1);
+        _lfortran_file_write(__lfortran_unit, NULL, "%F%s", 4, (char *) __lfortran_record, (int64_t) __lfortran_record_len, (char *) "\n", (int64_t) 1);
         ALLOCATOR_DEALLOC(_lfortran_get_default_allocator(), __lfortran_record);
     }
     return 0;

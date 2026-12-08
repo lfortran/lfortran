@@ -1314,6 +1314,8 @@ int64_t _lfortran_utf8_to_unicode(const char* data, int64_t data_len,
 static bool dtio_capture_formatted(int32_t unit_num, int32_t* iostat,
     const char* str, int64_t str_len);
 static int32_t dtio_take_error(int32_t* iostat);
+static bool unit_pending_record(int32_t unit_num);
+static void unit_set_pending_record(int32_t unit_num, bool pending);
 
 LFORTRAN_API void _lfortran_printf(const char* format, const fchar* str, uint32_t str_len, int32_t str_kind, const fchar* end, uint32_t end_len)
 {
@@ -1346,10 +1348,19 @@ LFORTRAN_API void _lfortran_printf(const char* format, const fchar* str, uint32_
         return;
     }
 
+    // List-directed output continuing a record left open by a non-advancing
+    // write needs its leading blank when the formatter did not already emit one.
+    bool explicit_format = format != NULL && format[0] == '%' && format[1] == 'F';
+    bool has_leading_blank = format != NULL && format[0] == '%' && format[1] == 'L';
+    if (unit_pending_record(6) && !explicit_format && !has_leading_blank && str_len > 0) {
+        fputc(' ', stdout);
+    }
+
     // Printing without depending on null termination:
     fwrite((char*)str, sizeof(char), str_len, stdout);
     fwrite((char*)end, sizeof(char), end_len, stdout);
     fflush(stdout);
+    unit_set_pending_record(6, end_len == 0);
     internal_free(encoded);
 }
 
@@ -9878,6 +9889,20 @@ static inline struct UNIT_FILE* find_unit(int32_t unit_num) {
         if (unit_to_file[i].unit == unit_num) return &unit_to_file[i];
     }
     return NULL;
+}
+
+static void _lfortran_init_standard_units(void);
+
+static bool unit_pending_record(int32_t unit_num) {
+    _lfortran_init_standard_units();
+    struct UNIT_FILE *uf = find_unit(unit_num);
+    return uf && uf->access_id == 0 && uf->pending_record;
+}
+
+static void unit_set_pending_record(int32_t unit_num, bool pending) {
+    _lfortran_init_standard_units();
+    struct UNIT_FILE *uf = find_unit(unit_num);
+    if (uf && uf->access_id == 0) uf->pending_record = pending;
 }
 
 static void swap_element_bytes(void *p, size_t elem_size, size_t n) {
@@ -18937,8 +18962,10 @@ LFORTRAN_API void _lfortran_file_write(int32_t unit_num, int32_t* iostat, const 
 
         char open_delim = '\0', close_delim = '\0';
         // `%F` marks a record produced by an explicit format, which DELIM=
-        // does not apply to (12.5.6.8).
+        // does not apply to (12.5.6.8). `%L` marks a list-directed record
+        // whose leading blank was already prepended by the formatter.
         bool explicit_format = format_len >= 2 && format_data[1] == 'F';
+        bool has_leading_blank = format_len >= 2 && format_data[1] == 'L';
         if (explicit_format) {
         } else if (delim == 1) {        // APOSTROPHE
             open_delim = close_delim = '\'';
@@ -18998,9 +19025,13 @@ LFORTRAN_API void _lfortran_file_write(int32_t unit_num, int32_t* iostat, const 
             // Sequential / stream access: write as before
             // In child I/O mode (DTIO), suppress the record terminator
             bool is_child = false;
+            bool was_pending = false;
             {
                 struct UNIT_FILE *uf_ = find_unit(unit_num);
-                if (uf_) is_child = uf_->lf_child_io_mode != 0;
+                if (uf_) {
+                    is_child = uf_->lf_child_io_mode != 0;
+                    was_pending = (access_id == 0) && uf_->pending_record;
+                }
             }
             if (end != NULL) {
                 record_terminated = (end_len > 0 && !is_child);
@@ -19009,6 +19040,10 @@ LFORTRAN_API void _lfortran_file_write(int32_t unit_num, int32_t* iostat, const 
                 // data is the record terminator the compiler would have
                 // appended, so a non-empty one ends the record.
                 record_terminated = (str_len > 0 && str[str_len - 1] == '\n');
+            }
+            if (was_pending && !is_child && !explicit_format
+                    && !has_leading_blank && end != NULL && str_len > 0) {
+                fputc(' ', filep);
             }
             if (end != NULL && !is_child) {
                 if(open_delim != '\0') {

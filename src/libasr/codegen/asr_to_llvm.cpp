@@ -29223,12 +29223,19 @@ public:
                 // runtime transcodes the code units to UTF-8 on the way out.
                 fmt.back() = "%S";
             } else if (!is_string && x.m_is_formatted && n_values == 1 &&
-                    ASR::is_a<ASR::StringFormat_t>(*m_values[i]) &&
-                    ASR::down_cast<ASR::StringFormat_t>(m_values[i])->m_fmt) {
-                // `%F` is a record that an explicit format produced: the
-                // DELIM= mode of the unit applies only to list-directed and
-                // namelist output (12.5.6.8), so it is written as it is.
-                fmt.back() = "%F";
+                    ASR::is_a<ASR::StringFormat_t>(*m_values[i])) {
+                ASR::StringFormat_t *sf = ASR::down_cast<ASR::StringFormat_t>(m_values[i]);
+                if (sf->m_fmt) {
+                    // `%F` is a record that an explicit format produced: the
+                    // DELIM= mode of the unit applies only to list-directed and
+                    // namelist output (12.5.6.8), so it is written as it is.
+                    fmt.back() = "%F";
+                } else if (sf->m_kind == ASR::string_format_kindType::FormatFortranLeadingBlank) {
+                    // `%L` is a list-directed record that already includes its
+                    // leading blank (e.g. under --std=f23), so the runtime must
+                    // not add a second one when continuing a non-advancing record.
+                    fmt.back() = "%L";
+                }
             }
 
             // Push the length of the string to args
@@ -29812,7 +29819,18 @@ public:
             main_len = builder->CreateTrunc(main_len, llvm::Type::getInt32Ty(context));
             main_kind = llvm::ConstantInt::get(context, llvm::APInt(32,
                 ASRUtils::extract_kind_from_ttype_t(ASRUtils::extract_type(t))));
-            fmt_str = "%s";
+            if (ASR::is_a<ASR::StringFormat_t>(*arg)) {
+                ASR::StringFormat_t *sf = ASR::down_cast<ASR::StringFormat_t>(arg);
+                if (sf->m_fmt != nullptr) {
+                    fmt_str = "%F";
+                } else if (sf->m_kind == ASR::string_format_kindType::FormatFortranLeadingBlank) {
+                    fmt_str = "%L";
+                } else {
+                    fmt_str = "%s";
+                }
+            } else {
+                fmt_str = "%s";
+            }
         } else {
             // --- Non-string path ---
             // Evaluate once

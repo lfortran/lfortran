@@ -4619,20 +4619,19 @@ public:
             a_fmt_constant = ASRUtils::EXPR(ASR::make_StringConstant_t(
                 al, a_fmt->base.loc, s2c(al, format_statements[label]), a_fmt_type));
         }
-        // A single character item written directly bypasses the
-        // StringFormat, so the leading blank is then written by a statement
-        // of its own.
-        bool separate_leading_blank = false;
-        // Don't use stringFormat with single character argument. An implied
-        // do loop is a list of output items rather than a single character
-        // value, even when all its items happen to be of character type, so
-        // it is excluded here and wrapped in a StringFormat below.
+        // Don't use stringFormat with single character argument in default mode.
+        // An implied do loop is a list of output items rather than a single
+        // character value, even when all its items happen to be of character
+        // type, so it is excluded here and wrapped in a StringFormat below.
+        // When a leading blank is requested (--std=f23 / --print-leading-space),
+        // route through StringFormat(FormatFortranLeadingBlank) so the blank is
+        // part of the record rather than a separate non-advancing write.
         if (!a_fmt
             && _type == AST::decl_stmtType::Write
             && a_values_vec.size() == 1
+            && !list_directed_leading_blank
             && !ASR::is_a<ASR::ImpliedDoLoop_t>(*a_values_vec[0])
             && ASR::is_a<ASR::String_t>(*ASRUtils::expr_type(a_values_vec[0]))){
-            separate_leading_blank = list_directed_leading_blank;
             tmp = ASR::make_FileWrite_t(al, loc, m_label, a_unit,
             a_iomsg, a_iostat, a_id, a_values_vec.p,
             a_values_vec.size(), a_separator, a_end, overloaded_stmt, formatted, a_nml, nullptr, a_pos, a_asynchronous, a_decimal, a_delim);
@@ -4667,16 +4666,6 @@ public:
                a_iostat, a_advance, a_size, a_id, a_pos, a_values_vec.p, a_values_vec.size(), overloaded_stmt, formatted, a_nml, a_rec, a_pad, a_decimal);
         }
 
-        if (separate_leading_blank) {
-            ASR::asr_t* file_write_asr_t = construct_leading_space(loc);
-            ASR::FileWrite_t* file_write = ASR::down_cast<ASR::FileWrite_t>(ASRUtils::STMT(file_write_asr_t));
-            file_write->m_id = a_id;
-            file_write->m_iomsg = a_iomsg;
-            file_write->m_iostat = a_iostat;
-            file_write->m_unit = a_unit;
-            file_write->m_label = m_label;
-            tmp_vec.push_back(file_write_asr_t);
-        }
         if (dtio_internal_unit != nullptr) {
             tmp_vec.push_back(make_dtio_internal_read_call(
                 ASRUtils::is_array(ASRUtils::expr_type(a_unit))
@@ -11930,30 +11919,6 @@ public:
         throw LCompilersException("Argument not found");
     }
 
-    ASR::asr_t* construct_leading_space(const Location &loc) {
-        ASR::ttype_t *str_type_len_0 = ASRUtils::TYPE(ASR::make_String_t(
-            al, loc, 1,
-            ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, 0,
-                ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4)))),
-            ASR::string_length_kindType::ExpressionLength,
-            ASR::string_physical_typeType::DescriptorString));
-        ASR::expr_t *empty_string = ASRUtils::EXPR(ASR::make_StringConstant_t(
-            al, loc, s2c(al, ""), str_type_len_0));
-        ASR::ttype_t *str_type_len_1 = ASRUtils::TYPE(ASR::make_String_t(
-            al, loc, 1,
-            ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, 1,
-                ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4)))),
-            ASR::string_length_kindType::ExpressionLength,
-            ASR::string_physical_typeType::DescriptorString));
-        ASR::expr_t *space = ASRUtils::EXPR(ASR::make_StringConstant_t(
-            al, loc, s2c(al, " "), str_type_len_1));
-        Vec<ASR::expr_t*> args;
-        args.reserve(al, 1);
-        args.push_back(al, space);
-        return ASR::make_FileWrite_t(al, loc, 0, nullptr, nullptr,
-            nullptr, nullptr, args.p, args.size(), nullptr, empty_string, nullptr, true, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
-    }
-
     void check_io_item_not_function(ASR::expr_t *expr) {
         ASR::ttype_t *t = ASRUtils::type_get_past_pointer(ASRUtils::expr_type(expr));
         if (!ASR::is_a<ASR::FunctionType_t>(*t)) {
@@ -12242,14 +12207,10 @@ public:
 
             tmp = ASR::make_Print_t(al, x.base.base.loc, string_format);
         } else if (!fmt && body.size() == 1
+                        && !list_directed_leading_blank
                         && ASR::is_a<ASR::String_t>(*ASRUtils::expr_type(body[0]))
                         && !ASR::is_a<ASR::ImpliedDoLoop_t>(*body[0])
                         ) {
-            // A single character item is printed directly, not through a
-            // StringFormat, so the leading blank is printed on its own.
-            if (list_directed_leading_blank) {
-                current_body->push_back(al, ASRUtils::STMT(construct_leading_space(x.base.base.loc)));
-            }
             tmp = ASR::make_Print_t(al, x.base.base.loc, body[0]);
         } else {
             ASR::ttype_t *type = ASRUtils::TYPE(ASR::make_Allocatable_t(al, x.base.base.loc,
