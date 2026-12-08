@@ -4868,6 +4868,7 @@ RUN(NAME class_procedure_nopass_03 LABELS gfortran llvm)
 RUN(NAME generic_nopass_01 LABELS gfortran llvm)
 RUN(NAME generic_nopass_02 LABELS gfortran llvm)
 RUN(NAME generic_nopass_03 LABELS gfortran llvm)
+RUN(NAME generic_local_use_01 LABELS gfortran llvm)
 
 RUN(NAME derived_type_member_procedure_call_01 LABELS gfortran llvm)
 RUN(NAME derived_type_member_procedure_call_02 LABELS gfortran llvm)
