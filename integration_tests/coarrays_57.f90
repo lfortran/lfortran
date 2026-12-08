@@ -4,11 +4,17 @@ module coarrays_57_m
     type :: holder
         type(team_type) :: t
     end type
+    type(team_type) :: t
 contains
     subroutine sync_on(t)
         type(team_type), intent(in) :: t
         sync team (t)
     end subroutine
+
+    function my_team() result(r)
+        type(team_type) :: r
+        r = t
+    end function
 end module
 
 program coarrays_57
@@ -39,4 +45,30 @@ program coarrays_57
     call sync_on(w)
     call sync_on(teams(1))
     call sync_on(h%t)
+
+    ! pass through a wrapper procedure
+    call pass_thru(w)
+    call pass_array(teams)
+    call pass_holder(h)
+
+    ! function return
+    form team (mod(this_image() - 1, 2) + 1, t)
+    change team (my_team())
+        sync team (my_team())
+    end team
+contains
+    subroutine pass_thru(t)
+        type(team_type), intent(in) :: t
+        call sync_on(t)
+    end subroutine
+
+    subroutine pass_array(teams)
+        type(team_type), intent(in) :: teams(:)
+        call sync_on(teams(1))
+    end subroutine
+
+    subroutine pass_holder(h)
+        type(holder), intent(in) :: h
+        call sync_on(h%t)
+    end subroutine
 end program

@@ -979,30 +979,32 @@ class PRIFInterface {
 
         // Rebuild `t` with the team type replaced by prif_team_type, keeping
         // any array / allocatable / pointer wrapping.
-        ASR::ttype_t* retype_team_ttype(const Location &loc, ASR::ttype_t *t,
-                ASR::symbol_t *prif_decl) {
+        ASR::ttype_t* retype_team_ttype(ASR::ttype_t *t, ASR::symbol_t *prif_decl) {
+            // Keep the location of the node being replaced.
+            const Location &tloc = t->base.loc;
             if (ASR::is_a<ASR::Allocatable_t>(*t)) {
                 ASR::Allocatable_t *at = ASR::down_cast<ASR::Allocatable_t>(t);
-                return ASRUtils::TYPE(ASR::make_Allocatable_t(al, loc,
-                    retype_team_ttype(loc, at->m_type, prif_decl)));
+                return ASRUtils::TYPE(ASR::make_Allocatable_t(al, tloc,
+                    retype_team_ttype(at->m_type, prif_decl)));
             }
             if (ASR::is_a<ASR::Pointer_t>(*t)) {
                 ASR::Pointer_t *pt = ASR::down_cast<ASR::Pointer_t>(t);
-                return ASRUtils::TYPE(ASR::make_Pointer_t(al, loc,
-                    retype_team_ttype(loc, pt->m_type, prif_decl)));
+                return ASRUtils::TYPE(ASR::make_Pointer_t(al, tloc,
+                    retype_team_ttype(pt->m_type, prif_decl)));
             }
             if (ASR::is_a<ASR::Array_t>(*t)) {
                 ASR::Array_t *arr = ASR::down_cast<ASR::Array_t>(t);
-                return ASRUtils::TYPE(ASR::make_Array_t(al, loc,
-                    retype_team_ttype(loc, arr->m_type, prif_decl),
+                return ASRUtils::TYPE(ASR::make_Array_t(al, tloc,
+                    retype_team_ttype(arr->m_type, prif_decl),
                     arr->m_dims, arr->n_dims, arr->m_physical_type,
                     arr->m_memory_space));
             }
             LCOMPILERS_ASSERT(ASR::is_a<ASR::StructType_t>(*t));
-            return ASRUtils::make_StructType_t_util(al, loc, prif_decl, true);
+            return ASRUtils::make_StructType_t_util(al, tloc, prif_decl, true);
         }
 
-        void collect_team_variables(SymbolTable *symtab, std::vector<ASR::Variable_t*> &vars) {
+        void collect_team_variables(SymbolTable *symtab, std::vector<ASR::Variable_t*> &vars,
+                std::vector<ASR::symbol_t*> &struct_owners) {
             for (auto &item : symtab->get_scope()) {
                 ASR::symbol_t *sym = item.second;
                 if (ASR::is_a<ASR::Variable_t>(*sym)) {
@@ -1011,9 +1013,19 @@ class PRIFInterface {
                             ASRUtils::is_iso_fortran_env_team_type_symbol(
                                 unit.m_symtab, v->m_type_declaration)) {
                         vars.push_back(v);
+                        // A struct's dependency list names the types of its members.
+                        if (symtab->asr_owner != nullptr &&
+                                ASR::is_a<ASR::symbol_t>(*symtab->asr_owner)) {
+                            ASR::symbol_t *owner = ASR::down_cast<ASR::symbol_t>(symtab->asr_owner);
+                            if (ASR::is_a<ASR::Struct_t>(*owner) &&
+                                    std::find(struct_owners.begin(), struct_owners.end(), owner)
+                                        == struct_owners.end()) {
+                                struct_owners.push_back(owner);
+                            }
+                        }
                     }
                 } else if (SymbolTable *child = ASRUtils::symbol_symtab(sym)) {
-                    collect_team_variables(child, vars);
+                    collect_team_variables(child, vars, struct_owners);
                 }
             }
         }
@@ -1023,14 +1035,39 @@ class PRIFInterface {
         // value seen by the lowering has PRIF's type.
         void retype_all_team_variables(const Location &loc) {
             std::vector<ASR::Variable_t*> vars;
-            collect_team_variables(unit.m_symtab, vars);
+            std::vector<ASR::symbol_t*> struct_owners;
+            collect_team_variables(unit.m_symtab, vars, struct_owners);
             if (vars.empty()) return;
             ASR::symbol_t *prif_decl = get_or_create_prif_team_type_struct(loc);
             std::vector<ASR::symbol_t*> orig_decls;
             for (ASR::Variable_t *v : vars) {
                 orig_decls.push_back(v->m_type_declaration);
                 v->m_type_declaration = prif_decl;
-                v->m_type = retype_team_ttype(loc, v->m_type, prif_decl);
+                v->m_type = retype_team_ttype(v->m_type, prif_decl);
+            }
+            // A struct's dependency list names the types of its members, so in
+            // the structs touched above, replace the old team type by PRIF's.
+            std::vector<std::string> orig_names;
+            for (ASR::symbol_t *orig_decl : orig_decls) {
+                orig_names.push_back(ASRUtils::symbol_name(orig_decl));
+            }
+            std::string prif_name = ASRUtils::symbol_name(prif_decl);
+            for (ASR::symbol_t *owner : struct_owners) {
+                ASR::Struct_t *st = ASR::down_cast<ASR::Struct_t>(owner);
+                Vec<char*> deps; deps.reserve(al, st->n_dependencies + 1);
+                bool has_prif = false;
+                for (size_t i = 0; i < st->n_dependencies; i++) {
+                    std::string dep = st->m_dependencies[i];
+                    if (dep == prif_name) has_prif = true;
+                    bool is_orig = false;
+                    for (auto &n : orig_names) {
+                        if (n == dep) is_orig = true;
+                    }
+                    if (!is_orig) deps.push_back(al, st->m_dependencies[i]);
+                }
+                if (!has_prif) deps.push_back(al, s2c(al, prif_name));
+                st->m_dependencies = deps.p;
+                st->n_dependencies = deps.size();
             }
             // Drop the import, not the type defined in iso_fortran_env,
             // and only once nothing else still names it.
