@@ -3318,7 +3318,6 @@ public:
             is_Function = false;
         }
         complete_common_blocks(x.m_items, x.n_items);
-        report_untyped_attribute_symbols();
         for (size_t i=0; i<x.n_items; i++) {
             if (!AST::is_kind(*x.m_items[i], AST::DeclStmtKind::Declaration)) continue;
             if (!is_equivalence_declaration(x.m_items[i])) continue;
@@ -3715,6 +3714,9 @@ public:
         ASR::asr_t *return_var_ref = ASR::make_Var_t(al, x.base.base.loc,
             ASR::down_cast<ASR::symbol_t>(return_var));
         validate_pending_contiguous();
+        // Checked only now: a DIMENSION statement may name the function
+        // result, which gets its type from the function prefix above.
+        report_untyped_attribute_symbols();
 
         // The internal procedures start from this function's implicit
         // typing rules (F2018 8.7 p4).
