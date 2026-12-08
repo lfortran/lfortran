@@ -798,14 +798,19 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
     };
 
     // Fortran comment line check (free form `!`, fixed form `c`/`C`/`*` in col 1
-    // or `!` not in column 6).
+    // or `!` not in column 6). When `--openmp` is active in free form, `!$`
+    // conditional compilation lines are code rather than comments.
     bool fixed_form = compiler_options.fixed_form;
+    bool openmp_free_form = compiler_options.openmp && !fixed_form;
     auto comment_line_at = [&](const unsigned char *p) {
         if (fixed_form && (*p == 'c' || *p == 'C' || *p == '*')) return true;
         const unsigned char *q = p;
         while (*q == ' ' || *q == '\t') q++;
         bool column_6 = (q - p == 5)
             && std::all_of(p, q, [](unsigned char c) { return c == ' '; });
+        if (*q == '!' && openmp_free_form && omp_sentinel_len(q) == 2) {
+            return false;
+        }
         return *q == '!' && !(fixed_form && column_6);
     };
 
@@ -1463,10 +1468,10 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
             }
 
             // Fortran `!` comment to end of line (except OpenMP `!$` / `!$omp`
-            // sentinels at line start, where the rest of the line is scanned
-            // for macro expansion)
+            // sentinels at line start in free form with `--openmp`, where the
+            // rest of the line is scanned for macro expansion)
             if (*cur == '!') {
-                if (conditionals.is_enabled() && at_line_start(cur)) {
+                if (openmp_free_form && conditionals.is_enabled() && at_line_start(cur)) {
                     if (size_t slen = omp_sentinel_len(cur)) {
                         const unsigned char *tok = cur;
                         cur += slen;
