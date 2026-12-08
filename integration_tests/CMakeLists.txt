@@ -837,6 +837,8 @@ RUN(NAME data_27 LABELS gfortran llvm)
 RUN(NAME data_28 LABELS gfortran llvm)
 # Named constant as a real or imaginary part of a complex literal in DATA
 RUN(NAME data_30 LABELS gfortran llvm)
+RUN(NAME data_31 LABELS gfortran llvm)
+RUN(NAME data_32 LABELS gfortran llvm EXTRAFILES data_32_mod.f90 EXTRA_ARGS --separate-compilation)
 # GFortran 13 ICEs on vector subscripts in DATA ("Vector sections in data statements")
 RUN(NAME data_29 LABELS llvm)
 RUN(NAME data_vector_subscript LABELS llvm)

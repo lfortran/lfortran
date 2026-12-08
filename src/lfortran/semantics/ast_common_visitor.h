@@ -5291,6 +5291,14 @@ public:
             return data_object_has_saved_initializer(
                 ASR::down_cast<ASR::ArrayItem_t>(object)->m_v);
         }
+        if (ASR::is_a<ASR::ArraySection_t>(*object)) {
+            return data_object_has_saved_initializer(
+                ASR::down_cast<ASR::ArraySection_t>(object)->m_v);
+        }
+        if (ASR::is_a<ASR::StructInstanceMember_t>(*object)) {
+            return data_object_has_saved_initializer(
+                ASR::down_cast<ASR::StructInstanceMember_t>(object)->m_v);
+        }
         if (ASR::is_a<ASR::StringSection_t>(*object)) {
             return data_object_has_saved_initializer(
                 ASR::down_cast<ASR::StringSection_t>(object)->m_arg);
@@ -5504,6 +5512,41 @@ public:
             }
             ASR::expr_t* expression_value = ASRUtils::expr_value(value);
             if (expression_value) {
+                if (ASR::is_a<ASR::StringConstant_t>(*expression_value)
+                        && ASR::is_a<ASR::String_t>(*array_type->m_type)) {
+                    ASR::String_t* target_str_type = ASR::down_cast<ASR::String_t>(array_type->m_type);
+                    ASR::String_t* value_str_type = ASR::down_cast<ASR::String_t>(
+                        ASRUtils::expr_type(expression_value));
+                    int64_t target_len = 0, value_len = 0;
+                    if (target_str_type->m_len && value_str_type->m_len
+                            && ASRUtils::extract_value(target_str_type->m_len, target_len)
+                            && ASRUtils::extract_value(value_str_type->m_len, value_len)
+                            && target_len != value_len) {
+                        expression_value = ASRUtils::adjust_character_length(
+                            expression_value, target_len, value_len,
+                            expression_value->base.loc, al);
+                    }
+                }
+                if (ASR::is_a<ASR::StructInstanceMember_t>(*object)) {
+                    int64_t size_of_array = ASRUtils::get_fixed_size_of_array(
+                        array_type->m_dims, array_type->n_dims);
+                    if (size_of_array > 0) {
+                        Vec<ASR::expr_t*> body;
+                        body.reserve(al, size_of_array);
+                        for (int64_t idx = 0; idx < size_of_array; idx++) {
+                            body.push_back(al, expression_value);
+                        }
+                        ASR::expr_t* arr_const = ASRUtils::EXPR(
+                            ASRUtils::make_ArrayConstructor_t_util(al, x.base.base.loc,
+                                body.p, body.size(),
+                                ASRUtils::duplicate_type(al, array_ttype),
+                                ASR::arraystorageType::ColMajor));
+                        if (try_set_data_component_element_value(
+                                object, arr_const, x.base.base.loc)) {
+                            return;
+                        }
+                    }
+                }
                 // Set m_value on the variable so that BlockData
                 // (which reads m_value to build StructConstant) picks up
                 // the initializer instead of leaving it as zero.
@@ -5675,6 +5718,34 @@ public:
 
             }
             current_variable_type_ = temp_current_variable_type_;
+            if (ASR::is_a<ASR::StructInstanceMember_t>(*object)) {
+                ASR::expr_t* target_expr = subscripted ? subscripted : object;
+                ASR::ttype_t* val_type = nullptr;
+                if (subscripted != nullptr) {
+                    Vec<ASR::dimension_t> sec_dims;
+                    sec_dims.reserve(al, 1);
+                    ASR::dimension_t sec_dim;
+                    sec_dim.loc = x.base.base.loc;
+                    ASR::ttype_t *int_t = ASRUtils::TYPE(ASR::make_Integer_t(
+                        al, x.base.base.loc, compiler_options.po.default_integer_kind));
+                    sec_dim.m_start = ASRUtils::EXPR(ASR::make_IntegerConstant_t(
+                        al, x.base.base.loc, 1, int_t));
+                    sec_dim.m_length = ASRUtils::EXPR(ASR::make_IntegerConstant_t(
+                        al, x.base.base.loc, (int64_t) body.size(), int_t));
+                    sec_dims.push_back(al, sec_dim);
+                    val_type = ASRUtils::duplicate_type(al, array_ttype, &sec_dims);
+                } else {
+                    val_type = ASRUtils::duplicate_type(al, array_ttype);
+                }
+                ASR::expr_t* val_const = ASRUtils::EXPR(
+                    ASRUtils::make_ArrayConstructor_t_util(al, x.base.base.loc,
+                        body.p, body.size(), val_type,
+                        ASR::arraystorageType::ColMajor));
+                if (try_set_data_component_element_value(
+                        target_expr, val_const, x.base.base.loc)) {
+                    return;
+                }
+            }
             Vec<ASR::dimension_t> dims;
             dims.reserve(al, 1);
             ASR::dimension_t dim; dim.m_length = nullptr; dim.m_start = nullptr;
@@ -6593,6 +6664,9 @@ public:
                 }
                 parts.push_back(e);
                 e = item->m_v;
+            } else if (ASR::is_a<ASR::ArraySection_t>(*e)) {
+                parts.push_back(e);
+                e = ASR::down_cast<ASR::ArraySection_t>(e)->m_v;
             } else {
                 return nullptr;
             }
@@ -6622,6 +6696,62 @@ public:
                         return nullptr;
                     }
                     arg.m_value = v->m_value;
+                } else if (!ASRUtils::is_allocatable_or_pointer(v->m_type)) {
+                    if (ASR::is_a<ASR::String_t>(*v->m_type)) {
+                        ASR::String_t* str_t = ASR::down_cast<ASR::String_t>(v->m_type);
+                        int64_t str_len = 0;
+                        if (str_t->m_len && ASRUtils::extract_value(str_t->m_len, str_len)
+                                && str_len >= 0) {
+                            arg.m_value = ASRUtils::get_constant_zero_with_given_type(al, v->m_type);
+                        }
+                    } else if (ASR::is_a<ASR::StructType_t>(*v->m_type)) {
+                        if (!v->m_type_declaration) {
+                            return nullptr;
+                        }
+                        arg.m_value = data_default_struct_value(
+                            v->m_type_declaration, v->m_type, loc);
+                        if (arg.m_value == nullptr) {
+                            return nullptr;
+                        }
+                    } else if (ASR::is_a<ASR::Array_t>(*v->m_type)) {
+                        int64_t total_size = ASRUtils::get_fixed_size_of_array(v->m_type);
+                        if (total_size > 0) {
+                            ASR::ttype_t* elem_type = ASRUtils::type_get_past_array(v->m_type);
+                            ASR::expr_t* elem_val = nullptr;
+                            if (ASR::is_a<ASR::String_t>(*elem_type)) {
+                                ASR::String_t* str_t = ASR::down_cast<ASR::String_t>(elem_type);
+                                int64_t str_len = 0;
+                                if (str_t->m_len && ASRUtils::extract_value(str_t->m_len, str_len)
+                                        && str_len >= 0) {
+                                    elem_val = ASRUtils::get_constant_zero_with_given_type(al, elem_type);
+                                }
+                            } else if (ASR::is_a<ASR::StructType_t>(*elem_type)) {
+                                if (!v->m_type_declaration) {
+                                    return nullptr;
+                                }
+                                elem_val = data_default_struct_value(
+                                    v->m_type_declaration, elem_type, loc);
+                                if (elem_val == nullptr) {
+                                    return nullptr;
+                                }
+                            }
+                            if (elem_val != nullptr) {
+                                Vec<ASR::expr_t*> elems;
+                                elems.reserve(al, total_size);
+                                for (int64_t i = 0; i < total_size; i++) {
+                                    elems.push_back(al, elem_val);
+                                }
+                                ASR::expr_t* arr_val = ASRUtils::EXPR(
+                                    ASRUtils::make_ArrayConstructor_t_util(
+                                        al, loc, elems.p, elems.size(), v->m_type,
+                                        ASR::arraystorageType::ColMajor));
+                                if (!ASR::is_a<ASR::ArrayConstant_t>(*arr_val)) {
+                                    return nullptr;
+                                }
+                                arg.m_value = arr_val;
+                            }
+                        }
+                    }
                 }
             }
             args.push_back(al, arg);
@@ -6697,16 +6827,124 @@ public:
             return ASRUtils::EXPR(ASR::make_StructConstant_t(al, loc, sc->m_dt_sym,
                 args.p, args.size(), sc->m_type));
         }
-        // Elements of an array component, such as `x(j)` in `a(i)%x(j)`
-        if (!ASR::is_a<ASR::ArrayItem_t>(*part)) {
+        // Elements or sections of an array component, such as `x(j)` or
+        // `x(1:6)` in `a(i)%x(j)` / `a(i)%x(1:6)`
+        bool is_section = ASR::is_a<ASR::ArraySection_t>(*part)
+            || (ASR::is_a<ASR::ArrayItem_t>(*part)
+                && ASRUtils::is_array(ASRUtils::expr_type(part)));
+        if (!is_section && !ASR::is_a<ASR::ArrayItem_t>(*part)) {
             return nullptr;
         }
-        ASR::ArrayItem_t* item = ASR::down_cast<ASR::ArrayItem_t>(part);
-        ASR::ttype_t* array_type = ASRUtils::expr_type(item->m_v);
+        ASR::expr_t* arr_expr = ASR::is_a<ASR::ArraySection_t>(*part)
+            ? ASR::down_cast<ASR::ArraySection_t>(part)->m_v
+            : ASR::down_cast<ASR::ArrayItem_t>(part)->m_v;
+        ASR::ttype_t* array_type = ASRUtils::expr_type(arr_expr);
         if (ASRUtils::is_allocatable_or_pointer(array_type)) {
             return nullptr;
         }
         int64_t total_size = ASRUtils::get_fixed_size_of_array(array_type);
+        if (total_size <= 0) {
+            return nullptr;
+        }
+        ASR::ttype_t* elem_type = ASRUtils::type_get_past_array(array_type);
+        Vec<ASR::expr_t*> elements;
+        elements.reserve(al, total_size);
+        if (previous) {
+            if (!ASR::is_a<ASR::ArrayConstant_t>(*previous)) {
+                return nullptr;
+            }
+            ASR::ArrayConstant_t* ac = ASR::down_cast<ASR::ArrayConstant_t>(previous);
+            if (ASRUtils::get_fixed_size_of_array(ac->m_type) != total_size) {
+                return nullptr;
+            }
+            for (int64_t i = 0; i < total_size; i++) {
+                elements.push_back(al, ASRUtils::fetch_ArrayConstant_value(al, ac, i));
+            }
+        } else {
+            ASR::expr_t* zero = nullptr;
+            if (ASR::is_a<ASR::StructType_t>(*elem_type)) {
+                zero = data_default_struct_value(
+                    ASRUtils::get_struct_sym_from_struct_expr(arr_expr),
+                    elem_type, loc);
+            } else if (ASR::is_a<ASR::Integer_t>(*elem_type)
+                    || ASR::is_a<ASR::Real_t>(*elem_type)
+                    || ASR::is_a<ASR::Complex_t>(*elem_type)
+                    || ASR::is_a<ASR::Logical_t>(*elem_type)) {
+                zero = ASRUtils::get_constant_zero_with_given_type(al, elem_type);
+            } else if (ASR::is_a<ASR::String_t>(*elem_type)) {
+                ASR::String_t* str_t = ASR::down_cast<ASR::String_t>(elem_type);
+                int64_t str_len = 0;
+                if (str_t->m_len && ASRUtils::extract_value(str_t->m_len, str_len)
+                        && str_len >= 0) {
+                    zero = ASRUtils::get_constant_zero_with_given_type(al, elem_type);
+                }
+            }
+            if (zero == nullptr) {
+                return nullptr;
+            }
+            for (int64_t i = 0; i < total_size; i++) {
+                elements.push_back(al, zero);
+            }
+        }
+        if (is_section) {
+            for (size_t v = first; v < values.size(); v++) {
+                ASR::expr_t* p = values[v]->parts[k];
+                if (values[v]->parts.size() != k + 1) {
+                    return nullptr;
+                }
+                DataSectionBounds b;
+                if (!resolve_data_section(p, b)) {
+                    return nullptr;
+                }
+                size_t ndims = b.lb.size();
+                std::vector<int64_t> stride(ndims);
+                int64_t expected_total = 1;
+                for (size_t d = 0; d < ndims; d++) {
+                    stride[d] = d == 0 ? 1 : stride[d - 1] * b.extent[d - 1];
+                    expected_total *= b.extent[d];
+                }
+                if (expected_total != total_size) {
+                    return nullptr;
+                }
+                ASR::expr_t* sec_val = values[v]->value;
+                ASR::ArrayConstant_t* val_ac = ASR::is_a<ASR::ArrayConstant_t>(*sec_val)
+                    ? ASR::down_cast<ASR::ArrayConstant_t>(sec_val) : nullptr;
+                ASR::ArrayConstructor_t* val_ctor = ASR::is_a<ASR::ArrayConstructor_t>(*sec_val)
+                    ? ASR::down_cast<ASR::ArrayConstructor_t>(sec_val) : nullptr;
+                if (val_ac) {
+                    if (ASRUtils::get_fixed_size_of_array(val_ac->m_type) != b.size) {
+                        return nullptr;
+                    }
+                } else if (val_ctor) {
+                    if ((int64_t) val_ctor->n_args != b.size) {
+                        return nullptr;
+                    }
+                } else {
+                    return nullptr;
+                }
+                std::vector<size_t> pos(ndims, 0);
+                for (int64_t idx = 0; idx < b.size; idx++) {
+                    int64_t linear = 0;
+                    for (size_t d = 0; d < ndims; d++) {
+                        linear += (b.subscripts[d][pos[d]] - b.lb[d]) * stride[d];
+                    }
+                    if (linear < 0 || linear >= total_size) {
+                        return nullptr;
+                    }
+                    elements.p[linear] = val_ac
+                        ? ASRUtils::fetch_ArrayConstant_value(al, val_ac, idx)
+                        : val_ctor->m_args[idx];
+                    for (size_t d = 0; d < ndims; d++) {
+                        if (++pos[d] < b.subscripts[d].size()) break;
+                        pos[d] = 0;
+                    }
+                }
+            }
+            ASR::expr_t* result = ASRUtils::EXPR(ASRUtils::make_ArrayConstructor_t_util(
+                al, loc, elements.p, elements.size(), array_type,
+                ASR::arraystorageType::ColMajor));
+            return ASR::is_a<ASR::ArrayConstant_t>(*result) ? result : nullptr;
+        }
         // The values of each element, by its column-major position
         std::map<int64_t, std::vector<const DataComponentValue*>> array_elements;
         for (size_t v = first; v < values.size(); v++) {
@@ -6729,39 +6967,6 @@ public:
                 return nullptr;
             }
             array_elements[flat].push_back(values[v]);
-        }
-        ASR::ttype_t* elem_type = ASRUtils::type_get_past_array(array_type);
-        Vec<ASR::expr_t*> elements;
-        elements.reserve(al, total_size);
-        if (previous) {
-            if (!ASR::is_a<ASR::ArrayConstant_t>(*previous)) {
-                return nullptr;
-            }
-            ASR::ArrayConstant_t* ac = ASR::down_cast<ASR::ArrayConstant_t>(previous);
-            if (ASRUtils::get_fixed_size_of_array(ac->m_type) != total_size) {
-                return nullptr;
-            }
-            for (int64_t i = 0; i < total_size; i++) {
-                elements.push_back(al, ASRUtils::fetch_ArrayConstant_value(al, ac, i));
-            }
-        } else {
-            ASR::expr_t* zero = nullptr;
-            if (ASR::is_a<ASR::StructType_t>(*elem_type)) {
-                zero = data_default_struct_value(
-                    ASRUtils::get_struct_sym_from_struct_expr(item->m_v),
-                    elem_type, loc);
-            } else if (ASR::is_a<ASR::Integer_t>(*elem_type)
-                    || ASR::is_a<ASR::Real_t>(*elem_type)
-                    || ASR::is_a<ASR::Complex_t>(*elem_type)
-                    || ASR::is_a<ASR::Logical_t>(*elem_type)) {
-                zero = ASRUtils::get_constant_zero_with_given_type(al, elem_type);
-            }
-            if (zero == nullptr) {
-                return nullptr;
-            }
-            for (int64_t i = 0; i < total_size; i++) {
-                elements.push_back(al, zero);
-            }
         }
         for (const auto &array_element : array_elements) {
             ASR::expr_t* element = data_component_updated_value(
@@ -6842,8 +7047,9 @@ public:
     // Sets the elements in `component_elements` in the initial values of
     // their arrays. The other elements of an array without an initial value
     // get their default initial values.
-    void set_data_component_elements_value(
-            DataComponentElements& component_elements, const Location& loc) {
+    bool set_data_component_elements_value_impl(
+            DataComponentElements& component_elements, const Location& loc,
+            bool report_error) {
         for (ASR::Variable_t* arr_var : component_elements.arrays) {
             const auto &elements = component_elements.elements[arr_var];
             std::vector<std::pair<int64_t, ASR::expr_t*>> values;
@@ -6857,7 +7063,8 @@ public:
                 for (int64_t k = 0; k < total_size; k++) {
                     if (elements.find(k) == elements.end()) {
                         if (default_value == nullptr) {
-                            data_component_value_error(loc);
+                            if (report_error) data_component_value_error(loc);
+                            return false;
                         }
                         values.push_back({k, default_value});
                     }
@@ -6872,12 +7079,46 @@ public:
                     data_array_initial_element(arr_var, element.first),
                     element_values, 0, loc);
                 if (element_value == nullptr) {
-                    data_component_value_error(element.second[0].object->base.loc);
+                    if (report_error) {
+                        data_component_value_error(element.second[0].object->base.loc);
+                    }
+                    return false;
                 }
                 values.push_back({element.first, element_value});
             }
             set_data_array_elements_value(arr_var, values, loc);
         }
+        return true;
+    }
+
+    void set_data_component_elements_value(
+            DataComponentElements& component_elements, const Location& loc) {
+        set_data_component_elements_value_impl(component_elements, loc, true);
+    }
+
+    // Updates the initial value of an array of derived type when `object` is
+    // a component (or element/section of a component) of a constant-indexed
+    // element of that array, such as `a(1)%name`, `a(1)%ids`, `a(1)%ids(1:6)`,
+    // or `a(1)%ids(3)`. Returns true if the array's initial value was updated.
+    bool try_set_data_component_element_value(ASR::expr_t* object,
+            ASR::expr_t* value, const Location& loc) {
+        if (value == nullptr || ASRUtils::is_pointer(ASRUtils::expr_type(object))) {
+            return false;
+        }
+        std::vector<ASR::expr_t*> parts;
+        ASR::ArrayItem_t* element = data_component_array_element(object, parts);
+        if (element == nullptr) {
+            return false;
+        }
+        ASR::Variable_t* arr_var = nullptr;
+        int64_t flat = 0;
+        if (!data_array_element_position(element, arr_var, flat)) {
+            return false;
+        }
+        DataComponentElements component_elements;
+        component_elements.arrays.push_back(arr_var);
+        component_elements.elements[arr_var][flat].push_back({object, parts, value});
+        return set_data_component_elements_value_impl(component_elements, loc, false);
     }
 
     // Sets the characters `section` of a scalar variable or of an array
@@ -7045,6 +7286,10 @@ public:
             throw SemanticAbort();
         }
         if (ASR::is_a<ASR::StructInstanceMember_t>(*object)) {
+            if (try_set_data_component_element_value(
+                    object, symbolic_expr, x.base.base.loc)) {
+                return;
+            }
             ASR::StructInstanceMember_t *mem = ASR::down_cast<ASR::StructInstanceMember_t>(object);
             ASR::Variable_t* v2 = ASR::down_cast<ASR::Variable_t>(ASRUtils::symbol_get_past_external(mem->m_m));
             if (!ASR::is_a<ASR::Pointer_t>(*v2->m_type)) {
@@ -7064,6 +7309,11 @@ public:
         } else if (ASR::is_a<ASR::ArrayItem_t>(*object)) {
             // This is the following case:
             // x(2) / 2 /
+            // or a component array element such as dft_full(1)%IDs(3) / 42 /
+            if (try_set_data_component_element_value(
+                    object, symbolic_expr, x.base.base.loc)) {
+                return;
+            }
             // We create an assignment node and insert into the current body.
             // i.e., x(2) = 2.
             // Additionally, update the variable's m_value so that compile-time
