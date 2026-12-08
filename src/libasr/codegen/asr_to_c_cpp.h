@@ -996,6 +996,198 @@ R"(#include <stdio.h>
         return out;
     }
 
+    /*
+        Lowers INQUIRE to a call of the runtime's `_lfortran_inquire`, as the
+        LLVM backend does, passing NULL (and a length of 0) for every absent
+        specifier.
+
+        The runtime stores a logical through a `bool *`, so a logical
+        specifier is passed as a `bool` local, copied to the variable after
+        the call. EXIST= is always passed, since an inquiry by file stores
+        it even when it is absent. An integer specifier of another kind than
+        the runtime's `int32_t` or `int64_t` is passed the same way, through
+        a local of the runtime's type.
+
+        A character specifier is passed as its data and its declared length,
+        and the runtime blank-pads the value to that length; neither backend
+        tracks the length of a variable of assumed or deferred length. In C++
+        the variable, a `std::string`, is first resized to that length. In C
+        the variable is a `char *` that a local owns, which is allocated here
+        if it is still NULL, as for an internal file.
+    */
+    void visit_FileInquire(const ASR::FileInquire_t &x) {
+        const Location &loc = x.base.base.loc;
+        std::string backend_name = is_c ? "C" : "C++";
+        if (x.m_iolength) {
+            throw CodeGenError("inquire with iolength= is not supported by the "
+                + backend_name + " backend yet", loc);
+        }
+        if (x.m_err || x.m_flen || x.m_blocksize || x.m_convert
+                || x.m_carriagecontrol) {
+            throw CodeGenError("err=, flen=, blocksize=, convert= and "
+                "carriagecontrol= in inquire are not supported by the "
+                + backend_name + " backend yet", loc);
+        }
+        std::string indent(indentation_level*indentation_spaces, ' ');
+        std::string inner_indent = indent + std::string(indentation_spaces, ' ');
+        std::string out = indent + "{\n";
+        std::string copy_back;
+
+        std::string file_data = "NULL", file_len = "0";
+        if (x.m_file) {
+            check_character_item_kind(ASRUtils::expr_type(x.m_file), x.m_file->base.loc);
+            self().visit_expr(*x.m_file);
+            if (is_c) {
+                out += inner_indent + "const char *__lfortran_file = " + src + ";\n";
+                file_data = "__lfortran_file";
+                file_len = "(int64_t) strlen(__lfortran_file)";
+            } else {
+                out += inner_indent + "std::string __lfortran_file = " + src + ";\n";
+                file_data = "__lfortran_file.c_str()";
+                file_len = "(int64_t) __lfortran_file.size()";
+            }
+        }
+        std::string unit = "-1";
+        if (x.m_unit) {
+            self().visit_expr(*x.m_unit);
+            unit = src;
+            if (ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(x.m_unit)) != 4) {
+                unit = "(int32_t) (" + src + ")";
+            }
+        }
+
+        auto logical_arg = [&](ASR::expr_t* expr, const std::string &name,
+                bool required) -> std::string {
+            if (!expr && !required) {
+                return "NULL";
+            }
+            std::string tmp = "__lfortran_" + name;
+            out += inner_indent + "bool " + tmp + " = false;\n";
+            if (expr) {
+                self().visit_expr(*expr);
+                copy_back += inner_indent + src + " = " + tmp + ";\n";
+            }
+            return "&" + tmp;
+        };
+        auto integer_arg = [&](ASR::expr_t* expr, const std::string &name,
+                int runtime_kind) -> std::string {
+            if (!expr) {
+                return "NULL";
+            }
+            ASR::ttype_t* type = ASRUtils::expr_type(expr);
+            self().visit_expr(*expr);
+            if (ASRUtils::extract_kind_from_ttype_t(type) == runtime_kind) {
+                return "&(" + src + ")";
+            }
+            std::string tmp = "__lfortran_" + name;
+            out += inner_indent + "int" + std::to_string(runtime_kind * 8) + "_t "
+                + tmp + " = 0;\n";
+            copy_back += inner_indent + src + " = ("
+                + CUtils::get_c_type_from_ttype_t(type, is_c) + ") " + tmp + ";\n";
+            return "&" + tmp;
+        };
+        auto character_arg = [&](ASR::expr_t* expr, const std::string &name) -> std::string {
+            if (!expr) {
+                return "NULL, 0";
+            }
+            ASR::ttype_t* type = ASRUtils::expr_type(expr);
+            check_character_item_kind(type, expr->base.loc);
+            ASR::String_t* str_type = ASRUtils::get_string_type(expr);
+            bool explicit_len = str_type->m_len_kind
+                    == ASR::string_length_kindType::ExpressionLength
+                && str_type->m_len != nullptr;
+            if (!explicit_len) {
+                throw CodeGenError("a character variable of assumed or deferred "
+                    "length is not supported as " + name + "= in inquire by the "
+                    + backend_name + " backend yet", expr->base.loc);
+            }
+            std::string len;
+            int64_t const_len;
+            if (ASRUtils::extract_value(str_type->m_len, const_len)) {
+                len = std::to_string(const_len);
+            } else {
+                self().visit_expr(*str_type->m_len);
+                len = src;
+            }
+            std::string tmp = "__lfortran_" + name;
+            self().visit_expr(*expr);
+            if (is_c) {
+                ASR::Variable_t* var = nullptr;
+                if (ASR::is_a<ASR::Var_t>(*expr)) {
+                    ASR::symbol_t* sym = ASRUtils::symbol_get_past_external(
+                        ASR::down_cast<ASR::Var_t>(expr)->m_v);
+                    if (ASR::is_a<ASR::Variable_t>(*sym)) {
+                        var = ASR::down_cast<ASR::Variable_t>(sym);
+                    }
+                }
+                if (var == nullptr || var->m_intent != ASRUtils::intent_local
+                        || var->m_symbolic_value != nullptr
+                        || ASRUtils::is_allocatable_or_pointer(var->m_type)) {
+                    throw CodeGenError("only a local character variable "
+                        "without an initial value is supported as " + name
+                        + "= in inquire by the C backend yet",
+                        expr->base.loc);
+                }
+                out += inner_indent + "int64_t " + tmp + "_len = " + len + ";\n";
+                out += inner_indent + "if (" + src + " == NULL) {\n";
+                out += inner_indent + std::string(indentation_spaces, ' ') + src
+                    + " = (char *) calloc(" + tmp + "_len + 1, 1);\n";
+                out += inner_indent + "}\n";
+                return src + ", " + tmp + "_len";
+            }
+            out += inner_indent + "std::string &" + tmp + " = " + src + ";\n";
+            out += inner_indent + tmp + ".resize(" + len + ");\n";
+            return "&" + tmp + "[0], (int64_t) " + tmp + ".size()";
+        };
+
+        std::string exist = logical_arg(x.m_exist, "exist", true);
+        std::string opened = logical_arg(x.m_opened, "opened", false);
+        std::string size = integer_arg(x.m_size, "size", 8);
+        std::string pos = integer_arg(x.m_pos, "pos", 8);
+        std::string write = character_arg(x.m_write, "write");
+        std::string read = character_arg(x.m_read, "read");
+        std::string readwrite = character_arg(x.m_readwrite, "readwrite");
+        std::string access = character_arg(x.m_access, "access");
+        std::string name = character_arg(x.m_name, "name");
+        std::string blank = character_arg(x.m_blank, "blank");
+        std::string recl = integer_arg(x.m_recl, "recl", 4);
+        std::string number = integer_arg(x.m_number, "number", 4);
+        std::string named = logical_arg(x.m_named, "named", false);
+        std::string sequential = character_arg(x.m_sequential, "sequential");
+        std::string direct = character_arg(x.m_direct, "direct");
+        std::string form = character_arg(x.m_form, "form");
+        std::string formatted = character_arg(x.m_formatted, "formatted");
+        std::string unformatted = character_arg(x.m_unformatted, "unformatted");
+        std::string iostat = integer_arg(x.m_iostat, "iostat", 4);
+        std::string nextrec = integer_arg(x.m_nextrec, "nextrec", 4);
+        std::string decimal = character_arg(x.m_decimal, "decimal");
+        std::string sign = character_arg(x.m_sign, "sign");
+        std::string encoding = character_arg(x.m_encoding, "encoding");
+        std::string stream = character_arg(x.m_stream, "stream");
+        std::string iomsg = character_arg(x.m_iomsg, "iomsg");
+        std::string round = character_arg(x.m_round, "round");
+        std::string pad = character_arg(x.m_pad, "pad");
+        std::string pending = logical_arg(x.m_pending, "pending", false);
+        std::string asynchronous = character_arg(x.m_asynchronous, "asynchronous");
+        std::string action = character_arg(x.m_action, "action");
+        std::string position = character_arg(x.m_position, "position");
+        std::string delim = character_arg(x.m_delim, "delim");
+
+        out += inner_indent + "_lfortran_inquire((const fchar *) " + file_data
+            + ", " + file_len + ", " + exist + ", " + unit + ", " + opened + ", "
+            + size + ", " + pos + ", " + write + ", " + read + ", " + readwrite
+            + ", " + access + ", " + name + ", " + blank + ", " + recl + ", "
+            + number + ", " + named + ", " + sequential + ", " + direct + ", "
+            + form + ", " + formatted + ", " + unformatted + ", " + iostat + ", "
+            + nextrec + ", " + decimal + ", " + sign + ", " + encoding + ", "
+            + stream + ", " + iomsg + ", " + round + ", " + pad + ", " + pending
+            + ", " + asynchronous + ", " + action + ", " + position + ", "
+            + delim + ");\n";
+        out += copy_back;
+        out += indent + "}\n";
+        src = check_tmp_buffer() + out;
+    }
+
     void visit_Module(const ASR::Module_t &x) {
         if (x.m_intrinsic) {
             intrinsic_module = true;

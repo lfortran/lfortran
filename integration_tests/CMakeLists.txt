@@ -4594,6 +4594,7 @@ RUN(NAME inquire_21 LABELS gfortran llvm)
 RUN(NAME inquire_22 LABELS gfortran llvm)
 RUN(NAME inquire_unit_exist LABELS gfortran llvm)
 RUN(NAME inquire_iolength_string LABELS gfortran llvm)
+RUN(NAME inquire_23 LABELS gfortran llvm c cpp)
 RUN(NAME asynchronous_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME asynchronous_02 LABELS gfortran llvm)
 RUN(NAME asynchronous_03 LABELS gfortran llvm
