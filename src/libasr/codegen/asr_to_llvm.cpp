@@ -2387,6 +2387,84 @@ public:
         return false;
     }
 
+    void set_pure_complex_runtime_attrs(llvm::Function *fn,
+            std::initializer_list<unsigned> readonly_args,
+            unsigned writeonly_arg) {
+        fn->setDoesNotThrow();
+#if LLVM_VERSION_MAJOR >= 9
+        fn->addFnAttr(llvm::Attribute::WillReturn);
+#endif
+#if LLVM_VERSION_MAJOR >= 16
+        fn->setMemoryEffects(llvm::MemoryEffects::argMemOnly());
+#else
+        fn->addFnAttr(llvm::Attribute::ArgMemOnly);
+#endif
+        for (unsigned arg_idx : readonly_args) {
+            fn->addParamAttr(arg_idx, llvm::Attribute::ReadOnly);
+#if LLVM_VERSION_MAJOR >= 21
+            fn->addParamAttr(arg_idx, llvm::Attribute::getWithCaptureInfo(
+                context, llvm::CaptureInfo::none()));
+#else
+            fn->addParamAttr(arg_idx, llvm::Attribute::NoCapture);
+#endif
+        }
+        fn->addParamAttr(writeonly_arg, llvm::Attribute::WriteOnly);
+#if LLVM_VERSION_MAJOR >= 21
+        fn->addParamAttr(writeonly_arg, llvm::Attribute::getWithCaptureInfo(
+            context, llvm::CaptureInfo::none()));
+#else
+        fn->addParamAttr(writeonly_arg, llvm::Attribute::NoCapture);
+#endif
+    }
+
+    // Wrap a void(in..., out*) pure complex runtime helper in an internal
+    // by-value readnone/nounwind/willreturn/noinline function under --fast so
+    // LLVM LICM can hoist invariant calls out of loops and vectorize the loop.
+    llvm::Function* get_or_create_pure_complex_pow_wrapper(
+            const std::string &runtime_func_name,
+            llvm::Function *runtime_fn,
+            llvm::Type *complex_type,
+            llvm::Type *second_arg_type,
+            bool second_arg_is_complex_ptr) {
+        std::string wrapper_name = "__lfortran_val_" + runtime_func_name;
+        if (llvm::Function *existing = module->getFunction(wrapper_name)) {
+            return existing;
+        }
+        llvm::FunctionType *wrapper_ty = llvm::FunctionType::get(
+            complex_type, {complex_type, second_arg_type}, false);
+        llvm::Function *wrapper = llvm::Function::Create(
+            wrapper_ty, llvm::Function::InternalLinkage, wrapper_name,
+            module.get());
+        wrapper->setDoesNotAccessMemory();
+        wrapper->setDoesNotThrow();
+        wrapper->addFnAttr(llvm::Attribute::NoInline);
+#if LLVM_VERSION_MAJOR >= 9
+        wrapper->addFnAttr(llvm::Attribute::WillReturn);
+#endif
+        llvm::BasicBlock *entry_bb = llvm::BasicBlock::Create(
+            context, ".entry", wrapper);
+        llvm::IRBuilder<> fn_builder(entry_bb);
+        auto arg_it = wrapper->arg_begin();
+        llvm::Value *arg0 = &*arg_it++;
+        llvm::Value *arg1 = &*arg_it;
+        llvm::AllocaInst *p0 = fn_builder.CreateAlloca(complex_type);
+        fn_builder.CreateStore(arg0, p0);
+        if (second_arg_is_complex_ptr) {
+            llvm::AllocaInst *p1 = fn_builder.CreateAlloca(complex_type);
+            fn_builder.CreateStore(arg1, p1);
+            arg1 = p1;
+        }
+        llvm::AllocaInst *pres = fn_builder.CreateAlloca(complex_type);
+        fn_builder.CreateCall(runtime_fn, {p0, arg1, pres});
+#if LLVM_VERSION_MAJOR >= 10
+        llvm::Value *res = fn_builder.CreateLoad(complex_type, pres);
+#else
+        llvm::Value *res = fn_builder.CreateLoad(pres);
+#endif
+        fn_builder.CreateRet(res);
+        return wrapper;
+    }
+
     llvm::Value* lfortran_complex_bin_op(llvm::Value* left_arg, llvm::Value* right_arg,
                                          std::string runtime_func_name,
                                          llvm::Type* complex_type=nullptr)
@@ -2503,6 +2581,12 @@ public:
                         complex_type->getPointerTo(),
                         complex_type->getPointerTo()
                     });
+            set_pure_complex_runtime_attrs(fn, {0, 1}, 2);
+            if (compiler_options.po.fast) {
+                llvm::Function *wrapper = get_or_create_pure_complex_pow_wrapper(
+                    runtime_func_name, fn, complex_type, complex_type, true);
+                return builder->CreateCall(wrapper, {left_arg, right_arg});
+            }
             llvm::AllocaInst *pleft_arg = llvm_utils->CreateAlloca(complex_type);
             builder->CreateStore(left_arg, pleft_arg);
             llvm::AllocaInst *pright_arg = llvm_utils->CreateAlloca(complex_type);
@@ -22633,11 +22717,17 @@ public:
                         complex_type->getPointerTo(), i64_ty,
                         complex_type->getPointerTo()
                     });
+            set_pure_complex_runtime_attrs(fn, {0}, 2);
+            llvm::Value *exp_i64 = llvm_utils->convert_kind(exponent, i64_ty);
+            if (compiler_options.po.fast) {
+                llvm::Function *wrapper = get_or_create_pure_complex_pow_wrapper(
+                    fn_name, fn, complex_type, i64_ty, false);
+                return builder->CreateCall(wrapper, {base, exp_i64});
+            }
             llvm::AllocaInst *pbase = llvm_utils->CreateAlloca(complex_type);
             builder->CreateStore(base, pbase);
             llvm::AllocaInst *presult = llvm_utils->CreateAlloca(complex_type);
-            builder->CreateCall(fn, {pbase,
-                llvm_utils->convert_kind(exponent, i64_ty), presult});
+            builder->CreateCall(fn, {pbase, exp_i64, presult});
             return llvm_utils->CreateLoad2(complex_type, presult);
         }
         llvm::Type* real_type = llvm_utils->getFPType(a_kind);
