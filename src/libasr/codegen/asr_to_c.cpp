@@ -2146,9 +2146,39 @@ R"(    // Initialise Numpy
         return mapping;
     }
     void visit_StringLen(const ASR::StringLen_t &x) {
-        CHECK_FAST_C(compiler_options, x)
+        headers.insert("inttypes.h");
+        std::string ret_type = CUtils::get_c_type_from_ttype_t(x.m_type);
+        if (x.m_value != nullptr) {
+            this->visit_expr(*x.m_value);
+            src = "((" + ret_type + ")(" + src + "))";
+            last_expr_precedence = 2;
+            return;
+        }
+        ASR::ttype_t *arg_type = ASRUtils::extract_type(
+            ASRUtils::expr_type(x.m_arg));
+        if (ASR::is_a<ASR::String_t>(*arg_type)) {
+            ASR::String_t *str_type = ASR::down_cast<ASR::String_t>(arg_type);
+            if (str_type->m_len_kind == ASR::string_length_kindType::ExpressionLength
+                    && str_type->m_len != nullptr) {
+                int64_t const_len = 0;
+                if (ASRUtils::extract_value(str_type->m_len, const_len)) {
+                    int64_t clamped = const_len > 0 ? const_len : 0;
+                    src = "((" + ret_type + ")" + std::to_string(clamped) + ")";
+                    last_expr_precedence = 2;
+                    return;
+                }
+                this->visit_expr(*str_type->m_len);
+                std::string len_expr = std::move(src);
+                src = "((" + ret_type + ")(((int64_t)(" + len_expr + ")) > 0 ? ((int64_t)("
+                    + len_expr + ")) : 0))";
+                last_expr_precedence = 2;
+                return;
+            }
+        }
         this->visit_expr(*x.m_arg);
-        src = "strlen(" + src + ")";
+        std::string arg = std::move(src);
+        src = "((" + ret_type + ")strlen(" + arg + "))";
+        last_expr_precedence = 2;
     }
 
     void visit_Ichar(const ASR::Ichar_t &x) {
