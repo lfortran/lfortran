@@ -3331,6 +3331,37 @@ bool is_op_overloaded(ASR::binopType op, std::string& intrinsic_op_name,
     return result;
 }
 
+// Whether an actual argument of derived type is type compatible with a dummy
+// argument of derived type (F2018 7.3.2.3): a polymorphic dummy takes its
+// declared type and the extensions of it, a non-polymorphic dummy only its
+// own type. `types_equal` treats a type and its extensions alike in both
+// directions, which does not tell the specifics of a generic apart.
+// Arguments that are not both of a derived type are left to `types_equal`.
+static bool derived_type_actual_matches_dummy(ASR::expr_t* actual, ASR::expr_t* dummy) {
+    ASR::ttype_t* actual_type = ASRUtils::extract_type(ASRUtils::expr_type(actual));
+    ASR::ttype_t* dummy_type = ASRUtils::extract_type(ASRUtils::expr_type(dummy));
+    if (!ASR::is_a<ASR::StructType_t>(*actual_type) ||
+            !ASR::is_a<ASR::StructType_t>(*dummy_type) ||
+            ASRUtils::is_unlimited_polymorphic_type(actual_type) ||
+            ASRUtils::is_unlimited_polymorphic_type(dummy_type)) {
+        return true;
+    }
+    ASR::symbol_t* actual_sym = ASRUtils::get_struct_sym_from_struct_expr(actual);
+    ASR::symbol_t* dummy_sym = ASRUtils::get_struct_sym_from_struct_expr(dummy);
+    if (actual_sym == nullptr || dummy_sym == nullptr) {
+        return true;
+    }
+    actual_sym = ASRUtils::symbol_get_past_external(actual_sym);
+    dummy_sym = ASRUtils::symbol_get_past_external(dummy_sym);
+    if (!ASR::is_a<ASR::Struct_t>(*actual_sym) || !ASR::is_a<ASR::Struct_t>(*dummy_sym)) {
+        return true;
+    }
+    ASR::Struct_t* actual_struct = ASR::down_cast<ASR::Struct_t>(actual_sym);
+    ASR::Struct_t* dummy_struct = ASR::down_cast<ASR::Struct_t>(dummy_sym);
+    return is_same_derived_type(actual_struct, dummy_struct) ||
+        (ASRUtils::is_class_type(dummy_type) && is_parent(dummy_struct, actual_struct));
+}
+
 void process_overloaded_assignment_function(ASR::symbol_t* proc, ASR::expr_t* target, ASR::expr_t* value,
     ASR::ttype_t* target_type, ASR::ttype_t* value_type, bool& found, Allocator& al, const Location& target_loc,
     const Location& value_loc, SymbolTable* curr_scope, SetChar& current_function_dependencies,
@@ -3356,7 +3387,9 @@ void process_overloaded_assignment_function(ASR::symbol_t* proc, ASR::expr_t* ta
             }
         }
         if( ASRUtils::types_equal(target_arg_type, target_type, subrout->m_args[0], target) &&
-            ASRUtils::types_equal(value_arg_type, value_type, subrout->m_args[1], value) ) {
+            ASRUtils::types_equal(value_arg_type, value_type, subrout->m_args[1], value) &&
+            derived_type_actual_matches_dummy(target, subrout->m_args[0]) &&
+            derived_type_actual_matches_dummy(value, subrout->m_args[1]) ) {
             std::string arg0_name = ASRUtils::symbol_name(ASR::down_cast<ASR::Var_t>(subrout->m_args[0])->m_v);
             std::string arg1_name = ASRUtils::symbol_name(ASR::down_cast<ASR::Var_t>(subrout->m_args[1])->m_v);
             if( pass_arg != nullptr ) {
