@@ -388,6 +388,8 @@ class ArrayVarCollector: public ASR::BaseWalkVisitor<ArrayVarCollector> {
     void visit_StructInstanceMember(const ASR::StructInstanceMember_t& x) {
         if( ASRUtils::is_array(ASRUtils::symbol_type(x.m_m)) ) {
             vars.push_back(al, const_cast<ASR::expr_t*>(&(x.base)));
+        } else if( ASRUtils::is_array(x.m_type) ) {
+            visit_expr(*x.m_v);
         }
     }
 
@@ -2895,6 +2897,224 @@ bool are_components_of_distinct_variables(ASR::expr_t* a, ASR::expr_t* b,
         dummies_sharing_actual.count(b_root) == 0;
 }
 
+bool is_intrinsic_numeric_or_logical(ASR::ttype_t* t) {
+    return ASR::is_a<ASR::Integer_t>(*t) ||
+        ASR::is_a<ASR::UnsignedInteger_t>(*t) ||
+        ASR::is_a<ASR::Real_t>(*t) ||
+        ASR::is_a<ASR::Complex_t>(*t) ||
+        ASR::is_a<ASR::Logical_t>(*t);
+}
+
+// Fortran 2018 10.2.2.3: a non-polymorphic data pointer can only be
+// associated with a target of the same type and kind parameters (except
+// that a REAL(k) pointer may associate with the %RE/%IM part of a
+// COMPLEX(k) target of the same kind).
+bool are_pointer_element_types_disjoint(ASR::ttype_t* a, ASR::ttype_t* b) {
+    ASR::ttype_t* ea = ASRUtils::extract_type(a);
+    ASR::ttype_t* eb = ASRUtils::extract_type(b);
+    if( !is_intrinsic_numeric_or_logical(ea) ||
+        !is_intrinsic_numeric_or_logical(eb) ) {
+        return false;
+    }
+    int ka = ASRUtils::extract_kind_from_ttype_t(ea);
+    int kb = ASRUtils::extract_kind_from_ttype_t(eb);
+    if( ea->type == eb->type ) {
+        return ka != kb;
+    }
+    if( ka == kb &&
+        ((ASR::is_a<ASR::Real_t>(*ea) && ASR::is_a<ASR::Complex_t>(*eb)) ||
+         (ASR::is_a<ASR::Complex_t>(*ea) && ASR::is_a<ASR::Real_t>(*eb))) ) {
+        return false;
+    }
+    return true;
+}
+
+// Walk a designator `e` to determine whether it is a pointer (or accessed
+// through a pointer component/base) and whether it has the TARGET attribute
+// (directly or as a subobject of a TARGET object, F2018 8.5.14). ASSOCIATE
+// names are resolved to their selector so an associate name bound to a
+// non-target, non-pointer entity is not treated as an arbitrary pointer.
+void get_pointer_target_flags(ASR::expr_t* e, bool& is_ptr, bool& is_target,
+        int depth = 0) {
+    if (e == nullptr || depth > 16) {
+        return;
+    }
+    e = ASRUtils::get_past_array_physical_cast(e);
+    switch (e->type) {
+        case ASR::exprType::Var: {
+            ASR::symbol_t* sym = ASRUtils::symbol_get_past_external(
+                ASR::down_cast<ASR::Var_t>(e)->m_v);
+            if (!ASR::is_a<ASR::Variable_t>(*sym)) {
+                return;
+            }
+            ASR::Variable_t* var = ASR::down_cast<ASR::Variable_t>(sym);
+            if (is_associate_name(var)) {
+                ASR::AssociateBlock_t* block = ASR::down_cast<ASR::AssociateBlock_t>(
+                    ASR::down_cast<ASR::symbol_t>(var->m_parent_symtab->asr_owner));
+                for (size_t i = 0; i < block->n_body; i++) {
+                    if (!ASR::is_a<ASR::Associate_t>(*block->m_body[i])) {
+                        continue;
+                    }
+                    ASR::Associate_t* assoc = ASR::down_cast<ASR::Associate_t>(block->m_body[i]);
+                    if (ASR::is_a<ASR::Var_t>(*assoc->m_target) &&
+                            ASRUtils::symbol_get_past_external(
+                                ASR::down_cast<ASR::Var_t>(assoc->m_target)->m_v) == sym) {
+                        get_pointer_target_flags(assoc->m_value, is_ptr, is_target, depth + 1);
+                        return;
+                    }
+                }
+            }
+            if (ASRUtils::is_pointer(var->m_type)) {
+                is_ptr = true;
+            }
+            if (var->m_target_attr) {
+                is_target = true;
+            }
+            return;
+        }
+        case ASR::exprType::StructInstanceMember: {
+            ASR::StructInstanceMember_t* member =
+                ASR::down_cast<ASR::StructInstanceMember_t>(e);
+            ASR::symbol_t* mem_sym = ASRUtils::symbol_get_past_external(member->m_m);
+            if (ASRUtils::is_pointer(ASRUtils::symbol_type(mem_sym))) {
+                is_ptr = true;
+            }
+            if (ASR::is_a<ASR::Variable_t>(*mem_sym) &&
+                    ASR::down_cast<ASR::Variable_t>(mem_sym)->m_target_attr) {
+                is_target = true;
+            }
+            get_pointer_target_flags(member->m_v, is_ptr, is_target, depth + 1);
+            return;
+        }
+        case ASR::exprType::ArraySection: {
+            get_pointer_target_flags(
+                ASR::down_cast<ASR::ArraySection_t>(e)->m_v, is_ptr, is_target, depth + 1);
+            return;
+        }
+        case ASR::exprType::ArrayItem: {
+            get_pointer_target_flags(
+                ASR::down_cast<ASR::ArrayItem_t>(e)->m_v, is_ptr, is_target, depth + 1);
+            return;
+        }
+        default: {
+            return;
+        }
+    }
+}
+
+// Whether non-polymorphic `struct_type` contains any non-pointer,
+// non-allocatable subobject whose element type is not disjoint from `other`
+// (Fortran 2018 10.2.2.3). Pointer and allocatable components live in
+// separate storage, so a pointer to their target cannot alias the enclosing
+// struct's own storage.
+bool struct_may_alias_element_type(ASR::Struct_t* struct_type,
+        ASR::ttype_t* other, std::vector<ASR::Struct_t*>& seen) {
+    while (struct_type) {
+        if (std::find(seen.begin(), seen.end(), struct_type) != seen.end()) {
+            return false;
+        }
+        seen.push_back(struct_type);
+        for (size_t i = 0; i < struct_type->n_members; i++) {
+            ASR::symbol_t* sym = ASRUtils::symbol_get_past_external(
+                struct_type->m_symtab->get_symbol(struct_type->m_members[i]));
+            if (!ASR::is_a<ASR::Variable_t>(*sym)) {
+                continue;
+            }
+            ASR::Variable_t* var = ASR::down_cast<ASR::Variable_t>(sym);
+            ASR::ttype_t* member_type = var->m_type;
+            if (ASRUtils::is_pointer(member_type) ||
+                    ASRUtils::is_allocatable(member_type)) {
+                continue;
+            }
+            ASR::ttype_t* elem_type = ASRUtils::extract_type(member_type);
+            if (ASRUtils::is_struct(*elem_type)) {
+                if (var->m_type_declaration == nullptr) {
+                    return true;
+                }
+                ASR::symbol_t* nested_sym = ASRUtils::symbol_get_past_external(
+                    var->m_type_declaration);
+                if (!ASR::is_a<ASR::Struct_t>(*nested_sym)) {
+                    return true;
+                }
+                if (struct_may_alias_element_type(
+                        ASR::down_cast<ASR::Struct_t>(nested_sym), other, seen)) {
+                    return true;
+                }
+            } else if (!are_pointer_element_types_disjoint(elem_type, other)) {
+                return true;
+            }
+        }
+        struct_type = struct_type->m_parent
+            ? ASR::down_cast<ASR::Struct_t>(
+                ASRUtils::symbol_get_past_external(struct_type->m_parent))
+            : nullptr;
+    }
+    return false;
+}
+
+// Whether two designators `a` and `b` may designate overlapping storage via a
+// Fortran pointer: at least one is a pointer (or accessed through one) and the
+// other is a pointer or has the TARGET attribute, and their element types are
+// not statically disjoint (Fortran 2018 10.2.2.3).
+bool may_alias_via_pointer(ASR::expr_t* a, ASR::expr_t* b) {
+    bool a_ptr = false, a_target = false;
+    bool b_ptr = false, b_target = false;
+    get_pointer_target_flags(a, a_ptr, a_target);
+    get_pointer_target_flags(b, b_ptr, b_target);
+    if (!((a_ptr && (b_ptr || b_target)) || (b_ptr && a_target))) {
+        return false;
+    }
+    ASR::ttype_t* ta = ASRUtils::expr_type(a);
+    ASR::ttype_t* tb = ASRUtils::expr_type(b);
+    if (are_pointer_element_types_disjoint(ta, tb)) {
+        return false;
+    }
+    ASR::ttype_t* ea = ASRUtils::extract_type(ta);
+    ASR::ttype_t* eb = ASRUtils::extract_type(tb);
+    if (ASRUtils::is_struct(*ea) && is_intrinsic_numeric_or_logical(eb)) {
+        ASR::symbol_t* sym = ASRUtils::get_struct_sym_from_struct_expr(a);
+        if (sym != nullptr) {
+            sym = ASRUtils::symbol_get_past_external(sym);
+            if (ASR::is_a<ASR::Struct_t>(*sym)) {
+                std::vector<ASR::Struct_t*> seen;
+                return struct_may_alias_element_type(
+                    ASR::down_cast<ASR::Struct_t>(sym), eb, seen);
+            }
+        }
+    } else if (ASRUtils::is_struct(*eb) && is_intrinsic_numeric_or_logical(ea)) {
+        ASR::symbol_t* sym = ASRUtils::get_struct_sym_from_struct_expr(b);
+        if (sym != nullptr) {
+            sym = ASRUtils::symbol_get_past_external(sym);
+            if (ASR::is_a<ASR::Struct_t>(*sym)) {
+                std::vector<ASR::Struct_t*> seen;
+                return struct_may_alias_element_type(
+                    ASR::down_cast<ASR::Struct_t>(sym), ea, seen);
+            }
+        }
+    }
+    return true;
+}
+
+bool has_pointer_target_alias(Allocator &al, ASR::expr_t* lhs, ASR::expr_t* rhs) {
+    if (lhs == nullptr || rhs == nullptr) {
+        return false;
+    }
+    Vec<ASR::expr_t*> lhs_vars, rhs_vars;
+    lhs_vars.reserve(al, 1); rhs_vars.reserve(al, 1);
+    ArrayVarCollector lhs_collector(al, lhs_vars);
+    ArrayVarCollector rhs_collector(al, rhs_vars);
+    lhs_collector.visit_expr(*lhs);
+    rhs_collector.visit_expr(*rhs);
+    for (size_t i = 0; i < lhs_vars.size(); i++) {
+        for (size_t j = 0; j < rhs_vars.size(); j++) {
+            if (may_alias_via_pointer(lhs_vars[i], rhs_vars[j])) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 bool is_common_symbol_present_in_lhs_and_rhs(Allocator &al, ASR::expr_t* lhs, ASR::expr_t* rhs,
         const DummiesSharingActualType& dummies_sharing_actual) {
     if (lhs == nullptr) {
@@ -2914,10 +3134,11 @@ bool is_common_symbol_present_in_lhs_and_rhs(Allocator &al, ASR::expr_t* lhs, AS
     for( size_t i = 0; i < lhs_vars.size(); i++ ) {
         ASR::symbol_t* lhs_sym = get_associated_symbol(extract_symbol(lhs_vars[i]));
         for( size_t j = 0; j < rhs_vars.size(); j++ ) {
-            if( get_associated_symbol(extract_symbol(rhs_vars[j])) == lhs_sym &&
+            if( (get_associated_symbol(extract_symbol(rhs_vars[j])) == lhs_sym &&
                     !(distinguish_variables &&
                       are_components_of_distinct_variables(lhs_vars[i], rhs_vars[j],
-                          dummies_sharing_actual)) ) {
+                          dummies_sharing_actual))) ||
+                may_alias_via_pointer(lhs_vars[i], rhs_vars[j]) ) {
                 return true;
             }
         }
@@ -3226,31 +3447,6 @@ class TargetStorageReadFinder: public ASR::BaseWalkVisitor<TargetStorageReadFind
     ASR::symbol_t* component;
     bool root_is_target = false;
     bool root_is_dummy = false;
-    bool root_is_pointer = false;
-    // Reads through array sections or items of struct instance members are
-    // copied by the pass's existing operand preparation (see
-    // visit_BinOp_expr and the section handling of replace_ArraySection),
-    // so with `skip_struct_component_sections` they do not by themselves
-    // force the whole assignment value into a temporary.
-    bool skip_struct_component_sections = false;
-    int struct_component_section_depth = 0;
-
-    void report_read() {
-        if( skip_struct_component_sections && struct_component_section_depth > 0 ) {
-            return;
-        }
-        found = true;
-    }
-
-    bool count_struct_component_section(ASR::expr_t* base) {
-        if( skip_struct_component_sections &&
-            ASR::is_a<ASR::StructInstanceMember_t>(
-                *ASRUtils::get_past_array_physical_cast(base)) ) {
-            struct_component_section_depth++;
-            return true;
-        }
-        return false;
-    }
 
     bool is_pointer_variable(ASR::symbol_t* sym) {
         return ASR::is_a<ASR::Variable_t>(*sym) &&
@@ -3259,19 +3455,13 @@ class TargetStorageReadFinder: public ASR::BaseWalkVisitor<TargetStorageReadFind
 
     // Two distinct non-pointer TARGET variables can alias only through
     // argument association (Fortran 2018 15.5.2.13(3)(b)), which requires
-    // at least one of them to be a dummy argument. A pointer, in contrast,
-    // can be associated with any target, allocatable or pointer object
-    // (Fortran 2018 8.4.2), so any of them may read the storage a pointer
-    // root writes.
+    // at least one of them to be a dummy argument.
     bool may_alias_target_variable(ASR::symbol_t* sym) {
-        if( !ASR::is_a<ASR::Variable_t>(*sym) ) {
+        if( !root_is_target || !ASR::is_a<ASR::Variable_t>(*sym) ) {
             return false;
         }
         ASR::Variable_t* var = ASR::down_cast<ASR::Variable_t>(sym);
-        if( root_is_pointer ) {
-            return var->m_target_attr || ASRUtils::is_allocatable(var->m_type);
-        }
-        if( !root_is_target || !var->m_target_attr ) {
+        if( !var->m_target_attr ) {
             return false;
         }
         return root_is_dummy || var->m_intent != ASR::intentType::Local;
@@ -3281,16 +3471,13 @@ class TargetStorageReadFinder: public ASR::BaseWalkVisitor<TargetStorageReadFind
 
     bool found = false;
 
-    TargetStorageReadFinder(ASR::symbol_t* root_, ASR::symbol_t* component_,
-            bool skip_struct_component_sections_ = false):
-        root(root_), component(component_),
-        skip_struct_component_sections(skip_struct_component_sections_) {
+    TargetStorageReadFinder(ASR::symbol_t* root_, ASR::symbol_t* component_):
+        root(root_), component(component_) {
         visit_compile_time_value = false;
         if( root != nullptr && ASR::is_a<ASR::Variable_t>(*root) ) {
             ASR::Variable_t* root_var = ASR::down_cast<ASR::Variable_t>(root);
             root_is_target = root_var->m_target_attr;
             root_is_dummy = root_var->m_intent != ASR::intentType::Local;
-            root_is_pointer = ASRUtils::is_pointer(root_var->m_type);
         }
     }
 
@@ -3298,30 +3485,14 @@ class TargetStorageReadFinder: public ASR::BaseWalkVisitor<TargetStorageReadFind
         ASR::symbol_t* sym = ASRUtils::symbol_get_past_external(x.m_v);
         if( sym == root || get_associated_symbol(sym) == root ||
             is_pointer_variable(sym) || may_alias_target_variable(sym) ) {
-            report_read();
-        }
-    }
-
-    void visit_ArraySection(const ASR::ArraySection_t& x) {
-        bool counted = count_struct_component_section(x.m_v);
-        ASR::BaseWalkVisitor<TargetStorageReadFinder>::visit_ArraySection(x);
-        if( counted ) {
-            struct_component_section_depth--;
-        }
-    }
-
-    void visit_ArrayItem(const ASR::ArrayItem_t& x) {
-        bool counted = count_struct_component_section(x.m_v);
-        ASR::BaseWalkVisitor<TargetStorageReadFinder>::visit_ArrayItem(x);
-        if( counted ) {
-            struct_component_section_depth--;
+            found = true;
         }
     }
 
     void visit_StructInstanceMember(const ASR::StructInstanceMember_t& x) {
         ASR::symbol_t* member = ASRUtils::symbol_get_past_external(x.m_m);
         if( member == component || is_pointer_variable(member) ) {
-            report_read();
+            found = true;
             return;
         }
         ASR::expr_t* base = ASRUtils::get_past_array_physical_cast(x.m_v);
@@ -3330,7 +3501,7 @@ class TargetStorageReadFinder: public ASR::BaseWalkVisitor<TargetStorageReadFind
                 ASR::down_cast<ASR::Var_t>(base)->m_v);
             if( is_pointer_variable(base_sym) ||
                 (component == nullptr && may_alias_target_variable(base_sym)) ) {
-                report_read();
+                found = true;
             }
             return;
         }
@@ -3444,9 +3615,8 @@ ASR::expr_t* find_matmul_computable_into_target(ASR::expr_t* target,
 }
 
 bool may_read_target_storage(ASR::expr_t* x, ASR::symbol_t* root,
-        ASR::symbol_t* component, bool skip_struct_component_sections = false) {
-    TargetStorageReadFinder finder(root, component,
-        skip_struct_component_sections);
+        ASR::symbol_t* component) {
+    TargetStorageReadFinder finder(root, component);
     finder.visit_expr(*x);
     return finder.found;
 }
@@ -3726,70 +3896,6 @@ ASR::Variable_t* get_reevaluable_pointer_root(ASR::expr_t* x) {
         return get_reevaluable_base_root(member->m_v);
     }
     return nullptr;
-}
-
-// Whether the value of an array assignment may read the storage that its
-// target writes through pointer association. The target is (or is reached
-// through) a pointer whose target is indistinguishable from the storage any
-// pointer or TARGET/allocatable array in the value may denote, or the value
-// reads the target's own storage through a pointer (see
-// may_read_target_storage). Fortran 2018 10.2.1.3 then requires the value
-// to be evaluated before any element of the target is defined, so such a
-// value is evaluated into a temporary first.
-bool value_may_read_target_storage(ASR::expr_t* target, ASR::expr_t* value) {
-    ASR::expr_t* v = ASRUtils::get_past_array_physical_cast(value);
-    if( ASR::is_a<ASR::FunctionCall_t>(*v) ||
-        ASR::is_a<ASR::IntrinsicArrayFunction_t>(*v) ) {
-        // The result of a call is fresh storage of its own.
-        return false;
-    }
-    ASR::Variable_t* pointer_root = get_reevaluable_pointer_root(target);
-    if( pointer_root != nullptr && ASRUtils::is_pointer(pointer_root->m_type) ) {
-        return may_read_target_storage(value, &pointer_root->base, nullptr,
-            true);
-    }
-    ASR::symbol_t* component = nullptr;
-    ASR::symbol_t* root = get_unaliased_assignment_root(target, component);
-    if( root == nullptr || !ASR::is_a<ASR::Variable_t>(*root) ) {
-        return false;
-    }
-    ASR::Variable_t* root_var = ASR::down_cast<ASR::Variable_t>(root);
-    if( !root_var->m_target_attr && !ASRUtils::is_allocatable(root_var->m_type) ) {
-        return false;
-    }
-    return may_read_target_storage(value, root, component, true);
-}
-
-bool is_intrinsic_numeric_or_logical(ASR::ttype_t* t) {
-    return ASR::is_a<ASR::Integer_t>(*t) ||
-        ASR::is_a<ASR::UnsignedInteger_t>(*t) ||
-        ASR::is_a<ASR::Real_t>(*t) ||
-        ASR::is_a<ASR::Complex_t>(*t) ||
-        ASR::is_a<ASR::Logical_t>(*t);
-}
-
-// Fortran 2018 10.2.2.3: a non-polymorphic data pointer can only be
-// associated with a target of the same type and kind parameters (except
-// that a REAL(k) pointer may associate with the %RE/%IM part of a
-// COMPLEX(k) target of the same kind).
-bool are_pointer_element_types_disjoint(ASR::ttype_t* a, ASR::ttype_t* b) {
-    ASR::ttype_t* ea = ASRUtils::extract_type(a);
-    ASR::ttype_t* eb = ASRUtils::extract_type(b);
-    if( !is_intrinsic_numeric_or_logical(ea) ||
-        !is_intrinsic_numeric_or_logical(eb) ) {
-        return false;
-    }
-    int ka = ASRUtils::extract_kind_from_ttype_t(ea);
-    int kb = ASRUtils::extract_kind_from_ttype_t(eb);
-    if( ea->type == eb->type ) {
-        return ka != kb;
-    }
-    if( ka == kb &&
-        ((ASR::is_a<ASR::Real_t>(*ea) && ASR::is_a<ASR::Complex_t>(*eb)) ||
-         (ASR::is_a<ASR::Complex_t>(*ea) && ASR::is_a<ASR::Real_t>(*eb))) ) {
-        return false;
-    }
-    return true;
 }
 
 // See reads_target_only_in_place (pointer array / pointer component targets).
@@ -5851,6 +5957,7 @@ class ReplaceExprWithTemporary: public ASR::BaseExprReplacer<ReplaceExprWithTemp
     ASR::ttype_t* simd_type;
     ASR::expr_t* parent_expr;
     ASR::expr_t* lhs_var;
+    bool reading_target_in_place = false;
     // Sections that ArgSimplifier left in place (see get_sections_read_in_place)
     const std::set<ASR::expr_t*>* sections_read_in_place = nullptr;
 
@@ -6917,7 +7024,8 @@ class ReplaceExprWithTemporary: public ASR::BaseExprReplacer<ReplaceExprWithTemp
                     current_scope, exprs_with_target);
             }
             return ;
-        } else if( is_common_symbol_present_in_lhs_and_rhs(al, lhs_var, x->m_v, dummies_sharing_actual) ) {
+        } else if( !reading_target_in_place &&
+                is_common_symbol_present_in_lhs_and_rhs(al, lhs_var, x->m_v, dummies_sharing_actual) ) {
             ASR::BaseExprReplacer<ReplaceExprWithTemporary>::replace_ArrayItem(x);
             *current_expr = create_and_declare_temporary_variable_for_scalar(*current_expr,
                 "_array_item_", al, current_body, current_scope, exprs_with_target);
@@ -7127,11 +7235,6 @@ class ReplaceExprWithTemporaryVisitor:
     // The assignments whose value reads the target only in place, found
     // by ArgSimplifier before it replaced any part of the value
     const std::set<ASR::stmt_t*>* assignments_reading_target_in_place = nullptr;
-
-    // The assignments whose value may read the target's storage through
-    // pointer association, collected by DisjointSectionAssignGuard on the
-    // original target and value, before either is bound to a temporary
-    const std::set<ASR::stmt_t*>* assignments_value_may_alias_target = nullptr;
 
     ReplaceExprWithTemporaryVisitor(Allocator& al_, ExprsWithTargetType& exprs_with_target_, bool realloc_lhs_,
             FunctionCallPreparation& call_preparation,
@@ -7502,16 +7605,6 @@ class ReplaceExprWithTemporaryVisitor:
         if( ASRUtils::is_array(ASRUtils::expr_type(x.m_target)) ) {
             lhs_array_var = ASRUtils::extract_array_variable(x.m_target);
         }
-        // A value that may read the target's storage through pointer
-        // association, e.g. `p2 = p1` with both pointers into one target or
-        // `t(2:8) = p(1:7)`, is evaluated into a temporary first: the
-        // elements must not be defined one by one while later ones are
-        // still read (Fortran 2018 10.2.1.3). Computed on the original
-        // target and value, before either is bound to a temporary.
-        bool value_may_alias_target_storage =
-            assignments_value_may_alias_target != nullptr &&
-            assignments_value_may_alias_target->count(
-                const_cast<ASR::stmt_t*>(&x.base)) > 0;
         if (assignments_reading_target_in_place != nullptr &&
                 assignments_reading_target_in_place->count(
                     const_cast<ASR::stmt_t*>(&x.base)) > 0) {
@@ -7580,6 +7673,9 @@ class ReplaceExprWithTemporaryVisitor:
             get_defined_assignment_value_arg(x, x.m_value) != nullptr &&
             lhs_array_var && ASRUtils::is_array(ASRUtils::expr_type(x.m_value)) &&
             can_rhs_refer_to_lhs(al, lhs_array_var, x.m_value, dummies_sharing_actual);
+        bool reads_target_in_place = assignments_reading_target_in_place &&
+            assignments_reading_target_in_place->count(
+                const_cast<ASR::stmt_t*>(&x.base)) > 0;
         current_expr = const_cast<ASR::expr_t**>(&(x.m_value));
         // A scalar value is assigned to each element of an array target.
         replacer.in_array_context = ASRUtils::is_array(
@@ -7587,15 +7683,15 @@ class ReplaceExprWithTemporaryVisitor:
         bool evaluate_once_copy = replacer.evaluate_function_references_once;
         replacer.evaluate_function_references_once =
             evaluate_once_copy && x.m_overloaded == nullptr;
+        bool reading_in_place_copy = replacer.reading_target_in_place;
+        replacer.reading_target_in_place = reads_target_in_place;
         call_replacer();
+        replacer.reading_target_in_place = reading_in_place_copy;
         replacer.evaluate_function_references_once = evaluate_once_copy;
         replacer.in_array_context = false;
         replacer.lhs_var = nullptr;
         bool is_assignment_target_array_section_item = ASRUtils::is_array_indexed_with_array_indices(m_args, n_args) &&
                     ASRUtils::is_array(ASRUtils::expr_type(x.m_value)) && !is_directly_addressable_expr(x.m_value);
-        bool reads_target_in_place = assignments_reading_target_in_place &&
-            assignments_reading_target_in_place->count(
-                const_cast<ASR::stmt_t*>(&x.base)) > 0;
         if(  is_assignment_target_array_section_item ||
             (!reads_target_in_place &&
             (ASR::is_a<ASR::ArraySection_t>(*x.m_target) || ASR::is_a<ASR::ArrayItem_t>(*x.m_target)) &&
@@ -7603,9 +7699,10 @@ class ReplaceExprWithTemporaryVisitor:
             (!reads_target_in_place &&
             lhs_array_var && ASRUtils::is_array(ASRUtils::expr_type(x.m_value)) &&
             !ASRUtils::is_simd_array(x.m_value) &&
-            !ASRUtils::is_allocatable(x.m_target) &&
-            (is_common_symbol_present_in_lhs_and_rhs(al, lhs_array_var, x.m_value, dummies_sharing_actual) ||
-             value_may_alias_target_storage)) ||
+            (ASRUtils::is_allocatable(x.m_target)
+                ? (!ASRUtils::is_unlimited_polymorphic_type(ASRUtils::expr_type(x.m_value)) &&
+                   has_pointer_target_alias(al, lhs_array_var, x.m_value))
+                : is_common_symbol_present_in_lhs_and_rhs(al, lhs_array_var, x.m_value, dummies_sharing_actual))) ||
             is_self_ref_allocatable_array ||
             is_defined_assignment_value_aliasing_target ) {
             replacer.force_replace_current_expr_for_array(current_expr, "_assignment_value_", al, current_body, current_scope,
@@ -8668,11 +8765,6 @@ public:
     ExprsWithTargetType& exprs_with_target;
     DummiesSharingActualType& dummies_sharing_actual;
     std::set<ASR::stmt_t*>& disjoint_in_place_assignments;
-    // The assignments whose value may read the target's storage through
-    // pointer association (see value_may_read_target_storage), collected
-    // here on the original target and value for ReplaceExprWithTemporary-
-    // Visitor, which sees them only after they are bound to temporaries.
-    std::set<ASR::stmt_t*>& assignments_value_may_alias_target;
     bool allow_pointer_disjoint_guard = true;
     bool inside_where = false;
     int64_t ptr_guard_counter = 0;
@@ -8680,13 +8772,11 @@ public:
     DisjointSectionAssignGuard(Allocator &al_, ExprsWithTargetType& exprs_with_target_,
             DummiesSharingActualType& dummies_sharing_actual_,
             std::set<ASR::stmt_t*>& disjoint_in_place_assignments_,
-            std::set<ASR::stmt_t*>& assignments_value_may_alias_target_,
             bool allow_pointer_disjoint_guard_)
         : PassVisitor(al_, nullptr),
           exprs_with_target(exprs_with_target_),
           dummies_sharing_actual(dummies_sharing_actual_),
           disjoint_in_place_assignments(disjoint_in_place_assignments_),
-          assignments_value_may_alias_target(assignments_value_may_alias_target_),
           allow_pointer_disjoint_guard(allow_pointer_disjoint_guard_) {}
 
     static ASR::ArraySection_t* as_unit_step_1d_var_section(ASR::expr_t* e) {
@@ -8913,18 +9003,6 @@ public:
 
     void visit_Assignment(const ASR::Assignment_t& x) {
         if (inside_where || x.m_overloaded != nullptr || x.m_move_allocation) return;
-        // Record the assignments whose value may read the target's storage
-        // through pointer association, e.g. `p2 = p1` with both pointers
-        // into one target or `t(2:8) = p(1:7)`; their value is evaluated
-        // into a temporary first (Fortran 2018 10.2.1.3), see
-        // value_may_read_target_storage.
-        if (ASRUtils::is_array(ASRUtils::expr_type(x.m_target)) &&
-                ASRUtils::extract_array_variable(x.m_target) != nullptr &&
-                ASRUtils::is_array(ASRUtils::expr_type(x.m_value)) &&
-                value_may_read_target_storage(x.m_target, x.m_value)) {
-            assignments_value_may_alias_target.insert(
-                const_cast<ASR::stmt_t*>(&x.base));
-        }
         ASR::ArraySection_t* lhs_sec = as_unit_step_1d_var_section(x.m_target);
         if (lhs_sec == nullptr) {
             // Runtime bounding-box disjointness guard for pointer / pointer-component
@@ -9132,10 +9210,8 @@ void pass_array_struct_temporary(Allocator &al, ASR::TranslationUnit_t &unit,
     DummiesSharingActualCollector dummies_collector(dummies_sharing_actual);
     dummies_collector.visit_TranslationUnit(unit);
     std::set<ASR::stmt_t*> disjoint_in_place_assignments;
-    std::set<ASR::stmt_t*> assignments_value_may_alias_target;
     DisjointSectionAssignGuard disjoint_guard(al, exprs_with_target,
         dummies_sharing_actual, disjoint_in_place_assignments,
-        assignments_value_may_alias_target,
         !pass_options.gpu_offload_metal && !pass_options.gpu_offload_cuda);
     disjoint_guard.visit_TranslationUnit(unit);
     ArgSimplifier b(al, exprs_with_target, pass_options.realloc_lhs_arrays,
@@ -9149,7 +9225,6 @@ void pass_array_struct_temporary(Allocator &al, ASR::TranslationUnit_t &unit,
         pass_options.realloc_lhs_arrays, call_preparation, sections_read_in_place,
         dummies_sharing_actual, pass_options.stack_arrays);
     c.assignments_reading_target_in_place = &b.assignments_reading_target_in_place;
-    c.assignments_value_may_alias_target = &assignments_value_may_alias_target;
     c.visit_TranslationUnit(unit);
     PassUtils::UpdateDependenciesVisitor d(al);
     d.visit_TranslationUnit(unit);
