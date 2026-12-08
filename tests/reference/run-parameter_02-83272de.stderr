@@ -1,0 +1,29 @@
+semantic error: type mismatch in initialization: `real` cannot be assigned to `logical`
+  --> tests/errors/parameter_02.f90:10:20
+   |
+10 |     parameter (a = 1.0)
+   |                    ^^^ 
+
+semantic error: type mismatch in initialization: `string` cannot be assigned to `integer`
+  --> tests/errors/parameter_02.f90:13:20
+   |
+13 |     parameter (b = "hi")
+   |                    ^^^^ 
+
+semantic error: type mismatch in initialization: `integer(4)` cannot be assigned to `type(pt1)`
+  --> tests/errors/parameter_02.f90:16:20
+   |
+16 |     parameter (p = 0)
+   |                    ^ 
+
+semantic error: type mismatch in initialization: `type(pt1)` cannot be assigned to `integer(4)`
+  --> tests/errors/parameter_02.f90:19:20
+   |
+19 |     parameter (c = pt1(1))
+   |                    ^^^^^^ 
+
+semantic error: type mismatch in initialization: `type(pt2)` cannot be assigned to `type(pt1)`
+  --> tests/errors/parameter_02.f90:22:20
+   |
+22 |     parameter (q = pt2(1))
+   |                    ^^^^^^ 
