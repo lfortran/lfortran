@@ -3326,8 +3326,9 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
         ASR::stmt_t* assign = ASRUtils::STMT(ASRUtils::make_Assignment_t_util(
             al, loc, target_item, value, nullptr, false, false));
         // The standard leaves the trailing part of the result undefined when
-        // the source is shorter than the result. Skip those elements instead
-        // of slicing past the end of the buffer.
+        // the source is shorter than the result. Copy the remaining source
+        // bytes into a zero-padded element when the last element is partial,
+        // and skip elements completely past the end of the buffer.
         int64_t buffer_len = -1;
         ASR::String_t* buffer_str_type = ASR::down_cast<ASR::String_t>(
             ASRUtils::type_get_past_allocatable_pointer(
@@ -3344,9 +3345,77 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
             if_body.push_back(al, assign);
             ASR::expr_t* buffer_len_expr = ASRUtils::EXPR(ASR::make_StringLen_t(
                 al, loc, duplicator.duplicate_expr(buffer), index_type, nullptr));
+            Vec<ASR::stmt_t*> orelse;
+            orelse.reserve(al, 1);
+            if( elem_bytes > 1 ) {
+                std::string pad_name = current_scope->get_unique_name(
+                    "__libasr_bitcast_pad_");
+                ASR::symbol_t* pad_sym = ASR::down_cast<ASR::symbol_t>(
+                    ASRUtils::make_Variable_t_util(
+                        al, loc, current_scope, s2c(al, pad_name), nullptr, 0,
+                        ASR::intentType::Local, nullptr, nullptr,
+                        ASR::storage_typeType::Default, section_type, nullptr,
+                        ASR::abiType::Source, ASR::accessType::Public,
+                        ASR::presenceType::Required, false));
+                current_scope->add_symbol(pad_name, pad_sym);
+                ASR::expr_t* pad = ASRUtils::EXPR(ASR::make_Var_t(al, loc, pad_sym));
+
+                ASR::ttype_t* char1_type = b.String(b.i32(1),
+                    ASR::string_length_kindType::ExpressionLength,
+                    ASR::string_physical_typeType::DescriptorString, 1);
+                ASR::expr_t* nul_char = ASRUtils::EXPR(ASR::make_StringChr_t(
+                    al, loc,
+                    b.i_t(0, ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 1))),
+                    char1_type, nullptr));
+                ASR::expr_t* zero_pad = ASRUtils::EXPR(ASR::make_StringRepeat_t(
+                    al, loc, nul_char, b.i32(elem_bytes), section_type, nullptr));
+
+                ASR::expr_t* rem = b.Add(
+                    b.Sub(duplicator.duplicate_expr(buffer_len_expr),
+                          duplicator.duplicate_expr(start)),
+                    b.i_t(1, index_type));
+                ASR::ttype_t* partial_type = b.String(
+                    duplicator.duplicate_expr(rem),
+                    ASR::string_length_kindType::ExpressionLength,
+                    ASR::string_physical_typeType::DescriptorString, 1);
+                ASR::expr_t* pad_slice = ASRUtils::EXPR(ASR::make_StringSection_t(
+                    al, loc, duplicator.duplicate_expr(pad),
+                    b.i_t(1, index_type), duplicator.duplicate_expr(rem),
+                    b.i_t(1, index_type), partial_type, nullptr));
+                ASR::expr_t* src_slice = ASRUtils::EXPR(ASR::make_StringSection_t(
+                    al, loc, duplicator.duplicate_expr(buffer),
+                    duplicator.duplicate_expr(start),
+                    duplicator.duplicate_expr(buffer_len_expr),
+                    b.i_t(1, index_type), partial_type, nullptr));
+
+                ASR::expr_t* pad_val = duplicator.duplicate_expr(pad);
+                if( !target_is_string ) {
+                    pad_val = ASRUtils::EXPR(ASR::make_BitCast_t(al, loc, pad_val,
+                        duplicator.duplicate_expr(target_item), nullptr, elem_type,
+                        nullptr));
+                }
+
+                Vec<ASR::stmt_t*> partial_body;
+                partial_body.reserve(al, 3);
+                partial_body.push_back(al, ASRUtils::STMT(
+                    ASRUtils::make_Assignment_t_util(al, loc, pad, zero_pad,
+                        nullptr, false, false)));
+                partial_body.push_back(al, ASRUtils::STMT(
+                    ASRUtils::make_Assignment_t_util(al, loc, pad_slice, src_slice,
+                        nullptr, false, false)));
+                partial_body.push_back(al, ASRUtils::STMT(
+                    ASRUtils::make_Assignment_t_util(al, loc,
+                        duplicator.duplicate_expr(target_item), pad_val,
+                        nullptr, false, false)));
+
+                orelse.push_back(al, ASRUtils::STMT(ASR::make_If_t(al, loc, nullptr,
+                    b.LtE(duplicator.duplicate_expr(start),
+                          duplicator.duplicate_expr(buffer_len_expr)),
+                    partial_body.p, partial_body.size(), nullptr, 0)));
+            }
             assign = ASRUtils::STMT(ASR::make_If_t(al, loc, nullptr,
                 b.LtE(duplicator.duplicate_expr(end), buffer_len_expr),
-                if_body.p, if_body.size(), nullptr, 0));
+                if_body.p, if_body.size(), orelse.p, orelse.size()));
         }
         body.push_back(al, assign);
 
