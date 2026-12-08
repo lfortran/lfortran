@@ -31210,13 +31210,15 @@ public:
                         ASRUtils::type_get_past_pointer(ASRUtils::expr_type(x.m_args[i].m_value))));
                 if (is_bindc_scalar_assumed_type_dummy(x_abi, orig_arg)) {
                     // The dummy is the address of the actual's data, which
-                    // the box holds. The box of an absent optional dummy
-                    // passed on is a null pointer, and so is its address.
+                    // the box holds. An absent actual of an optional dummy
+                    // is a null box, however it was forwarded (an optional
+                    // dummy, a host-associated one, or the local pointer that
+                    // replaces it), and its address is null too.
                     llvm::Type* box_type = llvm_utils->get_type_from_ttype_t_util(
                         orig_arg->m_type, orig_arg->m_type_declaration, module.get());
                     llvm::Value* box = builder->CreateBitCast(tmp,
                         box_type->getPointerTo());
-                    if (is_optional_dummy(x.m_args[i].m_value)) {
+                    if (orig_arg->m_presence == ASR::presenceType::Optional) {
                         llvm::Value* data = llvm_utils->CreateAlloca(
                             *builder, llvm_utils->i8_ptr);
                         builder->CreateStore(

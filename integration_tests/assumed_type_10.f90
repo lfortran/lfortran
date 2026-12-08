@@ -56,6 +56,45 @@ contains
         type(*), intent(inout) :: res
         call set_int(res)
     end subroutine
+
+    ! An optional type(*) dummy passed on, present or absent, by a
+    ! procedure that is not bind(c)
+    function nb_forward_opt(res) result(r)
+        type(*), intent(inout), optional :: res
+        integer(c_int) :: r
+        r = set_opt(res)
+    end function
+
+    ! ... by a bind(c) procedure through one that is not bind(c)
+    function b_nb_forward_opt(res) bind(c) result(r)
+        type(*), intent(inout), optional :: res
+        integer(c_int) :: r
+        r = nb_forward_opt(res)
+    end function
+
+    ! ... by internal procedures of a bind(c) host and of a host that is
+    ! not bind(c)
+    function b_host_opt(res) bind(c) result(r)
+        type(*), intent(inout), optional :: res
+        integer(c_int) :: r
+        r = inner()
+    contains
+        function inner() result(q)
+            integer(c_int) :: q
+            q = set_opt(res)
+        end function
+    end function
+
+    function nb_host_opt(res) result(r)
+        type(*), intent(inout), optional :: res
+        integer(c_int) :: r
+        r = inner()
+    contains
+        function inner() result(q)
+            integer(c_int) :: q
+            q = set_opt(res)
+        end function
+    end function
 end module
 
 program assumed_type_10
@@ -118,6 +157,22 @@ program assumed_type_10
     if (f_forward_opt(i) /= 0) error stop 14
     if (i /= 5) error stop 15
     if (f_forward_opt() /= 1) error stop 16
+    i = 0
+    if (nb_forward_opt(i) /= 0) error stop 19
+    if (i /= 5) error stop 20
+    if (nb_forward_opt() /= 1) error stop 21
+    i = 0
+    if (b_nb_forward_opt(i) /= 0) error stop 22
+    if (i /= 5) error stop 23
+    if (b_nb_forward_opt() /= 1) error stop 24
+    i = 0
+    if (b_host_opt(i) /= 0) error stop 25
+    if (i /= 5) error stop 26
+    if (b_host_opt() /= 1) error stop 27
+    i = 0
+    if (nb_host_opt(i) /= 0) error stop 28
+    if (i /= 5) error stop 29
+    if (nb_host_opt() /= 1) error stop 30
     print *, "ok"
 
 contains
