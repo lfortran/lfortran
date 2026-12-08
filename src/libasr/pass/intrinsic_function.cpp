@@ -108,12 +108,16 @@ class ReplaceIntrinsicFunctions: public ASR::BaseExprReplacer<ReplaceIntrinsicFu
                 ::replace_IntrinsicElementalFunction(x);
             return;
         }
-        // If inside DebugCheckArrayBounds and not inside a type
-        // Then keep the IntrinsicElementalFunction because its arguments are used to find ArraySize
-        // `storage_size` is a scalar, so it is lowered there too: the
-        // backend cannot evaluate it.
-        if (in_debugcheck && !in_ttype && x->m_intrinsic_id != static_cast<int64_t>(
-                ASRUtils::IntrinsicElementalFunctions::StorageSize)) return;
+        // Inside DebugCheckArrayBounds, keep array-valued elemental
+        // intrinsics because their arguments are arrays used to find
+        // ArraySize, while still lowering scalar elemental intrinsics
+        // (e.g. int()/nint() in array subscripts or storage_size) since the
+        // backend cannot evaluate them.
+        if (in_debugcheck && !in_ttype && ASRUtils::is_array(x->m_type)) {
+            ASR::BaseExprReplacer<ReplaceIntrinsicFunctions>
+                ::replace_IntrinsicElementalFunction(x);
+            return;
+        }
         // In a type, an integer maximum, such as the extent max(0, n) of an
         // explicit-shape array, stays an intrinsic, which the code
         // generators lower. The type can be copied into a scope (a caller
