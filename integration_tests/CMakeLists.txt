@@ -2784,6 +2784,11 @@ RUN(NAME modules_97 LABELS gfortran llvm EXTRAFILES modules_97_m1.f90 EXTRA_ARGS
 RUN(NAME modules_99 LABELS gfortran llvm EXTRAFILES modules_99_m1.f90 modules_99_m2.f90 modules_99_m3.f90 EXTRA_ARGS --separate-compilation) # a module's object has no intrinsics of the declarations of a used module's procedures it does not call (#19708)
 RUN(NAME modules_100 LABELS gfortran llvm EXTRAFILES modules_100_m1.f90 modules_100_m2.f90 EXTRA_ARGS --separate-compilation) # a module's object has no intrinsics of the bind(c) procedures it uses (#19707)
 RUN(NAME modules_101 LABELS gfortran llvm EXTRAFILES modules_101_m1.f90 modules_101_m2.f90 EXTRA_ARGS --separate-compilation) # a call to a used procedure whose local is declared with a call to another module's procedure (#19708)
+RUN(NAME modules_102 LABELS gfortran llvm EXTRAFILES modules_102_mod.f90) # user module named omp_lib shadows built-in omp_lib (#18037)
+if (TARGET modules_102)
+    set_target_properties(modules_102 PROPERTIES
+        Fortran_MODULE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/modules/modules_102)
+endif()
 RUN(NAME mod_avail_ext_inline_01 LABELS gfortran llvm EXTRAFILES mod_avail_ext_inline_01_mod.f90 EXTRA_ARGS --separate-compilation) # cross-module available_externally inlining of small scalar .mod functions under --fast
 RUN(NAME associate_06 LABELS gfortran EXTRAFILES
         associate_06_module.f90)
