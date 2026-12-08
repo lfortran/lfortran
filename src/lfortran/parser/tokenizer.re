@@ -186,6 +186,41 @@ static bool is_omp_comment_line(const unsigned char *p)
     return !(p[1] == 'L' && p[2] == 'F' && p[3] == '$');
 }
 
+// Scans a physical line slice `[scan_start, eol)` of a free-form OpenMP
+// directive, updating `in_quote` (`'\''`, `'"'`, or `0` outside string
+// literals, handling Fortran doubled quotes `''` and `""`). Returns a
+// pointer to the first `!` outside a string literal (starting a trailing
+// comment), or `eol` if none.
+static const unsigned char *find_omp_comment_start(
+        const unsigned char *scan_start, const unsigned char *eol,
+        unsigned char &in_quote)
+{
+    const unsigned char *q = scan_start;
+    while (q < eol) {
+        unsigned char c = *q;
+        if (in_quote != 0) {
+            if (c == in_quote) {
+                if (q + 1 < eol && q[1] == in_quote) {
+                    q += 2;
+                    continue;
+                }
+                in_quote = 0;
+            }
+            q++;
+        } else {
+            if (c == '\'' || c == '"') {
+                in_quote = c;
+                q++;
+            } else if (c == '!') {
+                return q;
+            } else {
+                q++;
+            }
+        }
+    }
+    return eol;
+}
+
 int Tokenizer::lex_omp_directive(Allocator &al, YYSTYPE &yylval,
         Location &loc, int directive_token)
 {
@@ -197,19 +232,27 @@ int Tokenizer::lex_omp_directive(Allocator &al, YYSTYPE &yylval,
         last_token=yytokentype::TK_NEWLINE;
         return yytokentype::TK_EOLCOMMENT;
     }
-    // Free-form continuation: if the last nonblank character of a line is
-    // `&`, the directive continues on the next line, which must start with
-    // the `!$omp` sentinel, optionally followed by `&`. With the `&` the text
-    // continues right after it, otherwise after the following blanks. Blank
-    // lines, comment lines and line markers may appear between the continued
-    // lines.
+    // Free-form continuation: if the last nonblank character of a line
+    // (before any trailing `!` comment outside string literals) is `&`, the
+    // directive continues on the next line, which must start with the `!$omp`
+    // sentinel, optionally followed by `&`. With the `&` the text continues
+    // right after it, otherwise after the following blanks. Blank lines,
+    // comment lines and line markers may appear between the continued lines.
     std::string joined;
     bool continued = false;
     const unsigned char *line_start = tok;
-    while (*cur == '\n') {
-        const unsigned char *e = cur;
+    // Skip the `!$omp` sentinel on the initial line so its leading `!` is not
+    // mistaken for a trailing comment.
+    const unsigned char *scan_start = (cur - tok >= 5) ? tok + 5 : cur;
+    unsigned char in_quote = 0;
+    const unsigned char *final_end = cur;
+    while (true) {
+        const unsigned char *line_end = find_omp_comment_start(
+            scan_start, cur, in_quote);
+        const unsigned char *e = line_end;
         while (e > line_start && is_omp_blank(e[-1])) e--;
-        if (e == line_start || e[-1] != '&') break;
+        final_end = (line_end < cur) ? e : line_end;
+        if (*cur != '\n' || e == line_start || e[-1] != '&') break;
         const unsigned char *p = cur + 1;
         unsigned int skipped_lines = 0;
         while (true) {
@@ -234,16 +277,18 @@ int Tokenizer::lex_omp_directive(Allocator &al, YYSTYPE &yylval,
         joined.append((const char*)line_start, (const char*)(e - 1));
         if (*p != '&') joined += ' ';
         line_start = next_start;
+        scan_start = next_start;
         cur = (unsigned char*)eol;
         line_num += skipped_lines + 1;
         continued = true;
     }
     line_num++; cur_line=cur;
     if (continued) {
-        joined.append((const char*)line_start, (const char*)cur);
+        joined.append((const char*)line_start, (const char*)final_end);
         yylval.string.from_str(al, joined);
     } else {
-        token(yylval.string);
+        yylval.string.p = (char*) tok;
+        yylval.string.n = final_end - tok;
     }
     token_loc(loc);
     return directive_token;
