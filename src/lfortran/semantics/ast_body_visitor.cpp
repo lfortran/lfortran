@@ -10769,6 +10769,7 @@ public:
 
         // we handle kwargs here
         if (x.n_keywords > 0) {
+            ASR::symbol_t* kw_sym = f2;
             bool is_nopass = false;
             if (ASR::is_a<ASR::Variable_t>(*f2)) {
                 ASR::Variable_t* v = ASR::down_cast<ASR::Variable_t>(f2);
@@ -10780,10 +10781,13 @@ public:
             }
             if (ASR::is_a<ASR::Function_t>(*f2)) {
                 ASR::Function_t* f = ASR::down_cast<ASR::Function_t>(f2);
+                Vec<ASR::expr_t*> explicit_dummies;
+                ASR::Function_t explicit_interface = make_explicit_interface(
+                    f, x.n_member > 0 && !is_nopass, kw_sym, explicit_dummies);
                 diag::Diagnostics diags;
                 visit_kwargs(args, x.m_keywords, x.n_keywords,
-                             f->m_args, f->n_args, x.base.base.loc, f,
-                             diags, x.n_member, is_nopass);
+                             explicit_interface.m_args, explicit_interface.n_args,
+                             x.base.base.loc, &explicit_interface, diags);
                 if (diags.has_error()) {
                     diag.diagnostics.insert(diag.diagnostics.end(),
                                             diags.diagnostics.begin(), diags.diagnostics.end());
@@ -10802,10 +10806,13 @@ public:
                     throw SemanticAbort();
                 }
                 ASR::Function_t* f = ASR::down_cast<ASR::Function_t>(f4);
+                Vec<ASR::expr_t*> explicit_dummies;
+                ASR::Function_t explicit_interface = make_explicit_interface(
+                    f, x.n_member > 0 && !is_nopass, f2, explicit_dummies);
                 diag::Diagnostics diags;
                 visit_kwargs(args, x.m_keywords, x.n_keywords,
-                             f->m_args, f->n_args, x.base.base.loc, f,
-                             diags, x.n_member, is_nopass);
+                             explicit_interface.m_args, explicit_interface.n_args,
+                             x.base.base.loc, &explicit_interface, diags);
                 if (diags.has_error()) {
                     diag.diagnostics.insert(diag.diagnostics.end(),
                                             diags.diagnostics.begin(), diags.diagnostics.end());
@@ -10860,9 +10867,12 @@ public:
                         diag::Diagnostics diags;
                         Vec<ASR::call_arg_t> args_;
                         args_.from_pointer_n_copy(al, args.p, args.size());
+                        Vec<ASR::expr_t*> explicit_dummies;
+                        ASR::Function_t explicit_interface = make_explicit_interface(
+                            f, x.n_member > 0 && !proc_is_nopass, f3->m_procs[i], explicit_dummies);
                         visit_kwargs(args_, x.m_keywords, x.n_keywords,
-                                     f->m_args, f->n_args, x.base.base.loc, f,
-                                     diags, x.n_member, proc_is_nopass);
+                                     explicit_interface.m_args, explicit_interface.n_args,
+                                     x.base.base.loc, &explicit_interface, diags);
                         if (is_class_procedure && !proc_is_nopass) {
                             ASR::call_arg_t this_arg;
                             this_arg.loc = x.m_member[0].loc;
@@ -10878,7 +10888,7 @@ public:
                                             Label("", {loc})
                                         }));
                                     throw SemanticAbort();
-                                }, false, false, &pending_implicit_dummy_procedure)) == i) {
+                                }, false, is_class_procedure && !proc_is_nopass, &pending_implicit_dummy_procedure)) == i) {
                                 function_found = true;
                                 is_nopass = proc_is_nopass;
                                 args.n = 0;
@@ -11650,8 +11660,11 @@ public:
             }
         }
         if (f) {
-            const int offset { (v_expr == nullptr || nopass) ? 0 : 1 };
-            if (args.size() + offset > f->n_args) {
+            bool has_passed_object = (v_expr != nullptr && !nopass);
+            Vec<ASR::expr_t*> explicit_dummies;
+            ASR::Function_t explicit_interface = make_explicit_interface(
+                f, has_passed_object, final_sym, explicit_dummies);
+            if (args.size() > explicit_interface.n_args) {
                 const Location args_loc { ASRUtils::get_vec_loc(args) };
                 diag.add(diag::Diagnostic(
                     "More actual than formal arguments in procedure call",
@@ -11661,8 +11674,8 @@ public:
             }
 
             // Validate required arguments are provided
-            for (size_t i = 0; i + offset < f->n_args; i++) {
-                ASR::Var_t* var = ASR::down_cast<ASR::Var_t>(f->m_args[i + offset]);
+            for (size_t i = 0; i < explicit_interface.n_args; i++) {
+                ASR::Var_t* var = ASR::down_cast<ASR::Var_t>(explicit_interface.m_args[i]);
 
                 // An optional dummy procedure is a Variable_t, so a dummy
                 // procedure that is still a Function_t is always required.
@@ -11694,7 +11707,7 @@ public:
                 }
 
                 if (ASR::is_a<ASR::Variable_t>(*var->m_v)) {
-                    ASR::Variable_t* v = ASRUtils::EXPR2VAR(f->m_args[i + offset]);
+                    ASR::Variable_t* v = ASRUtils::EXPR2VAR(explicit_interface.m_args[i]);
                     if (i < args.size() && args[i].m_value != nullptr) {
                         ASR::expr_t* passed_arg = args[i].m_value;
                         ASR::ttype_t* passed_type = ASRUtils::expr_type(passed_arg);
@@ -11714,27 +11727,27 @@ public:
                             }
                             // A procedure actual of another type than the dummy
                             // is cast to the dummy's type.
-                            passed_arg = cast_procedure_actual(passed_arg, f->m_args[i + offset]);
+                            passed_arg = cast_procedure_actual(passed_arg, explicit_interface.m_args[i]);
                             args.p[i].m_value = passed_arg;
                         } else if (ASR::is_a<ASR::FunctionType_t>(
                                 *ASRUtils::type_get_past_pointer(param_type))) {
                             check_procedure_component_of_constant(passed_arg,
                                 "an actual argument");
                         }
-                        check_call_actual_type(passed_arg, f->m_args[i + offset],
-                            v_expr != nullptr && !nopass);
+                        check_call_actual_type(passed_arg, explicit_interface.m_args[i],
+                            has_passed_object);
                     }
                 } else if (ASR::is_a<ASR::Function_t>(*var->m_v)) {
                     // A procedure actual of another type than the dummy
                     // procedure is cast to the dummy's type.
                     if (i < args.size() && args[i].m_value != nullptr) {
                         args.p[i].m_value = cast_procedure_actual(args.p[i].m_value,
-                            f->m_args[i + offset]);
+                            explicit_interface.m_args[i]);
                     }
                 }
             }
 
-            ASRUtils::set_absent_optional_arguments_to_null(args, f, al, v_expr, nopass);
+            ASRUtils::set_absent_optional_arguments_to_null(args, &explicit_interface, al);
         }
         ASR::stmt_t* cast_stmt = nullptr;
         ASR::call_arg_t* call_args = args.p;

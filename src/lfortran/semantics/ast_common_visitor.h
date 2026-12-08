@@ -19548,6 +19548,26 @@ public:
         return nullptr;
     }
 
+    // Build a shallow interface copy of `func` containing only the explicitly
+    // passed dummy arguments (omitting the passed-object dummy at `pass_idx`
+    // when `has_passed_object` is true).
+    ASR::Function_t make_explicit_interface(
+        ASR::Function_t* func, bool has_passed_object, ASR::symbol_t* proc_sym,
+        Vec<ASR::expr_t*>& explicit_dummies) {
+        explicit_dummies.reserve(al, func->n_args);
+        size_t pass_idx = has_passed_object
+            ? ASRUtils::get_pass_arg_index(proc_sym) : func->n_args;
+        for (size_t i = 0; i < func->n_args; i++) {
+            if (i != pass_idx) {
+                explicit_dummies.push_back(al, func->m_args[i]);
+            }
+        }
+        ASR::Function_t explicit_interface = *func;
+        explicit_interface.m_args = explicit_dummies.p;
+        explicit_interface.n_args = explicit_dummies.size();
+        return explicit_interface;
+    }
+
     ASR::asr_t* create_StructMethodDeclaration(const Location &loc,
                 AST::fnarg_t* m_args, size_t n_args,
                 AST::keyword_t* m_kwargs, size_t n_kwargs,
@@ -19562,17 +19582,8 @@ public:
         // Associate written actuals without the receiver before inserting it
         // and instantiating a result type that can depend on any dummy.
         Vec<ASR::expr_t*> explicit_dummies;
-        explicit_dummies.reserve(al, func->n_args);
-        size_t pass_idx = v_class_proc->m_is_nopass
-            ? func->n_args : ASRUtils::get_pass_arg_index(v);
-        for (size_t i = 0; i < func->n_args; i++) {
-            if (i != pass_idx) {
-                explicit_dummies.push_back(al, func->m_args[i]);
-            }
-        }
-        ASR::Function_t explicit_interface = *func;
-        explicit_interface.m_args = explicit_dummies.p;
-        explicit_interface.n_args = explicit_dummies.size();
+        ASR::Function_t explicit_interface = make_explicit_interface(
+            func, !v_class_proc->m_is_nopass, v, explicit_dummies);
         if (n_kwargs > 0) {
             diag::Diagnostics diags;
             visit_kwargs(args, m_kwargs, n_kwargs,
@@ -19906,8 +19917,11 @@ public:
             for (size_t i = 1; i < args.size(); i++) {
                 args_without_dt.push_back(al, args[i]);
             }
-            validate_missing_required_arguments(loc, args, func);
-            ASRUtils::set_absent_optional_arguments_to_null(args, func, al);
+            Vec<ASR::expr_t*> explicit_dummies;
+            ASR::Function_t explicit_interface = make_explicit_interface(
+                func, true, cp_s, explicit_dummies);
+            validate_missing_required_arguments(loc, args_without_dt, &explicit_interface);
+            ASRUtils::set_absent_optional_arguments_to_null(args_without_dt, &explicit_interface, al);
             ASR::call_arg_t* call_args = args_without_dt.p;
             size_t n_call_args = args_without_dt.size();
             ASRUtils::insert_self_arg(al, cp_s, call_args, n_call_args, args[0].m_value);
