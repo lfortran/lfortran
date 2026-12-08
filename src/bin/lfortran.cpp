@@ -1448,6 +1448,14 @@ int compile_src_to_object_file(const std::string &infile,
                 if (!m->m_host_only_object) owned.insert(m);
             }
         }
+        // Likewise, the modules that the global procedures use and that only
+        // a module file defines are not necessarily used by the program.
+        if (defines_own_modules) {
+            for (LCompilers::ASR::Module_t *m :
+                    LCompilers::ASRUtils::global_procedures_copied_modules(*asr)) {
+                owned.insert(m);
+            }
+        }
         LCompilers::ASRUtils::mark_modules_as_external(*asr, owned);
         for (LCompilers::ASR::Module_t *m : owned) {
             m->m_weak_definition = true;

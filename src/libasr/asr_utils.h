@@ -2043,6 +2043,14 @@ std::set<ASR::Module_t*> local_submodules_owned_modules(const ASR::TranslationUn
 std::vector<ASR::Module_t*> modules_used_only_by_loaded_submodules(
     const ASR::TranslationUnit_t &u);
 
+// The modules of `u` read back from module files that the global procedures
+// and BLOCK DATA of `u`, or the modules `u` defines, use directly or through
+// other modules, and that no other object file is known to define
+// (`host_only_object`). A program compiled on its own may not use them, so the
+// object file of `u` defines them as a copy that the program's object file may
+// define as well. Submodules and modules with coarrays are not included.
+std::set<ASR::Module_t*> global_procedures_copied_modules(const ASR::TranslationUnit_t &u);
+
 // Only declares what the submodules read back from `.smod` files define: the
 // object file of each submodule's own source defines it.
 void mark_loaded_submodules_as_external(const LCompilers::ASR::TranslationUnit_t &u);

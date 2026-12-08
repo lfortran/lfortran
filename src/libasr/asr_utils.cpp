@@ -5722,6 +5722,27 @@ std::vector<ASR::Module_t*> modules_used_only_by_loaded_submodules(
     return closure_modules(u, by_submodules);
 }
 
+std::set<ASR::Module_t*> global_procedures_copied_modules(const ASR::TranslationUnit_t &u)
+{
+    std::set<std::string> names, closure;
+    for (auto &item : u.m_symtab->get_scope()) {
+        ASR::symbol_t *sym = item.second;
+        if (ASR::is_a<ASR::Module_t>(*sym)) {
+            if (!ASR::down_cast<ASR::Module_t>(sym)->m_loaded_from_mod) {
+                names.insert(item.first);
+            }
+        } else if (ASR::is_a<ASR::Function_t>(*sym) || ASR::is_a<ASR::BlockData_t>(*sym)) {
+            add_imported_module_names(symbol_symtab(sym), names);
+        }
+    }
+    for (auto &name : names) add_module_closure(u, name, closure);
+    std::set<ASR::Module_t*> copied;
+    for (ASR::Module_t *m : closure_modules(u, closure)) {
+        if (m->m_loaded_from_mod && !m->m_host_only_object) copied.insert(m);
+    }
+    return copied;
+}
+
 void mark_loaded_submodules_as_external(const LCompilers::ASR::TranslationUnit_t &u)
 {
     Allocator al(4*1024);

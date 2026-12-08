@@ -607,19 +607,23 @@ class GlobalInitWireVisitor {
 
         // Outside separate compilation, the object file of a file of global
         // procedures without a program defines the modules of that file
-        // (`host_only_object`), and the program, compiled on its own, may not
-        // use them. Nothing then initializes them unless one of these
-        // procedures, the only way into them from such a program, does it.
-        // Each global procedure therefore first runs their initializers, in
-        // dependency order, each of which runs once however many procedures
-        // and programs call it.
+        // (`host_only_object`), and copies of the modules they use that only
+        // module files define (`weak_definition`). The program, compiled on its
+        // own, may not use them, and nothing then initializes them unless one
+        // of these procedures, the only way into them from such a program,
+        // does it. Each global procedure therefore first runs their
+        // initializers, in dependency order, each of which runs once however
+        // many procedures and programs call it.
         void wire_global_procedures(const std::vector<std::string> &module_order) {
             std::vector<ASR::Function_t*> inits;
             for (auto &name : module_order) {
                 ASR::symbol_t *sym = unit.m_symtab->get_symbol(name);
                 if (sym == nullptr || !ASR::is_a<ASR::Module_t>(*sym)) continue;
                 ASR::Module_t *m = ASR::down_cast<ASR::Module_t>(sym);
-                if (m->m_loaded_from_mod || !m->m_host_only_object) continue;
+                if (!m->m_weak_definition
+                        && (m->m_loaded_from_mod || !m->m_host_only_object)) {
+                    continue;
+                }
                 ASR::Function_t *fn = global_init_of(sym);
                 if (fn == nullptr || ASRUtils::get_FunctionType(fn)->m_abi
                         == ASR::abiType::ExternalUndefined) {
