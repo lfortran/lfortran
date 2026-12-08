@@ -357,6 +357,16 @@ int get_active_c_long_double_kind()
     return active_c_long_double_kind;
 }
 
+std::vector<RealKindSpec> get_supported_real_kinds(int c_long_double_kind)
+{
+    std::vector<RealKindSpec> kinds = {{4, 6, 37}, {8, 15, 307}};
+    if (c_long_double_kind == 10) {
+        kinds.push_back({10, 18, 4931});
+    }
+    kinds.push_back({16, 33, 4931});
+    return kinds;
+}
+
 // Platform-specific initialization
 // On Windows, enable colors in terminal. On other systems, do nothing.
 // Return value: 0 on success, negative number on failure.

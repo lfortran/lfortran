@@ -4011,6 +4011,35 @@ TEST_CASE("c_long_double is the kind of C long double of the target") {
         CHECK(r.result.type == FortranEvaluator::EvalResult::integer4);
         CHECK(r.result.i32 == (kind == 8 ? 8 : -1));
     }
+
+    // real_kinds of iso_fortran_env has kind 10 exactly when it is the kind
+    // of C long double, like selected_real_kind
+    for (int kind : {8, 10, 16}) {
+        CompilerOptions cu;
+        cu.interactive = true;
+        cu.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
+        cu.po.c_long_double_kind = kind;
+        FortranEvaluator e(cu);
+        LCompilers::Result<FortranEvaluator::EvalResult>
+        r = e.evaluate2("use iso_fortran_env, only: real_kinds");
+        CHECK(r.ok);
+        r = e.evaluate2("size(real_kinds)");
+        CHECK(r.ok);
+        CHECK(r.result.type == FortranEvaluator::EvalResult::integer4);
+        CHECK(r.result.i32 == (kind == 10 ? 4 : 3));
+        r = e.evaluate2("real_kinds(3)");
+        CHECK(r.ok);
+        CHECK(r.result.type == FortranEvaluator::EvalResult::integer4);
+        CHECK(r.result.i32 == (kind == 10 ? 10 : 16));
+        r = e.evaluate2("real_kinds(size(real_kinds))");
+        CHECK(r.ok);
+        CHECK(r.result.type == FortranEvaluator::EvalResult::integer4);
+        CHECK(r.result.i32 == 16);
+        r = e.evaluate2("selected_real_kind(18)");
+        CHECK(r.ok);
+        CHECK(r.result.type == FortranEvaluator::EvalResult::integer4);
+        CHECK(r.result.i32 == (kind == 10 ? 10 : 16));
+    }
 }
 
 TEST_CASE("iso_c_binding pointer-sized kinds of the target") {
