@@ -1673,7 +1673,7 @@ bool set_allocation_size(
 
 void insert_allocate_stmt_for_array(Allocator& al, ASR::expr_t* temporary_var,
     ASR::expr_t* value, Vec<ASR::stmt_t*>* current_body,
-    ASR::expr_t* rank_source, bool is_target) {
+    ASR::expr_t* rank_source, bool is_target, ASR::expr_t* mold) {
     if( !ASRUtils::is_allocatable(temporary_var) ) {
         return ;
     }
@@ -1704,7 +1704,9 @@ void insert_allocate_stmt_for_array(Allocator& al, ASR::expr_t* temporary_var,
     alloc_arg.n_dims = allocate_dims.size();
     alloc_arg.m_len_expr = len_allocate_expr
         ? ASRUtils::Max::create_extent(al, len_allocate_expr) : nullptr;
-    alloc_arg.m_type = nullptr;
+    // The declared type of the mold marks the allocation as one with MOLD=
+    alloc_arg.m_type = mold ? ASRUtils::duplicate_type(al,
+        ASRUtils::extract_type(ASRUtils::expr_type(mold))) : nullptr;
     alloc_arg.m_sym_subclass = nullptr;
     alloc_arg.m_codims = nullptr;
     alloc_arg.n_codims = 0;
@@ -1727,7 +1729,7 @@ void insert_allocate_stmt_for_array(Allocator& al, ASR::expr_t* temporary_var,
             temporary_var->base.loc, dealloc_args.p, dealloc_args.size(), nullptr, nullptr)));
         current_body->push_back(al, ASRUtils::STMT(ASR::make_Allocate_t(al,
             temporary_var->base.loc, alloc_args.p, alloc_args.size(),
-            nullptr, nullptr, nullptr)));
+            nullptr, nullptr, mold)));
     } else {
         ASRUtils::ASRBuilder b(al, value->base.loc);
         Vec<ASR::expr_t*> allocated_args; allocated_args.reserve(al, 1);
@@ -1741,7 +1743,7 @@ void insert_allocate_stmt_for_array(Allocator& al, ASR::expr_t* temporary_var,
                 temporary_var->base.loc, dealloc_args.p, dealloc_args.size(), nullptr, nullptr)),
              ASRUtils::STMT(ASR::make_Allocate_t(al,
                 temporary_var->base.loc, alloc_args.p, alloc_args.size(),
-                nullptr, nullptr, nullptr))},
+                nullptr, nullptr, mold))},
             {})
         );
     }
@@ -2027,14 +2029,15 @@ ASR::expr_t* create_and_allocate_temporary_variable_for_array(
             al, loc, array_var_temporary, array_expr, ASR::pointer_bounds_formType::NoPointerBounds)));
     } else {
         // An unlimited polymorphic temporary has no declared type to be
-        // allocated with. Its assignment allocates it instead (array_op),
-        // with the dynamic type and shape of the value (F2018 10.2.1.3).
-        bool allocate_on_assignment = ASRUtils::is_allocatable(array_var_temporary) &&
-            ASRUtils::is_unlimited_polymorphic_type(
-                ASRUtils::expr_type(array_var_temporary));
-        if( !allocate_on_assignment ) {
-            insert_allocate_stmt_for_array(al, array_var_temporary, allocate_size_reference, current_body);
+        // allocated with, so it takes the dynamic type of a value that is a
+        // variable or a section of one (F2018 10.2.1.3).
+        ASR::expr_t* mold = nullptr;
+        if( ASRUtils::is_unlimited_polymorphic_type(
+                ASRUtils::expr_type(array_var_temporary)) ) {
+            mold = PassUtils::get_polymorphic_array_mold(al, array_expr);
         }
+        insert_allocate_stmt_for_array(al, array_var_temporary,
+            allocate_size_reference, current_body, nullptr, false, mold);
         bool is_array_assumed_rank = ASR::is_a<ASR::ArrayPhysicalCast_t>(*array_expr) && ASR::down_cast<ASR::ArrayPhysicalCast_t>(array_expr)->m_old == ASR::array_physical_typeType::AssumedRankArray;
         if (!is_array_assumed_rank) {
             array_expr = ASRUtils::get_past_array_physical_cast(array_expr);
@@ -2064,10 +2067,8 @@ ASR::expr_t* create_and_allocate_temporary_variable_for_array(
             exprs_with_target[array_expr] = std::make_pair(array_expr_ptr, targetType::GeneratedTarget);
             array_expr = array_expr_ptr;
         }
-        ASR::stmt_t* assignment = ASRUtils::STMT(make_Assignment_t_util(
-            al, loc, array_var_temporary, array_expr, nullptr, exprs_with_target));
-        ASR::down_cast<ASR::Assignment_t>(assignment)->m_realloc_lhs = allocate_on_assignment;
-        current_body->push_back(al, assignment);
+        current_body->push_back(al, ASRUtils::STMT(make_Assignment_t_util(
+            al, loc, array_var_temporary, array_expr, nullptr, exprs_with_target)));
     }
     return array_var_temporary;
 }
