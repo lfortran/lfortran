@@ -8630,6 +8630,15 @@ public:
                     ASR::ttype_t* elem_type = master_arr->m_type;
                     bool is_alloc = ASRUtils::is_allocatable(type);
                     bool is_ptr = ASRUtils::is_pointer(type);
+                    auto make_local_char_elem_type = [&](ASR::ttype_t* t) -> ASR::ttype_t* {
+                        ASR::String_t* str_t = ASR::down_cast<ASR::String_t>(t);
+                        ASR::ttype_t* int_t = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
+                        ASR::expr_t* zero = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, 0, int_t));
+                        return ASRUtils::TYPE(ASR::make_String_t(
+                            al, t->base.loc, str_t->m_kind, zero,
+                            ASR::string_length_kindType::ExpressionLength,
+                            str_t->m_physical_type));
+                    };
                     ASR::ttype_t* placeholder_type = nullptr;
                     if (!is_alloc && !is_ptr &&
                             master_arr->m_physical_type == ASR::array_physical_typeType::FixedSizeArray) {
@@ -8644,14 +8653,9 @@ public:
                             // Local character arrays cannot use AssumedLength and
                             // are not pointer slots; use a 1-element zero-length
                             // data-only array of matching rank.
-                            ASR::String_t* str_t = ASR::down_cast<ASR::String_t>(elem_type);
                             ASR::ttype_t* int_t = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
-                            ASR::expr_t* zero = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, 0, int_t));
                             ASR::expr_t* one = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, 1, int_t));
-                            ASR::ttype_t* char_type = ASRUtils::TYPE(ASR::make_String_t(
-                                al, elem_type->base.loc, str_t->m_kind, zero,
-                                ASR::string_length_kindType::ExpressionLength,
-                                str_t->m_physical_type));
+                            ASR::ttype_t* char_type = make_local_char_elem_type(elem_type);
                             Vec<ASR::dimension_t> dims;
                             dims.reserve(al, master_arr->n_dims);
                             for (size_t d = 0; d < master_arr->n_dims; d++) {
@@ -8687,6 +8691,17 @@ public:
                                 master_arr->m_memory_space));
                         }
                     } else {
+                        ASR::ttype_t* desc_elem_type = elem_type;
+                        if (ASRUtils::is_character(*elem_type)) {
+                            ASR::String_t* str_t = ASR::down_cast<ASR::String_t>(elem_type);
+                            if (!((is_alloc || is_ptr) &&
+                                    str_t->m_len_kind == ASR::string_length_kindType::DeferredLength)) {
+                                // Local descriptor placeholders cannot keep AssumedLength
+                                // (left null by codegen) or length expressions referencing
+                                // master_function's symbol table.
+                                desc_elem_type = make_local_char_elem_type(elem_type);
+                            }
+                        }
                         size_t n_dims = master_arr->n_dims > 0 ? master_arr->n_dims : 1;
                         Vec<ASR::dimension_t> dims;
                         dims.reserve(al, n_dims);
@@ -8698,7 +8713,7 @@ public:
                             dims.push_back(al, dim);
                         }
                         ASR::ttype_t* arr_type = ASRUtils::TYPE(ASR::make_Array_t(
-                            al, type->base.loc, elem_type, dims.p, dims.n,
+                            al, type->base.loc, desc_elem_type, dims.p, dims.n,
                             ASR::array_physical_typeType::DescriptorArray,
                             master_arr->m_memory_space));
                         placeholder_type = is_alloc

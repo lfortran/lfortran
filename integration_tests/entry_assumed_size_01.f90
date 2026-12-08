@@ -25,6 +25,41 @@ contains
     entry mod_fn_ent(x)
         mod_fn_ent = x(1) + x(2)
     end function
+
+    subroutine mod_char_host(k)
+        integer, intent(inout) :: k
+        integer, intent(in) :: n
+        character(len=*) :: sstar(*), sa(:)
+        character(len=n) :: sn(*), sna(:)
+        k = k + 1
+        return
+    entry mod_char_asssize(sstar, n, sn)
+        if (sstar(1) /= "hello") error stop 21
+        if (sstar(2) /= "world") error stop 22
+        if (sn(1) /= "hi") error stop 23
+        if (sn(2) /= "pq") error stop 24
+        return
+    entry mod_char_ashape(sa, n, sna)
+        if (sa(1) /= "hello") error stop 25
+        if (sa(2) /= "world") error stop 26
+        if (sna(1) /= "hi") error stop 27
+        if (sna(2) /= "pq") error stop 28
+    end subroutine
+
+    subroutine mod_desc_host(k)
+        integer, intent(inout) :: k
+        integer :: ia(:)
+        integer, allocatable :: ia_alloc(:)
+        integer, pointer :: ia_ptr(:)
+        k = k + 1
+        return
+    entry mod_desc_ent(ia, ia_alloc, ia_ptr)
+        if (ia(1) + ia(2) /= 30) error stop 29
+        if (.not. allocated(ia_alloc)) error stop 30
+        if (ia_alloc(1) /= 40) error stop 31
+        if (.not. associated(ia_ptr)) error stop 32
+        if (ia_ptr(1) /= 50) error stop 33
+    end subroutine
 end module
 
 integer function entry_assumed_size_01_fn_host()
@@ -65,7 +100,12 @@ program entry_assumed_size_01
         end subroutine
     end interface
 
-    integer :: v(3), m2(2, 2), m3(2, 2), out1(1), res
+    integer :: v(3), m2(2, 2), m3(2, 2), out1(1), res, k
+    integer, allocatable :: v_alloc(:)
+    integer, target :: v_tgt(2)
+    integer, pointer :: v_ptr(:)
+    character(len=5) :: c5(2)
+    character(len=2) :: c2(2)
 
     ! External function host and ENTRY with entry-only assumed-size dummy
     if (entry_assumed_size_01_fn_host() /= 11) error stop 1
@@ -100,6 +140,24 @@ program entry_assumed_size_01
     ! Module function host and ENTRY
     if (mod_fn_host() /= 7) error stop 8
     if (mod_fn_ent(v) /= 31) error stop 9
+
+    ! ENTRY-only character arrays (assumed-size & assumed-shape, * & len=n)
+    k = 0
+    call mod_char_host(k)
+    if (k /= 1) error stop 10
+    c5 = ["hello", "world"]
+    c2 = ["hi", "pq"]
+    call mod_char_asssize(c5, 2, c2)
+    call mod_char_ashape(c5, 2, c2)
+
+    ! ENTRY-only descriptor arrays (assumed-shape, allocatable, pointer)
+    call mod_desc_host(k)
+    if (k /= 2) error stop 11
+    allocate(v_alloc(2))
+    v_alloc = [40, 41]
+    v_tgt = [50, 51]
+    v_ptr => v_tgt
+    call mod_desc_ent([10, 20], v_alloc, v_ptr)
 
     print *, "ok"
 end program
