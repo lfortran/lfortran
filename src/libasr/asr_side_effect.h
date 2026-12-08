@@ -15,7 +15,7 @@ inline bool is_side_effect_free_intrinsic_impure_subroutine(int64_t id) {
         || id == static_cast<int64_t>(ASRUtils::IntrinsicImpureSubroutines::Mvbits);
 }
 
-class SideEffectFinder : public BaseWalkVisitor<SideEffectFinder> {
+class SideEffectFinder : public ASRUtils::BlockBodyWalkVisitor<SideEffectFinder> {
 public:
     bool found = false;
     Location loc;
@@ -27,23 +27,9 @@ public:
         description = desc;
     }
 
-    template <typename Scope>
-    void visit_executable_body(const Scope &scope) {
-        for (size_t i = 0; i < scope.n_body && !found; i++) {
-            visit_stmt(*scope.m_body[i]);
-        }
-    }
-
-    void visit_BlockCall(const BlockCall_t &x) {
+    void visit_stmt(const stmt_t &x) {
         if (found) return;
-        visit_executable_body(*down_cast<Block_t>(
-            ASRUtils::symbol_get_past_external(x.m_m)));
-    }
-
-    void visit_AssociateBlockCall(const AssociateBlockCall_t &x) {
-        if (found) return;
-        visit_executable_body(*down_cast<AssociateBlock_t>(
-            ASRUtils::symbol_get_past_external(x.m_m)));
+        ASRUtils::BlockBodyWalkVisitor<SideEffectFinder>::visit_stmt(x);
     }
 
     void visit_Print(const Print_t &x) {
