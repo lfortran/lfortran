@@ -1948,6 +1948,8 @@ RUN(NAME submodule_68 FILE submodule_68e LABELS gfortran llvm_submodule llvm_sin
     EXTRAFILES submodule_68a.f90 submodule_68b.f90 submodule_68c.f90 submodule_68d.f90)
 RUN(NAME submodule_69 FILE submodule_69e LABELS gfortran llvm_submodule llvm_single_invocation
     EXTRAFILES submodule_69a.f90 submodule_69b.f90 submodule_69c.f90 submodule_69d.f90)
+RUN(NAME submodule_70 FILE submodule_70c LABELS gfortran llvm llvm_submodule llvm_single_invocation
+    EXTRAFILES submodule_70a.f90 submodule_70b.f90) # DTIO in parent module and submodule compiled before main (#14167)
 RUN(NAME procedure_pointer_12 LABELS gfortran llvm)
 RUN(NAME procedure_pointer_13 LABELS gfortran llvm)
 RUN(NAME procedure_pointer_14 LABELS gfortran llvm)
