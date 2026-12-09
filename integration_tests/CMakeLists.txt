@@ -9094,6 +9094,7 @@ RUN(NAME equivalence_49 LABELS gfortran llvm EXTRAFILES equivalence_49_module.f9
 RUN(NAME equivalence_50 LABELS gfortran llvm) # operands storage associated with the target (#16215)
 RUN(NAME equivalence_51 LABELS gfortran llvm)
 RUN(NAME equivalence_52 LABELS gfortran llvm EXTRAFILES equivalence_52_mod.f90 EXTRA_ARGS --separate-compilation)
+RUN(NAME equivalence_data_char_01 LABELS gfortran llvm)
 RUN(NAME get_environment_variable_01 LABELS gfortran llvm)
 RUN(NAME get_environment_variable_02 LABELS gfortran llvm)
 RUN(NAME allocatable_scalar_assign_01 LABELS gfortran llvm)
