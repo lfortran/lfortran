@@ -87,6 +87,7 @@ typedef struct {
 LFORTRAN_API lfortran_allocator_t* _lfortran_get_default_allocator(void);
 /* Debug allocator that tracks allocations (defined in lfortran_intrinsics.c) */
 LFORTRAN_API lfortran_allocator_t* _lfortran_get_compiler_mem_dbg_allocator(void);
+LFORTRAN_API void _lfortran_dbg_report(void);
 
 /* Convenience macros for calling through an allocator */
 #define ALLOCATOR_ALLOC(a, size)          ((a)->alloc((a)->context, (size)))
@@ -464,7 +465,7 @@ LFORTRAN_API void lfortran_clear_output(void);
 LFORTRAN_API int32_t _lpython_get_argc();
 LFORTRAN_API char *_lpython_get_argv(int32_t index);
 LFORTRAN_API void _lpython_call_initial_functions(int32_t argc_1, char *argv_1[]);
-LFORTRAN_API void print_stacktrace_addresses(char *filename, bool use_colors);
+LFORTRAN_API void _lfortran_print_stacktrace_addresses(char *filename, bool use_colors);
 LFORTRAN_API char *_lfortran_get_env_variable(char *name);
 LFORTRAN_API void _lfortran_get_environment_variable(fchar *name, int32_t name_len, char* receiver);
 LFORTRAN_API int32_t _lfortran_get_environment_variable_status(fchar *name, int32_t name_len);
@@ -626,7 +627,6 @@ typedef void (*lfortran_dtio_write_fn)(void *dtv, int32_t *unit,
 // INT32_MIN when the parent statement writes to an internal file.
 LFORTRAN_API char* _lcompilers_string_format_fortran(lfortran_allocator_t* al, const char* format, int64_t format_len, const char* serialization_string, int64_t *result_size, int32_t array_sizes_cnt, int32_t string_lengths_cnt, int32_t decimal_mode, int32_t sign_mode, int32_t round_mode, int32_t leading_blank, int32_t dtio_unit, int32_t n_dtio, lfortran_dtio_write_fn *dtio_procs, ...);
 LFORTRAN_API char* _lfortran_alloc_copy_free(lfortran_allocator_t* al, char* malloc_buf, int64_t size);
-void lfortran_error(const char *message);
 
 
 typedef struct type_info {

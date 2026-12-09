@@ -198,7 +198,7 @@ class ASRToLLVMVisitor;
             const std::vector<llvm::Value*> &args)
     {
         llvm::Function *fn = LLVM::get_or_declare_function(
-            module, "print_stacktrace_addresses",
+            module, "_lfortran_print_stacktrace_addresses",
             llvm::Type::getVoidTy(context), {
                 llvm::Type::getInt8Ty(context)->getPointerTo(),
                 llvm::Type::getInt1Ty(context)

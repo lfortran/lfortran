@@ -10117,7 +10117,7 @@ public:
             builder->CreateCall(fn_finalize, {});
         }
         if (compiler_options.detect_leaks) {
-            llvm::Function *fn = LLVM::get_or_declare_function(*module, "dbg_report",
+            llvm::Function *fn = LLVM::get_or_declare_function(*module, "_lfortran_dbg_report",
                 llvm_utils->void_type, {});
             builder->CreateCall(fn, {});
         }
