@@ -10,6 +10,7 @@
 #include <libasr/string_utils.h>
 #include <libasr/pass/unused_functions.h>
 #include <libasr/pass/nested_vars.h>
+#include <libasr/pass/replace_array_op.h>
 
 
 namespace LCompilers {
@@ -890,6 +891,20 @@ Kokkos::View<T*> from_std_vector(const std::vector<T> &v)
         src = out;
     }
 
+    void visit_ArrayBound(const ASR::ArrayBound_t &x) {
+        visit_expr(*x.m_v);
+        std::string array = src;
+        visit_expr(*x.m_dim);
+        std::string dim = array + "->dims[(" + src + ")-1]";
+        std::string type = CUtils::get_c_type_from_ttype_t(x.m_type);
+        if (x.m_bound == ASR::arrayboundType::LBound) {
+            src = "((" + type + ") " + dim + ".lower_bound)";
+        } else {
+            src = "((" + type + ") (" + dim + ".lower_bound + "
+                + dim + ".length - 1))";
+        }
+        last_expr_precedence = 2;
+    }
     void visit_ArrayItem(const ASR::ArrayItem_t &x) {
         this->visit_expr(*x.m_v);
         std::string array = src;
@@ -927,6 +942,7 @@ Result<std::string> asr_to_cpp(Allocator &al, ASR::TranslationUnit_t &asr,
     // Internal procedures reach the variables of their host through a
     // frame, which the visitor lowers.
     pass_nested_vars(al, asr, co.po);
+    pass_replace_array_op(al, asr, co.po);   
     ASRToCPPVisitor v(diagnostics, co, default_lower_bound);
     try {
         v.visit_asr((ASR::asr_t &)asr);
