@@ -2116,7 +2116,9 @@ inquire_statement
 // FLUSH without parentheses (Fortran R1224/R1225/R1226/R1228). Excludes a
 // leading "(" (handled by the parenthesized specifier-list form) and leading
 // unary "+"/"-" (which would conflict with `expr` in `script_unit` when a
-// variable is named `rewind`, `backspace`, `endfile`, or `flush`).
+// variable is named `rewind`, `backspace`, `endfile`, or `flush`). Mirrors
+// all binary operators of `expr` so Bison preserves Fortran operator
+// precedence identically to `expr`.
 file_unit_expr
     : designator { $$ = $1; }
     | TK_INTEGER { $$ = INTEGER($1, @$); }
@@ -2125,6 +2127,18 @@ file_unit_expr
     | file_unit_expr "*" expr { $$ = MUL($1, $3, @$); }
     | file_unit_expr "/" expr { $$ = DIV($1, $3, @$); }
     | file_unit_expr "**" expr { $$ = POW($1, $3, @$); }
+    | file_unit_expr "//" expr { $$ = STRCONCAT($1, $3, @$); }
+    | file_unit_expr "==" expr { $$ = EQ($1, $3, @$); }
+    | file_unit_expr "/=" expr { $$ = NE($1, $3, @$); }
+    | file_unit_expr "<" expr { $$ = LT($1, $3, @$); }
+    | file_unit_expr "<=" expr { $$ = LE($1, $3, @$); }
+    | file_unit_expr ">" expr { $$ = GT($1, $3, @$); }
+    | file_unit_expr ">=" expr { $$ = GE($1, $3, @$); }
+    | file_unit_expr ".and." expr { $$ = AND($1, $3, @$); }
+    | file_unit_expr ".or." expr { $$ = OR($1, $3, @$); }
+    | file_unit_expr ".xor." expr { $$ = XOR($1, $3, @$); }
+    | file_unit_expr ".eqv." expr { $$ = EQV($1, $3, @$); }
+    | file_unit_expr ".neqv." expr { $$ = NEQV($1, $3, @$); }
     | file_unit_expr TK_DEF_OP expr { $$ = DEFOP($1, $2, $3, @$); }
     ;
 
