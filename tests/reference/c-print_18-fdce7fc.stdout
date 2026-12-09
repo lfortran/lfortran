@@ -12,7 +12,7 @@
 int main(int argc, char* argv[])
 {
     _lpython_set_argv(argc, argv);
-    static char * fmt = "(f6.2)";
+    static char * fmt = "(f6.2)    ";
     char * lfortran_iomsg = NULL;
     {
         const char *__lfortran_record_fmt = "(f8.3)";

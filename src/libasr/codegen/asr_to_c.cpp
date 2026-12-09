@@ -730,12 +730,46 @@ public:
                     }
                 }
                 if( init_expr ) {
-                    if (is_c && ASR::is_a<ASR::StringChr_t>(*init_expr)) {
-                        // TODO: Not supported yet
-                    } else {
-                        this->visit_expr(*init_expr);
-                        std::string init = src;
-                        sub += " = " + init;
+                    bool emitted = false;
+                    if (!is_array && ASRUtils::is_character(*v_m_type)) {
+                        ASR::String_t* str_type = ASR::down_cast<ASR::String_t>(v_m_type);
+                        int64_t target_len = 0;
+                        if (str_type->m_len_kind == ASR::string_length_kindType::ExpressionLength &&
+                                str_type->m_len != nullptr &&
+                                ASRUtils::extract_value(ASRUtils::expr_value(str_type->m_len), target_len)) {
+                            ASR::expr_t* const_val = ASRUtils::expr_value(
+                                v.m_value ? v.m_value : init_expr);
+                            if (const_val && ASR::is_a<ASR::StringConstant_t>(*const_val)) {
+                                ASR::StringConstant_t* sc = ASR::down_cast<ASR::StringConstant_t>(const_val);
+                                ASR::String_t* sc_type = ASRUtils::get_string_type(sc->m_type);
+                                int64_t val_len = 0;
+                                std::string padded;
+                                if (sc_type && sc_type->m_len &&
+                                        ASRUtils::extract_value(ASRUtils::expr_value(sc_type->m_len), val_len) &&
+                                        val_len >= 0) {
+                                    padded.assign(sc->m_s, static_cast<size_t>(val_len));
+                                } else {
+                                    padded.assign(sc->m_s);
+                                }
+                                size_t desired_len = target_len > 0 ? static_cast<size_t>(target_len) : 0;
+                                if (padded.size() > desired_len) {
+                                    padded.resize(desired_len);
+                                } else if (padded.size() < desired_len) {
+                                    padded.append(desired_len - padded.size(), ' ');
+                                }
+                                sub += " = \"" + str_escape_c(padded) + "\"";
+                                emitted = true;
+                            }
+                        }
+                    }
+                    if (!emitted) {
+                        if (is_c && ASR::is_a<ASR::StringChr_t>(*init_expr)) {
+                            // TODO: Not supported yet
+                        } else {
+                            this->visit_expr(*init_expr);
+                            std::string init = src;
+                            sub += " = " + init;
+                        }
                     }
                 }
             }
