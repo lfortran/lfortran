@@ -16787,6 +16787,10 @@ ASR::symbol_t* SymbolDuplicator::duplicate_Namelist(ASR::Namelist_t* namelist,
     var_list.reserve(al, namelist->n_var_list);
     for (size_t i = 0; i < namelist->n_var_list; i++) {
         ASR::symbol_t* var = namelist->m_var_list[i];
+        if (ASRUtils::symbol_parent_symtab(var) != namelist->m_parent_symtab) {
+            var_list.push_back(al, var);
+            continue;
+        }
         std::string var_name = ASRUtils::symbol_name(var);
         ASR::symbol_t* new_var = destination_symtab->get_symbol(var_name);
         if (!new_var) {

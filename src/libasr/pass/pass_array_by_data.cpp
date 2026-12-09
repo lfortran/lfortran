@@ -75,6 +75,28 @@ public:
             }
         }
     }
+
+    void visit_FileRead(const ASR::FileRead_t& x) {
+        ASR::FileRead_t& xx = const_cast<ASR::FileRead_t&>(x);
+        if (xx.m_nml && ASR::is_a<ASR::Namelist_t>(*xx.m_nml)) {
+            std::string nml_name = ASR::down_cast<ASR::Namelist_t>(xx.m_nml)->m_group_name;
+            ASR::symbol_t* new_nml = new_symtab->get_symbol(nml_name);
+            if (new_nml) {
+                xx.m_nml = new_nml;
+            }
+        }
+    }
+
+    void visit_FileWrite(const ASR::FileWrite_t& x) {
+        ASR::FileWrite_t& xx = const_cast<ASR::FileWrite_t&>(x);
+        if (xx.m_nml && ASR::is_a<ASR::Namelist_t>(*xx.m_nml)) {
+            std::string nml_name = ASR::down_cast<ASR::Namelist_t>(xx.m_nml)->m_group_name;
+            ASR::symbol_t* new_nml = new_symtab->get_symbol(nml_name);
+            if (new_nml) {
+                xx.m_nml = new_nml;
+            }
+        }
+    }
 };
 
 static void remap_block_calls(Vec<ASR::stmt_t*>& body,
