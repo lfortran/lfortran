@@ -10904,13 +10904,14 @@ public:
                         diag::Diagnostics diags;
                         Vec<ASR::call_arg_t> args_;
                         args_.from_pointer_n_copy(al, args.p, args.size());
+                        bool is_dt_present = is_class_procedure && x.n_member > 0 && v_expr != nullptr;
                         Vec<ASR::expr_t*> explicit_dummies;
                         ASR::Function_t explicit_interface = make_explicit_interface(
-                            f, x.n_member > 0 && !proc_is_nopass, f3->m_procs[i], explicit_dummies);
+                            f, is_dt_present && !proc_is_nopass, f3->m_procs[i], explicit_dummies);
                         visit_kwargs(args_, x.m_keywords, x.n_keywords,
                                      explicit_interface.m_args, explicit_interface.n_args,
                                      x.base.base.loc, &explicit_interface, diags);
-                        if (is_class_procedure && !proc_is_nopass) {
+                        if (is_dt_present) {
                             ASR::call_arg_t this_arg;
                             this_arg.loc = x.m_member[0].loc;
                             this_arg.m_value = v_expr;
@@ -10925,11 +10926,11 @@ public:
                                             Label("", {loc})
                                         }));
                                     throw SemanticAbort();
-                                }, false, is_class_procedure && !proc_is_nopass, &pending_implicit_dummy_procedure)) == i) {
+                                }, false, is_dt_present, &pending_implicit_dummy_procedure)) == i) {
                                 function_found = true;
                                 is_nopass = proc_is_nopass;
                                 args.n = 0;
-                                if (is_class_procedure && !proc_is_nopass) {
+                                if (is_dt_present) {
                                     args.from_pointer_n_copy(al, args_.p + 1, args_.size() - 1);
                                 } else {
                                     args.from_pointer_n_copy(al, args_.p, args_.size());

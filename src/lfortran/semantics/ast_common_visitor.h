@@ -20143,14 +20143,36 @@ public:
         // accept as an argument. Drop it so the actual arguments line up
         // with the procedure's dummy arguments.
         ASR::expr_t* passed_object = nullptr;
-        if (is_nopass_method && is_dt_present && args.size() >= 1) {
-            passed_object = args[0].m_value;
-            Vec<ASR::call_arg_t> args_no_dt;
-            args_no_dt.reserve(al, args.size() - 1);
-            for (size_t i = 1; i < args.size(); i++) {
-                args_no_dt.push_back(al, args[i]);
+        if (cp_s != nullptr && args.size() >= 1) {
+            if (is_nopass_method) {
+                if (is_dt_present) {
+                    passed_object = args[0].m_value;
+                    Vec<ASR::call_arg_t> args_no_dt;
+                    args_no_dt.reserve(al, args.size() - 1);
+                    for (size_t i = 1; i < args.size(); i++) {
+                        args_no_dt.push_back(al, args[i]);
+                    }
+                    args = args_no_dt;
+                }
+            } else {
+                // `args[0]` is the passed object; order the actuals as the
+                // dummies before forming an elemental or dependent result type.
+                passed_object = args[0].m_value;
+                Vec<ASR::call_arg_t> args_without_dt;
+                args_without_dt.reserve(al, args.size() - 1);
+                for (size_t i = 1; i < args.size(); i++) {
+                    args_without_dt.push_back(al, args[i]);
+                }
+                Vec<ASR::expr_t*> explicit_dummies;
+                ASR::Function_t explicit_interface = make_explicit_interface(
+                    func, true, cp_s, explicit_dummies);
+                validate_missing_required_arguments(loc, args_without_dt, &explicit_interface);
+                ASRUtils::set_absent_optional_arguments_to_null(args_without_dt, &explicit_interface, al);
+                ASR::call_arg_t* call_args = args_without_dt.p;
+                size_t n_call_args = args_without_dt.size();
+                ASRUtils::insert_self_arg(al, cp_s, call_args, n_call_args, passed_object);
+                args.from_pointer_n(call_args, n_call_args);
             }
-            args = args_no_dt;
         }
         ASR::expr_t* first_array_arg = ASRUtils::find_first_array_arg_if_elemental(func, args);
         if (first_array_arg) {
@@ -20177,26 +20199,10 @@ public:
                 // the call arguments map directly onto the procedure's args.
                 validate_missing_required_arguments(loc, args, func);
                 ASRUtils::set_absent_optional_arguments_to_null(args, func, al);
-                return ASRUtils::make_FunctionCall_t_util(al, loc,
-                    cp_s, nullptr, args.p, args.size(), type,
-                    nullptr, passed_object, current_scope, current_function_dependencies,
-                    compiler_options.implicit_argument_casting);
             }
-            Vec<ASR::call_arg_t> args_without_dt; args_without_dt.reserve(al, args.size() - 1);
-            for (size_t i = 1; i < args.size(); i++) {
-                args_without_dt.push_back(al, args[i]);
-            }
-            Vec<ASR::expr_t*> explicit_dummies;
-            ASR::Function_t explicit_interface = make_explicit_interface(
-                func, true, cp_s, explicit_dummies);
-            validate_missing_required_arguments(loc, args_without_dt, &explicit_interface);
-            ASRUtils::set_absent_optional_arguments_to_null(args_without_dt, &explicit_interface, al);
-            ASR::call_arg_t* call_args = args_without_dt.p;
-            size_t n_call_args = args_without_dt.size();
-            ASRUtils::insert_self_arg(al, cp_s, call_args, n_call_args, args[0].m_value);
             return ASRUtils::make_FunctionCall_t_util(al, loc,
-                cp_s, nullptr, call_args, n_call_args, type,
-                nullptr, args[0].m_value, current_scope, current_function_dependencies,
+                cp_s, nullptr, args.p, args.size(), type,
+                nullptr, passed_object, current_scope, current_function_dependencies,
                 compiler_options.implicit_argument_casting);
         } else {
             if (ASRUtils::symbol_parent_symtab(final_sym)->get_counter() != current_scope->get_counter()) {
@@ -28408,12 +28414,13 @@ public:
                             ASR::Function_t *f = ASR::down_cast<ASR::Function_t>(f4);
                             diag::Diagnostics diags;
 
+                            bool is_dt_present = is_class_procedure && x.n_member >= 1;
+                            bool has_passed_object = is_dt_present && !is_nopass;
                             Vec<ASR::call_arg_t> args_copy;
-                            args_copy.reserve(al, args.size() + x.n_keywords + (is_class_procedure ? 1 : 0));
+                            args_copy.reserve(al, args.size() + x.n_keywords + (is_dt_present ? 1 : 0));
                             for( size_t j = 0; j < args.size(); j++ ) {
                                 args_copy.push_back(al, args[j]);
                             }
-                            bool has_passed_object = is_class_procedure && !is_nopass && x.n_member >= 1;
                             Vec<ASR::expr_t*> explicit_dummies;
                             ASR::Function_t explicit_interface = make_explicit_interface(
                                 f, has_passed_object, gp->m_procs[i], explicit_dummies);
@@ -28422,9 +28429,8 @@ public:
                                 x.base.base.loc, &explicit_interface, diags);
                             // Add the object of a type-bound call, also for a
                             // nopass specific: like a positional call, the
-                            // arguments start with it, and the selection and
-                            // the call drop it for a nopass specific.
-                            bool is_dt_present = is_class_procedure && x.n_member >= 1;
+                            // arguments start with it, and resolution places it
+                            // at the passed-object dummy or drops it for NOPASS.
                             if (is_dt_present) {
                                 ASR::call_arg_t this_arg;
                                 this_arg.loc = v_expr->base.loc;
