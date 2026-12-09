@@ -1066,6 +1066,38 @@ Kokkos::View<T*> from_std_vector(const std::vector<T> &v)
         visit_expr(*x.m_array);
     }
 
+    void visit_WhileLoop(const ASR::WhileLoop_t &x) {
+        std::string indent(indentation_level*indentation_spaces, ' ');
+        std::string saved_temporaries = std::move(array_temporaries);
+        array_temporaries.clear();
+        bracket_open++;
+        indentation_level += 1;
+        visit_expr(*x.m_test);
+        indentation_level -= 1;
+        std::string cond = src;
+        bracket_open--;
+        std::string cond_temporaries = std::move(array_temporaries);
+        array_temporaries = std::move(saved_temporaries);
+        std::string out;
+        if (cond_temporaries.empty()) {
+            out = check_tmp_buffer() + indent + "while (" + cond + ") {\n";
+        } else {
+            // Re-evaluate the condition's array temporaries on every iteration
+            // inside a block scoped to the test.
+            std::string inner_indent((indentation_level + 1)*indentation_spaces, ' ');
+            out = indent + "while (true) {\n";
+            out += inner_indent + "{\n";
+            out += cond_temporaries + check_tmp_buffer();
+            out += inner_indent + "if (!(" + cond + ")) {\n";
+            out += inner_indent + std::string(indentation_spaces, ' ') + "break;\n";
+            out += inner_indent + "}\n";
+            out += inner_indent + "}\n";
+        }
+        construct_frames.push_back({x.m_name, true, x.n_orelse > 0, "", ""});
+        out += close_loop(x.m_body, x.n_body, x.m_orelse, x.n_orelse);
+        src = out;
+    }
+
     void visit_stmt(const ASR::stmt_t &x) {
         std::string saved_temporaries = std::move(array_temporaries);
         array_temporaries.clear();
