@@ -367,7 +367,6 @@ public:
     std::set<std::string> loaded_submodules;
     std::string dt_name;
     bool in_submodule = false;
-    bool is_interface = false;
     bool in_program = false;
     int program_count = 0; // To track number of program units in a single file
     Location first_program_loc; // Location of the first program unit
@@ -4922,7 +4921,75 @@ public:
         }
         ASR::asr_t *v = ASR::make_CustomOperator_t(al, op_loc, current_scope,
                             generic_name, symbols.p, symbols.size(), access);
-        current_scope->add_or_overwrite_symbol(new_operator_name, ASR::down_cast<ASR::symbol_t>(v));
+        ASR::symbol_t *v_sym = ASR::down_cast<ASR::symbol_t>(v);
+        current_scope->add_or_overwrite_symbol(new_operator_name, v_sym);
+        propagate_host_generic_to_children(current_scope, new_operator_name, v_sym);
+    }
+
+    // When a host scope installs a GenericProcedure or CustomOperator after
+    // its contained procedures have already been visited (e.g. from an
+    // interface block in the host), extend any child procedure's local
+    // generic of the same name (e.g. from a procedure-local USE) with the
+    // host's specifics (F2018 19.5.1.4).
+    void propagate_host_generic_to_children(SymbolTable *host_scope,
+            const std::string &name, ASR::symbol_t *host_generic) {
+        bool is_gp = ASR::is_a<ASR::GenericProcedure_t>(*host_generic);
+        ASR::symbol_t **host_procs = is_gp
+            ? ASR::down_cast<ASR::GenericProcedure_t>(host_generic)->m_procs
+            : ASR::down_cast<ASR::CustomOperator_t>(host_generic)->m_procs;
+        size_t n_host_procs = is_gp
+            ? ASR::down_cast<ASR::GenericProcedure_t>(host_generic)->n_procs
+            : ASR::down_cast<ASR::CustomOperator_t>(host_generic)->n_procs;
+        for (auto &item : host_scope->get_scope()) {
+            if (!ASR::is_a<ASR::Function_t>(*item.second)) continue;
+            ASR::Function_t *fn = ASR::down_cast<ASR::Function_t>(item.second);
+            if (ASRUtils::get_FunctionType(fn)->m_deftype
+                    == ASR::deftypeType::Interface) {
+                continue;
+            }
+            SymbolTable *child_scope = fn->m_symtab;
+            ASR::symbol_t *child_sym = child_scope->get_symbol(name);
+            if (child_sym == nullptr) {
+                propagate_host_generic_to_children(child_scope, name, host_generic);
+                continue;
+            }
+            if (child_sym->type != host_generic->type) {
+                continue;
+            }
+            ASR::symbol_t **child_procs = is_gp
+                ? ASR::down_cast<ASR::GenericProcedure_t>(child_sym)->m_procs
+                : ASR::down_cast<ASR::CustomOperator_t>(child_sym)->m_procs;
+            size_t n_child_procs = is_gp
+                ? ASR::down_cast<ASR::GenericProcedure_t>(child_sym)->n_procs
+                : ASR::down_cast<ASR::CustomOperator_t>(child_sym)->n_procs;
+            Vec<ASR::symbol_t*> merged;
+            merged.reserve(al, n_child_procs + n_host_procs);
+            for (size_t i = 0; i < n_child_procs; i++) {
+                merged.push_back(al, child_procs[i]);
+            }
+            for (size_t i = 0; i < n_host_procs; i++) {
+                ASR::symbol_t *target = ASRUtils::symbol_get_past_external(host_procs[i]);
+                bool present = false;
+                for (size_t j = 0; j < merged.size() && !present; j++) {
+                    present = ASRUtils::symbol_get_past_external(merged[j]) == target;
+                }
+                if (!present) {
+                    merged.push_back(al, host_procs[i]);
+                }
+            }
+            if (merged.size() > n_child_procs) {
+                if (is_gp) {
+                    ASR::GenericProcedure_t *gp = ASR::down_cast<ASR::GenericProcedure_t>(child_sym);
+                    gp->m_procs = merged.p;
+                    gp->n_procs = merged.size();
+                } else {
+                    ASR::CustomOperator_t *op = ASR::down_cast<ASR::CustomOperator_t>(child_sym);
+                    op->m_procs = merged.p;
+                    op->n_procs = merged.size();
+                }
+            }
+            propagate_host_generic_to_children(child_scope, name, child_sym);
+        }
     }
 
     // If the operator `existing` is already accessible in the scope, include its procedures
@@ -5447,7 +5514,9 @@ public:
             ASR::asr_t *v = ASR::make_GenericProcedure_t(al, loc,
                 current_scope, generic_name,
                 symbols.p, symbols.size(), ASR::Public);
-            current_scope->add_or_overwrite_symbol(sym_name_str, ASR::down_cast<ASR::symbol_t>(v));
+            ASR::symbol_t *v_sym = ASR::down_cast<ASR::symbol_t>(v);
+            current_scope->add_or_overwrite_symbol(sym_name_str, v_sym);
+            propagate_host_generic_to_children(current_scope, sym_name_str, v_sym);
         }
         current_scope = current_scope_copy;
         generic_procedures.clear();

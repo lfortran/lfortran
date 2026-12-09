@@ -2005,6 +2005,7 @@ public:
     ASRUtils::pending_implicit_dummy_fn pending_implicit_dummy_procedure;
     std::map<std::string, std::vector<ASR::Variable_t*>> vars_with_deferred_struct_declaration;
     std::map<std::string, int> assumed_rank_arrays;
+    bool is_interface = false;
     std::map<AST::operatorType, std::string> binop2str = {
         {AST::operatorType::Mul, "~mul"},
         {AST::operatorType::Add, "~add"},
@@ -32966,12 +32967,20 @@ public:
                 }
             }
         };
-        ASR::symbol_t *existing = current_scope->get_symbol(local_name);
-        if (existing != nullptr && existing->type != generic->type) {
-            existing = nullptr;
-        }
+        ASR::symbol_t *local = current_scope->get_symbol(local_name);
+        ASR::symbol_t *existing = (local != nullptr && local->type == generic->type)
+            ? local : nullptr;
         if (existing != nullptr) {
             add_specifics(existing, true);
+        } else if (local == nullptr && !is_interface
+                && current_scope->parent != nullptr
+                && current_scope->parent->parent != nullptr) {
+            // A procedure- or block-local USE of a generic extends any
+            // host-associated generic of the same name (F2018 19.5.1.4).
+            ASR::symbol_t *host = current_scope->parent->resolve_symbol(local_name);
+            if (host != nullptr && host->type == generic->type) {
+                add_specifics(host, true);
+            }
         }
         add_specifics(generic, false);
         if (existing != nullptr) {
