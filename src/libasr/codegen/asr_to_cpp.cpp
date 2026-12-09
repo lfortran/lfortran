@@ -723,6 +723,29 @@ Kokkos::View<T*> from_std_vector(const std::vector<T> &v)
         src = var_name + "->data->extent(" + args + ")";
     }
 
+    void visit_ArrayBound(const ASR::ArrayBound_t& x) {
+        if (x.m_value) {
+            visit_expr(*x.m_value);
+            return;
+        }
+        visit_expr(*x.m_v);
+        std::string var_name = src;
+        std::string result_type = CUtils::get_c_type_from_ttype_t(x.m_type);
+        visit_expr(*x.m_dim);
+        std::string dim = var_name + "->dims[" + src + "-1]";
+        // A dimension of zero extent has LBOUND 1 and UBOUND 0, whatever its
+        // declared bounds; its stored length may be negative.
+        std::string empty = "(" + dim + ".length <= 0)";
+        if (x.m_bound == ASR::arrayboundType::LBound) {
+            src = "((" + result_type + ") (" + empty + " ? 1 : "
+                + dim + ".lower_bound))";
+        } else {
+            src = "((" + result_type + ") (" + empty + " ? 0 : "
+                + dim + ".length + " + dim + ".lower_bound - 1))";
+        }
+        last_expr_precedence = 2;
+    }
+
     void visit_StringConcat(const ASR::StringConcat_t &x) {
         this->visit_expr(*x.m_left);
         std::string left = std::move(src);
