@@ -12034,9 +12034,19 @@ public:
                             if (sa->m_attr == AST::simple_attributeType
                                     ::AttrPrivate) {
                                 s_access = ASR::accessType::Private;
+                                if (current_scope->asr_owner != nullptr &&
+                                        ASR::is_a<ASR::symbol_t>(*current_scope->asr_owner) &&
+                                        ASR::is_a<ASR::Module_t>(*ASR::down_cast<ASR::symbol_t>(current_scope->asr_owner))) {
+                                    assgnd_access[sym] = ASR::accessType::Private;
+                                }
                             } else if (sa->m_attr == AST::simple_attributeType
                                     ::AttrPublic) {
                                 s_access = ASR::accessType::Public;
+                                if (current_scope->asr_owner != nullptr &&
+                                        ASR::is_a<ASR::symbol_t>(*current_scope->asr_owner) &&
+                                        ASR::is_a<ASR::Module_t>(*ASR::down_cast<ASR::symbol_t>(current_scope->asr_owner))) {
+                                    assgnd_access[sym] = ASR::accessType::Public;
+                                }
                             } else if (sa->m_attr == AST::simple_attributeType
                                     ::AttrSave) {
                                 storage_type = ASR::storage_typeType::Save;

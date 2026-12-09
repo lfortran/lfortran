@@ -1281,6 +1281,29 @@ public:
                 } else {
                     st->m_access = dflt_access;
                 }
+            } else if (ASR::is_a<ASR::Variable_t>(*item.second)) {
+                // A variable or parameter may precede a `public :: v` or
+                // default `private` statement in the specification part.
+                ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(item.second);
+                if (assgnd_access.count(item.first)) {
+                    v->m_access = assgnd_access[item.first];
+                } else if (v->m_access != ASR::accessType::Private) {
+                    v->m_access = dflt_access;
+                }
+            } else if (ASR::is_a<ASR::Function_t>(*item.second)) {
+                ASR::Function_t *f = ASR::down_cast<ASR::Function_t>(item.second);
+                if (assgnd_access.count(item.first)) {
+                    f->m_access = assgnd_access[item.first];
+                } else if (f->m_access != ASR::accessType::Private) {
+                    f->m_access = dflt_access;
+                }
+            } else if (ASR::is_a<ASR::Enum_t>(*item.second)) {
+                ASR::Enum_t *en = ASR::down_cast<ASR::Enum_t>(item.second);
+                if (assgnd_access.count(item.first)) {
+                    en->m_access = assgnd_access[item.first];
+                } else if (en->m_access != ASR::accessType::Private) {
+                    en->m_access = dflt_access;
+                }
             }
         }
         for (auto &name : module_instantiated_symbols) {
