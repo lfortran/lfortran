@@ -9218,7 +9218,7 @@ public:
                 }
                 init_value = llvm::ConstantStruct::get(
                     llvm::cast<llvm::StructType>(string_descriptor),
-                    {llvm::ConstantPointerNull::get(llvm::Type::getInt8PtrTy(context)),
+                    {llvm::ConstantPointerNull::get(character_type),
                      llvm::ConstantInt::get(context, llvm::APInt(64, len))});
             }
             if (!external) {
