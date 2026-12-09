@@ -1688,6 +1688,11 @@ class CaffeineTests(unittest.TestCase):
             "elif name == 'micromamba':\n"
             "    tool = 'fpm' if any(a.startswith('fpm=') for a in args) else 'mpifort'\n"
             "    (Path(os.environ['HOME']) / (tool + '-installed')).touch()\n"
+            "elif name == 'cmake':\n"
+            "    if args[:2] == ['--build', 'build_coarray_runtime']:\n"
+            "        out = Path('build_coarray_runtime')\n"
+            "        out.mkdir(exist_ok=True)\n"
+            "        (out / 'liblfortran_runtime.so').write_text('')\n"
             "elif name == 'cafrun': print('Error: OSC UCX component priority\\n')\n"
             "elif name == 'sed': sys.stdout.write(sys.stdin.read())\n"
         )
@@ -1731,6 +1736,12 @@ class CaffeineTests(unittest.TestCase):
         smoke = next(call for call in calls if call["command"] == "make")
         self.assertEqual(smoke["args"], ["-C", "caffeine/app", "prif"])
         self.assertLess(calls.index(unit[0]), calls.index(smoke))
+        runtime_cfg = next(
+            call for call in calls
+            if call["command"] == "cmake" and "build_coarray_runtime" in call["args"]
+            and "-S" in call["args"]
+        )
+        self.assertIn("-DWITH_COARRAY=yes", runtime_cfg["args"])
         compiles = [call for call in calls if call["key"] == "lfortran"]
         self.assertEqual(len(compiles), 3)
         for call, name in zip(compiles, ("coarrays_03", "coarrays_51", "coarrays_11")):
@@ -1738,6 +1749,8 @@ class CaffeineTests(unittest.TestCase):
             self.assertIn("--verify-all-passes", call["args"])
             self.assertIn("--coarray=true", call["args"])
             self.assertNotIn("--smoke", call["args"])
+            self.assertNotIn("-lcaffeine", call["args"])
+            self.assertNotIn("-lgasnet-smp-seq", call["args"])
         self.assertIn("integration_tests/coarrays_51_m.f90", compiles[1]["args"])
         self.assertIn("--separate-compilation", compiles[1]["args"])
         runs = [call["args"] for call in calls if call["command"] == "gasnetrun_smp"]
@@ -1758,7 +1771,9 @@ class CaffeineTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assert_capability_coverage(calls, default_images="3")
         self.assertFalse({call["command"] for call in calls} &
-                         {"micromamba", "mpifort", "cmake", "caf", "cafrun", "pixi"})
+                         {"micromamba", "mpifort", "caf", "cafrun", "pixi"})
+        self.assertFalse(any(call["command"] == "cmake" and "OpenCoarrays" in call["args"]
+                             for call in calls))
         self.assertTrue((sentinel / "unowned").exists())
         self.assertIn("unchanged", result.stdout + result.stderr)
 
@@ -1779,7 +1794,8 @@ class CaffeineTests(unittest.TestCase):
                                   call["args"] != ["--version"]],
                                  [["-np", "2", "./coarrays_03_gf.out"],
                                   ["-np", "4", "./coarrays_51_gf.out"]])
-                self.assertTrue(any(call["command"] == "cmake" for call in calls))
+                self.assertTrue(any(call["command"] == "cmake" and "OpenCoarrays" in call["args"]
+                                    for call in calls))
                 self.assertFalse((self.directory / "OpenCoarrays").exists())
 
     def test_macos_still_runs_unit_and_capability_tests_without_opencoarrays(self):
@@ -1789,7 +1805,9 @@ class CaffeineTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assert_capability_coverage(calls, cc=cc, cxx=cxx)
         self.assertFalse({call["command"] for call in calls} &
-                         {"mpifort", "cmake", "caf", "cafrun", "pixi"})
+                         {"mpifort", "caf", "cafrun", "pixi"})
+        self.assertFalse(any(call["command"] == "cmake" and "OpenCoarrays" in call["args"]
+                             for call in calls))
 
     def test_missing_fpm_fails_before_unit_tests(self):
         result, calls = self.run_caffeine(CI_FPM_PRESENT="false")
@@ -1805,8 +1823,8 @@ class CaffeineTests(unittest.TestCase):
                 )
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assert_capability_coverage(calls)
-                reference = [call for call in calls if call["command"] in
-                             ("mpifort", "cmake", "caf", "cafrun")]
+                reference = [call for call in calls if call["command"] in ("mpifort", "caf", "cafrun") or
+                             (call["command"] == "cmake" and "build_coarray_runtime" not in call["args"])]
                 self.assertTrue(reference)
                 for call in reference:
                     self.assertEqual(call["reference"], "coarray-reference", call)
