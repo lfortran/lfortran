@@ -2516,6 +2516,38 @@ namespace ImageIndex {
                 "cannot both be present", loc);
             return nullptr;
         }
+        // IMAGE_INDEX (COARRAY, SUB, TEAM) and IMAGE_INDEX (COARRAY, SUB,
+        // TEAM_NUMBER) are told apart by the type of the third argument, so a
+        // positional integer third argument is `team_number`.
+        if (team && is_integer(*expr_type(team))) {
+            team_number = team;
+            team = nullptr;
+        }
+        if (team) {
+            ASR::ttype_t *team_type = expr_type(team);
+            ASR::symbol_t *team_decl = (is_struct(*team_type) && !is_array(team_type))
+                ? get_struct_sym_from_struct_expr(team) : nullptr;
+            if (team_decl == nullptr || !is_iso_fortran_env_team_type_symbol(
+                    symbol_parent_symtab(team_decl), team_decl)) {
+                append_error(diag, "`team` argument of `image_index` must be a "
+                    "scalar of type `team_type`", loc);
+                return nullptr;
+            }
+        }
+        if (team_number) {
+            ASR::ttype_t *team_number_type = expr_type(team_number);
+            if (!is_integer(*team_number_type) || is_array(team_number_type)) {
+                append_error(diag, "`team_number` argument of `image_index` must be "
+                    "an integer scalar", loc);
+                return nullptr;
+            }
+            // PRIF takes the team number as integer(c_int64_t)
+            if (extract_kind_from_ttype_t(team_number_type) != 8) {
+                team_number = EXPR(make_Cast_t_value(al, loc, team_number,
+                    ASR::cast_kindType::IntegerToInteger,
+                    TYPE(ASR::make_Integer_t(al, loc, 8))));
+            }
+        }
         int64_t corank = ASRUtils::expr_corank(args[0]);
         if (corank == 0) {
             append_error(diag, "`coarray` argument of `image_index` must be a coarray", loc);
