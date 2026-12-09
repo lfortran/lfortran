@@ -3429,7 +3429,8 @@ namespace LCompilers {
         ASR::String_t* str, std::string initial_data, bool is_const, std::string name,
         llvm::GlobalValue::LinkageTypes linkage,
         std::string data_name,
-        bool is_allocatable_or_pointer){
+        bool is_allocatable_or_pointer,
+        bool is_external_data){
         if (data_name.empty()) {
             data_name = name + "_data";
         }
@@ -3463,37 +3464,43 @@ namespace LCompilers {
                     int kind = checked_integer_cast<int>(str->m_kind);
                     // Type -> [len * kind x i8]
                     llvm::ArrayType *char_array_type = llvm::ArrayType::get(llvm::Type::getInt8Ty(context), len * kind);
-                    // [len * kind x i8] c "DATA HERE"
-                    llvm::Constant* const_data_as_array {};
-                    {
-                        std::string initial_data_padded = std::string(initial_data);
-                        if (kind == 1) {
-                            initial_data_padded.resize(len, ' ');
-                            const_data_as_array = llvm::ConstantDataArray::getString(context, initial_data_padded, false);
-                        } else if (kind == 2 || kind == 4) {
-                            std::vector<uint8_t> bytes = LCompilers::utf8_to_unicode_bytes(initial_data_padded, kind);
-                            size_t orig_count = bytes.size() / kind;
-                            bytes.resize(len * kind, 0x00);
-                            // Pad remaining slots with space character (0x20)
-                            for (size_t idx = orig_count; idx < (size_t)len; ++idx) {
-                                bytes[idx * kind] = 0x20; // space
-                                for (int b = 1; b < kind; ++b) bytes[idx * kind + b] = 0x00;
+                    llvm::Constant *global_string_as_array = nullptr;
+                    if (is_external_data) {
+                        global_string_as_array = module->getOrInsertGlobal(
+                            data_name, char_array_type);
+                    } else {
+                        // [len * kind x i8] c "DATA HERE"
+                        llvm::Constant* const_data_as_array {};
+                        {
+                            std::string initial_data_padded = std::string(initial_data);
+                            if (kind == 1) {
+                                initial_data_padded.resize(len, ' ');
+                                const_data_as_array = llvm::ConstantDataArray::getString(context, initial_data_padded, false);
+                            } else if (kind == 2 || kind == 4) {
+                                std::vector<uint8_t> bytes = LCompilers::utf8_to_unicode_bytes(initial_data_padded, kind);
+                                size_t orig_count = bytes.size() / kind;
+                                bytes.resize(len * kind, 0x00);
+                                // Pad remaining slots with space character (0x20)
+                                for (size_t idx = orig_count; idx < (size_t)len; ++idx) {
+                                    bytes[idx * kind] = 0x20; // space
+                                    for (int b = 1; b < kind; ++b) bytes[idx * kind + b] = 0x00;
+                                }
+                                const_data_as_array = llvm::ConstantDataArray::get(context, bytes);
+                            } else {
+                                initial_data_padded.resize(len * kind, ' ');
+                                const_data_as_array = llvm::ConstantDataArray::getString(context, initial_data_padded, false);
                             }
-                            const_data_as_array = llvm::ConstantDataArray::get(context, bytes);
-                        } else {
-                            initial_data_padded.resize(len * kind, ' ');
-                            const_data_as_array = llvm::ConstantDataArray::getString(context, initial_data_padded, false);
                         }
+                        // global [len * kind x i8] c "DATA HERE"
+                        global_string_as_array = new llvm::GlobalVariable(
+                            *module,
+                            char_array_type,
+                            is_const,
+                            linkage,
+                            const_data_as_array,
+                            data_name
+                        );
                     }
-                    // global [len * kind x i8] c "DATA HERE"
-                    llvm::GlobalVariable *global_string_as_array = new llvm::GlobalVariable(
-                        *module,
-                        char_array_type,
-                        is_const,
-                        linkage,
-                        const_data_as_array,
-                        data_name
-                    );
                     llvm::Value *zero_const = llvm::ConstantInt::get(llvm::Type::getInt32Ty(context), 0);
                     // i8* getelementptr inbounds ( global [len * kind x i8] c "DATA HERE", i32 0, i32 0)
                     llvm::Constant *char_ptr = llvm::ConstantExpr::getInBoundsGetElementPtr(
@@ -3516,7 +3523,7 @@ namespace LCompilers {
                 llvm::GlobalVariable* global_string_desc = new llvm::GlobalVariable(
                         *module,
                         string_descriptor, false,
-                        linkage,
+                        is_external_data ? llvm::GlobalValue::PrivateLinkage : linkage,
                         string_descriptor_constant,
                         name);
                 return global_string_desc;
@@ -3532,7 +3539,8 @@ namespace LCompilers {
 llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
     Allocator& /*al*/, ASR::Array_t* array_t, 
     ASR::ArrayConstant_t* arrayConst_t, std::string name,
-    std::string data_name, llvm::GlobalValue::LinkageTypes data_linkage)
+    std::string data_name, llvm::GlobalValue::LinkageTypes data_linkage,
+    bool is_external_data)
 {
     LCOMPILERS_ASSERT(array_t->m_physical_type == ASR::PointerArray)
 
@@ -3556,35 +3564,41 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
             break;
         }
         case ASR::ExpressionLength: {
-            std::string sequence("");
-            if (arrayConst_t) {
-                ASR::String_t* literal_elem_string =
-                    ASRUtils::get_string_type(arrayConst_t->m_type);
-                int64_t literal_elem_len = 0;
-                ASRUtils::extract_value(literal_elem_string->m_len, literal_elem_len);
-                const char* raw = (const char*)arrayConst_t->m_data;
-                sequence.reserve(total_len);
-                int64_t copy_len = std::min(literal_elem_len, elem_len);
-                for (int64_t i = 0; i < num_elements; i++) {
-                    sequence.append(raw + i * literal_elem_len, copy_len);
-                    if (copy_len < elem_len) {
-                        sequence.append(elem_len - copy_len, ' ');
+            llvm::ArrayType *char_array_type = llvm::ArrayType::get(llvm::Type::getInt8Ty(context), total_len);
+            llvm::Constant *global_string_as_array = nullptr;
+            if (is_external_data) {
+                global_string_as_array = module->getOrInsertGlobal(
+                    data_name, char_array_type);
+            } else {
+                std::string sequence("");
+                if (arrayConst_t) {
+                    ASR::String_t* literal_elem_string =
+                        ASRUtils::get_string_type(arrayConst_t->m_type);
+                    int64_t literal_elem_len = 0;
+                    ASRUtils::extract_value(literal_elem_string->m_len, literal_elem_len);
+                    const char* raw = (const char*)arrayConst_t->m_data;
+                    sequence.reserve(total_len);
+                    int64_t copy_len = std::min(literal_elem_len, elem_len);
+                    for (int64_t i = 0; i < num_elements; i++) {
+                        sequence.append(raw + i * literal_elem_len, copy_len);
+                        if (copy_len < elem_len) {
+                            sequence.append(elem_len - copy_len, ' ');
+                        }
                     }
                 }
+                sequence.resize(total_len, ' '); 
+
+                // A common symbol must be zero initialized
+                llvm::Constant *const_data_as_array =
+                    data_linkage == llvm::GlobalValue::CommonLinkage
+                        ? llvm::ConstantAggregateZero::get(char_array_type)
+                        : llvm::ConstantDataArray::getString(context, sequence, false);
+
+                global_string_as_array = new llvm::GlobalVariable(
+                    *module, char_array_type, false, 
+                    data_linkage, const_data_as_array, data_name
+                );
             }
-            sequence.resize(total_len, ' '); 
-
-            llvm::ArrayType *char_array_type = llvm::ArrayType::get(llvm::Type::getInt8Ty(context), total_len);
-            // A common symbol must be zero initialized
-            llvm::Constant *const_data_as_array =
-                data_linkage == llvm::GlobalValue::CommonLinkage
-                    ? llvm::ConstantAggregateZero::get(char_array_type)
-                    : llvm::ConstantDataArray::getString(context, sequence, false);
-
-            llvm::GlobalVariable *global_string_as_array = new llvm::GlobalVariable(
-                *module, char_array_type, false, 
-                data_linkage, const_data_as_array, data_name
-            );
 
             llvm::Value *zero_const = llvm::ConstantInt::get(llvm::Type::getInt32Ty(context), 0);
             string_constant = llvm::ConstantExpr::getInBoundsGetElementPtr(

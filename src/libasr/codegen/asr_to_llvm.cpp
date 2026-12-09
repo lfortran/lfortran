@@ -8816,6 +8816,30 @@ public:
         return x.m_abi == ASR::abiType::ExternalUndefined;
     }
 
+    // A global owned by a non-intrinsic module whose own object file already
+    // defines it (see ASRUtils::is_module_defined_separately). Non-bind(c)
+    // globals in such a module have their ABI rewritten to ExternalUndefined
+    // by SymbolTable::mark_all_variables_external, whereas bind(c) globals
+    // keep BindC for their C name and layout, so check their owning module.
+    bool is_separately_defined_module_global(const ASR::Variable_t &x) const {
+        if (x.m_parent_symtab == nullptr
+                || x.m_parent_symtab->asr_owner == nullptr
+                || !ASR::is_a<ASR::symbol_t>(*x.m_parent_symtab->asr_owner)) {
+            return false;
+        }
+        ASR::symbol_t *owner = ASR::down_cast<ASR::symbol_t>(
+            x.m_parent_symtab->asr_owner);
+        if (!ASR::is_a<ASR::Module_t>(*owner)) {
+            return false;
+        }
+        const ASR::Module_t *mod = ASR::down_cast<ASR::Module_t>(owner);
+        if (mod->m_intrinsic || startswith(mod->m_name, "lfortran_intrinsic")) {
+            return false;
+        }
+        return ASRUtils::is_module_defined_separately(
+            *mod, compiler_options.separate_compilation);
+    }
+
     void visit_Variable(const ASR::Variable_t &x) {
         if (x.m_value && x.m_storage == ASR::storage_typeType::Parameter) {
             this->visit_expr_wrapper(x.m_value, true);
@@ -8836,10 +8860,12 @@ public:
             || x.m_abi == ASR::abiType::ExternalUndefined);
         bool external = (x.m_abi != ASR::abiType::Source);
         // BindC variables defined in this module (intent local) are
-        // definitions, not external declarations
+        // definitions, not external declarations, unless their module is
+        // defined in another translation unit or an earlier interactive cell.
         if (x.m_abi == ASR::abiType::BindC &&
                 (x.m_symbolic_value != nullptr || x.m_intent == intent_local)
-                && !is_earlier_cell_global(x)) {
+                && !is_earlier_cell_global(x)
+                && !is_separately_defined_module_global(x)) {
             external = false;
         }
         llvm::Constant* init_value = get_static_pointer_association(x);
@@ -9037,7 +9063,8 @@ public:
                         ASR::down_cast<ASR::Array_t>(x.m_type), value?ASR::down_cast<ASR::ArrayConstant_t>(value):nullptr,
                         llvm_var_name + "__desc", llvm_var_name,
                         needs_common_linkage_for_global(x) ? llvm::GlobalValue::CommonLinkage
-                            : llvm::GlobalValue::ExternalLinkage));
+                            : llvm::GlobalValue::ExternalLinkage,
+                        external));
                 } else if (external) {
                     ptr = module->getOrInsertGlobal(llvm_var_name, llvm_utils->get_StringType(x.m_type));
                 } else {
@@ -9127,7 +9154,17 @@ public:
             ASR::String_t* str = ASRUtils::get_string_type(x.m_type);
             llvm::Value *ptr{};
                 bool is_const = (x.m_storage == ASR::storage_typeType::Parameter);
-                if (!external) {
+                if (x.m_abi == ASR::abiType::BindC && external) {
+                    // For bind(C) char variables, the C-visible symbol is the
+                    // character storage, not the descriptor. Declare the
+                    // storage external and keep a private descriptor pointing
+                    // to it.
+                    ptr = llvm_utils->declare_global_string(str, "",
+                        is_const, llvm_var_name + "__desc",
+                        llvm::GlobalValue::PrivateLinkage, llvm_var_name,
+                        /*is_allocatable_or_pointer=*/false,
+                        /*is_external_data=*/true);
+                } else if (!external) {
                     std::string initial_string_value;
                     if (x.m_symbolic_value) {
                         ASR::StringConstant_t* str_const = ASR::down_cast<ASR::StringConstant_t>(ASRUtils::expr_value(x.m_symbolic_value));
@@ -9153,7 +9190,12 @@ public:
                     }
                     ptr = llvm_utils->declare_global_string(str, initial_string_value,
                         is_const, desc_name, string_linkage, data_name);
-                    if (compiler_options.interactive) {
+                    if (x.m_abi == ASR::abiType::BindC) {
+                        // The descriptor only points at the C-visible storage,
+                        // so it stays private to this translation unit.
+                        llvm::cast<llvm::GlobalVariable>(ptr)->setLinkage(
+                            llvm::GlobalValue::PrivateLinkage);
+                    } else if (compiler_options.interactive) {
                         // Later cells declare the descriptor as an external
                         // global and look it up by name. Its storage can stay
                         // private: only the descriptor points at it.
