@@ -1535,15 +1535,16 @@ class ReplaceFunctionCallWithSubroutineCallVisitor:
                 ASR::Associate_t* associate = ASR::down_cast<ASR::Associate_t>(&xx);
                 value = associate->m_value;
                 target = associate->m_target;
-                // When the target is a concrete type pointer (e.g., type(child), pointer)
-                // but the function returns a class pointer (e.g., class(child), pointer),
-                // we need a temp variable of the function's return type to receive
-                // the class descriptor, then associate the target with the temp's data.
-                ASR::ttype_t* target_type = ASRUtils::type_get_past_allocatable_pointer(
+                // When the target and function result differ in polymorphism
+                // (class -> type or type -> class), return the result into a
+                // temporary of the function's return type and keep the
+                // Associate statement so the polymorphic descriptor (vtable
+                // and data pointer) is updated properly.
+                ASR::ttype_t* target_type = ASRUtils::extract_type(
                     ASRUtils::expr_type(target));
-                ASR::ttype_t* value_type = ASRUtils::type_get_past_allocatable_pointer(
+                ASR::ttype_t* value_type = ASRUtils::extract_type(
                     ASRUtils::expr_type(value));
-                if (!ASRUtils::is_class_type(target_type) &&
+                if (ASRUtils::is_class_type(target_type) !=
                     ASRUtils::is_class_type(value_type)) {
                     use_temp_var_for_return = true;
                 }
