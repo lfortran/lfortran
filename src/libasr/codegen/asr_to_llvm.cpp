@@ -11535,28 +11535,39 @@ public:
             } else if(ASRUtils::is_string_only(v->m_type) &&
                     ASRUtils::is_descriptorString(v->m_type)){
                 if(v->m_storage == ASR::Save || v->m_storage == ASR::Parameter){
-                    if(v->m_storage == ASR::Parameter) {LCOMPILERS_ASSERT(v->m_symbolic_value)}
-                    std::string str_initial_value_string {};
-                    if(v->m_symbolic_value){ // Get initial value if exist.
-                        char* str_inital_value{};
-                        ASRUtils::extract_value(ASRUtils::expr_value(v->m_symbolic_value), str_inital_value);
-                        int kind = checked_integer_cast<int>(ASRUtils::get_string_type(v->m_type)->m_kind);
-                        if (kind > 1 && str_inital_value) {
-                            // For kind>1, logical length != physical byte length
-                            // (UTF-8 multi-byte encoding). Use strlen to read the
-                            // full UTF-8 string without truncation.
-                            str_initial_value_string = std::string(str_inital_value);
-                        } else {
-                            int str_initial_value_len{};
-                            ASRUtils::extract_value(ASRUtils::expr_value(
-                                ASRUtils::get_string_type(ASRUtils::expr_type(v->m_symbolic_value))->m_len),
-                                str_initial_value_len);
-                            str_initial_value_string = std::string(str_inital_value, str_initial_value_len);
+                    if (ASRUtils::is_allocatable_or_pointer(v->m_type)) {
+                        std::string parent_function_name = save_variable_global_prefix(x);
+                        std::string global_name = parent_function_name + "." + v->m_name;
+                        ptr = module->getOrInsertGlobal(global_name, string_descriptor);
+                        llvm::GlobalVariable *gptr = module->getNamedGlobal(global_name);
+                        gptr->setLinkage(llvm::GlobalValue::InternalLinkage);
+                        gptr->setInitializer(llvm::Constant::getNullValue(string_descriptor));
+                    } else {
+                        if(v->m_storage == ASR::Parameter) {LCOMPILERS_ASSERT(v->m_symbolic_value)}
+                        std::string str_initial_value_string {};
+                        if(v->m_symbolic_value){ // Get initial value if exist.
+                            char* str_inital_value{};
+                            ASRUtils::extract_value(ASRUtils::expr_value(v->m_symbolic_value), str_inital_value);
+                            if (str_inital_value) {
+                                int kind = checked_integer_cast<int>(ASRUtils::get_string_type(v->m_type)->m_kind);
+                                if (kind > 1) {
+                                    // For kind>1, logical length != physical byte length
+                                    // (UTF-8 multi-byte encoding). Use strlen to read the
+                                    // full UTF-8 string without truncation.
+                                    str_initial_value_string = std::string(str_inital_value);
+                                } else {
+                                    int str_initial_value_len{};
+                                    ASRUtils::extract_value(ASRUtils::expr_value(
+                                        ASRUtils::get_string_type(ASRUtils::expr_type(v->m_symbolic_value))->m_len),
+                                        str_initial_value_len);
+                                    str_initial_value_string = std::string(str_inital_value, str_initial_value_len);
+                                }
+                            }
                         }
+                        ptr = llvm_utils->declare_global_string(ASRUtils::get_string_type(v->m_type),
+                                str_initial_value_string, false,
+                                v->m_name);
                     }
-                    ptr = llvm_utils->declare_global_string(ASRUtils::get_string_type(v->m_type),
-                            str_initial_value_string, false,
-                            v->m_name);
                     // Free a procedure/block SAVE deferred-length allocatable
                     // string at program exit when detecting leaks, as with
                     // save struct variables and save allocatable arrays.
