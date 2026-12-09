@@ -45,10 +45,10 @@ associate_block_start:                            ; preds = %.entry
   %9 = load float, float* %y, align 4
   %10 = fmul float %9, 2.000000e+00
   %11 = fadd float %8, %10
-  %12 = fneg float %11
-  %13 = load float, float* %theta, align 4
-  %14 = call float @llvm.cos.f32(float %13)
-  %15 = fmul float %12, %14
+  %12 = load float, float* %theta, align 4
+  %13 = call float @llvm.cos.f32(float %12)
+  %14 = fmul float %11, %13
+  %15 = fneg float %14
   store float %15, float* %z, align 4
   store float* %myreal, float** %v, align 8
   %16 = load float, float* %a, align 4

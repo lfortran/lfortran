@@ -360,6 +360,10 @@ namespace LCompilers {
                 // explicit-shape array are fixed on entry here, before any
                 // pass below copies its type or sizes a temporary from it.
                 {"function_call_in_declaration"},
+                // With --fast, drop dead compile-time branches and side-effect-free
+                // calls to empty subroutines before lowering passes materialize
+                // temporaries, return slots, or split call-site arguments.
+                {"dead_code_removal", RunFast},
                 // Each defined output procedure that a formatted output
                 // statement uses gets a callback with the fixed interface
                 // the runtime formatter calls, lowered by the passes below

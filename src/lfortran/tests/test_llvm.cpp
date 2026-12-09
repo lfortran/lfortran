@@ -12676,6 +12676,100 @@ end module avail_ext_caller_mod
     }
     std::remove("avail_ext_test_mod.mod");
 }
+
+TEST_CASE("--fast optimizes out dead assertions and no-op calls") {
+    const char *src = R"(
+module dead_assert_test_mod
+    implicit none
+    logical, parameter :: DEBUG = .false.
+contains
+    pure subroutine assert_mod(condition, message)
+        logical, intent(in) :: condition
+        character(len=*), intent(in) :: message
+        if (DEBUG) then
+            if (.not. condition) then
+                error stop "***" // new_line("a") // "ASSERTION FAILED. " // message
+            end if
+        end if
+    end subroutine assert_mod
+
+    subroutine driver(s, c)
+        character(len=*), intent(in) :: s
+        logical, intent(in) :: c
+        call assert_local(.false., "debug mode")
+        call assert_local(.false., "hello " // s)
+        if (c) call assert_local(.false., "guarded " // s)
+        call assert_mod(.false., "mod " // s)
+        if (c) call assert_mod(.false., "guarded mod " // s)
+        if (DEBUG) then
+            error stop "inline " // s
+        end if
+    contains
+        pure subroutine assert_local(condition, message)
+            logical, intent(in) :: condition
+            character(len=*), intent(in) :: message
+            if (DEBUG) then
+                if (.not. condition) then
+                    error stop "LOCAL: " // message
+                end if
+            end if
+        end subroutine assert_local
+    end subroutine driver
+end module dead_assert_test_mod
+)";
+
+    Allocator al(64 * 1024 * 1024);
+    LCompilers::diag::Diagnostics diagnostics;
+    CompilerOptions co;
+    co.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
+    co.platform = LCompilers::get_platform();
+    co.po.fast = true;
+    LCompilers::LocationManager lm;
+    LCompilers::LocationManager::FileLocations fl;
+    fl.in_filename = "test_dead_assert.f90";
+    lm.files.push_back(fl);
+    lm.file_ends.push_back(LCompilers::LFortran::source_offset(std::strlen(src)));
+    LCompilers::LFortran::AST::TranslationUnit_t* ast = TRY(
+        LCompilers::LFortran::parse(al, src, diagnostics, co));
+    LCompilers::ASR::TranslationUnit_t* asr = TRY(
+        LCompilers::LFortran::ast_to_asr(al, *ast, diagnostics, nullptr,
+            false, co, lm));
+    LCompilers::LLVMEvaluator e(co);
+    LCompilers::PassManager lpm;
+    lpm.use_default_passes();
+    LCompilers::Result<std::unique_ptr<LCompilers::LLVMModule>> res =
+        LCompilers::asr_to_llvm(*asr, diagnostics, e.get_context(),
+            e.get_target_config(), al, lpm, co, "", "", "", lm);
+    REQUIRE(res.ok);
+
+    e.opt(*res.result->m_m);
+
+    llvm::Function *driver_fn = nullptr;
+    for (llvm::Function &f : *res.result->m_m) {
+        if (f.getName().str().find("driver") != std::string::npos) {
+            driver_fn = &f;
+            break;
+        }
+    }
+    REQUIRE(driver_fn != nullptr);
+    std::vector<std::string> residual_calls;
+    for (llvm::BasicBlock &bb : *driver_fn) {
+        for (llvm::Instruction &inst : bb) {
+            auto *call = llvm::dyn_cast<llvm::CallInst>(&inst);
+            if (!call || !call->getCalledFunction()) continue;
+            std::string cname = call->getCalledFunction()->getName().str();
+            if (cname.find("assert") != std::string::npos ||
+                cname.find("_lfortran_free_alloc") != std::string::npos ||
+                cname.find("_lfortran_get_default_allocator") != std::string::npos ||
+                cname.find("_lfortran_string_malloc") != std::string::npos ||
+                cname.find("_lfortran_strcpy") != std::string::npos ||
+                cname.find("stringconcat") != std::string::npos) {
+                residual_calls.push_back(cname);
+            }
+        }
+    }
+    CHECK(residual_calls.empty());
+}
 #endif // __EMSCRIPTEN__
 
 TEST_CASE("FortranEvaluator a procedure cell allocates a notebook array") {

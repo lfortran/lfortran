@@ -27,6 +27,12 @@
 #if !defined(COMPILE_TO_WASM)
 #include <fenv.h>
 #endif
+#if !defined(COMPILE_TO_WASM) && !defined(__EMSCRIPTEN__)
+#include <locale.h>
+#if defined(__APPLE__)
+#include <xlocale.h>
+#endif
+#endif
 
 #define PI 3.14159265358979323846
 // Enum for float format types to avoid string comparison
@@ -309,12 +315,236 @@ static int input_scan_word(FILE *file, char *word, size_t capacity)
     return 1;
 }
 
+// Locale-independent ("C" LC_NUMERIC) formatting and parsing helpers.
+// Fortran numeric I/O follows Fortran DECIMAL= / DP / DC semantics
+// independently of the process's active C locale (e.g. de_DE.UTF-8).
+#if !defined(_WIN32) && !defined(COMPILE_TO_WASM) && !defined(__EMSCRIPTEN__)
+
+typedef locale_t lf_c_locale_guard_t;
+
+static locale_t lf_get_c_locale(void) {
+    static locale_t c_loc = (locale_t)0;
+    locale_t loc = __atomic_load_n(&c_loc, __ATOMIC_ACQUIRE);
+    if (loc == (locale_t)0) {
+        locale_t created = newlocale(LC_NUMERIC_MASK, "C", (locale_t)0);
+        if (created != (locale_t)0) {
+            locale_t expected = (locale_t)0;
+            if (__atomic_compare_exchange_n(&c_loc, &expected, created,
+                    false, __ATOMIC_RELEASE, __ATOMIC_ACQUIRE)) {
+                loc = created;
+            } else {
+                freelocale(created);
+                loc = expected;
+            }
+        }
+    }
+    return loc;
+}
+
+static inline lf_c_locale_guard_t lf_c_locale_enter(void) {
+    locale_t cloc = lf_get_c_locale();
+    return cloc != (locale_t)0 ? uselocale(cloc) : (locale_t)0;
+}
+
+static inline void lf_c_locale_leave(lf_c_locale_guard_t prev) {
+    if (prev != (locale_t)0) {
+        uselocale(prev);
+    }
+}
+
+static int lf_c_vsnprintf(char *buf, size_t size, const char *fmt, va_list ap) {
+    lf_c_locale_guard_t prev = lf_c_locale_enter();
+    int n = vsnprintf(buf, size, fmt, ap);
+    lf_c_locale_leave(prev);
+    return n;
+}
+
+static int lf_c_vsprintf(char *buf, const char *fmt, va_list ap) {
+    lf_c_locale_guard_t prev = lf_c_locale_enter();
+    int n = vsprintf(buf, fmt, ap);
+    lf_c_locale_leave(prev);
+    return n;
+}
+
+static int lf_c_vsscanf(const char *str, const char *fmt, va_list ap) {
+    lf_c_locale_guard_t prev = lf_c_locale_enter();
+    int n = vsscanf(str, fmt, ap);
+    lf_c_locale_leave(prev);
+    return n;
+}
+
+static int lf_c_vfscanf(FILE *stream, const char *fmt, va_list ap) {
+    lf_c_locale_guard_t prev = lf_c_locale_enter();
+    int n = vfscanf(stream, fmt, ap);
+    lf_c_locale_leave(prev);
+    return n;
+}
+
+static float lf_c_strtof(const char *nptr, char **endptr) {
+    lf_c_locale_guard_t prev = lf_c_locale_enter();
+    float v = strtof(nptr, endptr);
+    lf_c_locale_leave(prev);
+    return v;
+}
+
+static double lf_c_strtod(const char *nptr, char **endptr) {
+    lf_c_locale_guard_t prev = lf_c_locale_enter();
+    double v = strtod(nptr, endptr);
+    lf_c_locale_leave(prev);
+    return v;
+}
+
+static long double lf_c_strtold(const char *nptr, char **endptr) {
+    lf_c_locale_guard_t prev = lf_c_locale_enter();
+    long double v = strtold(nptr, endptr);
+    lf_c_locale_leave(prev);
+    return v;
+}
+
+#elif defined(_WIN32) && (defined(_MSC_VER) || defined(_UCRT))
+
+typedef int lf_c_locale_guard_t;
+
+static _locale_t lf_get_c_locale(void) {
+    static void * volatile c_loc = NULL;
+    void *loc = c_loc;
+    if (loc == NULL) {
+        _locale_t created = _create_locale(LC_NUMERIC, "C");
+        if (created != NULL) {
+            void *prev = InterlockedCompareExchangePointer(&c_loc, (void *)created, NULL);
+            if (prev == NULL) {
+                loc = (void *)created;
+            } else {
+                _free_locale(created);
+                loc = prev;
+            }
+        }
+    }
+    return (_locale_t)loc;
+}
+
+static inline lf_c_locale_guard_t lf_c_locale_enter(void) { return 0; }
+static inline void lf_c_locale_leave(lf_c_locale_guard_t prev) { (void)prev; }
+
+static int lf_c_vsnprintf(char *buf, size_t size, const char *fmt, va_list ap) {
+    _locale_t cloc = lf_get_c_locale();
+    if (cloc == NULL) {
+        return vsnprintf(buf, size, fmt, ap);
+    }
+    if (buf == NULL || size == 0) {
+        return _vscprintf_l(fmt, cloc, ap);
+    }
+    va_list ap_copy;
+    va_copy(ap_copy, ap);
+    int n = _vsnprintf_l(buf, size, fmt, cloc, ap);
+    if (n < 0 || (size_t)n >= size) {
+        buf[size - 1] = '\0';
+        n = _vscprintf_l(fmt, cloc, ap_copy);
+    }
+    va_end(ap_copy);
+    return n;
+}
+
+static int lf_c_vsprintf(char *buf, const char *fmt, va_list ap) {
+    _locale_t cloc = lf_get_c_locale();
+    return cloc != NULL ? _vsprintf_l(buf, fmt, cloc, ap) : vsprintf(buf, fmt, ap);
+}
+
+static int lf_c_vsscanf(const char *str, const char *fmt, va_list ap) {
+    _locale_t cloc = lf_get_c_locale();
+    return cloc != NULL ? _vsscanf_l(str, fmt, cloc, ap) : vsscanf(str, fmt, ap);
+}
+
+static int lf_c_vfscanf(FILE *stream, const char *fmt, va_list ap) {
+    _locale_t cloc = lf_get_c_locale();
+    return cloc != NULL ? _vfscanf_l(stream, fmt, cloc, ap) : vfscanf(stream, fmt, ap);
+}
+
+static float lf_c_strtof(const char *nptr, char **endptr) {
+    _locale_t cloc = lf_get_c_locale();
+    return cloc != NULL ? _strtof_l(nptr, endptr, cloc) : strtof(nptr, endptr);
+}
+
+static double lf_c_strtod(const char *nptr, char **endptr) {
+    _locale_t cloc = lf_get_c_locale();
+    return cloc != NULL ? _strtod_l(nptr, endptr, cloc) : strtod(nptr, endptr);
+}
+
+static long double lf_c_strtold(const char *nptr, char **endptr) {
+    _locale_t cloc = lf_get_c_locale();
+    return cloc != NULL ? _strtold_l(nptr, endptr, cloc) : strtold(nptr, endptr);
+}
+
+#else
+
+typedef int lf_c_locale_guard_t;
+static inline lf_c_locale_guard_t lf_c_locale_enter(void) { return 0; }
+static inline void lf_c_locale_leave(lf_c_locale_guard_t prev) { (void)prev; }
+
+static int lf_c_vsnprintf(char *buf, size_t size, const char *fmt, va_list ap) {
+    return vsnprintf(buf, size, fmt, ap);
+}
+
+static int lf_c_vsprintf(char *buf, const char *fmt, va_list ap) {
+    return vsprintf(buf, fmt, ap);
+}
+
+static int lf_c_vsscanf(const char *str, const char *fmt, va_list ap) {
+    return vsscanf(str, fmt, ap);
+}
+
+static int lf_c_vfscanf(FILE *stream, const char *fmt, va_list ap) {
+    return vfscanf(stream, fmt, ap);
+}
+
+static float lf_c_strtof(const char *nptr, char **endptr) {
+    return strtof(nptr, endptr);
+}
+
+static double lf_c_strtod(const char *nptr, char **endptr) {
+    return strtod(nptr, endptr);
+}
+
+static long double lf_c_strtold(const char *nptr, char **endptr) {
+    return strtold(nptr, endptr);
+}
+
+#endif
+
+static int lf_c_snprintf(char *buf, size_t size, const char *fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    int n = lf_c_vsnprintf(buf, size, fmt, ap);
+    va_end(ap);
+    return n;
+}
+
+static int lf_c_sprintf(char *buf, const char *fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    int n = lf_c_vsprintf(buf, fmt, ap);
+    va_end(ap);
+    return n;
+}
+
+static int lf_c_sscanf(const char *str, const char *fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    int n = lf_c_vsscanf(str, fmt, ap);
+    va_end(ap);
+    return n;
+}
+
+static inline double lf_c_atof(const char *nptr) {
+    return lf_c_strtod(nptr, NULL);
+}
+
 static int input_scan(FILE *file, const char *format, ...)
 {
     va_list args;
     va_start(args, format);
     if (!provided_stdin(file)) {
-        int result = vfscanf(file, format, args);
+        int result = lf_c_vfscanf(file, format, args);
         va_end(args);
         return result;
     }
@@ -331,9 +561,9 @@ static int input_scan(FILE *file, const char *format, ...)
     }
     int used = 0;
     if (strcmp(format, "%f") == 0) {
-        result = sscanf(word, "%f%n", va_arg(args, float *), &used);
+        result = lf_c_sscanf(word, "%f%n", va_arg(args, float *), &used);
     } else if (strcmp(format, "%lf") == 0) {
-        result = sscanf(word, "%lf%n", va_arg(args, double *), &used);
+        result = lf_c_sscanf(word, "%lf%n", va_arg(args, double *), &used);
     } else {
         result = 0;
     }
@@ -1272,12 +1502,12 @@ static inline fmt_real fmt_ext_fma(fmt_real x, fmt_real y, fmt_real z) {
 }
 static inline int fmt_ext_snprintf_f(char* buf, size_t size, bool alt,
                                      int prec, fmt_real val) {
-    return alt ? snprintf(buf, size, "%#.*Lf", prec, val)
-               : snprintf(buf, size, "%.*Lf", prec, val);
+    return alt ? lf_c_snprintf(buf, size, "%#.*Lf", prec, val)
+               : lf_c_snprintf(buf, size, "%.*Lf", prec, val);
 }
 static inline int fmt_ext_snprintf_e(char* buf, size_t size, int prec,
                                      fmt_real val) {
-    return snprintf(buf, size, "%.*Le", prec, val);
+    return lf_c_snprintf(buf, size, "%.*Le", prec, val);
 }
 #else
 typedef double fmt_real;
@@ -1293,12 +1523,12 @@ static inline fmt_real fmt_ext_fma(fmt_real x, fmt_real y, fmt_real z) {
 }
 static inline int fmt_ext_snprintf_f(char* buf, size_t size, bool alt,
                                      int prec, fmt_real val) {
-    return alt ? snprintf(buf, size, "%#.*f", prec, val)
-               : snprintf(buf, size, "%.*f", prec, val);
+    return alt ? lf_c_snprintf(buf, size, "%#.*f", prec, val)
+               : lf_c_snprintf(buf, size, "%.*f", prec, val);
 }
 static inline int fmt_ext_snprintf_e(char* buf, size_t size, int prec,
                                      fmt_real val) {
-    return snprintf(buf, size, "%.*e", prec, val);
+    return lf_c_snprintf(buf, size, "%.*e", prec, val);
 }
 #endif
 
@@ -1354,15 +1584,15 @@ static int fmt_snprintf_f(char* buf, size_t size, bool alt, int prec,
     if (extended) {
         return fmt_ext_snprintf_f(buf, size, alt, prec, val);
     }
-    return alt ? snprintf(buf, size, "%#.*f", prec, (double)val)
-               : snprintf(buf, size, "%.*f", prec, (double)val);
+    return alt ? lf_c_snprintf(buf, size, "%#.*f", prec, (double)val)
+               : lf_c_snprintf(buf, size, "%.*f", prec, (double)val);
 }
 
 // snprintf(buf, size, "%.*e", prec, val)
 static int fmt_snprintf_e(char* buf, size_t size, int prec, fmt_real val,
                           bool extended) {
     return extended ? fmt_ext_snprintf_e(buf, size, prec, val)
-                    : snprintf(buf, size, "%.*e", prec, (double)val);
+                    : lf_c_snprintf(buf, size, "%.*e", prec, (double)val);
 }
 
 static bool should_round_up_digits(const char *digits, int round_pos,
@@ -1726,7 +1956,7 @@ void handle_en(char* format, fmt_real val, bool extended, int scale, char** resu
         // For EN0.0E0, format with 0 decimal digits but keep the decimal point
         char val_str[128];
         fmt_snprintf_f(val_str, sizeof(val_str), true, 0, scaled_val, extended);
-        if (fabs(atof(val_str)) >= 1000.0) {
+        if (fabs(lf_c_atof(val_str)) >= 1000.0) {
             exponent += 3;
             scaled_val = fmt_div_pow10(val, exponent, extended);
             fmt_snprintf_f(val_str, sizeof(val_str), true, 0, scaled_val, extended);
@@ -1746,7 +1976,7 @@ void handle_en(char* format, fmt_real val, bool extended, int scale, char** resu
         
         char val_str[128];
         fmt_snprintf_f(val_str, sizeof(val_str), false, decimal_digits, scaled_val, extended);
-        if (fabs(atof(val_str)) >= 1000.0) {
+        if (fabs(lf_c_atof(val_str)) >= 1000.0) {
             exponent += 3;
             scaled_val = fmt_div_pow10(val, exponent, extended);
             fmt_snprintf_f(val_str, sizeof(val_str), false, decimal_digits, scaled_val, extended);
@@ -4200,6 +4430,12 @@ typedef struct serialization_info{
     int32_t current_dtio_index;
     int64_t current_dtio_bytes;
     char* temp_char_pp; // Dummy container (Should be removed)
+    // True when `current_element_type` is an element of a consecutive-memory
+    // character array (i.e. `array_sizes_stack` had a positive array count on
+    // top when this element was parsed). Recorded when parsing the element
+    // because `move_to_next_element` mutates `array_sizes_stack` for the next
+    // element before calling `move_containing_ptr_next` to advance past this one.
+    bool current_is_string_array_elem;
 } Serialization_Info;
 
 
@@ -4239,10 +4475,7 @@ void set_string_length(Serialization_Info* s_info){
         // Empty arrays have no descriptor to inspect.
         if (!stack_empty(s_info->array_sizes_stack) &&
             get_stack_top(s_info->array_sizes_stack) == 0) return;
-        if (!stack_empty(s_info->array_sizes_stack) &&
-            get_stack_top(s_info->array_sizes_stack) > 0 &&
-            (s_info->current_element_type == CHAR_PTR_TYPE ||
-             s_info->current_element_type == STRING_DESCRIPTOR_TYPE)) return; // Character array has a shared element length.
+        if (s_info->current_is_string_array_elem) return; // Character array has a shared element length.
             ASSERT_MSG(s_info->current_element_type != CHAR_PTR_TYPE,
                     "ICE:%s\n","Not supported -- Can't deduce length for CCHAR");
             s_info->current_arg_info.current_string_len = 
@@ -4321,10 +4554,7 @@ void move_containing_ptr_next(Serialization_Info* s_info){
         16/*FLOAT_128: 16 bytes = 128 bits*/,
         REAL10_SIZE/*FLOAT_80*/,
         0/*DTIO: the size is serialized with each element*/ };
-    if( !stack_empty(s_info->array_sizes_stack) && 
-        (get_stack_top(s_info->array_sizes_stack) > 0) && 
-        (s_info->current_element_type == CHAR_PTR_TYPE ||
-            s_info->current_element_type == STRING_DESCRIPTOR_TYPE)){ // Array of strings (Consecutive memory)
+    if (s_info->current_is_string_array_elem) { // Array of strings (Consecutive memory)
         char* arr_str_ptr = *(char**)s_info->current_arg_info.current_arg;
         s_info->temp_char_pp =  arr_str_ptr + s_info->current_arg_info.current_string_len;
         s_info->current_arg_info.current_arg = (void*)&s_info->temp_char_pp;
@@ -4473,6 +4703,10 @@ void set_current_PrimitiveType(Serialization_Info* s_info){
         error_exit();
         break;
     }
+    s_info->current_is_string_array_elem =
+        !stack_empty(s_info->array_sizes_stack) &&
+        get_stack_top(s_info->array_sizes_stack) > 0 &&
+        (*PrimitiveType == CHAR_PTR_TYPE || *PrimitiveType == STRING_DESCRIPTOR_TYPE);
 }
 
 /*
@@ -4547,6 +4781,7 @@ bool move_to_next_element(struct serialization_info* s_info, bool peek){
                 ASSERT(stack_empty(s_info->array_serialiation_start_index));
                 s_info->current_arg_info.current_arg = va_arg(*s_info->current_arg_info.args, void*);
                 s_info->current_element_type = NONE_TYPE; // Important to set type to none when moving from whole argument to another
+                s_info->current_is_string_array_elem = false;
                 s_info->pending_padding = 0; // Trailing padding of the previous argument.
             } 
         } else if(cur == '\0'){ // End of Serialization.
@@ -4554,6 +4789,7 @@ bool move_to_next_element(struct serialization_info* s_info, bool peek){
                     stack_empty(s_info->array_serialiation_start_index));
             s_info->current_arg_info.current_arg = NULL;
             s_info->current_element_type = NONE_TYPE;
+            s_info->current_is_string_array_elem = false;
             s_info->pending_padding = 0;
             return false;
         } else { // Type
@@ -4584,7 +4820,7 @@ static void format_float_fortran(char* result, float val) {
         return;
     }
     if (abs_val < 0.1f || abs_val >= 1.0e8f) {
-        sprintf(result, "%.8E", val);
+        lf_c_sprintf(result, "%.8E", val);
         return;
     }
 
@@ -4594,7 +4830,7 @@ static void format_float_fortran(char* result, float val) {
     
     char format_str[32];
     sprintf(format_str, "%%.%df", decimal_places);
-    sprintf(result, format_str, val);
+    lf_c_sprintf(result, format_str, val);
 }
 
 static void format_double_fortran(char* result, double val) {
@@ -4614,7 +4850,7 @@ static void format_double_fortran(char* result, double val) {
     }
 
     if (abs_val < 0.1 || abs_val >= 1.0e16) {
-        sprintf(result, "%.16E", val);
+        lf_c_sprintf(result, "%.16E", val);
         char* e_pos = strchr(result, 'E');
         if (e_pos != NULL) {
             char sign = e_pos[1];
@@ -4630,7 +4866,7 @@ static void format_double_fortran(char* result, double val) {
     
     char format_str[32];
     sprintf(format_str, "%%.%df", decimal_places);
-    sprintf(result, format_str, val);
+    lf_c_sprintf(result, format_str, val);
 }
 
 static void format_long_double_fortran(char* result, long double val) {
@@ -4650,7 +4886,7 @@ static void format_long_double_fortran(char* result, long double val) {
     }
 
     if (abs_val < 0.1L || abs_val >= 1.0e20L) {
-        sprintf(result, "%.20LE", val);
+        lf_c_sprintf(result, "%.20LE", val);
         char* e_pos = strchr(result, 'E');
         if (e_pos != NULL) {
             char sign = e_pos[1];
@@ -4666,7 +4902,7 @@ static void format_long_double_fortran(char* result, long double val) {
     
     char format_str[32];
     sprintf(format_str, "%%.%dLf", decimal_places);
-    sprintf(result, format_str, val);
+    lf_c_sprintf(result, format_str, val);
 }
 
 // Pad a formatted real number to a fixed-width field matching Fortran
@@ -5428,6 +5664,7 @@ LFORTRAN_API char* _lcompilers_string_format_fortran(lfortran_allocator_t* al, c
     s_info.current_stop = 0;
     s_info.current_arg_info.args = &args;
     s_info.current_element_type = NONE_TYPE;
+    s_info.current_is_string_array_elem = false;
     s_info.current_arg_info.is_complex = false;
     s_info.current_arg_info.current_string_kind = 1;
     s_info.array_sizes.current_index = 0;
@@ -6666,11 +6903,11 @@ static void runtime_error_buffer_appendf(runtime_error_buffer *buf,
     va_start(args, spec);
     va_list args_copy;
     va_copy(args_copy, args);
-    int needed = vsnprintf(NULL, 0, spec, args_copy);
+    int needed = lf_c_vsnprintf(NULL, 0, spec, args_copy);
     va_end(args_copy);
     if (needed > 0) {
         runtime_error_buffer_reserve(buf, (size_t)needed);
-        vsnprintf(buf->data + buf->len, (size_t)needed + 1, spec, args);
+        lf_c_vsnprintf(buf->data + buf->len, (size_t)needed + 1, spec, args);
         buf->len += (size_t)needed;
     }
     va_end(args);
@@ -8465,6 +8702,68 @@ LFORTRAN_API void _lfortran_strcpy_alloc(
     }
 }
 
+LFORTRAN_API void _lfortran_strcpy_c_alloc(
+    lfortran_allocator_t* al, char** lhs, int64_t lhs_len,
+    bool is_deferred, const char* rhs) {
+    int64_t rhs_len = (rhs != NULL) ? (int64_t)strlen(rhs) : 0;
+    int64_t target_len = is_deferred ? rhs_len : (lhs_len < 0 ? 0 : lhs_len);
+    char* buf = (char*)ALLOCATOR_ALLOC(al, (size_t)(target_len + 1));
+    int64_t copy_len = rhs_len < target_len ? rhs_len : target_len;
+    if (copy_len > 0) {
+        memcpy(buf, rhs, (size_t)copy_len);
+    }
+    if (copy_len < target_len) {
+        memset(buf + copy_len, ' ', (size_t)(target_len - copy_len));
+    }
+    buf[target_len] = '\0';
+    *lhs = buf;
+}
+
+LFORTRAN_API void _lfortran_str_slice_assign_c_alloc(
+    lfortran_allocator_t* al, char** lhs, int64_t lhs_len,
+    int64_t left, int64_t right, const char* rhs) {
+    if (left > right) {
+        return;
+    }
+    if (left < 1) {
+        left = 1;
+    }
+    int64_t cur_len = (*lhs != NULL) ? (int64_t)strlen(*lhs) : 0;
+    int64_t target_len = cur_len;
+    if (*lhs == NULL) {
+        target_len = lhs_len > 0 ? lhs_len : right;
+    } else if (lhs_len > target_len) {
+        target_len = lhs_len;
+    }
+    if (right > target_len) {
+        right = target_len;
+    }
+    if (left > right) {
+        return;
+    }
+    char* buf = (char*)ALLOCATOR_ALLOC(al, (size_t)(target_len + 1));
+    if (*lhs != NULL && cur_len > 0) {
+        int64_t copy_cur = cur_len < target_len ? cur_len : target_len;
+        memcpy(buf, *lhs, (size_t)copy_cur);
+        if (copy_cur < target_len) {
+            memset(buf + copy_cur, ' ', (size_t)(target_len - copy_cur));
+        }
+    } else if (target_len > 0) {
+        memset(buf, ' ', (size_t)target_len);
+    }
+    int64_t slice_len = right - left + 1;
+    int64_t rhs_len = (rhs != NULL) ? (int64_t)strlen(rhs) : 0;
+    int64_t copy_len = rhs_len < slice_len ? rhs_len : slice_len;
+    if (copy_len > 0) {
+        memcpy(buf + (left - 1), rhs, (size_t)copy_len);
+    }
+    if (copy_len < slice_len) {
+        memset(buf + (left - 1) + copy_len, ' ', (size_t)(slice_len - copy_len));
+    }
+    buf[target_len] = '\0';
+    *lhs = buf;
+}
+
 LFORTRAN_API char* _lfortran_str_convert_kind(
     lfortran_allocator_t* al,
     const char* src, int64_t src_len,
@@ -8555,17 +8854,23 @@ LFORTRAN_API int str_compare(char *s1, int64_t s1_len, char *s2, int64_t s2_len)
     return 0;
 }
 
+LFORTRAN_API int _lfortran_str_compare_c(const char *s1, const char *s2) {
+    int64_t s1_len = s1 ? (int64_t)strlen(s1) : 0;
+    int64_t s2_len = s2 ? (int64_t)strlen(s2) : 0;
+    return str_compare((char *)s1, s1_len, (char *)s2, s2_len);
+}
+
 LFORTRAN_API char* _lfortran_float_to_str4_alloc(lfortran_allocator_t* al, float num)
 {
     char* res = (char*)ALLOCATOR_ALLOC(al, 40);
-    sprintf(res, "%f", num);
+    lf_c_sprintf(res, "%f", num);
     return res;
 }
 
 LFORTRAN_API char* _lfortran_float_to_str8_alloc(lfortran_allocator_t* al, double num)
 {
     char* res = (char*)ALLOCATOR_ALLOC(al, 40);
-    sprintf(res, "%f", num);
+    lf_c_sprintf(res, "%f", num);
     return res;
 }
 
@@ -8695,6 +9000,10 @@ LFORTRAN_API char* _lfortran_str_item_alloc(lfortran_allocator_t* al, char* s, i
     return res;
 }
 
+LFORTRAN_API char* _lfortran_str_item_c_alloc(lfortran_allocator_t* al, char* s, int64_t idx) {
+    return _lfortran_str_item_alloc(al, s, s ? (int64_t)strlen(s) : 0, idx);
+}
+
 // Specific For Fortran Strings
 LFORTRAN_API char* _lfortran_str_slice_fortran_alloc(lfortran_allocator_t* al, char* s, int64_t start, int64_t end){
     if( (start<=0) || (end <=0) || (end < start) ){
@@ -8756,6 +9065,13 @@ LFORTRAN_API char* _lfortran_str_slice_alloc(lfortran_allocator_t* al, char* s, 
     }
     dest_char[d_i] = '\0';
     return dest_char;
+}
+
+LFORTRAN_API char* _lfortran_str_slice_c_alloc(lfortran_allocator_t* al, char* s,
+                        int64_t idx1, int64_t idx2, int64_t step,
+                        bool idx1_present, bool idx2_present) {
+    return _lfortran_str_slice_alloc(al, s, s ? (int64_t)strlen(s) : 0,
+                                     idx1, idx2, step, idx1_present, idx2_present);
 }
 
 LFORTRAN_API char* _lfortran_str_slice_assign_alloc(lfortran_allocator_t* al, char* s, int64_t s_len,
@@ -9525,6 +9841,12 @@ struct UNIT_FILE {
     int64_t lf_list_dir_repeat_remaining;
     char *lf_list_dir_repeat_text;
     int64_t lf_list_dir_repeat_len;
+    // The items an unformatted WRITE wrote to a record that a later WRITE of
+    // the same statement completes (see _lfortran_file_write): only the call
+    // that completes the record knows the length its record markers hold.
+    char* unf_write_pending;
+    size_t unf_write_pending_len;
+    size_t unf_write_pending_cap;
     // Child I/O mode (for DTIO: suppress record terminators in child writes).
     int32_t lf_child_io_mode;
     // See file_is_rereadable.
@@ -9609,6 +9931,21 @@ static void terminate_pending_record(struct UNIT_FILE *uf, FILE *filep) {
         (void)!ftruncate(lfortran_fileno(filep), pos);
     }
     pos_nl_reset(uf);
+}
+
+static void unf_write_pending_free(struct UNIT_FILE *uf) {
+    internal_free(uf->unf_write_pending);
+    uf->unf_write_pending = NULL;
+    uf->unf_write_pending_len = 0;
+    uf->unf_write_pending_cap = 0;
+}
+
+// Discard the items of a record that an unformatted WRITE left open, when an
+// error condition terminates the statement or the unit is repositioned, so
+// that they can never become part of a later record.
+static void unf_write_pending_discard(int32_t unit_num) {
+    struct UNIT_FILE *uf = find_unit(unit_num);
+    if (uf) unf_write_pending_free(uf);
 }
 
 static inline void seq_unf_state_reset(struct UNIT_FILE *uf) {
@@ -9869,6 +10206,7 @@ void store_unit_file(int32_t unit_num, char* filename, FILE* filep, bool unit_fi
             unit_to_file[i].rereadable = file_is_rereadable(filep);
             unit_to_file[i].swap_bytes = false;
             unit_to_file[i].pending_record = false;
+            unf_write_pending_free(&unit_to_file[i]);
             seq_unf_state_reset(&unit_to_file[i]);
             list_dir_state_reset(&unit_to_file[i]);
             pos_nl_reset(&unit_to_file[i]);
@@ -9899,6 +10237,9 @@ void store_unit_file(int32_t unit_num, char* filename, FILE* filep, bool unit_fi
     unit_to_file[last_index_used].rereadable = file_is_rereadable(filep);
     unit_to_file[last_index_used].swap_bytes = false;
     unit_to_file[last_index_used].pending_record = false;
+    unit_to_file[last_index_used].unf_write_pending = NULL;
+    unit_to_file[last_index_used].unf_write_pending_len = 0;
+    unit_to_file[last_index_used].unf_write_pending_cap = 0;
     seq_unf_state_reset(&unit_to_file[last_index_used]);
     list_dir_state_reset(&unit_to_file[last_index_used]);
     pos_nl_reset(&unit_to_file[last_index_used]);
@@ -10001,6 +10342,7 @@ void remove_from_unit_to_file(int32_t unit_num) {
         return ;
     }
     list_dir_state_reset(&unit_to_file[index]);
+    unf_write_pending_free(&unit_to_file[index]);
     for( int i = index; i < last_index_used; i++ ) {
         unit_to_file[i] = unit_to_file[i + 1];
     }
@@ -11166,10 +11508,13 @@ _lfortran_open(int32_t unit_num,
             fd = open_read_ahead(f_name_c);
         }
 #endif
-        if (!fd) fd = fopen(f_name_c, access_mode);
+        char fopen_mode[8];
+        snprintf(fopen_mode, sizeof(fopen_mode), "%s%s", access_mode,
+                 unit_file_bin ? "b" : "");
+        if (!fd) fd = fopen(f_name_c, fopen_mode);
         if (!fd && !ini_action && strcmp(access_mode, "r+") == 0
                 && (errno == EACCES || errno == EROFS || errno == EPERM)) {
-            fd = fopen(f_name_c, "r");
+            fd = fopen(f_name_c, unit_file_bin ? "rb" : "r");
             if (fd) {
                 write_access = false;
             }
@@ -11541,7 +11886,7 @@ LFORTRAN_API void _lfortran_inquire(const fchar* f_name_data, int64_t f_name_len
         if (name != NULL) {
             _lfortran_copy_str_and_pad(name, name_len, c_f_name_data, strlen(c_f_name_data), 1);
         }
-        FILE *fp = fopen(c_f_name_data, "r");
+        FILE *fp = fopen(c_f_name_data, "rb");
 
         if (fp != NULL) {
             *exists = true;
@@ -12180,6 +12525,7 @@ LFORTRAN_API void _lfortran_rewind(int32_t unit_num, int32_t* iostat, char* ioms
         }
     }
     terminate_pending_record(find_unit(unit_num), filep);
+    unf_write_pending_discard(unit_num);
     if (fseek(filep, 0, SEEK_SET) != 0) {
         if (iostat != NULL) {
             *iostat = -1;
@@ -12233,6 +12579,7 @@ LFORTRAN_API void _lfortran_endfile(int32_t unit_num, int32_t *iostat, char *iom
         store_unit_file(unit_num, fname, filep, false, 0, true, true, 0, false, 0, 0, 0, 0, 0, 1);
     }
     terminate_pending_record(find_unit(unit_num), filep);
+    unf_write_pending_discard(unit_num);
     fflush(filep);
     long pos = ftell(filep);
     if (pos >= 0) {
@@ -12297,6 +12644,7 @@ LFORTRAN_API void _lfortran_backspace(int32_t unit_num, int32_t *iostat, char *i
     }
 
     terminate_pending_record(find_unit(unit_num), fd);
+    unf_write_pending_discard(unit_num);
     fflush(fd);
     long pos = ftell(fd);
     if (pos <= 0) {
@@ -14279,7 +14627,7 @@ static int parse_fortran_float_token(const char* buffer, float* result, int* con
 
     int inserted_exponent = normalize_fortran_real_token(temp, token_len + 2);
     char* endptr;
-    *result = strtof(temp, &endptr);
+    *result = lf_c_strtof(temp, &endptr);
     if (consumed_chars) {
         int consumed = (int)(endptr - temp);
         if (inserted_exponent && consumed > 0) {
@@ -14303,7 +14651,7 @@ static int parse_fortran_double_token(const char* buffer, double* result, int* c
 
     int inserted_exponent = normalize_fortran_real_token(temp, token_len + 2);
     char* endptr;
-    *result = strtod(temp, &endptr);
+    *result = lf_c_strtod(temp, &endptr);
     if (consumed_chars) {
         int consumed = (int)(endptr - temp);
         if (inserted_exponent && consumed > 0) {
@@ -14464,7 +14812,7 @@ static void read_list_directed_float(float *p, const list_directed_input *in,
         }
 
         char *endptr;
-        *p = strtof(token, &endptr);
+        *p = lf_c_strtof(token, &endptr);
 
         if (*endptr != '\0') {
             if (iostat) { *iostat = 1; return; }
@@ -14589,19 +14937,19 @@ static void read_list_directed_complex_float(struct _lfortran_complex_32 *p,
             *comma = '\0';
             while (isspace((unsigned char)*start)) start++;
             char *endptr_re;
-            p->re = strtof(start, &endptr_re);
+            p->re = lf_c_strtof(start, &endptr_re);
             while (isspace((unsigned char)*endptr_re)) endptr_re++;
             char *im_start = comma + 1;
             while (isspace((unsigned char)*im_start)) im_start++;
             char *endptr_im;
-            p->im = strtof(im_start, &endptr_im);
+            p->im = lf_c_strtof(im_start, &endptr_im);
         } else {
             if (iostat) { *iostat = 1; return; }
             fprintf(stderr, "Error: Invalid complex float format '%s'.\n", buffer);
             error_exit();
         }
     } else {
-        p->re = strtof(buffer, NULL);
+        p->re = lf_c_strtof(buffer, NULL);
         if (input_scan(filep, "%f", &p->im) != 1) {
             if (iostat) { *iostat = input_eof(filep) ? -1 : 1; return; }
             fprintf(stderr, "Error: Failed to read imaginary part of complex float.\n");
@@ -14708,19 +15056,19 @@ static void read_list_directed_complex_double(struct _lfortran_complex_64 *p,
             *comma = '\0';
             while (isspace((unsigned char)*start)) start++;
             char *endptr_re;
-            p->re = strtod(start, &endptr_re);
+            p->re = lf_c_strtod(start, &endptr_re);
             while (isspace((unsigned char)*endptr_re)) endptr_re++;
             char *im_start = comma + 1;
             while (isspace((unsigned char)*im_start)) im_start++;
             char *endptr_im;
-            p->im = strtod(im_start, &endptr_im);
+            p->im = lf_c_strtod(im_start, &endptr_im);
         } else {
             if (iostat) { *iostat = 1; return; }
             fprintf(stderr, "Error: Invalid complex double format '%s'.\n", buffer);
             error_exit();
         }
     } else {
-        p->re = strtod(buffer, NULL);
+        p->re = lf_c_strtod(buffer, NULL);
         if (input_scan(filep, "%lf", &p->im) != 1) {
             if (iostat) { *iostat = input_eof(filep) ? -1 : 1; return; }
             fprintf(stderr, "Error: Failed to read imaginary part of complex double.\n");
@@ -16240,14 +16588,14 @@ static bool parse_real_from_buffer(char* buffer, int field_len,
         return true;
     }
     if (type_code == 16) {
-        long double v10 = strtold(buffer, NULL);
+        long double v10 = lf_c_strtold(buffer, NULL);
         if (total_scale != 0) {
             v10 = v10 / powl(10.0L, (long double)total_scale);
         }
         store_real10_storage(real_ptr, v10);
         return true;
     }
-    double v = strtod(buffer, NULL);
+    double v = lf_c_strtod(buffer, NULL);
     if (total_scale != 0) {
         v = v / pow(10.0, (double)total_scale);
     }
@@ -17746,23 +18094,24 @@ static void process_fmt_items_read(InputSource *inputSource,
             continue;
         }
         bool negative_scale_factor = false;
-        if (fmt_pos < fmt_len && fmt[fmt_pos] == '-') {
-            negative_scale_factor = true;
+        if (fmt_pos < fmt_len && (fmt[fmt_pos] == '-' || fmt[fmt_pos] == '+')) {
+            negative_scale_factor = (fmt[fmt_pos] == '-');
             fmt_pos++;
             repeat_count = 0;
-            bool has_negative_repeat_count = false;
+            bool has_signed_repeat_count = false;
             while (fmt_pos < fmt_len && isdigit((unsigned char)fmt[fmt_pos])) {
-                has_negative_repeat_count = true;
+                has_signed_repeat_count = true;
                 repeat_count = repeat_count * 10 + (fmt[fmt_pos] - '0');
                 fmt_pos++;
             }
-            if (!has_negative_repeat_count) repeat_count = 1;
+            if (!has_signed_repeat_count) repeat_count = 1;
         }
+        if (fmt_pos >= fmt_len) break;
         char spec = toupper(fmt[fmt_pos++]);
         if (spec == 'P') {
             *scale_factor = repeat_count;
             if (negative_scale_factor) *scale_factor = -(*scale_factor);
-            repeat_count = 1;
+            continue;
         }
         
         // DC / DP switch the decimal edit mode from this point in the format
@@ -18381,6 +18730,7 @@ LFORTRAN_API void _lfortran_file_write(int32_t unit_num, int32_t* iostat, const 
     if (filep && !write_access) {
         if (iostat) {
             *iostat = 5003;  // Write not allowed
+            unf_write_pending_discard(unit_num);
             return;
         } else {
             fprintf(stderr, "Runtime Error: Write operation not allowed on unit %d "
@@ -18427,6 +18777,7 @@ LFORTRAN_API void _lfortran_file_write(int32_t unit_num, int32_t* iostat, const 
             if (!filep) {
                 if (iostat) {
                     *iostat = 5004;
+                    unf_write_pending_discard(unit_num);
                     return;
                 } else {
                     fprintf(stderr, "Runtime Error: Cannot open file '%s' for implicit unit %d.\n",
@@ -18440,6 +18791,7 @@ LFORTRAN_API void _lfortran_file_write(int32_t unit_num, int32_t* iostat, const 
         } else {
             if(iostat) {
                 *iostat = 5001;
+                unf_write_pending_discard(unit_num);
                 return;
             } else {
                 fprintf(stderr, "Runtime Error: Format mismatch between "
@@ -18462,12 +18814,17 @@ LFORTRAN_API void _lfortran_file_write(int32_t unit_num, int32_t* iostat, const 
         } data[100];  // support max 100 args
 
         int count = 0;
+        bool continues_record = false;
 
-        // Read (size, element size, ptr) until len == -1. The element size
-        // is the unit of byte swapping (1 for character data).
+        // Read (size, element size, ptr) until len == -1, or -2 for a part
+        // of a record that a later call completes. The element size is the
+        // unit of byte swapping (1 for character data).
         while (1) {
             int32_t len = va_arg(args, int32_t);
-            if (len == -1) break; // sentinel
+            if (len == -1 || len == -2) { // sentinel
+                continues_record = (len == -2);
+                break;
+            }
             int32_t elem_size = va_arg(args, int32_t);
             void* ptr = va_arg(args, void*);
 
@@ -18484,6 +18841,32 @@ LFORTRAN_API void _lfortran_file_write(int32_t unit_num, int32_t* iostat, const 
         va_end(args);
 
         bool swap = unit_swaps_bytes(unit_num);
+        struct UNIT_FILE *uf = find_unit(unit_num);
+        if (continues_record) {
+            // Keep the items until the call that completes the record.
+            size_t needed = uf->unf_write_pending_len + total_size;
+            if (needed > uf->unf_write_pending_cap) {
+                size_t cap = uf->unf_write_pending_cap * 2;
+                if (cap < needed) cap = needed;
+                uf->unf_write_pending = (char*)internal_realloc(
+                    uf->unf_write_pending, cap);
+                uf->unf_write_pending_cap = cap;
+            }
+            for (int i = 0; i < count; i++) {
+                if (data[i].len == 0) continue;
+                char *dest = uf->unf_write_pending + uf->unf_write_pending_len;
+                memcpy(dest, data[i].ptr, data[i].len);
+                if (swap && data[i].elem_size > 1) {
+                    swap_element_bytes(dest, data[i].elem_size,
+                        data[i].len / data[i].elem_size);
+                }
+                uf->unf_write_pending_len += data[i].len;
+            }
+            if (iostat != NULL) *iostat = 0;
+            return;
+        }
+        size_t pending_len = uf->unf_write_pending_len;
+        total_size += pending_len;
         // Write record marker
         int32_t record_marker = (int32_t)total_size;
         if (swap) {
@@ -18493,7 +18876,11 @@ LFORTRAN_API void _lfortran_file_write(int32_t unit_num, int32_t* iostat, const 
             fwrite(&record_marker, sizeof(record_marker), 1, filep);
         }        
         size_t written = 0;
-        // Write all data chunks
+        // Write the items of the earlier parts of the record, then this call's.
+        if (pending_len > 0) {
+            written += fwrite(uf->unf_write_pending, 1, pending_len, filep);
+        }
+        unf_write_pending_free(uf);
         for (int i = 0; i < count; i++) {
             if (swap && data[i].elem_size > 1) {
                 // The data belongs to the program: swap a copy of it.
@@ -19273,7 +19660,7 @@ LFORTRAN_API void _lfortran_string_read_f32(char *str, int64_t len, char *format
             rc = parse_fortran_float_token(buf, f, NULL);
         } else {
             normalize_fortran_real_token(buf, strlen(buf) + 1);
-            rc = sscanf(buf, format, f);
+            rc = lf_c_sscanf(buf, format, f);
         }
     }
     internal_free(buf);
@@ -19328,7 +19715,7 @@ LFORTRAN_API void _lfortran_string_read_f64(char *str, int64_t len, char *format
             rc = parse_fortran_double_token(buf, f, NULL);
         } else {
             normalize_fortran_real_token(buf, strlen(buf) + 1);
-            rc = sscanf(buf, format, f);
+            rc = lf_c_sscanf(buf, format, f);
         }
     }
     internal_free(buf);
@@ -19515,10 +19902,10 @@ LFORTRAN_API void _lfortran_string_read_c32(char *str, int64_t len, char *format
         int skip = 0;
         while (buf[skip] && (buf[skip] == ' ' || buf[skip] == '\t' || buf[skip] == ',')) skip++;
         int n = 0;
-        rc = sscanf(buf + skip, " (%f,%f)%n", &c->re, &c->im, &n);
+        rc = lf_c_sscanf(buf + skip, " (%f,%f)%n", &c->re, &c->im, &n);
         *offset = off + skip + n;
     } else {
-        rc = sscanf(buf, format, &c->re, &c->im);
+        rc = lf_c_sscanf(buf, format, &c->re, &c->im);
     }
     internal_free(buf);
     if (rc != 2) {
@@ -19546,10 +19933,10 @@ LFORTRAN_API void _lfortran_string_read_c64(char *str, int64_t len, char *format
         int skip = 0;
         while (buf[skip] && (buf[skip] == ' ' || buf[skip] == '\t' || buf[skip] == ',')) skip++;
         int n = 0;
-        rc = sscanf(buf + skip, " (%lf,%lf)%n", &c->re, &c->im, &n);
+        rc = lf_c_sscanf(buf + skip, " (%lf,%lf)%n", &c->re, &c->im, &n);
         *offset = off + skip + n;
     } else {
-        rc = sscanf(buf, format, &c->re, &c->im);
+        rc = lf_c_sscanf(buf, format, &c->re, &c->im);
     }
     internal_free(buf);
     if (rc != 2) {
@@ -19687,7 +20074,7 @@ LFORTRAN_API void _lfortran_string_read_f32_array(char *str, int64_t len, char *
         }
         if (pos >= end) break;
         errno = 0;
-        float value = strtof(pos, &next);
+        float value = lf_c_strtof(pos, &next);
         if (next == pos) break;
         arr[count * stride] = value;
         count++;
@@ -19730,7 +20117,7 @@ LFORTRAN_API void _lfortran_string_read_f64_array(char *str, int64_t len, char *
         }
         if (pos >= end) break;
         errno = 0;
-        double value = strtod(pos, &next);
+        double value = lf_c_strtod(pos, &next);
         if (next == pos) break;
         arr[count * stride] = value;
         count++;
@@ -19844,7 +20231,7 @@ LFORTRAN_API void _lfortran_string_read_c32_array(char *str, int64_t len, char *
         }
         int n = 0;
         struct _lfortran_complex_32 *elem = &arr[count * stride];
-        int rc = sscanf(buf + skip, " (%f,%f)%n", &elem->re, &elem->im, &n);
+        int rc = lf_c_sscanf(buf + skip, " (%f,%f)%n", &elem->re, &elem->im, &n);
         internal_free(buf);
         if (rc != 2) {
             break;
@@ -19894,7 +20281,7 @@ LFORTRAN_API void _lfortran_string_read_c64_array(char *str, int64_t len, char *
         }
         int n = 0;
         struct _lfortran_complex_64 *elem = &arr[count * stride];
-        int rc = sscanf(buf + skip, " (%lf,%lf)%n", &elem->re, &elem->im, &n);
+        int rc = lf_c_sscanf(buf + skip, " (%lf,%lf)%n", &elem->re, &elem->im, &n);
         internal_free(buf);
         if (rc != 2) {
             break;
@@ -20025,7 +20412,7 @@ static int string_read_f80_token(const char *s, long double *value, int *consume
     memcpy(temp, s, token_len);
     temp[token_len] = '\0';
     normalize_fortran_real_token(temp, token_len + 2);
-    v = strtold(temp, &endptr);
+    v = lf_c_strtold(temp, &endptr);
     if (endptr == temp || *endptr != '\0') {
         internal_free(temp);
         *consumed = 0;
@@ -21428,12 +21815,12 @@ static void write_nml_value(nml_writer_t *w, const lfortran_nml_item_t *item, in
             break;
 
         case LFORTRAN_NML_REAL4:
-            snprintf(buf, sizeof(buf), "%.7E", *(float*)ptr);
+            lf_c_snprintf(buf, sizeof(buf), "%.7E", *(float*)ptr);
             write_str(w, buf);
             break;
 
         case LFORTRAN_NML_REAL8:
-            snprintf(buf, sizeof(buf), "%.16E", *(double*)ptr);
+            lf_c_snprintf(buf, sizeof(buf), "%.16E", *(double*)ptr);
             write_str(w, buf);
             break;
 
@@ -21454,14 +21841,14 @@ static void write_nml_value(nml_writer_t *w, const lfortran_nml_item_t *item, in
 
         case LFORTRAN_NML_COMPLEX4: {
             struct _lfortran_complex_32 *c = ptr;
-            snprintf(buf, sizeof(buf), "(%.7E,%.7E)", c->re, c->im);
+            lf_c_snprintf(buf, sizeof(buf), "(%.7E,%.7E)", c->re, c->im);
             write_str(w, buf);
             break;
         }
 
         case LFORTRAN_NML_COMPLEX8: {
             struct _lfortran_complex_64 *c = ptr;
-            snprintf(buf, sizeof(buf), "(%.16E,%.16E)", c->re, c->im);
+            lf_c_snprintf(buf, sizeof(buf), "(%.16E,%.16E)", c->re, c->im);
             write_str(w, buf);
             break;
         }
@@ -21972,6 +22359,36 @@ static void to_lowercase(char *str) {
     }
 }
 
+// Helper to split a parenthesized complex namelist token "(re, im)"
+static bool split_nml_complex(const char *value_str, char *re_buf, size_t re_cap,
+                              char *im_buf, size_t im_cap) {
+    const char *start = strchr(value_str, '(');
+    const char *end = strchr(value_str, ')');
+    if (!start || !end || end <= start) return false;
+    const char *re_start = start + 1;
+    const char *comma = strchr(re_start, ',');
+    if (!comma || comma >= end) return false;
+
+    while (re_start < comma && isspace((unsigned char)*re_start)) re_start++;
+    const char *re_end = comma;
+    while (re_end > re_start && isspace((unsigned char)re_end[-1])) re_end--;
+    size_t re_len = (size_t)(re_end - re_start);
+    if (re_len == 0 || re_len >= re_cap) return false;
+    memcpy(re_buf, re_start, re_len);
+    re_buf[re_len] = '\0';
+
+    const char *im_start = comma + 1;
+    while (im_start < end && isspace((unsigned char)*im_start)) im_start++;
+    const char *im_end = end;
+    while (im_end > im_start && isspace((unsigned char)im_end[-1])) im_end--;
+    size_t im_len = (size_t)(im_end - im_start);
+    if (im_len == 0 || im_len >= im_cap) return false;
+    memcpy(im_buf, im_start, im_len);
+    im_buf[im_len] = '\0';
+
+    return true;
+}
+
 // Helper to parse a value into a namelist item
 static void parse_nml_value(const char *value_str, lfortran_nml_item_t *item, int64_t index) {
     void *ptr = (char*)item->data + index * get_item_stride(item);
@@ -21988,12 +22405,24 @@ static void parse_nml_value(const char *value_str, lfortran_nml_item_t *item, in
         case LFORTRAN_NML_INT8:
             *(int64_t*)ptr = (int64_t)atoll(value_str);
             break;
-        case LFORTRAN_NML_REAL4:
-            *(float*)ptr = (float)atof(value_str);
+        case LFORTRAN_NML_REAL4: {
+            float v = 0.0f;
+            if (parse_fortran_float(value_str, &v)) {
+                *(float*)ptr = v;
+            } else {
+                *(float*)ptr = (float)lf_c_atof(value_str);
+            }
             break;
-        case LFORTRAN_NML_REAL8:
-            *(double*)ptr = atof(value_str);
+        }
+        case LFORTRAN_NML_REAL8: {
+            double v = 0.0;
+            if (parse_fortran_double(value_str, &v)) {
+                *(double*)ptr = v;
+            } else {
+                *(double*)ptr = lf_c_atof(value_str);
+            }
             break;
+        }
         case LFORTRAN_NML_LOGICAL1:
         case LFORTRAN_NML_LOGICAL2:
         case LFORTRAN_NML_LOGICAL4:
@@ -22011,12 +22440,30 @@ static void parse_nml_value(const char *value_str, lfortran_nml_item_t *item, in
         }
         case LFORTRAN_NML_COMPLEX4: {
             struct _lfortran_complex_32 *c = (struct _lfortran_complex_32*)ptr;
-            sscanf(value_str, "(%f,%f)", &c->re, &c->im);
+            char re_buf[128], im_buf[128];
+            if (split_nml_complex(value_str, re_buf, sizeof(re_buf),
+                                  im_buf, sizeof(im_buf))) {
+                float re = 0.0f, im = 0.0f;
+                if (parse_fortran_float(re_buf, &re) &&
+                        parse_fortran_float(im_buf, &im)) {
+                    c->re = re;
+                    c->im = im;
+                }
+            }
             break;
         }
         case LFORTRAN_NML_COMPLEX8: {
             struct _lfortran_complex_64 *c = (struct _lfortran_complex_64*)ptr;
-            sscanf(value_str, "(%lf,%lf)", &c->re, &c->im);
+            char re_buf[128], im_buf[128];
+            if (split_nml_complex(value_str, re_buf, sizeof(re_buf),
+                                  im_buf, sizeof(im_buf))) {
+                double re = 0.0, im = 0.0;
+                if (parse_fortran_double(re_buf, &re) &&
+                        parse_fortran_double(im_buf, &im)) {
+                    c->re = re;
+                    c->im = im;
+                }
+            }
             break;
         }
         case LFORTRAN_NML_CHAR: {

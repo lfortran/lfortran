@@ -196,6 +196,10 @@ select `fix-issue` automatically. Do not require the user to repeat these defaul
 - Resolve the complete issue selection, preserving all query filters and
   fetching every page. Record the selected issue numbers once; do not silently
   truncate the batch or keep expanding it as new issues appear.
+- Ignore third-party PRs (open PRs authored by anyone other than the user): do
+  not skip or block an issue, inspect or copy code from them, or take them
+  over. Always create a new fix and fork PR ourselves so we control the LLM
+  model, agent, review, and verification.
 - Use a fresh issue-worker subagent and a separate Git worktree/branch per
   issue, starting from the same fetched upstream `main`. Within each job,
   delegate reproduction, reduction, fixing, and review to fresh phase

@@ -3159,6 +3159,12 @@ public:
     }
 
     void visit_ArrayItem(const ArrayItem_t &x) {
+        if (x.m_type != nullptr) {
+            require_id(!ASRUtils::is_allocatable(x.m_type) &&
+                !ASRUtils::is_pointer(x.m_type),
+                "asr.verify.array_item.allocatable_or_pointer",
+                "ArrayItem::m_type must not be Allocatable or Pointer");
+        }
         require_id(!x.m_in_bounds || !ASRUtils::is_array(x.m_type),
             "asr.verify.array_item.in_bounds_array",
             "only a reference to a single element can be known to be in bounds");
@@ -5412,6 +5418,15 @@ public:
         // unformatted output.
         require(!x.m_is_formatted || x.m_overloaded == nullptr,
             "FileWrite::m_overloaded must be nil for formatted output");
+        // Unformatted output has no record terminator. On an unformatted
+        // FileWrite, `end` can only be the empty string: the statement writes
+        // a part of a record that a later FileWrite to the same unit
+        // completes.
+        require(x.m_is_formatted || x.m_end == nullptr ||
+            (is_a<StringConstant_t>(*x.m_end) &&
+                down_cast<StringConstant_t>(x.m_end)->m_s[0] == '\0'),
+            "FileWrite::m_end of unformatted output must be nil or an empty "
+            "StringConstant");
         if (check_string_format_array_args && !x.m_overloaded && !x.m_nml) {
             verify_transfer_arrays(x.m_unit, x.m_values, x.n_values, false);
         }
@@ -6335,6 +6350,10 @@ public:
 
     void verify_sync_stat_list(const std::string &stmt_name, const Location &loc, ASR::expr_t *stat, ASR::expr_t *errmsg,
             const std::string &stat_name="m_stat", const std::string &errmsg_name="m_errmsg") {
+        // stat/errmsg may reference an ExternalSymbol, which cannot be
+        // dereferenced before externals are resolved (e.g. during modfile
+        // deserialization), so only check their types when check_external is set.
+        if (!check_external) return;
         if (stat) {
             ASR::ttype_t *stat_type = ASRUtils::expr_type(stat);
             require_with_loc(!ASRUtils::is_array(stat_type),
@@ -6364,7 +6383,7 @@ public:
     }
 
     void visit_SyncImages(const SyncImages_t &x) {
-        if (x.m_image_set) {
+        if (check_external && x.m_image_set) {
             ASR::ttype_t *image_set_type = ASRUtils::expr_type(x.m_image_set);
             require(!ASRUtils::is_array(image_set_type) || ASRUtils::extract_n_dims_from_ttype(image_set_type) == 1,
                 "SyncImages::m_image_set must be a scalar");
@@ -6392,18 +6411,20 @@ public:
     }
 
     void visit_FormTeam(const FormTeam_t &x) {
-        ASR::ttype_t *team_number_type = ASRUtils::expr_type(x.m_team_number);
-        require(!ASRUtils::is_array(team_number_type),
-            "FormTeam::m_team_number must be a scalar");
-        require(ASRUtils::is_integer(*team_number_type),
-            "FormTeam::m_team_number must be of integer type");
+        if (check_external) {
+            ASR::ttype_t *team_number_type = ASRUtils::expr_type(x.m_team_number);
+            require(!ASRUtils::is_array(team_number_type),
+                "FormTeam::m_team_number must be a scalar");
+            require(ASRUtils::is_integer(*team_number_type),
+                "FormTeam::m_team_number must be of integer type");
 
-        if (x.m_new_index) {
-            ASR::ttype_t *new_index_type = ASRUtils::expr_type(x.m_new_index);
-            require(!ASRUtils::is_array(new_index_type),
-                "FormTeam::m_new_index must be a scalar");
-            require(ASRUtils::is_integer(*new_index_type),
-                "FormTeam::m_new_index must be of integer type");
+            if (x.m_new_index) {
+                ASR::ttype_t *new_index_type = ASRUtils::expr_type(x.m_new_index);
+                require(!ASRUtils::is_array(new_index_type),
+                    "FormTeam::m_new_index must be a scalar");
+                require(ASRUtils::is_integer(*new_index_type),
+                    "FormTeam::m_new_index must be of integer type");
+            }
         }
         verify_sync_stat_list("FormTeam", x.base.base.loc, x.m_stat, x.m_errmsg);
         BaseWalkVisitor<VerifyVisitor>::visit_FormTeam(x);

@@ -23,9 +23,12 @@ namespace LCompilers {
     void replace_declared_array_inquiries(Allocator &al, ASR::ttype_t *type,
                                 const std::set<ASR::symbol_t*> &arrays);
 
-    // The same in `expr`
-    void replace_declared_array_inquiries(Allocator &al, ASR::expr_t *&expr,
-                                const std::set<ASR::symbol_t*> &arrays);
+    // The same in `expr`. When `replace_function_params` is true, also
+    // replaces inquiries about explicit-shape FunctionParam arrays using
+    // their declared bounds. Returns true if any inquiry was replaced.
+    bool replace_declared_array_inquiries(Allocator &al, ASR::expr_t *&expr,
+                                const std::set<ASR::symbol_t*> &arrays,
+                                bool replace_function_params = false);
 
 } // namespace LCompilers
 

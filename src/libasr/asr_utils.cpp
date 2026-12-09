@@ -1754,7 +1754,8 @@ ASR::Module_t* load_module(Allocator &al, SymbolTable *symtab,
                             const std::function<void (const std::string &, const Location &)> err,
                             LCompilers::LocationManager &lm,
                             bool generate_object_code,
-                            bool load_submodules) {
+                            bool load_submodules,
+                            bool prefer_runtime_dir) {
     LCOMPILERS_ASSERT(symtab);
     // In interactive mode each cell is a TranslationUnit chained to the
     // previous one, so a module declared in an earlier cell lives in a parent
@@ -1771,7 +1772,7 @@ ASR::Module_t* load_module(Allocator &al, SymbolTable *symtab,
         ASRUtils::is_tu_scope(symtab->parent));
     ASR::TranslationUnit_t* mod1 = nullptr;
     Result<ASR::TranslationUnit_t*, ErrorMessage> res
-        = find_and_load_module(al, module_name, *symtab, intrinsic, pass_options, lm);
+        = find_and_load_module(al, module_name, *symtab, intrinsic, pass_options, lm, prefer_runtime_dir);
     std::string error_message = "Module '" + module_name + "' not declared in the current source and the modfile was not found";
     if (res.ok) {
         mod1 = res.result;
@@ -1802,7 +1803,7 @@ ASR::Module_t* load_module(Allocator &al, SymbolTable *symtab,
     mod2->m_symtab->parent = symtab;
     mod2->m_loaded_from_mod = true;
     if ( is_module_defined_separately(*mod2, generate_object_code)
-            && !startswith(mod2->m_name, "lfortran_intrinsic") ) {
+            && !is_header_only_runtime_module(*mod2) ) {
         mod2->m_symtab->mark_all_variables_external(al);
     }
     LCOMPILERS_ASSERT(symtab->resolve_symbol(module_name));
@@ -1861,7 +1862,7 @@ ASR::Module_t* load_module(Allocator &al, SymbolTable *symtab,
                 mod2->m_symtab->parent = symtab;
                 mod2->m_loaded_from_mod = true;
                 if ( is_module_defined_separately(*mod2, generate_object_code)
-                        && !startswith(mod2->m_name, "lfortran_intrinsic") ) {
+                        && !is_header_only_runtime_module(*mod2) ) {
                     mod2->m_symtab->mark_all_variables_external(al);
                 }
                 rerun = true;
@@ -2319,19 +2320,25 @@ static void set_iso_c_binding_target_kinds(Allocator &al,
 Result<ASR::TranslationUnit_t*, ErrorMessage> find_and_load_module(Allocator &al, const std::string &msym,
                                                 SymbolTable &symtab, bool intrinsic,
                                                 LCompilers::PassOptions& pass_options,
-                                                LCompilers::LocationManager &lm) {
+                                                LCompilers::LocationManager &lm,
+                                                bool prefer_runtime_dir) {
     std::filesystem::path runtime_library_dir { pass_options.runtime_library_dir };
     std::filesystem::path filename {msym + ".mod"};
-    std::vector<std::filesystem::path> mod_files_dirs;
+    std::vector<std::pair<std::filesystem::path, bool>> mod_files_dirs;
 
-    mod_files_dirs.push_back( runtime_library_dir );
-    mod_files_dirs.push_back( pass_options.mod_files_dir );
-    mod_files_dirs.insert(mod_files_dirs.end(),
-                          pass_options.include_dirs.begin(),
-                          pass_options.include_dirs.end());
+    if (intrinsic || prefer_runtime_dir) {
+        mod_files_dirs.push_back({runtime_library_dir, true});
+    }
+    mod_files_dirs.push_back({pass_options.mod_files_dir, false});
+    for (const auto &inc : pass_options.include_dirs) {
+        mod_files_dirs.push_back({inc, false});
+    }
+    if (!intrinsic && !prefer_runtime_dir && !runtime_library_dir.empty()) {
+        mod_files_dirs.push_back({runtime_library_dir, true});
+    }
 
     bool found_empty_mod = false;
-    for (auto path : mod_files_dirs) {
+    for (const auto &[path, from_runtime_dir] : mod_files_dirs) {
         std::string modfile;
         std::filesystem::path full_path = path / filename;
         if (read_file(full_path.string(), modfile)) {
@@ -2349,6 +2356,12 @@ Result<ASR::TranslationUnit_t*, ErrorMessage> find_and_load_module(Allocator &al
                             pass_options.c_long_double_kind,
                             pass_options.c_pointer_kind);
                     }
+                } else if (from_runtime_dir) {
+                    // Compiler-provided runtime module (e.g. omp_lib) loaded
+                    // from the runtime library directory without a separate
+                    // object file. Record provenance on the Module node without
+                    // altering its procedures' ABIs (which may be BindC).
+                    extract_module(*asr)->m_intrinsic = true;
                 }
                 return asr;
             } else {
@@ -2359,7 +2372,7 @@ Result<ASR::TranslationUnit_t*, ErrorMessage> find_and_load_module(Allocator &al
 
     if (found_empty_mod) {
         std::string smod_suffix = "@" + msym + ".smod";
-        for (auto &path : mod_files_dirs) {
+        for (const auto &[path, from_runtime_dir] : mod_files_dirs) {
             std::filesystem::path search_dir = path.empty() ? std::filesystem::path(".") : path;
             if (!std::filesystem::is_directory(search_dir)) continue;
             for (auto &entry : std::filesystem::directory_iterator(search_dir)) {
@@ -2374,6 +2387,8 @@ Result<ASR::TranslationUnit_t*, ErrorMessage> find_and_load_module(Allocator &al
                             ASR::TranslationUnit_t* asr = res.result;
                             if (intrinsic) {
                                 set_intrinsic(asr);
+                            } else if (from_runtime_dir) {
+                                extract_module(*asr)->m_intrinsic = true;
                             }
                             return asr;
                         } else {
@@ -5533,7 +5548,9 @@ void mark_modules_as_external(const LCompilers::ASR::TranslationUnit_t &u)
     for (auto &item : u.m_symtab->get_scope()) {
         if (LCompilers::ASR::is_a<LCompilers::ASR::Module_t>(*item.second)) {
             LCompilers::ASR::Module_t *m = LCompilers::ASR::down_cast<LCompilers::ASR::Module_t>(item.second);
-            m->m_symtab->mark_all_variables_external(al);
+            if (!is_header_only_runtime_module(*m)) {
+                m->m_symtab->mark_all_variables_external(al);
+            }
         }
     }
 }
@@ -7636,12 +7653,57 @@ ImpliedDoExpansion expand_implied_do_loop(Allocator &al,
     return append_implied_do_loop_values(al, idl, result, iterations, values);
 }
 
-bool can_wrap_tuple_io_items(ASR::ImpliedDoLoop_t* idl) {
-    if (idl->n_values == 1 && ASR::is_a<ASR::ImpliedDoLoop_t>(*idl->m_values[0])) {
-        return can_wrap_tuple_io_items(ASR::down_cast<ASR::ImpliedDoLoop_t>(idl->m_values[0]));
+static bool implied_do_reuses_var(ASR::ImpliedDoLoop_t* idl,
+        const std::vector<ASR::symbol_t*> &enclosing) {
+    if (ASR::is_a<ASR::Var_t>(*idl->m_var)) {
+        ASR::symbol_t* v = ASR::down_cast<ASR::Var_t>(idl->m_var)->m_v;
+        if (std::find(enclosing.begin(), enclosing.end(), v) != enclosing.end()) {
+            return true;
+        }
+    }
+    for (size_t i = 0; i < idl->n_values; i++) {
+        if (ASR::is_a<ASR::ImpliedDoLoop_t>(*idl->m_values[i]) &&
+                implied_do_reuses_var(
+                    ASR::down_cast<ASR::ImpliedDoLoop_t>(idl->m_values[i]),
+                    enclosing)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool flatten_tuple_io_items(Allocator &al, ASR::ImpliedDoLoop_t* idl,
+        Vec<ASR::expr_t*> &items,
+        const std::vector<ASR::symbol_t*> &enclosing) {
+    std::vector<ASR::symbol_t*> outer_vars = enclosing;
+    if (ASR::is_a<ASR::Var_t>(*idl->m_var)) {
+        outer_vars.push_back(ASR::down_cast<ASR::Var_t>(idl->m_var)->m_v);
     }
     for (size_t i = 0; i < idl->n_values; i++) {
         ASR::expr_t* value = idl->m_values[i];
+        if (ASR::is_a<ASR::ImpliedDoLoop_t>(*value)) {
+            ASR::ImpliedDoLoop_t* nested = ASR::down_cast<ASR::ImpliedDoLoop_t>(value);
+            if (implied_do_reuses_var(nested, outer_vars)) {
+                return false;
+            }
+            Vec<ASR::expr_t*> expanded;
+            expanded.reserve(al, 8);
+            if (expand_implied_do_loop(al, nested, expanded).blocker !=
+                    ImpliedDoExpansionBlocker::None) {
+                return false;
+            }
+            for (size_t j = 0; j < expanded.size(); j++) {
+                items.push_back(al, expanded[j]);
+            }
+        } else {
+            items.push_back(al, value);
+        }
+    }
+    if (items.size() == 0) {
+        return false;
+    }
+    for (size_t i = 0; i < items.size(); i++) {
+        ASR::expr_t* value = items[i];
         if (ASR::is_a<ASR::ImpliedDoLoop_t>(*value) ||
                 ASRUtils::is_array(ASRUtils::expr_type(value))) {
             return false;
@@ -7670,6 +7732,20 @@ bool can_wrap_tuple_io_items(ASR::ImpliedDoLoop_t* idl) {
         }
     }
     return true;
+}
+
+bool can_wrap_tuple_io_items(Allocator &al, ASR::ImpliedDoLoop_t* idl,
+        std::vector<ASR::symbol_t*> enclosing) {
+    if (idl->n_values == 1 && ASR::is_a<ASR::ImpliedDoLoop_t>(*idl->m_values[0])) {
+        if (ASR::is_a<ASR::Var_t>(*idl->m_var)) {
+            enclosing.push_back(ASR::down_cast<ASR::Var_t>(idl->m_var)->m_v);
+        }
+        return can_wrap_tuple_io_items(al,
+            ASR::down_cast<ASR::ImpliedDoLoop_t>(idl->m_values[0]), enclosing);
+    }
+    Vec<ASR::expr_t*> items;
+    items.reserve(al, idl->n_values);
+    return flatten_tuple_io_items(al, idl, items, enclosing);
 }
 
 //Initialize pointer to zero so that it can be initialized in first call to get_instance
@@ -10565,14 +10641,30 @@ int64_t get_fixed_size_of_ArraySection(ASR::ArraySection_t* x) {
     }
     int64_t array_size = 1;
     for (size_t i = 0; i < x->n_args; i++) {
-        if (x->m_args[i].m_left && x->m_args[i].m_right && ASRUtils::is_value_constant(x->m_args[i].m_right) &&
-            ASRUtils::is_value_constant(x->m_args[i].m_left)) {
-            ASR::IntegerConstant_t* start = ASR::down_cast<ASR::IntegerConstant_t>(ASRUtils::expr_value(x->m_args[i].m_left));
-            ASR::IntegerConstant_t* end = ASR::down_cast<ASR::IntegerConstant_t>(ASRUtils::expr_value(x->m_args[i].m_right));
-            array_size = array_size * (end->m_n - start->m_n + 1);
-        } else {
-            return -1;
+        if (x->m_args[i].m_step != nullptr) {
+            int64_t start = 0, end = 0, step = 1;
+            if (x->m_args[i].m_left && x->m_args[i].m_right &&
+                ASRUtils::extract_value(ASRUtils::expr_value(x->m_args[i].m_left), start) &&
+                ASRUtils::extract_value(ASRUtils::expr_value(x->m_args[i].m_right), end) &&
+                ASRUtils::extract_value(ASRUtils::expr_value(x->m_args[i].m_step), step) &&
+                step != 0) {
+                int64_t dim_len = ((step > 0 && start > end) || (step < 0 && start < end))
+                    ? 0
+                    : (end - start) / step + 1;
+                array_size *= dim_len;
+            } else {
+                return -1;
+            }
+        } else if (x->m_args[i].m_right != nullptr &&
+                   ASRUtils::is_array(ASRUtils::expr_type(x->m_args[i].m_right))) {
+            int64_t vs_size = ASRUtils::get_fixed_size_of_array(
+                ASRUtils::expr_type(x->m_args[i].m_right));
+            if (vs_size < 0) {
+                return -1;
+            }
+            array_size *= vs_size;
         }
+        // Scalar subscript drops a dimension and contributes factor 1.
     }
     return array_size;
 }
@@ -16807,6 +16899,30 @@ void RemoveArrayProcessingNodeVisitor::visit_Variable(const ASR::Variable_t& x) 
         current_expr = current_expr_copy;
     }
     replacer.preserve_struct_array_broadcast = preserve_copy;
+}
+
+void order_select_type_guards(ASR::type_stmt_t **guards, size_t n) {
+    if (n <= 1) return;
+    auto specificity = [](ASR::type_stmt_t *guard) {
+        if (!ASR::is_a<ASR::ClassStmt_t>(*guard)) {
+            return std::numeric_limits<int>::max();
+        }
+        auto *symbol = symbol_get_past_external(
+            ASR::down_cast<ASR::ClassStmt_t>(guard)->m_sym);
+        int depth = 0;
+        std::set<ASR::symbol_t*> seen;
+        while (symbol && ASR::is_a<ASR::Struct_t>(*symbol) &&
+                seen.insert(symbol).second) {
+            depth++;
+            symbol = symbol_get_past_external(
+                ASR::down_cast<ASR::Struct_t>(symbol)->m_parent);
+        }
+        return depth;
+    };
+    std::stable_sort(guards, guards + n,
+        [&](ASR::type_stmt_t *a, ASR::type_stmt_t *b) {
+            return specificity(a) > specificity(b);
+        });
 }
 
 } // namespace ASRUtils
