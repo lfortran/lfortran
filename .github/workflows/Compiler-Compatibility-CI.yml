@@ -205,7 +205,7 @@ jobs:
         if: ${{ inputs.scope == 'exhaustive' && matrix.llvm-version == '11' && !contains(matrix.os, 'macos') }}
         shell: bash -e {0}
         run: |
-            pixi run -e llvm11 caffeine
+            pixi run -e llvm11 caffeine --verbose
             # Already installed: skips the build.
             pixi run -e llvm11 caffeine
             pixi run -e llvm11 caf_run -n 4 integration_tests/coarrays_27.f90 --coarray=true
