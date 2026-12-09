@@ -13805,6 +13805,14 @@ public:
         pragma_in_block = false;
     }
 
+    static std::string trim_omp_ws(std::string s) {
+        size_t first = s.find_first_not_of(" \t\r\n");
+        if (first == std::string::npos) return "";
+        s.erase(0, first);
+        LCompilers::rtrim(s);
+        return s;
+    }
+
     Vec<ASR::omp_clause_t*> get_clauses(const AST::Pragma_t &x) {
         Location loc = x.base.base.loc;
         Vec<ASR::omp_clause_t*> clauses;
@@ -13812,15 +13820,22 @@ public:
 
         for (size_t i = 0; i < x.n_clauses; i++) {
             std::string clause = AST::down_cast<AST::String_t>(x.m_clauses[i])->m_s;
-            std::string clause_name = clause.substr(0, clause.find('('));
+            size_t lparen = clause.find('(');
+            size_t rparen = clause.rfind(')');
+            std::string clause_name = trim_omp_ws(clause.substr(0, lparen));
             if (clause_name == "private" || clause_name == "reduction" || clause_name == "shared" || clause_name == "firstprivate" || clause_name == "collapse" || clause_name == "num_teams" || clause_name == "thread_limit" || clause_name == "schedule" || clause_name == "num_threads" || clause_name == "map" || clause_name == "device") {
-                std::string list = clause.substr(clause.find('(') + 1, clause.size() - clause_name.size() - 2);
+                std::string list;
+                if (lparen != std::string::npos && rparen != std::string::npos && rparen > lparen) {
+                    list = trim_omp_ws(clause.substr(lparen + 1, rparen - lparen - 1));
+                }
                 Vec<ASR::expr_t*> vars;
                 vars.reserve(al, 1);
                 ASR::reduction_opType op = ASR::reduction_opType::ReduceAdd;
                 ASR::map_typeType map_type = ASR::map_typeType::To;
                 if (clause_name == "reduction") {
-                    std::string reduction_op = list.substr(0, list.find(':'));
+                    size_t colon = list.find(':');
+                    std::string reduction_op = trim_omp_ws(
+                        colon == std::string::npos ? list : list.substr(0, colon));
                     if ( reduction_op == "+" ) {
                         op = ASR::reduction_opType::ReduceAdd;
                     } else if ( reduction_op == "-" ) {
@@ -13840,9 +13855,11 @@ public:
                             }));
                         throw SemanticAbort();
                     }
-                        list = list.substr(list.find(':')+1);
+                    list = colon == std::string::npos ? "" : trim_omp_ws(list.substr(colon + 1));
                 } else if (clause_name == "map") {
-                    std::string map_str = list.substr(0, list.find(':'));
+                    size_t colon = list.find(':');
+                    std::string map_str = trim_omp_ws(
+                        colon == std::string::npos ? list : list.substr(0, colon));
                     if (map_str == "to") {
                         map_type = ASR::map_typeType::To;
                     } else if (map_str == "from") {
@@ -13853,47 +13870,50 @@ public:
                         diag.add(Diagnostic("The map type `" + map_str + "` is not supported", Level::Error, Stage::Semantic, {Label("", {loc})}));
                         throw SemanticAbort();
                     }
-                    list = list.substr(list.find(':')+1);
+                    list = colon == std::string::npos ? "" : trim_omp_ws(list.substr(colon + 1));
                 } else if (clause_name == "collapse") {
-                    int collapse_value = std::stoi(list.erase(0, list.find_first_not_of(" "))); // Get the value of N
+                    int collapse_value = std::stoi(list); // Get the value of N
                     clauses.push_back(al, ASR::down_cast<ASR::omp_clause_t>(ASR::make_OMPCollapse_t(al, loc, ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, collapse_value, ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4)))))));
                     continue;
                 } else if (clause_name == "num_threads") {
-                    int num_threads = std::stoi(list.erase(0, list.find_first_not_of(" "))); // Get the value of N
+                    int num_threads = std::stoi(list); // Get the value of N
                     clauses.push_back(al, ASR::down_cast<ASR::omp_clause_t>(ASR::make_OMPNumThreads_t(al, loc, ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, num_threads, ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4)))))));
                     continue;
                 } else if (clause_name == "thread_limit") {
-                    int thread_limit = std::stoi(list.erase(0, list.find_first_not_of(" "))); // Get the value of N
+                    int thread_limit = std::stoi(list); // Get the value of N
                     clauses.push_back(al, ASR::down_cast<ASR::omp_clause_t>(ASR::make_OMPThreadLimit_t(al, loc, ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, thread_limit, ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4)))))));
                     continue;
                 } else if (clause_name == "num_teams") {
-                    int num_teams = std::stoi(list.erase(0, list.find_first_not_of(" "))); // Get the value of N
+                    int num_teams = std::stoi(list); // Get the value of N
                     clauses.push_back(al, ASR::down_cast<ASR::omp_clause_t>(ASR::make_OMPNumTeams_t(al, loc, ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, num_teams, ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4)))))));
                     continue;
                 } else if (clause_name == "device") {
-                    int dev = std::stoi(list.erase(0, list.find_first_not_of(" "))); // Get the value of N
+                    int dev = std::stoi(list); // Get the value of N
                     clauses.push_back(al, ASR::down_cast<ASR::omp_clause_t>(ASR::make_OMPDevice_t(al, loc, ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, dev, ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4)))))));
                     continue;
                 } else if (clause_name == "schedule") {
                     ASR::schedule_typeType schedule_type;
-                    if (LCompilers::startswith(list, "static")) {
+                    size_t comma = list.find(',');
+                    std::string schedule_kind = trim_omp_ws(
+                        comma == std::string::npos ? list : list.substr(0, comma));
+                    if (schedule_kind == "static") {
                         schedule_type = ASR::schedule_typeType::Static;
-                    } else if (LCompilers::startswith(list, "dynamic")) {
+                    } else if (schedule_kind == "dynamic") {
                         schedule_type = ASR::schedule_typeType::Dynamic;
-                    } else if (LCompilers::startswith(list, "guided")) {
+                    } else if (schedule_kind == "guided") {
                         schedule_type = ASR::schedule_typeType::Guided;
-                    } else if (LCompilers::startswith(list, "auto")) {
+                    } else if (schedule_kind == "auto") {
                         schedule_type = ASR::schedule_typeType::Auto;
-                    } else if (LCompilers::startswith(list, "runtime")) {
+                    } else if (schedule_kind == "runtime") {
                         schedule_type = ASR::schedule_typeType::Runtime;
                     } else {
-                        diag.add(Diagnostic("The schedule type `" + list + "` is not supported", Level::Error, Stage::Semantic, {Label("", {loc})}));
+                        diag.add(Diagnostic("The schedule type `" + schedule_kind + "` is not supported", Level::Error, Stage::Semantic, {Label("", {loc})}));
                         throw SemanticAbort();
                     }
                     int chunk_size = 0;
-                    if(list.find(',') != std::string::npos) {
-                        list = list.substr(list.find(',')+1);
-                        chunk_size = std::stoi(list.erase(0, list.find_first_not_of(" ")));
+                    if (comma != std::string::npos) {
+                        std::string chunk_str = trim_omp_ws(list.substr(comma + 1));
+                        chunk_size = std::stoi(chunk_str);
                     }
                     if(chunk_size == 0) {
                         clauses.push_back(al, ASR::down_cast<ASR::omp_clause_t>(
@@ -13905,14 +13925,14 @@ public:
                     continue;
                 }
                 for (auto &s : LCompilers::string_split(list, ",", false)) {
-                    s.erase(0, s.find_first_not_of(" "));
+                    s = trim_omp_ws(s);
                     bool is_array_section = false;
                     std::string section;
-                    if(s[s.size()-1] == ')') {
+                    if (!s.empty() && s.back() == ')') {
                         size_t pos = s.find('(');
-                        if(pos != s.size() - 1) {
-                            section = s.substr(pos + 1, s.size() - 2);
-                            s = s.substr(0, pos);
+                        if (pos != std::string::npos && pos != s.size() - 1) {
+                            section = trim_omp_ws(s.substr(pos + 1, s.size() - pos - 2));
+                            s = trim_omp_ws(s.substr(0, pos));
                             is_array_section = true;
                         } else {
                             diag.add(Diagnostic("The clause variable `" + s + "` is not declared or not a variable", Level::Error, Stage::Semantic, {Label("", {loc})}));
@@ -13933,8 +13953,9 @@ public:
                             Vec<ASR::array_index_t> args;
                             ASRUtils::ASRBuilder b(al, loc);
                             args.reserve(al, 1);
-                            std::string start = section.substr(0, section.find(':'));
-                            std::string end = section.substr(section.find(':') + 1);
+                            size_t colon = section.find(':');
+                            std::string start = trim_omp_ws(section.substr(0, colon));
+                            std::string end = trim_omp_ws(section.substr(colon + 1));
                             ASR::array_index_t idx;
                             idx.loc = loc;
                             idx.m_left = b.i32(stoi(start));
@@ -13966,10 +13987,8 @@ public:
                 }
             } else if (clause_name == "default") {
                 std::string kind;
-                if (clause.find('(') != std::string::npos && clause.back() == ')') {
-                    kind = clause.substr(clause.find('(') + 1, clause.size() - clause.find('(') - 2);
-                    kind.erase(0, kind.find_first_not_of(" "));
-                    LCompilers::rtrim(kind);
+                if (lparen != std::string::npos && rparen != std::string::npos && rparen > lparen) {
+                    kind = trim_omp_ws(clause.substr(lparen + 1, rparen - lparen - 1));
                 }
                 if (kind == "shared" || kind == "none") {
                     // A variable that no data-sharing clause names is shared,

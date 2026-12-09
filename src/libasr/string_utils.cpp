@@ -65,15 +65,16 @@ std::vector<std::string> string_split_avoid_parentheses(const std::string &str, 
     std::string word;
     size_t depth = 0;
     for (char ch : str) {
+        bool is_blank = (ch == ' ' || ch == '\t');
         bool letter = (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z');
-        if ((ch == ' ' || (letter && !word.empty() && word.back() == ')'))
+        if ((is_blank || (letter && !word.empty() && word.back() == ')'))
                 && depth == 0) {
             if (!word.empty()) {
                 result.push_back(strs_to_lower ? LCompilers::to_lower(word) : word);
                 word.clear();
             }
         }
-        if (ch != ' ' || depth > 0) {
+        if (!is_blank || depth > 0) {
             if (ch == '(' && depth == 0 && word.empty() && !result.empty()) {
                 word = result.back();
                 result.pop_back();
