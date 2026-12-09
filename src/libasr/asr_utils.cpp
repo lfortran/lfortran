@@ -5546,7 +5546,9 @@ void mark_modules_as_external(const LCompilers::ASR::TranslationUnit_t &u)
     for (auto &item : u.m_symtab->get_scope()) {
         if (LCompilers::ASR::is_a<LCompilers::ASR::Module_t>(*item.second)) {
             LCompilers::ASR::Module_t *m = LCompilers::ASR::down_cast<LCompilers::ASR::Module_t>(item.second);
-            m->m_symtab->mark_all_variables_external(al);
+            if (!is_header_only_runtime_module(*m)) {
+                m->m_symtab->mark_all_variables_external(al);
+            }
         }
     }
 }
