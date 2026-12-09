@@ -5342,6 +5342,34 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
         CallReplacerOnExpressionsVisitor::visit_FileRead(x);
     }
 
+    void visit_FileInquire(const ASR::FileInquire_t& x) {
+        ASR::FileInquire_t& xx = const_cast<ASR::FileInquire_t&>(x);
+        for (size_t i = 0; i < xx.n_iolength_vars; i++) {
+            if (ASR::is_a<ASR::ImpliedDoLoop_t>(*xx.m_iolength_vars[i])) {
+                continue;
+            }
+            if (is_temporary_needed(xx.m_iolength_vars[i])) {
+                visit_expr(*xx.m_iolength_vars[i]);
+                xx.m_iolength_vars[i] = call_create_and_allocate_temporary_variable(
+                    xx.m_iolength_vars[i], al, current_body, "file_inquire",
+                    current_scope, exprs_with_target);
+            } else if (ASRUtils::is_struct(*ASRUtils::expr_type(xx.m_iolength_vars[i])) &&
+                       !is_directly_addressable_expr(xx.m_iolength_vars[i])) {
+                visit_expr(*xx.m_iolength_vars[i]);
+                ASR::expr_t* struct_var_temporary = create_and_allocate_temporary_variable_for_struct(
+                    ASRUtils::get_past_array_physical_cast(xx.m_iolength_vars[i]), "file_inquire", al,
+                    current_body, current_scope, exprs_with_target, realloc_lhs);
+                if (ASR::is_a<ASR::ArrayPhysicalCast_t>(*xx.m_iolength_vars[i])) {
+                    ASR::ArrayPhysicalCast_t* item = ASR::down_cast<ASR::ArrayPhysicalCast_t>(xx.m_iolength_vars[i]);
+                    struct_var_temporary = rebuild_array_physical_cast(
+                        al, item, struct_var_temporary);
+                }
+                xx.m_iolength_vars[i] = struct_var_temporary;
+            }
+        }
+        CallReplacerOnExpressionsVisitor::visit_FileInquire(x);
+    }
+
     void visit_StringFormat(const ASR::StringFormat_t& x) {
         ASR::StringFormat_t& xx = const_cast<ASR::StringFormat_t&>(x);
         visit_IO(xx.m_args, xx.n_args, "string_format");
@@ -8592,6 +8620,15 @@ class VerifySimplifierASROutput:
 
     void visit_FileWrite(const ASR::FileWrite_t& x) {
         visit_IO(x);
+    }
+
+    void visit_FileInquire(const ASR::FileInquire_t& x) {
+        for (size_t i = 0; i < x.n_iolength_vars; i++) {
+            if (!ASR::is_a<ASR::ImpliedDoLoop_t>(*x.m_iolength_vars[i])) {
+                check_for_var_if_array(x.m_iolength_vars[i]);
+            }
+        }
+        ASR::BaseWalkVisitor<VerifySimplifierASROutput>::visit_FileInquire(x);
     }
 
     void visit_CPtrToPointer(const ASR::CPtrToPointer_t& x) {
