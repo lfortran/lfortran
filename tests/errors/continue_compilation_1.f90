@@ -5509,3 +5509,12 @@ contains
         end associate
     end function
 end module cc1_pure_block_mod
+
+! Invalid calls to dble, float, and dfloat must be diagnosed rather than
+! silently returning 0 (#17356).
+subroutine cc1_dble_float_dfloat_args()
+    implicit none
+    print *, dble()
+    print *, float(x=2)
+    print *, dfloat(x=2)
+end subroutine

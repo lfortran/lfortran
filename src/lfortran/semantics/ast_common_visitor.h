@@ -25482,15 +25482,24 @@ public:
         ASR::asr_t* asr_node { nullptr };
         std::string var_name = to_lower(x.m_func);
         Vec<ASR::call_arg_t> args;
+        auto arguments = [&](std::vector<std::string> keywords) {
+            Vec<ASR::expr_t*> values;
+            handle_intrinsic_node_args(x, values, keywords,
+                keywords.size(), keywords.size(), var_name);
+            args.reserve(al, values.size());
+            for (auto *value : values) {
+                args.push_back(al, ASR::call_arg_t{value->base.loc, value});
+            }
+        };
         if (var_name == "dble") {
-            visit_expr_list(x.m_args, x.n_args, args);
+            arguments({"a"});
             asr_node = handle_intrinsic_dble(al, args, x.base.base.loc);
         } else if (var_name == "float" ) {
-            visit_expr_list(x.m_args, x.n_args, args);
+            arguments({"a"});
             asr_node = handle_intrinsic_float_dfloat(al, args, x.base.base.loc,
                 compiler_options.po.default_real_kind);
         } else if (var_name == "dfloat" ) {
-            visit_expr_list(x.m_args, x.n_args, args);
+            arguments({"a"});
             asr_node = handle_intrinsic_float_dfloat(al, args, x.base.base.loc,
                 compiler_options.po.default_double_kind);
         } else if (var_name == "sngl" && compiler_options.po.default_real_kind != 4

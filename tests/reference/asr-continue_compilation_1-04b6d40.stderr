@@ -6722,6 +6722,24 @@ semantic error: Call to impure procedure 'cc1_pb_impure_fn' is not allowed insid
 5507 |                 cc1_pb_nested_impure_fn = cc1_pb_impure_fn(y)  ! {Error} Call to impure procedure 'cc1_pb_impure_fn' is not allowed inside a PURE procedure
      |                                           ^^^^^^^^^^^^^^^^^^^ 
 
+semantic error: Incorrect number of arguments passed to the 'dble' intrinsic. It accepts exactly 1 arguments.
+    --> tests/errors/continue_compilation_1.f90:5517:14
+     |
+5517 |     print *, dble()
+     |              ^^^^^^ 
+
+semantic error: Unrecognized keyword argument x passed to float intrinsic.
+    --> tests/errors/continue_compilation_1.f90:5518:14
+     |
+5518 |     print *, float(x=2)
+     |              ^^^^^^^^^^ 
+
+semantic error: Unrecognized keyword argument x passed to dfloat intrinsic.
+    --> tests/errors/continue_compilation_1.f90:5519:14
+     |
+5519 |     print *, dfloat(x=2)
+     |              ^^^^^^^^^^^ 
+
 semantic error: branch to label 20 enters a DO loop from outside it
     --> tests/errors/continue_compilation_1.f90:4024:9
      |
