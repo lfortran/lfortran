@@ -3809,21 +3809,24 @@ public:
                             allocate_array_members_of_struct(ASR::down_cast<ASR::Struct_t>(dest_class_sym), x_arr, ASRUtils::symbol_type(dest_class_sym));
                         }
                         if (m_source && !m_source_is_class && !curr_arg.m_type) {
+                            bool source_by_ref = ASRUtils::is_struct(*dest_asr_type) ||
+                                ASRUtils::is_string_only(dest_asr_type);
                             llvm::Value* src = nullptr; {
                                 if (LLVM::is_llvm_pointer(*ASRUtils::expr_type(m_source))) {
                                     src = visit_allocatable_or_pointer_source(m_source);
-                                } else {
+                                    if (!source_by_ref) {
+                                        src = llvm_utils->CreateLoad2(dest_type, src);
+                                    }
+                                } else if (source_by_ref) {
                                     this->visit_expr_load_wrapper(m_source, 0);
+                                    src = tmp;
+                                } else {
+                                    this->visit_expr_load_wrapper(m_source, 2, true);
                                     src = tmp;
                                 }
                                 tmp = nullptr;
                             }
                             llvm::Value* dest = x_arr;
-                            if (!ASRUtils::is_value_constant(m_source) && 
-                                !ASRUtils::is_struct(*ASRUtils::expr_type(m_source)) &&
-                                !ASRUtils::is_string_only(ASRUtils::expr_type(m_source))) {
-                                src = llvm_utils->CreateLoad2(dest_type, src);
-                            }
                             llvm_utils->deepcopy(m_source, src, dest, dest_asr_type, dest_asr_type, module.get(),
                                 false, llvm::ConstantInt::getFalse(context));
                         }
