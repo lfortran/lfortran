@@ -578,7 +578,7 @@ into `.mod` metadata for separate compilation.
 
 ### `--coarray`
 
-**Enable Fortran coarrays.** *(Negation: `--no-coarray`)*
+**Enable multi-image coarrays (needs PRIF/Caffeine).** *(Negation: `--no-coarray`)*
 
 Enable Fortran coarray support via LFortran's PRIF/Caffeine lowering pass
 (default: off). When linking, automatically links `libcaffeine-smp-seq.a` and

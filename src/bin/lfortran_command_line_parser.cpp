@@ -768,7 +768,7 @@ namespace LCompilers::CommandLineInterface {
             ->multi_option_policy(CLI::MultiOptionPolicy::TakeLast)
             ->type_name("N")->group(group_language_options);
         add_bool_flag("--descriptor-index-64", compiler_options.descriptor_index_64, "Use 64-bit indices in array descriptors", group_language_options);
-        add_bool_flag("--coarray", compiler_options.po.coarray, "Enable Fortran coarrays", group_language_options);
+        add_bool_flag("--coarray", compiler_options.po.coarray, "Enable multi-image coarrays (needs PRIF/Caffeine)", group_language_options);
         app.add_option("--coarray-lib-dir", compiler_options.coarray_lib_dir, "Coarray runtime library directory (or 'none')")->type_name("DIR")->group(group_language_options);
 
         // Preprocessing Options
