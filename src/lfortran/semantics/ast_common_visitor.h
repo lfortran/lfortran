@@ -10498,6 +10498,24 @@ public:
                                         assgnd_pointer.insert(sym);
                                     }
                                 } else if (sa->m_attr == AST::simple_attributeType::AttrAllocatable) {
+                                    if (s.n_dim > 0) {
+                                        for (size_t j = 0; j < s.n_dim; j++) {
+                                            bool is_deferred = (s.m_dim[j].m_start == nullptr &&
+                                                s.m_dim[j].m_end == nullptr &&
+                                                s.m_dim[j].m_end_star == AST::dimension_typeType::DimensionExpr);
+                                            bool is_assumed_rank = (s.m_dim[j].m_end_star == AST::dimension_typeType::AssumedRank);
+                                            if (!is_deferred && !is_assumed_rank) {
+                                                diag.add(Diagnostic(
+                                                    "Allocatable array '" + sym +
+                                                    "' must have a deferred shape or assumed rank",
+                                                    Level::Error, Stage::Semantic, {
+                                                        Label("", {s.loc})
+                                                    }));
+                                                throw SemanticAbort();
+                                            }
+                                        }
+                                        dimension_variable(s, x.base.base.loc);
+                                    }
                                     ASR::symbol_t* sym_ = current_scope->get_symbol(sym);
                                     if (sym_) {
                                         ASR::symbol_t* sym_past_external = ASRUtils::symbol_get_past_external(sym_);
@@ -14090,7 +14108,7 @@ public:
                             variable_added_to_symtab->m_type = type;
                         }
                     } else {
-                        if (!ASR::is_a<ASR::Array_t>(*variable_added_to_symtab->m_type)) {
+                        if (!ASRUtils::is_array_t(variable_added_to_symtab->m_type)) {
                             variable_added_to_symtab->m_type = type;
                         }
                     }
