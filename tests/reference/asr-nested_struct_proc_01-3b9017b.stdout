@@ -1315,8 +1315,8 @@
                                     14
                                     1_insert
                                     11 insert
-                                    integer32complex32orderedmap
-                                    []
+                                    gftl2_integer32complex32orderedmap
+                                    [integer32complex32orderedmap]
                                     insert
                                     Private
                                 ),

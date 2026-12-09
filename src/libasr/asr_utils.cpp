@@ -3305,18 +3305,11 @@ bool use_overloaded_unary_op(ASR::expr_t* operand, const std::string& op_name,
                 if (sym == nullptr) {
                     return false;
                 }
-                sym = ASR::down_cast<ASR::symbol_t>(
-                    ASR::make_ExternalSymbol_t(al,
-                                               loc,
-                                               curr_scope,
-                                               s2c(al, op_name),
-                                               sym,
-                                               struct_type_t->m_name,
-                                               nullptr,
-                                               0,
-                                               s2c(al, op_name),
-                                               ASR::accessType::Public));
+                sym = ASRUtils::make_struct_member_external_symbol(
+                    al, loc, curr_scope, op_name, sym,
+                    struct_type_t->m_name, ASR::accessType::Public);
                 curr_scope->add_symbol(op_name, sym);
+                ASRUtils::insert_module_dependency(sym, al, current_module_dependencies);
             } else {
                 LCOMPILERS_ASSERT(false);
             }
@@ -3985,10 +3978,10 @@ bool use_overloaded_assignment(ASR::expr_t* target, ASR::expr_t* value,
                         std::string method_name = std::string(class_proc->m_name) + "@~assign";
                         ASR::symbol_t* ext_sym = curr_scope->get_symbol(method_name);
                         if (ext_sym == nullptr) {
-                            ext_sym = ASR::down_cast<ASR::symbol_t>(ASR::make_ExternalSymbol_t(
-                                al, loc, curr_scope, s2c(al, method_name), proc,
+                            ext_sym = ASRUtils::make_struct_member_external_symbol(
+                                al, loc, curr_scope, method_name, proc,
                                 ASRUtils::symbol_name(ASRUtils::get_asr_owner(proc)),
-                                nullptr, 0, class_proc->m_name, ASR::accessType::Public));
+                                ASR::accessType::Public);
                             curr_scope->add_symbol(method_name, ext_sym);
                         }
                         if (ASRUtils::symbol_parent_symtab(ext_sym)->get_counter() != curr_scope->get_counter()) {

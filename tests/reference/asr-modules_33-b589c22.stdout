@@ -1730,8 +1730,8 @@
                                                     5
                                                     1_add
                                                     10 add
-                                                    1_dependency_tree_t
-                                                    []
+                                                    fpm_dependency_modules_33
+                                                    [dependency_tree_t]
                                                     add
                                                     Private
                                                 ),
