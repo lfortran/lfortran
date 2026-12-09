@@ -5040,6 +5040,8 @@ RUN(NAME array_index_struct_ptr_01 LABELS gfortran llvm)
 RUN(NAME associate_component_array_01 LABELS gfortran llvm EXTRA_ARGS --realloc-lhs-arrays)
 RUN(NAME string_pointer_null_01 LABELS gfortran llvm)
 RUN(NAME getcwd_02 LABELS gfortran llvm) # GNU GETCWD function
+RUN(NAME getpid_02 LABELS gfortran llvm) # GNU GETPID intrinsic function
+RUN(NAME getpid_03 LABELS llvm EXTRA_ARGS --implicit-interface --mangle-underscore-external) # external GETPID with --mangle-underscore-external
 RUN(NAME cmd_04 LABELS gfortran llvm) # iargc/getarg legacy F77 aliases
 
 RUN(NAME flip_sign LABELS gfortran llvm llvm_wasm llvm_wasm_emcc wasm)
