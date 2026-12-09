@@ -13836,8 +13836,6 @@ public:
                                 && ASRUtils::get_fixed_size_of_array(type) < 0);
                         int64_t size = deferred_extent ? 0
                             : ASRUtils::get_fixed_size_of_array(type);
-                        Vec<ASR::expr_t*> args;
-                        args.reserve(al, size);
                         LCOMPILERS_ASSERT(tmp_init != nullptr)
                         // in case of declaration like:
                         // REAL :: x(2) = 1, we need to cast `tmp_init`
@@ -13861,11 +13859,29 @@ public:
                             ASRUtils::expr_type(tmp_init),
                             ASRUtils::type_get_past_allocatable(type), diag
                         );
-                        for (int64_t i = 0; i < size; i++) {
-                            args.push_back(al, tmp_init);
-                        }
+                        // Keep large scalar-broadcast declaration initializers
+                        // symbolic as ArrayBroadcast (matching
+                        // make_ArrayBroadcast_t_util's 256-element constant
+                        // folding limit) so neither AST->ASR nor init_expr
+                        // materializes or unrolls O(size) elements.
+                        constexpr int64_t MAX_MATERIALIZED_BROADCAST_SIZE = 256;
+                        bool use_array_broadcast = !deferred_extent
+                            && !has_pdt_kind_placeholder(type)
+                            && size > MAX_MATERIALIZED_BROADCAST_SIZE
+                            && storage_type != ASR::storage_typeType::Parameter
+                            && s_abi != ASR::abiType::BindC
+                            && !is_derived_type
+                            && !ASRUtils::is_tu_scope(current_scope);
                         if (deferred_extent) {
                             init_expr = pdt_component_broadcast(tmp_init, type);
+                            value = nullptr;
+                        } else if (use_array_broadcast) {
+                            ASR::expr_t* broadcast_scalar = tmp_init;
+                            if (ASR::expr_t* folded = ASRUtils::expr_value(tmp_init)) {
+                                broadcast_scalar = folded;
+                            }
+                            init_expr = make_fixed_size_array_broadcast(
+                                init_expr->base.loc, broadcast_scalar, type);
                             value = nullptr;
                         } else if (has_pdt_kind_placeholder(type)) {
                             // The element kind is still the placeholder of a
@@ -13874,6 +13890,11 @@ public:
                             // into an ArrayConstant yet.  Keep the initializer
                             // as an ArrayConstructor; it is evaluated when the
                             // type is instantiated with a concrete kind.
+                            Vec<ASR::expr_t*> args;
+                            args.reserve(al, size);
+                            for (int64_t i = 0; i < size; i++) {
+                                args.push_back(al, tmp_init);
+                            }
                             init_expr = ASRUtils::EXPR(ASR::make_ArrayConstructor_t(
                                 al, init_expr->base.loc, args.p, args.n, type,
                                 nullptr, ASR::arraystorageType::ColMajor, nullptr));
@@ -13885,6 +13906,11 @@ public:
                                     al, init_expr->base.loc, nullptr, type,
                                     ASR::arraystorageType::ColMajor));
                             } else {
+                                Vec<ASR::expr_t*> args;
+                                args.reserve(al, size);
+                                for (int64_t i = 0; i < size; i++) {
+                                    args.push_back(al, tmp_init);
+                                }
                                 ASR::expr_t* array_constructor = ASRUtils::EXPR(
                                     ASRUtils::make_ArrayConstructor_t_util(al, init_expr->base.loc,
                                         args.p, args.n, type, ASR::arraystorageType::ColMajor));
@@ -17282,8 +17308,6 @@ public:
         }
         ASR::dimension_t* mdims = nullptr;
         size_t ndims = ASRUtils::extract_dimensions_from_ttype(type, mdims);
-        Vec<ASR::expr_t*> lengths;
-        lengths.reserve(al, ndims);
         for (size_t i = 0; i < ndims; i++) {
             ASR::expr_t* length = mdims[i].m_length;
             if (length == nullptr) {
@@ -17304,27 +17328,53 @@ public:
                     }));
                 throw SemanticAbort();
             }
-            lengths.push_back(al, length_value);
         }
+        return make_fixed_size_array_broadcast(loc, element, type);
+    }
+
+    ASR::expr_t* make_fixed_size_array_broadcast(const Location& loc,
+            ASR::expr_t* element, ASR::ttype_t* type) {
+        ASR::dimension_t* mdims = nullptr;
+        size_t ndims = ASRUtils::extract_dimensions_from_ttype(type, mdims);
+        bool needs_i64 = false;
+        std::vector<int64_t> extent_vals;
+        extent_vals.reserve(ndims);
+        for (size_t i = 0; i < ndims; i++) {
+            int64_t len_val = 0;
+            bool ok = mdims[i].m_length != nullptr &&
+                ASRUtils::extract_value(mdims[i].m_length, len_val);
+            LCOMPILERS_ASSERT(ok);
+            (void)ok;
+            if (len_val > std::numeric_limits<int32_t>::max()) {
+                needs_i64 = true;
+            }
+            extent_vals.push_back(len_val);
+        }
+        int int_kind = needs_i64 ? 8 : 4;
+        ASR::ttype_t* int_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, int_kind));
+        Vec<ASR::expr_t*> lengths;
+        lengths.reserve(al, ndims);
+        for (size_t i = 0; i < ndims; i++) {
+            lengths.push_back(al, ASRUtils::EXPR(ASR::make_IntegerConstant_t(
+                al, loc, extent_vals[i], int_type)));
+        }
+        ASR::ttype_t* int4_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
         Vec<ASR::dimension_t> shape_dims;
         shape_dims.reserve(al, 1);
         ASR::dimension_t shape_dim;
         shape_dim.loc = loc;
-        shape_dim.m_start = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc,
-            1, ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4))));
-        shape_dim.m_length = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc,
-            ndims, ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4))));
+        shape_dim.m_start = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, 1, int4_type));
+        shape_dim.m_length = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, ndims, int4_type));
         shape_dims.push_back(al, shape_dim);
         ASR::ttype_t* shape_type = ASRUtils::TYPE(ASR::make_Array_t(al, loc,
-            ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4)),
-            shape_dims.p, shape_dims.size(),
+            int_type, shape_dims.p, shape_dims.size(),
             ASR::array_physical_typeType::FixedSizeArray,
             ASR::memory_spaceType::Global));
         ASR::expr_t* shape = ASRUtils::EXPR(
             ASRUtils::make_ArrayConstructor_t_util(al, loc, lengths.p,
                 lengths.size(), shape_type, ASR::arraystorageType::ColMajor));
         return ASRUtils::EXPR(ASR::make_ArrayBroadcast_t(al, loc,
-            element, shape, type, nullptr));
+            element, shape, ASRUtils::duplicate_type(al, type), nullptr));
     }
 
     void resolve_pdt_constructor(const Location& loc, ASR::symbol_t*& v,
