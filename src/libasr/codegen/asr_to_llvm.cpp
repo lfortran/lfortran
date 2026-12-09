@@ -17743,6 +17743,8 @@ public:
                             source_val->getType(), nullptr, "transfer_source");
                         builder->CreateStore(source_val, source_alloca);
                     }
+                    source_alloca = normalize_bitcast_struct_source(
+                        bc->m_source, source_alloca);
 
                     llvm::Type* elem_type = llvm_utils->get_type_from_ttype_t_util(
                         x.m_target,
@@ -24103,6 +24105,146 @@ public:
         tmp = im;
     }
 
+    // For a derived type that stores array or polymorphic pointer components
+    // indirectly (as a pointer to a mutable heap descriptor or class wrapper),
+    // BitCast (TRANSFER) on the raw struct would read the unchanged address of
+    // the descriptor/wrapper rather than the target address. Materialize a
+    // temporary copy with each such indirect pointer slot replaced by its
+    // underlying target data pointer (or null when unassociated).
+    static int indirect_ptr_data_field_index(ASR::ttype_t* member_type) {
+        if (!ASR::is_a<ASR::Pointer_t>(*member_type)) return -1;
+        ASR::ttype_t* pointee = ASR::down_cast<ASR::Pointer_t>(member_type)->m_type;
+        if (ASR::is_a<ASR::Array_t>(*pointee) &&
+            ASR::down_cast<ASR::Array_t>(pointee)->m_physical_type ==
+                ASR::array_physical_typeType::DescriptorArray) {
+            return 0; // %array.data
+        }
+        if (ASRUtils::is_class_type(pointee) ||
+            ASRUtils::is_unlimited_polymorphic_type(pointee)) {
+            return 1; // %class.data / %~unlimited_polymorphic_type.data
+        }
+        return -1;
+    }
+
+    static bool struct_has_indirect_ptr_member(ASR::Struct_t* struct_t) {
+        if (!struct_t) return false;
+        if (struct_t->m_parent != nullptr) {
+            ASR::symbol_t* parent_sym = ASRUtils::symbol_get_past_external(
+                struct_t->m_parent);
+            if (parent_sym && ASR::is_a<ASR::Struct_t>(*parent_sym) &&
+                struct_has_indirect_ptr_member(
+                    ASR::down_cast<ASR::Struct_t>(parent_sym))) {
+                return true;
+            }
+        }
+        for (size_t i = 0; i < struct_t->n_members; i++) {
+            ASR::symbol_t* mem_sym = struct_t->m_symtab->get_symbol(
+                struct_t->m_members[i]);
+            if (!mem_sym || !ASR::is_a<ASR::Variable_t>(*mem_sym)) continue;
+            if (indirect_ptr_data_field_index(
+                    ASR::down_cast<ASR::Variable_t>(mem_sym)->m_type) >= 0) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    void replace_indirect_ptr_members_for_bitcast(
+            ASR::Struct_t* struct_t, llvm::StructType* struct_llvm_type,
+            llvm::Value* copy_ptr) {
+        int field_idx = 0;
+        if (struct_t->m_parent != nullptr) {
+            ASR::symbol_t* parent_sym = ASRUtils::symbol_get_past_external(
+                struct_t->m_parent);
+            if (parent_sym && ASR::is_a<ASR::Struct_t>(*parent_sym)) {
+                llvm::Type* parent_llvm_ty = struct_llvm_type->getElementType(0);
+                if (auto* parent_struct_ty =
+                        llvm::dyn_cast<llvm::StructType>(parent_llvm_ty)) {
+                    llvm::Value* parent_ptr = llvm_utils->create_gep2(
+                        struct_llvm_type, copy_ptr, 0);
+                    replace_indirect_ptr_members_for_bitcast(
+                        ASR::down_cast<ASR::Struct_t>(parent_sym),
+                        parent_struct_ty, parent_ptr);
+                }
+            }
+            field_idx = 1;
+        }
+        for (size_t i = 0; i < struct_t->n_members; i++) {
+            ASR::symbol_t* mem_sym = struct_t->m_symtab->get_symbol(
+                struct_t->m_members[i]);
+            if (!mem_sym || !ASR::is_a<ASR::Variable_t>(*mem_sym)) continue;
+            int data_idx = indirect_ptr_data_field_index(
+                ASR::down_cast<ASR::Variable_t>(mem_sym)->m_type);
+            if (data_idx >= 0 &&
+                field_idx < (int)struct_llvm_type->getNumElements()) {
+                llvm::Type* field_ty = struct_llvm_type->getElementType(field_idx);
+                if (auto* ptr_ty = llvm::dyn_cast<llvm::PointerType>(field_ty)) {
+                    if (auto* wrapper_ty = llvm::dyn_cast<llvm::StructType>(
+                            ptr_ty->getElementType())) {
+                        if (data_idx < (int)wrapper_ty->getNumElements() &&
+                            wrapper_ty->getElementType(data_idx)->isPointerTy()) {
+                            llvm::Value* field_ptr = llvm_utils->create_gep2(
+                                struct_llvm_type, copy_ptr, field_idx);
+                            llvm::Value* wrapper_ptr = llvm_utils->CreateLoad2(
+                                field_ty, field_ptr);
+                            llvm::Value* is_not_null = builder->CreateICmpNE(
+                                wrapper_ptr,
+                                llvm::ConstantPointerNull::get(ptr_ty));
+                            llvm_utils->create_if_else(is_not_null, [&]() {
+                                llvm::Value* data_ptr_ptr =
+                                    llvm_utils->create_gep2(
+                                        wrapper_ty, wrapper_ptr, data_idx);
+                                llvm::Type* data_ptr_ty =
+                                    wrapper_ty->getElementType(data_idx);
+                                llvm::Value* data_ptr = llvm_utils->CreateLoad2(
+                                    data_ptr_ty, data_ptr_ptr);
+                                llvm::Value* casted = builder->CreateBitCast(
+                                    data_ptr, field_ty);
+                                builder->CreateStore(casted, field_ptr);
+                            }, []() {});
+                        }
+                    }
+                }
+            }
+            field_idx++;
+        }
+    }
+
+    llvm::Value* normalize_bitcast_struct_source(
+            ASR::expr_t* source_expr, llvm::Value* source_ptr) {
+        ASR::ttype_t* src_t = ASRUtils::type_get_past_allocatable_pointer(
+            ASRUtils::expr_type(source_expr));
+        if (!ASR::is_a<ASR::StructType_t>(*src_t) ||
+            ASRUtils::is_class_type(src_t)) {
+            return source_ptr;
+        }
+        ASR::symbol_t* sym = ASRUtils::get_struct_sym_from_struct_expr(
+            source_expr);
+        if (!sym) return source_ptr;
+        sym = ASRUtils::symbol_get_past_external(sym);
+        if (!ASR::is_a<ASR::Struct_t>(*sym)) return source_ptr;
+        ASR::Struct_t* struct_t = ASR::down_cast<ASR::Struct_t>(sym);
+        if (!struct_has_indirect_ptr_member(struct_t)) {
+            return source_ptr;
+        }
+        if (!source_ptr->getType()->isPointerTy()) {
+            return source_ptr;
+        }
+        auto* struct_llvm_type = llvm::dyn_cast<llvm::StructType>(
+            source_ptr->getType()->getPointerElementType());
+        if (!struct_llvm_type) {
+            return source_ptr;
+        }
+        llvm::Value* copy_ptr = llvm_utils->CreateAlloca(
+            struct_llvm_type, nullptr, "bitcast_struct_copy");
+        llvm::Value* orig_val = llvm_utils->CreateLoad2(
+            struct_llvm_type, source_ptr);
+        builder->CreateStore(orig_val, copy_ptr);
+        replace_indirect_ptr_members_for_bitcast(
+            struct_t, struct_llvm_type, copy_ptr);
+        return copy_ptr;
+    }
+
     void visit_BitCast(const ASR::BitCast_t& x) {
         if (x.m_value) {
             this->visit_expr_wrapper(x.m_value, true);
@@ -24185,6 +24327,7 @@ public:
             source_ptr = llvm_utils->CreateAlloca(source_type, nullptr, "bitcast_source");
             builder->CreateStore(source, source_ptr);
         }
+        source_ptr = normalize_bitcast_struct_source(x.m_source, source_ptr);
 
         /* Handle The Return Of The Expression (String, Array, Integer_8, etc.) */
         ASR::ttype_t* mold_type_unwrapped = ASRUtils::type_get_past_allocatable_pointer(expr_type(x.m_mold));
