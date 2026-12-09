@@ -7592,7 +7592,7 @@ namespace NewLine {
 namespace Adjustl {
 
     static ASR::expr_t *eval_Adjustl(Allocator &al, const Location &loc,
-            ASR::ttype_t* t1, Vec<ASR::expr_t*> &args, diag::Diagnostics& /*diag*/) {
+            ASR::ttype_t* /*t1*/, Vec<ASR::expr_t*> &args, diag::Diagnostics& /*diag*/) {
         ASR::StringConstant_t* arg = ASR::down_cast<ASR::StringConstant_t>(args[0]);
         int64_t char_kind = ASRUtils::extract_kind_from_ttype_t(arg->m_type);
         std::vector<std::string> characters =
@@ -7607,7 +7607,10 @@ namespace Adjustl {
             res += characters[i];
         }
         res.append(first_non_space, ' ');
-        return make_ConstantWithType(make_StringConstant_t, s2c(al, res), t1, loc);
+        ASR::ttype_t* str_type = ASRUtils::TYPE(ASR::make_String_t(al, loc, char_kind,
+            make_ConstantWithType(make_IntegerConstant_t, characters.size(), int32, loc),
+            ASR::ExpressionLength, ASR::string_physical_typeType::DescriptorString));
+        return make_ConstantWithType(make_StringConstant_t, s2c(al, res), str_type, loc);
     }
 
     static inline ASR::expr_t* instantiate_Adjustl(Allocator &al, const Location &loc,
@@ -7682,7 +7685,7 @@ namespace Adjustl {
 namespace Adjustr {
 
     static ASR::expr_t *eval_Adjustr(Allocator &al, const Location &loc,
-            ASR::ttype_t* t1, Vec<ASR::expr_t*> &args, diag::Diagnostics& /*diag*/) {
+            ASR::ttype_t* /*t1*/, Vec<ASR::expr_t*> &args, diag::Diagnostics& /*diag*/) {
         ASR::StringConstant_t* arg = ASR::down_cast<ASR::StringConstant_t>(args[0]);
         int64_t char_kind = ASRUtils::extract_kind_from_ttype_t(arg->m_type);
         std::vector<std::string> characters =
@@ -7695,7 +7698,10 @@ namespace Adjustr {
         for (int i = 0; i <= last_non_space; i++) {
             res += characters[i];
         }
-        return make_ConstantWithType(make_StringConstant_t, s2c(al, res), t1, loc);
+        ASR::ttype_t* str_type = ASRUtils::TYPE(ASR::make_String_t(al, loc, char_kind,
+            make_ConstantWithType(make_IntegerConstant_t, characters.size(), int32, loc),
+            ASR::ExpressionLength, ASR::string_physical_typeType::DescriptorString));
+        return make_ConstantWithType(make_StringConstant_t, s2c(al, res), str_type, loc);
     }
 
     static inline ASR::expr_t* instantiate_Adjustr(Allocator &al, const Location &loc,
