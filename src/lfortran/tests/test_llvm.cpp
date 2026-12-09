@@ -8108,7 +8108,7 @@ TEST_CASE("FortranEvaluator execute: results and cells") {
     cell = e.execute("max0(1, 2_8)");
     REQUIRE(cell.ok);
     CHECK(cell.value.text() == "2");
-    CHECK(cell.diagnostics.find("warning: Different kinds of args in max0")
+    CHECK(cell.diagnostics.find("warning: Different kinds of args in max is")
         != std::string::npos);
 }
 

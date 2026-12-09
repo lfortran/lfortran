@@ -1,4 +1,4 @@
-warning: Different kinds of args in max0 is a non-standard extension
+warning: Different kinds of args in max is a non-standard extension
  --> tests/../integration_tests/max_01.f90:6:14
   |
 6 |     print *, max(y, z)
