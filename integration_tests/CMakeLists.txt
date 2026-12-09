@@ -5069,6 +5069,9 @@ RUN(NAME string_pointer_null_01 LABELS gfortran llvm)
 RUN(NAME getcwd_02 LABELS gfortran llvm) # GNU GETCWD function
 RUN(NAME getpid_02 LABELS gfortran llvm) # GNU GETPID intrinsic function
 RUN(NAME getpid_03 LABELS llvm EXTRA_ARGS --implicit-interface --mangle-underscore-external) # external GETPID with --mangle-underscore-external
+RUN(NAME etime_01 LABELS gfortran llvm) # GNU ETIME function and subroutine
+RUN(NAME etime_02 LABELS gfortran llvm EXTRA_ARGS --implicit-interface) # GNU ETIME typed intrinsic with allocatable tarray (#19924)
+RUN(NAME etime_03 LABELS llvm) # GNU ETIME function with strided struct designator (gfortran omits copy-out)
 RUN(NAME cmd_04 LABELS gfortran llvm) # iargc/getarg legacy F77 aliases
 
 RUN(NAME flip_sign LABELS gfortran llvm llvm_wasm llvm_wasm_emcc wasm)

@@ -4529,7 +4529,8 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
     }
 
     void traverse_args(Vec<ASR::expr_t*>& x_m_args_vec, ASR::expr_t** x_m_args,
-        size_t x_n_args, const std::string& name_hint) {
+        size_t x_n_args, const std::string& name_hint,
+        bool is_defined_by_callee=false) {
         /* For other frontends, we might need to traverse the arguments
            in reverse order. */
         for( size_t i = 0; i < x_n_args; i++ ) {
@@ -4545,7 +4546,7 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
             }
             visit_expr(*x_m_args[i]);
             if( is_temporary_needed(x_m_args[i]) ) {
-                ASR::expr_t* array_var_temporary = call_create_and_allocate_temporary_variable(x_m_args[i], al, current_body, name_hint, current_scope, exprs_with_target);
+                ASR::expr_t* array_var_temporary = call_create_and_allocate_temporary_variable(x_m_args[i], al, current_body, name_hint, current_scope, exprs_with_target, is_defined_by_callee);
                 if( ASR::is_a<ASR::ArrayPhysicalCast_t>(*x_m_args[i]) ) {
                     ASR::ArrayPhysicalCast_t* x_m_args_i = ASR::down_cast<ASR::ArrayPhysicalCast_t>(x_m_args[i]);
                     array_var_temporary = rebuild_array_physical_cast(
@@ -5693,6 +5694,28 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
         xx.n_args = x_m_args.size();
         xx.m_type = rebind_prepared_actuals_in_type(al, x.m_type,
             original_args, xx.m_args);
+    }
+
+    void visit_IntrinsicImpureFunction(const ASR::IntrinsicImpureFunction_t& x) {
+        if (ASRUtils::IntrinsicImpureFunctionRegistry::has_side_effects(
+                x.m_impure_intrinsic_id)) {
+            std::string name_hint = "_intrinsic_impure_function_" +
+                ASRUtils::get_impure_intrinsic_name(x.m_impure_intrinsic_id);
+            Vec<ASR::expr_t*> x_m_args; x_m_args.reserve(al, x.n_args);
+            for (size_t i = 0; i < x.n_args; i++) {
+                if (body_after_curr_stmt != nullptr && !inside_where &&
+                    is_strided_struct_designator(x.m_args[i])) {
+                    x_m_args.push_back(al, copy_in_copy_out_expr(x.m_args[i], true, name_hint));
+                    continue;
+                }
+                traverse_args(x_m_args, x.m_args + i, 1, name_hint, true);
+            }
+            ASR::IntrinsicImpureFunction_t& xx = const_cast<ASR::IntrinsicImpureFunction_t&>(x);
+            xx.m_args = x_m_args.p;
+            xx.n_args = x_m_args.size();
+            return;
+        }
+        ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>::visit_IntrinsicImpureFunction(x);
     }
 
     void visit_IntrinsicImpureSubroutine(const ASR::IntrinsicImpureSubroutine_t& x) {

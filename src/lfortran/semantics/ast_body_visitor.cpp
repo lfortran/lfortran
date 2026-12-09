@@ -10634,6 +10634,8 @@ public:
                         warn_getcwd_extension(x.base.base.loc);
                     } else if (var_name == "chdir") {
                         warn_chdir_extension(x.base.base.loc);
+                    } else if (var_name == "etime") {
+                        warn_etime_extension(x.base.base.loc);
                     }
                     return tmp;
                 }

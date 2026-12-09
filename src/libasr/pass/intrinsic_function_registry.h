@@ -1098,6 +1098,7 @@ enum class IntrinsicImpureFunctions : int64_t {
     Chdir,
     System,
     GetPid,
+    Etime,
     // ...
 };
 
@@ -1149,6 +1150,27 @@ namespace IsIostatEor {
 
 } // namespace IsIostatEor
 
+// The type of a dummy for a rank 1 array argument that is accessed element
+// by element from index 1: assumed shape, or assumed size for an assumed-size
+// actual argument, which has no extent to describe it with.
+static inline ASR::ttype_t* elementwise_array_dummy_type(Allocator& al,
+        const Location& loc, ASR::ttype_t* t) {
+    t = ASRUtils::type_get_past_allocatable_pointer(t);
+    if (ASRUtils::extract_physical_type(t) !=
+            ASR::array_physical_typeType::UnboundedPointerArray) {
+        return ASRUtils::duplicate_type_with_empty_dims(al, t);
+    }
+    Vec<ASR::dimension_t> dims; dims.reserve(al, 1);
+    ASR::dimension_t dim;
+    dim.loc = loc;
+    dim.m_start = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, 1,
+        ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4))));
+    dim.m_length = nullptr;
+    dims.push_back(al, dim);
+    return ASRUtils::duplicate_type(al, t, &dims,
+        ASR::array_physical_typeType::UnboundedPointerArray, true);
+}
+
 namespace GetCwd {
 
     static inline bool definable_output(ASR::expr_t* arg) {
@@ -1160,6 +1182,8 @@ namespace GetCwd {
             }
             case ASR::exprType::ArrayItem:
                 return definable_output(ASR::down_cast<ASR::ArrayItem_t>(arg)->m_v);
+            case ASR::exprType::ArraySection:
+                return definable_output(ASR::down_cast<ASR::ArraySection_t>(arg)->m_v);
             case ASR::exprType::StringSection:
                 return definable_output(ASR::down_cast<ASR::StringSection_t>(arg)->m_arg);
             case ASR::exprType::StringItem:
@@ -1416,6 +1440,100 @@ namespace GetPidFn {
 
 } // namespace GetPidFn
 
+namespace Etime {
+
+    static inline bool valid_values(ASR::expr_t* arg) {
+        if (!arg) return false;
+        ASR::ttype_t* type = expr_type(arg);
+        if (!is_real(*type) || extract_kind_from_ttype_t(type) != 4 ||
+                extract_n_dims_from_ttype(type) != 1 ||
+                !GetCwd::definable_output(arg)) {
+            return false;
+        }
+        ASR::ttype_t* bare = type_get_past_allocatable_pointer(type);
+        if (is_fixed_size_array(bare) && get_fixed_size_of_array(bare) < 2) {
+            return false;
+        }
+        return true;
+    }
+
+    static inline bool valid_time(ASR::expr_t* arg) {
+        if (!arg) return false;
+        ASR::ttype_t* type = expr_type(arg);
+        return is_real(*type) && extract_kind_from_ttype_t(type) == 4 &&
+            !is_array(type) && GetCwd::definable_output(arg);
+    }
+
+    static inline ASR::asr_t* create_Etime(Allocator& al, const Location& loc,
+            Vec<ASR::expr_t*>& args, diag::Diagnostics& diag) {
+        if (args.n != 1 || !valid_values(args[0])) {
+            append_error(diag, "etime requires one rank-1 real(4) output array of size at least 2", loc);
+            return nullptr;
+        }
+        return ASR::make_IntrinsicImpureFunction_t(al, loc,
+            static_cast<int64_t>(IntrinsicImpureFunctions::Etime),
+            args.p, args.n, 0, real32, nullptr);
+    }
+
+    static inline void verify_args(const ASR::IntrinsicImpureFunction_t& x,
+            diag::Diagnostics& diagnostics) {
+        require_impl(x.n_args == 1, "etime requires one argument",
+            x.base.base.loc, diagnostics);
+        if (x.n_args == 1) {
+            require_impl(valid_values(x.m_args[0]),
+                "etime requires a rank-1 real(4) output array of size at least 2",
+                x.base.base.loc, diagnostics);
+        }
+        require_impl(x.m_type && is_real(*x.m_type) &&
+            extract_kind_from_ttype_t(x.m_type) == 4 && !is_array(x.m_type),
+            "etime result must be real(4)", x.base.base.loc, diagnostics);
+    }
+
+    // Both GNU forms use the same explicitly typed C interface.
+    static inline ASR::expr_t* runtime_call(Allocator& al, const Location& loc,
+            SymbolTable* scope, ASR::expr_t* user_time, ASR::expr_t* sys_time,
+            SetChar& dep) {
+        ASRBuilder b(al, loc);
+        std::string name = "_lfortran_etime";
+        Vec<ASR::ttype_t*> types; types.reserve(al, 2);
+        types.push_back(al, real32);
+        types.push_back(al, real32);
+        ASR::symbol_t* interface = b.create_c_func(name, scope, real32, 2, types);
+        ASR::Function_t* fn = ASR::down_cast<ASR::Function_t>(interface);
+        for (size_t i = 0; i < 2; i++) {
+            ASR::Variable_t* out = EXPR2VAR(fn->m_args[i]);
+            out->m_intent = ASR::intentType::Out;
+            out->m_value_attr = false;
+        }
+        scope->add_symbol(name, interface);
+        dep.push_back(al, s2c(al, name));
+        Vec<ASR::expr_t*> actuals; actuals.reserve(al, 2);
+        actuals.push_back(al, user_time);
+        actuals.push_back(al, sys_time);
+        return b.Call(interface, actuals, real32);
+    }
+
+    static inline ASR::expr_t* instantiate_Etime(Allocator& al, const Location& loc,
+            SymbolTable* scope, Vec<ASR::call_arg_t>& new_args) {
+        declare_basic_variables("_lcompilers_etime_function");
+        ASR::ttype_t* values_type = elementwise_array_dummy_type(
+            al, loc, expr_type(new_args[0].m_value));
+        fill_func_arg_sub("values", values_type, Out);
+        ASR::expr_t* user_time = declare("user_time", real32, Local);
+        ASR::expr_t* sys_time = declare("sys_time", real32, Local);
+        ASR::expr_t* result = declare("time", real32, ReturnVar);
+        body.push_back(al, b.Assignment(result,
+            runtime_call(al, loc, fn_symtab, user_time, sys_time, dep)));
+        body.push_back(al, b.Assignment(b.ArrayItem_01(args[0], {b.i32(1)}), user_time));
+        body.push_back(al, b.Assignment(b.ArrayItem_01(args[0], {b.i32(2)}), sys_time));
+        ASR::symbol_t* function = make_ASR_Function_t(fn_name, fn_symtab, dep, args,
+            body, result, ASR::abiType::Source, ASR::deftypeType::Implementation, nullptr);
+        scope->add_symbol(fn_name, function);
+        return b.Call(function, new_args, real32);
+    }
+
+} // namespace Etime
+
 typedef void (*verify_impure_function)(
     const ASR::IntrinsicImpureFunction_t&, diag::Diagnostics&);
 
@@ -1435,6 +1553,7 @@ namespace IntrinsicImpureFunctionRegistry {
             {"chdir", {&ChdirFn::create_Chdir, nullptr}},
             {"system", {&SystemFn::create_System, nullptr}},
             {"getpid", {&GetPidFn::create_GetPid, nullptr}},
+            {"etime", {&Etime::create_Etime, nullptr}},
         };
         return function_by_name_db;
     }
@@ -1456,6 +1575,7 @@ namespace IntrinsicImpureFunctionRegistry {
             case IntrinsicImpureFunctions::Chdir: return &ChdirFn::verify_args;
             case IntrinsicImpureFunctions::System: return &SystemFn::verify_args;
             case IntrinsicImpureFunctions::GetPid: return &GetPidFn::verify_args;
+            case IntrinsicImpureFunctions::Etime: return &Etime::verify_args;
             default: return nullptr;
         }
     }
@@ -1466,6 +1586,7 @@ namespace IntrinsicImpureFunctionRegistry {
             case IntrinsicImpureFunctions::Chdir: return &ChdirFn::instantiate_Chdir;
             case IntrinsicImpureFunctions::System: return &SystemFn::instantiate_System;
             case IntrinsicImpureFunctions::GetPid: return &GetPidFn::instantiate_GetPid;
+            case IntrinsicImpureFunctions::Etime: return &Etime::instantiate_Etime;
             default: return nullptr;
         }
     }
@@ -1477,7 +1598,9 @@ namespace IntrinsicImpureFunctionRegistry {
             case IntrinsicImpureFunctions::GetCwd:
             case IntrinsicImpureFunctions::Chdir:
             case IntrinsicImpureFunctions::System:
-            case IntrinsicImpureFunctions::GetPid: return true;
+            case IntrinsicImpureFunctions::GetPid:
+            case IntrinsicImpureFunctions::Etime:
+                return true;
             default: return false;
         }
     }
@@ -1499,6 +1622,7 @@ inline std::string get_impure_intrinsic_name(int64_t x) {
         IMPURE_INTRINSIC_NAME_CASE(Chdir)
         IMPURE_INTRINSIC_NAME_CASE(System)
         IMPURE_INTRINSIC_NAME_CASE(GetPid)
+        IMPURE_INTRINSIC_NAME_CASE(Etime)
         default : {
             throw LCompilersException("pickle: intrinsic_id not implemented");
         }

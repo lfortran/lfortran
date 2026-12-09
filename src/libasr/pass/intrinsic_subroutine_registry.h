@@ -43,6 +43,7 @@ inline std::string get_intrinsic_subroutine_name(int64_t x) {
         INTRINSIC_SUBROUTINE_NAME_CASE(Exit)
         INTRINSIC_SUBROUTINE_NAME_CASE(Pause)
         INTRINSIC_SUBROUTINE_NAME_CASE(Chdir)
+        INTRINSIC_SUBROUTINE_NAME_CASE(Etime)
         default : {
             throw LCompilersException("pickle: intrinsic_id not implemented");
         }
@@ -107,6 +108,8 @@ namespace IntrinsicImpureSubroutineRegistry {
             {&Pause::instantiate_Pause, &Pause::verify_args}},
         {static_cast<int64_t>(IntrinsicImpureSubroutines::Chdir),
             {&Chdir::instantiate_Chdir, &Chdir::verify_args}},
+        {static_cast<int64_t>(IntrinsicImpureSubroutines::Etime),
+            {&Etime::instantiate_EtimeSubroutine, &Etime::verify_args}},
         };
         return intrinsic_subroutine_by_id_db;
     }
@@ -125,6 +128,7 @@ namespace IntrinsicImpureSubroutineRegistry {
                 {"getarg", &GetCommandArgument::create_GetCommandArgument},
                 {"getcwd", &GetCwd::create_GetCwdSubroutine},
                 {"chdir", &Chdir::create_Chdir},
+                {"etime", &Etime::create_EtimeSubroutine},
                 {"system_clock", &SystemClock::create_SystemClock},
                 {"get_environment_variable", &GetEnvironmentVariable::create_GetEnvironmentVariable},
                 {"execute_command_line", &ExecuteCommandLine::create_ExecuteCommandLine},

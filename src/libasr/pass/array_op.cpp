@@ -160,6 +160,11 @@ class ArrayVarAddressReplacer: public ASR::BaseExprReplacer<ArrayVarAddressRepla
         // and their array arguments must not be replaced with element accesses.
     }
 
+    void replace_IntrinsicImpureFunction(ASR::IntrinsicImpureFunction_t* /*x*/) {
+        // Do not descend into impure intrinsic functions (e.g. etime) because
+        // their whole-array arguments must not be replaced with element accesses.
+    }
+
 };
 
 class ArrayVarAddressCollector: public ASR::CallReplacerOnExpressionsVisitor<ArrayVarAddressCollector> {

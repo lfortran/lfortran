@@ -54,6 +54,9 @@ typedef enum {
 #  include <sys/wait.h>
 #  include <spawn.h>
 #  include <signal.h>
+#if !defined(__EMSCRIPTEN__)
+#  include <sys/resource.h>
+#endif
 #endif
 #endif
 
@@ -9480,6 +9483,48 @@ LFORTRAN_API double _lfortran_d_cpu_time() {
 
 LFORTRAN_API float _lfortran_s_cpu_time() {
     return ((float) clock()) / CLOCKS_PER_SEC;
+}
+
+// etime (GNU extension) -------------------------------------------------------
+
+LFORTRAN_API float _lfortran_etime(float *user_time, float *sys_time) {
+#if defined(_WIN32)
+    FILETIME creation_time, exit_time, kernel_time, user_time_ft;
+    if (!GetProcessTimes(GetCurrentProcess(), &creation_time, &exit_time,
+            &kernel_time, &user_time_ft)) {
+        *user_time = -1.0f;
+        *sys_time = -1.0f;
+        return -1.0f;
+    }
+    ULARGE_INTEGER u, k;
+    u.LowPart = user_time_ft.dwLowDateTime;
+    u.HighPart = user_time_ft.dwHighDateTime;
+    k.LowPart = kernel_time.dwLowDateTime;
+    k.HighPart = kernel_time.dwHighDateTime;
+    *user_time = (float)(u.QuadPart * 1e-7);
+    *sys_time = (float)(k.QuadPart * 1e-7);
+    return *user_time + *sys_time;
+#elif !defined(COMPILE_TO_WASM) && !defined(__EMSCRIPTEN__)
+    struct rusage ru;
+    if (getrusage(RUSAGE_SELF, &ru) != 0) {
+        *user_time = -1.0f;
+        *sys_time = -1.0f;
+        return -1.0f;
+    }
+    *user_time = (float)ru.ru_utime.tv_sec + (float)ru.ru_utime.tv_usec * 1e-6f;
+    *sys_time = (float)ru.ru_stime.tv_sec + (float)ru.ru_stime.tv_usec * 1e-6f;
+    return *user_time + *sys_time;
+#else
+    clock_t c = clock();
+    if (c == (clock_t)-1) {
+        *user_time = -1.0f;
+        *sys_time = -1.0f;
+        return -1.0f;
+    }
+    *user_time = (float)c / (float)CLOCKS_PER_SEC;
+    *sys_time = 0.0f;
+    return *user_time + *sys_time;
+#endif
 }
 
 // system_time -----------------------------------------------------------------
