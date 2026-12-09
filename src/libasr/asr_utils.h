@@ -1534,6 +1534,30 @@ bool is_modifiable_actual_argument_expr(ASR::expr_t* a_value);
 
 bool is_value_constant(ASR::expr_t *a_value);
 
+// True if `expr` designates a named constant (Parameter variable) or a
+// component/element/section of one.
+static inline bool is_parameter_designator(ASR::expr_t* expr) {
+    while (expr != nullptr) {
+        if (ASR::is_a<ASR::Var_t>(*expr)) {
+            ASR::symbol_t* sym = symbol_get_past_external(
+                ASR::down_cast<ASR::Var_t>(expr)->m_v);
+            return ASR::is_a<ASR::Variable_t>(*sym) &&
+                ASR::down_cast<ASR::Variable_t>(sym)->m_storage ==
+                    ASR::storage_typeType::Parameter;
+        }
+        if (ASR::is_a<ASR::StructInstanceMember_t>(*expr)) {
+            expr = ASR::down_cast<ASR::StructInstanceMember_t>(expr)->m_v;
+        } else if (ASR::is_a<ASR::ArrayItem_t>(*expr)) {
+            expr = ASR::down_cast<ASR::ArrayItem_t>(expr)->m_v;
+        } else if (ASR::is_a<ASR::ArraySection_t>(*expr)) {
+            expr = ASR::down_cast<ASR::ArraySection_t>(expr)->m_v;
+        } else {
+            return false;
+        }
+    }
+    return false;
+}
+
 // Whether `value`, given for the component `member` of a structure
 // constructor, keeps the constructor a constant expression. An omitted value
 // does. An allocatable component is part of a constant only when it is given

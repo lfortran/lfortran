@@ -30,31 +30,6 @@ static bool is_array_element_designator(ASR::expr_t* arg) {
     return ASR::is_a<ASR::ArrayItem_t>(*arg);
 }
 
-// True if the actual argument `arg` designates a named constant (parameter)
-// or a component of one. Keeping it preserves the parameter identity for
-// backends so its storage is read-only static data rather than a stack
-// temporary in the caller.
-static bool is_parameter_call_arg_designator(ASR::expr_t* arg) {
-    if (arg == nullptr || ASRUtils::is_character(*ASRUtils::expr_type(arg))) {
-        return false;
-    }
-    while (arg != nullptr) {
-        if (ASR::is_a<ASR::Var_t>(*arg)) {
-            ASR::symbol_t* sym = ASRUtils::symbol_get_past_external(
-                ASR::down_cast<ASR::Var_t>(arg)->m_v);
-            return ASR::is_a<ASR::Variable_t>(*sym) &&
-                ASR::down_cast<ASR::Variable_t>(sym)->m_storage ==
-                    ASR::storage_typeType::Parameter;
-        }
-        if (ASR::is_a<ASR::StructInstanceMember_t>(*arg)) {
-            arg = ASR::down_cast<ASR::StructInstanceMember_t>(arg)->m_v;
-        } else {
-            return false;
-        }
-    }
-    return false;
-}
-
 class CompileTimeValueReplacer: public ASR::BaseExprReplacer<CompileTimeValueReplacer> {
 
     private:
@@ -65,9 +40,11 @@ class CompileTimeValueReplacer: public ASR::BaseExprReplacer<CompileTimeValueRep
 
     bool inside_prohibited_expression;
 
-    // Actual arguments of procedure calls that are array element
-    // designators. They are kept as they are.
-    std::unordered_set<ASR::expr_t*> element_sequence_args;
+    // Actual arguments of procedure calls that are preserved as designators
+    // rather than replaced by compile-time literals: array element sequences
+    // (F2018 15.5.2.11 p2) and non-character parameter designators (so
+    // backends can place them in read-only static storage).
+    std::unordered_set<ASR::expr_t*> preserved_call_args;
 
     // When set, the expressions that would be replaced are collected here
     // and nothing is replaced.
@@ -76,17 +53,22 @@ class CompileTimeValueReplacer: public ASR::BaseExprReplacer<CompileTimeValueRep
     CompileTimeValueReplacer(Allocator& al_):
         al(al_), inside_prohibited_expression(false) {}
 
-    void mark_element_sequence_args(ASR::call_arg_t* args, size_t n_args) {
+    void mark_preserved_call_args(ASR::call_arg_t* args, size_t n_args) {
         for (size_t i = 0; i < n_args; i++) {
             ASR::expr_t* arg = args[i].m_value;
             if (arg && is_array_element_designator(arg)) {
-                element_sequence_args.insert(arg);
-            } else if (arg && is_parameter_call_arg_designator(arg)) {
+                preserved_call_args.insert(arg);
+            } else if (arg && ASRUtils::is_parameter_designator(arg) &&
+                    !ASRUtils::is_character(*ASRUtils::expr_type(arg))) {
                 ASR::expr_t* cur = arg;
                 while (cur != nullptr) {
-                    element_sequence_args.insert(cur);
+                    preserved_call_args.insert(cur);
                     if (ASR::is_a<ASR::StructInstanceMember_t>(*cur)) {
                         cur = ASR::down_cast<ASR::StructInstanceMember_t>(cur)->m_v;
+                    } else if (ASR::is_a<ASR::ArrayItem_t>(*cur)) {
+                        cur = ASR::down_cast<ASR::ArrayItem_t>(cur)->m_v;
+                    } else if (ASR::is_a<ASR::ArraySection_t>(*cur)) {
+                        cur = ASR::down_cast<ASR::ArraySection_t>(cur)->m_v;
                     } else {
                         break;
                     }
@@ -96,7 +78,7 @@ class CompileTimeValueReplacer: public ASR::BaseExprReplacer<CompileTimeValueRep
     }
 
     void replace_FunctionCall(ASR::FunctionCall_t* x) {
-        mark_element_sequence_args(x->m_args, x->n_args);
+        mark_preserved_call_args(x->m_args, x->n_args);
         ASR::BaseExprReplacer<CompileTimeValueReplacer>::replace_FunctionCall(x);
     }
 
@@ -132,7 +114,7 @@ class CompileTimeValueReplacer: public ASR::BaseExprReplacer<CompileTimeValueRep
 
     void replace_expr(ASR::expr_t* x) {
         if( x == nullptr || inside_prohibited_expression ||
-                element_sequence_args.count(x) ) {
+                preserved_call_args.count(x) ) {
             return ;
         }
 
@@ -208,12 +190,12 @@ class ExprVisitor: public ASR::CallReplacerOnExpressionsVisitor<ExprVisitor> {
     }
 
     void visit_SubroutineCall(const ASR::SubroutineCall_t& x) {
-        replacer.mark_element_sequence_args(x.m_args, x.n_args);
+        replacer.mark_preserved_call_args(x.m_args, x.n_args);
         ASR::CallReplacerOnExpressionsVisitor<ExprVisitor>::visit_SubroutineCall(x);
     }
 
     void visit_FunctionCall(const ASR::FunctionCall_t& x) {
-        replacer.mark_element_sequence_args(x.m_args, x.n_args);
+        replacer.mark_preserved_call_args(x.m_args, x.n_args);
         ASR::CallReplacerOnExpressionsVisitor<ExprVisitor>::visit_FunctionCall(x);
     }
 

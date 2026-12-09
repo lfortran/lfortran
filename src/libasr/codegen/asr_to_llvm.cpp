@@ -7827,28 +7827,6 @@ public:
         return global;
     }
 
-    bool is_parameter_designator(ASR::expr_t* expr) {
-        while (expr != nullptr) {
-            if (ASR::is_a<ASR::Var_t>(*expr)) {
-                ASR::symbol_t* sym = ASRUtils::symbol_get_past_external(
-                    ASR::down_cast<ASR::Var_t>(expr)->m_v);
-                return ASR::is_a<ASR::Variable_t>(*sym) &&
-                    ASR::down_cast<ASR::Variable_t>(sym)->m_storage ==
-                        ASR::storage_typeType::Parameter;
-            }
-            if (ASR::is_a<ASR::StructInstanceMember_t>(*expr)) {
-                expr = ASR::down_cast<ASR::StructInstanceMember_t>(expr)->m_v;
-            } else if (ASR::is_a<ASR::ArrayItem_t>(*expr)) {
-                expr = ASR::down_cast<ASR::ArrayItem_t>(expr)->m_v;
-            } else if (ASR::is_a<ASR::ArraySection_t>(*expr)) {
-                expr = ASR::down_cast<ASR::ArraySection_t>(expr)->m_v;
-            } else {
-                return false;
-            }
-        }
-        return false;
-    }
-
     std::string parameter_constant_global_name(ASR::expr_t* expr) {
         std::string suffix;
         while (expr != nullptr) {
@@ -7858,12 +7836,29 @@ public:
                 if (ASR::is_a<ASR::Variable_t>(*sym)) {
                     ASR::Variable_t* v = ASR::down_cast<ASR::Variable_t>(sym);
                     ASR::symbol_t* owner = ASRUtils::get_asr_owner(&v->base);
+                    std::string scope;
                     if (owner && ASR::is_a<ASR::Module_t>(*owner)) {
-                        return "__module_" +
-                            std::string(ASR::down_cast<ASR::Module_t>(owner)->m_name) +
-                            "_" + std::string(v->m_name) + suffix;
+                        scope = "__module_" +
+                            std::string(ASR::down_cast<ASR::Module_t>(owner)->m_name);
+                    } else if (owner && ASR::is_a<ASR::Function_t>(*owner)) {
+                        uint64_t fh = get_hash((ASR::asr_t*)owner);
+                        auto it = llvm_symtab_fn.find(fh);
+                        if (it != llvm_symtab_fn.end()) {
+                            scope = it->second->getName().str();
+                        } else {
+                            scope = std::string(ASR::down_cast<ASR::Function_t>(owner)->m_name);
+                        }
+                    } else if (owner && ASR::is_a<ASR::Program_t>(*owner)) {
+                        scope = std::string(ASR::down_cast<ASR::Program_t>(owner)->m_name);
+                    } else if (owner && ASR::is_a<ASR::Block_t>(*owner)) {
+                        ASR::Block_t* blk = ASR::down_cast<ASR::Block_t>(owner);
+                        scope = std::string(blk->m_name) + "_" +
+                            blk->m_symtab->get_counter();
+                    } else {
+                        scope = "anon";
                     }
-                    return std::string(v->m_name) + suffix;
+                    return "__lcompilers_parameter_const." + scope + "." +
+                        std::string(v->m_name) + suffix;
                 }
                 break;
             }
@@ -7880,7 +7875,7 @@ public:
                 break;
             }
         }
-        return "parameter_const";
+        return "__lcompilers_parameter_const";
     }
 
     // A named constant (parameter) is never written, so when passed by
@@ -7917,6 +7912,45 @@ public:
         llvm::AllocaInst* target = get_call_arg_alloca(expected_type);
         builder->CreateStore(val, target);
         return target;
+    }
+
+    // If `arg` is a non-array, non-string compile-time-constant Parameter
+    // variable, materialize its value in a deduplicated read-only static global
+    // and return its pointer (matching an `llvm_symtab` slot: `T*` for scalars
+    // and structs, `void**` for CPtr). Returns nullptr otherwise.
+    llvm::Value* get_parameter_constant_var_ptr(ASR::Variable_t* arg,
+            ASR::expr_t* actual_expr) {
+        if (arg == nullptr ||
+                arg->m_storage != ASR::storage_typeType::Parameter ||
+                arg->m_is_volatile ||
+                arg->m_value == nullptr ||
+                ASRUtils::is_array(arg->m_type) ||
+                ASRUtils::is_string_only(arg->m_type) ||
+                ASRUtils::is_class_type(arg->m_type) ||
+                ASRUtils::is_allocatable_or_pointer(arg->m_type) ||
+                ASR::is_a<ASR::FunctionType_t>(
+                    *ASRUtils::type_get_past_pointer(arg->m_type))) {
+            return nullptr;
+        }
+        llvm::Type* slot_type = llvm_utils->get_type_from_ttype_t_util(
+            arg->m_type, arg->m_type_declaration, module.get());
+        llvm::Value* saved_tmp = tmp;
+        this->visit_expr_wrapper(arg->m_value, true);
+        llvm::Value* val = tmp;
+        tmp = saved_tmp;
+        if (val == nullptr) {
+            return nullptr;
+        }
+        if (val->getType()->isIntegerTy() && slot_type->isIntegerTy() &&
+                val->getType() != slot_type) {
+            val = builder->CreateZExtOrTrunc(val, slot_type);
+        }
+        if (llvm::Constant* const_val = llvm::dyn_cast<llvm::Constant>(val);
+                const_val && const_val->getType() == slot_type) {
+            return get_named_constant_global(const_val,
+                parameter_constant_global_name(actual_expr));
+        }
+        return nullptr;
     }
 
     bool needs_common_linkage_for_global(const ASR::Variable_t &x) {
@@ -18659,7 +18693,7 @@ public:
             ASR::StructInstanceMember_t* member =
                 ASR::down_cast<ASR::StructInstanceMember_t>(m_value);
             if (member->m_value != nullptr &&
-                    is_parameter_designator(member->m_v) &&
+                    ASRUtils::is_parameter_designator(member->m_v) &&
                     ASRUtils::is_value_constant(member->m_value)) {
                 m_value = member->m_value;
             }
@@ -30145,13 +30179,17 @@ public:
     // `actual_is_reference` and as a void* otherwise, to how the `formal`
     // dummy is passed (see LLVM::is_cptr_dummy_passed_by_reference).
     llvm::Value* convert_cptr_call_arg(llvm::Value* actual,
-            bool actual_is_reference, const ASR::Variable_t& formal) {
+            bool actual_is_reference, const ASR::Variable_t& formal,
+            ASR::expr_t* actual_expr = nullptr) {
         llvm::Type* cptr_type = llvm::Type::getVoidTy(context)->getPointerTo();
         bool formal_is_reference = LLVM::is_cptr_dummy_passed_by_reference(formal);
         if (actual_is_reference && !formal_is_reference) {
             return llvm_utils->CreateLoad2(cptr_type, actual);
         }
         if (!actual_is_reference && formal_is_reference) {
+            if (ASRUtils::is_parameter_designator(actual_expr)) {
+                return materialize_parameter_arg_storage(actual_expr, actual, cptr_type);
+            }
             llvm::AllocaInst *target = get_call_arg_alloca(cptr_type);
             builder->CreateStore(actual, target);
             return target;
@@ -30256,15 +30294,39 @@ public:
             // declared Function_t has fewer args than the call provides.
             // Short-circuit: evaluate the argument and pass by reference.
             if (orig_arg == nullptr && x.m_args[i].m_value != nullptr) {
-                this->visit_expr_wrapper(x.m_args[i].m_value, true);
-                if (!tmp->getType()->isPointerTy()) {
-                    if (is_parameter_designator(x.m_args[i].m_value)) {
-                        tmp = materialize_parameter_arg_storage(
-                            x.m_args[i].m_value, tmp, tmp->getType());
-                    } else {
-                        llvm::AllocaInst *target = get_call_arg_alloca(tmp->getType());
-                        builder->CreateStore(tmp, target);
-                        tmp = target;
+                ASR::expr_t* actual = x.m_args[i].m_value;
+                llvm::Value* param_ptr = nullptr;
+                if (ASR::is_a<ASR::Var_t>(*actual)) {
+                    ASR::symbol_t* var_sym = ASRUtils::symbol_get_past_external(
+                        ASR::down_cast<ASR::Var_t>(actual)->m_v);
+                    if (ASR::is_a<ASR::Variable_t>(*var_sym)) {
+                        param_ptr = get_parameter_constant_var_ptr(
+                            ASR::down_cast<ASR::Variable_t>(var_sym), actual);
+                    }
+                }
+                if (param_ptr != nullptr) {
+                    tmp = param_ptr;
+                } else {
+                    this->visit_expr_wrapper(actual, true);
+                    bool needs_storage = !tmp->getType()->isPointerTy();
+                    if (!needs_storage &&
+                            ASR::is_a<ASR::CPtr_t>(*ASRUtils::expr_type(actual)) &&
+                            !ASR::is_a<ASR::Var_t>(*actual) &&
+                            !(ASR::is_a<ASR::ArrayItem_t>(*actual) &&
+                              ASRUtils::expr_value(actual) == nullptr) &&
+                            !(ASR::is_a<ASR::StructInstanceMember_t>(*actual) &&
+                              ASRUtils::expr_value(actual) == nullptr)) {
+                        needs_storage = true;
+                    }
+                    if (needs_storage) {
+                        if (ASRUtils::is_parameter_designator(actual)) {
+                            tmp = materialize_parameter_arg_storage(
+                                actual, tmp, tmp->getType());
+                        } else {
+                            llvm::AllocaInst *target = get_call_arg_alloca(tmp->getType());
+                            builder->CreateStore(tmp, target);
+                            tmp = target;
+                        }
                     }
                 }
                 args.push_back(tmp);
@@ -30350,40 +30412,23 @@ public:
                     ASR::Variable_t *arg = EXPR2VAR(x.m_args[i].m_value);
                     uint64_t h = get_hash((ASR::asr_t*)arg);
                     bool using_deep_copy = false;
-                    if (llvm_symtab.find(h) != llvm_symtab.end()) {
+                    llvm::Value* param_ptr = nullptr;
+                    bool in_symtab = (llvm_symtab.find(h) != llvm_symtab.end());
+                    if (in_symtab) {
                         if (llvm_symtab_deep_copy.find({h, current_scope}) != llvm_symtab_deep_copy.end()) {
                             tmp = llvm_symtab_deep_copy[{h, current_scope}];
                             using_deep_copy = true;
                         } else {
                             tmp = llvm_symtab[h];
                         }
-                        if (!using_deep_copy &&
-                                arg->m_storage == ASR::storage_typeType::Parameter &&
-                                !arg->m_is_volatile &&
-                                arg->m_value != nullptr &&
-                                !ASRUtils::is_array(arg->m_type) &&
-                                !ASRUtils::is_string_only(arg->m_type) &&
-                                llvm::isa<llvm::AllocaInst>(tmp)) {
-                            llvm::Type* slot_type =
-                                llvm::cast<llvm::AllocaInst>(tmp)->getAllocatedType();
-                            llvm::Value* saved_tmp = tmp;
-                            this->visit_expr_wrapper(arg->m_value, true);
-                            llvm::Value* const_candidate = tmp;
-                            if (const_candidate->getType()->isIntegerTy() &&
-                                    slot_type->isIntegerTy() &&
-                                    const_candidate->getType() != slot_type) {
-                                const_candidate = builder->CreateZExtOrTrunc(
-                                    const_candidate, slot_type);
-                            }
-                            if (llvm::Constant* const_val =
-                                    llvm::dyn_cast<llvm::Constant>(const_candidate);
-                                    const_val && const_val->getType() == slot_type) {
-                                tmp = get_named_constant_global(const_val,
-                                    parameter_constant_global_name(x.m_args[i].m_value));
-                            } else {
-                                tmp = saved_tmp;
-                            }
+                    }
+                    if (!using_deep_copy && (!in_symtab || llvm::isa<llvm::AllocaInst>(tmp))) {
+                        param_ptr = get_parameter_constant_var_ptr(arg, x.m_args[i].m_value);
+                        if (param_ptr != nullptr) {
+                            tmp = param_ptr;
                         }
+                    }
+                    if (in_symtab || param_ptr != nullptr) {
                         if( !ASRUtils::is_array(arg->m_type) ) {
 
                             if ((x_abi == ASR::abiType::Source || x_abi == ASR::abiType::ExternalUndefined)
@@ -30617,8 +30662,9 @@ public:
                                 !ASR::is_a<ASR::ArrayConstant_t>(*arg->m_value) ) {
                                 llvm::Type* alloca_type = llvm_utils->get_type_from_ttype_t_util(
                                     arg->m_type, arg->m_type_declaration, module.get());
-                                tmp = materialize_parameter_arg_storage(
-                                    x.m_args[i].m_value, tmp, alloca_type);
+                                llvm::AllocaInst *target = get_call_arg_alloca(alloca_type);
+                                builder->CreateStore(tmp, target);
+                                tmp = target;
                             }
                         }
                     }
@@ -30798,7 +30844,7 @@ public:
                     ASR::is_a<ASR::StructInstanceMember_t>(*actual)) &&
                     ASRUtils::expr_value(actual) == nullptr;
                 this->visit_expr_wrapper(actual);
-                tmp = convert_cptr_call_arg(tmp, actual_is_reference, *orig_arg);
+                tmp = convert_cptr_call_arg(tmp, actual_is_reference, *orig_arg, actual);
             } else {
                 ASR::ttype_t* arg_type = expr_type(x.m_args[i].m_value);
                 if (ASR::is_a<ASR::ArrayItem_t>(*x.m_args[i].m_value)) {
@@ -30974,7 +31020,7 @@ public:
                         // Value is not a pointer but callee expects pointer - allocate temp storage
                         llvm::Type* struct_llvm_type = llvm_utils->get_type_from_ttype_t_util(
                             x.m_args[i].m_value, arg_type, module.get());
-                        if (is_parameter_designator(x.m_args[i].m_value)) {
+                        if (ASRUtils::is_parameter_designator(x.m_args[i].m_value)) {
                             tmp = materialize_parameter_arg_storage(
                                 x.m_args[i].m_value, value, struct_llvm_type);
                         } else {
@@ -31134,7 +31180,7 @@ public:
                                         tc, value, module.get());
                                 }
                                 tmp = target;
-                            } else if (is_parameter_designator(x.m_args[i].m_value)) {
+                            } else if (ASRUtils::is_parameter_designator(x.m_args[i].m_value)) {
                                 tmp = materialize_parameter_arg_storage(
                                     x.m_args[i].m_value, value, target_type);
                             } else {
@@ -31943,7 +31989,7 @@ public:
                             // Non-pointer value (e.g. loaded struct) needs to become
                             // a pointer for the callee. Store to a temp alloca, or
                             // place a named constant in read-only static storage.
-                            if (is_parameter_designator(x.m_args[i].m_value)) {
+                            if (ASRUtils::is_parameter_designator(x.m_args[i].m_value)) {
                                 tmp = materialize_parameter_arg_storage(
                                     x.m_args[i].m_value, tmp, tmp->getType());
                                 if (tmp->getType() != expected_type) {
