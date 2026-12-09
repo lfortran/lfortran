@@ -17498,6 +17498,7 @@ public:
             }
 
             if (ASR::is_a<ASR::ArrayItem_t>(*x.m_target) &&
+                ASRUtils::is_array(bc->m_type) &&
                 !ASRUtils::is_string_only(ASRUtils::expr_type(bc->m_source)) &&
                 !ASRUtils::is_array(ASRUtils::expr_type(bc->m_source)) &&
                 !ASRUtils::is_character(*ASRUtils::type_get_past_array(bc->m_type)) &&
@@ -17524,7 +17525,7 @@ public:
                     if (source_val->getType()->isPointerTy()) {
                         source_alloca = source_val;
                     } else {
-                        source_alloca = builder->CreateAlloca(
+                        source_alloca = llvm_utils->CreateAlloca(
                             source_val->getType(), nullptr, "transfer_source");
                         builder->CreateStore(source_val, source_alloca);
                     }
@@ -17570,18 +17571,28 @@ public:
             // different element counts.  Lower it as a memcpy.
             ASR::ttype_t* bc_src_type = ASRUtils::expr_type(bc->m_source);
             ASR::ttype_t* bc_tgt_type = ASRUtils::expr_type(x.m_target);
-            if (ASRUtils::is_array(bc_src_type) && ASRUtils::is_array(bc_tgt_type) &&
-                !ASRUtils::is_string_only(bc_src_type)) {
+            if (ASRUtils::is_array(bc_tgt_type) &&
+                !ASRUtils::is_string_only(bc_src_type) &&
+                (ASRUtils::is_array(bc_src_type) ||
+                 ASRUtils::get_type_byte_size(ASRUtils::extract_type(bc_src_type)) !=
+                 ASRUtils::get_type_byte_size(ASRUtils::extract_type(bc_tgt_type)))) {
                 int64_t src_elem_size = ASRUtils::get_type_byte_size(
                     ASRUtils::extract_type(bc_src_type));
 
                 // Visit the source to get both the descriptor and data pointer
                 int64_t ptr_loads_copy = ptr_loads;
-                ptr_loads = (ASRUtils::extract_physical_type(bc_src_type) ==
-                    ASR::array_physical_typeType::DescriptorArray) ? 1 : 0;
+                if (ASRUtils::is_array(bc_src_type)) {
+                    ptr_loads = (ASRUtils::extract_physical_type(bc_src_type) ==
+                        ASR::array_physical_typeType::DescriptorArray) ? 1 : 0;
+                } else {
+                    ptr_loads = LLVM::is_llvm_pointer(*bc_src_type) ? 2 : 1;
+                }
                 visit_expr_wrapper(bc->m_source, true);
                 ptr_loads = ptr_loads_copy;
                 llvm::Value* src_ptr = tmp;
+                if (!ASRUtils::is_array(bc_src_type)) {
+                    load_non_array_non_character_pointers(bc->m_source, bc_src_type, src_ptr);
+                }
                 if (!src_ptr->getType()->isPointerTy()) {
                     llvm::Value* alloca_ = llvm_utils->CreateAlloca(
                         src_ptr->getType(), nullptr, "transfer_src");
@@ -17681,7 +17692,9 @@ public:
                     dest_ptr, llvm::Type::getInt8Ty(context)->getPointerTo());
 
                 // Compute byte count
-                int64_t src_n = ASRUtils::get_fixed_size_of_array(bc_src_type);
+                int64_t src_n = ASRUtils::is_array(bc_src_type)
+                    ? ASRUtils::get_fixed_size_of_array(bc_src_type)
+                    : 1;
                 if (src_n > 0) {
                     // Fixed-size source: the element count is a constant
                     llvm::Value* nbytes = builder->CreateMul(src_elem_bytes,
@@ -24042,7 +24055,29 @@ public:
                 // pointer so the assignment handler can memcpy from it.
                 tmp = builder->CreateBitCast(source_ptr, target_llvm_type);
             } else {
-                tmp = llvm_utils->CreateLoad2(target_base_type, builder->CreateBitCast(source_ptr, target_llvm_type));
+                llvm::DataLayout dl(module->getDataLayout());
+                uint64_t dst_bytes = dl.getTypeAllocSize(target_base_type);
+                llvm::Value* load_ptr = source_ptr;
+                if (!is_array && !ASRUtils::is_character(*ASRUtils::expr_type(x.m_source))) {
+                    llvm::Type* src_val_type = llvm_utils->get_type_from_ttype_t_util(
+                        x.m_source,
+                        ASRUtils::type_get_past_allocatable_pointer(ASRUtils::expr_type(x.m_source)),
+                        module.get());
+                    uint64_t src_bytes = dl.getTypeAllocSize(src_val_type);
+                    if (src_bytes < dst_bytes) {
+                        llvm::Value* padded = llvm_utils->CreateAlloca(
+                            target_base_type, nullptr, "bitcast_padded");
+                        builder->CreateStore(
+                            llvm::Constant::getNullValue(target_base_type), padded);
+                        llvm::Type* i8_ptr_ty = llvm::Type::getInt8Ty(context)->getPointerTo();
+                        builder->CreateMemCpy(
+                            builder->CreateBitCast(padded, i8_ptr_ty), llvm::MaybeAlign(1),
+                            builder->CreateBitCast(source_ptr, i8_ptr_ty), llvm::MaybeAlign(1),
+                            llvm::ConstantInt::get(llvm::Type::getInt64Ty(context), src_bytes));
+                        load_ptr = padded;
+                    }
+                }
+                tmp = llvm_utils->CreateLoad2(target_base_type, builder->CreateBitCast(load_ptr, target_llvm_type));
             }
         }
     }

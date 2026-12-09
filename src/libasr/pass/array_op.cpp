@@ -3925,11 +3925,12 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
             }
 
             // Don't generate an element-wise loop for transfer() (BitCast) when
-            // source and result are arrays with different element byte sizes.
-            // The element counts differ so the loop indices would go out
-            // of bounds on the source array. Leave the whole-array BitCast for
-            // the LLVM backend to lower as a memcpy.
-            if (ASRUtils::is_array(src_type) && ASRUtils::is_array(bc->m_type)) {
+            // source and result have different element byte sizes (whether
+            // source is an array or a scalar). The element counts differ so
+            // element-wise loop indices would be wrong. Leave the whole-array
+            // BitCast for the LLVM backend to lower as a memcpy.
+            if (ASRUtils::is_array(bc->m_type) &&
+                !ASRUtils::is_string_only(src_type)) {
                 int64_t src_size = ASRUtils::get_type_byte_size(
                     ASRUtils::extract_type(src_type));
                 int64_t res_size = ASRUtils::get_type_byte_size(
