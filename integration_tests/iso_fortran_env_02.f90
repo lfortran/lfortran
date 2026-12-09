@@ -46,10 +46,15 @@ program iso_fortran_env_02
     if (integer_kinds(3) /= 4) error stop
     if (integer_kinds(4) /= 8) error stop
 
-    if (size(real_kinds) /= 3) error stop
+    if (size(real_kinds) /= 3 .and. size(real_kinds) /= 4) error stop
     if (real_kinds(1) /= 4) error stop
     if (real_kinds(2) /= 8) error stop
-    if (real_kinds(3) /= 16) error stop
+    if (size(real_kinds) == 3) then
+        if (real_kinds(3) /= 16) error stop
+    else
+        if (real_kinds(3) /= 10) error stop
+        if (real_kinds(size(real_kinds)) /= 16) error stop
+    end if
 
     if (size(character_kinds) /= 1) error stop
     if (character_kinds(1) /= 1) error stop

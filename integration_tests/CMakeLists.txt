@@ -797,6 +797,7 @@ RUN(NAME expr_13 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc wasm c fortran)
 RUN(NAME expr_14 LABELS lean gfortran llvm llvm_wasm llvm_wasm_emcc wasm c fortran)
 RUN(NAME expr_15 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc wasm c fortran)
 RUN(NAME string_concat_deferred_len LABELS gfortran llvm)
+RUN(NAME string_concat_evaluation_01 LABELS gfortran llvm)
 RUN(NAME string_trim_evaluation_01 LABELS gfortran llvm)
 RUN(NAME string_trim_result_metadata_01 LABELS gfortran llvm)
 RUN(NAME string_compare_trim_01 LABELS gfortran llvm)
@@ -1125,6 +1126,8 @@ RUN(NAME array_bound_11 LABELS gfortran llvm) # type-bound call as explicit-shap
 RUN(NAME array_bound_12 LABELS gfortran llvm)
 RUN(NAME array_bound_13 LABELS gfortran llvm) # allocatable or pointer bound read through a getter
 RUN(NAME array_bound_14 LABELS gfortran llvm) # allocatable integer scalar as a bound
+RUN(NAME array_bound_15 LABELS gfortran llvm c cpp) # lbound and ubound with dim in the C and C++ backends
+RUN(NAME array_bound_16 LABELS gfortran llvm cpp) # lbound and ubound of a zero-extent dimension
 RUN(NAME arrays_op_1 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc llvmStackArray wasm fortran)
 RUN(NAME arrays_op_2 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc llvmStackArray wasm fortran)
 RUN(NAME arrays_op_3 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc llvmStackArray wasm fortran)
@@ -1867,6 +1870,7 @@ RUN(NAME format_128 LABELS gfortran llvm) # F editing resolves an exact tie by t
 RUN(NAME format_z_real16_leak_01 LABELS gfortran llvm) # Z editing of real(16) must not leak (#17861)
 # GFortran 16 lacks the F2023 LZ/LZP/LZS descriptors (13.8.5).
 RUN(NAME format_leading_zero LABELS llvm)
+RUN(NAME format_sp_g_01 LABELS gfortran llvm)
 RUN(NAME submodule_01 LABELS gfortran)
 RUN(NAME submodule_02 LABELS gfortran fortran)
 RUN(NAME submodule_03 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
@@ -2000,6 +2004,7 @@ RUN(NAME procedure_pointer_54 LABELS gfortran llvm llvm_submodule EXTRAFILES pro
 RUN(NAME procedure_pointer_55 LABELS gfortran llvm) # module procedure pointer with function call in character result length (#19997)
 RUN(NAME bindc_assumed_rank_01 LABELS gfortran llvm)
 RUN(NAME bindc_assumed_rank_02 LABELS gfortran llvm) # SIZE and SHAPE of an assumed-rank dummy of a bind(c) procedure
+RUN(NAME bindc_assumed_rank_component_01 LABELS gfortran llvm) # array components passed to assumed-rank and assumed-shape bind(c) dummies (#17154)
 
 
 RUN(NAME floor_01 LABELS lean gfortran llvm llvm_wasm llvm_wasm_emcc wasm fortran) # floor body
@@ -2833,6 +2838,7 @@ RUN(NAME bindc_char_deferred_len_01 LABELS gfortran llvm EXTRAFILES bindc_char_d
 RUN(NAME bindc_char_assumed_len_03 LABELS gfortran llvm EXTRAFILES bindc_char_assumed_len_03c.c) # a bind(c) len=* explicit-shape or assumed-size character array dummy is a C descriptor
 RUN(NAME bindc_char_optional_matrix_01 LABELS gfortran llvm EXTRA_ARGS --cpp GFORTRAN_ARGS -cpp) # present() of every kind of bind(c) optional character dummy, with omitted, disassociated and forwarded absent or present actuals
 RUN(NAME assumed_type_09 LABELS gfortran llvm EXTRAFILES assumed_type_09c.c) # non-bind(c) type(*) buf(*) dummy forwarded to a bind(c) type(*) buf(*) dummy
+RUN(NAME assumed_type_10 LABELS gfortran llvm EXTRAFILES assumed_type_10c.c) # a scalar type(*) dummy of a bind(c) procedure is the address of its actual
 RUN(NAME bindc6 LABELS gfortran llvm EXTRAFILES bindc6_sum.c)
 RUN(NAME bindc_01 LABELS gfortran llvm EXTRAFILES bindc_01b.f90 bindc_01c.c)
 RUN(NAME test_c_long_double LABELS gfortran llvm EXTRAFILES test_c_long_double_c.c)
@@ -3840,6 +3846,8 @@ RUN(NAME derived_types_267 LABELS gfortran llvm) # generic binding of a type in 
 RUN(NAME derived_types_268 LABELS llvm) # generic bindings of types in procedures that GFortran rejects (#14845)
 RUN(NAME derived_types_269 LABELS gfortran llvm EXTRAFILES derived_types_269_m1.f90 derived_types_269_m2.f90) # broadcast of use-associated derived-type parameter in defined assignment, reloaded from module file
 RUN(NAME derived_types_same_name_01 LABELS gfortran llvm EXTRAFILES derived_types_same_name_01_base.f90 derived_types_same_name_01_small.f90 derived_types_same_name_01_big.f90 EXTRA_ARGS --separate-compilation --realloc-lhs-arrays) # two modules with a private derived type of the same name, vtable and type info must not be shared
+RUN(NAME derived_types_private_component_01 LABELS gfortran llvm) # private components are accessible within their module, its procedures and submodules (#16146)
+RUN(NAME derived_types_private_component_02 LABELS gfortran llvm) # structure constructors with private components within their module, and with only public components outside it (#16102)
 RUN(NAME parent_component_01 LABELS gfortran llvm) # parent component reference, v%a_t, with the types in a program or procedure (#13073)
 RUN(NAME derived_types_vector_subscript_01 LABELS gfortran llvm) # vector subscript then component, c(idx)%n and z(idx)%re (#16913)
 RUN(NAME derived_types_vector_subscript_02 LABELS gfortran llvm) # component of an array assigned from a vector subscript, s%val = pool(idx) (#17241)
@@ -4955,6 +4963,8 @@ RUN(NAME iso_fortran_env_01 LABELS lean gfortran llvm llvm_wasm llvm_wasm_emcc w
 RUN(NAME iso_fortran_env_02 LABELS llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME iso_fortran_env_03 LABELS lean llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME iso_fortran_env_04 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
+RUN(NAME iso_fortran_env_05 LABELS gfortran llvm)
+RUN(NAME kind_array_element_01 LABELS gfortran llvm)
 RUN(NAME test_ieee_next LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME test_ieee_next_up LABELS llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME test_ieee_next_down LABELS llvm llvm_wasm llvm_wasm_emcc)
@@ -7284,6 +7294,7 @@ RUN(NAME structure_constructor_args_30 LABELS llvm) # gfortran 13 at CI rejects 
 RUN(NAME structure_constructor_args_31 LABELS gfortran llvm NO_STD_F23)
 RUN(NAME structure_constructor_args_32 LABELS gfortran llvm NO_STD_F23)
 RUN(NAME structure_constructor_args_33 LABELS gfortran llvm) # allocatable component given a value in an array element constructor (#13383)
+RUN(NAME structure_constructor_args_34 LABELS gfortran llvm NO_STD_F23) # omitted derived-type component whose own type has allocatable components (#13304)
 
 RUN(NAME func_call_in_decl_01 LABELS gfortran llvm)
 RUN(NAME func_call_in_decl_02 LABELS gfortran llvm)
@@ -7760,6 +7771,7 @@ RUN(NAME coarrays_50 EXTRA_ARGS --coarray=true NUM_IMAGES=4)
 RUN(NAME coarrays_51 EXTRA_ARGS --coarray=true --separate-compilation EXTRAFILES coarrays_51_m.f90 NUM_IMAGES=4)
 RUN(NAME coarrays_52 EXTRA_ARGS --coarray=true)
 RUN(NAME coarrays_53 EXTRA_ARGS --coarray=true EXTRAFILES coarrays_53_sub.f90)
+RUN(NAME coarrays_54 EXTRA_ARGS --coarray=true NUM_IMAGES=4)
 RUN(NAME coarrays_55 EXTRA_ARGS --coarray=true NUM_IMAGES=4)
 RUN(NAME coarrays_56 EXTRA_ARGS --coarray=true)
 RUN(NAME coarrays_57 EXTRA_ARGS --coarray=true)

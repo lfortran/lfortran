@@ -12923,6 +12923,30 @@ public:
                     LCOMPILERS_ASSERT(is_arg_dummy(arg->m_intent));
 
                     llvm::Value* llvm_sym = &llvm_arg;
+                    // A scalar `type(*)` dummy of a bind(c) procedure
+                    // receives the address of the actual. It is boxed here
+                    // with that address as its data, so that the body uses
+                    // it like any other `type(*)` dummy; an absent optional
+                    // dummy stays a null pointer.
+                    if (is_bindc_scalar_assumed_type_dummy(
+                            ASRUtils::get_FunctionType(x)->m_abi, arg)) {
+                        llvm::Type* box_type = llvm_utils->get_type_from_ttype_t_util(
+                            arg->m_type, arg->m_type_declaration, module.get());
+                        llvm::Value* box = builder->CreateAlloca(
+                            box_type, nullptr, std::string(arg->m_name) + "_box");
+                        builder->CreateStore(
+                            llvm::Constant::getNullValue(
+                                box_type->getStructElementType(0)),
+                            llvm_utils->create_gep2(box_type, box, 0));
+                        builder->CreateStore(
+                            builder->CreateBitCast(&llvm_arg, llvm_utils->i8_ptr),
+                            llvm_utils->create_gep2(box_type, box,
+                                POLYMORPHIC_BOX_DATA_FIELD));
+                        llvm_sym = builder->CreateSelect(
+                            builder->CreateIsNull(&llvm_arg),
+                            llvm::ConstantPointerNull::get(box_type->getPointerTo()),
+                            box);
+                    }
                     // For bind(C) allocatable/pointer array parameters, the
                     // function signature receives %array* (single pointer),
                     // but the rest of the codegen expects an extra level of
@@ -13737,6 +13761,18 @@ public:
         ASR::Variable_t* v = ASR::down_cast<ASR::Variable_t>(s);
         return ASRUtils::is_arg_dummy(v->m_intent) &&
             v->m_presence == ASR::presenceType::Optional;
+    }
+
+    // Whether `v` is a scalar `type(*)` dummy of a procedure with the ABI
+    // `abi` that is bind(c). Such a dummy is the address of its actual
+    // (F2023 18.3.6), a C `void *`, not the polymorphic box that
+    // represents other `type(*)` dummies. The caller passes the address of
+    // the actual's data and the callee boxes it on entry.
+    static bool is_bindc_scalar_assumed_type_dummy(ASR::abiType abi,
+            const ASR::Variable_t* v) {
+        return abi == ASR::abiType::BindC && v != nullptr &&
+            ASRUtils::is_assumed_type_dummy(v) &&
+            !ASRUtils::is_array(v->m_type);
     }
 
     // The optional dummy of a bind(c) procedure that `e` names (past
@@ -30425,14 +30461,16 @@ public:
                     *ASRUtils::get_FunctionType(
                         ASR::down_cast<ASR::Function_t>(func_subrout)),
                     *orig_arg);
-            bool bindc_descriptor_dummy = bindc_string_descriptor_dummy ||
-                (orig_arg != nullptr && x_abi == ASR::abiType::BindC &&
-                 ASR::is_a<ASR::Function_t>(*func_subrout) &&
-                 ASRUtils::is_array(orig_arg->m_type) &&
-                 (ASRUtils::extract_physical_type(orig_arg->m_type) ==
+            bool bindc_array_descriptor_dummy = orig_arg != nullptr &&
+                x_abi == ASR::abiType::BindC &&
+                ASR::is_a<ASR::Function_t>(*func_subrout) &&
+                ASRUtils::is_array(orig_arg->m_type) &&
+                (ASRUtils::extract_physical_type(orig_arg->m_type) ==
                     ASR::array_physical_typeType::DescriptorArray ||
-                  ASRUtils::extract_physical_type(orig_arg->m_type) ==
-                    ASR::array_physical_typeType::AssumedRankArray));
+                 ASRUtils::extract_physical_type(orig_arg->m_type) ==
+                    ASR::array_physical_typeType::AssumedRankArray);
+            bool bindc_descriptor_dummy = bindc_string_descriptor_dummy ||
+                bindc_array_descriptor_dummy;
             llvm::BasicBlock* absent_actual_block = nullptr;
             llvm::BasicBlock* actual_merge_block = nullptr;
             if (bindc_descriptor_dummy &&
@@ -30897,6 +30935,11 @@ public:
                     if( ASR::is_a<ASR::ArrayItem_t>(*x.m_args[i].m_value) ||
                         ASR::is_a<ASR::StructInstanceMember_t>(*x.m_args[i].m_value) ) {
                         if( ASR::is_a<ASR::StructInstanceMember_t>(*x.m_args[i].m_value) &&
+                            ASRUtils::is_array(arg_type) && bindc_array_descriptor_dummy ) {
+                            // An assumed-shape or assumed-rank dummy receives
+                            // the component's descriptor, which is converted
+                            // to a C descriptor below, as for a variable.
+                        } else if( ASR::is_a<ASR::StructInstanceMember_t>(*x.m_args[i].m_value) &&
                             ASRUtils::is_array(arg_type) ) {
                             ASR::dimension_t* arg_m_dims = nullptr;
                             size_t n_dims = ASRUtils::extract_dimensions_from_ttype(arg_type, arg_m_dims);
@@ -31468,6 +31511,32 @@ public:
                         ASRUtils::type_get_past_pointer(orig_arg->m_type)),
                     ASRUtils::type_get_past_allocatable(
                         ASRUtils::type_get_past_pointer(ASRUtils::expr_type(x.m_args[i].m_value))));
+                if (is_bindc_scalar_assumed_type_dummy(x_abi, orig_arg)) {
+                    // The dummy is the address of the actual's data, which
+                    // the box holds. An absent actual of an optional dummy
+                    // is a null box, however it was forwarded (an optional
+                    // dummy, a host-associated one, or the local pointer that
+                    // replaces it), and its address is null too.
+                    llvm::Type* box_type = llvm_utils->get_type_from_ttype_t_util(
+                        orig_arg->m_type, orig_arg->m_type_declaration, module.get());
+                    llvm::Value* box = builder->CreateBitCast(tmp,
+                        box_type->getPointerTo());
+                    if (orig_arg->m_presence == ASR::presenceType::Optional) {
+                        llvm::Value* data = llvm_utils->CreateAlloca(
+                            *builder, llvm_utils->i8_ptr);
+                        builder->CreateStore(
+                            llvm::ConstantPointerNull::get(llvm_utils->i8_ptr), data);
+                        llvm_utils->create_if_else(builder->CreateIsNotNull(box),
+                            [&]() {
+                                builder->CreateStore(
+                                    unwrap_polymorphic_box_data(box_type, box), data);
+                            }, []() {});
+                        tmp = llvm_utils->CreateLoad2(llvm_utils->i8_ptr, data);
+                    } else {
+                        tmp = unwrap_polymorphic_box_data(box_type, box);
+                    }
+                    tmp = builder->CreateBitCast(tmp, box_type->getPointerTo());
+                }
             }
 
             // A scalar passed to a Fortran pointer/allocatable assumed-rank
@@ -31596,15 +31665,25 @@ public:
                         ASRUtils::is_assumed_rank_array(orig_arg->m_type) &&
                         !ASRUtils::is_array(ASRUtils::expr_type(
                             x.m_args[i].m_value));
+                    // The storage of the descriptor pointer: the variable's
+                    // alloca, or the component's storage, which an
+                    // allocatable or pointer component passed to an
+                    // allocatable or pointer dummy is lowered to above.
+                    llvm::Value* desc_ptr_ptr = nullptr;
                     if (LLVM::is_llvm_pointer(*actual_type)
-                            && ASR::is_a<ASR::Var_t>(*x.m_args[i].m_value)
                             && !already_has_assumed_rank_desc
                             && absent_optional_pointer == nullptr) {
-                        ASR::Variable_t *arg = EXPR2VAR(x.m_args[i].m_value);
-                        uint64_t h = get_hash((ASR::asr_t*)arg);
-                        // The variable's alloca (ptr-to-ptr for
-                        // allocatable). Load once to get the descriptor ptr.
-                        llvm::Value* desc_ptr_ptr = llvm_symtab[h];
+                        if (ASR::is_a<ASR::Var_t>(*x.m_args[i].m_value)) {
+                            ASR::Variable_t *arg = EXPR2VAR(x.m_args[i].m_value);
+                            desc_ptr_ptr = llvm_symtab[get_hash((ASR::asr_t*)arg)];
+                        } else if (ASR::is_a<ASR::StructInstanceMember_t>(
+                                    *x.m_args[i].m_value) &&
+                                LLVM::is_llvm_pointer(*orig_arg->m_type)) {
+                            desc_ptr_ptr = tmp;
+                        }
+                    }
+                    if (desc_ptr_ptr != nullptr) {
+                        // Load once to get the descriptor pointer.
                         // Create the descriptor if it does not exist yet
                         llvm::Value* desc_is_null = builder->CreateICmpEQ(
                             llvm_utils->CreateLoad2(desc_type->getPointerTo(), desc_ptr_ptr),

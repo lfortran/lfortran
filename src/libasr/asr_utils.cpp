@@ -2359,6 +2359,52 @@ static void set_iso_c_binding_target_kinds(Allocator &al,
     }
 }
 
+// The real kinds depend on the target as well (kind 10 exists only where C
+// `long double` is x87 extended precision), so the intrinsic iso_fortran_env
+// module gets its `real_kinds` array, with the matching size, when it is
+// loaded
+static void set_iso_fortran_env_target_kinds(Allocator &al,
+        ASR::TranslationUnit_t &tu, int c_long_double_kind)
+{
+    ASR::Module_t *m = extract_module(tu);
+    ASR::symbol_t *sym = m->m_symtab->get_symbol("real_kinds");
+    if (sym == nullptr || !ASR::is_a<ASR::Variable_t>(*sym)) {
+        return;
+    }
+    ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(sym);
+    if (!ASR::is_a<ASR::Array_t>(*v->m_type)) {
+        return;
+    }
+    ASR::Array_t *old_type = ASR::down_cast<ASR::Array_t>(v->m_type);
+    if (old_type->n_dims != 1 || old_type->m_dims[0].m_length == nullptr) {
+        return;
+    }
+    const Location &loc = v->base.base.loc;
+    std::vector<RealKindSpec> kinds = get_supported_real_kinds(
+        c_long_double_kind);
+    Vec<ASR::expr_t*> elements;
+    elements.reserve(al, kinds.size());
+    for (const RealKindSpec &k : kinds) {
+        elements.push_back(al, EXPR(ASR::make_IntegerConstant_t(al, loc,
+            k.kind, old_type->m_type)));
+    }
+    Vec<ASR::dimension_t> dims;
+    dims.reserve(al, 1);
+    ASR::dimension_t dim = old_type->m_dims[0];
+    dim.m_length = EXPR(ASR::make_IntegerConstant_t(al, loc, kinds.size(),
+        expr_type(dim.m_length)));
+    dims.push_back(al, dim);
+    ASR::ttype_t *type = TYPE(ASR::make_Array_t(al, loc, old_type->m_type,
+        dims.p, dims.size(), old_type->m_physical_type,
+        old_type->m_memory_space));
+    ASR::expr_t *value = EXPR(make_ArrayConstant_t_util(al, loc,
+        set_ArrayConstant_data(elements.p, elements.size(), old_type->m_type),
+        type, ASR::arraystorageType::ColMajor));
+    v->m_type = type;
+    v->m_symbolic_value = value;
+    v->m_value = value;
+}
+
 Result<ASR::TranslationUnit_t*, ErrorMessage> find_and_load_module(Allocator &al, const std::string &msym,
                                                 SymbolTable &symtab, bool intrinsic,
                                                 LCompilers::PassOptions& pass_options,
@@ -2397,6 +2443,9 @@ Result<ASR::TranslationUnit_t*, ErrorMessage> find_and_load_module(Allocator &al
                         set_iso_c_binding_target_kinds(al, *asr,
                             pass_options.c_long_double_kind,
                             pass_options.c_pointer_kind);
+                    } else if (msym == "lfortran_intrinsic_iso_fortran_env") {
+                        set_iso_fortran_env_target_kinds(al, *asr,
+                            pass_options.c_long_double_kind);
                     }
                 } else if (from_runtime_dir) {
                     // Compiler-provided runtime module (e.g. omp_lib) loaded

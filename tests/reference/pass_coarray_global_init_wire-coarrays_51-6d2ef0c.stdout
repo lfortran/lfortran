@@ -127,7 +127,7 @@
             __module_prif_prif_dummy_team_descriptor:
                 (Struct
                     (SymbolTable
-                        17
+                        16
                         {
                             
                         })
@@ -884,11 +884,11 @@
             __module_prif_prif_team_type:
                 (Struct
                     (SymbolTable
-                        16
+                        15
                         {
                             info:
                                 (Variable
-                                    16
+                                    15
                                     info
                                     []
                                     Local
@@ -951,11 +951,11 @@
             __module_prif_prif_this_image_no_coarray:
                 (Function
                     (SymbolTable
-                        15
+                        14
                         {
                             team:
                                 (Variable
-                                    15
+                                    14
                                     team
                                     []
                                     In
@@ -993,7 +993,7 @@
                                 ),
                             this_image:
                                 (Variable
-                                    15
+                                    14
                                     this_image
                                     []
                                     Out
@@ -1048,8 +1048,8 @@
                         Host
                     )
                     []
-                    [(Var 15 team)
-                    (Var 15 this_image)]
+                    [(Var 14 team)
+                    (Var 14 this_image)]
                     []
                     ()
                     Private
@@ -2217,11 +2217,11 @@
             lcompilers_prif_this_image:
                 (Function
                     (SymbolTable
-                        14
+                        17
                         {
                             lcompilers_prif_this_image:
                                 (Variable
-                                    14
+                                    17
                                     lcompilers_prif_this_image
                                     []
                                     ReturnVar
@@ -2268,11 +2268,11 @@
                         1 __module_prif_prif_this_image_no_coarray
                         1 __module_prif_prif_this_image_no_coarray
                         [(())
-                        ((Var 14 lcompilers_prif_this_image))]
+                        ((Var 17 lcompilers_prif_this_image))]
                         ()
                         .false.
                     )]
-                    (Var 14 lcompilers_prif_this_image)
+                    (Var 17 lcompilers_prif_this_image)
                     Private
                     .false.
                     .false.

@@ -29,6 +29,18 @@ int get_c_pointer_kind(const std::string &target_triple);
 void set_active_c_long_double_kind(int kind);
 int get_active_c_long_double_kind();
 
+// A real kind with its decimal precision and decimal exponent range
+struct RealKindSpec {
+    int kind;
+    int64_t precision;
+    int64_t range;
+};
+// The real kinds of a target whose C long double has the given kind, in the
+// order selected_real_kind searches them: increasing precision, then range,
+// then kind. Kind 10 (x87 extended precision) is present only when the
+// C long double is that type.
+std::vector<RealKindSpec> get_supported_real_kinds(int c_long_double_kind);
+
 std::string get_unique_ID();
 int visualize_json(std::string &astr_data_json, LCompilers::Platform os);
 std::string generate_visualize_html(std::string &astr_data_json);

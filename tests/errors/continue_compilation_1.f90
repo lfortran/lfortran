@@ -5561,3 +5561,112 @@ contains
         allocate(integer :: r(1))
     end function
 end module cc1_pure_poly_result
+
+! A private component is accessible only within the module that defines its
+! type (#16146).
+module cc1_private_component_def
+    implicit none
+    private
+    public :: cc1_pc_t, cc1_pc_outer_t, cc1_pc_iface
+    type :: cc1_pc_t
+        private
+        integer :: n = 7
+        integer, public :: pub = 1
+        integer :: arr(2) = 0
+        procedure(cc1_pc_iface), pointer, nopass :: pp => null()
+    end type
+    type :: cc1_pc_outer_t
+        integer :: k = 0
+        type(cc1_pc_t) :: inner
+        integer, private :: hidden = 0
+    end type
+    abstract interface
+        subroutine cc1_pc_iface()
+        end subroutine
+    end interface
+end module
+
+module cc1_private_component_ext
+    use cc1_private_component_def
+    implicit none
+    type, extends(cc1_pc_outer_t) :: cc1_pc_child_t
+        integer :: c = 0
+    end type
+contains
+    subroutine cc1_pc_ext_use()
+        type(cc1_pc_child_t) :: y
+        y%c = y%k
+        y%hidden = 1  ! {Error} component 'hidden' of derived type 'cc1_pc_outer_t' is private and cannot be accessed outside module 'cc1_private_component_def'
+    end subroutine
+end module
+
+subroutine cc1_private_component_use()
+    use cc1_private_component_def
+    use cc1_private_component_ext
+    implicit none
+    type(cc1_pc_t) :: x
+    type(cc1_pc_outer_t) :: w
+    type(cc1_pc_child_t) :: y
+    print *, x%n  ! {Error} component 'n' of derived type 'cc1_pc_t' is private and cannot be accessed outside module 'cc1_private_component_def'
+    x%n = 1  ! {Error} component 'n' of derived type 'cc1_pc_t' is private and cannot be accessed outside module 'cc1_private_component_def'
+    print *, x%arr(1)  ! {Error} component 'arr' of derived type 'cc1_pc_t' is private and cannot be accessed outside module 'cc1_private_component_def'
+    call x%pp()  ! {Error} component 'pp' of derived type 'cc1_pc_t' is private and cannot be accessed outside module 'cc1_private_component_def'
+    print *, w%inner%n  ! {Error} component 'n' of derived type 'cc1_pc_t' is private and cannot be accessed outside module 'cc1_private_component_def'
+    print *, y%hidden  ! {Error} component 'hidden' of derived type 'cc1_pc_outer_t' is private and cannot be accessed outside module 'cc1_private_component_def'
+    print *, y%cc1_pc_outer_t%hidden  ! {Error} component 'hidden' of derived type 'cc1_pc_outer_t' is private and cannot be accessed outside module 'cc1_private_component_def'
+    print *, x%pub, w%k, w%inner%pub, y%c, y%cc1_pc_outer_t%k
+end subroutine
+
+! A structure constructor outside the module that defines a type must not
+! give a value to a private component of it, positionally or by keyword, nor
+! to an inherited one (C7107, #16102).
+module cc1_private_ctor_ext
+    use cc1_private_component_def
+    implicit none
+    type, extends(cc1_pc_outer_t) :: cc1_pc_ctor_child_t
+        integer :: c = 0
+    end type
+contains
+    subroutine cc1_private_ctor_ext_use()
+        type(cc1_pc_ctor_child_t) :: y
+        y = cc1_pc_ctor_child_t(inner=cc1_pc_t(), hidden=1, c=2)  ! {Error} component 'hidden' of derived type 'cc1_pc_outer_t' is private and cannot be accessed outside module 'cc1_private_component_def'
+        y = cc1_pc_ctor_child_t(1, cc1_pc_t(), 2, 3)  ! {Error} component 'hidden' of derived type 'cc1_pc_outer_t' is private and cannot be accessed outside module 'cc1_private_component_def'
+        y = cc1_pc_ctor_child_t(k=1, inner=cc1_pc_t(), c=2)
+    end subroutine
+end module
+
+subroutine cc1_private_ctor_use()
+    use cc1_private_component_def
+    implicit none
+    type(cc1_pc_t) :: x
+    type(cc1_pc_outer_t) :: w
+    x = cc1_pc_t(5)  ! {Error} component 'n' of derived type 'cc1_pc_t' is private and cannot be accessed outside module 'cc1_private_component_def'
+    x = cc1_pc_t(pub=2, n=5)  ! {Error} component 'n' of derived type 'cc1_pc_t' is private and cannot be accessed outside module 'cc1_private_component_def'
+    w = cc1_pc_outer_t(1, cc1_pc_t(), 2)  ! {Error} component 'hidden' of derived type 'cc1_pc_outer_t' is private and cannot be accessed outside module 'cc1_private_component_def'
+    x = cc1_pc_t()
+    x = cc1_pc_t(pub=2)
+    w = cc1_pc_outer_t(k=1, inner=cc1_pc_t(pub=3))
+    print *, x%pub, w%k
+end subroutine
+
+! A positional first argument that is not a whole parent gives the first
+! component, here the single, private component of the parent (C7107, #16102).
+module cc1_private_one_def
+    implicit none
+    type :: cc1_po_t
+        private
+        integer :: s = 1
+    end type
+end module
+
+subroutine cc1_private_one_use()
+    use cc1_private_one_def
+    implicit none
+    type, extends(cc1_po_t) :: cc1_po_kid_t
+        integer :: k = 0
+    end type
+    type(cc1_po_kid_t) :: x
+    x = cc1_po_kid_t(8, 3)  ! {Error} component 's' of derived type 'cc1_po_t' is private and cannot be accessed outside module 'cc1_private_one_def'
+    x = cc1_po_kid_t(k=3)
+    print *, x%k
+end subroutine
