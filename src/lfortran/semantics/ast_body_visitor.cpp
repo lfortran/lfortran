@@ -11189,7 +11189,7 @@ public:
         }
         obj = nullptr;
         ASR::symbol_t* iface = implicit_call_target(loc, name, component, args,
-            nullptr, true);
+            nullptr, nullptr, true);
         procedure = component_call_procedure(designator, iface);
         return iface;
     }
@@ -11539,11 +11539,11 @@ public:
                     // Rules that need an explicit interface do not apply.
                     original_sym = final_sym;
                     final_sym = implicit_call_target(x.base.base.loc, sub_name,
-                        final_sym, args, nullptr);
+                        final_sym, args, nullptr, nullptr);
                 } else if (is_mismatched_external_procedure_call(final_sym, args)) {
                     original_sym = final_sym;
                     final_sym = implicit_call_target(x.base.base.loc, sub_name,
-                        final_sym, args, nullptr);
+                        final_sym, args, nullptr, nullptr);
                 } else {
                     // Array-section rewriting needs the Function symbol.
                     legacy_array_sections_helper(final_sym, args, x.base.base.loc);
@@ -11732,7 +11732,7 @@ public:
                         // interface is called like a local one: through an
                         // interface built from this call's actuals.
                         final_sym = implicit_call_target(x.base.base.loc, sub_name,
-                            original_sym, args, nullptr);
+                            original_sym, args, nullptr, nullptr);
                         break;
                     }
                     final_sym=original_sym;
@@ -11762,7 +11762,7 @@ public:
                     ASR::symbol_t* canonical = replace_variable_with_opaque_procedure(
                         sub_name, original_sym, nullptr, x.base.base.loc);
                     final_sym = implicit_call_target(x.base.base.loc, sub_name,
-                        canonical, args, nullptr);
+                        canonical, args, nullptr, nullptr);
                     original_sym = canonical;
                     break;
                 } else if (!ASRUtils::is_symbol_procedure_variable(original_sym)) {
@@ -11789,7 +11789,7 @@ public:
                         break;
                     }
                     final_sym = implicit_call_target(x.base.base.loc, sub_name,
-                        original_sym, args, nullptr);
+                        original_sym, args, nullptr, nullptr);
                     break;
                 }
                 final_sym = original_sym;

@@ -1526,6 +1526,12 @@ namespace LCompilers {
             }
             return llvm::FunctionType::get(return_type, {}, false)->getPointerTo();
         }
+        if (ASR::is_a<ASR::StructType_t>(*x.m_return_var_type)) {
+            // Lowered as `get_function_type` lowers a derived-type result of
+            // an opaque procedure. The type does not name the derived type.
+            return llvm::FunctionType::get(llvm::Type::getVoidTy(context),
+                {llvm::Type::getInt8Ty(context)->getPointerTo()}, false)->getPointerTo();
+        }
         llvm::Type* return_type = get_type_from_ttype_t_util(nullptr,
             x.m_return_var_type, module);
         return llvm::FunctionType::get(return_type, {}, false)->getPointerTo();
@@ -1610,9 +1616,22 @@ namespace LCompilers {
                     return_type = ASRUtils::is_string_only(return_var_type0) ? return_type : return_type->getPointerTo();
                     break;
                 }
-                case (ASR::ttypeType::StructType) :
+                case (ASR::ttypeType::StructType) : {
+                    if (ASRUtils::is_bare_implicit_interface(x)) {
+                        // An opaque procedure keeps its result, while
+                        // subroutine_from_function returns the result of
+                        // its definition and of every interface it is
+                        // referenced through in a last argument. Only its
+                        // address is used, cast to those interfaces, so
+                        // the result is an untyped pointer parameter, as
+                        // in `get_opaque_procedure_ptr_type`.
+                        return llvm::FunctionType::get(
+                            llvm::Type::getVoidTy(context),
+                            {llvm::Type::getInt8Ty(context)->getPointerTo()}, false);
+                    }
                     throw CodeGenError("StructType return type not implemented yet");
                     break;
+                }
                 case (ASR::ttypeType::Tuple) : {
                     ASR::Tuple_t* asr_tuple = ASR::down_cast<ASR::Tuple_t>(return_var_type0);
                     std::string type_code = ASRUtils::get_type_code(asr_tuple->m_type,
