@@ -15627,8 +15627,21 @@ public:
         ASR::Variable_t* member = ASR::down_cast<ASR::Variable_t>(
             ASRUtils::symbol_get_past_external(sim->m_m));
 
-        // Get the base struct array
-        ASR::ttype_t* base_type = ASRUtils::expr_type(sim->m_v);
+        // Get the base struct array (unwrapping ArrayPhysicalCast and ArraySection,
+        // since visit_ArraySection returns the underlying base array storage directly)
+        ASR::expr_t* base_expr = sim->m_v;
+        ASR::ArraySection_t* base_section = nullptr;
+        while (ASR::is_a<ASR::ArrayPhysicalCast_t>(*base_expr)) {
+            base_expr = ASR::down_cast<ASR::ArrayPhysicalCast_t>(base_expr)->m_arg;
+        }
+        if (ASR::is_a<ASR::ArraySection_t>(*base_expr)) {
+            base_section = ASR::down_cast<ASR::ArraySection_t>(base_expr);
+            base_expr = base_section->m_v;
+            while (ASR::is_a<ASR::ArrayPhysicalCast_t>(*base_expr)) {
+                base_expr = ASR::down_cast<ASR::ArrayPhysicalCast_t>(base_expr)->m_arg;
+            }
+        }
+        ASR::ttype_t* base_type = ASRUtils::expr_type(base_expr);
         ASR::ttype_t* base_struct_array_type = ASRUtils::type_get_past_pointer(
             ASRUtils::type_get_past_allocatable(base_type));
         ASR::ttype_t* struct_elem_type = ASRUtils::type_get_past_array(base_struct_array_type);
@@ -15648,7 +15661,7 @@ public:
         // Visit the base struct array
         ptr_loads_copy = ptr_loads;
         ptr_loads = 1 - !LLVM::is_llvm_pointer(*base_type);
-        visit_expr(*sim->m_v);
+        visit_expr(*base_expr);
         llvm::Value* base_array_desc = tmp;
         ptr_loads = ptr_loads_copy;
 
@@ -15656,9 +15669,9 @@ public:
         llvm::Type* target_desc_type = llvm_utils->get_type_from_ttype_t_util(
             x.m_target, ASRUtils::type_get_past_pointer(target_type), module.get());
         llvm::Type* base_array_llvm_type = llvm_utils->get_type_from_ttype_t_util(
-            sim->m_v, base_struct_array_type, module.get());
+            base_expr, base_struct_array_type, module.get());
         llvm::Type* struct_llvm_type = llvm_utils->get_type_from_ttype_t_util(
-            sim->m_v, struct_elem_type, module.get());
+            base_expr, struct_elem_type, module.get());
         llvm::Type* component_llvm_type = llvm_utils->get_type_from_ttype_t_util(
             x.m_target, component_elem_type, module.get());
 
@@ -15667,7 +15680,7 @@ public:
             target_desc_type, "component_array_desc");
 
         // Get the struct symbol name for member index lookup
-        ASR::symbol_t* struct_sym = ASRUtils::get_struct_sym_from_struct_expr(sim->m_v);
+        ASR::symbol_t* struct_sym = ASRUtils::get_struct_sym_from_struct_expr(base_expr);
         std::string struct_name = get_type_key(struct_sym);
         std::string member_name = std::string(member->m_name);
 
@@ -15683,29 +15696,92 @@ public:
         }
         member_idx = name2memidx[current_type_name][member_name];
 
+        // Get rank from base array
+        int n_dims = ASRUtils::extract_n_dims_from_ttype(base_struct_array_type);
+        LCOMPILERS_ASSERT(n_dims == 1);
+
         // Get the base array data pointer (pointer to first struct)
         ASR::array_physical_typeType base_ptype = ASRUtils::extract_physical_type(base_struct_array_type);
         llvm::Value* base_data_ptr = nullptr;
+        llvm::Type* idx_type = arr_descr->get_index_type();
+        llvm::Value* base_lb = llvm::ConstantInt::get(idx_type, 1);
+        llvm::Value* base_size = llvm::ConstantInt::get(idx_type, 1);
+        llvm::Value* base_stride = llvm::ConstantInt::get(idx_type, 1);
 
         if (base_ptype == ASR::array_physical_typeType::DescriptorArray) {
-            // If sim->m_v is itself a struct member access of an
+            // If base_expr is itself a struct member access of an
             // allocatable/pointer array (e.g. v%n where n is allocatable),
             // the visited value is a pointer-to-pointer-to-descriptor
             // because the array descriptor for an allocatable struct
             // component is stored as a pointer inside the parent struct.
             // Dereference once so base_array_desc is %descriptor*.
             if (LLVM::is_llvm_pointer(*base_type) &&
-                ASR::is_a<ASR::StructInstanceMember_t>(*sim->m_v)) {
+                ASR::is_a<ASR::StructInstanceMember_t>(*base_expr)) {
                 base_array_desc = llvm_utils->CreateLoad2(
                     base_array_llvm_type->getPointerTo(), base_array_desc);
             }
             base_data_ptr = arr_descr->get_pointer_to_data(
-                sim->m_v, base_struct_array_type, base_array_desc, module.get());
+                base_expr, base_struct_array_type, base_array_desc, module.get());
             base_data_ptr = llvm_utils->CreateLoad2(struct_llvm_type->getPointerTo(), base_data_ptr);
+            llvm::Value* base_dim_des_arr = arr_descr->get_pointer_to_dimension_descriptor_array(
+                base_array_llvm_type, base_array_desc);
+            llvm::Value* base_dim0 = arr_descr->get_pointer_to_dimension_descriptor(
+                base_dim_des_arr, llvm::ConstantInt::get(context, llvm::APInt(32, 0)));
+            base_lb = arr_descr->get_lower_bound(base_dim0, true);
+            base_size = arr_descr->get_dimension_size(base_dim0, true);
+            base_stride = arr_descr->get_stride(base_dim0, true);
         } else if (base_ptype == ASR::array_physical_typeType::FixedSizeArray) {
             base_data_ptr = llvm_utils->create_gep2(base_array_llvm_type, base_array_desc, 0);
         } else {
             base_data_ptr = base_array_desc;
+        }
+
+        if (base_ptype != ASR::array_physical_typeType::DescriptorArray) {
+            ASR::dimension_t* dims = nullptr;
+            [[maybe_unused]] int rank = checked_integer_cast<int>(
+                ASRUtils::extract_dimensions_from_ttype(base_struct_array_type, dims));
+            LCOMPILERS_ASSERT(rank > 0);
+            if (dims[0].m_start) {
+                visit_expr_wrapper(dims[0].m_start, true);
+                base_lb = builder->CreateSExtOrTrunc(tmp, idx_type);
+            }
+            if (dims[0].m_length) {
+                visit_expr_wrapper(dims[0].m_length, true);
+                base_size = builder->CreateSExtOrTrunc(tmp, idx_type);
+            }
+        }
+
+        llvm::Value* final_size = base_size;
+        llvm::Value* slice_step = llvm::ConstantInt::get(idx_type, 1);
+        if (base_section != nullptr && base_section->n_args == 1) {
+            const ASR::array_index_t& idx = base_section->m_args[0];
+            llvm::Value* one = llvm::ConstantInt::get(idx_type, 1);
+            llvm::Value* zero = llvm::ConstantInt::get(idx_type, 0);
+            llvm::Value* slice_lb = base_lb;
+            if (idx.m_left) {
+                visit_expr_wrapper(idx.m_left, true);
+                slice_lb = builder->CreateSExtOrTrunc(tmp, idx_type);
+            }
+            llvm::Value* slice_ub = builder->CreateSub(builder->CreateAdd(base_lb, base_size), one);
+            if (idx.m_right) {
+                visit_expr_wrapper(idx.m_right, true);
+                slice_ub = builder->CreateSExtOrTrunc(tmp, idx_type);
+            }
+            if (idx.m_step) {
+                visit_expr_wrapper(idx.m_step, true);
+                slice_step = builder->CreateSExtOrTrunc(tmp, idx_type);
+            }
+            if (idx.m_left) {
+                llvm::Value* start_off = builder->CreateMul(
+                    builder->CreateSub(slice_lb, base_lb), base_stride);
+                base_data_ptr = builder->CreateGEP(struct_llvm_type, base_data_ptr, start_off);
+            }
+            if (idx.m_left || idx.m_right || idx.m_step) {
+                llvm::Value* span = builder->CreateSub(slice_ub, slice_lb);
+                llvm::Value* raw_len = builder->CreateAdd(builder->CreateSDiv(span, slice_step), one);
+                llvm::Value* neg = builder->CreateICmpSLT(raw_len, zero);
+                final_size = builder->CreateSelect(neg, zero, raw_len);
+            }
         }
 
         // Get pointer to the first struct's member
@@ -15723,94 +15799,42 @@ public:
                 component_llvm_type, first_member_ptr);
         }
 
-        // Get rank from base array
-        int n_dims = ASRUtils::extract_n_dims_from_ttype(base_struct_array_type);
-
-        LCOMPILERS_ASSERT(n_dims == 1 );
-
         // Compute the stride multiplier: sizeof(struct) / sizeof(component)
         // This is the number of component-sized elements between consecutive struct elements
         llvm::DataLayout data_layout(module->getDataLayout());
         uint64_t struct_size = data_layout.getTypeAllocSize(struct_llvm_type);
         uint64_t component_size = data_layout.getTypeAllocSize(component_llvm_type);
-    
+
         LCOMPILERS_ASSERT(component_size > 0);
 
         uint64_t stride_multiplier = struct_size / component_size;
 
-        if (base_ptype == ASR::array_physical_typeType::DescriptorArray) {
-            // Initialize descriptor using the base descriptor, then adjust strides
-            arr_descr->reset_array_details(target_desc_type, new_desc, base_array_llvm_type,
-                base_array_desc, n_dims);
-            llvm::Value* dim_des_array = arr_descr->get_pointer_to_dimension_descriptor_array(
-                target_desc_type, new_desc);
-            for (int i = 0; i < n_dims; i++) {
-                llvm::Value* dim_idx = llvm::ConstantInt::get(context, llvm::APInt(32, i));
-                llvm::Value* target_dim_des = arr_descr->get_pointer_to_dimension_descriptor(
-                    dim_des_array, dim_idx);
-                llvm::Value* base_stride = arr_descr->get_stride(target_dim_des, true);
-                llvm::Value* new_stride = builder->CreateMul(
-                    base_stride,
-                    llvm::ConstantInt::get(arr_descr->get_index_type(), stride_multiplier));
-                builder->CreateStore(new_stride, arr_descr->get_stride(target_dim_des, false));
-                builder->CreateStore(llvm::ConstantInt::get(arr_descr->get_index_type(), 1),
-                    arr_descr->get_lower_bound(target_dim_des, false));
-            }
-            arr_descr->update_folded_offset(target_desc_type, new_desc, n_dims);
-        } else {
-            // Set offset to 0
-            unsigned index_bit_width = arr_descr->get_index_type()->getIntegerBitWidth();
-            builder->CreateStore(
-                llvm::ConstantInt::get(context, llvm::APInt(index_bit_width, 0)),
-                arr_descr->get_offset(target_desc_type, new_desc, false));
+        // Set offset to 0
+        unsigned index_bit_width = idx_type->getIntegerBitWidth();
+        builder->CreateStore(
+            llvm::ConstantInt::get(context, llvm::APInt(index_bit_width, 0)),
+            arr_descr->get_offset(target_desc_type, new_desc, false));
 
-            // Set rank
-            arr_descr->set_rank(target_desc_type, new_desc,
-                llvm::ConstantInt::get(llvm::Type::getInt32Ty(context), n_dims));
+        // Set rank
+        arr_descr->set_rank(target_desc_type, new_desc,
+            llvm::ConstantInt::get(llvm::Type::getInt32Ty(context), n_dims));
 
-            // Initialize inlined dimension descriptors
-            arr_descr->fill_dimension_descriptor(target_desc_type, new_desc, n_dims);
-            llvm::Value* dim_des_array = arr_descr->get_pointer_to_dimension_descriptor_array(
-                target_desc_type, new_desc);
-
-            // Copy dimension info from base array with adjusted stride
-            for (int i = 0; i < n_dims; i++) {
-                llvm::Value* dim_idx = llvm::ConstantInt::get(context, llvm::APInt(32, i));
-                llvm::Value* target_dim_des = arr_descr->get_pointer_to_dimension_descriptor(
-                    dim_des_array, dim_idx);
-
-                // For fixed-size arrays, extract dims from the type
-                ASR::dimension_t* dims = nullptr;
-                [[maybe_unused]] int rank = checked_integer_cast<int>(ASRUtils::extract_dimensions_from_ttype(base_struct_array_type, dims));
-                LCOMPILERS_ASSERT(rank > 0 && i < rank);
-
-                llvm::Value* lb = llvm::ConstantInt::get(arr_descr->get_index_type(), 1);
-                builder->CreateStore(lb, arr_descr->get_lower_bound(target_dim_des, false));
-
-                // Dimension size
-                llvm::Value* dim_size = llvm::ConstantInt::get(arr_descr->get_index_type(), 1);
-                if (dims[i].m_length) {
-                    visit_expr_wrapper(dims[i].m_length, true);
-                    dim_size = builder->CreateSExtOrTrunc(tmp, arr_descr->get_index_type());
-                }
-                builder->CreateStore(dim_size, arr_descr->get_dimension_size(target_dim_des, false));
-
-                // Stride for first dimension is stride_multiplier, for subsequent it's cumulative
-                llvm::Value* stride = llvm::ConstantInt::get(
-                    arr_descr->get_index_type(), stride_multiplier);
-                if (i > 0) {
-                    // Get previous dimension's stride and size
-                    llvm::Value* prev_dim_idx = llvm::ConstantInt::get(context, llvm::APInt(32, i - 1));
-                    llvm::Value* prev_dim_des = arr_descr->get_pointer_to_dimension_descriptor(
-                        dim_des_array, prev_dim_idx);
-                    llvm::Value* prev_stride = arr_descr->get_stride(prev_dim_des, true);
-                    llvm::Value* prev_size = arr_descr->get_dimension_size(prev_dim_des, true);
-                    stride = builder->CreateMul(prev_stride, prev_size);
-                }
-                builder->CreateStore(stride, arr_descr->get_stride(target_dim_des, false));
-            }
-            arr_descr->update_folded_offset(target_desc_type, new_desc, n_dims);
-        }
+        // Initialize inlined dimension descriptors
+        arr_descr->fill_dimension_descriptor(target_desc_type, new_desc, n_dims);
+        llvm::Value* dim_des_array = arr_descr->get_pointer_to_dimension_descriptor_array(
+            target_desc_type, new_desc);
+        llvm::Value* target_dim_des = arr_descr->get_pointer_to_dimension_descriptor(
+            dim_des_array, llvm::ConstantInt::get(context, llvm::APInt(32, 0)));
+        builder->CreateStore(llvm::ConstantInt::get(idx_type, 1),
+            arr_descr->get_lower_bound(target_dim_des, false));
+        builder->CreateStore(final_size,
+            arr_descr->get_dimension_size(target_dim_des, false));
+        llvm::Value* new_stride = builder->CreateMul(
+            builder->CreateMul(base_stride, slice_step),
+            llvm::ConstantInt::get(idx_type, stride_multiplier));
+        builder->CreateStore(new_stride,
+            arr_descr->get_stride(target_dim_des, false));
+        arr_descr->update_folded_offset(target_desc_type, new_desc, n_dims);
 
         // Store the new descriptor to the target pointer
         builder->CreateStore(new_desc, target_ptr);
