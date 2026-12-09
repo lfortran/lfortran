@@ -2052,6 +2052,18 @@ int compile_to_binary_fortran(const std::string &infile,
     return 0;
 }
 
+static void print_coarray_link_tip() {
+    std::cerr << "Note: `--coarray` lowers coarray operations to the PRIF runtime "
+        "interface (`__module_prif_*` symbols), which is not bundled with "
+        "LFortran.\n"
+        "To link a multi-image coarray program, link against a PRIF runtime "
+        "library such as Caffeine (https://go.lbl.gov/caffeine), for example:\n"
+        "  lfortran --coarray <source.f90> -L<caffeine-lib-dir> -lcaffeine "
+        "-lgasnet-smp-seq\n"
+        "To compile and run in single-image mode without an external coarray "
+        "runtime, omit `--coarray`." << std::endl;
+}
+
 // infile is an object file
 // outfile will become the executable
 int link_executable(const std::vector<std::string> &infiles,
@@ -2587,6 +2599,9 @@ int link_executable(const std::vector<std::string> &infiles,
             if (!use_lld) {
                 std::cerr << "The command '" + compile_cmd + "' failed." << std::endl;
             }
+            if (compiler_options.po.coarray) {
+                print_coarray_link_tip();
+            }
             std::cerr << "Tip: If there is a linker issue, switch the linker "
                 "using --linker=<CC> option or create an environment "
                 "variable `export LFORTRAN_LINKER=<CC>`, where CC is "
@@ -2653,6 +2668,9 @@ int link_executable(const std::vector<std::string> &infiles,
         int err = system(cmd.c_str());
         if (err) {
             std::cout << "The command '" + cmd + "' failed." << std::endl;
+            if (compiler_options.po.coarray) {
+                print_coarray_link_tip();
+            }
             return 10;
         }
     } else if (backend == Backend::cpp) {
@@ -2695,6 +2713,9 @@ int link_executable(const std::vector<std::string> &infiles,
         int err = system(cmd.c_str());
         if (err) {
             std::cout << "The command '" + cmd + "' failed." << std::endl;
+            if (compiler_options.po.coarray) {
+                print_coarray_link_tip();
+            }
             return 10;
         }
     } else if (backend == Backend::x86) {
