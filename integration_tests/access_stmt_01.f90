@@ -95,8 +95,8 @@ use iso_c_binding, only: c_int
 implicit none
 private
 public :: renamed, c_int, red, green, ext2, dt, write(formatted), cb_var
-public :: sqrt, cos, cpu_time
-intrinsic :: sqrt, cpu_time
+public :: sqrt, cos, cpu_time, dble
+intrinsic :: sqrt, cpu_time, dble
 real, intrinsic :: cos
 enum, bind(c)
     enumerator :: red = 1, green
@@ -136,7 +136,7 @@ module access_stmt_01_reexport
 use access_stmt_01_extra
 implicit none
 private
-public :: sqrt, cpu_time
+public :: sqrt, cpu_time, dble
 end module
 
 submodule (access_stmt_01_mod) access_stmt_01_smod
@@ -176,5 +176,6 @@ if (renamed /= 1 .or. red /= 1 .or. green /= 2 .or. c_int /= 4) error stop
 t = dt(5)
 if (t%v /= 5) error stop
 if (abs(sqrt(4.0) - 2.0) > 1e-5) error stop
+if (abs(dble(1) - 1.0d0) > 1e-12) error stop
 print *, i, a%v
 end program

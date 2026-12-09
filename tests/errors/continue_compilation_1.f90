@@ -6166,13 +6166,32 @@ subroutine cc1_c_associated_invalid_arguments()
 end subroutine
 
 ! A name in a PUBLIC or PRIVATE statement must be an entity of the module (#17799).
+module cc1_access_stmt_used_m
+    implicit none
+    integer :: cc1_asu_x = 1
+end module
+
 module cc1_access_stmt_undeclared_m
+    use cc1_access_stmt_used_m
     implicit none
     private
     public :: cc1_asu_missing  ! {Error} 'cc1_asu_missing' in a public statement is not declared in module 'cc1_access_stmt_undeclared_m'
     public :: cc1_asu_sub
+    public :: cc1_access_stmt_used_m  ! {Error} 'cc1_access_stmt_used_m' in a public statement is not declared in module 'cc1_access_stmt_undeclared_m'
+    public :: assign  ! {Error} 'assign' in a public statement is not declared in module 'cc1_access_stmt_undeclared_m'
     private :: cc1_asu_also_missing  ! {Error} 'cc1_asu_also_missing' in a private statement is not declared in module 'cc1_access_stmt_undeclared_m'
+    type :: cc1_asu_t
+        integer :: v = 0
+    end type
+    interface assignment(=)
+        module procedure cc1_asu_assign
+    end interface
 contains
     subroutine cc1_asu_sub()
+    end subroutine
+    subroutine cc1_asu_assign(a, b)
+        type(cc1_asu_t), intent(out) :: a
+        integer, intent(in) :: b
+        a%v = b
     end subroutine
 end module

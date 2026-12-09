@@ -1402,45 +1402,31 @@ public:
     // Each name in a PUBLIC or PRIVATE statement of a module shall be the
     // name of a variable, procedure (including one in an INTRINSIC
     // statement), derived type, named constant, namelist group or generic of
-    // the module, or of a module it uses. Called once the
+    // the module (including entities brought in by USE). Called once the
     // module, including its contained procedures and generics, is complete.
     // A name that implicit typing applies to declares an implicitly typed
     // variable, so it is not reported.
     void check_access_stmt_names(AST::decl_stmt_t **items, size_t n_items,
             const std::string &module_name,
             const std::map<std::string, ASR::ttype_t*> &module_implicit_dictionary) {
-        // Names of used modules and of procedures with the INTRINSIC
-        // attribute, which have no symbol of their own in the module. An
-        // intrinsic procedure that a used module makes public has no symbol
-        // here either, so an intrinsic procedure name that a USE statement
-        // can bring in is accepted as well.
+        // Procedures with the INTRINSIC attribute have no symbol of their own
+        // in the module. An intrinsic procedure that a used module makes
+        // public has no symbol here either, so an intrinsic procedure name
+        // that a plain USE statement can bring in is accepted as well.
         auto is_fortran_intrinsic = [&](const std::string &name) {
             return !is_non_fortran_registry_intrinsic(name) &&
                 (is_intrinsic_registry_function(name) ||
                  is_intrinsic_registry_subroutine(name) ||
-                 intrinsic_procedures.is_intrinsic(name));
+                 intrinsic_procedures.is_intrinsic(name) ||
+                 name == "dble" || name == "float" || name == "dfloat");
         };
-        std::set<std::string> other_names;
+        std::set<std::string> intrinsic_names;
         bool use_without_only = false;
         for (size_t i = 0; i < n_items; i++) {
             if (AST::is_a<AST::Use_t>(*items[i])) {
                 AST::Use_t *u = AST::down_cast<AST::Use_t>(items[i]);
-                other_names.insert(to_lower(u->m_module));
                 if (!u->m_only_present) {
                     use_without_only = true;
-                }
-                for (size_t j = 0; j < u->n_symbols; j++) {
-                    if (AST::is_a<AST::UseSymbol_t>(*u->m_symbols[j])) {
-                        AST::UseSymbol_t *us = AST::down_cast<AST::UseSymbol_t>(
-                            u->m_symbols[j]);
-                        if (is_fortran_intrinsic(to_lower(us->m_remote_sym))) {
-                            if (us->m_local_rename) {
-                                other_names.insert(to_lower(us->m_local_rename));
-                            } else {
-                                other_names.insert(to_lower(us->m_remote_sym));
-                            }
-                        }
-                    }
                 }
             } else if (AST::is_a<AST::Declaration_t>(*items[i])) {
                 AST::Declaration_t *d = AST::down_cast<AST::Declaration_t>(items[i]);
@@ -1451,7 +1437,7 @@ public:
                                 AST::simple_attributeType::AttrIntrinsic) {
                         for (size_t k = 0; k < d->n_syms; k++) {
                             if (d->m_syms[k].m_name != nullptr) {
-                                other_names.insert(to_lower(d->m_syms[k].m_name));
+                                intrinsic_names.insert(to_lower(d->m_syms[k].m_name));
                             }
                         }
                         break;
@@ -1483,8 +1469,7 @@ public:
                 if (d->m_syms[j].n_dim > 0) continue;
                 std::string name = to_lower(d->m_syms[j].m_name);
                 if (current_scope->get_symbol(name) != nullptr ||
-                        current_scope->get_symbol("~" + name) != nullptr ||
-                        other_names.count(name) > 0 ||
+                        intrinsic_names.count(name) > 0 ||
                         (use_without_only && is_fortran_intrinsic(name))) {
                     continue;
                 }
