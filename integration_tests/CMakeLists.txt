@@ -8578,6 +8578,23 @@ RUN(NAME separate_compilation_89 LABELS gfortran llvm EXTRAFILES separate_compil
 RUN(NAME separate_compilation_abstract_iface_generic_01 LABELS gfortran llvm EXTRAFILES separate_compilation_abstract_iface_generic_01a.f90) # reload modfile for procedure declaration using abstract interface that imports a generic or operator (#21224)
 RUN(NAME separate_compilation_dummy_interface_01 LABELS gfortran llvm EXTRAFILES separate_compilation_dummy_interface_01a.f90 EXTRA_ARGS --separate-compilation) # an interface body of a dummy procedure imports a type that the module procedure itself uses
 RUN(NAME separate_compilation_dummy_interface_02 LABELS gfortran llvm EXTRAFILES separate_compilation_dummy_interface_02a.f90 EXTRA_ARGS --separate-compilation) # the same for an optional dummy procedure
+RUN(NAME separate_compilation_nameless_enum_01 LABELS gfortran llvm EXTRAFILES separate_compilation_nameless_enum_01a.f90 separate_compilation_nameless_enum_01b.f90 separate_compilation_nameless_enum_01c.f90 EXTRA_ARGS --separate-compilation) # nameless enums across modules under --separate-compilation (#18727)
+list(APPEND LFORTRAN_REGISTERED_TESTS separate_compilation_nameless_enum_01_recompile)
+if (LFORTRAN_BACKEND STREQUAL "llvm" AND NOT LFORTRAN_SMOKE
+        AND NOT "separate_compilation_nameless_enum_01_recompile" IN_LIST LFORTRAN_EXCLUDE_TESTS
+        AND (NOT LFORTRAN_SELECT_LABEL OR LFORTRAN_SELECT_LABEL STREQUAL "llvm"))
+    add_test(NAME separate_compilation_nameless_enum_01_recompile
+        COMMAND ${CMAKE_COMMAND}
+            -DCOMPILER=${CMAKE_Fortran_COMPILER}
+            -DSRCDIR=${CMAKE_CURRENT_SOURCE_DIR}
+            -DWORKDIR=${CMAKE_CURRENT_BINARY_DIR}/separate_compilation_nameless_enum_01_recompile
+            -DOBJ_EXT=${CMAKE_Fortran_OUTPUT_EXTENSION}
+            -DEXE_SUFFIX=${CMAKE_EXECUTABLE_SUFFIX}
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/separate_compilation_nameless_enum_01_recompile.cmake)
+    set_tests_properties(separate_compilation_nameless_enum_01_recompile PROPERTIES
+        LABELS "llvm"
+        WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+endif()
 
 RUN(NAME no_explicit_return_type_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc
     EXTRA_ARGS --implicit-typing)
