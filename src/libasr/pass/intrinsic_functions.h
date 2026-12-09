@@ -8031,44 +8031,75 @@ namespace StringConcat {
         std::string intrinsic_fn_name = "_lcompilers_stringconcat_" + std::to_string(char_kind);
         declare_basic_variables(intrinsic_fn_name)
 
-        // Compute argument lengths safely, avoiding circular references for
-        // nested StringConcat expressions.
-        ASR::expr_t* s1_len_arg = get_safe_string_len(al, loc, new_args[0].m_value, arg_types[0], b);
-        ASR::expr_t* s2_len_arg = get_safe_string_len(al, loc, new_args[1].m_value, arg_types[1], b);
+        // Only pass declared type lengths (m_len) from the call site (needed when
+        // a fixed-length dummy like CHARACTER*1 receives a longer actual whose
+        // descriptor carries the actual's length). When m_len is null (deferred or
+        // assumed length), compute len(s1)/len(s2) inside the helper so each
+        // operand expression is evaluated exactly once.
+        ASR::String_t* s1_type = ASR::down_cast<ASR::String_t>(ASRUtils::extract_type(arg_types[0]));
+        ASR::String_t* s2_type = ASR::down_cast<ASR::String_t>(ASRUtils::extract_type(arg_types[1]));
+        ASRUtils::ExprStmtDuplicator duplicator(al);
+        ASR::expr_t* s1_len_arg = s1_type->m_len
+            ? b.i2i_t(duplicator.duplicate_expr(s1_type->m_len), int32)
+            : b.i32(0);
+        ASR::expr_t* s2_len_arg = s2_type->m_len
+            ? b.i2i_t(duplicator.duplicate_expr(s2_type->m_len), int32)
+            : b.i32(0);
+        ASR::expr_t* use_s1_len_arg = s1_type->m_len ? b.logical_true() : b.logical_false();
+        ASR::expr_t* use_s2_len_arg = s2_type->m_len ? b.logical_true() : b.logical_false();
 
-        // Build call_args with explicit lengths
+        // Build call_args with explicit lengths and flags
         Vec<ASR::call_arg_t> call_args;
-        call_args.reserve(al, 4);
+        call_args.reserve(al, 6);
         call_args.push_back(al, new_args[0]);
         call_args.push_back(al, new_args[1]);
         ASR::call_arg_t len1_arg; len1_arg.loc = loc; len1_arg.m_value = s1_len_arg;
         ASR::call_arg_t len2_arg; len2_arg.loc = loc; len2_arg.m_value = s2_len_arg;
+        ASR::call_arg_t use_len1_arg; use_len1_arg.loc = loc; use_len1_arg.m_value = use_s1_len_arg;
+        ASR::call_arg_t use_len2_arg; use_len2_arg.loc = loc; use_len2_arg.m_value = use_s2_len_arg;
         call_args.push_back(al, len1_arg);
         call_args.push_back(al, len2_arg);
+        call_args.push_back(al, use_len1_arg);
+        call_args.push_back(al, use_len2_arg);
 
         if(ASR::symbol_t* f_sym = scope->resolve_symbol(intrinsic_fn_name)){
             return b.Call(f_sym, call_args, ASRUtils::get_FunctionType(f_sym)->m_return_var_type, nullptr);
         }
 
-        /* Function signature: (s1, s2, s1_len, s2_len) -> concat_result */
+        /* Function signature: (s1, s2, s1_len, s2_len, use_s1_len, use_s2_len) -> concat_result */
         fill_func_arg("s1", b.String(nullptr, ASR::AssumedLength, ASR::DescriptorString, char_kind))
         fill_func_arg("s2", b.String(nullptr, ASR::AssumedLength, ASR::DescriptorString, char_kind))
         fill_func_arg("s1_len", int32)
         fill_func_arg("s2_len", int32)
+        fill_func_arg("use_s1_len", logical)
+        fill_func_arg("use_s2_len", logical)
 
         ASR::expr_t* ret_var = declare(
             "concat_result",
             b.allocatable(b.String(nullptr, ASR::DeferredLength, ASR::DescriptorString, char_kind)),
             ReturnVar);
 
-        body.push_back(al, b.Allocate(ret_var, nullptr, 0, b.Add(args[2], args[3])));
+        ASR::expr_t* len1 = declare("len1", int32, Local);
+        ASR::expr_t* len2 = declare("len2", int32, Local);
+        body.push_back(al, b.If(args[4], {
+            b.Assignment(len1, args[2])
+        }, {
+            b.Assignment(len1, b.StringLen(args[0]))
+        }));
+        body.push_back(al, b.If(args[5], {
+            b.Assignment(len2, args[3])
+        }, {
+            b.Assignment(len2, b.StringLen(args[1]))
+        }));
 
-        /* Body: copy s1 then s2 into result using explicit lengths */
+        body.push_back(al, b.Allocate(ret_var, nullptr, 0, b.Add(len1, len2)));
+
+        /* Body: copy s1 then s2 into result using resolved lengths */
         body.push_back(al, b.Assignment(
-            b.StringSection(ret_var, b.i32(1), args[2]),
+            b.StringSection(ret_var, b.i32(1), len1),
             args[0]));
         body.push_back(al, b.Assignment(
-            b.StringSection(ret_var, b.Add(args[2], b.i32(1)), b.StringLen(ret_var)),
+            b.StringSection(ret_var, b.Add(len1, b.i32(1)), b.StringLen(ret_var)),
             args[1]));
 
         ASR::symbol_t *f_sym = make_ASR_Function_t(
