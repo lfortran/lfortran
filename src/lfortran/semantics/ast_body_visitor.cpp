@@ -6066,57 +6066,43 @@ public:
             }
             return len_expr;
         }
-        bool is_plain_var = ASR::is_a<ASR::Var_t>(*len_expr) &&
-            !ASRUtils::is_allocatable(raw_type) &&
-            !ASRUtils::is_pointer(raw_type);
+        // Evaluate non-constant expressions once into a temporary, then clamp
+        // negative values to 0. Avoid IfExp here so the Fortran backend emits
+        // standard Fortran instead of an F2023 conditional expression.
         ASR::ttype_t* logical_type = ASRUtils::TYPE(ASR::make_Logical_t(
             al, loc, 4));
-        if (!is_plain_var) {
-            // Evaluate non-variable expressions once into a temporary, then
-            // clamp negative values to 0.
-            std::string tmp_name = current_scope->get_unique_name(
-                "lfortran_tmp_alloc_len");
-            ASR::asr_t* tmp_sym = ASRUtils::make_Variable_t_util(
-                al, loc, current_scope, s2c(al, tmp_name),
-                nullptr, 0, ASR::intentType::Local, nullptr, nullptr,
-                ASR::storage_typeType::Default, len_type, nullptr,
-                current_procedure_abi_type, ASR::Public,
-                ASR::presenceType::Required, false);
-            current_scope->add_symbol(tmp_name,
-                ASR::down_cast<ASR::symbol_t>(tmp_sym));
-            ASR::symbol_t* sym = ASR::down_cast<ASR::symbol_t>(tmp_sym);
-            ASR::expr_t* tmp_var = ASRUtils::EXPR(ASR::make_Var_t(
-                al, loc, sym));
-            current_body->push_back(al, ASRUtils::STMT(
-                ASRUtils::make_Assignment_t_util(al, loc,
-                    tmp_var, len_expr, nullptr, false, false)));
-            ASR::expr_t* is_neg = ASRUtils::EXPR(ASR::make_IntegerCompare_t(
-                al, loc, ASRUtils::EXPR(ASR::make_Var_t(al, loc, sym)),
-                ASR::cmpopType::Lt,
-                ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, 0, len_type)),
-                logical_type, nullptr));
-            Vec<ASR::stmt_t*> if_body;
-            if_body.reserve(al, 1);
-            if_body.push_back(al, ASRUtils::STMT(
-                ASRUtils::make_Assignment_t_util(al, loc,
-                    ASRUtils::EXPR(ASR::make_Var_t(al, loc, sym)),
-                    ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, 0, len_type)),
-                    nullptr, false, false)));
-            current_body->push_back(al, ASRUtils::STMT(ASR::make_If_t(
-                al, loc, nullptr, is_neg, if_body.p, if_body.size(),
-                nullptr, 0)));
-            return ASRUtils::EXPR(ASR::make_Var_t(al, loc, sym));
-        }
-        ASR::symbol_t* var_sym = ASR::down_cast<ASR::Var_t>(len_expr)->m_v;
+        std::string tmp_name = current_scope->get_unique_name(
+            "lfortran_tmp_alloc_len");
+        ASR::asr_t* tmp_sym = ASRUtils::make_Variable_t_util(
+            al, loc, current_scope, s2c(al, tmp_name),
+            nullptr, 0, ASR::intentType::Local, nullptr, nullptr,
+            ASR::storage_typeType::Default, len_type, nullptr,
+            current_procedure_abi_type, ASR::Public,
+            ASR::presenceType::Required, false);
+        current_scope->add_symbol(tmp_name,
+            ASR::down_cast<ASR::symbol_t>(tmp_sym));
+        ASR::symbol_t* sym = ASR::down_cast<ASR::symbol_t>(tmp_sym);
+        ASR::expr_t* tmp_var = ASRUtils::EXPR(ASR::make_Var_t(
+            al, loc, sym));
+        current_body->push_back(al, ASRUtils::STMT(
+            ASRUtils::make_Assignment_t_util(al, loc,
+                tmp_var, len_expr, nullptr, false, false)));
         ASR::expr_t* is_neg = ASRUtils::EXPR(ASR::make_IntegerCompare_t(
-            al, loc, len_expr, ASR::cmpopType::Lt,
+            al, loc, ASRUtils::EXPR(ASR::make_Var_t(al, loc, sym)),
+            ASR::cmpopType::Lt,
             ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, 0, len_type)),
             logical_type, nullptr));
-        return ASRUtils::EXPR(ASR::make_IfExp_t(
-            al, loc, is_neg,
-            ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, 0, len_type)),
-            ASRUtils::EXPR(ASR::make_Var_t(al, len_expr->base.loc, var_sym)),
-            len_type, nullptr));
+        Vec<ASR::stmt_t*> if_body;
+        if_body.reserve(al, 1);
+        if_body.push_back(al, ASRUtils::STMT(
+            ASRUtils::make_Assignment_t_util(al, loc,
+                ASRUtils::EXPR(ASR::make_Var_t(al, loc, sym)),
+                ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, 0, len_type)),
+                nullptr, false, false)));
+        current_body->push_back(al, ASRUtils::STMT(ASR::make_If_t(
+            al, loc, nullptr, is_neg, if_body.p, if_body.size(),
+            nullptr, 0)));
+        return ASRUtils::EXPR(ASR::make_Var_t(al, loc, sym));
     }
 
     // Lowers the type-spec of a typed allocation into the type fields of
