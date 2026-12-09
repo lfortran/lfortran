@@ -132,10 +132,10 @@ public:
         diagnostics{diagnostics}, non_global_symbol_visited{false}, _is_return_type_string{false} {}
 
     // Requires the condition `cond` to be true. Raise an exception otherwise.
-    #define require(cond, error_msg) ASRUtils::require_impl((cond), (error_msg), x.base.base.loc, diagnostics);
-    #define require_with_loc(cond, error_msg, loc) ASRUtils::require_impl((cond), (error_msg), loc, diagnostics);
-    #define require_id(cond, error_code, error_msg) ASRUtils::require_impl((cond), (error_code), (error_msg), x.base.base.loc, diagnostics);
-    #define require_with_loc_id(cond, error_code, error_msg, loc) ASRUtils::require_impl((cond), (error_code), (error_msg), loc, diagnostics);
+    #define require(cond, error_msg) do { if (!(cond)) ASRUtils::require_impl(false, (error_msg), x.base.base.loc, diagnostics); } while (0);
+    #define require_with_loc(cond, error_msg, loc) do { if (!(cond)) ASRUtils::require_impl(false, (error_msg), (loc), diagnostics); } while (0);
+    #define require_id(cond, error_code, error_msg) do { if (!(cond)) ASRUtils::require_impl(false, (error_code), (error_msg), x.base.base.loc, diagnostics); } while (0);
+    #define require_with_loc_id(cond, error_code, error_msg, loc) do { if (!(cond)) ASRUtils::require_impl(false, (error_code), (error_msg), (loc), diagnostics); } while (0);
     // Type equality uses the expression only to resolve the struct symbol it
     // refers to, which requires dereferencing ExternalSymbol. Before externals
     // are resolved that is not possible, so drop the expression context and
@@ -1510,8 +1510,9 @@ public:
 
     void visit_Function(const Function_t &x) {
         bool check_intrinsic_function_copy = check_intrinsic_function;
-        if (skip_bodies_defined_elsewhere
-                && ASRUtils::is_defined_elsewhere(x)) {
+        bool skip_body = skip_bodies_defined_elsewhere
+                && ASRUtils::is_defined_elsewhere(x);
+        if (skip_body) {
             check_intrinsic_function = false;
         }
         std::vector<std::string> function_dependencies_copy = function_dependencies;
@@ -1534,23 +1535,39 @@ public:
         require(x.m_function_signature,
                     "Type signature is required for `" + func_name + "`");
         id_symtab_map[x.m_symtab->counter] = x.m_symtab;
-        for (auto &a : x.m_symtab->get_scope()) {
-            LCOMPILERS_ASSERT(a.second);
-            this->visit_symbol(*a.second);
+        if (!skip_body) {
+            for (auto &a : x.m_symtab->get_scope()) {
+                LCOMPILERS_ASSERT(a.second);
+                this->visit_symbol(*a.second);
+            }
         }
         visit_ttype(*x.m_function_signature);
         for (size_t i=0; i<x.n_args; i++) {
             LCOMPILERS_ASSERT(x.m_args[i]);
             require_own_symbol(x.m_args[i], func_name,
                 "dummy argument " + std::to_string(i + 1));
+            if (skip_body && ASR::is_a<ASR::Var_t>(*x.m_args[i])) {
+                ASR::symbol_t *arg_sym = ASR::down_cast<ASR::Var_t>(x.m_args[i])->m_v;
+                if (arg_sym != nullptr && ASRUtils::symbol_parent_symtab(arg_sym) == current_symtab) {
+                    this->visit_symbol(*arg_sym);
+                }
+            }
             visit_expr(*x.m_args[i]);
         }
-        for (size_t i=0; i<x.n_body; i++) {
-            LCOMPILERS_ASSERT(x.m_body[i]);
-            visit_stmt(*x.m_body[i]);
+        if (!skip_body) {
+            for (size_t i=0; i<x.n_body; i++) {
+                LCOMPILERS_ASSERT(x.m_body[i]);
+                visit_stmt(*x.m_body[i]);
+            }
         }
         if (x.m_return_var) {
             require_own_symbol(x.m_return_var, func_name, "result variable");
+            if (skip_body && ASR::is_a<ASR::Var_t>(*x.m_return_var)) {
+                ASR::symbol_t *ret_sym = ASR::down_cast<ASR::Var_t>(x.m_return_var)->m_v;
+                if (ret_sym != nullptr && ASRUtils::symbol_parent_symtab(ret_sym) == current_symtab) {
+                    this->visit_symbol(*ret_sym);
+                }
+            }
             visit_expr(*x.m_return_var);
         }
         // A function has a result variable, which code generators lower its
@@ -1566,8 +1583,10 @@ public:
         verify_elemental_arguments(x);
         verify_argument_memory_spaces(x);
         verify_bindc_string_descriptor_dummies(x);
-        verify_frames_bound(x.m_symtab, x.m_body, x.n_body);
-        verify_purity_flags(x);
+        if (!skip_body) {
+            verify_frames_bound(x.m_symtab, x.m_body, x.n_body);
+            verify_purity_flags(x);
+        }
         if (check_string_length_arguments) verify_hidden_string_lengths(x);
         if (x.m_gpu) verify_gpu_kernel_layout(x);
         require_id(!x.m_interface_body
@@ -1590,21 +1609,23 @@ public:
             require(dep_sym != nullptr,
                             "Dependency " + found_dep +  " is inside symbol table " + std::string(x.m_name));
         }
-        // Check if there are unnecessary dependencies
-        // present in the dependency list of the function
-        for( size_t i = 0; i < x.n_dependencies; i++ ) {
-            std::string found_dep = x.m_dependencies[i];
-            require(std::find(function_dependencies.begin(), function_dependencies.end(), found_dep) != function_dependencies.end(),
-                    "Function " + std::string(x.m_name) + " doesn't depend on " + found_dep +
-                    " but is found in its dependency list.");
-        }
+        if (!skip_body) {
+            // Check if there are unnecessary dependencies
+            // present in the dependency list of the function
+            for( size_t i = 0; i < x.n_dependencies; i++ ) {
+                std::string found_dep = x.m_dependencies[i];
+                require(std::find(function_dependencies.begin(), function_dependencies.end(), found_dep) != function_dependencies.end(),
+                        "Function " + std::string(x.m_name) + " doesn't depend on " + found_dep +
+                        " but is found in its dependency list.");
+            }
 
-        // Check if all the dependencies found are
-        // present in the dependency list of the function
-        for( auto& found_dep: function_dependencies ) {
-            require(present(x.m_dependencies, x.n_dependencies, found_dep),
-                    "Function " + std::string(x.m_name) + " depends on " + found_dep +
-                    " but isn't found in its dependency list.");
+            // Check if all the dependencies found are
+            // present in the dependency list of the function
+            for( auto& found_dep: function_dependencies ) {
+                require(present(x.m_dependencies, x.n_dependencies, found_dep),
+                        "Function " + std::string(x.m_name) + " depends on " + found_dep +
+                        " but isn't found in its dependency list.");
+            }
         }
 
         ASR::FunctionType_t *function_type =
