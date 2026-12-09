@@ -66,7 +66,7 @@ std::vector<std::string> string_split_avoid_parentheses(const std::string &str, 
     std::string word;
     size_t depth = 0;
     for (char ch : str) {
-        bool is_blank = (ch == ' ' || ch == '\t');
+        bool is_blank = (ch == ' ' || ch == '\t' || ch == '\r' || ch == '\v');
         bool letter = (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z');
         if (depth == 0 && (is_blank || ch == ',' ||
                 (letter && !word.empty() && word.back() == ')'))) {
