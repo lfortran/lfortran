@@ -17815,6 +17815,10 @@ public:
                     builder->CreateStore(src_ptr, alloca_);
                     src_ptr = alloca_;
                 }
+                if (!ASRUtils::is_array(bc_src_type)) {
+                    src_ptr = normalize_bitcast_struct_source(
+                        bc->m_source, src_ptr);
+                }
                 llvm::Value* src_desc = src_ptr;
 
                 // Extract data pointer from descriptor arrays
@@ -24126,6 +24130,33 @@ public:
         return -1;
     }
 
+    static bool is_polymorphic_descriptor_array_ptr(ASR::ttype_t* member_type) {
+        if (!ASR::is_a<ASR::Pointer_t>(*member_type)) return false;
+        ASR::ttype_t* pointee = ASR::down_cast<ASR::Pointer_t>(member_type)->m_type;
+        if (!ASR::is_a<ASR::Array_t>(*pointee) ||
+            ASR::down_cast<ASR::Array_t>(pointee)->m_physical_type !=
+                ASR::array_physical_typeType::DescriptorArray) {
+            return false;
+        }
+        ASR::ttype_t* elem_t = ASR::down_cast<ASR::Array_t>(pointee)->m_type;
+        return ASRUtils::is_class_type(elem_t) ||
+               ASRUtils::is_unlimited_polymorphic_type(elem_t);
+    }
+
+    static ASR::Struct_t* nested_value_struct(ASR::Variable_t* mem_var) {
+        if (!mem_var || !ASR::is_a<ASR::StructType_t>(*mem_var->m_type) ||
+            ASRUtils::is_class_type(mem_var->m_type) ||
+            mem_var->m_type_declaration == nullptr) {
+            return nullptr;
+        }
+        ASR::symbol_t* nested_sym = ASRUtils::symbol_get_past_external(
+            mem_var->m_type_declaration);
+        if (nested_sym && ASR::is_a<ASR::Struct_t>(*nested_sym)) {
+            return ASR::down_cast<ASR::Struct_t>(nested_sym);
+        }
+        return nullptr;
+    }
+
     static bool struct_has_indirect_ptr_member(ASR::Struct_t* struct_t) {
         if (!struct_t) return false;
         if (struct_t->m_parent != nullptr) {
@@ -24141,9 +24172,14 @@ public:
             ASR::symbol_t* mem_sym = struct_t->m_symtab->get_symbol(
                 struct_t->m_members[i]);
             if (!mem_sym || !ASR::is_a<ASR::Variable_t>(*mem_sym)) continue;
-            if (indirect_ptr_data_field_index(
-                    ASR::down_cast<ASR::Variable_t>(mem_sym)->m_type) >= 0) {
+            ASR::Variable_t* mem_var = ASR::down_cast<ASR::Variable_t>(mem_sym);
+            if (indirect_ptr_data_field_index(mem_var->m_type) >= 0) {
                 return true;
+            }
+            if (ASR::Struct_t* nested = nested_value_struct(mem_var)) {
+                if (struct_has_indirect_ptr_member(nested)) {
+                    return true;
+                }
             }
         }
         return false;
@@ -24173,8 +24209,8 @@ public:
             ASR::symbol_t* mem_sym = struct_t->m_symtab->get_symbol(
                 struct_t->m_members[i]);
             if (!mem_sym || !ASR::is_a<ASR::Variable_t>(*mem_sym)) continue;
-            int data_idx = indirect_ptr_data_field_index(
-                ASR::down_cast<ASR::Variable_t>(mem_sym)->m_type);
+            ASR::Variable_t* mem_var = ASR::down_cast<ASR::Variable_t>(mem_sym);
+            int data_idx = indirect_ptr_data_field_index(mem_var->m_type);
             if (data_idx >= 0 &&
                 field_idx < (int)struct_llvm_type->getNumElements()) {
                 llvm::Type* field_ty = struct_llvm_type->getElementType(field_idx);
@@ -24190,6 +24226,8 @@ public:
                             llvm::Value* is_not_null = builder->CreateICmpNE(
                                 wrapper_ptr,
                                 llvm::ConstantPointerNull::get(ptr_ty));
+                            bool poly_arr = is_polymorphic_descriptor_array_ptr(
+                                mem_var->m_type);
                             llvm_utils->create_if_else(is_not_null, [&]() {
                                 llvm::Value* data_ptr_ptr =
                                     llvm_utils->create_gep2(
@@ -24198,11 +24236,66 @@ public:
                                     wrapper_ty->getElementType(data_idx);
                                 llvm::Value* data_ptr = llvm_utils->CreateLoad2(
                                     data_ptr_ty, data_ptr_ptr);
-                                llvm::Value* casted = builder->CreateBitCast(
-                                    data_ptr, field_ty);
-                                builder->CreateStore(casted, field_ptr);
+                                if (poly_arr) {
+                                    if (auto* inner_ptr_ty =
+                                            llvm::dyn_cast<llvm::PointerType>(
+                                                data_ptr_ty)) {
+                                        if (auto* class_ty =
+                                                llvm::dyn_cast<llvm::StructType>(
+                                                    inner_ptr_ty->getElementType())) {
+                                            if (class_ty->getNumElements() > 1 &&
+                                                class_ty->getElementType(1)->isPointerTy()) {
+                                                llvm::Value* inner_not_null =
+                                                    builder->CreateICmpNE(
+                                                        data_ptr,
+                                                        llvm::ConstantPointerNull::get(
+                                                            inner_ptr_ty));
+                                                llvm_utils->create_if_else(
+                                                    inner_not_null, [&]() {
+                                                        llvm::Value* inner_data_ptr_ptr =
+                                                            llvm_utils->create_gep2(
+                                                                class_ty, data_ptr, 1);
+                                                        llvm::Type* inner_data_ty =
+                                                            class_ty->getElementType(1);
+                                                        llvm::Value* inner_data_ptr =
+                                                            llvm_utils->CreateLoad2(
+                                                                inner_data_ty,
+                                                                inner_data_ptr_ptr);
+                                                        llvm::Value* casted =
+                                                            builder->CreateBitCast(
+                                                                inner_data_ptr,
+                                                                field_ty);
+                                                        builder->CreateStore(
+                                                            casted, field_ptr);
+                                                    }, [&]() {
+                                                        builder->CreateStore(
+                                                            llvm::ConstantPointerNull::get(
+                                                                ptr_ty),
+                                                            field_ptr);
+                                                    });
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    llvm::Value* casted = builder->CreateBitCast(
+                                        data_ptr, field_ty);
+                                    builder->CreateStore(casted, field_ptr);
+                                }
                             }, []() {});
                         }
+                    }
+                }
+            } else if (ASR::Struct_t* nested = nested_value_struct(mem_var)) {
+                if (field_idx < (int)struct_llvm_type->getNumElements() &&
+                    struct_has_indirect_ptr_member(nested)) {
+                    llvm::Type* field_ty =
+                        struct_llvm_type->getElementType(field_idx);
+                    if (auto* nested_llvm_ty =
+                            llvm::dyn_cast<llvm::StructType>(field_ty)) {
+                        llvm::Value* nested_ptr = llvm_utils->create_gep2(
+                            struct_llvm_type, copy_ptr, field_idx);
+                        replace_indirect_ptr_members_for_bitcast(
+                            nested, nested_llvm_ty, nested_ptr);
                     }
                 }
             }

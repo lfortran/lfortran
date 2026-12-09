@@ -22,19 +22,39 @@ program transfer_ptr_struct_01
         class(*), pointer :: item => null()
     end type WrapUPolyPtr
 
+    type :: WrapPolyArrPtr
+        class(Foo), pointer :: item(:) => null()
+    end type WrapPolyArrPtr
+
+    type :: WrapUPolyArrPtr
+        class(*), pointer :: item(:) => null()
+    end type WrapUPolyArrPtr
+
+    type :: OuterNested
+        integer(int64) :: tag
+        type(Wrap2dPtr) :: inner
+    end type OuterNested
+
     integer, target :: a2d(2, 2), b2d(2, 2)
-    type(Foo), target :: f1, f2
+    integer, target :: a1d(2), b1d(2)
+    type(Foo), target :: f1, f2, fa(2), fb(2)
     integer, target :: s1, s2
 
     type(WrapScalarPtr) :: ws, ws2
     type(Wrap2dPtr) :: w2d, w2d2
     type(WrapPolyPtr) :: wp, wp2
     type(WrapUPolyPtr) :: wup, wup2
-    integer, allocatable :: wx(:), wy(:)
+    type(WrapPolyArrPtr) :: wpa, wpa2
+    type(WrapUPolyArrPtr) :: wupa, wupa2
+    type(OuterNested) :: o1, o2
+    integer, allocatable :: wx(:), wy(:), sx(:), sy(:)
     integer(int64) :: ix, iy
+    integer :: n
 
     a2d = 1; b2d = 2
+    a1d = 1; b1d = 2
     f1%x = 1; f2%x = 2
+    fa%x = 1; fb%x = 2
     s1 = 1; s2 = 2
 
     ! 1. Scalar pointer wrapper
@@ -100,4 +120,79 @@ program transfer_ptr_struct_01
     wx = transfer(wup, [1])
     wy = transfer(wup2, [1])
     if (.not. all(wx == wy)) error stop 14
+
+    ! 5. Polymorphic array pointer wrapper
+    wpa%item => fa
+    wx = transfer(wpa, [1])
+    ix = transfer(wpa, 0_int64)
+    wpa%item => fb
+    wy = transfer(wpa, [1])
+    iy = transfer(wpa, 0_int64)
+    if (all(wx == wy)) error stop 15
+    if (ix == iy) error stop 16
+    wpa2%item => fb
+    wx = transfer(wpa2, [1])
+    if (.not. all(wx == wy)) error stop 17
+    wpa%item => null()
+    wpa2%item => null()
+    wx = transfer(wpa, [1])
+    wy = transfer(wpa2, [1])
+    if (.not. all(wx == wy)) error stop 18
+
+    ! 6. Unlimited polymorphic array pointer wrapper
+    wupa%item => a1d
+    wx = transfer(wupa, [1])
+    ix = transfer(wupa, 0_int64)
+    wupa%item => b1d
+    wy = transfer(wupa, [1])
+    iy = transfer(wupa, 0_int64)
+    if (all(wx == wy)) error stop 19
+    if (ix == iy) error stop 20
+    wupa2%item => b1d
+    wx = transfer(wupa2, [1])
+    if (.not. all(wx == wy)) error stop 21
+    wupa%item => null()
+    wupa2%item => null()
+    wx = transfer(wupa, [1])
+    wy = transfer(wupa2, [1])
+    if (.not. all(wx == wy)) error stop 22
+
+    ! 7. Nested derived-type wrapper containing an indirect pointer member
+    o1%tag = 11_int64
+    o1%inner%item => a2d
+    wx = transfer(o1, [1])
+    o1%inner%item => b2d
+    wy = transfer(o1, [1])
+    if (all(wx == wy)) error stop 23
+    o2%tag = 11_int64
+    o2%inner%item => b2d
+    wx = transfer(o2, [1])
+    if (.not. all(wx == wy)) error stop 24
+    o1%inner%item => null()
+    o2%inner%item => null()
+    wx = transfer(o1, [1])
+    wy = transfer(o2, [1])
+    if (.not. all(wx == wy)) error stop 25
+
+    ! 8. Whole-array scalar-source BitCast memcpy path (ArraySection target & runtime size)
+    w2d%item => a2d
+    sx = transfer(w2d, [1])
+    sy = transfer(w2d, [1])
+    sx(1:size(sx)) = transfer(w2d, [1])
+    w2d%item => b2d
+    sy(1:size(sy)) = transfer(w2d, [1])
+    if (all(sx == sy)) error stop 26
+    w2d2%item => b2d
+    sx(1:size(sx)) = transfer(w2d2, [1])
+    if (.not. all(sx == sy)) error stop 27
+
+    n = 2
+    w2d%item => a2d
+    wx = transfer(w2d, [1], size=n)
+    w2d%item => b2d
+    wy = transfer(w2d, [1], size=n)
+    if (all(wx == wy)) error stop 28
+    w2d2%item => b2d
+    wx = transfer(w2d2, [1], size=n)
+    if (.not. all(wx == wy)) error stop 29
 end program transfer_ptr_struct_01
