@@ -6146,7 +6146,10 @@ public:
                 ptr_loads = 2;
                 this->visit_expr_wrapper(curr_idx.m_right, true);
                 ptr_loads = ptr_loads_copy;
-                indices.push_back(tmp);
+                llvm::Value* idx_val = tmp;
+                load_non_array_non_character_pointers(curr_idx.m_right,
+                    ASRUtils::expr_type(curr_idx.m_right), idx_val);
+                indices.push_back(idx_val);
             }
 
             ASR::ttype_t* x_mv_type_ = ASRUtils::type_get_past_allocatable(
