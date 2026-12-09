@@ -3570,32 +3570,35 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
                 global_string_as_array = module->getOrInsertGlobal(
                     data_name, char_array_type);
             } else {
-                std::string sequence("");
-                if (arrayConst_t) {
-                    ASR::String_t* literal_elem_string =
-                        ASRUtils::get_string_type(arrayConst_t->m_type);
-                    int64_t literal_elem_len = 0;
-                    ASRUtils::extract_value(literal_elem_string->m_len, literal_elem_len);
-                    const char* raw = (const char*)arrayConst_t->m_data;
-                    sequence.reserve(total_len);
-                    int64_t copy_len = std::min(literal_elem_len, elem_len);
-                    for (int64_t i = 0; i < num_elements; i++) {
-                        sequence.append(raw + i * literal_elem_len, copy_len);
-                        if (copy_len < elem_len) {
-                            sequence.append(elem_len - copy_len, ' ');
+                // A common symbol must be zero initialized; skip materializing a
+                // space-padded std::string so large tentative bind(C) character
+                // arrays do not allocate their full size in compiler memory.
+                llvm::Constant *const_data_as_array = nullptr;
+                if (data_linkage == llvm::GlobalValue::CommonLinkage) {
+                    const_data_as_array = llvm::ConstantAggregateZero::get(char_array_type);
+                } else {
+                    std::string sequence("");
+                    if (arrayConst_t) {
+                        ASR::String_t* literal_elem_string =
+                            ASRUtils::get_string_type(arrayConst_t->m_type);
+                        int64_t literal_elem_len = 0;
+                        ASRUtils::extract_value(literal_elem_string->m_len, literal_elem_len);
+                        const char* raw = (const char*)arrayConst_t->m_data;
+                        sequence.reserve(total_len);
+                        int64_t copy_len = std::min(literal_elem_len, elem_len);
+                        for (int64_t i = 0; i < num_elements; i++) {
+                            sequence.append(raw + i * literal_elem_len, copy_len);
+                            if (copy_len < elem_len) {
+                                sequence.append(elem_len - copy_len, ' ');
+                            }
                         }
                     }
+                    sequence.resize(total_len, ' ');
+                    const_data_as_array = llvm::ConstantDataArray::getString(context, sequence, false);
                 }
-                sequence.resize(total_len, ' '); 
-
-                // A common symbol must be zero initialized
-                llvm::Constant *const_data_as_array =
-                    data_linkage == llvm::GlobalValue::CommonLinkage
-                        ? llvm::ConstantAggregateZero::get(char_array_type)
-                        : llvm::ConstantDataArray::getString(context, sequence, false);
 
                 global_string_as_array = new llvm::GlobalVariable(
-                    *module, char_array_type, false, 
+                    *module, char_array_type, false,
                     data_linkage, const_data_as_array, data_name
                 );
             }

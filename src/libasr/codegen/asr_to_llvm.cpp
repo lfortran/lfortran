@@ -8386,6 +8386,9 @@ public:
             // as weak COMDAT definitions so LLVM places them in .lbss (LLVM 17+)
             // or .bss.<name> after crtbegin.o while still deduplicating across
             // units and letting a strong definition (e.g. BLOCK DATA) override.
+            // Note: ELF COMDAT keeps the first TU's section rather than the
+            // largest, so cross-TU blank COMMON blocks of differing sizes > 64 KiB
+            // require true SHN_X86_64_LCOMMON support once LLVM exposes it.
             gv->setLinkage(llvm::GlobalValue::WeakAnyLinkage);
             gv->setComdat(module->getOrInsertComdat(gv->getName()));
         } else {
@@ -9092,6 +9095,11 @@ public:
                         needs_common_linkage_for_global(x) ? llvm::GlobalValue::CommonLinkage
                             : llvm::GlobalValue::ExternalLinkage,
                         external));
+                    if (!external && needs_common_linkage_for_global(x)) {
+                        if (llvm::GlobalVariable *data = module->getNamedGlobal(llvm_var_name)) {
+                            set_global_variable_linkage_as_common(data, x);
+                        }
+                    }
                 } else if (external) {
                     ptr = module->getOrInsertGlobal(llvm_var_name, llvm_utils->get_StringType(x.m_type));
                 } else {

@@ -541,6 +541,27 @@ TEST_CASE("LLVM code model selection") {
         CHECK_THROWS_AS(
             LCompilers::resolve_llvm_target_config(x86_tiny),
             LCompilers::LCompilersException);
+
+        // 32-bit x86 supports only `small`; x86-64 code models (`kernel`,
+        // `medium`, `large`) and `tiny` must be rejected before LLVM codegen.
+        CompilerOptions i386_small;
+        i386_small.target = "i386-unknown-linux-gnu";
+        i386_small.code_model = LCompilers::CodeModel::Small;
+        LCompilers::LLVMEvaluator i386_evaluator(i386_small);
+        CHECK(i386_evaluator.get_target_machine().getCodeModel()
+            == llvm::CodeModel::Small);
+
+        for (LCompilers::CodeModel cm : {LCompilers::CodeModel::Tiny,
+                LCompilers::CodeModel::Kernel,
+                LCompilers::CodeModel::Medium,
+                LCompilers::CodeModel::Large}) {
+            CompilerOptions i386_invalid;
+            i386_invalid.target = "i386-unknown-linux-gnu";
+            i386_invalid.code_model = cm;
+            CHECK_THROWS_AS(
+                LCompilers::resolve_llvm_target_config(i386_invalid),
+                LCompilers::LCompilersException);
+        }
     }
 #endif
 
@@ -558,6 +579,14 @@ TEST_CASE("LLVM code model selection") {
 
 TEST_CASE("LLVM large COMMON block lowering for x86-64 ELF medium/large code models") {
     const std::string src = R"(
+module bind_c_chars
+    use iso_c_binding, only: c_char
+    implicit none
+    character(kind=c_char), bind(C, name="small_c_buf") :: small_c_buf(100)
+    character(kind=c_char), bind(C, name="big_c_buf") :: big_c_buf(300000000)
+    character(kind=c_char), bind(C, name="init_c_buf") :: init_c_buf(4) = ['a', 'b', 'c', 'd']
+end module bind_c_chars
+
 block data init_bd
     implicit none
     integer(4) :: c_head, c_mid(19998), c_tail
@@ -567,6 +596,7 @@ block data init_bd
 end block data init_bd
 
 program test_large_common
+    use bind_c_chars, only: small_c_buf, big_c_buf, init_c_buf
     implicit none
     real(8) :: s(100)
     real(8) :: a(300000000)
@@ -577,6 +607,9 @@ program test_large_common
     s(1) = 1.0d0
     a(1) = 2.0d0
     a(300000000) = 3.0d0
+    small_c_buf(1) = init_c_buf(1)
+    big_c_buf(1) = init_c_buf(2)
+    big_c_buf(300000000) = init_c_buf(3)
     if (c_head /= 42) error stop
 end program test_large_common
 )";
@@ -591,7 +624,7 @@ end program test_large_common
                            llvm::LLVMContext &context) {
         Allocator al(4 * 1024 * 1024);
         CompilerOptions co;
-        co.po.runtime_library_dir = LCompilers::LFortran::get_runtime_library_dir();
+        co.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
         co.platform = LCompilers::get_platform();
         co.code_model = code_model;
         LCompilers::diag::Diagnostics diagnostics;
@@ -621,8 +654,9 @@ end program test_large_common
         return std::move(llvm_res.result);
     };
 
-    // x86-64 ELF medium & large: uninitialized COMMON > 64 KiB uses WeakAny +
-    // COMDAT; small COMMON stays CommonLinkage; BLOCK DATA stays ExternalLinkage.
+    // x86-64 ELF medium & large: uninitialized COMMON and bind(C) arrays
+    // > 64 KiB use WeakAny + COMDAT; small tentative globals stay CommonLinkage;
+    // initialized definitions (BLOCK DATA, initialized bind(C)) stay ExternalLinkage.
     for (LCompilers::CodeModel cm :
             {LCompilers::CodeModel::Medium, LCompilers::CodeModel::Large}) {
         llvm::LLVMContext context;
@@ -630,9 +664,15 @@ end program test_large_common
         llvm::GlobalVariable *small_blk = m->get_global("small_blk_");
         llvm::GlobalVariable *big_blk = m->get_global("big_blk_");
         llvm::GlobalVariable *init_blk = m->get_global("init_blk_");
+        llvm::GlobalVariable *small_c_buf = m->get_global("small_c_buf");
+        llvm::GlobalVariable *big_c_buf = m->get_global("big_c_buf");
+        llvm::GlobalVariable *init_c_buf = m->get_global("init_c_buf");
         REQUIRE(small_blk != nullptr);
         REQUIRE(big_blk != nullptr);
         REQUIRE(init_blk != nullptr);
+        REQUIRE(small_c_buf != nullptr);
+        REQUIRE(big_c_buf != nullptr);
+        REQUIRE(init_c_buf != nullptr);
 
         CHECK(small_blk->getLinkage() == llvm::GlobalValue::CommonLinkage);
         CHECK(!small_blk->hasComdat());
@@ -643,10 +683,21 @@ end program test_large_common
 
         CHECK(init_blk->getLinkage() == llvm::GlobalValue::ExternalLinkage);
         CHECK(!init_blk->hasComdat());
+
+        CHECK(small_c_buf->getLinkage() == llvm::GlobalValue::CommonLinkage);
+        CHECK(!small_c_buf->hasComdat());
+
+        CHECK(big_c_buf->getLinkage() == llvm::GlobalValue::WeakAnyLinkage);
+        REQUIRE(big_c_buf->hasComdat());
+        CHECK(big_c_buf->getComdat()->getName() == "big_c_buf");
+
+        CHECK(init_c_buf->getLinkage() == llvm::GlobalValue::ExternalLinkage);
+        CHECK(!init_c_buf->hasComdat());
     }
 
     // Default and Small on x86-64 ELF, and Large on non-ELF (macOS ARM64):
-    // large uninitialized COMMON remains CommonLinkage without COMDAT.
+    // large uninitialized COMMON and bind(C) globals remain CommonLinkage
+    // without COMDAT.
     struct TargetCase {
         const char *triple;
         const char *data_layout;
@@ -662,9 +713,13 @@ end program test_large_common
         auto m = emit_module(entry.triple, entry.data_layout,
             entry.code_model, context);
         llvm::GlobalVariable *big_blk = m->get_global("big_blk_");
+        llvm::GlobalVariable *big_c_buf = m->get_global("big_c_buf");
         REQUIRE(big_blk != nullptr);
+        REQUIRE(big_c_buf != nullptr);
         CHECK(big_blk->getLinkage() == llvm::GlobalValue::CommonLinkage);
         CHECK(!big_blk->hasComdat());
+        CHECK(big_c_buf->getLinkage() == llvm::GlobalValue::CommonLinkage);
+        CHECK(!big_c_buf->hasComdat());
     }
 }
 
