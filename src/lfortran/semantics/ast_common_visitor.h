@@ -14890,25 +14890,11 @@ public:
     void visit_EnumUtil(const AST::Enum_t &x) {
         SymbolTable *parent_scope = current_scope;
         current_scope = al.make_new<SymbolTable>(parent_scope);
-        // Use a deterministic, module-qualified name (never the per-invocation
-        // separate-compilation random ID) so recompiling a module preserves the
-        // enum symbol names referenced by downstream .mod files and distinct
-        // modules cannot collide on enumerator lookup during deserialization.
-        std::string sym_name = "lcompilers__nameless_enum";
-        if (parent_scope->asr_owner != nullptr &&
-                ASR::is_a<ASR::symbol_t>(*parent_scope->asr_owner)) {
-            ASR::symbol_t *owner = ASR::down_cast<ASR::symbol_t>(
-                parent_scope->asr_owner);
-            if (ASR::is_a<ASR::Module_t>(*owner)) {
-                ASR::Module_t *mod = ASR::down_cast<ASR::Module_t>(owner);
-                sym_name += "_";
-                if (mod->m_parent_module != nullptr) {
-                    sym_name += std::string(mod->m_parent_module) + "_";
-                }
-                sym_name += std::string(mod->m_name) + "_";
-            }
-        }
-        sym_name = parent_scope->get_unique_name(sym_name, false);
+        // Use a deterministic scope-local name (never the per-invocation
+        // separate-compilation random ID) so recompiling a module preserves
+        // the enum symbol name referenced by downstream .mod files.
+        std::string sym_name = parent_scope->get_unique_name(
+            "lcompilers__nameless_enum", false);
         Vec<char *> m_members;
         m_members.reserve(al, 4);
         ASR::ttype_t *type = ASRUtils::TYPE(ASR::make_Integer_t(al,
@@ -14971,14 +14957,37 @@ public:
             s2c(al, sym_name), nullptr, 0, m_members.p, m_members.n, abi_type,
             dflt_access, enum_value_type, type, nullptr);
         parent_scope->add_symbol(sym_name, ASR::down_cast<ASR::symbol_t>(tmp));
-        // Expose all enumerators into the parent scope as ExternalSymbols pointing into the enumeration, which is the semantics of Fortran enums.
-        // That way `resolve_variable()` can resolve them automatically.
-        // In ASR->Fortran we do not create any Fortran code for these ExternalSymbols, since they are implicit. But in ASR we need to represent them explicitly.
+        // Expose all enumerators into the parent scope as ExternalSymbols
+        // pointing into the enumeration, which is the semantics of Fortran
+        // enums. When the enumeration is owned by a module (or submodule),
+        // anchor each ExternalSymbol at that module with the enum in
+        // m_scope_names so cross-module deserialization and verification
+        // resolve the owning module directly without name collisions.
+        // In ASR->Fortran we do not create any Fortran code for these
+        // ExternalSymbols, since they are implicit.
+        ASR::Module_t *owner_mod = nullptr;
+        if (parent_scope->asr_owner != nullptr &&
+                ASR::is_a<ASR::symbol_t>(*parent_scope->asr_owner)) {
+            ASR::symbol_t *owner = ASR::down_cast<ASR::symbol_t>(
+                parent_scope->asr_owner);
+            if (ASR::is_a<ASR::Module_t>(*owner)) {
+                owner_mod = ASR::down_cast<ASR::Module_t>(owner);
+            }
+        }
         for (auto it: current_scope->get_scope()) {
             ASR::Variable_t* var = ASR::down_cast<ASR::Variable_t>(it.second);
+            char *ext_module_name = s2c(al, sym_name);
+            char **scope_names = nullptr;
+            size_t n_scope_names = 0;
+            if (owner_mod != nullptr) {
+                ext_module_name = owner_mod->m_name;
+                scope_names = al.allocate<char*>(1);
+                scope_names[0] = s2c(al, sym_name);
+                n_scope_names = 1;
+            }
             parent_scope->add_symbol(var->m_name, ASR::down_cast<ASR::symbol_t>(ASR::make_ExternalSymbol_t(al,
                         var->base.base.loc, parent_scope, s2c(al, var->m_name), it.second,
-                        s2c(al, sym_name), nullptr, 0, var->m_name, var->m_access)));
+                        ext_module_name, scope_names, n_scope_names, var->m_name, var->m_access)));
         }
         current_scope = parent_scope;
     }

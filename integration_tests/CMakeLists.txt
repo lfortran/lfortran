@@ -7531,6 +7531,7 @@ list(APPEND LFORTRAN_REGISTERED_TESTS separate_compilation_nameless_enum_01_reco
 if (LFORTRAN_BACKEND STREQUAL "llvm" AND NOT LFORTRAN_SMOKE
         AND NOT "separate_compilation_nameless_enum_01_recompile" IN_LIST LFORTRAN_EXCLUDE_TESTS
         AND (NOT LFORTRAN_SELECT_LABEL OR LFORTRAN_SELECT_LABEL STREQUAL "llvm"))
+    add_custom_target(separate_compilation_nameless_enum_01_recompile)
     add_test(NAME separate_compilation_nameless_enum_01_recompile
         COMMAND ${CMAKE_COMMAND}
             -DCOMPILER=${CMAKE_Fortran_COMPILER}
@@ -7543,6 +7544,7 @@ if (LFORTRAN_BACKEND STREQUAL "llvm" AND NOT LFORTRAN_SMOKE
         LABELS "llvm"
         WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
 endif()
+RUN(NAME separate_compilation_nameless_enum_02 LABELS gfortran llvm EXTRAFILES separate_compilation_nameless_enum_02a.f90 separate_compilation_nameless_enum_02b.f90 separate_compilation_nameless_enum_02c.f90 separate_compilation_nameless_enum_02d.f90 EXTRA_ARGS --separate-compilation) # nameless enum in module a_b vs submodule (a) b under --separate-compilation (#18727)
 
 RUN(NAME no_explicit_return_type_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc
     EXTRA_ARGS --implicit-typing)
