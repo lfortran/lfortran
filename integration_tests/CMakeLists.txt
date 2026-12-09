@@ -188,6 +188,7 @@ macro(RUN_UTIL RUN_FAIL RUN_NAME RUN_FILE_NAME RUN_LABELS RUN_EXTRAFILES RUN_EXT
     endif()
 
     if (ADD_TEST)
+        set(llvm_submodule_targets "")
         if ((LFORTRAN_BACKEND STREQUAL "cpp") OR (LFORTRAN_BACKEND STREQUAL "x86")
                 OR (LFORTRAN_BACKEND STREQUAL "c") OR (LFORTRAN_BACKEND STREQUAL "fortran"))
             add_executable(${name} ${file_name}.f90 ${extra_files})
@@ -363,6 +364,7 @@ macro(RUN_UTIL RUN_FAIL RUN_NAME RUN_FILE_NAME RUN_LABELS RUN_EXTRAFILES RUN_EXT
                 endif()
                 set(prev_file ${obj_name})
                 list(APPEND object_files $<TARGET_OBJECTS:${obj_name}>)
+                list(APPEND llvm_submodule_targets ${obj_name})
             endforeach()
             add_executable(${name} ${file_name}.f90 ${object_files})
             target_compile_options(${name} PUBLIC $<$<COMPILE_LANGUAGE:Fortran>:${extra_args}>)
@@ -444,11 +446,17 @@ macro(RUN_UTIL RUN_FAIL RUN_NAME RUN_FILE_NAME RUN_LABELS RUN_EXTRAFILES RUN_EXT
 
         # A test that reuses another test's source (FILE) or opts into
         # ISOLATE_MODULES builds modules that must not collide with other
-        # targets. Give it its own module directory, so that a parallel build
-        # does not write or read a shared .mod file.
+        # targets. Give it and any helper targets its own module directory,
+        # so that a parallel build does not write or read a shared .mod file
+        # and every target of the test sees the same .mod files.
         if ((RUN_FILE OR RUN_ISOLATE_MODULES) AND TARGET ${name})
-            set_target_properties(${name} PROPERTIES
-                Fortran_MODULE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/modules/${name})
+            set(mod_dir ${CMAKE_CURRENT_BINARY_DIR}/modules/${name})
+            foreach(mod_target ${name} ${name}_lib ${name}_staticlib ${llvm_submodule_targets})
+                if (TARGET ${mod_target})
+                    set_target_properties(${mod_target} PROPERTIES
+                        Fortran_MODULE_DIRECTORY ${mod_dir})
+                endif()
+            endforeach()
         endif()
     endif()
 endmacro(RUN_UTIL)
