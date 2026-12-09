@@ -126,8 +126,10 @@ For each workflow:
     service, timeout with no test failure): `gh run rerun <id> --failed`
     once. If the job fails the same way again, treat it as real.
   - *Real* (compiler, test, application, documentation, or packaging
-    failure): check for an existing fix PR or issue. Otherwise, fix it with
-    a fork PR. For compiler bugs, follow fix-issue, including the
+    failure): check for an existing issue or **your own** (`$ME`) open fix PR.
+    Ignore any third-party PRs (do not wait on, inspect, or reuse them); always
+    create a new fix PR ourselves so we control the LLM model, agent, review,
+    and verification. For compiler bugs, follow fix-issue, including the
     AGENTS.md rule that a third-party application failure becomes a reduced,
     registered integration regression. CI-only fixes need no MRE. The release
     is blocked until the fix is merged. You cannot merge to `main`, so record
@@ -333,7 +335,8 @@ Record each patch in `state.md` with the failure it fixes.
 ## Step 6 — Port feedstock patches to LFortran
 
 After the feedstock PR merges, open one fork PR to LFortran `main` for each
-patch that is still carried, unless an upstream PR already exists. Do this
+patch that is still carried, unless **your own** (`$ME`) upstream PR already
+exists (ignore third-party PRs and always create our own fix PR). Do this
 in a fresh worktree from `origin/main` with the AGENTS.md Pixi setup. Follow
 the precedent of lfortran#13569 and #13567. The PR applies the same fix to
 current `main` (adapted if the code has moved, including generator inputs
