@@ -210,8 +210,13 @@ std::string expr_key(ASR::expr_t *e, const SymbolMap &map,
         }
         case ASR::exprType::IntegerConstant: {
             ASR::IntegerConstant_t *c = ASR::down_cast<ASR::IntegerConstant_t>(e);
-            return "c" + std::to_string(c->m_n) + "_"
-                + std::to_string(ASRUtils::extract_kind_from_ttype_t(c->m_type));
+            int kind = ASRUtils::extract_kind_from_ttype_t(c->m_type);
+            if (kind == 16) {
+                char buf[64];
+                lf_i128_to_decimal(buf, sizeof(buf), ASRUtils::int128_constant_get(c));
+                return "c" + std::string(buf) + "_16";
+            }
+            return "c" + std::to_string(c->m_n) + "_" + std::to_string(kind);
         }
         case ASR::exprType::IntegerBinOp: {
             ASR::IntegerBinOp_t *b = ASR::down_cast<ASR::IntegerBinOp_t>(e);
@@ -464,13 +469,16 @@ private:
         ASR::IntegerBinOp_t *b = ASR::down_cast<ASR::IntegerBinOp_t>(e);
         if ((b->m_op == ASR::binopType::Add || b->m_op == ASR::binopType::Sub)
                 && ASR::is_a<ASR::IntegerConstant_t>(*b->m_right)) {
-            int64_t c = ASR::down_cast<ASR::IntegerConstant_t>(b->m_right)->m_n;
+            int64_t c = 0;
+            if (!ASRUtils::extract_int64_from_constant(b->m_right, c)) return false;
             offset += b->m_op == ASR::binopType::Sub ? -c : c;
             return affine(b->m_left, l, offset);
         }
         if (b->m_op == ASR::binopType::Add
                 && ASR::is_a<ASR::IntegerConstant_t>(*b->m_left)) {
-            offset += ASR::down_cast<ASR::IntegerConstant_t>(b->m_left)->m_n;
+            int64_t c = 0;
+            if (!ASRUtils::extract_int64_from_constant(b->m_left, c)) return false;
+            offset += c;
             return affine(b->m_right, l, offset);
         }
         return false;
@@ -586,8 +594,9 @@ public:
 
 bool unit_step(ASR::DoLoop_t *loop) {
     ASR::expr_t *inc = loop->m_head.m_increment;
-    return inc == nullptr || (ASR::is_a<ASR::IntegerConstant_t>(*inc)
-        && ASR::down_cast<ASR::IntegerConstant_t>(inc)->m_n == 1);
+    if (inc == nullptr) return true;
+    int64_t val = 0;
+    return ASRUtils::extract_int64_from_constant(inc, val) && val == 1;
 }
 
 // `v = v + 1` for an integer variable `v`, or nullptr.
@@ -600,10 +609,11 @@ ASR::symbol_t *unit_increment(ASR::stmt_t *s) {
     }
     ASR::IntegerBinOp_t *b = ASR::down_cast<ASR::IntegerBinOp_t>(a->m_value);
     ASR::symbol_t *v = var_symbol(a->m_target);
+    int64_t rhs = 0;
     if (b->m_op != ASR::binopType::Add || !ASR::is_a<ASR::Var_t>(*b->m_left)
             || var_symbol(b->m_left) != v
-            || !ASR::is_a<ASR::IntegerConstant_t>(*b->m_right)
-            || ASR::down_cast<ASR::IntegerConstant_t>(b->m_right)->m_n != 1) {
+            || !ASRUtils::extract_int64_from_constant(b->m_right, rhs)
+            || rhs != 1) {
         return nullptr;
     }
     return v;
@@ -742,14 +752,14 @@ private:
                 }
                 if (!independent) continue;
                 int64_t offset;
+                int64_t init_v = 0, start_v = 0;
                 if (same_key(init, start, no_map)) {
                     offset = 0;
-                } else if (ASR::is_a<ASR::IntegerConstant_t>(*init)
-                        && ASR::is_a<ASR::IntegerConstant_t>(*start)
-                        && small_constant(ASR::down_cast<ASR::IntegerConstant_t>(init)->m_n)
-                        && small_constant(ASR::down_cast<ASR::IntegerConstant_t>(start)->m_n)) {
-                    offset = ASR::down_cast<ASR::IntegerConstant_t>(init)->m_n
-                        - ASR::down_cast<ASR::IntegerConstant_t>(start)->m_n;
+                } else if (ASRUtils::extract_int64_from_constant(init, init_v)
+                        && ASRUtils::extract_int64_from_constant(start, start_v)
+                        && small_constant(init_v)
+                        && small_constant(start_v)) {
+                    offset = init_v - start_v;
                     if (!fits_kind(offset, ASRUtils::extract_kind_from_ttype_t(
                             index->m_type))) {
                         continue;
@@ -768,8 +778,8 @@ private:
                     ASR::expr_t *var = ASRUtils::EXPR(ASR::make_Var_t(al, loc, i));
                     if (offset == 0) return var;
                     return ASRUtils::EXPR(ASR::make_IntegerBinOp_t(al, loc, var,
-                        ASR::binopType::Add, ASRUtils::EXPR(ASR::make_IntegerConstant_t(
-                            al, loc, offset, type)), type, nullptr));
+                        ASR::binopType::Add, ASRUtils::make_IntegerConstant_util(
+                            al, loc, offset, type), type, nullptr));
                 };
             }
             // Drop the increments of the substituted variables (they are
@@ -821,8 +831,7 @@ private:
             b->m_head.m_start, b->m_head.m_end};
         int64_t value[4];
         for (size_t i = 0; i < 4; i++) {
-            if (!ASR::is_a<ASR::IntegerConstant_t>(*bounds[i])) return false;
-            value[i] = ASR::down_cast<ASR::IntegerConstant_t>(bounds[i])->m_n;
+            if (!ASRUtils::extract_int64_from_constant(bounds[i], value[i])) return false;
             if (!small_constant(value[i])) return false;
         }
         if (!unit_step(a) || !unit_step(b)
@@ -1171,8 +1180,8 @@ private:
                 ASR::expr_t *var = ASRUtils::EXPR(ASR::make_Var_t(al, loc, to));
                 if (d == 0) return var;
                 return ASRUtils::EXPR(ASR::make_IntegerBinOp_t(al, loc, var,
-                    ASR::binopType::Add, ASRUtils::EXPR(ASR::make_IntegerConstant_t(
-                        al, loc, d, type)), type, nullptr));
+                    ASR::binopType::Add, ASRUtils::make_IntegerConstant_util(
+                        al, loc, d, type), type, nullptr));
             };
         }
         replace.stmts(b->m_body, b->n_body);

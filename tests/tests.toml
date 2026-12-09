@@ -8908,3 +8908,7 @@ semantics_only_cc = true
 filename = "../integration_tests/entry_print_leading_blank_01.f90"
 print_leading_space = true
 run = true
+
+[[test]]
+filename = "errors/integer16_overflow.f90"
+asr = true

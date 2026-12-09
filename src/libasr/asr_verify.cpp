@@ -70,8 +70,10 @@ public:
                             ASR::down_cast<ASR::BlockCall_t>(
                                 rank_expr->m_body[j])->m_m == block &&
                             ASR::is_a<ASR::IntegerConstant_t>(*rank_expr->m_rank)) {
-                        rank = ASR::down_cast<ASR::IntegerConstant_t>(
-                            rank_expr->m_rank)->m_n;
+                        int64_t r = -1;
+                        if (ASRUtils::extract_int64_from_constant(rank_expr->m_rank, r)) {
+                            rank = r;
+                        }
                     }
                 }
             }
@@ -4984,6 +4986,15 @@ public:
         }
     }
 
+    void visit_IntegerConstant(const IntegerConstant_t& x) {
+        if (x.m_type != nullptr && ASRUtils::is_integer(*x.m_type) &&
+                ASRUtils::extract_kind_from_ttype_t(x.m_type) == 16) {
+            require(ASRUtils::int128_constant_unpack(x.m_n) != nullptr,
+                "an integer(16) IntegerConstant must point to a 128-bit payload");
+        }
+        BaseWalkVisitor<VerifyVisitor>::visit_IntegerConstant(x);
+    }
+
     void visit_ComplexConstant(const ComplexConstant_t& x) {
         require(ASRUtils::is_complex(*x.m_type),
             "ComplexConstant::m_type must be a complex type");
@@ -5569,7 +5580,8 @@ public:
         if (diagnostics.has_error()) return;
         require_id(
             x.m_kind == 1 || x.m_kind == 2 ||
-            x.m_kind == 4 || x.m_kind == 8 || x.m_kind >= 1000,
+            x.m_kind == 4 || x.m_kind == 8 || x.m_kind == 16 ||
+            x.m_kind >= 1000,
             "asr.verify.type.integer_kind_supported",
             "Integer kind " + std::to_string(x.m_kind) +
                 " is not supported");
@@ -6034,7 +6046,16 @@ public:
         if (array_type == nullptr) return;
         int rank = ASRUtils::extract_n_dims_from_ttype(array_type);
         if (rank <= 0) return;
-        int64_t value = ASR::down_cast<ASR::IntegerConstant_t>(dim)->m_n;
+        int64_t value = 0;
+        if (!ASRUtils::extract_int64_from_constant(dim, value)) {
+            require_with_loc_id(
+                false,
+                "asr.verify.array_dimension.dim_within_rank",
+                std::string(name) + " dimension is out of range for an array of rank " +
+                    std::to_string(rank),
+                loc);
+            return;
+        }
         require_with_loc_id(
             value >= 1 && value <= rank,
             "asr.verify.array_dimension.dim_within_rank",

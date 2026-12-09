@@ -1156,8 +1156,8 @@ bool set_allocation_size(
                         Vec<ASR::expr_t*> merge_i_args; merge_i_args.reserve(al, 3);
                         merge_i_args.push_back(al, size_i_1); merge_i_args.push_back(al, size_i_2);
                         merge_i_args.push_back(al, ASRUtils::EXPR(ASR::make_IntegerCompare_t(al, loc,
-                            ASRUtils::EXPR(ASR::make_IntegerConstant_t(
-                                al, loc, i + 1, ASRUtils::expr_type(int32_one))), ASR::cmpopType::Lt,
+                            ASRUtils::make_IntegerConstant_util(
+                                al, loc, i + 1, ASRUtils::expr_type(dim)), ASR::cmpopType::Lt,
                                 dim,
                                 ASRUtils::TYPE(ASR::make_Logical_t(al, loc, 4)), nullptr)));
                         ASR::expr_t* merge_i = ASRUtils::EXPR(ASRUtils::make_IntrinsicElementalFunction_t_util(
@@ -1289,8 +1289,9 @@ bool set_allocation_size(
                     if (dim_arg && (ASRUtils::expr_value(dim_arg) != nullptr)) {
                         // Compile time value of `dim`
                         ASRUtils::ASRBuilder b(al, intrinsic_array_function->base.base.loc);
-                        ASR::IntegerConstant_t* dim_val = ASR::down_cast<ASR::IntegerConstant_t>(dim_arg);
-                        size_t dim_index = dim_val->m_n;
+                        int64_t dim_val_i64 = 0;
+                        ASRUtils::extract_int64_from_constant(ASRUtils::expr_value(dim_arg), dim_val_i64);
+                        size_t dim_index = static_cast<size_t>(dim_val_i64);
                         ASR::expr_t* ncopies = intrinsic_array_function->m_args[2];
                         int ncopies_inserted = 0;
                         for (size_t i = 0; i < n_dims; i++) {

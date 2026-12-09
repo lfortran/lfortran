@@ -345,7 +345,7 @@ class ReplaceArrayConstant: public ASR::BaseExprReplacer<ReplaceArrayConstant> {
             d = builder.i2i_t(d, trip_type);
             implied_doloop_size = builder.Add(builder.Div(
                 builder.Sub(end, start), d),
-                make_ConstantWithKind(make_IntegerConstant_t, make_Integer_t, 1, kind, loc));
+                builder.i_t(1, trip_type));
         }
         if( clamp ) {
             implied_doloop_size = ASRUtils::Max::create_extent(al, implied_doloop_size);
@@ -865,10 +865,10 @@ class ReplaceArrayConstant: public ASR::BaseExprReplacer<ReplaceArrayConstant> {
         dims.reserve(al, 1);
         ASR::dimension_t dim;
         dim.loc = loc;
-        dim.m_start = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, 1,
+        dim.m_start = ASRUtils::make_IntegerConstant_util(al, loc, 1,
                         ASRUtils::type_get_past_pointer(
                             ASRUtils::type_get_past_allocatable(
-                                ASRUtils::expr_type(array_constructor)))));
+                                ASRUtils::expr_type(array_constructor))));
         dim.m_length = array_constructor;
         dims.push_back(al, dim);
         remove_original_statement = false;
@@ -1036,10 +1036,10 @@ class ReplaceArrayConstant: public ASR::BaseExprReplacer<ReplaceArrayConstant> {
             dims.reserve(al, 1);
             ASR::dimension_t dim;
             dim.loc = loc;
-            dim.m_start = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, 1,
+            dim.m_start = ASRUtils::make_IntegerConstant_util(al, loc, 1,
                             ASRUtils::type_get_past_pointer(
                                 ASRUtils::type_get_past_allocatable(
-                                    ASRUtils::expr_type(array_constant_size)))));
+                                    ASRUtils::expr_type(array_constant_size))));
             dim.m_length = array_constant_size;
             dims.push_back(al, dim);
         }
@@ -1772,8 +1772,7 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
                 ASRUtils::expr_type(m_iostat));
             ASR::expr_t* no_error = ASRUtils::EXPR(ASR::make_IntegerCompare_t(
                 al, loc, m_iostat, ASR::cmpopType::Eq,
-                ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, 0,
-                    iostat_type)),
+                ASRUtils::make_IntegerConstant_util(al, loc, 0, iostat_type),
                 ASRUtils::TYPE(ASR::make_Logical_t(al, loc, 4)), nullptr));
             Vec<ASR::stmt_t*> body;
             body.reserve(al, 1);

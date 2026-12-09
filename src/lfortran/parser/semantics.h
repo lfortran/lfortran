@@ -2368,7 +2368,7 @@ void add_ws_warning(const Location &loc,
                             LCompilers::diag::Level::Error, LCompilers::diag::Stage::Parser, {LCompilers::diag::Label("", {loc})}));
                 }
         } else if (end_token == yytokentype::KW_INTEGER) {
-                if (a_kind == 1 || a_kind == 2 || a_kind == 4 || a_kind == 8) {
+                if (a_kind == 1 || a_kind == 2 || a_kind == 4 || a_kind == 8 || a_kind == 16) {
                         std::string k = std::to_string(a_kind);
                         diagnostics.parser_style_label(
                         "Use integer(" + k + ") instead of integer*" + k,

@@ -988,8 +988,9 @@ public:
                         if (dim_arg && (ASRUtils::expr_value(dim_arg) != nullptr)) {
                             // Compile time value of `dim`
                             ASRUtils::ASRBuilder b(al, intrinsic_array_function->base.base.loc);
-                            ASR::IntegerConstant_t* dim_val = ASR::down_cast<ASR::IntegerConstant_t>(dim_arg);
-                            size_t dim_index = dim_val->m_n;
+                            int64_t dim_val_i64 = 0;
+                            ASRUtils::extract_int64_from_constant(ASRUtils::expr_value(dim_arg), dim_val_i64);
+                            size_t dim_index = static_cast<size_t>(dim_val_i64);
                             ASR::expr_t* ncopies = intrinsic_array_function->m_args[2];
                             int ncopies_inserted = 0;
                             for (size_t i = 0; i < n_dims; i++) {

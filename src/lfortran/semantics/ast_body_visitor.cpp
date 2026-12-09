@@ -1978,7 +1978,13 @@ public:
                         Level::Error, Stage::Semantic, {Label("", {diag_loc})}));
                     throw SemanticAbort();
                 }
-                err_label = ASR::down_cast<ASR::IntegerConstant_t>(label_expr)->m_n;
+                if (!ASRUtils::extract_int64_from_constant(label_expr, err_label)) {
+                    Location diag_loc = kwarg.loc;
+                    diag.add(Diagnostic(
+                        "`err` must be a constant integer label",
+                        Level::Error, Stage::Semantic, {Label("", {diag_loc})}));
+                    throw SemanticAbort();
+                }
                 if (labels.find(std::to_string(err_label)) == labels.end()) {
                     Location diag_loc = kwarg.loc;
                     diag.add(Diagnostic(
@@ -2805,8 +2811,8 @@ public:
                  (inc_val > 0) ? (idx <= end_val) : (idx >= end_val);
                  idx += inc_val) {
                 ASR::ttype_t* int_type = ASRUtils::expr_type(idl->m_var);
-                ASR::expr_t* idx_const = ASRUtils::EXPR(ASR::make_IntegerConstant_t(
-                    al, idl->m_var->base.loc, idx, int_type));
+                ASR::expr_t* idx_const = ASRUtils::make_IntegerConstant_util(
+                    al, idl->m_var->base.loc, idx, int_type);
                 for (size_t j = 0; j < idl->n_values; j++) {
                     ASR::expr_t* value = idl->m_values[j];
                     if (ASRUtils::expr_references_symbol(value, loop_var)) {
@@ -2822,8 +2828,8 @@ public:
                 }
             }
             ASR::ttype_t* int_type = ASRUtils::expr_type(idl->m_var);
-            ASR::expr_t* final_idx_const = ASRUtils::EXPR(ASR::make_IntegerConstant_t(
-                al, idl->m_var->base.loc, idx, int_type));
+            ASR::expr_t* final_idx_const = ASRUtils::make_IntegerConstant_util(
+                al, idl->m_var->base.loc, idx, int_type);
             ASR::stmt_t* assign_stmt = ASRUtils::STMT(ASRUtils::make_Assignment_t_util(
                 al, idl->m_var->base.loc, idl->m_var, final_idx_const, nullptr, compiler_options.po.realloc_lhs_arrays, false));
             post_stmts.push_back(assign_stmt);
@@ -2845,13 +2851,13 @@ public:
             std::vector<ASR::asr_t*>& tmp_vec) {
         ASR::ttype_t* iostat_type = ASRUtils::type_get_past_pointer(
             ASRUtils::expr_type(a_iostat));
-        ASR::expr_t* zero = ASRUtils::EXPR(ASR::make_IntegerConstant_t(
-            al, loc, 0, iostat_type));
+        ASR::expr_t* zero = ASRUtils::make_IntegerConstant_util(
+            al, loc, 0, iostat_type);
         ASR::ttype_t* cmp_type = ASRUtils::TYPE(ASR::make_Logical_t(
             al, loc, compiler_options.po.default_integer_kind));
         if (eor_label != -1) {
-            ASR::expr_t* eor_value = ASRUtils::EXPR(ASR::make_IntegerConstant_t(
-                al, loc, iostat_eor_value, iostat_type));
+            ASR::expr_t* eor_value = ASRUtils::make_IntegerConstant_util(
+                al, loc, iostat_eor_value, iostat_type);
             ASR::expr_t* eor_test = ASRUtils::EXPR(ASR::make_IntegerCompare_t(
                 al, loc, a_iostat, ASR::cmpopType::Eq, eor_value, cmp_type, nullptr));
             Vec<ASR::stmt_t*> body; body.reserve(al, 1);
@@ -2861,8 +2867,8 @@ public:
                 body.p, body.size(), nullptr, 0));
         }
         if (end_label != -1) {
-            ASR::expr_t* end_value = ASRUtils::EXPR(ASR::make_IntegerConstant_t(
-                al, loc, iostat_end_value, iostat_type));
+            ASR::expr_t* end_value = ASRUtils::make_IntegerConstant_util(
+                al, loc, iostat_end_value, iostat_type);
             ASR::expr_t* eof_test = ASRUtils::EXPR(ASR::make_IntegerCompare_t(
                 al, loc, a_iostat, ASR::cmpopType::Eq, end_value, cmp_type, nullptr));
             Vec<ASR::stmt_t*> body; body.reserve(al, 1);
@@ -2895,8 +2901,8 @@ public:
         if (!inserted_iostat) return;
         ASR::ttype_t* iostat_type = ASRUtils::type_get_past_pointer(
             ASRUtils::expr_type(a_iostat));
-        ASR::expr_t* zero = ASRUtils::EXPR(ASR::make_IntegerConstant_t(
-            al, loc, 0, iostat_type));
+        ASR::expr_t* zero = ASRUtils::make_IntegerConstant_util(
+            al, loc, 0, iostat_type);
         ASR::ttype_t* cmp_type = ASRUtils::TYPE(ASR::make_Logical_t(
             al, loc, compiler_options.po.default_integer_kind));
         // Each fallback READ gets its own copy of the expressions:
@@ -2937,8 +2943,8 @@ public:
         if (err_label == -1) return;
         ASR::ttype_t* iostat_type = ASRUtils::type_get_past_pointer(
             ASRUtils::expr_type(a_iostat));
-        ASR::expr_t* zero = ASRUtils::EXPR(ASR::make_IntegerConstant_t(
-            al, loc, 0, iostat_type));
+        ASR::expr_t* zero = ASRUtils::make_IntegerConstant_util(
+            al, loc, 0, iostat_type);
         ASR::ttype_t* cmp_type = ASRUtils::TYPE(ASR::make_Logical_t(
             al, loc, compiler_options.po.default_integer_kind));
         ASR::expr_t* err_test = ASRUtils::EXPR(ASR::make_IntegerCompare_t(
@@ -3102,7 +3108,13 @@ public:
             if (!compiler_options.continue_compilation) throw SemanticAbort();
             return false;
         }
-        label = ASR::down_cast<ASR::IntegerConstant_t>(label_expr)->m_n;
+        if (!ASRUtils::extract_int64_from_constant(label_expr, label)) {
+            diag.add(Diagnostic(
+                std::string("`") + kwarg_name + "` must be a literal integer label",
+                Level::Error, Stage::Semantic, {Label("", {loc})}));
+            if (!compiler_options.continue_compilation) throw SemanticAbort();
+            return false;
+        }
         if (labels.find(std::to_string(label)) == labels.end()) {
             Location diag_loc = kwarg.loc;
             if (diag_loc.first == 0 && diag_loc.last == 0) {
@@ -4516,8 +4528,13 @@ public:
         }
 
         if (a_fmt && ASR::is_a<ASR::IntegerConstant_t>(*a_fmt)) {
-            ASR::IntegerConstant_t* a_fmt_int = ASR::down_cast<ASR::IntegerConstant_t>(a_fmt);
-            int64_t label = a_fmt_int->m_n;
+            int64_t label = 0;
+            if (!ASRUtils::extract_int64_from_constant(a_fmt, label)) {
+                diag.add(Diagnostic(
+                    "format label out of range",
+                    Level::Error, Stage::Semantic, {Label("", {a_fmt->base.loc})}));
+                throw SemanticAbort();
+            }
             if (format_statements.find(label) == format_statements.end()) {
                 if (_type == AST::decl_stmtType::Write) {
                     tmp = ASR::make_FileWrite_t(al, loc, m_label, a_unit, a_iomsg, a_iostat,
@@ -7534,7 +7551,18 @@ public:
                             }));
                         throw SemanticAbort();
                     }
-                    int rank = static_cast<int>(ASR::down_cast<ASR::IntegerConstant_t>(rank_expr_value)->m_n);
+                    int64_t rank_val = 0;
+                    if (!ASRUtils::extract_int64_from_constant(rank_expr_value, rank_val) ||
+                        rank_val < std::numeric_limits<int>::min() ||
+                        rank_val > std::numeric_limits<int>::max()) {
+                        diag.add(Diagnostic(
+                            "Rank expression is out of range.",
+                            Level::Error, Stage::Semantic, {
+                                Label("",{rank_expr->m_value->base.loc})
+                            }));
+                        throw SemanticAbort();
+                    }
+                    int rank = static_cast<int>(rank_val);
                     Vec<ASR::stmt_t*> block_call_stmt = make_rank_block(rank, false,
                         rank_expr->base.base.loc, rank_expr->m_body, rank_expr->n_body);
                     select_rank_body.push_back(al, ASR::down_cast<ASR::rank_stmt_t>(ASR::make_RankExpr_t(al, rank_expr->base.base.loc,
@@ -8836,7 +8864,7 @@ public:
                     if (ASR::is_a<ASR::Real_t>(*raw_type)) {
                         arg = ASRUtils::EXPR(ASR::make_RealConstant_t(al, loc, 0.0, raw_type));
                     } else if (ASR::is_a<ASR::Integer_t>(*raw_type)) {
-                        arg = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, 0, raw_type));
+                        arg = ASRUtils::make_IntegerConstant_util(al, loc, 0, raw_type);
                     } else if (ASR::is_a<ASR::Logical_t>(*raw_type)) {
                         arg = ASRUtils::EXPR(ASR::make_LogicalConstant_t(al, loc, false, raw_type));
                     } else if (ASR::is_a<ASR::String_t>(*raw_type)) {
@@ -11796,10 +11824,10 @@ public:
                                 int64_t actual_len = -1;
                                 
                                 if (ASR::is_a<ASR::IntegerConstant_t>(*dummy_str->m_len)) {
-                                    dummy_len = ASR::down_cast<ASR::IntegerConstant_t>(dummy_str->m_len)->m_n;
+                                    ASRUtils::extract_int64_from_constant(dummy_str->m_len, dummy_len);
                                 }
                                 if (ASR::is_a<ASR::IntegerConstant_t>(*actual_str->m_len)) {
-                                    actual_len = ASR::down_cast<ASR::IntegerConstant_t>(actual_str->m_len)->m_n;
+                                    ASRUtils::extract_int64_from_constant(actual_str->m_len, actual_len);
                                 }
                                 
                                 if (dummy_len > 0 && actual_len > 0 && dummy_len != actual_len) {
@@ -12605,8 +12633,13 @@ public:
                     x.base.base.loc, 4))));
         }
         if (fmt && ASR::is_a<ASR::IntegerConstant_t>(*fmt)) {
-            ASR::IntegerConstant_t *f = ASR::down_cast<ASR::IntegerConstant_t>(fmt);
-            int64_t label = f->m_n;
+            int64_t label = 0;
+            if (!ASRUtils::extract_int64_from_constant(fmt, label)) {
+                diag.add(Diagnostic(
+                    "format label out of range",
+                    Level::Error, Stage::Semantic, {Label("", {fmt->base.loc})}));
+                throw SemanticAbort();
+            }
             if (format_statements.find(label) == format_statements.end()) {
                 ASR::ttype_t *char_type = ASRUtils::TYPE(ASR::make_Allocatable_t(al, x.base.base.loc,
                     ASRUtils::TYPE(ASR::make_String_t(
@@ -12737,8 +12770,8 @@ public:
         if (is_int) {
             ASR::ttype_t *type0 = ASRUtils::TYPE(
                 ASR::make_Integer_t(al, x.base.base.loc, kind));
-            ASR::expr_t *right = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al,
-                x.base.base.loc, 0, type0));
+            ASR::expr_t *right = ASRUtils::make_IntegerConstant_util(al,
+                x.base.base.loc, 0, type0);
             ASR::ttype_t *type = ASRUtils::TYPE(
                 ASR::make_Logical_t(al, x.base.base.loc, compiler_options.po.default_integer_kind));
             ASR::expr_t *value = nullptr;
@@ -12982,8 +13015,7 @@ public:
             check_loop_control_type(increment, "step expression in DO loop");
             // Check that the increment is not zero
             if (ASR::is_a<ASR::IntegerConstant_t>(*increment)) {
-                ASR::IntegerConstant_t* inc = ASR::down_cast<ASR::IntegerConstant_t>(increment);
-                if (inc->m_n == 0) {
+                if (lf_i128_is_zero(ASRUtils::extract_int128_value(increment))) {
                     diag.add(Diagnostic(
                         "Step expression (Increment) in DO loop cannot be zero",
                         Level::Error, Stage::Semantic, {

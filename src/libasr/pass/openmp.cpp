@@ -3346,7 +3346,11 @@ class ParallelRegionVisitor :
                     if(clauses_heirarchial[nesting_lvl][j]->type == ASR::omp_clauseType::OMPReduction) {
                         reduction_clauses.push_back(al, ASR::down_cast<ASR::OMPReduction_t>(clauses_heirarchial[nesting_lvl][j]));
                     } else if(clauses_heirarchial[nesting_lvl][j]->type == ASR::omp_clauseType::OMPCollapse) {
-                        collapse_levels = static_cast<int>(ASR::down_cast<ASR::IntegerConstant_t>(((ASR::down_cast<ASR::OMPCollapse_t>(clauses_heirarchial[nesting_lvl][j]))->m_count))->m_n);
+                        int64_t cl = 1;
+                        if (ASRUtils::extract_int64_from_constant(
+                                ASR::down_cast<ASR::OMPCollapse_t>(clauses_heirarchial[nesting_lvl][j])->m_count, cl)) {
+                            collapse_levels = static_cast<int>(cl);
+                        }
                     } else if(clauses_heirarchial[nesting_lvl][j]->type == ASR::omp_clauseType::OMPSchedule) {
                         ASR::OMPSchedule_t* schedule_clause = ASR::down_cast<ASR::OMPSchedule_t>(clauses_heirarchial[nesting_lvl][j]);
                         schedule_kind = schedule_clause->m_kind;
@@ -3366,7 +3370,11 @@ class ParallelRegionVisitor :
                     chunk_size = schedule_clause->m_chunk_size;
                     has_schedule_clause = true;
                 } else if(clauses_heirarchial[nesting_lvl][j]->type == ASR::omp_clauseType::OMPCollapse) {
-                    collapse_levels = static_cast<int>(ASR::down_cast<ASR::IntegerConstant_t>(((ASR::down_cast<ASR::OMPCollapse_t>(clauses_heirarchial[nesting_lvl][j]))->m_count))->m_n);
+                    int64_t cl = 1;
+                    if (ASRUtils::extract_int64_from_constant(
+                            ASR::down_cast<ASR::OMPCollapse_t>(clauses_heirarchial[nesting_lvl][j])->m_count, cl)) {
+                        collapse_levels = static_cast<int>(cl);
+                    }
                 }
             }
             // Step 2: A reduction on a worksharing `do` (the enclosing parallel
@@ -4901,8 +4909,11 @@ class ParallelRegionVisitor :
             // Extract collapse levels and process similar to OMPDo
             for(size_t i = 0; i < x.n_clauses; i++) {
                 if(x.m_clauses[i]->type == ASR::omp_clauseType::OMPCollapse) {
-                    collapse_levels = static_cast<int>(ASR::down_cast<ASR::IntegerConstant_t>(
-                        ((ASR::down_cast<ASR::OMPCollapse_t>(x.m_clauses[i]))->m_count))->m_n);
+                    int64_t cl = 1;
+                    if (ASRUtils::extract_int64_from_constant(
+                            ASR::down_cast<ASR::OMPCollapse_t>(x.m_clauses[i])->m_count, cl)) {
+                        collapse_levels = static_cast<int>(cl);
+                    }
                 }
             }
             

@@ -882,7 +882,7 @@ namespace LCompilers {
                 (curr_idx == (int) do_loop_variables.size() - 2 &&
                     dim == (int) do_loop_variables.size())) {
                 return b.DoLoop(do_loop_variables[curr_idx], b.GetLBound(mask, curr_idx + 1), b.GetUBound(mask, curr_idx + 1), {
-                    b.Assignment(c, ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, 0, ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4))))),
+                    b.Assignment(c, b.i_t(0, ASRUtils::expr_type(c))),
                     inner_most_do_loop,
                     b.Assignment(b.ArrayItem_01(res, {res_idx}), c)
                 });
@@ -2021,8 +2021,8 @@ namespace LCompilers {
                             }, current_scope, result_vec);
                         } else {
                         ASRUtils::ExprStmtDuplicator expr_duplicator(al);
-                        ASR::expr_t* int32_one = ASRUtils::EXPR(ASR::make_IntegerConstant_t(
-                            al, loc, 1, ASRUtils::expr_type(idx_var)));
+                        ASR::expr_t* int32_one = ASRUtils::make_IntegerConstant_util(
+                            al, loc, 1, ASRUtils::expr_type(idx_var));
                         ASR::expr_t* step = int32_one;
                         ASR::expr_t* start = idx_var;
                         ASR::expr_t* curr_init_array_size = ASRUtils::get_size(

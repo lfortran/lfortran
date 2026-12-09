@@ -556,6 +556,11 @@ private:
 
         if (ASR::is_a<ASR::IntegerConstant_t>(*expr)) {
             ASR::IntegerConstant_t* i = ASR::down_cast<ASR::IntegerConstant_t>(expr);
+            if (ASRUtils::extract_kind_from_ttype_t(i->m_type) == 16) {
+                char buf[64];
+                lf_i128_to_decimal(buf, sizeof(buf), ASRUtils::int128_constant_get(i));
+                return std::string(buf);
+            }
             return std::to_string(i->m_n);
         }
 
@@ -1993,9 +1998,9 @@ public:
                 data_and_length.first = llvm_utils->get_string_data(str, tmp);
 
                 // Set length (Length could be explicit OR implicit)
-                if(str->m_len && ASR::is_a<ASR::IntegerConstant_t>(*str->m_len)){ // Explicit-Constant Length
-                    ASR::IntegerConstant_t* len = ASR::down_cast<ASR::IntegerConstant_t>(str->m_len);
-                    llvm::Value* len_value = llvm::ConstantInt::get(context, llvm::APInt(64, len->m_n));
+                int64_t const_len = 0;
+                if(str->m_len && ASRUtils::extract_int64_from_constant(str->m_len, const_len)){ // Explicit-Constant Length
+                    llvm::Value* len_value = llvm::ConstantInt::get(context, llvm::APInt(64, const_len));
                     data_and_length.second = len_value;
                 } else { // Implicit Length
                     data_and_length.second = builder->CreateLoad(
@@ -2117,9 +2122,9 @@ public:
         {
             case ASR::DescriptorString:{
                 // Set length Length could be explicit
-                if(str->m_len && ASR::is_a<ASR::IntegerConstant_t>(*str->m_len)){ // Explicit-Constant Length
-                    ASR::IntegerConstant_t* len = ASR::down_cast<ASR::IntegerConstant_t>(str->m_len);
-                    llvm::Value* len_value = llvm::ConstantInt::get(context, llvm::APInt(64, len->m_n));
+                int64_t const_len = 0;
+                if(str->m_len && ASRUtils::extract_int64_from_constant(str->m_len, const_len)){ // Explicit-Constant Length
+                    llvm::Value* len_value = llvm::ConstantInt::get(context, llvm::APInt(64, const_len));
                     return len_value;
                 } else { // Implicit Length
                     if(ASRUtils::is_array(exp_type)){
@@ -2766,8 +2771,163 @@ public:
 
 
 
+    llvm::Constant* integer_constant_to_llvm(const ASR::IntegerConstant_t &x,
+                                             llvm::Type *llvm_type = nullptr) {
+        int a_kind = ASRUtils::extract_kind_from_ttype_t(x.m_type);
+        if (a_kind == 16) {
+            lf_int128 v = ASRUtils::int128_constant_get(&x);
+            uint64_t words[2] = { lf_i128_lo(v), lf_i128_hi(v) };
+            llvm::APInt ap(128, 2, words);
+            if (llvm_type != nullptr && llvm_type->isIntegerTy() &&
+                    llvm_type->getIntegerBitWidth() != 128) {
+                ap = ap.sextOrTrunc(llvm_type->getIntegerBitWidth());
+            }
+            return llvm::ConstantInt::get(context, ap);
+        }
+        int64_t val = x.m_n;
+        if (llvm_type != nullptr && llvm_type->isIntegerTy()) {
+            return llvm::ConstantInt::get(llvm_type, val, true);
+        }
+        switch (a_kind) {
+            case 1:
+                return llvm::ConstantInt::get(context, llvm::APInt(8, static_cast<int8_t>(val), true));
+            case 2:
+                return llvm::ConstantInt::get(context, llvm::APInt(16, static_cast<int16_t>(val), true));
+            case 4:
+                return llvm::ConstantInt::get(context, llvm::APInt(32, static_cast<int32_t>(val), true));
+            case 8:
+                return llvm::ConstantInt::get(context, llvm::APInt(64, val, true));
+            default:
+                throw CodeGenError("Constant integers of " + std::to_string(a_kind)
+                                    + " bytes aren't supported yet.");
+        }
+    }
+
+    llvm::Value* call_i128_binop_runtime(const std::string &func_name,
+                                         llvm::Value *lhs, llvm::Value *rhs) {
+        llvm::Type *i128_ty = llvm::Type::getInt128Ty(context);
+        llvm::Type *i8_ptr = llvm_utils->i8_ptr;
+        llvm::AllocaInst *pa = llvm_utils->CreateAlloca(i128_ty);
+        llvm::AllocaInst *pb = llvm_utils->CreateAlloca(i128_ty);
+        llvm::AllocaInst *pout = llvm_utils->CreateAlloca(i128_ty);
+        builder->CreateStore(lhs, pa);
+        builder->CreateStore(rhs, pb);
+        llvm::Function *fn = LLVM::get_or_declare_function(*module, func_name,
+            llvm_utils->void_type, {i8_ptr, i8_ptr, i8_ptr});
+        builder->CreateCall(fn, {
+            builder->CreateBitCast(pa, i8_ptr),
+            builder->CreateBitCast(pb, i8_ptr),
+            builder->CreateBitCast(pout, i8_ptr)
+        });
+        return llvm_utils->CreateLoad2(i128_ty, pout);
+    }
+
+    llvm::Value* create_sdiv(llvm::Value *lhs, llvm::Value *rhs) {
+        if (lhs->getType()->isIntegerTy(128)) {
+            return call_i128_binop_runtime("_lfortran_i128_sdiv", lhs, rhs);
+        }
+        return builder->CreateSDiv(lhs, rhs);
+    }
+
+    llvm::Value* create_udiv(llvm::Value *lhs, llvm::Value *rhs) {
+        if (lhs->getType()->isIntegerTy(128)) {
+            return call_i128_binop_runtime("_lfortran_i128_udiv", lhs, rhs);
+        }
+        return builder->CreateUDiv(lhs, rhs);
+    }
+
+    llvm::Value* create_sitofp(llvm::Value *val, llvm::Type *fp_ty) {
+        if (!val->getType()->isIntegerTy(128)) {
+            return builder->CreateSIToFP(val, fp_ty);
+        }
+        llvm::Type *i128_ty = llvm::Type::getInt128Ty(context);
+        llvm::Type *i8_ptr = llvm_utils->i8_ptr;
+        llvm::AllocaInst *pa = llvm_utils->CreateAlloca(i128_ty);
+        builder->CreateStore(val, pa);
+        llvm::Value *pa_i8 = builder->CreateBitCast(pa, i8_ptr);
+        if (fp_ty->isFloatTy()) {
+            llvm::Function *fn = LLVM::get_or_declare_function(*module,
+                "_lfortran_i128_to_f32", fp_ty, {i8_ptr});
+            return builder->CreateCall(fn, {pa_i8});
+        } else if (fp_ty->isDoubleTy()) {
+            llvm::Function *fn = LLVM::get_or_declare_function(*module,
+                "_lfortran_i128_to_f64", fp_ty, {i8_ptr});
+            return builder->CreateCall(fn, {pa_i8});
+        } else if (fp_ty->isX86_FP80Ty()) {
+            if (compiler_options.platform == Platform::Windows) {
+                llvm::Type *f64_ty = llvm::Type::getDoubleTy(context);
+                llvm::Function *fn = LLVM::get_or_declare_function(*module,
+                    "_lfortran_i128_to_f64", f64_ty, {i8_ptr});
+                return builder->CreateFPExt(builder->CreateCall(fn, {pa_i8}), fp_ty);
+            }
+            llvm::Function *fn = LLVM::get_or_declare_function(*module,
+                "_lfortran_i128_to_ld", fp_ty, {i8_ptr});
+            return builder->CreateCall(fn, {pa_i8});
+        } else if (fp_ty->isFP128Ty()) {
+            llvm::AllocaInst *pout = llvm_utils->CreateAlloca(fp_ty);
+            llvm::Function *fn = LLVM::get_or_declare_function(*module,
+                "_lfortran_i128_to_f128", llvm_utils->void_type, {i8_ptr, i8_ptr});
+            builder->CreateCall(fn, {pa_i8, builder->CreateBitCast(pout, i8_ptr)});
+            return llvm_utils->CreateLoad2(fp_ty, pout);
+        }
+        throw CodeGenError("Unsupported floating-point target type for integer(16) conversion.");
+    }
+
+    llvm::Value* create_fptosi(llvm::Value *val, llvm::Type *int_ty) {
+        if (!int_ty->isIntegerTy(128)) {
+            return builder->CreateFPToSI(val, int_ty);
+        }
+        llvm::Type *i128_ty = llvm::Type::getInt128Ty(context);
+        llvm::Type *i8_ptr = llvm_utils->i8_ptr;
+        llvm::AllocaInst *pout = llvm_utils->CreateAlloca(i128_ty);
+        llvm::Value *pout_i8 = builder->CreateBitCast(pout, i8_ptr);
+        llvm::Type *src_ty = val->getType();
+        if (src_ty->isFloatTy()) {
+            llvm::Function *fn = LLVM::get_or_declare_function(*module,
+                "_lfortran_f32_to_i128", llvm_utils->void_type, {src_ty, i8_ptr});
+            builder->CreateCall(fn, {val, pout_i8});
+        } else if (src_ty->isDoubleTy()) {
+            llvm::Function *fn = LLVM::get_or_declare_function(*module,
+                "_lfortran_f64_to_i128", llvm_utils->void_type, {src_ty, i8_ptr});
+            builder->CreateCall(fn, {val, pout_i8});
+        } else if (src_ty->isX86_FP80Ty()) {
+            if (compiler_options.platform == Platform::Windows) {
+                llvm::Type *f64_ty = llvm::Type::getDoubleTy(context);
+                llvm::Value *d = builder->CreateFPTrunc(val, f64_ty);
+                llvm::Function *fn = LLVM::get_or_declare_function(*module,
+                    "_lfortran_f64_to_i128", llvm_utils->void_type, {f64_ty, i8_ptr});
+                builder->CreateCall(fn, {d, pout_i8});
+            } else {
+                llvm::Function *fn = LLVM::get_or_declare_function(*module,
+                    "_lfortran_ld_to_i128", llvm_utils->void_type, {src_ty, i8_ptr});
+                builder->CreateCall(fn, {val, pout_i8});
+            }
+        } else if (src_ty->isFP128Ty()) {
+            llvm::AllocaInst *pin = llvm_utils->CreateAlloca(src_ty);
+            builder->CreateStore(val, pin);
+            llvm::Function *fn = LLVM::get_or_declare_function(*module,
+                "_lfortran_f128_to_i128", llvm_utils->void_type, {i8_ptr, i8_ptr});
+            builder->CreateCall(fn, {builder->CreateBitCast(pin, i8_ptr), pout_i8});
+        } else {
+            throw CodeGenError("Unsupported floating-point source type for integer(16) conversion.");
+        }
+        return llvm_utils->CreateLoad2(i128_ty, pout);
+    }
+
     llvm::Value* lfortran_type_to_str(llvm::Value* arg, llvm::Type* value_type, std::string type, int value_kind) {
         std::string func_name = "_lfortran_" + type + "_to_str" + std::to_string(value_kind) + "_alloc";
+        if (type == "int" && value_kind == 16) {
+            llvm::Type *i128_ty = llvm::Type::getInt128Ty(context);
+            llvm::AllocaInst *pa = llvm_utils->CreateAlloca(i128_ty);
+            builder->CreateStore(arg, pa);
+            llvm::Function *fn = LLVM::get_or_declare_function(*module, func_name,
+                character_type, {
+                    character_type,
+                    llvm_utils->i8_ptr
+                });
+            llvm::Value* allocator = llvm_utils->get_allocator(module.get());
+            return builder->CreateCall(fn, {allocator, builder->CreateBitCast(pa, llvm_utils->i8_ptr)});
+        }
          llvm::Function *fn = LLVM::get_or_declare_function(*module, func_name,
              character_type, {
                  character_type,
@@ -7906,8 +8066,7 @@ public:
             a_kind = ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(elem));
             if (ASR::is_a<ASR::IntegerConstant_t>(*elem)) {
                 ASR::IntegerConstant_t* int_const = ASR::down_cast<ASR::IntegerConstant_t>(elem);
-                arr_elements.push_back(llvm::ConstantInt::get(
-                    context, llvm::APInt(8 * a_kind, int_const->m_n, true)));
+                arr_elements.push_back(integer_constant_to_llvm(*int_const));
             } else if (ASR::is_a<ASR::RealConstant_t>(*elem)) {
                 ASR::RealConstant_t* real_const = ASR::down_cast<ASR::RealConstant_t>(elem);
                 if (llvm::Constant* real_init = real_constant_to_llvm(*real_const)) {
@@ -11183,7 +11342,7 @@ public:
                 ASR::IntegerConstant_t* ic = ASR::down_cast<ASR::IntegerConstant_t>(expr);
                 ASR::ttype_t* const_type = target_type != nullptr ? target_type : ic->m_type;
                 llvm::Type* llvm_type = llvm_utils->get_type_from_ttype_t_util(nullptr, const_type, module.get());
-                return llvm::ConstantInt::get(llvm_type, ic->m_n, true);
+                return integer_constant_to_llvm(*ic, llvm_type);
             }
             case ASR::exprType::UnsignedIntegerConstant: {
                 ASR::UnsignedIntegerConstant_t* uic = ASR::down_cast<ASR::UnsignedIntegerConstant_t>(expr);
@@ -19357,10 +19516,9 @@ public:
                     // DescriptorString
                     src_data = llvm_utils->CreateLoad2(character_type,
                         llvm_utils->create_gep2(llvm_utils->string_descriptor, value, 0));
+                    int64_t l = 0;
                     if (src_str_type->m_len &&
-                        ASR::is_a<ASR::IntegerConstant_t>(*src_str_type->m_len)) {
-                        int64_t l = ASR::down_cast<ASR::IntegerConstant_t>(
-                            src_str_type->m_len)->m_n;
+                        ASRUtils::extract_int64_from_constant(src_str_type->m_len, l)) {
                         src_len_val = llvm::ConstantInt::get(
                             context, llvm::APInt(64, l));
                     } else {
@@ -19970,6 +20128,7 @@ public:
                 case 2: return 8;   // CFI_type_int16_t
                 case 4: return 9;   // CFI_type_int32_t
                 case 8: return 10;  // CFI_type_int64_t
+                case 16: return -1; // CFI_type_other
             }
         } else if (ASR::is_a<ASR::Real_t>(*elem_type)) {
             int kind = ASRUtils::extract_kind_from_ttype_t(elem_type);
@@ -22412,7 +22571,7 @@ public:
             llvm::Value *step_magnitude = by_step_sign(
                 [&]() { return step; },
                 [&]() { return builder->CreateSub(zero, step); });
-            llvm::Value *count_minus_one = builder->CreateUDiv(distance,
+            llvm::Value *count_minus_one = create_udiv(distance,
                 step_magnitude);
             builder->CreateBr(body_bb);
             start_new_block(body_bb);
@@ -23049,7 +23208,8 @@ public:
         LCOMPILERS_ASSERT( x.m_start )
         LCOMPILERS_ASSERT( x.m_end )
         LCOMPILERS_ASSERT(ASR::is_a<ASR::IntegerConstant_t>(*x.m_step))
-        LCOMPILERS_ASSERT(ASR::down_cast<ASR::IntegerConstant_t>(x.m_step)->m_n == 1 /*Fortran only has step of 1*/)
+        [[maybe_unused]] int64_t step_val = 0;
+        LCOMPILERS_ASSERT(ASRUtils::extract_int64_from_constant(x.m_step, step_val) && step_val == 1 /*Fortran only has step of 1*/)
 
         /* Evaluate Start + End */
         llvm::Value *start {};
@@ -23156,11 +23316,11 @@ public:
         llvm::Value *ftarget = target;
         llvm::Value *fsource = source;
         if (ftarget->getType() != type) {
-            if (ftarget->getType()->isIntegerTy()) ftarget = builder->CreateSIToFP(ftarget, type);
+            if (ftarget->getType()->isIntegerTy()) ftarget = create_sitofp(ftarget, type);
             else if (ftarget->getType()->isFloatingPointTy()) ftarget = builder->CreateFPCast(ftarget, type);
         }
         if (fsource->getType() != type) {
-            if (fsource->getType()->isIntegerTy()) fsource = builder->CreateSIToFP(fsource, type);
+            if (fsource->getType()->isIntegerTy()) fsource = create_sitofp(fsource, type);
             else if (fsource->getType()->isFloatingPointTy()) fsource = builder->CreateFPCast(fsource, type);
         }
         // The LLVM intrinsic suffix must match the fp type. kind 16 is
@@ -23217,9 +23377,9 @@ public:
             };
             case ASR::binopType::Div: {
                 if (signed_int) {
-                    tmp = builder->CreateSDiv(left_val, right_val);
+                    tmp = create_sdiv(left_val, right_val);
                 } else {
-                    tmp = builder->CreateUDiv(left_val, right_val);
+                    tmp = create_udiv(left_val, right_val);
                 }
                 break;
             };
@@ -23269,6 +23429,11 @@ public:
                     llvm::Value* x2 = builder->CreateMul(left_val, left_val, "simplified_pow_operation");
                     llvm::Value* x4 = builder->CreateMul(x2, x2, "simplified_pow_operation");
                     tmp = builder->CreateMul(x4, x4, "simplified_pow_operation");
+                } else if (ASRUtils::extract_kind_from_ttype_t(x.m_type) == 16) {
+                    llvm::Type* const i128_ty = llvm::Type::getInt128Ty(context);
+                    llvm::Value* _left = llvm_utils->convert_kind(left_val, i128_ty);
+                    llvm::Value* _right = llvm_utils->convert_kind(right_val, i128_ty);
+                    tmp = call_i128_binop_runtime("_lfortran_i128_pow", _left, _right);
                 } else { // Use `pow` function for large or negative exponents
                     llvm::Type* const i64_ty = llvm::Type::getInt64Ty(context);
                     llvm::Value* _right = llvm_utils->convert_kind(right_val, i64_ty);
@@ -23416,7 +23581,7 @@ public:
                             // integer exponent to fp128 (sitofp) and call
                             // _lfortran_powq (SIMD-ABI shim around _lfortran_f128_pow).
                             func_name = "_lfortran_powq";
-                            right_val = builder->CreateSIToFP(right_val, base_type);
+                            right_val = create_sitofp(right_val, base_type);
                             exponent_type = base_type;
                         } else if (base_type->isX86_FP80Ty()) {
 #if LLVM_VERSION_MAJOR <= 12
@@ -23819,6 +23984,10 @@ public:
 
     template <typename T>
     void handle_SU_IntegerConstant(const T &x) {
+        if constexpr (std::is_same_v<T, ASR::IntegerConstant_t>) {
+            tmp = integer_constant_to_llvm(x);
+            return;
+        }
         int64_t val = x.m_n;
         int a_kind = ASRUtils::extract_kind_from_ttype_t(x.m_type);
         switch( a_kind ) {
@@ -24036,8 +24205,8 @@ public:
         if (ASRUtils::is_integer(*x_m_type)) {
             for (size_t i=0; i < (size_t) arr_size; i++) {
                 ASR::expr_t *el = ASRUtils::fetch_ArrayConstant_value(al, x, i);
-                values.push_back(llvm::ConstantInt::get(el_type,
-                    down_cast<ASR::IntegerConstant_t>(el)->m_n, true));
+                values.push_back(integer_constant_to_llvm(
+                    *down_cast<ASR::IntegerConstant_t>(el), el_type));
             }
         } else if (ASRUtils::is_real(*x_m_type)) {
             for (size_t i=0; i < (size_t) arr_size; i++) {
@@ -25261,12 +25430,12 @@ public:
         switch (x.m_kind) {
             case (ASR::cast_kindType::IntegerToReal) : {
                 int a_kind = ASRUtils::extract_kind_from_ttype_t(x.m_type);
-                tmp = builder->CreateSIToFP(tmp, llvm_utils->getFPType(a_kind, false));
+                tmp = create_sitofp(tmp, llvm_utils->getFPType(a_kind, false));
                 break;
             }
             case (ASR::cast_kindType::UnsignedIntegerToReal) : {
                 int a_kind = ASRUtils::extract_kind_from_ttype_t(x.m_type);
-                tmp = builder->CreateSIToFP(tmp, llvm_utils->getFPType(a_kind, false));
+                tmp = create_sitofp(tmp, llvm_utils->getFPType(a_kind, false));
                 break;
             }
             case (ASR::cast_kindType::LogicalToReal) : {
@@ -25304,14 +25473,14 @@ public:
                 llvm::Type *target_type;
                 int a_kind = ASRUtils::extract_kind_from_ttype_t(x.m_type);
                 target_type = llvm_utils->getIntType(a_kind);
-                tmp = builder->CreateFPToSI(tmp, target_type);
+                tmp = create_fptosi(tmp, target_type);
                 break;
             }
             case (ASR::cast_kindType::RealToUnsignedInteger) : {
                 llvm::Type *target_type;
                 int a_kind = ASRUtils::extract_kind_from_ttype_t(x.m_type);
                 target_type = llvm_utils->getIntType(a_kind);
-                tmp = builder->CreateFPToSI(tmp, target_type);
+                tmp = create_fptosi(tmp, target_type);
                 break;
             }
             case (ASR::cast_kindType::RealToComplex) : {
@@ -25376,7 +25545,7 @@ public:
                     default:
                         throw CodeGenError("Only 32, 64, 80 and 128 bits real kinds are supported.");
                 }
-                tmp = builder->CreateSIToFP(tmp, target_type);
+                tmp = create_sitofp(tmp, target_type);
                 tmp = complex_from_floats(tmp, zero, complex_type);
                 break;
             }
@@ -25397,6 +25566,10 @@ public:
                         break;
                     case 8:
                         tmp = builder->CreateICmpNE(tmp, builder->getInt64(0));
+                        break;
+                    case 16:
+                        tmp = builder->CreateICmpNE(tmp,
+                            llvm::ConstantInt::get(context, llvm::APInt(128, 0)));
                         break;
                 }
                 break;
@@ -25617,7 +25790,7 @@ public:
                     }
                     llvm::Type *target_type;
                     target_type = llvm_utils->getIntType(dest_kind);
-                    tmp = builder->CreateFPToSI(tmp, target_type);
+                    tmp = create_fptosi(tmp, target_type);
                 } else {
                     throw CodeGenError("Negative kinds are not supported.");
                 }
@@ -26237,6 +26410,7 @@ public:
                 else if (kind == 2) type_code = 1; // LFORTRAN_NML_INT2
                 else if (kind == 4) type_code = 2; // LFORTRAN_NML_INT4
                 else if (kind == 8) type_code = 3; // LFORTRAN_NML_INT8
+                else if (kind == 16) type_code = 13; // LFORTRAN_NML_INT16
             } else if (ASR::is_a<ASR::Real_t>(*elem_type)) {
                 int kind = ASRUtils::extract_kind_from_ttype_t(elem_type);
                 if (kind == 4) type_code = 4; // LFORTRAN_NML_REAL4
@@ -26479,6 +26653,9 @@ public:
                 } else if (a_kind == 8) {
                     runtime_func_name = "_lfortran_read_int64";
                     type_arg = llvm::Type::getInt64Ty(context);
+                } else if (a_kind == 16) {
+                    runtime_func_name = "_lfortran_read_int128";
+                    type_arg = llvm::Type::getInt128Ty(context);
                 } else {
                     throw CodeGenError("Read Integer function not implemented "
                         "for integer kind: " + std::to_string(a_kind));
@@ -26585,6 +26762,9 @@ public:
                     } else if (a_kind == 8) {
                         runtime_func_name = "_lfortran_read_array_int64";
                         type_arg = llvm::Type::getInt64Ty(context);
+                    } else if (a_kind == 16) {
+                        runtime_func_name = "_lfortran_read_array_int128";
+                        type_arg = llvm::Type::getInt128Ty(context);
                     } else {
                         throw CodeGenError("Integer arrays of kind 1 or 4 only supported for now. Found kind: "
                                             + std::to_string(a_kind));
@@ -27291,10 +27471,10 @@ public:
                 // Get element length
                 ASR::String_t* str_type = ASRUtils::get_string_type(unit_type);
                 llvm::Value* elem_len;
-                if (str_type->m_len && ASR::is_a<ASR::IntegerConstant_t>(*str_type->m_len)) {
-                    ASR::IntegerConstant_t* len_const = ASR::down_cast<ASR::IntegerConstant_t>(str_type->m_len);
+                int64_t elem_len_i64 = 0;
+                if (str_type->m_len && ASRUtils::extract_int64_from_constant(str_type->m_len, elem_len_i64)) {
                     elem_len = llvm::ConstantInt::get(llvm::Type::getInt64Ty(context),
-                        llvm::APInt(64, len_const->m_n));
+                        llvm::APInt(64, elem_len_i64));
                 } else {
                     // Dynamic length - need to evaluate the expression
                     this->visit_expr_wrapper(str_type->m_len, true);
@@ -30841,15 +31021,24 @@ public:
                 }
                 case 8 : {
                     fmt.push_back("%lld");
+                    args.push_back(tmp);
+                    break;
+                }
+                case 16 : {
+                    fmt.push_back("%s");
+                    args.push_back(lfortran_type_to_str(
+                        tmp, llvm_utils->getIntType(16), "int", 16));
                     break;
                 }
                 default: {
                     throw CodeGenError(R"""(Printing support is available only
-                                        for 8, 16, 32, and 64 bit integer kinds.)""",
+                                        for 8, 16, 32, 64, and 128 bit integer kinds.)""",
                                         loc);
                 }
             }
-            args.push_back(tmp);
+            if (a_kind != 8 && a_kind != 16) {
+                args.push_back(tmp);
+            }
         } else if (ASRUtils::is_unsigned_integer(*t)) {
             switch( a_kind ) {
                 case 1 : {
@@ -31023,9 +31212,9 @@ public:
         llvm::Type* i32 = llvm::Type::getInt32Ty(context);
 
         llvm::Value* element_length_val;
-        if (dest_str_type->m_len && ASR::is_a<ASR::IntegerConstant_t>(*dest_str_type->m_len)) {
-            ASR::IntegerConstant_t* len = ASR::down_cast<ASR::IntegerConstant_t>(dest_str_type->m_len);
-            element_length_val = llvm::ConstantInt::get(i32, len->m_n);
+        int64_t dest_len_i64 = 0;
+        if (dest_str_type->m_len && ASRUtils::extract_int64_from_constant(dest_str_type->m_len, dest_len_i64)) {
+            element_length_val = llvm::ConstantInt::get(i32, dest_len_i64);
         } else if (x.m_target->type == ASR::exprType::ArrayItem) {
             element_length_val = builder->CreateSExtOrTrunc(
                 llvm_utils->get_string_length(dest_str_type, target_ptr), i32);
@@ -31178,7 +31367,8 @@ public:
             llvm::Value *fmt_ptr = LCompilers::create_global_string_ptr(context, *module, *builder, infile);
             llvm::Value *fmt_ptr1 = llvm::ConstantInt::get(context, llvm::APInt(
                 1, compiler_options.use_stacktrace_colors));
-            llvm::Value *test = builder->CreateICmpNE(stop_code_value, builder->getInt32(0));
+            llvm::Value *test = builder->CreateICmpNE(stop_code_value,
+                llvm::ConstantInt::get(stop_code_value->getType(), 0));
             llvm_utils->create_if_else(test, [=]() {
                 call_print_stacktrace_addresses(context, *module, *builder,
                     {fmt_ptr, fmt_ptr1});
@@ -35749,7 +35939,7 @@ public:
                         llvm::BasicBlock *elseBB = llvm::BasicBlock::Create(context, "else");
 
                         llvm::Value* cond = builder->CreateICmpEQ(llvm_dim,
-                            llvm::ConstantInt::get(llvm::Type::getInt32Ty(context), llvm::APInt(32, i + 1)));
+                            llvm::ConstantInt::get(llvm_dim->getType(), i + 1));
                         builder->CreateCondBr(cond, thenBB, elseBB);
                         builder->SetInsertPoint(thenBB);
                         {
@@ -35893,7 +36083,10 @@ public:
             case ASR::array_physical_typeType::AssumedRankArray:
             case ASR::array_physical_typeType::DescriptorArray: {
                 llvm::Value* dim_des_val = arr_descr->get_pointer_to_dimension_descriptor_array(array_type, llvm_arg1);
-                llvm::Value* const_1 = llvm::ConstantInt::get(context, llvm::APInt(32, 1));
+                if (dim_val->getType()->getIntegerBitWidth() > 64) {
+                    dim_val = llvm_utils->convert_kind(dim_val, llvm::Type::getInt32Ty(context));
+                }
+                llvm::Value* const_1 = llvm::ConstantInt::get(dim_val->getType(), 1);
                 dim_val = builder->CreateSub(dim_val, const_1);
                 llvm::Value* dim_struct = arr_descr->get_pointer_to_dimension_descriptor(dim_des_val, dim_val);
                 llvm::Value* res = nullptr;
@@ -35937,7 +36130,7 @@ public:
                     llvm::BasicBlock *elseBB = llvm::BasicBlock::Create(context, "else");
 
                     llvm::Value* cond = builder->CreateICmpEQ(dim_val,
-                        llvm::ConstantInt::get(llvm::Type::getInt32Ty(context), llvm::APInt(32, i + 1)));
+                        llvm::ConstantInt::get(dim_val->getType(), i + 1));
                     builder->CreateCondBr(cond, thenBB, elseBB);
                     builder->SetInsertPoint(thenBB);
                     {
@@ -36016,7 +36209,10 @@ public:
                 if (ASRUtils::is_dimension_empty(m_dims, n_dims)) {
                     // treat it as DescriptorArray
                     llvm::Value* dim_des_val = arr_descr->get_pointer_to_dimension_descriptor_array(array_type, llvm_arg1);
-                    llvm::Value* const_1 = llvm::ConstantInt::get(context, llvm::APInt(32, 1));
+                    if (dim_val->getType()->getIntegerBitWidth() > 64) {
+                        dim_val = llvm_utils->convert_kind(dim_val, llvm::Type::getInt32Ty(context));
+                    }
+                    llvm::Value* const_1 = llvm::ConstantInt::get(dim_val->getType(), 1);
                     dim_val = builder->CreateSub(dim_val, const_1);
                     llvm::Value* dim_struct = arr_descr->get_pointer_to_dimension_descriptor(dim_des_val, dim_val);
                     llvm::Value* res = nullptr;
@@ -36056,7 +36252,7 @@ public:
                         llvm::BasicBlock *elseBB = llvm::BasicBlock::Create(context, "else");
 
                         llvm::Value* cond = builder->CreateICmpEQ(dim_val,
-                            llvm::ConstantInt::get(llvm::Type::getInt32Ty(context), llvm::APInt(32, i + 1)));
+                            llvm::ConstantInt::get(dim_val->getType(), i + 1));
                         builder->CreateCondBr(cond, thenBB, elseBB);
                         builder->SetInsertPoint(thenBB);
                         {
