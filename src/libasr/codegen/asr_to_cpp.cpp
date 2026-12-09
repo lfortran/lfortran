@@ -1326,8 +1326,11 @@ Kokkos::View<T*> from_std_vector(const std::vector<T> &v)
         std::string indent(indentation_level*indentation_spaces, ' ');
         ASR::ttype_t *type = ASRUtils::expr_type(x);
         std::string type_name, encoded_type_name;
-        bool ok = cpp_numeric_element_type(type, type_name, encoded_type_name);
-        LCOMPILERS_ASSERT(ok);
+        if (!cpp_numeric_element_type(type, type_name, encoded_type_name)) {
+            LCOMPILERS_ASSERT(false);
+            throw CodeGenError("this array expression is not supported "
+                "by the C++ backend yet", x->base.loc);
+        }
         ASR::dimension_t *m_dims = nullptr;
         size_t n_dims = ASRUtils::extract_dimensions_from_ttype(type, m_dims);
         size_t size;
