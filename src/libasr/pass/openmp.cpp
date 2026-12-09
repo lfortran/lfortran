@@ -790,6 +790,10 @@ class InvolvedSymbolsCollector:
         // Set while walking a do-loop bound. A variable used there is private,
         // as a bare bound is. visit_Var would mark an ordinary variable shared.
         bool in_loop_bound = false;
+        // Outermost OMPRegion being analyzed; its own OMPIf condition is
+        // evaluated in the enclosing scope and must not be captured into
+        // thread_data.
+        const ASR::OMPRegion_t *root_region = nullptr;
 
         bool is_block_local(ASR::symbol_t* sym) {
             return block_scopes.count(ASRUtils::symbol_parent_symtab(sym)) != 0;
@@ -819,6 +823,23 @@ class InvolvedSymbolsCollector:
         std::map<std::string, ASR::symbol_t*> named_constants;
         InvolvedSymbolsCollector(Allocator& al_, std::map<std::string, std::pair<ASR::ttype_t*, ASR::expr_t*>> &symbols) :
             al(al_), symbols(symbols) {}
+
+        void visit_OMPRegion(const ASR::OMPRegion_t &x) {
+            if (root_region == nullptr) {
+                root_region = &x;
+            }
+            if (&x == root_region) {
+                for (size_t i = 0; i < x.n_clauses; i++) {
+                    if (x.m_clauses[i]->type == ASR::omp_clauseType::OMPIf) continue;
+                    visit_omp_clause(*x.m_clauses[i]);
+                }
+                for (size_t i = 0; i < x.n_body; i++) {
+                    visit_stmt(*x.m_body[i]);
+                }
+            } else {
+                ASRUtils::BlockBodyWalkVisitor<InvolvedSymbolsCollector>::visit_OMPRegion(x);
+            }
+        }
 
         void visit_BlockCall(const ASR::BlockCall_t &x) {
             ASR::Block_t* block = ASR::down_cast<ASR::Block_t>(x.m_m);
@@ -1223,7 +1244,13 @@ class ParallelRegionVisitor :
             }
             if (!renamed.empty()) {
                 ReplaceNamedConstantsVisitor v(al, renamed);
-                v.visit_OMPRegion(x);
+                for (size_t i = 0; i < x.n_clauses; i++) {
+                    if (x.m_clauses[i]->type == ASR::omp_clauseType::OMPIf) continue;
+                    v.visit_omp_clause(*x.m_clauses[i]);
+                }
+                for (size_t i = 0; i < x.n_body; i++) {
+                    v.visit_stmt(*x.m_body[i]);
+                }
             }
         }
 
@@ -1298,9 +1325,11 @@ class ParallelRegionVisitor :
                 if( current_scope->get_symbol(item.first) != nullptr ) {
                     continue;
                 }
-                // TODO: only import "public" symbols from the module
                 if (ASR::is_a<ASR::Function_t>(*item.second)) {
                     ASR::Function_t *mfn = ASR::down_cast<ASR::Function_t>(item.second);
+                    if (mfn->m_access == ASR::accessType::Private) {
+                        continue;
+                    }
                     ASR::asr_t *fn = ASR::make_ExternalSymbol_t(
                         al, mfn->base.base.loc,
                         /* a_symtab */ current_scope,
@@ -2814,6 +2843,7 @@ class ParallelRegionVisitor :
             reduction_clauses.reserve(al,0);
 
             for(size_t i=0; i<x.n_clauses; i++){
+                if (x.m_clauses[i]->type == ASR::omp_clauseType::OMPIf) continue;
                 stmt_visitor.visit_omp_clause(*x.m_clauses[i]);
                 if (failed()) return nullptr;
                 clauses_heirarchial[nesting_lvl].push_back(x.m_clauses[i]);
@@ -3041,10 +3071,45 @@ class ParallelRegionVisitor :
                                     b.Var(lcompilers_interface), ASRUtils::TYPE(ASR::make_Pointer_t(al, x.base.base.loc, lcompilers_interface_func->m_function_signature)), nullptr)),
                                     ASRUtils::TYPE(ASR::make_CPtr_t(al, x.base.base.loc, ASR::cptr_kindType::CPtrUnspecified)), nullptr));
 
+            int num_threads = 0;
+            ASR::expr_t *if_cond = nullptr;
+            for (size_t i = 0; i < x.n_clauses; i++) {
+                if (x.m_clauses[i]->type == ASR::omp_clauseType::OMPNumThreads) {
+                    num_threads = static_cast<int>(ASR::down_cast<ASR::IntegerConstant_t>(
+                        ((ASR::down_cast<ASR::OMPNumThreads_t>(x.m_clauses[i]))->m_num_threads))->m_n);
+                } else if (x.m_clauses[i]->type == ASR::omp_clauseType::OMPIf) {
+                    if_cond = ASR::down_cast<ASR::OMPIf_t>(x.m_clauses[i])->m_condition;
+                }
+            }
+
+            ASR::expr_t *num_threads_arg = b.i32(num_threads);
+            if (if_cond != nullptr) {
+                ASR::expr_t *omp_num_threads = b.Variable(
+                    current_scope,
+                    current_scope->get_unique_name("omp_num_threads"),
+                    ASRUtils::TYPE(ASR::make_Integer_t(al, x.base.base.loc, 4)),
+                    ASR::intentType::Local);
+                Vec<ASR::stmt_t*> if_body; if_body.reserve(al, 1);
+                if_body.push_back(al, b.Assignment(omp_num_threads, b.i32(num_threads)));
+                Vec<ASR::stmt_t*> else_body; else_body.reserve(al, 1);
+                else_body.push_back(al, b.Assignment(omp_num_threads, b.i32(1)));
+                ASR::stmt_t *if_stmt = ASRUtils::STMT(
+                    ASR::make_If_t(al, x.base.base.loc, nullptr, if_cond,
+                        if_body.p, if_body.n, else_body.p, else_body.n));
+                if (nesting_lvl > 1) {
+                    DoConcurrentStatementVisitor stmt_visitor(al, current_scope, program_procedure_copies);
+                    stmt_visitor.current_expr = nullptr;
+                    stmt_visitor.visit_stmt(*if_stmt);
+                    if (failed()) return;
+                }
+                nested_lowered_body.push_back(if_stmt);
+                num_threads_arg = omp_num_threads;
+            }
+
             Vec<ASR::call_arg_t> call_args; call_args.reserve(al, 4);
             ASR::call_arg_t arg1; arg1.loc = x.base.base.loc; arg1.m_value = c_funloc;
             ASR::call_arg_t arg2; arg2.loc = x.base.base.loc; arg2.m_value = tdata_expr;
-            ASR::call_arg_t arg3; arg3.loc = x.base.base.loc; arg3.m_value = b.i32(0);
+            ASR::call_arg_t arg3; arg3.loc = x.base.base.loc; arg3.m_value = num_threads_arg;
             ASR::call_arg_t arg4; arg4.loc = x.base.base.loc; arg4.m_value = b.i32(0);
 
             call_args.push_back(al, arg1); call_args.push_back(al, arg2);
@@ -3054,22 +3119,6 @@ class ParallelRegionVisitor :
             LCOMPILERS_ASSERT(mod_sym != nullptr && ASR::is_a<ASR::Module_t>(*mod_sym));
             std::string unsupported_sym_name = import_all(ASR::down_cast<ASR::Module_t>(mod_sym));
             LCOMPILERS_ASSERT(unsupported_sym_name == "");
-            
-            int num_threads=0;
-            for (size_t i=0;i<x.n_clauses;i++) {
-                if (x.m_clauses[i]->type == ASR::omp_clauseType::OMPNumThreads) {
-                    num_threads = static_cast<int>(ASR::down_cast<ASR::IntegerConstant_t>(((ASR::down_cast<ASR::OMPNumThreads_t>(x.m_clauses[i]))->m_num_threads))->m_n);
-                }
-            }
-            if (num_threads != 0) {
-                ASR::call_arg_t arg; arg.loc = x.base.base.loc; arg.m_value = b.i32(num_threads);
-                Vec<ASR::call_arg_t> call_args1; 
-                call_args1.reserve(al, 1);
-                call_args1.push_back(al, arg);
-                nested_lowered_body.push_back(ASRUtils::STMT(ASR::make_SubroutineCall_t(al, x.base.base.loc,
-                                current_scope->get_symbol("omp_set_num_threads"), nullptr,
-                                call_args1.p, call_args1.n, nullptr, false)));
-            }
 
             nested_lowered_body.push_back(ASRUtils::STMT(ASR::make_SubroutineCall_t(al, x.base.base.loc, current_scope->get_symbol("gomp_parallel"), nullptr,
                                 call_args.p, call_args.n, nullptr, false)));
@@ -3102,8 +3151,15 @@ class ParallelRegionVisitor :
 
             DoConcurrentStatementVisitor stmt_visitor(al, current_scope, program_procedure_copies);
             stmt_visitor.current_expr = nullptr;
-            stmt_visitor.visit_OMPRegion(x);
-            if (failed()) return;
+            for (size_t i = 0; i < x.n_clauses; i++) {
+                if (x.m_clauses[i]->type == ASR::omp_clauseType::OMPIf) continue;
+                stmt_visitor.visit_omp_clause(*x.m_clauses[i]);
+                if (failed()) return;
+            }
+            for (size_t i = 0; i < x.n_body; i++) {
+                stmt_visitor.visit_stmt(*x.m_body[i]);
+                if (failed()) return;
+            }
 
             int collapse_levels=1;
             Vec<ASR::OMPReduction_t*> reduction_clauses;
@@ -4297,6 +4353,7 @@ class ParallelRegionVisitor :
             DoConcurrentStatementVisitor stmt_visitor(al, current_scope, program_procedure_copies);
             stmt_visitor.current_expr = nullptr;
             for(size_t i=0; i<x.n_clauses; i++){
+                if (x.m_clauses[i]->type == ASR::omp_clauseType::OMPIf) continue;
                 stmt_visitor.visit_omp_clause(*x.m_clauses[i]);
                 if (failed()) return nullptr;
                 clauses_heirarchial[nesting_lvl].push_back(x.m_clauses[i]);

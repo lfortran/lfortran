@@ -17,6 +17,7 @@
 #include <lfortran/semantics/ast_to_asr.h>
 #include <lfortran/semantics/ast_to_asr.h>
 #include <lfortran/semantics/pure_checks.h>
+#include <lfortran/parser/parser.h>
 #include <lfortran/parser/parser_stype.h>
 #include <libasr/string_utils.h>
 #include <lfortran/utils.h>
@@ -13817,6 +13818,7 @@ public:
         Location loc = x.base.base.loc;
         Vec<ASR::omp_clause_t*> clauses;
         clauses.reserve(al, x.n_clauses);
+        bool has_if_clause = false;
 
         for (size_t i = 0; i < x.n_clauses; i++) {
             std::string clause = AST::down_cast<AST::String_t>(x.m_clauses[i])->m_s;
@@ -13985,6 +13987,113 @@ public:
                     clauses.push_back(al, ASR::down_cast<ASR::omp_clause_t>(
                         ASR::make_OMPReduction_t(al, loc, op, vars.p, vars.n)));
                 }
+            } else if (clause_name == "if") {
+                std::string construct = to_lower(x.m_construct_name);
+                if (construct != "parallel" && construct != "parallel do"
+                        && construct != "parallel sections") {
+                    diag.add(Diagnostic(
+                        "the if clause is not supported for " + construct,
+                        Level::Error, Stage::Semantic, {Label("", {loc})}));
+                    throw SemanticAbort();
+                }
+                if (has_if_clause) {
+                    diag.add(Diagnostic(
+                        "duplicate if clause in openmp directive",
+                        Level::Error, Stage::Semantic, {Label("", {loc})}));
+                    throw SemanticAbort();
+                }
+                has_if_clause = true;
+                size_t open_pos = clause.find('(');
+                if (open_pos == std::string::npos || clause.back() != ')') {
+                    diag.add(Diagnostic(
+                        "expected scalar logical expression in openmp if clause",
+                        Level::Error, Stage::Semantic, {Label("", {loc})}));
+                    throw SemanticAbort();
+                }
+                std::string inner = clause.substr(
+                    open_pos + 1, clause.size() - open_pos - 2);
+                size_t colon_pos = std::string::npos;
+                size_t paren_depth = 0;
+                char in_quote = 0;
+                for (size_t k = 0; k < inner.size(); k++) {
+                    char ch = inner[k];
+                    if (in_quote) {
+                        if (ch == in_quote) in_quote = 0;
+                    } else if (ch == '\'' || ch == '"') {
+                        in_quote = ch;
+                    } else if (ch == '(') {
+                        paren_depth++;
+                    } else if (ch == ')' && paren_depth > 0) {
+                        paren_depth--;
+                    } else if (ch == ':' && paren_depth == 0) {
+                        colon_pos = k;
+                        break;
+                    }
+                }
+                std::string expr_str = inner;
+                if (colon_pos != std::string::npos) {
+                    std::string modifier = inner.substr(0, colon_pos);
+                    size_t m_start = modifier.find_first_not_of(" \t");
+                    if (m_start == std::string::npos) {
+                        modifier.clear();
+                    } else {
+                        modifier.erase(0, m_start);
+                        LCompilers::rtrim(modifier);
+                    }
+                    if (modifier != "parallel") {
+                        diag.add(Diagnostic(
+                            "the if clause modifier `" + modifier + "` is not supported for " + construct,
+                            Level::Error, Stage::Semantic, {Label("", {loc})}));
+                        throw SemanticAbort();
+                    }
+                    expr_str = inner.substr(colon_pos + 1);
+                }
+                size_t e_start = expr_str.find_first_not_of(" \t");
+                if (e_start == std::string::npos) {
+                    expr_str.clear();
+                } else {
+                    expr_str.erase(0, e_start);
+                    LCompilers::rtrim(expr_str);
+                }
+                if (expr_str.empty()) {
+                    diag.add(Diagnostic(
+                        "expected scalar logical expression in openmp if clause",
+                        Level::Error, Stage::Semantic, {Label("", {loc})}));
+                    throw SemanticAbort();
+                }
+                CompilerOptions expr_co = compiler_options;
+                expr_co.interactive = true;
+                expr_co.fixed_form = false;
+                expr_co.openmp = false;
+                expr_co.c_preprocessor = false;
+                expr_co.continue_compilation = false;
+                diag::Diagnostics expr_diag;
+                Result<AST::TranslationUnit_t*> parsed = parse(
+                    al, expr_str, expr_diag, expr_co, loc.first);
+                if (!parsed.ok || parsed.result->n_items != 1
+                        || parsed.result->m_items[0]->type != AST::astType::expr) {
+                    diag.add(Diagnostic(
+                        "invalid expression in openmp if clause: `" + expr_str + "`",
+                        Level::Error, Stage::Semantic, {Label("", {loc})}));
+                    throw SemanticAbort();
+                }
+                AST::expr_t *ast_cond = AST::down_cast<AST::expr_t>(
+                    parsed.result->m_items[0]);
+                this->visit_expr(*ast_cond);
+                ASR::expr_t *cond_expr = ASRUtils::EXPR(tmp);
+                tmp = nullptr;
+                ASR::ttype_t *cond_type = ASRUtils::type_get_past_allocatable_pointer(
+                    ASRUtils::expr_type(cond_expr));
+                if (!ASR::is_a<ASR::Logical_t>(*cond_type) || ASRUtils::is_array(cond_type)) {
+                    diag.add(Diagnostic(
+                        "expected scalar logical expression in openmp if clause, but received " +
+                        ASRUtils::type_to_str_with_kind(cond_type, cond_expr) + " instead",
+                        Level::Error, Stage::Semantic, {Label("", {loc})}));
+                    throw SemanticAbort();
+                }
+                clauses.push_back(al, ASR::down_cast<ASR::omp_clause_t>(
+                    ASR::make_OMPIf_t(al, loc, cond_expr)));
+                continue;
             } else if (clause_name == "default") {
                 std::string kind;
                 if (lparen != std::string::npos && rparen != std::string::npos && rparen > lparen) {
