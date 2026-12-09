@@ -7810,7 +7810,8 @@ LFORTRAN_API void _lfortran_nearest_f128(const lf_float128 *x,
     int i;
     int up = !lf_f128_signbit(*s);
     int negative = (x->bytes[15] & 0x80) != 0;
-    if (f128_biased_exponent(*x) == 0x7fff || f128_is_zero(*s)) {
+    if (lf_f128_isnan(*x) || f128_is_zero(*s) ||
+            (lf_f128_isinf(*x) && up != negative)) {
         *result = *x;
         return;
     }
