@@ -1103,11 +1103,6 @@ Kokkos::View<T*> from_std_vector(const std::vector<T> &v)
         array_temporaries.clear();
         BaseCCPPVisitor<ASRToCPPVisitor>::visit_stmt(x);
         if (!array_temporaries.empty()) {
-            if (ASR::is_a<ASR::WhileLoop_t>(x)) {
-                throw CodeGenError("an array expression in a DO WHILE "
-                    "condition is not supported by the C++ backend yet",
-                    x.base.loc);
-            }
             // The block scopes the temporaries to the statement.
             std::string indent(indentation_level*indentation_spaces, ' ');
             src = indent + "{\n" + array_temporaries + src + indent + "}\n";
@@ -1150,7 +1145,7 @@ Kokkos::View<T*> from_std_vector(const std::vector<T> &v)
         if (!cpp_numeric_element_type(type, type_name, encoded_type_name)) {
             ASR::ttype_t *t = ASRUtils::type_get_past_array(type);
             std::string name = ASRUtils::is_character(*t) ? "character"
-                : ASRUtils::type_to_str_fortran_expr(t, nullptr);
+                : ASRUtils::type_to_str_fortran_symbol(t, nullptr);
             throw CodeGenError("array constructors of type " + name +
                 " are not supported by the C++ backend yet", loc);
         }
@@ -1166,10 +1161,9 @@ Kokkos::View<T*> from_std_vector(const std::vector<T> &v)
     // code `fill` appends to the vector `<name>_elements`, and returns its
     // descriptor, as an array variable is used.
     std::string declare_array_value(const std::string &name, ASR::ttype_t *type,
-            const Location &loc, const std::string &init, const std::string &fill) {
+            const std::string &type_name, const std::string &encoded_type_name,
+            const std::string &init, const std::string &fill) {
         std::string indent(indentation_level * indentation_spaces, ' ');
-        std::string type_name, encoded_type_name;
-        array_value_element_type(type, loc, type_name, encoded_type_name);
         ASR::dimension_t *m_dims = nullptr;
         size_t n_dims = ASRUtils::extract_dimensions_from_ttype(type, m_dims);
         size_t size;
@@ -1192,10 +1186,14 @@ Kokkos::View<T*> from_std_vector(const std::vector<T> &v)
     }
 
     void visit_ArrayConstant(const ASR::ArrayConstant_t &x) {
+        std::string type_name, encoded_type_name;
+        array_value_element_type(x.m_type, x.base.base.loc, type_name,
+            encoded_type_name);
         std::string name = new_array_name("array_val");
         std::string init = array_constant_initializer(
             const_cast<ASR::ArrayConstant_t*>(&x));
-        src = declare_array_value(name, x.m_type, x.base.base.loc, init, "");
+        src = declare_array_value(name, x.m_type, type_name, encoded_type_name,
+            init, "");
         last_expr_precedence = 2;
     }
 
@@ -1259,8 +1257,8 @@ Kokkos::View<T*> from_std_vector(const std::vector<T> &v)
                 }
                 std::string array = visit_expr_declaring_values(*arg, out);
                 std::string index = elements + "_index" + std::to_string(n_loops++);
-                out += indent + "for (size_t " + index + " = 0; " + index + " < "
-                    + array + "->data->extent(0); " + index + "++) {\n";
+                out += indent + "for (int64_t " + index + " = 0; " + index + " < "
+                    + array + "->dims[0].length; " + index + "++) {\n";
                 out += indent + "    " + elements + ".push_back(" + array
                     + "->data->operator[](" + index + "));\n";
                 out += indent + "}\n";
@@ -1284,7 +1282,8 @@ Kokkos::View<T*> from_std_vector(const std::vector<T> &v)
         size_t n_loops = 0;
         std::string fill = array_constructor_elements(x.m_args, x.n_args,
             name + "_elements", n_loops);
-        src = declare_array_value(name, x.m_type, x.base.base.loc, "", fill);
+        src = declare_array_value(name, x.m_type, type_name, encoded_type_name,
+            "", fill);
         last_expr_precedence = 2;
     }
     void visit_ArraySize(const ASR::ArraySize_t& x) {

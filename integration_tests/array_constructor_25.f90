@@ -3,7 +3,7 @@ program array_constructor_25
     ! arrays and of implied-do loops, assigned and passed as arguments.
     implicit none
     real :: a(3), b(2), x, y, z, s
-    integer :: i, n, k(5), m(4), k3(3), k6(6)
+    integer :: i, n, k(5), m(4), k3(3), k6(6), e(0), k1(1)
 
     x = 1.0
     y = 2.0
@@ -35,6 +35,9 @@ program array_constructor_25
     if (k(1) /= 7) error stop
     if (k(4) /= 10) error stop
     if (k(5) /= 4) error stop
+
+    k1 = [e, 42]
+    if (k1(1) /= 42) error stop
 
     k3 = [1, 2, 3]
     k3 = [k3(3), k3(2), k3(1)]
