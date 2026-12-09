@@ -2855,6 +2855,7 @@ RUN(NAME bindc_optional_associate_01 LABELS gfortran llvm EXTRAFILES bindc_optio
 RUN(NAME bindc_optional_char_01 LABELS gfortran llvm EXTRAFILES bindc_optional_char_01c.c)
 RUN(NAME bindc_optional_absent_01 LABELS gfortran llvm EXTRAFILES bindc_optional_absent_01c.c) # absent optional arguments of bind(c) procedures are passed as NULL
 RUN(NAME bindc_section_01 LABELS gfortran llvm EXTRAFILES bindc_section_01c.c) # non-contiguous section passed to a bind(c) (*) dummy is packed
+RUN(NAME bindc_section_02 LABELS gfortran llvm EXTRAFILES bindc_section_02c.c) # non-contiguous section passed to explicit-shape bind(c) dummies (1-D, 2-D, inout) (#17317)
 RUN(NAME bindc_char_typestar_01 LABELS gfortran llvm EXTRAFILES bindc_char_typestar_01c.c) # character data passed to a bind(c) type(*) assumed-size dummy is the C buffer of its characters
 RUN(NAME bindc_char_section_01 LABELS gfortran llvm EXTRAFILES bindc_char_section_01c.c) # non-contiguous character sections passed to a bind(c) type(*) dummy are packed
 RUN(NAME bindc_char_forward_01 LABELS gfortran llvm) # a bind(c) c_char s(*) dummy forwarded to non-bind(c) character array dummies
