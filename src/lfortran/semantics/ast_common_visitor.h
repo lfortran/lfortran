@@ -19865,7 +19865,7 @@ public:
                 AST::keyword_t* m_kwargs, size_t n_kwargs,
                 ASR::symbol_t *v, ASR::expr_t *v_expr) {
         Vec<ASR::call_arg_t> args;
-        visit_expr_list(m_args, n_args, args);
+        visit_expr_list(m_args, n_args, args, v, true);
         ASR::StructMethodDeclaration_t *v_class_proc = ASR::down_cast<ASR::StructMethodDeclaration_t>(ASRUtils::symbol_get_past_external(v));
         ASR::ttype_t *type = nullptr;
         ASR::Function_t* func = ASR::down_cast<ASR::Function_t>(
@@ -28413,7 +28413,7 @@ public:
             Vec<ASR::call_arg_t> args;
             Vec<ASR::call_arg_t> args_with_mdt;
             visit_expr_list(x.m_args, x.n_args, args, f2,
-                component_implicit_call ? 0 : x.n_member);
+                !component_implicit_call && x.n_member > 0);
             if (x.n_member >= 1 && !component_implicit_call) {
                 args_with_mdt.reserve(al, x.n_args + 1);
                 ASR::call_arg_t v_expr_call_arg;
@@ -31473,23 +31473,42 @@ public:
             && current_scope->resolve_symbol("null") == nullptr;
     }
 
-    // The dummy argument of `proc` that the `i`-th actual argument of a call
-    // corresponds to, or nullptr if it cannot be determined here (for example
-    // for a generic procedure, which is resolved later on).
-    ASR::Variable_t* get_dummy_argument(ASR::symbol_t* proc, size_t i) {
+    // The dummy argument of `proc` that the `i`-th explicitly passed actual
+    // argument of a call corresponds to, or nullptr if it cannot be determined
+    // here (for example for a generic procedure, which is resolved later on).
+    ASR::Variable_t* get_dummy_argument(ASR::symbol_t* proc, size_t i,
+            bool has_receiver = false) {
         if( proc == nullptr ) {
             return nullptr;
         }
         proc = ASRUtils::symbol_get_past_external(proc);
-        if( !ASR::is_a<ASR::Function_t>(*proc) ) {
+        ASR::symbol_t* target = proc;
+        if( ASR::is_a<ASR::StructMethodDeclaration_t>(*proc) ) {
+            target = ASRUtils::symbol_get_past_external(
+                ASR::down_cast<ASR::StructMethodDeclaration_t>(proc)->m_proc);
+        } else if( ASR::is_a<ASR::Variable_t>(*proc) ) {
+            ASR::Variable_t* v = ASR::down_cast<ASR::Variable_t>(proc);
+            if( v->m_type_declaration == nullptr ) {
+                return nullptr;
+            }
+            target = ASRUtils::symbol_get_past_external(v->m_type_declaration);
+        }
+        if( !ASR::is_a<ASR::Function_t>(*target) ) {
             return nullptr;
         }
-        ASR::Function_t* f = ASR::down_cast<ASR::Function_t>(proc);
-        if( i >= f->n_args || !ASR::is_a<ASR::Var_t>(*f->m_args[i]) ) {
+        ASR::Function_t* f = ASR::down_cast<ASR::Function_t>(target);
+        size_t arg_idx = i;
+        if( has_receiver && !ASRUtils::get_class_proc_nopass_val(proc) ) {
+            size_t pass_idx = ASRUtils::get_pass_arg_index(proc);
+            if( arg_idx >= pass_idx ) {
+                arg_idx++;
+            }
+        }
+        if( arg_idx >= f->n_args || !ASR::is_a<ASR::Var_t>(*f->m_args[arg_idx]) ) {
             return nullptr;
         }
         ASR::symbol_t* dummy = ASRUtils::symbol_get_past_external(
-            ASR::down_cast<ASR::Var_t>(f->m_args[i])->m_v);
+            ASR::down_cast<ASR::Var_t>(f->m_args[arg_idx])->m_v);
         if( !ASR::is_a<ASR::Variable_t>(*dummy) ) {
             return nullptr;
         }
@@ -31531,11 +31550,11 @@ public:
     }
 
     // `proc` is the procedure being called (if already resolved) and
-    // `dummy_offset` the number of its leading dummy arguments that `ast_list`
-    // does not supply (the passed object of a type bound call). Both are only
-    // used to give a bare `NULL()` actual argument its meaning.
+    // `has_receiver` indicates whether the call is invoked on an object
+    // (for a passed-object type-bound procedure or procedure component).
+    // Both are only used to give a bare `NULL()` actual argument its meaning.
     void visit_expr_list(AST::fnarg_t *ast_list, size_t n, Vec<ASR::call_arg_t>& call_args,
-            ASR::symbol_t* proc = nullptr, size_t dummy_offset = 0) {
+            ASR::symbol_t* proc = nullptr, bool has_receiver = false) {
         call_args.reserve(al, n);
         for (size_t i = 0; i < n; i++) {
             LCOMPILERS_ASSERT(ast_list[i].m_end != nullptr);
@@ -31549,7 +31568,7 @@ public:
                 call_args.push_back(al, nil_arg);
                 continue;
             }
-            ASR::Variable_t* dummy = get_dummy_argument(proc, i + dummy_offset);
+            ASR::Variable_t* dummy = get_dummy_argument(proc, i, has_receiver);
             ASR::expr_t *expr = visit_call_arg_expr(ast_list[i].m_end, dummy);
             if (expr == nullptr) {
                 ASR::call_arg_t call_arg;
