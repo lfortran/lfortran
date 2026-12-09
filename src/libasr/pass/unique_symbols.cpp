@@ -982,7 +982,7 @@ public:
         xx.m_original_name = s2c(al, ASRUtils::symbol_name(x.m_external));
         ASR::symbol_t *owner = ASRUtils::get_asr_owner(x.m_external);
         LCOMPILERS_ASSERT(owner != nullptr);
-        if (ASR::is_a<ASR::Struct_t>(*owner)) {
+        if (ASR::is_a<ASR::Struct_t>(*owner) || ASR::is_a<ASR::Enum_t>(*owner)) {
             xx.m_module_name = s2c(al, ASRUtils::symbol_name(owner));
             xx.m_scope_names = nullptr;
             xx.n_scope_names = 0;
