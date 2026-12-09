@@ -24,6 +24,26 @@ public:
     std::map<uint64_t, std::string> fn_declarations;
     std::map<uint64_t, std::string> fn_used;
 
+    void mark_global_init_used(const char *global_init, SymbolTable *symtab) {
+        if (global_init == nullptr) return;
+        mark_procedure_used(symtab->get_symbol(global_init));
+    }
+
+    void visit_TranslationUnit(const ASR::TranslationUnit_t &x) {
+        mark_global_init_used(x.m_global_init, x.m_symtab);
+        ASR::BaseWalkVisitor<CollectUnusedFunctionsVisitor>::visit_TranslationUnit(x);
+    }
+
+    void visit_Program(const ASR::Program_t &x) {
+        mark_global_init_used(x.m_global_init, x.m_symtab);
+        ASR::BaseWalkVisitor<CollectUnusedFunctionsVisitor>::visit_Program(x);
+    }
+
+    void visit_Module(const ASR::Module_t &x) {
+        mark_global_init_used(x.m_global_init, x.m_symtab);
+        ASR::BaseWalkVisitor<CollectUnusedFunctionsVisitor>::visit_Module(x);
+    }
+
     void visit_Function(const ASR::Function_t &x) {
         uint64_t h = get_hash((ASR::asr_t*)&x);
         if (ASRUtils::get_FunctionType(x)->m_abi != ASR::abiType::BindC
