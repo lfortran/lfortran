@@ -372,6 +372,9 @@ private :
         /* Set `len_expr` (if found)*/
         if(ASRUtils::is_character(*funcCall_ret_type)){
             allocate_len_expr = ASRUtils::get_string_type(funcCall_ret_type)->m_len;
+            if (allocate_len_expr) {
+                allocate_len_expr = ASRUtils::Max::create_extent(al_, allocate_len_expr);
+            }
         }
 
         /* Create Statement + Push it*/
@@ -601,7 +604,8 @@ static void prepare_allocatable_character_result(Allocator& al,
         dims.push_back(al, dim);
     }
     body.push_back(al, b.Deallocate(result));
-    body.push_back(al, b.Allocate(result, dims.p, dims.size(), string->m_len));
+    body.push_back(al, b.Allocate(result, dims.p, dims.size(),
+        ASRUtils::Max::create_extent(al, string->m_len)));
 }
 
 class ReplaceFunctionCallWithSubroutineCall : public ASR::BaseExprReplacer<ReplaceFunctionCallWithSubroutineCall> {

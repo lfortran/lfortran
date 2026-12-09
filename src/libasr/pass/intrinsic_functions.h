@@ -9994,6 +9994,7 @@ namespace Max {
             past_cast = ASR::down_cast<ASR::Cast_t>(past_cast)->m_arg;
         }
         if (ASR::is_a<ASR::ArraySize_t>(*past_cast)
+                || ASR::is_a<ASR::StringLen_t>(*past_cast)
                 || get_clamped_length(length) != nullptr) {
             return length;
         }

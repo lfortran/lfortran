@@ -1691,7 +1691,8 @@ void insert_allocate_stmt_for_array(Allocator& al, ASR::expr_t* temporary_var,
     alloc_arg.m_a = temporary_var;
     alloc_arg.m_dims = allocate_dims.p;
     alloc_arg.n_dims = allocate_dims.size();
-    alloc_arg.m_len_expr = len_allocate_expr;
+    alloc_arg.m_len_expr = len_allocate_expr
+        ? ASRUtils::Max::create_extent(al, len_allocate_expr) : nullptr;
     alloc_arg.m_type = nullptr;
     alloc_arg.m_sym_subclass = nullptr;
     alloc_arg.m_codims = nullptr;
