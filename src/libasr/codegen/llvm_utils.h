@@ -1286,10 +1286,10 @@ class ASRToLLVMVisitor;
             }
         }
 
-        void finalize_variable(ASR::Variable_t* const v){
-            if(not_finalizable_variable(v)) return;
-            if (is_stack_allocated_fixed_string(v)) return;
-            if (is_arena_allocated_variable(v, llvm_utils_->compiler_options)) return;
+        bool needs_variable_finalization(ASR::Variable_t* const v){
+            if(not_finalizable_variable(v)) return false;
+            if (is_stack_allocated_fixed_string(v)) return false;
+            if (is_arena_allocated_variable(v, llvm_utils_->compiler_options)) return false;
             if (llvm_utils_->compiler_options.po.stack_arrays &&
                     ASR::is_a<ASR::Array_t>(*v->m_type)) {
                 ASR::ttype_t* element = ASRUtils::extract_type(v->m_type);
@@ -1299,10 +1299,14 @@ class ASRToLLVMVisitor;
                 // Allocatable and pointer arrays do not enter this branch.
                 if (ASRUtils::is_integer(*element) || ASRUtils::is_real(*element) ||
                         ASRUtils::is_complex(*element) || ASRUtils::is_logical(*element)) {
-                    return;
+                    return false;
                 }
             }
-            if(!is_finalizable_type(v->m_type, get_struct_sym(v), false)) return;
+            return is_finalizable_type(v->m_type, get_struct_sym(v), false);
+        }
+
+        void finalize_variable(ASR::Variable_t* const v){
+            if (!needs_variable_finalization(v)) return;
             LCOMPILERS_ASSERT_MSG(!is_struct_symtab(v->m_parent_symtab), "Struct members don't use this function")
 
             insert_BB_for_readability((std::string("Finalize_Variable_") + v->m_name).c_str());
@@ -3230,6 +3234,20 @@ class ASRToLLVMVisitor;
             (void)in_struct;  // May be used in future for dimension descriptor handling
         }
 
+
+        void finalize_variables(const std::vector<ASR::Variable_t*> &vars,
+                const bool call_final_subroutines = true) {
+            with_final_subroutines(call_final_subroutines, [&]() {
+                for (ASR::Variable_t *v : vars) {
+                    finalize_variable(v);
+                }
+            });
+            LCOMPILERS_ASSERT([&]() { check_all_caches_done_properly(); return true;}());
+        }
+
+        bool variable_needs_finalization(ASR::Variable_t* const v) {
+            return needs_variable_finalization(v);
+        }
 
         /**
          * @param call_final_subroutines False when the program terminates:

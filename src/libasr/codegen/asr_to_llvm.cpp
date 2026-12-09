@@ -1262,6 +1262,7 @@ public:
         llvm::Value* ptr; // Corresponds to the global in llvm IR.
         ASR::StructConstant_t* init_sc; // The global's constant initializer, or nullptr.
         bool defined_here; // This translation unit defines the global.
+        ASR::Variable_t* var; // The ASR variable, or nullptr.
     };
     std::vector<struct_global> struct_global_members_details;
     struct struct_array_global { /* A module level array of a derived type, whose elements' members are set up once, inside `program` */
@@ -1271,6 +1272,9 @@ public:
         bool defined_here; // This translation unit defines the module variable.
     };
     std::vector<struct_array_global> struct_array_global_members_details;
+    std::vector<llvm::Function*> module_struct_members_setup_fns;
+    std::vector<llvm::Function*> module_leak_cleanup_fns;
+    bool tu_has_program = false;
     struct variable_inital_value { /* Saves information for variables that need to be initialized once. To be initialized in `program`*/
         ASR::Variable_t* v;
         llvm::Value* target_var; // Corresponds to variable `v` in llvm IR.
@@ -2903,6 +2907,9 @@ public:
     }
 
     void visit_TranslationUnit(const ASR::TranslationUnit_t &x) {
+        tu_has_program = ASRUtils::main_program_present(x);
+        module_struct_members_setup_fns.clear();
+        module_leak_cleanup_fns.clear();
         module = std::make_unique<llvm::Module>("LFortran", context);
         // Set host target DataLayout so that getTypeAllocSize() returns
         // correct sizes (respecting alignment) during IR generation.
@@ -3090,6 +3097,14 @@ public:
             emit_global_struct_members_ctor();
         }
 
+        // Under --detect-leaks, a translation unit without a program registers
+        // cleanup for the modules and SAVE locals it defines so dbg_report()
+        // frees them before checking for leaks, even if the main program does
+        // not use those modules.
+        if (compiler_options.detect_leaks && !compiler_options.interactive) {
+            emit_leak_cleanup_ctor();
+        }
+
         // An initializer this translation unit owns belongs to no program
         // unit, so nothing in ASR calls it: it is the target's own startup
         // that has to. A module or program initializer needs nothing here —
@@ -3114,6 +3129,168 @@ public:
         llvm::appendToGlobalCtors(*module, init_fn, 65535);
     }
 
+    bool is_external_global_var(const ASR::Variable_t &v) {
+        bool external = (v.m_abi != ASR::abiType::Source);
+        // BindC variables defined in this module (intent local) are
+        // definitions, not external declarations
+        if (v.m_abi == ASR::abiType::BindC &&
+                (v.m_symbolic_value != nullptr || v.m_intent == ASR::intentType::Local)
+                && !is_earlier_cell_global(v)) {
+            external = false;
+        }
+        return external;
+    }
+
+    bool default_struct_has_static_string_member(ASR::Struct_t* s,
+            std::set<ASR::Struct_t*>& visited) {
+        if (!visited.insert(s).second) {
+            return false;
+        }
+        for (ASR::Struct_t* c = s; c != nullptr;
+                c = c->m_parent == nullptr ? nullptr
+                    : ASR::down_cast<ASR::Struct_t>(
+                        ASRUtils::symbol_get_past_external(c->m_parent))) {
+            for (size_t i = 0; i < c->n_members; i++) {
+                ASR::symbol_t* sym = ASRUtils::symbol_get_past_external(
+                    c->m_symtab->get_symbol(c->m_members[i]));
+                if (!ASR::is_a<ASR::Variable_t>(*sym)) continue;
+                ASR::Variable_t* v = ASR::down_cast<ASR::Variable_t>(sym);
+                ASR::expr_t* value = v->m_value ? v->m_value : v->m_symbolic_value;
+                if (ASRUtils::is_character(*v->m_type)
+                        && !ASRUtils::is_inline_character_struct_member(c, v->m_type)
+                        && has_fixed_length_string_member_constant(v->m_type, value)) {
+                    return true;
+                }
+                ASR::ttype_t* member_type = ASRUtils::extract_type(v->m_type);
+                if (!ASR::is_a<ASR::StructType_t>(*member_type)
+                        || ASRUtils::is_array(v->m_type)
+                        || ASRUtils::is_class_type(member_type)
+                        || ASRUtils::is_pointer(v->m_type)
+                        || ASRUtils::is_allocatable(v->m_type)) {
+                    continue;
+                }
+                ASR::symbol_t* member_struct = ASRUtils::symbol_get_past_external(
+                    v->m_type_declaration);
+                if (member_struct && ASR::is_a<ASR::Struct_t>(*member_struct)
+                        && value == nullptr
+                        && ASRUtils::has_only_static_component_targets(member_struct)) {
+                    if (default_struct_has_static_string_member(
+                            ASR::down_cast<ASR::Struct_t>(member_struct), visited)) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    bool default_struct_has_allocatable_member(ASR::Struct_t* s,
+            std::set<ASR::Struct_t*>& visited) {
+        if (!visited.insert(s).second) {
+            return false;
+        }
+        for (ASR::Struct_t* c = s; c != nullptr;
+                c = c->m_parent == nullptr ? nullptr
+                    : ASR::down_cast<ASR::Struct_t>(
+                        ASRUtils::symbol_get_past_external(c->m_parent))) {
+            for (size_t i = 0; i < c->n_members; i++) {
+                ASR::symbol_t* sym = ASRUtils::symbol_get_past_external(
+                    c->m_symtab->get_symbol(c->m_members[i]));
+                if (!ASR::is_a<ASR::Variable_t>(*sym)) continue;
+                ASR::Variable_t* v = ASR::down_cast<ASR::Variable_t>(sym);
+                if (ASRUtils::is_allocatable(v->m_type)) {
+                    return true;
+                }
+                ASR::ttype_t* member_type = ASRUtils::extract_type(v->m_type);
+                if (!ASR::is_a<ASR::StructType_t>(*member_type)
+                        || ASRUtils::is_pointer(v->m_type)
+                        || ASRUtils::is_class_type(member_type)) {
+                    continue;
+                }
+                ASR::symbol_t* member_struct = ASRUtils::symbol_get_past_external(
+                    v->m_type_declaration);
+                if (member_struct && ASR::is_a<ASR::Struct_t>(*member_struct)) {
+                    if (default_struct_has_allocatable_member(
+                            ASR::down_cast<ASR::Struct_t>(member_struct), visited)) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    bool struct_global_needs_ctor_setup(const struct_global &st) {
+        if (!st.defined_here) return false;
+        if (st.var && st.var->m_abi == ASR::abiType::BindC) return false;
+        ASR::Struct_t* s = ASR::down_cast<ASR::Struct_t>(st.type_declaration);
+        if (s->m_abi == ASR::abiType::BindC) return false;
+        std::set<ASR::Struct_t*> visited;
+        if (st.init_sc) {
+            return ASRUtils::struct_needs_member_init(s, visited);
+        }
+        if (default_struct_needs_member_setup(s, visited)) {
+            return true;
+        }
+        // If a derived type has both a statically-initialized fixed-length
+        // string member and an allocatable component, set up the string on the
+        // heap so exit finalization can free all members uniformly without
+        // passing a static global buffer to free().
+        std::set<ASR::Struct_t*> str_visited, alloc_visited;
+        return default_struct_has_static_string_member(s, str_visited)
+            && default_struct_has_allocatable_member(s, alloc_visited);
+    }
+
+    llvm::Function* emit_module_run_once_fn(const ASR::Module_t &mod,
+            const std::string &suffix, std::function<void()> body) {
+        llvm::FunctionType *fn_type = llvm::FunctionType::get(
+            llvm::Type::getVoidTy(context), {}, false);
+        std::string fn_name = mangle_prefix + suffix;
+        llvm::Function *fn = llvm::Function::Create(fn_type,
+            llvm::Function::ExternalLinkage, fn_name, module.get());
+        llvm::Type *i8_ty = llvm::Type::getInt8Ty(context);
+        llvm::GlobalVariable *guard = new llvm::GlobalVariable(
+            *module, i8_ty, false, llvm::GlobalValue::InternalLinkage,
+            llvm::ConstantInt::get(i8_ty, 0), fn_name + ".done");
+        builder->SetInsertPoint(llvm::BasicBlock::Create(context, ".entry", fn));
+        builder->SetCurrentDebugLocation(nullptr);
+        llvm::Value *not_done = builder->CreateICmpEQ(
+            builder->CreateLoad(i8_ty, guard),
+            llvm::ConstantInt::get(i8_ty, 0));
+        llvm_utils->create_if_else(not_done, [&]() {
+            builder->CreateStore(llvm::ConstantInt::get(i8_ty, 1), guard);
+            body();
+        }, [](){});
+        builder->CreateRetVoid();
+        builder->ClearInsertionPoint();
+        if (ASRUtils::is_header_only_runtime_module(mod)) {
+            fn->setLinkage(llvm::GlobalValue::WeakAnyLinkage);
+        }
+        return fn;
+    }
+
+    void emit_queued_struct_members_setup(bool all, bool ctor_only) {
+        for (llvm::Function* fn : module_struct_members_setup_fns) {
+            builder->CreateCall(fn, {});
+        }
+        module_struct_members_setup_fns.clear();
+        for (struct_global& st : struct_global_members_details) {
+            if (ctor_only ? !struct_global_needs_ctor_setup(st)
+                          : (!all && !st.defined_here)) {
+                continue;
+            }
+            allocate_array_members_of_struct(ASR::down_cast<ASR::Struct_t>(st.type_declaration),
+                st.ptr, ASRUtils::symbol_type(st.type_declaration), false, true,
+                false, st.init_sc);
+        }
+        struct_global_members_details.clear();
+        for (struct_array_global& st : struct_array_global_members_details) {
+            if (!all && !st.defined_here) continue;
+            allocate_array_members_of_struct_arrays(st.type_declaration, st.ptr, st.var_type);
+        }
+        struct_array_global_members_details.clear();
+    }
+
     // Set up, at the builder's insertion point, the members of the derived
     // type globals `visit_Variable` queued: the parts a static initializer
     // cannot describe, with the values a declaration initializer gave them
@@ -3125,19 +3302,7 @@ public:
     // `emit_global_struct_members_ctor`), so a program sets it up neither
     // twice nor too late for code a non-Fortran program calls.
     void emit_global_struct_members_setup() {
-        bool all = compiler_options.interactive;
-        for(struct_global& st : struct_global_members_details) {
-            if (!all && !st.defined_here) continue;
-            allocate_array_members_of_struct(ASR::down_cast<ASR::Struct_t>(st.type_declaration),
-                st.ptr, ASRUtils::symbol_type(st.type_declaration), false, true,
-                false, st.init_sc);
-        }
-        struct_global_members_details.clear();
-        for(struct_array_global& st : struct_array_global_members_details) {
-            if (!all && !st.defined_here) continue;
-            allocate_array_members_of_struct_arrays(st.type_declaration, st.ptr, st.var_type);
-        }
-        struct_array_global_members_details.clear();
+        emit_queued_struct_members_setup(compiler_options.interactive, false);
     }
 
     // A translation unit without a program -- a module compiled on its own,
@@ -3148,18 +3313,15 @@ public:
     void emit_global_struct_members_ctor() {
         // Only a global whose members executable code has to set up needs
         // it; the static initializer already describes the others.
-        bool any = false;
+        bool any = !module_struct_members_setup_fns.empty();
         for (const struct_global& st : struct_global_members_details) {
-            std::set<ASR::Struct_t*> visited;
-            ASR::Struct_t* s = ASR::down_cast<ASR::Struct_t>(st.type_declaration);
-            any = any || (st.defined_here && (st.init_sc
-                ? ASRUtils::struct_needs_member_init(s, visited)
-                : default_struct_needs_member_setup(s, visited)));
+            any = any || struct_global_needs_ctor_setup(st);
         }
         for (const struct_array_global& st : struct_array_global_members_details) {
             any = any || st.defined_here;
         }
         if (!any) {
+            module_struct_members_setup_fns.clear();
             struct_global_members_details.clear();
             struct_array_global_members_details.clear();
             return;
@@ -3171,10 +3333,81 @@ public:
             module.get());
         builder->SetInsertPoint(llvm::BasicBlock::Create(context, ".entry", F));
         builder->SetCurrentDebugLocation(nullptr);
-        emit_global_struct_members_setup();
+        emit_queued_struct_members_setup(false, true);
         builder->CreateRetVoid();
         builder->ClearInsertionPoint();
         llvm::appendToGlobalCtors(*module, F, 65534);
+    }
+
+    // Free procedure/block SAVE variables tracked for --detect-leaks.
+    void emit_saved_locals_cleanup() {
+        for(saved_struct_variable saved_var : saved_struct_variable_vec){
+            llvm::Value* initialized = builder->CreateLoad(
+                llvm::Type::getInt1Ty(context), saved_var.init_guard);
+            llvm_utils->create_if_else(initialized, [&](){
+                llvm_symtab_finalizer.finalize_saved_struct_variable(
+                    saved_var.v, saved_var.target_var);
+            }, [](){});
+        }
+        saved_struct_variable_vec.clear();
+        for(saved_allocatable_array saved_var : saved_allocatable_array_vec){
+            llvm::Value* initialized = builder->CreateLoad(
+                llvm::Type::getInt1Ty(context), saved_var.init_guard);
+            llvm_utils->create_if_else(initialized, [&](){
+                llvm_symtab_finalizer.finalize_saved_allocatable_array(
+                    saved_var.v, saved_var.target_var);
+            }, [](){});
+        }
+        saved_allocatable_array_vec.clear();
+        for(saved_allocatable_scalar saved_var : saved_allocatable_scalar_vec){
+            llvm_symtab_finalizer.finalize_saved_allocatable_scalar(
+                saved_var.v, saved_var.target_var);
+        }
+        saved_allocatable_scalar_vec.clear();
+    }
+
+    // Register leak-detection exit cleanups for a translation unit without a
+    // program (a separately compiled module, submodule, or global-procedure
+    // object file). A translation unit with a program already emitted and
+    // cleared these in visit_Program.
+    void emit_leak_cleanup_ctor() {
+        bool has_saved = !saved_struct_variable_vec.empty()
+            || !saved_allocatable_array_vec.empty()
+            || !saved_allocatable_scalar_vec.empty();
+        if (module_leak_cleanup_fns.empty() && !has_saved) {
+            return;
+        }
+        llvm::FunctionType *cb_type = llvm::FunctionType::get(
+            llvm::Type::getVoidTy(context), {}, false);
+        llvm::Function *saved_fn = nullptr;
+        if (has_saved) {
+            saved_fn = llvm::Function::Create(cb_type,
+                llvm::Function::InternalLinkage,
+                "_lfortran_tu_saved_locals_cleanup", module.get());
+            builder->SetInsertPoint(llvm::BasicBlock::Create(context, ".entry", saved_fn));
+            builder->SetCurrentDebugLocation(nullptr);
+            emit_saved_locals_cleanup();
+            builder->CreateRetVoid();
+            builder->ClearInsertionPoint();
+        }
+        llvm::Function *reg_fn = LLVM::get_or_declare_function(*module,
+            "_lfortran_register_leak_cleanup", llvm_utils->void_type,
+            {cb_type->getPointerTo()});
+        llvm::Function *ctor = llvm::Function::Create(cb_type,
+            llvm::Function::InternalLinkage,
+            "_lfortran_register_leak_cleanups", module.get());
+        builder->SetInsertPoint(llvm::BasicBlock::Create(context, ".entry", ctor));
+        builder->SetCurrentDebugLocation(nullptr);
+        for (llvm::Function* fn : module_leak_cleanup_fns) {
+            builder->CreateCall(reg_fn, {fn});
+        }
+        module_leak_cleanup_fns.clear();
+        if (saved_fn) {
+            builder->CreateCall(reg_fn, {saved_fn});
+        }
+        builder->CreateRetVoid();
+        builder->ClearInsertionPoint();
+        llvm::appendToGlobalCtors(*module, ctor, 65535);
     }
 
     // `ASRUtils::struct_needs_member_init` for a global of the derived type
@@ -8725,14 +8958,7 @@ public:
         // translation unit, just referenced).
         LCOMPILERS_ASSERT(x.m_intent == intent_local || x.m_intent == ASRUtils::intent_unspecified
             || x.m_abi == ASR::abiType::ExternalUndefined);
-        bool external = (x.m_abi != ASR::abiType::Source);
-        // BindC variables defined in this module (intent local) are
-        // definitions, not external declarations
-        if (x.m_abi == ASR::abiType::BindC &&
-                (x.m_symbolic_value != nullptr || x.m_intent == intent_local)
-                && !is_earlier_cell_global(x)) {
-            external = false;
-        }
+        bool external = is_external_global_var(x);
         llvm::Constant* init_value = get_static_pointer_association(x);
         llvm::Constant* alias_target = nullptr;
         bool pointer_null_array_init = has_pointer_null_array_initializer(&x);
@@ -9177,7 +9403,8 @@ public:
                 }
                 struct_global_members_details.push_back({
                     ASRUtils::symbol_get_past_external(x.m_type_declaration),
-                    llvm_symtab[h], init_sc, !external});
+                    llvm_symtab[h], init_sc, !external,
+                    const_cast<ASR::Variable_t*>(&x)});
             }
         } else if(x.m_type->type == ASR::ttypeType::Pointer ||
                     x.m_type->type == ASR::ttypeType::Allocatable) {
@@ -9751,6 +9978,8 @@ public:
             instantiate_function(*v);
             mangle_prefix = ASRUtils::cell_prefix(x.m_symtab) + "__module_" + std::string(x.m_name) + "_";
         }
+        size_t sg_start = struct_global_members_details.size();
+        size_t sag_start = struct_array_global_members_details.size();
         for (auto &sym: variables) {
             ASR::Variable_t *v = down_cast<ASR::Variable_t>(
                     sym);
@@ -9760,6 +9989,109 @@ public:
         }
 
         visit_procedures(x);
+
+        if (!compiler_options.interactive && !prototype_only) {
+            // Only emit per-module setup and leak-cleanup functions when this
+            // translation unit defines the module (strongly, or as a weak copy
+            // via m_weak_definition). Separately-defined modules, loaded
+            // submodules, and non-weak loaded modules in non-program TUs are
+            // owned by another object file.
+            bool module_defined_here = !ASRUtils::is_module_defined_separately(
+                    x, compiler_options.separate_compilation)
+                && !(x.m_parent_module && x.m_loaded_from_mod)
+                && !(x.m_loaded_from_mod && !x.m_weak_definition && !tu_has_program);
+
+            std::vector<struct_global> mod_sg_setup;
+            std::vector<struct_global> mod_sg_remaining;
+            std::unordered_set<ASR::Variable_t*> static_string_only_structs;
+            for (size_t i = sg_start; i < struct_global_members_details.size(); i++) {
+                const struct_global &st = struct_global_members_details[i];
+                if (!module_defined_here) continue;
+                if (struct_global_needs_ctor_setup(st)) {
+                    mod_sg_setup.push_back(st);
+                } else if (st.defined_here && !st.init_sc && st.var != nullptr
+                        && st.var->m_abi != ASR::abiType::BindC) {
+                    ASR::Struct_t *s = ASR::down_cast<ASR::Struct_t>(st.type_declaration);
+                    std::set<ASR::Struct_t*> str_visited;
+                    if (s->m_abi != ASR::abiType::BindC
+                            && default_struct_has_static_string_member(s, str_visited)) {
+                        // Fixed-length character members already have mutable
+                        // static storage from get_type_default_field_values,
+                        // and struct_global_needs_ctor_setup is false so no
+                        // other member needs heap setup or finalization. Keep
+                        // them static in both program and non-program TUs.
+                        static_string_only_structs.insert(st.var);
+                    } else {
+                        mod_sg_remaining.push_back(st);
+                    }
+                } else {
+                    mod_sg_remaining.push_back(st);
+                }
+            }
+            struct_global_members_details.resize(sg_start);
+            for (const struct_global &st : mod_sg_remaining) {
+                struct_global_members_details.push_back(st);
+            }
+
+            std::vector<struct_array_global> mod_sag_setup;
+            std::vector<struct_array_global> mod_sag_remaining;
+            for (size_t i = sag_start; i < struct_array_global_members_details.size(); i++) {
+                const struct_array_global &st = struct_array_global_members_details[i];
+                if (!module_defined_here) continue;
+                if (st.defined_here) {
+                    mod_sag_setup.push_back(st);
+                } else {
+                    mod_sag_remaining.push_back(st);
+                }
+            }
+            struct_array_global_members_details.resize(sag_start);
+            for (const struct_array_global &st : mod_sag_remaining) {
+                struct_array_global_members_details.push_back(st);
+            }
+
+            if (module_defined_here && (!mod_sg_setup.empty() || !mod_sag_setup.empty())) {
+                llvm::Function *setup_fn = emit_module_run_once_fn(
+                    x, "__lfortran_struct_members_setup", [&]() {
+                        for (struct_global &st : mod_sg_setup) {
+                            allocate_array_members_of_struct(
+                                ASR::down_cast<ASR::Struct_t>(st.type_declaration),
+                                st.ptr, ASRUtils::symbol_type(st.type_declaration),
+                                false, true, false, st.init_sc);
+                        }
+                        for (struct_array_global &st : mod_sag_setup) {
+                            allocate_array_members_of_struct_arrays(
+                                st.type_declaration, st.ptr, st.var_type);
+                        }
+                    });
+                module_struct_members_setup_fns.push_back(setup_fn);
+            }
+
+            // Under --detect-leaks, emit a per-module, run-once exit cleanup
+            // function for the variables this translation unit defines.
+            // A main program calls it directly before dbg_report(); a
+            // translation unit without a program registers it via a static
+            // constructor so modules not used by main are still freed.
+            if (module_defined_here && compiler_options.detect_leaks) {
+                std::vector<ASR::Variable_t*> vars_to_finalize;
+                for (auto &sym : variables) {
+                    ASR::Variable_t *v = down_cast<ASR::Variable_t>(sym);
+                    if (v->m_storage == ASR::storage_typeType::Parameter) continue;
+                    if (is_external_global_var(*v)) continue;
+                    if (static_string_only_structs.count(v)) continue;
+                    if (llvm_symtab_finalizer.variable_needs_finalization(v)) {
+                        vars_to_finalize.push_back(v);
+                    }
+                }
+                if (!vars_to_finalize.empty()) {
+                    llvm::Function *cleanup_fn = emit_module_run_once_fn(
+                        x, "__lfortran_leak_cleanup", [&]() {
+                            llvm_symtab_finalizer.finalize_variables(vars_to_finalize, false);
+                        });
+                    module_leak_cleanup_fns.push_back(cleanup_fn);
+                }
+            }
+        }
+
         mangle_prefix = ASRUtils::cell_prefix(current_scope_copy);
         current_scope = current_scope_copy;
         if (x.m_weak_definition) make_weak(defined_before);
@@ -9988,42 +10320,27 @@ public:
         finalize_list_call_arg_allocas();
         // Free globals if detecting leaks is ON, to print clean report
         if(compiler_options.detect_leaks){
-            SymbolTable* tranlsationUnit_symtab = ASRUtils::get_tu_symtab(x.m_symtab);
-            for(auto &name_sym_pair : tranlsationUnit_symtab->get_scope()){
-                auto &sym = name_sym_pair.second;
-                if(ASR::is_a<ASR::Module_t>(*sym)){
-                    llvm_symtab_finalizer.finalize_symtab(
-                        ASR::down_cast<ASR::Module_t>(sym)->m_symtab, false);
+            if (compiler_options.interactive) {
+                SymbolTable* tranlsationUnit_symtab = ASRUtils::get_tu_symtab(x.m_symtab);
+                for(auto &name_sym_pair : tranlsationUnit_symtab->get_scope()){
+                    auto &sym = name_sym_pair.second;
+                    if(ASR::is_a<ASR::Module_t>(*sym)){
+                        llvm_symtab_finalizer.finalize_symtab(
+                            ASR::down_cast<ASR::Module_t>(sym)->m_symtab, false);
+                    }
                 }
+            } else {
+                for (llvm::Function* fn : module_leak_cleanup_fns) {
+                    builder->CreateCall(fn, {});
+                }
+                module_leak_cleanup_fns.clear();
             }
         }
         // Same for the save variables of struct type that procedures and
         // blocks allocated member storage for. Their initialization runs on
         // the first call only, so a procedure that was never called has
         // nothing to free: finalize under the same guard that initialized it.
-        for(saved_struct_variable saved_var : saved_struct_variable_vec){
-            llvm::Value* initialized = builder->CreateLoad(
-                llvm::Type::getInt1Ty(context), saved_var.init_guard);
-            llvm_utils->create_if_else(initialized, [&](){
-                llvm_symtab_finalizer.finalize_saved_struct_variable(
-                    saved_var.v, saved_var.target_var);
-            }, [](){});
-        }
-        saved_struct_variable_vec.clear();
-        for(saved_allocatable_array saved_var : saved_allocatable_array_vec){
-            llvm::Value* initialized = builder->CreateLoad(
-                llvm::Type::getInt1Ty(context), saved_var.init_guard);
-            llvm_utils->create_if_else(initialized, [&](){
-                llvm_symtab_finalizer.finalize_saved_allocatable_array(
-                    saved_var.v, saved_var.target_var);
-            }, [](){});
-        }
-        saved_allocatable_array_vec.clear();
-        for(saved_allocatable_scalar saved_var : saved_allocatable_scalar_vec){
-            llvm_symtab_finalizer.finalize_saved_allocatable_scalar(
-                saved_var.v, saved_var.target_var);
-        }
-        saved_allocatable_scalar_vec.clear();
+        emit_saved_locals_cleanup();
         free_heap_fixed_size_arrays();
         restore_function_arena();
         {

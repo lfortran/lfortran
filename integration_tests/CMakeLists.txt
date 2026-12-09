@@ -5408,6 +5408,7 @@ RUN(NAME external_44 LABELS gfortran llvm EXTRAFILES external_44_mod.f90 externa
 RUN(NAME external_45 LABELS gfortran llvm EXTRAFILES external_45_a.f90 external_45_b.f90) # a module defined with the global procedures of another file, used only by global procedures (#17288)
 RUN(NAME external_46 LABELS gfortran llvm EXTRAFILES external_46_procs.f90) # module-variable array bound helper in a module defined with a global procedure (#17288)
 RUN(NAME external_47 LABELS gfortran llvm EXTRAFILES external_47_mod.f90 external_47_procs.f90) # host_only_object module using a runtime-initialized module alongside an unrelated global procedure (#17288)
+RUN(NAME external_48 LABELS gfortran llvm EXTRAFILES external_48_mod.f90 external_48_procs.f90) # cross-TU module struct allocatables, bind(c) struct array, and non-main SAVE allocatable under --detect-leaks (#17288)
 RUN(NAME external_string_arg_01 LABELS gfortran llvm
     EXTRAFILES external_string_arg_01_stubs.c)
 RUN(NAME external_string_arg_02 LABELS gfortran llvm

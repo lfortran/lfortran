@@ -691,8 +691,40 @@ void  *dbg_realloc(void *context, void *ptr, int64_t size){
 
 
 
+typedef void (*_lfortran_leak_cleanup_fn)(void);
+static _lfortran_leak_cleanup_fn *_lfortran_leak_cleanups = NULL;
+static size_t _lfortran_leak_cleanup_count = 0;
+static size_t _lfortran_leak_cleanup_cap = 0;
+
+LFORTRAN_API void _lfortran_register_leak_cleanup(void (*fn)(void)) {
+    if (!fn) return;
+    for (size_t i = 0; i < _lfortran_leak_cleanup_count; i++) {
+        if (_lfortran_leak_cleanups[i] == fn) return;
+    }
+    if (_lfortran_leak_cleanup_count == _lfortran_leak_cleanup_cap) {
+        size_t new_cap = _lfortran_leak_cleanup_cap ? _lfortran_leak_cleanup_cap * 2 : 16;
+        _lfortran_leak_cleanup_fn *new_arr = (_lfortran_leak_cleanup_fn *)realloc(
+            _lfortran_leak_cleanups, new_cap * sizeof(_lfortran_leak_cleanup_fn));
+        if (!new_arr) return;
+        _lfortran_leak_cleanups = new_arr;
+        _lfortran_leak_cleanup_cap = new_cap;
+    }
+    _lfortran_leak_cleanups[_lfortran_leak_cleanup_count++] = fn;
+}
+
 // Called to report any leaks
 void dbg_report() {
+    while (_lfortran_leak_cleanup_count > 0) {
+        _lfortran_leak_cleanup_fn *fns = _lfortran_leak_cleanups;
+        size_t n = _lfortran_leak_cleanup_count;
+        _lfortran_leak_cleanups = NULL;
+        _lfortran_leak_cleanup_count = 0;
+        _lfortran_leak_cleanup_cap = 0;
+        for (size_t i = n; i > 0; i--) {
+            fns[i - 1]();
+        }
+        free(fns);
+    }
     size_t leaks = 0;
     size_t total_bytes = 0;
     fprintf(stdout, "\n---------------- Memory Leak Report ----------------\n");
