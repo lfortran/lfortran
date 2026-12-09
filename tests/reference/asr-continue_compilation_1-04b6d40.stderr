@@ -7289,6 +7289,162 @@ semantic error: Call to impure intrinsic subroutine is not allowed inside a PURE
 6073 |     call getenv('HOME', cc1_ge_c)  ! {Error} Call to impure intrinsic subroutine is not allowed inside a PURE procedure
      |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
 
+semantic error: Incorrect number of arguments passed to the 'tokenize' intrinsic. It accepts at least 3 and at most 4 arguments.
+    --> tests/errors/continue_compilation_1.f90:6102:5
+     |
+6102 |     call tokenize("a", ",")  ! {Error} argument count < 3
+     |     ^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: Incorrect number of arguments passed to the 'tokenize' intrinsic. It accepts at least 3 and at most 4 arguments.
+    --> tests/errors/continue_compilation_1.f90:6103:5
+     |
+6103 |     call tokenize("a", ",", tok, sep, sep)  ! {Error} argument count > 4
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: unrecognized keyword argument 'foo' passed to 'tokenize' intrinsic
+    --> tests/errors/continue_compilation_1.f90:6104:5
+     |
+6104 |     call tokenize("a", ",", foo=tok)  ! {Error} unrecognized keyword
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: cannot mix 'tokens'/'separator' with 'first'/'last' arguments in call to 'tokenize'
+    --> tests/errors/continue_compilation_1.f90:6105:5
+     |
+6105 |     call tokenize("a", ",", tokens=tok, first=f)  ! {Error} mixing form 1 and form 2
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: cannot mix 'tokens'/'separator' with 'first'/'last' arguments in call to 'tokenize'
+    --> tests/errors/continue_compilation_1.f90:6106:5
+     |
+6106 |     call tokenize("a", ",", first=f, separator=sep)  ! {Error} mixing form 1 and form 2
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: Missing actual argument 'tokens' in call to 'tokenize'
+    --> tests/errors/continue_compilation_1.f90:6107:5
+     |
+6107 |     call tokenize("a", ",", separator=sep)  ! {Error} missing tokens
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: Incorrect number of arguments passed to the 'tokenize' intrinsic. It accepts exactly 4 arguments.
+    --> tests/errors/continue_compilation_1.f90:6108:5
+     |
+6108 |     call tokenize("a", ",", first=f)  ! {Error} missing last
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: `string` argument of `tokenize` must be of character type, got integer(4)
+    --> tests/errors/continue_compilation_1.f90:6109:19
+     |
+6109 |     call tokenize(1, ",", tok)  ! {Error} string not character
+     |                   ^ expected character
+
+semantic error: `string` argument of `tokenize` must be a scalar
+    --> tests/errors/continue_compilation_1.f90:6110:19
+     |
+6110 |     call tokenize(carr, ",", tok)  ! {Error} string not scalar
+     |                   ^^^^ expected scalar character
+
+semantic error: `set` argument of `tokenize` must be of character type, got integer(4)
+    --> tests/errors/continue_compilation_1.f90:6111:24
+     |
+6111 |     call tokenize("a", 1, tok)  ! {Error} set not character
+     |                        ^ expected character
+
+semantic error: `set` argument of `tokenize` must be a scalar
+    --> tests/errors/continue_compilation_1.f90:6112:24
+     |
+6112 |     call tokenize("a", carr, tok)  ! {Error} set not scalar
+     |                        ^^^^ expected scalar character
+
+semantic error: `tokens` argument of `tokenize` must be allocatable
+    --> tests/errors/continue_compilation_1.f90:6113:29
+     |
+6113 |     call tokenize("a", ",", non_alloc_tok)  ! {Error} tokens not allocatable
+     |                             ^^^^^^^^^^^^^ must be allocatable
+
+semantic error: `tokens` argument of `tokenize` must have deferred character length
+    --> tests/errors/continue_compilation_1.f90:6114:29
+     |
+6114 |     call tokenize("a", ",", fixed_tok)  ! {Error} tokens not deferred length
+     |                             ^^^^^^^^^ must have deferred length character(:)
+
+semantic error: `tokens` argument of `tokenize` must have rank 1, got rank 2
+    --> tests/errors/continue_compilation_1.f90:6115:29
+     |
+6115 |     call tokenize("a", ",", tok2d)  ! {Error} tokens wrong rank
+     |                             ^^^^^ expected rank 1
+
+semantic error: `tokens` argument of `tokenize` must be definable
+    --> tests/errors/continue_compilation_1.f90:6116:29
+     |
+6116 |     call tokenize("a", ",", in_tok)  ! {Error} tokens not definable
+     |                             ^^^^^^ not definable
+
+semantic error: `separator` argument of `tokenize` must have deferred character length
+    --> tests/errors/continue_compilation_1.f90:6117:34
+     |
+6117 |     call tokenize("a", ",", tok, fixed_tok)  ! {Error} separator not deferred length
+     |                                  ^^^^^^^^^ must have deferred length character(:)
+
+semantic error: `separator` argument of `tokenize` must be of character type, got integer(4)
+    --> tests/errors/continue_compilation_1.f90:6118:34
+     |
+6118 |     call tokenize("a", ",", tok, f)  ! {Error} separator not character
+     |                                  ^ expected character
+
+semantic error: `tokens` argument of `tokenize` must be of character type, got real(4)
+    --> tests/errors/continue_compilation_1.f90:6119:29
+     |
+6119 |     call tokenize("a", ",", r)  ! {Error} tokens not character
+     |                             ^ expected character
+
+semantic error: `first` argument of `tokenize` must be allocatable
+    --> tests/errors/continue_compilation_1.f90:6120:29
+     |
+6120 |     call tokenize("a", ",", non_alloc_f, l)  ! {Error} first not allocatable
+     |                             ^^^^^^^^^^^ must be allocatable
+
+semantic error: `first` argument of `tokenize` must have rank 1, got rank 2
+    --> tests/errors/continue_compilation_1.f90:6121:29
+     |
+6121 |     call tokenize("a", ",", f2d, l)  ! {Error} first wrong rank
+     |                             ^^^ expected rank 1
+
+semantic error: `first` argument of `tokenize` must be definable
+    --> tests/errors/continue_compilation_1.f90:6122:29
+     |
+6122 |     call tokenize("a", ",", in_first, l)  ! {Error} first not definable
+     |                             ^^^^^^^^ not definable
+
+semantic error: `last` argument of `tokenize` must be of integer type, got character(kind=1)
+    --> tests/errors/continue_compilation_1.f90:6123:32
+     |
+6123 |     call tokenize("a", ",", f, tok)  ! {Error} last not integer
+     |                                ^^^ expected integer
+
+semantic error: `set` argument of `tokenize` must have the same character kind as `string` (expected character(kind=1), got character(kind=4))
+    --> tests/errors/continue_compilation_1.f90:6124:24
+     |
+6124 |     call tokenize("a", set4, tok)  ! {Error} set kind mismatch
+     |                        ^^^^ character kind mismatch
+
+semantic error: `tokens` argument of `tokenize` must have the same character kind as `string` (expected character(kind=1), got character(kind=4))
+    --> tests/errors/continue_compilation_1.f90:6125:29
+     |
+6125 |     call tokenize("a", ",", tok4)  ! {Error} tokens kind mismatch
+     |                             ^^^^ character kind mismatch
+
+semantic error: Call to impure procedure 'cc1_tok_impure_str' is not allowed inside a PURE procedure
+    --> tests/errors/continue_compilation_1.f90:6145:23
+     |
+6145 |         call tokenize(cc1_tok_impure_str(), ",", tok)  ! {Error} Call to impure procedure 'cc1_tok_impure_str' is not allowed inside a PURE procedure
+     |                       ^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: Call to impure procedure 'cc1_tok_impure_set' is not allowed inside a PURE procedure
+    --> tests/errors/continue_compilation_1.f90:6150:30
+     |
+6150 |         call tokenize("a,b", cc1_tok_impure_set(), first, last)  ! {Error} Call to impure procedure 'cc1_tok_impure_set' is not allowed inside a PURE procedure
+     |                              ^^^^^^^^^^^^^^^^^^^^ 
+
 semantic error: branch to label 20 enters a DO loop from outside it
     --> tests/errors/continue_compilation_1.f90:4024:9
      |

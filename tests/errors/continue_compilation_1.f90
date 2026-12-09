@@ -6124,3 +6124,29 @@ subroutine cc1_tokenize_errors(in_tok, in_first)
     call tokenize("a", set4, tok)  ! {Error} set kind mismatch
     call tokenize("a", ",", tok4)  ! {Error} tokens kind mismatch
 end subroutine
+
+module cc1_tokenize_pure_mod
+    implicit none
+contains
+    impure function cc1_tok_impure_str() result(s)
+        character(len=3) :: s
+        print *, "impure"
+        s = "a,b"
+    end function
+
+    impure function cc1_tok_impure_set() result(s)
+        character(len=1) :: s
+        print *, "impure"
+        s = ","
+    end function
+
+    pure subroutine cc1_tok_pure_impure_string(tok)
+        character(:), allocatable, intent(out) :: tok(:)
+        call tokenize(cc1_tok_impure_str(), ",", tok)  ! {Error} Call to impure procedure 'cc1_tok_impure_str' is not allowed inside a PURE procedure
+    end subroutine
+
+    pure subroutine cc1_tok_pure_impure_set(first, last)
+        integer, allocatable, intent(out) :: first(:), last(:)
+        call tokenize("a,b", cc1_tok_impure_set(), first, last)  ! {Error} Call to impure procedure 'cc1_tok_impure_set' is not allowed inside a PURE procedure
+    end subroutine
+end module cc1_tokenize_pure_mod
