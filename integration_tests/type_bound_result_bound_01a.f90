@@ -1,4 +1,4 @@
-module separate_compilation_81_a_m
+module type_bound_result_bound_01_a_m
     implicit none
 
     type :: comm_t
@@ -66,4 +66,4 @@ contains
         r = k
     end function scaled_arr
 
-end module separate_compilation_81_a_m
+end module type_bound_result_bound_01_a_m

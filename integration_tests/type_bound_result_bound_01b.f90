@@ -1,5 +1,5 @@
-module separate_compilation_81_user_m
-    use separate_compilation_81_a_m, only: comm_t, double_comm_t, gather, &
+module type_bound_result_bound_01_user_m
+    use type_bound_result_bound_01_a_m, only: comm_t, double_comm_t, gather, &
         gather_gen, gather_poly, direct_arr, scaled_arr
     implicit none
 
@@ -40,4 +40,4 @@ contains
         if (any(p /= 3.0)) error stop 11
     end subroutine work_double
 
-end module separate_compilation_81_user_m
+end module type_bound_result_bound_01_user_m

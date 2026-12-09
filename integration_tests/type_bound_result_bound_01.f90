@@ -1,6 +1,6 @@
-program separate_compilation_81
-    use separate_compilation_81_a_m, only: comm_t, double_comm_t, direct_arr
-    use separate_compilation_81_user_m, only: work, work_double
+program type_bound_result_bound_01
+    use type_bound_result_bound_01_a_m, only: comm_t, double_comm_t, direct_arr
+    use type_bound_result_bound_01_user_m, only: work, work_double
     implicit none
     type(comm_t) :: c1, c2
     type(double_comm_t) :: dc
@@ -27,4 +27,4 @@ program separate_compilation_81
     if (size(d) /= 5 .or. any(d /= 7)) error stop 18
 
     print *, "ok", shape(x), shape(p)
-end program separate_compilation_81
+end program type_bound_result_bound_01
