@@ -21071,6 +21071,16 @@ LFORTRAN_API int32_t _lfortran_getpid(void) {
 #endif
 }
 
+// External symbol alias for Fortran code declaring `integer, external :: getpid`
+// under `--mangle-underscore-external`. Marked weak where supported so a
+// user-defined external `getpid` procedure still takes precedence.
+#if (defined(__GNUC__) || defined(__clang__)) && !defined(_WIN32)
+__attribute__((weak))
+#endif
+LFORTRAN_API int32_t getpid_(void) {
+    return _lfortran_getpid();
+}
+
 // get_command_argument
 LFORTRAN_API void _lfortran_get_command_argument_value(int n, char* receiver) {
     if (n >= 0 && n < _argc) {
