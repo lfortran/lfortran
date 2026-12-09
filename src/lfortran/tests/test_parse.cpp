@@ -1637,6 +1637,36 @@ TEST_CASE("cpp: -D and -U options apply in command line order") {
     CHECK(cpp.macro_definitions.count("__VERSION__") == 1);
 }
 
+TEST_CASE("cpp: _OPENMP predefined macro") {
+    {
+        LCompilers::CompilerOptions compiler_options;
+        LCompilers::LFortran::CPreprocessor cpp(compiler_options);
+        CHECK(cpp.macro_definitions.count("_OPENMP") == 0);
+    }
+    {
+        LCompilers::CompilerOptions compiler_options;
+        compiler_options.openmp = true;
+        LCompilers::LFortran::CPreprocessor cpp(compiler_options);
+        REQUIRE(cpp.macro_definitions.count("_OPENMP") == 1);
+        CHECK(cpp.macro_definitions["_OPENMP"].expansion == "201511");
+    }
+    {
+        LCompilers::CompilerOptions compiler_options;
+        compiler_options.openmp = true;
+        compiler_options.c_preprocessor_macro_options = {{true, "_OPENMP"}};
+        LCompilers::LFortran::CPreprocessor cpp(compiler_options);
+        CHECK(cpp.macro_definitions.count("_OPENMP") == 0);
+    }
+    {
+        LCompilers::CompilerOptions compiler_options;
+        compiler_options.openmp = true;
+        compiler_options.c_preprocessor_macro_options = {{false, "_OPENMP=201811"}};
+        LCompilers::LFortran::CPreprocessor cpp(compiler_options);
+        REQUIRE(cpp.macro_definitions.count("_OPENMP") == 1);
+        CHECK(cpp.macro_definitions["_OPENMP"].expansion == "201811");
+    }
+}
+
 TEST_CASE("cpp: unified macro expander and directive edge cases") {
     auto preprocess = [](const std::string &source,
             const std::vector<LCompilers::CPreprocessorMacroOption> &opts = {}) {
