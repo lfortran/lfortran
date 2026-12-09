@@ -2230,6 +2230,8 @@ public:
                     "AssumedLength-string variable should be a dummy variable (intent IN or OUT or INOUT) or a function return variable.");
             }
         }
+        std::unordered_set<const StructType_t*> saved_visited_struct_types;
+        saved_visited_struct_types.swap(visited_struct_types[current_symtab]);
         if (x.m_symbolic_value)
             visit_expr(*x.m_symbolic_value);
         if (x.m_value)
@@ -2252,6 +2254,7 @@ public:
                 visit_expr(*x.m_codims[i].m_end);
             }
         }
+        visited_struct_types[current_symtab].swap(saved_visited_struct_types);
 
         verify_unique_dependencies(x.m_dependencies, x.n_dependencies,
                                    x.m_name, x.base.base.loc);
