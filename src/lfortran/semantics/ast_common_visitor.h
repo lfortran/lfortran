@@ -14890,8 +14890,25 @@ public:
     void visit_EnumUtil(const AST::Enum_t &x) {
         SymbolTable *parent_scope = current_scope;
         current_scope = al.make_new<SymbolTable>(parent_scope);
+        // Use a deterministic, module-qualified name (never the per-invocation
+        // separate-compilation random ID) so recompiling a module preserves the
+        // enum symbol names referenced by downstream .mod files and distinct
+        // modules cannot collide on enumerator lookup during deserialization.
         std::string sym_name = "lcompilers__nameless_enum";
-        sym_name = parent_scope->get_unique_name(sym_name);
+        if (parent_scope->asr_owner != nullptr &&
+                ASR::is_a<ASR::symbol_t>(*parent_scope->asr_owner)) {
+            ASR::symbol_t *owner = ASR::down_cast<ASR::symbol_t>(
+                parent_scope->asr_owner);
+            if (ASR::is_a<ASR::Module_t>(*owner)) {
+                ASR::Module_t *mod = ASR::down_cast<ASR::Module_t>(owner);
+                sym_name += "_";
+                if (mod->m_parent_module != nullptr) {
+                    sym_name += std::string(mod->m_parent_module) + "_";
+                }
+                sym_name += std::string(mod->m_name) + "_";
+            }
+        }
+        sym_name = parent_scope->get_unique_name(sym_name, false);
         Vec<char *> m_members;
         m_members.reserve(al, 4);
         ASR::ttype_t *type = ASRUtils::TYPE(ASR::make_Integer_t(al,
