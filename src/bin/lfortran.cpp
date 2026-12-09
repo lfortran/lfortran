@@ -3007,19 +3007,27 @@ int main_app(int argc, char *argv[]) {
     bool has_cpu_selection = !compiler_options.march.empty()
             || !compiler_options.mcpu.empty()
             || !compiler_options.mtune.empty();
+    bool has_code_model = compiler_options.code_model
+            != LCompilers::CodeModel::Default;
     if (has_cpu_selection && !uses_llvm_target) {
         std::cerr << "`--march`, `--mcpu`, and `--mtune` require an LLVM-based backend"
                   << std::endl;
         return 1;
     }
     if (uses_llvm_target && (!compiler_options.target.empty()
-            || has_cpu_selection || compiler_options.po.fast)) {
+            || has_cpu_selection || has_code_model || compiler_options.po.fast)) {
         try {
             LCompilers::resolve_llvm_target_config(compiler_options);
         } catch (const LCompilers::LCompilersException &e) {
             std::cerr << e.msg() << std::endl;
             return 1;
         }
+    }
+#else
+    if (compiler_options.code_model != LCompilers::CodeModel::Default) {
+        std::cerr << "`-mcmodel` requires the LLVM backend to be enabled. Recompile with `WITH_LLVM=yes`."
+                  << std::endl;
+        return 1;
     }
 #endif
 

@@ -277,6 +277,7 @@ namespace LCompilers::CommandLineInterface {
         std::string fpe_traps_str;
         std::vector<std::string> defines;
         std::vector<std::string> undefines;
+        std::vector<std::string> mcmodel_args;
 
         // Standard options compatible with gfortran, gcc or clang
         // We follow the established conventions
@@ -407,6 +408,8 @@ namespace LCompilers::CommandLineInterface {
         app.add_option("--march", compiler_options.march, "Generate code for the selected instruction-set architecture (`native` for the host)")->group(group_backend_codegen_options);
         app.add_option("--mcpu", compiler_options.mcpu, "Generate and tune code for the selected CPU (`native` for the host)")->group(group_backend_codegen_options);
         app.add_option("--mtune", compiler_options.mtune, "Tune code for the selected CPU without changing the instruction set (`native` for the host)")->group(group_backend_codegen_options);
+        CLI::Option *m_option = app.add_option("-m", opts.m_flags, "Machine-dependent `-m*` flags (only -mcmodel=<model> supported for now)")->allow_extra_args(false)->group(group_backend_codegen_options);
+        CLI::Option *mcmodel_option = app.add_option("--mcmodel", mcmodel_args, "Select the LLVM code model (tiny, small, kernel, medium, large)")->allow_extra_args(false)->group(group_backend_codegen_options);
         app.add_flag("--print-targets", opts.print_targets, "Print the registered targets")->group(group_backend_codegen_options);
         app.add_flag("--print-c-include-dir", opts.print_c_include_dir, "Print the directory containing ISO_Fortran_binding.h")->group(group_backend_codegen_options);
         app.add_flag("--wasm-html", compiler_options.wasm_html, "Generate HTML file using emscripten for LLVM->WASM")->group(group_backend_codegen_options);
@@ -486,9 +489,22 @@ namespace LCompilers::CommandLineInterface {
         }
 
         // Keep the -D and -U options in command line order, which the
-        // parse order has: one entry per option value
+        // parse order has: one entry per option value. Also apply -m* and
+        // --mcmodel in command line order so the last flag wins.
+        auto parse_code_model = [](const std::string &value) -> lc::CodeModel {
+            if (value == "tiny") return lc::CodeModel::Tiny;
+            if (value == "small") return lc::CodeModel::Small;
+            if (value == "kernel") return lc::CodeModel::Kernel;
+            if (value == "medium") return lc::CodeModel::Medium;
+            if (value == "large") return lc::CodeModel::Large;
+            throw lc::LCompilersException(
+                "unsupported code model '" + value
+                + "'; valid values are: tiny, small, kernel, medium, large");
+        };
         size_t n_defines = 0;
         size_t n_undefines = 0;
+        size_t n_m_flags = 0;
+        size_t n_mcmodel = 0;
         for (const CLI::Option *option : app.parse_order()) {
             if (option == define_option) {
                 compiler_options.c_preprocessor_macro_options.push_back(
@@ -496,7 +512,39 @@ namespace LCompilers::CommandLineInterface {
             } else if (option == undefine_option) {
                 compiler_options.c_preprocessor_macro_options.push_back(
                     {true, undefines[n_undefines++]});
+            } else if (option == m_option) {
+                const std::string &m_flag = opts.m_flags[n_m_flags++];
+                if (startswith(m_flag, "cmodel=")) {
+                    std::string value = m_flag.substr(7);
+                    if (value.empty()) {
+                        throw lc::LCompilersException(
+                            "missing code model value in `-mcmodel=`; "
+                            "valid values are: tiny, small, kernel, medium, large");
+                    }
+                    compiler_options.code_model = parse_code_model(value);
+                } else if (m_flag == "cmodel") {
+                    throw lc::LCompilersException(
+                        "missing code model value in `-mcmodel=`; "
+                        "valid values are: tiny, small, kernel, medium, large");
+                } else {
+                    throw lc::LCompilersException(
+                        "the flag `-m" + m_flag + "` is not supported");
+                }
+            } else if (option == mcmodel_option) {
+                const std::string &value = mcmodel_args[n_mcmodel++];
+                if (value.empty()) {
+                    throw lc::LCompilersException(
+                        "missing code model value in `--mcmodel=`; "
+                        "valid values are: tiny, small, kernel, medium, large");
+                }
+                compiler_options.code_model = parse_code_model(value);
             }
+        }
+
+        if (compiler_options.code_model != lc::CodeModel::Default
+                && opts.arg_backend != "llvm" && opts.arg_backend != "mlir") {
+            throw lc::LCompilersException(
+                "`-mcmodel` requires an LLVM-based backend");
         }
 
         if (!opts.emscripten_settings.empty()

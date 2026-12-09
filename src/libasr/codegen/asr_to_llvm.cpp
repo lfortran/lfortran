@@ -1447,6 +1447,9 @@ public:
             target_config.triple).isOSBinFormatWasm();
         odr_definitions_use_comdat = llvm::Triple(
             target_config.triple).supportsCOMDAT();
+        large_common_block_uses_weak_comdat = common_block_storage_coalesces
+            && odr_definitions_use_comdat
+            && target_config.uses_x86_64_elf_large_data();
     }
 
     // The target data layout and object format the storage of common blocks
@@ -1461,6 +1464,11 @@ public:
     // merges them only then; a Mach-O object file has no COMDATs and merges
     // weak definitions without one.
     bool odr_definitions_use_comdat = true;
+    // Under x86-64 ELF medium/large code models, emit tentative globals larger
+    // than `x86_64_large_data_threshold` as weak COMDAT definitions instead of
+    // CommonLinkage so LLVM routes them to .lbss (LLVM 17+) or .bss.<name>
+    // after crtbegin.o instead of SHN_COMMON.
+    bool large_common_block_uses_weak_comdat = false;
 
     #define load_non_array_non_character_pointers(expr, type, llvm_value) if( ASR::is_a<ASR::StructInstanceMember_t>(*expr) && \
         !ASRUtils::is_array(type) && \
@@ -8315,10 +8323,12 @@ public:
                 // another object file.
                 llvm::Type *type = llvm::ArrayType::get(i8, size);
                 storage = new llvm::GlobalVariable(*module, type, false,
-                    common_block_storage_coalesces
-                        ? llvm::GlobalValue::CommonLinkage
-                        : llvm::GlobalValue::ExternalLinkage,
+                    llvm::GlobalValue::ExternalLinkage,
                     llvm::ConstantAggregateZero::get(type), link_name);
+                if (common_block_storage_coalesces) {
+                    set_tentative_global_linkage(storage,
+                        static_cast<uint64_t>(size));
+                }
             } else {
                 storage = new llvm::GlobalVariable(*module,
                     llvm::ArrayType::get(i8, size), false,
@@ -8367,6 +8377,22 @@ public:
         }
     }
 
+    void set_tentative_global_linkage(llvm::GlobalVariable *gv, uint64_t size) {
+        if (large_common_block_uses_weak_comdat
+                && size > x86_64_large_data_threshold) {
+            // LLVM lowers CommonLinkage to SHN_COMMON (never SHN_X86_64_LCOMMON),
+            // which ld.lld places at offset 0 of .bss before crtbegin.o. Emit
+            // large x86-64 ELF tentative globals under medium/large code models
+            // as weak COMDAT definitions so LLVM places them in .lbss (LLVM 17+)
+            // or .bss.<name> after crtbegin.o while still deduplicating across
+            // units and letting a strong definition (e.g. BLOCK DATA) override.
+            gv->setLinkage(llvm::GlobalValue::WeakAnyLinkage);
+            gv->setComdat(module->getOrInsertComdat(gv->getName()));
+        } else {
+            gv->setLinkage(llvm::GlobalValue::CommonLinkage);
+        }
+    }
+
     void set_global_variable_linkage_as_common(llvm::Value* ptr,
             const ASR::Variable_t &x) {
         if (needs_common_linkage_for_global(x)) {
@@ -8408,7 +8434,9 @@ public:
             llvm::GlobalVariable *gv = llvm::cast<llvm::GlobalVariable>(
                 ptr
             );
-            gv->setLinkage(llvm::GlobalValue::CommonLinkage);
+            uint64_t size = common_block_data_layout->getTypeAllocSize(
+                gv->getValueType());
+            set_tentative_global_linkage(gv, size);
         }
     }
 

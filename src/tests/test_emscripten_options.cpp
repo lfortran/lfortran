@@ -232,3 +232,118 @@ TEST_CASE("Unknown -Werror= and -Wno-error= warning names are rejected")
         "l,-rpath,/tmp", "l,--as-needed",
         "all", "extra", "no-unused", "error", "no-error"});
 }
+
+TEST_CASE("-mcmodel and --mcmodel options")
+{
+    {
+        const char *argv[] = {"lfortran", "input.f90"};
+        LFortranCommandLineParser parser(2, argv);
+        REQUIRE_NOTHROW(parser.parse());
+        CHECK(parser.opts.compiler_options.code_model
+            == LCompilers::CodeModel::Default);
+    }
+
+    struct Case {
+        const char *flag;
+        LCompilers::CodeModel expected;
+    };
+    const Case cases[] = {
+        {"-mcmodel=tiny", LCompilers::CodeModel::Tiny},
+        {"-mcmodel=small", LCompilers::CodeModel::Small},
+        {"-mcmodel=kernel", LCompilers::CodeModel::Kernel},
+        {"-mcmodel=medium", LCompilers::CodeModel::Medium},
+        {"-mcmodel=large", LCompilers::CodeModel::Large},
+        {"--mcmodel=tiny", LCompilers::CodeModel::Tiny},
+        {"--mcmodel=small", LCompilers::CodeModel::Small},
+        {"--mcmodel=kernel", LCompilers::CodeModel::Kernel},
+        {"--mcmodel=medium", LCompilers::CodeModel::Medium},
+        {"--mcmodel=large", LCompilers::CodeModel::Large},
+    };
+    for (const auto &c : cases) {
+        const char *argv[] = {"lfortran", "-c", c.flag, "input.f90"};
+        LFortranCommandLineParser parser(4, argv);
+        REQUIRE_NOTHROW(parser.parse());
+        CHECK(parser.opts.arg_c);
+        CHECK(parser.opts.arg_files == std::vector<std::string>{"input.f90"});
+        CHECK(parser.opts.compiler_options.code_model == c.expected);
+    }
+
+    {
+        const char *argv[] = {"lfortran", "--mcmodel", "medium", "input.f90"};
+        LFortranCommandLineParser parser(4, argv);
+        REQUIRE_NOTHROW(parser.parse());
+        CHECK(parser.opts.compiler_options.code_model
+            == LCompilers::CodeModel::Medium);
+    }
+
+    {
+        const char *argv[] = {"lfortran", "-mcmodel=small", "--mcmodel=medium",
+            "input.f90"};
+        LFortranCommandLineParser parser(4, argv);
+        REQUIRE_NOTHROW(parser.parse());
+        CHECK(parser.opts.compiler_options.code_model
+            == LCompilers::CodeModel::Medium);
+    }
+
+    {
+        const char *argv[] = {"lfortran", "--mcmodel=medium", "-mcmodel=small",
+            "input.f90"};
+        LFortranCommandLineParser parser(4, argv);
+        REQUIRE_NOTHROW(parser.parse());
+        CHECK(parser.opts.compiler_options.code_model
+            == LCompilers::CodeModel::Small);
+    }
+
+    {
+        const char *argv[] = {"lfortran", "-mcmodel=invalid", "input.f90"};
+        LFortranCommandLineParser parser(3, argv);
+        CHECK_THROWS_WITH_AS(parser.parse(),
+            "unsupported code model 'invalid'; valid values are: tiny, small, "
+            "kernel, medium, large",
+            LCompilers::LCompilersException);
+    }
+
+    {
+        const char *argv[] = {"lfortran", "--mcmodel=invalid", "input.f90"};
+        LFortranCommandLineParser parser(3, argv);
+        CHECK_THROWS_WITH_AS(parser.parse(),
+            "unsupported code model 'invalid'; valid values are: tiny, small, "
+            "kernel, medium, large",
+            LCompilers::LCompilersException);
+    }
+
+    {
+        const char *argv[] = {"lfortran", "-mcmodel=", "input.f90"};
+        LFortranCommandLineParser parser(3, argv);
+        CHECK_THROWS_WITH_AS(parser.parse(),
+            "missing code model value in `-mcmodel=`; valid values are: tiny, "
+            "small, kernel, medium, large",
+            LCompilers::LCompilersException);
+    }
+
+    {
+        const char *argv[] = {"lfortran", "-mcmodel", "input.f90"};
+        LFortranCommandLineParser parser(3, argv);
+        CHECK_THROWS_WITH_AS(parser.parse(),
+            "missing code model value in `-mcmodel=`; valid values are: tiny, "
+            "small, kernel, medium, large",
+            LCompilers::LCompilersException);
+    }
+
+    {
+        const char *argv[] = {"lfortran", "-munknown", "input.f90"};
+        LFortranCommandLineParser parser(3, argv);
+        CHECK_THROWS_WITH_AS(parser.parse(),
+            "the flag `-munknown` is not supported",
+            LCompilers::LCompilersException);
+    }
+
+    {
+        const char *argv[] = {"lfortran", "--backend=c", "-mcmodel=small",
+            "input.f90"};
+        LFortranCommandLineParser parser(4, argv);
+        CHECK_THROWS_WITH_AS(parser.parse(),
+            "`-mcmodel` requires an LLVM-based backend",
+            LCompilers::LCompilersException);
+    }
+}

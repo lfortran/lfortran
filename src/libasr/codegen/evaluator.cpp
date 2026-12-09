@@ -596,6 +596,76 @@ CodeGenOptLevel codegen_opt_level(const LLVMTargetConfig &config)
     return CodeGenOptLevel::None;
 }
 
+RM_OPTIONAL_TYPE<llvm::CodeModel::Model> to_llvm_code_model(
+    CodeModel code_model)
+{
+    switch (code_model) {
+        case CodeModel::Default: return {};
+        case CodeModel::Tiny:
+#if LLVM_VERSION_MAJOR >= 8
+            return llvm::CodeModel::Tiny;
+#else
+            return {};
+#endif
+        case CodeModel::Small: return llvm::CodeModel::Small;
+        case CodeModel::Kernel: return llvm::CodeModel::Kernel;
+        case CodeModel::Medium: return llvm::CodeModel::Medium;
+        case CodeModel::Large: return llvm::CodeModel::Large;
+    }
+    return {};
+}
+
+void validate_code_model(const llvm::Triple &triple, CodeModel code_model)
+{
+    if (code_model == CodeModel::Default) {
+        return;
+    }
+#if LLVM_VERSION_MAJOR < 8
+    if (code_model == CodeModel::Tiny) {
+        throw LCompilersException(
+            "code model 'tiny' is not supported by LLVM "
+            + std::to_string(LLVM_VERSION_MAJOR));
+    }
+#endif
+    if (triple.isAArch64()) {
+        if (code_model == CodeModel::Small) {
+            return;
+        }
+        if (code_model == CodeModel::Tiny) {
+            if (triple.isOSBinFormatELF()) {
+                return;
+            }
+            throw LCompilersException(
+                "code model 'tiny' is only supported on ELF for target '"
+                + triple.str() + "'");
+        }
+        if (code_model == CodeModel::Large) {
+            if (!triple.isOSBinFormatCOFF()) {
+                return;
+            }
+            throw LCompilersException(
+                "code model 'large' is not supported on COFF for target '"
+                + triple.str() + "'");
+        }
+        throw LCompilersException("unsupported code model '"
+            + code_model_to_string(code_model) + "' for target '"
+            + triple.str() + "'");
+    }
+    if (triple.getArch() == llvm::Triple::x86
+            || triple.getArch() == llvm::Triple::x86_64) {
+        if (code_model == CodeModel::Tiny) {
+            throw LCompilersException("unsupported code model 'tiny' for target '"
+                + triple.str() + "'");
+        }
+        return;
+    }
+    if (code_model == CodeModel::Tiny || code_model == CodeModel::Kernel) {
+        throw LCompilersException("unsupported code model '"
+            + code_model_to_string(code_model) + "' for target '"
+            + triple.str() + "'");
+    }
+}
+
 std::unique_ptr<llvm::TargetMachine> create_target_machine(
     const LLVMTargetConfig &config)
 {
@@ -607,6 +677,7 @@ std::unique_ptr<llvm::TargetMachine> create_target_machine(
         options.AllowFPOpFusion = llvm::FPOpFusion::Fast;
     }
     llvm::Triple triple(config.triple);
+    validate_code_model(triple, config.code_model);
     // ELF startup code runs .init_array. LLD leaves .ctors as its own section,
     // so constructors there never run. Clang emits .init_array on ELF.
     if (triple.isOSBinFormatELF()) {
@@ -621,7 +692,8 @@ std::unique_ptr<llvm::TargetMachine> create_target_machine(
     bool is_wasm = is_wasm_triple(triple);
     RM_OPTIONAL_TYPE<llvm::Reloc::Model> relocation_model
         = is_wasm ? llvm::Reloc::Model::Static : llvm::Reloc::Model::PIC_;
-    RM_OPTIONAL_TYPE<llvm::CodeModel::Model> code_model;
+    RM_OPTIONAL_TYPE<llvm::CodeModel::Model> code_model
+        = to_llvm_code_model(config.code_model);
     llvm::TargetMachine *machine = target->createTargetMachine(
 #if LLVM_VERSION_MAJOR >= 21
         llvm::Triple(config.triple),
@@ -634,6 +706,13 @@ std::unique_ptr<llvm::TargetMachine> create_target_machine(
         throw LCompilersException("could not create target machine for '"
             + config.triple + "'");
     }
+#if LLVM_VERSION_MAJOR >= 18
+    // Match GCC/Clang's 64 KiB large-data threshold on x86-64 ELF so small
+    // globals keep PC-relative addressing while large arrays go to .lbss/.ldata.
+    if (config.uses_x86_64_elf_large_data()) {
+        machine->setLargeDataThreshold(x86_64_large_data_threshold);
+    }
+#endif
     // At -O0 the AArch64 backend selects GlobalISel (clang uses it too), whose
     // localizer scans a basic block linearly for each value it moves, so code
     // generation time is quadratic in the size of large blocks. Select
@@ -655,8 +734,31 @@ LLVMTargetConfig resolve_target_only(const std::string &target)
 
 } // namespace
 
+bool LLVMTargetConfig::uses_x86_64_elf_large_data() const
+{
+    if (code_model != CodeModel::Medium && code_model != CodeModel::Large) {
+        return false;
+    }
+    llvm::Triple target_triple(triple);
+    return target_triple.getArch() == llvm::Triple::x86_64
+        && target_triple.isOSBinFormatELF();
+}
+
 void LLVMTargetConfig::apply_target_attributes(llvm::Module &module) const
 {
+#if LLVM_VERSION_MAJOR >= 8
+    if (auto llvm_code_model = to_llvm_code_model(code_model)) {
+        if (!module.getModuleFlag("Code Model")) {
+            module.setCodeModel(*llvm_code_model);
+        }
+    }
+#endif
+#if LLVM_VERSION_MAJOR >= 18
+    if (uses_x86_64_elf_large_data()
+            && !module.getModuleFlag("Large Data Threshold")) {
+        module.setLargeDataThreshold(x86_64_large_data_threshold);
+    }
+#endif
     for (llvm::Function &function: module) {
         if (function.isDeclaration()) {
             continue;
@@ -779,12 +881,14 @@ LLVMTargetConfig resolve_llvm_target_config(
     config.fast = compiler_options.po.fast;
     config.fast_math = compiler_options.po.assume_no_runtime_errors()
         && !compiler_options.po.no_fast_math;
+    config.code_model = compiler_options.code_model;
     config.triple = compiler_options.target.empty()
         ? apply_macos_deployment_target(llvm::sys::getDefaultTargetTriple())
         : llvm::Triple::normalize(compiler_options.target);
     llvm::Triple triple(config.triple);
     config.host_target = is_host_target(triple);
     const llvm::Target *target = get_llvm_target(config.triple);
+    validate_code_model(triple, config.code_model);
 
     std::string march = compiler_options.march;
     std::string mcpu = compiler_options.mcpu;

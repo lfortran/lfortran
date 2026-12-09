@@ -45,12 +45,17 @@ std::string apply_macos_deployment_target(const std::string &triple);
 // is not a macOS or Darwin triple.
 std::string macos_platform_version(const std::string &triple);
 
+// GCC/Clang's default `-mlarge-data-threshold` (64 KiB) for x86-64 ELF
+// medium/large code models.
+constexpr uint64_t x86_64_large_data_threshold = 65536;
+
 struct LLVMTargetConfig {
     std::string triple;
     std::string cpu = "generic";
     std::string tune_cpu;
     std::string features;
     std::string data_layout;
+    CodeModel code_model = CodeModel::Default;
     bool emit_cpu_attribute = false;
     bool host_target = false;
     bool fast = false;
@@ -58,6 +63,7 @@ struct LLVMTargetConfig {
     // an add into an FMA, like `-ffp-contract=fast` in clang and flang.
     bool fast_math = false;
 
+    bool uses_x86_64_elf_large_data() const;
     void apply_target_attributes(llvm::Module &module) const;
 };
 
