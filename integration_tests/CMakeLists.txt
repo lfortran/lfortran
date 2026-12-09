@@ -2587,6 +2587,7 @@ RUN(NAME intrinsics_523 LABELS gfortran llvm) # is_contiguous on derived-type po
 RUN(NAME intrinsics_524 LABELS gfortran llvm) # dconjg, dimag, and specific intrinsics on allocatable/pointer arrays
 RUN(NAME intrinsics_525 LABELS gfortran llvm) # a= keyword for dble, float, and dfloat (#17356)
 RUN(NAME intrinsics_isnan_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc) # inline isnan and ieee_is_nan including under --fast
+RUN(NAME intrinsics_elemental_runtime_01 LABELS gfortran llvm cpp) # floor/ceiling/nint/real/int/sqrt/atan2/sign/mod/modulo/merge of run-time arguments in the C++ backend (#16046)
 RUN(NAME trig_degree_reduction_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc) # sind/cosd/tand exact argument reduction (#3912)
 RUN(NAME trig_halfrev_reduction_01 LABELS llvm llvm_wasm llvm_wasm_emcc) # sinpi/cospi/tanpi exact argument reduction (#3912); GFortran does not have these intrinsics
 RUN(NAME trig_degree_reduction_real10_01 LABELS gfortran llvm) # real(10) sind/cosd/tand folding (#3912)

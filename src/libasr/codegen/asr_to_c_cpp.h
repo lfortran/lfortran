@@ -4907,6 +4907,27 @@ PyMODINIT_FUNC PyInit_lpython_module_)" + fn_name + R"((void) {
             out += func_name; break;                                            \
         }
 
+    std::string intrinsic_arg(const ASR::IntrinsicElementalFunction_t &x,
+            size_t i) {
+        LCOMPILERS_ASSERT(i < x.n_args);
+        this->visit_expr(*x.m_args[i]);
+        return src;
+    }
+
+    // The real part of a complex argument, any other argument unchanged
+    std::string real_part_of_intrinsic_arg(
+            const ASR::IntrinsicElementalFunction_t &x, size_t i) {
+        std::string a = intrinsic_arg(x, i);
+        if (!ASRUtils::is_complex(*ASRUtils::expr_type(x.m_args[i]))) {
+            return a;
+        }
+        if (is_c) {
+            headers.insert("complex.h");
+            return "creal(" + a + ")";
+        }
+        return "std::real(" + a + ")";
+    }
+
     void visit_IntrinsicElementalFunction(const ASR::IntrinsicElementalFunction_t &x) {
         CHECK_FAST_C_CPP(compiler_options, x);
         std::string out;
@@ -4989,6 +5010,86 @@ PyMODINIT_FUNC PyInit_lpython_module_)" + fn_name + R"((void) {
                     }
                 }
                 src = result;
+                return;
+            }
+            SET_INTRINSIC_NAME(Sqrt, "sqrt");
+            case (static_cast<int64_t>(ASRUtils::IntrinsicElementalFunctions::Floor)) :
+            case (static_cast<int64_t>(ASRUtils::IntrinsicElementalFunctions::Ceiling)) :
+            case (static_cast<int64_t>(ASRUtils::IntrinsicElementalFunctions::Nint)) : {
+                std::string func = "round";
+                if (x.m_intrinsic_id == static_cast<int64_t>(
+                        ASRUtils::IntrinsicElementalFunctions::Floor)) {
+                    func = "floor";
+                } else if (x.m_intrinsic_id == static_cast<int64_t>(
+                        ASRUtils::IntrinsicElementalFunctions::Ceiling)) {
+                    func = "ceil";
+                }
+                headers.insert("math.h");
+                std::string a = intrinsic_arg(x, 0);
+                src = "(" + CUtils::get_c_type_from_ttype_t(x.m_type) + ")(" + func + "(" + a + "))";
+                last_expr_precedence = 2;
+                return;
+            }
+            case (static_cast<int64_t>(ASRUtils::IntrinsicElementalFunctions::Real)) : {
+                std::string a = real_part_of_intrinsic_arg(x, 0);
+                src = "(" + CUtils::get_c_type_from_ttype_t(x.m_type) + ")(" + a + ")";
+                last_expr_precedence = 2;
+                return;
+            }
+            case (static_cast<int64_t>(ASRUtils::IntrinsicElementalFunctions::Int)) : {
+                std::string a = real_part_of_intrinsic_arg(x, 0);
+                src = "(" + CUtils::get_c_type_from_ttype_t(x.m_type) + ")(" + a + ")";
+                last_expr_precedence = 2;
+                return;
+            }
+            case (static_cast<int64_t>(ASRUtils::IntrinsicElementalFunctions::Atan2)) : {
+                headers.insert("math.h");
+                std::string y_arg = intrinsic_arg(x, 0);
+                std::string x_arg = intrinsic_arg(x, 1);
+                src = "atan2(" + y_arg + ", " + x_arg + ")";
+                last_expr_precedence = 2;
+                return;
+            }
+            case (static_cast<int64_t>(ASRUtils::IntrinsicElementalFunctions::Sign)) : {
+                std::string a = intrinsic_arg(x, 0);
+                std::string b = intrinsic_arg(x, 1);
+                if (ASRUtils::is_real(*x.m_type)) {
+                    headers.insert("math.h");
+                    src = "copysign(fabs(" + a + "), " + b + ")";
+                } else {
+                    src = c_utils_functions->get_integer_sign(
+                        CUtils::get_c_type_from_ttype_t(x.m_type)) + "(" + a + ", " + b + ")";
+                }
+                last_expr_precedence = 2;
+                return;
+            }
+            case (static_cast<int64_t>(ASRUtils::IntrinsicElementalFunctions::Mod)) :
+            case (static_cast<int64_t>(ASRUtils::IntrinsicElementalFunctions::Modulo)) : {
+                std::string a = intrinsic_arg(x, 0);
+                std::string p = intrinsic_arg(x, 1);
+                bool is_real = ASRUtils::is_real(*x.m_type);
+                if (is_real) {
+                    headers.insert("math.h");
+                }
+                if (x.m_intrinsic_id == static_cast<int64_t>(
+                        ASRUtils::IntrinsicElementalFunctions::Mod)) {
+                    // C's `%` and `fmod` truncate towards zero, like MOD
+                    src = is_real ? "fmod(" + a + ", " + p + ")"
+                        : "((" + a + ") % (" + p + "))";
+                } else {
+                    std::string type = CUtils::get_c_type_from_ttype_t(x.m_type);
+                    src = c_utils_functions->get_modulo(type, is_real)
+                        + "(" + a + ", " + p + ")";
+                }
+                last_expr_precedence = 2;
+                return;
+            }
+            case (static_cast<int64_t>(ASRUtils::IntrinsicElementalFunctions::Merge)) : {
+                std::string tsource = intrinsic_arg(x, 0);
+                std::string fsource = intrinsic_arg(x, 1);
+                std::string mask = intrinsic_arg(x, 2);
+                src = "((" + mask + ") ? (" + tsource + ") : (" + fsource + "))";
+                last_expr_precedence = 2;
                 return;
             }
             default : {
