@@ -3500,7 +3500,8 @@ public:
     ASR::asr_t* resolve_variable(const Location &loc, const std::string &var_name) {
         SymbolTable *scope = current_scope;
         ASR::symbol_t *v = scope->resolve_symbol(var_name);
-        if (v && is_inaccessible_external_procedure(v, var_name)) {
+        if (v && (is_inaccessible_external_procedure(v, var_name)
+                || is_non_enclosing_module(v))) {
             v = nullptr;
         }
         if (compiler_options.implicit_typing) {
@@ -8439,7 +8440,7 @@ public:
             // not define the characteristics of the external procedure.
             if (sym_ && !local_sym && (ASR::is_a<ASR::GenericProcedure_t>(
                     *ASRUtils::symbol_get_past_external(sym_))
-                    || sym_is_block_data)) {
+                    || sym_is_block_data || is_non_enclosing_module(sym_))) {
                 sym_ = nullptr;
             }
             bool is_optional_dummy = (local_sym &&
@@ -8796,6 +8797,28 @@ public:
             }
             auto it = procedure_references.find(s->counter);
             if (it != procedure_references.end() && it->second.count(name) > 0) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    // Modules live in the translation unit's symbol table (including modules
+    // loaded transitively from `.mod` files of USEd modules), so walking up
+    // parent scopes with `resolve_symbol()` can find a `Module_t` that is not
+    // an enclosing module of the current scope. A module is never a variable
+    // or procedure, and must not block resolution of a local variable or
+    // external procedure of the same name.
+    bool is_non_enclosing_module(ASR::symbol_t* sym) {
+        if (!sym || !ASR::is_a<ASR::Module_t>(*sym)) {
+            return false;
+        }
+        SymbolTable* sym_scope = ASRUtils::symbol_parent_symtab(sym);
+        if (sym_scope == current_scope) {
+            return false;
+        }
+        for (SymbolTable* s = current_scope; s && s != sym_scope; s = s->parent) {
+            if (s->asr_owner == &sym->base) {
                 return false;
             }
         }
@@ -28257,6 +28280,9 @@ public:
                 }
             } else {
                 v = plain_v;
+                if (is_non_enclosing_module(v)) {
+                    v = nullptr;
+                }
             }
             // `s(2:3)` is a substring of the local variable, not a call to an
             // external function `s` of another program unit. That function is

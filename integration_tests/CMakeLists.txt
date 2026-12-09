@@ -3241,6 +3241,8 @@ RUN(NAME implicit_interface_122 LABELS gfortran llvm EXTRA_ARGS --implicit-inter
 RUN(NAME implicit_interface_123 LABELS gfortran llvm EXTRA_ARGS --implicit-interface) # integer external function called with an array argument (#16081)
 RUN(NAME implicit_interface_124 LABELS gfortran llvm EXTRA_ARGS --implicit-interface --implicit-typing
     EXTRAFILES implicit_interface_124b.f90) # external function with a derived-type result (#20114)
+RUN(NAME implicit_interface_125 LABELS gfortran llvm EXTRA_ARGS --implicit-interface
+    EXTRAFILES implicit_interface_125_mod.f90 implicit_interface_125_ext.f90) # external procedure sharing name with transitively loaded module (#20216)
 RUN(NAME implicit_none_external_01 LABELS gfortran llvm EXTRA_ARGS --implicit-interface)
 
 RUN(NAME implicit_typing_01 LABELS gfortran llvmImplicit)
