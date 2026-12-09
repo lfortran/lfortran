@@ -16057,6 +16057,16 @@ void ReplaceArgVisitor::replace_Var(ASR::Var_t* x) {
         *current_expr = orig_args[arg_idx].m_value;
     }  else if (ASRUtils::expr_value((ASR::expr_t*)x)){ //  Replace Constant args 
         *current_expr = ASRUtils::expr_value((ASR::expr_t*)x); 
+    } else if (x->m_v != nullptr && current_scope != nullptr &&
+            !ASRUtils::is_named_from(x->m_v, current_scope)) {
+        ASR::symbol_t* new_es = import_symbol(al, x->m_v, current_scope);
+        if (new_es != x->m_v) {
+            if (ASRUtils::symbol_parent_symtab(new_es)->get_counter() != current_scope->get_counter()) {
+                ADD_ASR_DEPENDENCIES(current_scope, new_es, current_function_dependencies);
+            }
+            ASRUtils::insert_module_dependency(new_es, al, current_module_dependencies);
+            x->m_v = new_es;
+        }
     }
 }
 
