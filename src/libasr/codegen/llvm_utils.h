@@ -798,7 +798,8 @@ class ASRToLLVMVisitor;
             */
             llvm::Value* declare_global_string(ASR::String_t* str, std::string initial_data, bool is_const, std::string name = "",
                 llvm::GlobalValue::LinkageTypes linkage = llvm::GlobalValue::PrivateLinkage,
-                std::string data_name = "");
+                std::string data_name = "",
+                bool is_allocatable_or_pointer = false);
             
             /*
                 * Sets up the global array of strings that's not allocatable.
@@ -2798,11 +2799,7 @@ class ASRToLLVMVisitor;
                     }
                 } else if (ASR::is_a<ASR::Program_t>(*owner)) {
                     if (ASRUtils::is_allocatable(v->m_type)) {
-                        if (!(ASRUtils::is_string_only(v->m_type) &&
-                                ASRUtils::get_string_type(v->m_type)->m_len_kind !=
-                                    ASR::DeferredLength)) {
-                            return false;
-                        }
+                        return false;
                     }
                     ASR::ttype_t* t = ASRUtils::type_get_past_array(v->m_type);
                     if (ASR::is_a<ASR::StructType_t>(*t)) {

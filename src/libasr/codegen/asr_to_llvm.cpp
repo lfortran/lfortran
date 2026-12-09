@@ -9209,9 +9209,17 @@ public:
                           ASRUtils::extract_dimensions_from_ttype(x.m_type, m_dims),
                           nullptr });
                 }
-            } else if (ASRUtils::is_character(*x.m_type) && !init_value) {
-                // set all members of string_descriptor to null and zeroes.
-                init_value = llvm::ConstantAggregateZero::get(string_descriptor);
+            } else if (ASRUtils::is_character(*x.m_type) && (!init_value || init_value->isNullValue())) {
+                // Set data pointer to null, and length to declared length (0 if deferred).
+                ASR::String_t* str = ASRUtils::get_string_type(x.m_type);
+                int64_t len = 0;
+                if (str->m_len_kind == ASR::ExpressionLength && str->m_len) {
+                    ASRUtils::extract_value(str->m_len, len);
+                }
+                init_value = llvm::ConstantStruct::get(
+                    llvm::cast<llvm::StructType>(string_descriptor),
+                    {llvm::ConstantPointerNull::get(llvm::Type::getInt8PtrTy(context)),
+                     llvm::ConstantInt::get(context, llvm::APInt(64, len))});
             }
             if (!external) {
                 if (init_value) {
@@ -11571,10 +11579,9 @@ public:
                     if (ASRUtils::is_allocatable_or_pointer(v->m_type)) {
                         std::string parent_function_name = save_variable_global_prefix(x);
                         std::string global_name = parent_function_name + "." + v->m_name;
-                        ptr = module->getOrInsertGlobal(global_name, string_descriptor);
-                        llvm::GlobalVariable *gptr = module->getNamedGlobal(global_name);
-                        gptr->setLinkage(llvm::GlobalValue::InternalLinkage);
-                        gptr->setInitializer(llvm::Constant::getNullValue(string_descriptor));
+                        ptr = llvm_utils->declare_global_string(ASRUtils::get_string_type(v->m_type),
+                                "", false, global_name, llvm::GlobalValue::InternalLinkage, "",
+                                /*is_allocatable_or_pointer=*/true);
                     } else {
                         if(v->m_storage == ASR::Parameter) {LCOMPILERS_ASSERT(v->m_symbolic_value)}
                         std::string str_initial_value_string {};
@@ -11601,15 +11608,13 @@ public:
                                 str_initial_value_string, false,
                                 v->m_name);
                     }
-                    // Free a procedure/block SAVE deferred-length allocatable
-                    // string at program exit when detecting leaks, as with
-                    // save struct variables and save allocatable arrays.
+                    // Free a procedure/block SAVE allocatable string at program
+                    // exit when detecting leaks, as with save struct variables
+                    // and save allocatable arrays.
                     if (compiler_options.detect_leaks &&
                             v->m_storage == ASR::Save &&
                             x.class_type != ASR::symbolType::Program &&
-                            ASRUtils::is_allocatable(v->m_type) &&
-                            ASRUtils::get_string_type(v->m_type)->m_len_kind ==
-                                ASR::DeferredLength) {
+                            ASRUtils::is_allocatable(v->m_type)) {
                         saved_allocatable_scalar_vec.push_back({v, ptr});
                     }
                 } else if (LLVMFinalize::is_stack_allocated_fixed_string(v)) {
