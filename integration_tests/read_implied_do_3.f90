@@ -4,13 +4,18 @@ program read_implied_do_3
     type :: box_t
         integer :: v(2)
     end type
+    type :: pt_t
+        integer :: x
+        real(8) :: y
+    end type
 
     integer :: u, step, ios, i, j, n, m
     integer :: mat(0:1, 2:3)
     real(8) :: time, Jvec(3), Jdummy(3)
     real(8), allocatable :: dyn(:)
     type(box_t) :: boxes(2)
-    character(len=32) :: s
+    type(pt_t) :: pts(2)
+    character(len=48) :: s
 
     n = 2
     m = 2
@@ -88,6 +93,22 @@ program read_implied_do_3
     Jdummy = 0.0d0
     read(s, *) ((Jdummy, j=1, m), i=1, n)
     if (any(abs(Jdummy - [10.0d0, 11.0d0, 12.0d0]) > 1.0d-12)) error stop 15
+
+    ! derived-type whole array with mixed scalar members in runtime-bound implied-do
+    s = '1 1.5 2 2.5 3 3.5 4 4.5'
+    pts(1)%x = 0; pts(1)%y = 0.0d0
+    pts(2)%x = 0; pts(2)%y = 0.0d0
+    read(s, *) (pts, i=1, n)
+    if (pts(1)%x /= 3 .or. abs(pts(1)%y - 3.5d0) > 1.0d-12) error stop 16
+    if (pts(2)%x /= 4 .or. abs(pts(2)%y - 4.5d0) > 1.0d-12) error stop 17
+
+    ! derived-type whole array whose member is itself an array
+    s = '1 2 3 4 5 6 7 8'
+    boxes(1)%v = 0
+    boxes(2)%v = 0
+    read(s, *) (boxes, i=1, n)
+    if (any(boxes(1)%v /= [5, 6])) error stop 18
+    if (any(boxes(2)%v /= [7, 8])) error stop 19
 
     print *, "ok"
 end program
