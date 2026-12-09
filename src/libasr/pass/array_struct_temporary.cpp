@@ -1512,24 +1512,48 @@ bool set_allocation_size(
             allocate_dim.loc = loc;
             allocate_dim.m_start = int32_one;
             ASR::ttype_t* bc_source_type = ASRUtils::expr_type(bit_cast->m_source);
-            int64_t source_elem_bytes = ASRUtils::get_type_byte_size(
-                ASRUtils::extract_type(bc_source_type));
-            int64_t result_elem_bytes = ASRUtils::get_type_byte_size(
-                ASRUtils::extract_type(bit_cast->m_type));
+            ASR::ttype_t* bc_source_elem = ASRUtils::extract_type(bc_source_type);
+            ASR::ttype_t* bc_result_elem = ASRUtils::extract_type(bit_cast->m_type);
+            int64_t source_elem_bytes = ASRUtils::get_type_byte_size(bc_source_elem);
+            int64_t result_elem_bytes = ASRUtils::get_type_byte_size(bc_result_elem);
+            ASR::expr_t* source_elem_bytes_expr = nullptr;
+            if (source_elem_bytes >= 0) {
+                source_elem_bytes_expr = b.i32(source_elem_bytes);
+            } else if (ASR::is_a<ASR::String_t>(*bc_source_elem)) {
+                int64_t char_kind = ASR::down_cast<ASR::String_t>(bc_source_elem)->m_kind;
+                source_elem_bytes_expr = b.StringLen(bit_cast->m_source);
+                if (char_kind != 1) {
+                    source_elem_bytes_expr = b.Mul(source_elem_bytes_expr, b.i32(char_kind));
+                }
+            }
+            ASR::expr_t* result_elem_bytes_expr = nullptr;
+            if (result_elem_bytes > 0) {
+                result_elem_bytes_expr = b.i32(result_elem_bytes);
+            } else if (result_elem_bytes < 0 && ASR::is_a<ASR::String_t>(*bc_result_elem)) {
+                int64_t char_kind = ASR::down_cast<ASR::String_t>(bc_result_elem)->m_kind;
+                result_elem_bytes_expr = b.StringLen(bit_cast->m_mold);
+                if (char_kind != 1) {
+                    result_elem_bytes_expr = b.Mul(result_elem_bytes_expr, b.i32(char_kind));
+                }
+            }
             if (bit_cast->m_size) {
                 allocate_dim.m_length = bit_cast->m_size;
                 allocate_dims.push_back(al, allocate_dim);
             } else if (ASRUtils::extract_n_dims_from_ttype(bit_cast->m_type) == 1 &&
-                    source_elem_bytes > 0 && result_elem_bytes > 0) {
+                    source_elem_bytes_expr && result_elem_bytes_expr) {
                 // ceiling(bytes of the source / bytes of one result element)
                 ASR::ttype_t* size_type = ASRUtils::expr_type(int32_one);
-                ASR::expr_t* source_bytes = b.i32(source_elem_bytes);
+                ASR::expr_t* source_bytes = source_elem_bytes_expr;
                 if (ASRUtils::is_array(bc_source_type)) {
                     source_bytes = b.Mul(b.ArraySize(bit_cast->m_source, nullptr, size_type),
                         source_bytes);
                 }
+                ASR::expr_t* result_minus_one = (result_elem_bytes > 0)
+                    ? b.i32(result_elem_bytes - 1)
+                    : b.Sub(ASRUtils::ExprStmtDuplicator(al).duplicate_expr(result_elem_bytes_expr),
+                        b.i32(1));
                 allocate_dim.m_length = b.Div(b.Add(source_bytes,
-                    b.i32(result_elem_bytes - 1)), b.i32(result_elem_bytes));
+                    result_minus_one), result_elem_bytes_expr);
                 allocate_dims.push_back(al, allocate_dim);
             } else {
                 size_t mold_dims = ASRUtils::extract_n_dims_from_ttype(bit_cast->m_type);
@@ -1543,6 +1567,14 @@ bool set_allocation_size(
                     int n_elems = (source_bits + mold_elem_bits - 1) / mold_elem_bits;
                     allocate_dim.m_length = b.i32(n_elems);
                     allocate_dims.push_back(al, allocate_dim);
+                }
+            }
+            if (ASRUtils::is_character(*bit_cast->m_type)) {
+                ASR::String_t* str_type = ASRUtils::get_string_type(bit_cast->m_type);
+                if (str_type->m_len) {
+                    len_allocte_expr = str_type->m_len;
+                } else {
+                    len_allocte_expr = b.StringLen(bit_cast->m_mold);
                 }
             }
             break;
