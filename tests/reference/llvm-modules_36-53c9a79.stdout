@@ -120,7 +120,7 @@ do_loop.end:                                      ; preds = %do_loop.head, %ifco
   %26 = getelementptr %string_descriptor, %string_descriptor* %25, i32 0, i32 0
   %27 = load i8*, i8** %26, align 8
   %28 = load i8*, i8** getelementptr inbounds (%string_descriptor, %string_descriptor* @string_const, i32 0, i32 0), align 8
-  %29 = call i32 @str_compare(i8* %27, i64 6, i8* %28, i64 0)
+  %29 = call i32 @_lfortran_str_compare(i8* %27, i64 6, i8* %28, i64 0)
   %30 = icmp ne i32 %29, 0
   %31 = zext i1 %30 to i32
   %32 = and i32 %22, %31
@@ -153,7 +153,7 @@ FINALIZE_SYMTABLE_cmd_run:                        ; preds = %return
 }
 
 ; Function Attrs: nounwind readonly willreturn
-declare i32 @str_compare(i8*, i64, i8*, i64) #0
+declare i32 @_lfortran_str_compare(i8*, i64, i8*, i64) #0
 
 define i32 @main(i32 %0, i8** %1) {
 .entry:

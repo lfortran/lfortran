@@ -2630,7 +2630,7 @@ public:
         llvm::Value* left_arg, llvm::Value* left_arg_len,
         llvm::Value* right_arg, llvm::Value* right_arg_len)
     {
-        std::string runtime_func_name = "str_compare";
+        std::string runtime_func_name = "_lfortran_str_compare";
         llvm::Function *fn = LLVM::get_or_declare_function(*module, runtime_func_name,
                 llvm_utils->i32, {
                     character_type, llvm_utils->i64,

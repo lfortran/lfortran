@@ -8943,7 +8943,7 @@ LFORTRAN_API char* _lfortran_str_convert_kind(
 
 
 
-LFORTRAN_API int str_compare(char *s1, int64_t s1_len, char *s2, int64_t s2_len){
+LFORTRAN_API int _lfortran_str_compare(char *s1, int64_t s1_len, char *s2, int64_t s2_len){
     /* If the operands are of different lengths, the shorter one is treated
        as if it were blank padded on the right to the length of the longer
        one before the comparison takes place. Characters are ordered by their
@@ -9003,7 +9003,7 @@ LFORTRAN_API int str_compare(char *s1, int64_t s1_len, char *s2, int64_t s2_len)
 LFORTRAN_API int _lfortran_str_compare_c(const char *s1, const char *s2) {
     int64_t s1_len = s1 ? (int64_t)strlen(s1) : 0;
     int64_t s2_len = s2 ? (int64_t)strlen(s2) : 0;
-    return str_compare((char *)s1, s1_len, (char *)s2, s2_len);
+    return _lfortran_str_compare((char *)s1, s1_len, (char *)s2, s2_len);
 }
 
 LFORTRAN_API char* _lfortran_float_to_str4_alloc(lfortran_allocator_t* al, float num)
