@@ -18737,8 +18737,14 @@ public:
                 tmp = nullptr;
                 return;
             }
+            // Non-pointer, non-inline character struct components (e.g.
+            // zero-initialized common blocks) may start with a NULL data
+            // pointer, so let _lfortran_strcpy_alloc allocate their buffer if
+            // needed. Pointer components instead define their associated
+            // target in place without reallocating or changing its length.
             bool is_dest_allocatable = ASRUtils::is_allocatable(asr_target_type)
                 || (ASR::is_a<ASR::StructInstanceMember_t>(*x.m_target)
+                    && !ASRUtils::is_pointer(asr_target_type)
                     && !ASRUtils::is_inline_character_struct_member(x.m_target));
             bool dest_always_nonnull = false;
             if (!is_dest_allocatable && ASR::is_a<ASR::Var_t>(*x.m_target)) {
