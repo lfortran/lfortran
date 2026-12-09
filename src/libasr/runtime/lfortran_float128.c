@@ -491,7 +491,7 @@ lf_float128 __negtf2_lf_impl(lf_float128 a) {
     return r;
 }
 
-lf_float128 lf_f128_abs(lf_float128 a) {
+lf_float128 _lfortran_f128_abs(lf_float128 a) {
     lf_float128 r = a;
     r.bytes[15] &= 0x7F;  /* clear sign bit */
     return r;
@@ -950,7 +950,7 @@ uint64_t __fixunstfdi_lf_impl(lf_float128 a) {
  * so sqrt(a) = sqrt(N) * 2^(E - 113). The integer square root q = isqrt(N)
  * lies in [2^113, 2^114): its top 113 bits are the result significand, its
  * lowest bit the round bit, and a nonzero remainder N - q^2 the sticky bit. */
-lf_float128 lf_f128_sqrt(lf_float128 a) {
+lf_float128 _lfortran_f128_sqrt(lf_float128 a) {
     f128_parts p = f128_unpack(a);
     if (p.is_nan) {
         a.bytes[13] |= 0x80;  /* quiet the NaN */
@@ -997,7 +997,7 @@ lf_float128 lf_f128_sqrt(lf_float128 a) {
     return f128_const(0, res_exp + 16383, u128_hi(mant), u128_lo(mant));
 }
 
-lf_float128 lf_f128_floor(lf_float128 a) {
+lf_float128 _lfortran_f128_floor(lf_float128 a) {
     f128_parts p = f128_unpack(a);
     if (p.is_nan || p.is_inf || p.is_zero) return a;
 
@@ -1019,7 +1019,7 @@ lf_float128 lf_f128_floor(lf_float128 a) {
     return __subtf3_lf_impl(trunc, f128_one());
 }
 
-lf_float128 lf_f128_ceiling(lf_float128 a) {
+lf_float128 _lfortran_f128_ceiling(lf_float128 a) {
     f128_parts p = f128_unpack(a);
     if (p.is_nan || p.is_inf || p.is_zero) return a;
     if (p.exp >= 112) return a;
@@ -1036,10 +1036,10 @@ lf_float128 lf_f128_ceiling(lf_float128 a) {
     return __addtf3_lf_impl(trunc, f128_one());
 }
 
-lf_float128 lf_f128_mod(lf_float128 a, lf_float128 b) {
+lf_float128 _lfortran_f128_mod(lf_float128 a, lf_float128 b) {
     /* a - floor(a/b)*b */
     lf_float128 q = __divtf3_lf_impl(a, b);
-    lf_float128 qf = lf_f128_floor(q);
+    lf_float128 qf = _lfortran_f128_floor(q);
     return __subtf3_lf_impl(a, __multf3_lf_impl(qf, b));
 }
 
@@ -1517,7 +1517,7 @@ static f128_dw dw_div(f128_dw a, f128_dw b) {
 
 /* sqrt(a.hi + a.lo) for a positive double-word a. */
 static f128_dw dw_sqrt(f128_dw a) {
-    lf_float128 s = lf_f128_sqrt(a.hi);
+    lf_float128 s = _lfortran_f128_sqrt(a.hi);
     f128_dw p = two_prod(s, s);
     lf_float128 r = f_add(f_sub(f_sub(a.hi, p.hi), p.lo), a.lo);
     return fast_two_sum(s, f_div(r, f128_scale(s, 1)));
@@ -1600,7 +1600,7 @@ static f128_dw f128_expm1_dw(lf_float128 a) {
     return dw_add(dw_scale(m, n), dw_make(f_neg(f128_one()), zero));
 }
 
-lf_float128 lf_f128_exp(lf_float128 a) {
+lf_float128 _lfortran_f128_exp(lf_float128 a) {
     f128_parts p = f128_unpack(a);
     if (p.is_nan) return a;
     if (p.is_inf) return p.sign ? f128_make_zero(0) : a;
@@ -1608,18 +1608,18 @@ lf_float128 lf_f128_exp(lf_float128 a) {
     return f128_exp_dw(dw_make(a, f128_make_zero(0)));
 }
 
-lf_float128 lf_f128_expm1(lf_float128 a) {
+lf_float128 _lfortran_f128_expm1(lf_float128 a) {
     f128_parts p = f128_unpack(a);
     if (p.is_nan || p.is_zero) return a;
     if (p.is_inf) return p.sign ? f_neg(f128_one()) : a;
     double d = f_dbl(a);
     /* exp(a) > 2^144: the -1 does not change the rounding */
-    if (d > 100.0) return lf_f128_exp(a);
+    if (d > 100.0) return _lfortran_f128_exp(a);
     if (d < -80.0) return f_neg(f128_one());
     return f128_expm1_dw(a).hi;
 }
 
-lf_float128 lf_f128_exp2(lf_float128 a) {
+lf_float128 _lfortran_f128_exp2(lf_float128 a) {
     f128_parts p = f128_unpack(a);
     if (p.is_nan) return a;
     if (p.is_inf) return p.sign ? f128_make_zero(0) : a;
@@ -1693,19 +1693,19 @@ static int f128_log_special(lf_float128 a, lf_float128 *r) {
     return 0;
 }
 
-lf_float128 lf_f128_log(lf_float128 a) {
+lf_float128 _lfortran_f128_log(lf_float128 a) {
     lf_float128 r;
     if (f128_log_special(a, &r)) return r;
     return f128_log_dw(a).hi;
 }
 
-lf_float128 lf_f128_log2(lf_float128 a) {
+lf_float128 _lfortran_f128_log2(lf_float128 a) {
     lf_float128 r;
     if (f128_log_special(a, &r)) return r;
     return dw_mul(f128_log_dw(a), dw_from_bits(F128_LOG2E)).hi;
 }
 
-lf_float128 lf_f128_log10(lf_float128 a) {
+lf_float128 _lfortran_f128_log10(lf_float128 a) {
     lf_float128 r;
     if (f128_log_special(a, &r)) return r;
     return dw_mul(f128_log_dw(a), dw_from_bits(F128_LOG10E)).hi;
@@ -1734,14 +1734,14 @@ static int f128_integer_kind(f128_parts b) {
     return u128_bit(b.mant, frac_bits) ? 1 : 2;
 }
 
-lf_float128 lf_f128_pow(lf_float128 base, lf_float128 exp_v) {
+lf_float128 _lfortran_f128_pow(lf_float128 base, lf_float128 exp_v) {
     f128_parts pa = f128_unpack(base), pb = f128_unpack(exp_v);
     lf_float128 one = f128_one();
     if (pb.is_zero) return one;                       /* x^0 = 1 */
     if (f128_cmp_internal(base, one) == 0) return one;  /* 1^y = 1 */
     if (pa.is_nan || pb.is_nan) return f128_make_nan();
     if (pb.is_inf) {
-        int c = f128_cmp_internal(lf_f128_abs(base), one);
+        int c = f128_cmp_internal(_lfortran_f128_abs(base), one);
         if (c == 0) return one;                       /* (-1)^inf = 1 */
         return ((c < 0) == pb.sign) ? f128_make_inf(0) : f128_make_zero(0);
     }
@@ -1757,7 +1757,7 @@ lf_float128 lf_f128_pow(lf_float128 base, lf_float128 exp_v) {
     }
     if (pa.sign && ikind == 0) return f128_make_nan();  /* (-x)^y */
     int rsign = pa.sign && odd;
-    lf_float128 ax = lf_f128_abs(base);
+    lf_float128 ax = _lfortran_f128_abs(base);
     /* (-1)^y = +-1, also for the huge (even) y the large path below
      * would otherwise overflow. */
     if (f128_cmp_internal(ax, one) == 0) return f_sign(one, rsign);
@@ -1902,14 +1902,14 @@ static int f128_rem_pio2_large(f128_parts p, f128_dw *r) {
 /* x = n*pi/2 + r with |r| <= ~pi/4 for finite x. Returns n mod 4. */
 static int f128_rem_pio2(lf_float128 x, f128_dw *r) {
     f128_parts p = f128_unpack(x);
-    if (p.is_zero || f_dbl(lf_f128_abs(x)) <= 0.785398163397448) {
+    if (p.is_zero || f_dbl(_lfortran_f128_abs(x)) <= 0.785398163397448) {
         *r = dw_make(x, f128_make_zero(0));
         return 0;
     }
     if (p.exp >= 60) return f128_rem_pio2_large(p, r);
     /* Cody-Waite with pi/2 = PIO2_1 + PIO2_2 + PIO2_3 (339 bits) */
     lf_float128 q = f_mul(x, f128_bits(F128_TWO_OVER_PI));
-    int64_t n = __fixtfdi_lf_impl(lf_f128_floor(f_add(q, f128_half())));
+    int64_t n = __fixtfdi_lf_impl(_lfortran_f128_floor(f_add(q, f128_half())));
     lf_float128 nf = f_int(n);
     f128_dw p1 = two_prod(nf, f128_bits(F128_PIO2_1));
     f128_dw p2 = two_prod(nf, f128_bits(F128_PIO2_2));
@@ -1923,7 +1923,7 @@ static int f128_rem_pio2(lf_float128 x, f128_dw *r) {
     return (int)(n & 3);
 }
 
-lf_float128 lf_f128_sin(lf_float128 a) {
+lf_float128 _lfortran_f128_sin(lf_float128 a) {
     f128_parts p = f128_unpack(a);
     if (p.is_nan || p.is_inf) return f128_make_nan();
     if (p.is_zero) return a;
@@ -1936,7 +1936,7 @@ lf_float128 lf_f128_sin(lf_float128 a) {
     }
 }
 
-lf_float128 lf_f128_cos(lf_float128 a) {
+lf_float128 _lfortran_f128_cos(lf_float128 a) {
     f128_parts p = f128_unpack(a);
     if (p.is_nan || p.is_inf) return f128_make_nan();
     if (p.is_zero) return f128_one();
@@ -1957,7 +1957,7 @@ static lf_float128 f128_tan_reduced(int n, f128_dw r) {
     return dw_div(s, c).hi;
 }
 
-lf_float128 lf_f128_tan(lf_float128 a) {
+lf_float128 _lfortran_f128_tan(lf_float128 a) {
     f128_parts p = f128_unpack(a);
     if (p.is_nan || p.is_inf) return f128_make_nan();
     if (p.is_zero) return a;
@@ -2031,15 +2031,15 @@ static f128_dw f128_atan_dw(lf_float128 a) {
     if (p.is_inf) {
         r = f128_pio2_dw();
     } else if (p.exp < -57) {
-        r = dw_make(lf_f128_abs(a), f128_make_zero(0));  /* atan(x) = x */
+        r = dw_make(_lfortran_f128_abs(a), f128_make_zero(0));  /* atan(x) = x */
     } else {
-        r = f128_atan2_pos(dw_make(lf_f128_abs(a), f128_make_zero(0)),
+        r = f128_atan2_pos(dw_make(_lfortran_f128_abs(a), f128_make_zero(0)),
                            dw_make(f128_one(), f128_make_zero(0)));
     }
     return p.sign ? dw_neg(r) : r;
 }
 
-lf_float128 lf_f128_atan(lf_float128 a) {
+lf_float128 _lfortran_f128_atan(lf_float128 a) {
     f128_parts p = f128_unpack(a);
     if (p.is_nan || p.is_zero) return a;
     return f128_atan_dw(a).hi;
@@ -2066,14 +2066,14 @@ static f128_dw f128_atan2_dw(lf_float128 y, lf_float128 x) {
         r = f128_pio2_dw();
     } else {
         lf_float128 zero = f128_make_zero(0);
-        r = f128_atan2_pos(dw_make(lf_f128_abs(y), zero),
-                           dw_make(lf_f128_abs(x), zero));
+        r = f128_atan2_pos(dw_make(_lfortran_f128_abs(y), zero),
+                           dw_make(_lfortran_f128_abs(x), zero));
         if (px.sign) r = dw_add(f128_pi_dw(), dw_neg(r));
     }
     return py.sign ? dw_neg(r) : r;
 }
 
-lf_float128 lf_f128_atan2(lf_float128 y, lf_float128 x) {
+lf_float128 _lfortran_f128_atan2(lf_float128 y, lf_float128 x) {
     if (f128_is_nan(x) || f128_is_nan(y)) return f128_make_nan();
     return f128_atan2_dw(y, x).hi;
 }
@@ -2081,7 +2081,7 @@ lf_float128 lf_f128_atan2(lf_float128 y, lf_float128 x) {
 /* 1 - a^2 as a double-word, for |a| < 1 */
 static f128_dw f128_one_minus_sq(lf_float128 a) {
     lf_float128 one = f128_one();
-    lf_float128 ax = lf_f128_abs(a);
+    lf_float128 ax = _lfortran_f128_abs(a);
     if (f128_cmp_internal(ax, f128_half()) >= 0) {
         /* (1 - |a|) * (1 + |a|), where 1 - |a| is exact */
         lf_float128 d = f_sub(one, ax);
@@ -2098,11 +2098,11 @@ static f128_dw f128_asin_dw(lf_float128 a) {
     lf_float128 zero = f128_make_zero(0);
     f128_dw r;
     if (p.exp < -57) return dw_make(a, zero);   /* asin(x) = x */
-    if (f128_cmp_internal(lf_f128_abs(a), f128_one()) == 0) {
+    if (f128_cmp_internal(_lfortran_f128_abs(a), f128_one()) == 0) {
         r = f128_pio2_dw();
     } else {
         f128_dw s = dw_sqrt(f128_one_minus_sq(a));
-        r = f128_atan2_pos(dw_make(lf_f128_abs(a), zero), s);
+        r = f128_atan2_pos(dw_make(_lfortran_f128_abs(a), zero), s);
     }
     return p.sign ? dw_neg(r) : r;
 }
@@ -2112,26 +2112,26 @@ static f128_dw f128_acos_dw(lf_float128 a) {
     f128_parts p = f128_unpack(a);
     lf_float128 zero = f128_make_zero(0);
     f128_dw r;
-    if (f128_cmp_internal(lf_f128_abs(a), f128_one()) == 0) {
+    if (f128_cmp_internal(_lfortran_f128_abs(a), f128_one()) == 0) {
         r = dw_make(zero, zero);
     } else {
         f128_dw s = dw_sqrt(f128_one_minus_sq(a));
-        r = f128_atan2_pos(s, dw_make(lf_f128_abs(a), zero));
+        r = f128_atan2_pos(s, dw_make(_lfortran_f128_abs(a), zero));
     }
     return p.sign ? dw_add(f128_pi_dw(), dw_neg(r)) : r;
 }
 
-lf_float128 lf_f128_asin(lf_float128 a) {
+lf_float128 _lfortran_f128_asin(lf_float128 a) {
     f128_parts p = f128_unpack(a);
     if (p.is_nan || p.is_zero) return a;
-    if (f128_cmp_internal(lf_f128_abs(a), f128_one()) > 0) return f128_make_nan();
+    if (f128_cmp_internal(_lfortran_f128_abs(a), f128_one()) > 0) return f128_make_nan();
     return f128_asin_dw(a).hi;
 }
 
-lf_float128 lf_f128_acos(lf_float128 a) {
+lf_float128 _lfortran_f128_acos(lf_float128 a) {
     f128_parts p = f128_unpack(a);
     if (p.is_nan) return a;
-    if (f128_cmp_internal(lf_f128_abs(a), f128_one()) > 0) return f128_make_nan();
+    if (f128_cmp_internal(_lfortran_f128_abs(a), f128_one()) > 0) return f128_make_nan();
     return f128_acos_dw(a).hi;
 }
 
@@ -2159,11 +2159,11 @@ static lf_float128 f128_mod360_large(f128_parts p) {
  * n mod 4. */
 static int f128_rem_90(lf_float128 a, lf_float128 *r) {
     f128_parts p = f128_unpack(a);
-    lf_float128 ax = lf_f128_abs(a);
+    lf_float128 ax = _lfortran_f128_abs(a);
     if (p.is_zero) { *r = ax; return 0; }
     if (p.exp >= 62) ax = f128_mod360_large(p);
     lf_float128 ninety = f_int(90);
-    int64_t n = __fixtfdi_lf_impl(lf_f128_floor(f_add(f_div(ax, ninety),
+    int64_t n = __fixtfdi_lf_impl(_lfortran_f128_floor(f_add(f_div(ax, ninety),
                                                       f128_half())));
     *r = f_sub(ax, f_mul(f_int(n), ninety));   /* exact */
     return (int)(n & 3);
@@ -2174,7 +2174,7 @@ static f128_dw f128_deg_to_rad(lf_float128 r) {
     return dw_mul_q(dw_from_bits(F128_D2R), r);
 }
 
-lf_float128 lf_f128_sind(lf_float128 a) {
+lf_float128 _lfortran_f128_sind(lf_float128 a) {
     f128_parts p = f128_unpack(a);
     if (p.is_nan || p.is_inf) return f128_make_nan();
     if (p.is_zero) return a;
@@ -2191,7 +2191,7 @@ lf_float128 lf_f128_sind(lf_float128 a) {
     return f_sign(s, p.sign);
 }
 
-lf_float128 lf_f128_cosd(lf_float128 a) {
+lf_float128 _lfortran_f128_cosd(lf_float128 a) {
     f128_parts p = f128_unpack(a);
     if (p.is_nan || p.is_inf) return f128_make_nan();
     lf_float128 rd;
@@ -2207,7 +2207,7 @@ lf_float128 lf_f128_cosd(lf_float128 a) {
     }
 }
 
-lf_float128 lf_f128_tand(lf_float128 a) {
+lf_float128 _lfortran_f128_tand(lf_float128 a) {
     f128_parts p = f128_unpack(a);
     if (p.is_nan || p.is_inf) return f128_make_nan();
     if (p.is_zero) return a;
@@ -2222,27 +2222,27 @@ static lf_float128 f128_rad_to_deg(f128_dw r) {
     return dw_mul(r, dw_from_bits(F128_R2D)).hi;
 }
 
-lf_float128 lf_f128_asind(lf_float128 a) {
+lf_float128 _lfortran_f128_asind(lf_float128 a) {
     f128_parts p = f128_unpack(a);
     if (p.is_nan || p.is_zero) return a;
-    if (f128_cmp_internal(lf_f128_abs(a), f128_one()) > 0) return f128_make_nan();
+    if (f128_cmp_internal(_lfortran_f128_abs(a), f128_one()) > 0) return f128_make_nan();
     return f128_rad_to_deg(f128_asin_dw(a));
 }
 
-lf_float128 lf_f128_acosd(lf_float128 a) {
+lf_float128 _lfortran_f128_acosd(lf_float128 a) {
     f128_parts p = f128_unpack(a);
     if (p.is_nan) return a;
-    if (f128_cmp_internal(lf_f128_abs(a), f128_one()) > 0) return f128_make_nan();
+    if (f128_cmp_internal(_lfortran_f128_abs(a), f128_one()) > 0) return f128_make_nan();
     return f128_rad_to_deg(f128_acos_dw(a));
 }
 
-lf_float128 lf_f128_atand(lf_float128 a) {
+lf_float128 _lfortran_f128_atand(lf_float128 a) {
     f128_parts p = f128_unpack(a);
     if (p.is_nan || p.is_zero) return a;
     return f128_rad_to_deg(f128_atan_dw(a));
 }
 
-lf_float128 lf_f128_atan2d(lf_float128 y, lf_float128 x) {
+lf_float128 _lfortran_f128_atan2d(lf_float128 y, lf_float128 x) {
     if (f128_is_nan(x) || f128_is_nan(y)) return f128_make_nan();
     f128_dw r = f128_atan2_dw(y, x);
     if (f128_is_zero(r.hi)) return r.hi;
@@ -2250,7 +2250,7 @@ lf_float128 lf_f128_atan2d(lf_float128 y, lf_float128 x) {
 }
 
 /* atan2(y, x)/pi (Fortran 2023 atan2pi) */
-lf_float128 lf_f128_atan2pi(lf_float128 y, lf_float128 x) {
+lf_float128 _lfortran_f128_atan2pi(lf_float128 y, lf_float128 x) {
     if (f128_is_nan(x) || f128_is_nan(y)) return f128_make_nan();
     f128_dw r = f128_atan2_dw(y, x);
     if (f128_is_zero(r.hi)) return r.hi;
@@ -2261,15 +2261,15 @@ lf_float128 lf_f128_atan2pi(lf_float128 y, lf_float128 x) {
  * n mod 4. */
 static int f128_rem_half(lf_float128 a, lf_float128 *r) {
     f128_parts p = f128_unpack(a);
-    lf_float128 ax = lf_f128_abs(a);
+    lf_float128 ax = _lfortran_f128_abs(a);
     /* 2^113 and above are even integers */
     if (p.is_zero || p.exp >= 113) { *r = f128_make_zero(0); return 0; }
     /* ax mod 2, exact */
-    ax = f_sub(ax, f128_scale(lf_f128_floor(f128_scale(ax, -1)), 1));
+    ax = f_sub(ax, f128_scale(_lfortran_f128_floor(f128_scale(ax, -1)), 1));
     /* 2*ax rounded to nearest, exactly: 2*ax + 1/2 would round, e.g. to a
      * tie for ax just below 1/4. */
     lf_float128 t = f128_scale(ax, 1);
-    lf_float128 q = lf_f128_floor(t);
+    lf_float128 q = _lfortran_f128_floor(t);
     if (f128_cmp_internal(f_sub(t, q), f128_half()) >= 0) {
         q = f_add(q, f128_one());
     }
@@ -2283,7 +2283,7 @@ static f128_dw f128_halfrev_to_rad(lf_float128 r) {
     return dw_mul_q(f128_pi_dw(), r);
 }
 
-lf_float128 lf_f128_sinpi(lf_float128 a) {
+lf_float128 _lfortran_f128_sinpi(lf_float128 a) {
     f128_parts p = f128_unpack(a);
     if (p.is_nan || p.is_inf) return f128_make_nan();
     if (p.is_zero) return a;
@@ -2302,7 +2302,7 @@ lf_float128 lf_f128_sinpi(lf_float128 a) {
     return f_sign(s, p.sign);
 }
 
-lf_float128 lf_f128_cospi(lf_float128 a) {
+lf_float128 _lfortran_f128_cospi(lf_float128 a) {
     f128_parts p = f128_unpack(a);
     if (p.is_nan || p.is_inf) return f128_make_nan();
     lf_float128 rh;
@@ -2318,7 +2318,7 @@ lf_float128 lf_f128_cospi(lf_float128 a) {
     }
 }
 
-lf_float128 lf_f128_tanpi(lf_float128 a) {
+lf_float128 _lfortran_f128_tanpi(lf_float128 a) {
     f128_parts p = f128_unpack(a);
     if (p.is_nan || p.is_inf) return f128_make_nan();
     if (p.is_zero) return a;
@@ -2332,7 +2332,7 @@ lf_float128 lf_f128_tanpi(lf_float128 a) {
         return f128_make_zero(p.sign ^ (n == 2));
     }
     /* tan(pi*(k/2 + 1/4)) is exactly +-1. */
-    if (f128_cmp_internal(lf_f128_abs(rh), f128_scale(f128_half(), -1)) == 0) {
+    if (f128_cmp_internal(_lfortran_f128_abs(rh), f128_scale(f128_half(), -1)) == 0) {
         return f_sign(f128_one(), p.sign ^ f128_unpack(rh).sign ^ (n & 1));
     }
     return f_sign(f128_tan_reduced(n, f128_halfrev_to_rad(rh)), p.sign);
@@ -2343,21 +2343,21 @@ static lf_float128 f128_rad_to_halfrev(f128_dw r) {
     return dw_div(r, f128_pi_dw()).hi;
 }
 
-lf_float128 lf_f128_asinpi(lf_float128 a) {
+lf_float128 _lfortran_f128_asinpi(lf_float128 a) {
     f128_parts p = f128_unpack(a);
     if (p.is_nan || p.is_zero) return a;
-    if (f128_cmp_internal(lf_f128_abs(a), f128_one()) > 0) return f128_make_nan();
+    if (f128_cmp_internal(_lfortran_f128_abs(a), f128_one()) > 0) return f128_make_nan();
     return f128_rad_to_halfrev(f128_asin_dw(a));
 }
 
-lf_float128 lf_f128_acospi(lf_float128 a) {
+lf_float128 _lfortran_f128_acospi(lf_float128 a) {
     f128_parts p = f128_unpack(a);
     if (p.is_nan) return a;
-    if (f128_cmp_internal(lf_f128_abs(a), f128_one()) > 0) return f128_make_nan();
+    if (f128_cmp_internal(_lfortran_f128_abs(a), f128_one()) > 0) return f128_make_nan();
     return f128_rad_to_halfrev(f128_acos_dw(a));
 }
 
-lf_float128 lf_f128_atanpi(lf_float128 a) {
+lf_float128 _lfortran_f128_atanpi(lf_float128 a) {
     f128_parts p = f128_unpack(a);
     if (p.is_nan || p.is_zero) return a;
     return f128_rad_to_halfrev(f128_atan_dw(a));
@@ -2367,11 +2367,11 @@ lf_float128 lf_f128_atanpi(lf_float128 a) {
  * M. Math: sinh, cosh, tanh, asinh, acosh, atanh
  * ======================================================================== */
 
-lf_float128 lf_f128_sinh(lf_float128 a) {
+lf_float128 _lfortran_f128_sinh(lf_float128 a) {
     f128_parts p = f128_unpack(a);
     if (p.is_nan || p.is_inf || p.is_zero) return a;
     if (p.exp < -57) return a;              /* sinh(x) = x */
-    lf_float128 ax = lf_f128_abs(a), zero = f128_make_zero(0), r;
+    lf_float128 ax = _lfortran_f128_abs(a), zero = f128_make_zero(0), r;
     double d = f_dbl(ax);
     if (d < 50.0) {
         /* t = expm1(|x|): sinh = (t + t/(t+1))/2 */
@@ -2389,11 +2389,11 @@ lf_float128 lf_f128_sinh(lf_float128 a) {
     return f_sign(r, p.sign);
 }
 
-lf_float128 lf_f128_cosh(lf_float128 a) {
+lf_float128 _lfortran_f128_cosh(lf_float128 a) {
     f128_parts p = f128_unpack(a);
     if (p.is_nan) return a;
     if (p.is_inf) return f128_make_inf(0);
-    lf_float128 ax = lf_f128_abs(a), one = f128_one(), zero = f128_make_zero(0);
+    lf_float128 ax = _lfortran_f128_abs(a), one = f128_one(), zero = f128_make_zero(0);
     if (p.is_zero || p.exp < -57) return one;
     double d = f_dbl(ax);
     if (d > 11358.0) return f128_make_inf(0);
@@ -2407,13 +2407,13 @@ lf_float128 lf_f128_cosh(lf_float128 a) {
     return f128_scale(r.hi, -1);
 }
 
-lf_float128 lf_f128_tanh(lf_float128 a) {
+lf_float128 _lfortran_f128_tanh(lf_float128 a) {
     f128_parts p = f128_unpack(a);
     lf_float128 one = f128_one(), r;
     if (p.is_nan || p.is_zero) return a;
     if (p.is_inf) return f_sign(one, p.sign);
     if (p.exp < -57) return a;              /* tanh(x) = x */
-    lf_float128 ax = lf_f128_abs(a);
+    lf_float128 ax = _lfortran_f128_abs(a);
     if (f_dbl(ax) > 40.0) {
         /* 1 - tanh(x) < 2^-114 */
         r = one;
@@ -2425,11 +2425,11 @@ lf_float128 lf_f128_tanh(lf_float128 a) {
     return f_sign(r, p.sign);
 }
 
-lf_float128 lf_f128_asinh(lf_float128 a) {
+lf_float128 _lfortran_f128_asinh(lf_float128 a) {
     f128_parts p = f128_unpack(a);
     if (p.is_nan || p.is_inf || p.is_zero) return a;
     if (p.exp < -57) return a;              /* asinh(x) = x */
-    lf_float128 ax = lf_f128_abs(a), zero = f128_make_zero(0);
+    lf_float128 ax = _lfortran_f128_abs(a), zero = f128_make_zero(0);
     f128_dw one = dw_make(f128_one(), zero), r;
     if (p.exp > 66) {
         /* log(2|x|), the next term 1/(4x^2) is below 2^-136 */
@@ -2450,7 +2450,7 @@ lf_float128 lf_f128_asinh(lf_float128 a) {
     return f_sign(r.hi, p.sign);
 }
 
-lf_float128 lf_f128_acosh(lf_float128 a) {
+lf_float128 _lfortran_f128_acosh(lf_float128 a) {
     f128_parts p = f128_unpack(a);
     lf_float128 zero = f128_make_zero(0);
     f128_dw one = dw_make(f128_one(), zero);
@@ -2477,11 +2477,11 @@ lf_float128 lf_f128_acosh(lf_float128 a) {
     return f128_log1p_dw(dw_add(dw_make(t, zero), s)).hi;
 }
 
-lf_float128 lf_f128_atanh(lf_float128 a) {
+lf_float128 _lfortran_f128_atanh(lf_float128 a) {
     f128_parts p = f128_unpack(a);
     lf_float128 one = f128_one();
     if (p.is_nan || p.is_zero) return a;
-    lf_float128 ax = lf_f128_abs(a);
+    lf_float128 ax = _lfortran_f128_abs(a);
     int c = f128_cmp_internal(ax, one);
     if (c > 0) return f128_make_nan();
     if (c == 0) return f128_make_inf(p.sign);
@@ -2553,11 +2553,11 @@ static f128_dw f128_erfc_fraction_dw(lf_float128 a) {
     return dw_scale(dw_div(dw_mul(c, m), td), e);
 }
 
-lf_float128 lf_f128_erf(lf_float128 a) {
+lf_float128 _lfortran_f128_erf(lf_float128 a) {
     f128_parts p = f128_unpack(a);
     lf_float128 one = f128_one();
     if (p.is_nan || p.is_zero) return a;
-    lf_float128 ax = lf_f128_abs(a);
+    lf_float128 ax = _lfortran_f128_abs(a);
     lf_float128 r;
     if (p.exp < -57) {
         /* 2x/sqrt(pi) (1 - x^2/3 + ...); x^4/10 < 2^-228. x is scaled
@@ -2584,12 +2584,12 @@ lf_float128 lf_f128_erf(lf_float128 a) {
     return f_sign(r, p.sign);
 }
 
-lf_float128 lf_f128_erfc(lf_float128 a) {
+lf_float128 _lfortran_f128_erfc(lf_float128 a) {
     f128_parts p = f128_unpack(a);
     lf_float128 zero = f128_make_zero(0);
     if (p.is_nan) return a;
     if (p.is_zero) return f128_one();
-    lf_float128 ax = lf_f128_abs(a);
+    lf_float128 ax = _lfortran_f128_abs(a);
     f128_dw r;
     if (f128_cmp_internal(ax, f_int(2)) < 0) {
         /* 1 - erf(x) */
@@ -2625,7 +2625,7 @@ static int f128_is_nonpos_int(lf_float128 x) {
     f128_parts p = f128_unpack(x);
     if (p.is_nan || p.is_inf) return 0;
     if (f128_cmp_internal(x, f128_make_zero(0)) > 0) return 0;
-    return f128_cmp_internal(x, lf_f128_floor(x)) == 0;
+    return f128_cmp_internal(x, _lfortran_f128_floor(x)) == 0;
 }
 
 /* 1 and n_out set when x is a positive integer. Values above 1e6 are
@@ -2634,7 +2634,7 @@ static int f128_is_nonpos_int(lf_float128 x) {
 static int f128_positive_int(lf_float128 x, int64_t *n_out) {
     f128_parts p = f128_unpack(x);
     if (p.is_nan || p.is_inf || p.sign || p.is_zero) return 0;
-    if (f128_cmp_internal(x, lf_f128_floor(x)) != 0) return 0;
+    if (f128_cmp_internal(x, _lfortran_f128_floor(x)) != 0) return 0;
     if (f128_cmp_internal(x, f_int(1000000)) > 0) {
         *n_out = 1000001;
         return 1;
@@ -2953,7 +2953,7 @@ static f128_dw f128_log_gamma_near_zero_dw(lf_float128 x,
 static f128_dw f128_log_gamma_neg_dw(lf_float128 x, int *neg) {
     /* x = m + r with m the nearest integer, so that r is exact and
      * sin(πx) = (-1)^m sin(πr), |r| <= 1/2. */
-    lf_float128 m = lf_f128_floor(f_add(x, f128_half()));
+    lf_float128 m = _lfortran_f128_floor(f_add(x, f128_half()));
     lf_float128 r = f_sub(x, m);
     f128_parts pm = f128_unpack(m);
     int m_odd = !pm.is_zero && f128_integer_kind(pm) == 1;
@@ -2973,12 +2973,12 @@ static f128_dw f128_log_gamma_neg_dw(lf_float128 x, int *neg) {
     }
     /* log|Γ(x)| = log(π / |sin(πx)|) - log Γ(1 - x) */
     f128_dw q = dw_div(dw_from_bits(F128_PI),
-                       f128_sinpi_dw(lf_f128_abs(r)));
+                       f128_sinpi_dw(_lfortran_f128_abs(r)));
     f128_dw l = f128_log_gamma_dw(two_sum(f128_one(), f_neg(x)));
     return dw_add(f128_log_dw2(q), dw_neg(l));
 }
 
-lf_float128 lf_f128_lgamma(lf_float128 x) {
+lf_float128 _lfortran_f128_lgamma(lf_float128 x) {
     f128_parts p = f128_unpack(x);
     if (p.is_nan) return f128_make_nan();
     /* log Γ has poles at 0 and the negative integers, and tends to +Inf as
@@ -2987,10 +2987,10 @@ lf_float128 lf_f128_lgamma(lf_float128 x) {
     int64_t n_int = 0;
     lf_float128 fac;
     if (f128_positive_int(x, &n_int) && f128_factorial_exact(n_int, &fac)) {
-        return lf_f128_log(fac);
+        return _lfortran_f128_log(fac);
     }
     /* log|Γ(x)| = -log|x| - γ x + O(x^2) */
-    if (fabs(f_dbl(x)) < 7.5e-37) return f_neg(lf_f128_log(lf_f128_abs(x)));
+    if (fabs(f_dbl(x)) < 7.5e-37) return f_neg(_lfortran_f128_log(_lfortran_f128_abs(x)));
     if (p.sign) {
         int neg;
         return f128_log_gamma_neg_dw(x, &neg).hi;
@@ -2998,7 +2998,7 @@ lf_float128 lf_f128_lgamma(lf_float128 x) {
     return f128_log_gamma_dw(dw_make(x, f128_make_zero(0))).hi;
 }
 
-lf_float128 lf_f128_tgamma(lf_float128 x) {
+lf_float128 _lfortran_f128_tgamma(lf_float128 x) {
     f128_parts p = f128_unpack(x);
     if (p.is_nan) return x;
     if (p.is_inf) return p.sign ? f128_make_nan() : f128_make_inf(0);
@@ -3020,17 +3020,17 @@ lf_float128 lf_f128_tgamma(lf_float128 x) {
     return f128_exp_dw(f128_log_gamma_dw(dw_make(x, f128_make_zero(0))));
 }
 
-lf_float128 lf_f128_hypot(lf_float128 x, lf_float128 y) {
+lf_float128 _lfortran_f128_hypot(lf_float128 x, lf_float128 y) {
     if (f128_is_nan(x) || f128_is_nan(y)) return f128_make_nan();
     if (f128_is_inf(x) || f128_is_inf(y)) return f128_make_inf(0);
-    lf_float128 ax = lf_f128_abs(x);
-    lf_float128 ay = lf_f128_abs(y);
+    lf_float128 ax = _lfortran_f128_abs(x);
+    lf_float128 ay = _lfortran_f128_abs(y);
     if (f128_cmp_internal(ax, ay) < 0) {
         lf_float128 t = ax; ax = ay; ay = t;
     }
     if (f128_is_zero(ax)) return f128_make_zero(0);
     lf_float128 r = f_div(ay, ax);
-    return f_mul(ax, lf_f128_sqrt(f_add(f128_one(), f_mul(r, r))));
+    return f_mul(ax, _lfortran_f128_sqrt(f_add(f128_one(), f_mul(r, r))));
 }
 
 static int f128_mag_exp(lf_float128 a) {
@@ -3060,15 +3060,15 @@ static lf_float128 f128_bessel_j_series(int n, lf_float128 ax) {
     lf_float128 sum = term;
     lf_float128 half2 = f_mul(half, half);
     lf_float128 prev = term;
-    lf_float128 eps = lf_float128_from_str("1e-40");
+    lf_float128 eps = _lfortran_float128_from_str("1e-40");
     for (int k = 1; k < 4000; k++) {
         term = f_neg(f_div(f_mul(term, half2),
             f_mul(f_int(k), f_int((int64_t)n + k))));
         sum = f_add(sum, term);
-        lf_float128 at = lf_f128_abs(term);
-        int decreasing = f128_cmp_internal(at, lf_f128_abs(prev)) < 0;
+        lf_float128 at = _lfortran_f128_abs(term);
+        int decreasing = f128_cmp_internal(at, _lfortran_f128_abs(prev)) < 0;
         if (decreasing && f128_cmp_internal(at,
-                f_mul(lf_f128_abs(sum), eps)) < 0) break;
+                f_mul(_lfortran_f128_abs(sum), eps)) < 0) break;
         if (f128_is_zero(term)) break;
         prev = term;
     }
@@ -3119,7 +3119,7 @@ static int f128_jn_miller(int n, lf_float128 ax, lf_float128 *out) {
     return 1;
 }
 
-int lf_f128_jn_try(int n, lf_float128 x, lf_float128 *out) {
+int _lfortran_f128_jn_try(int n, lf_float128 x, lf_float128 *out) {
     f128_parts p = f128_unpack(x);
     if (p.is_nan || p.is_inf) {
         *out = f128_make_nan();
@@ -3135,7 +3135,7 @@ int lf_f128_jn_try(int n, lf_float128 x, lf_float128 *out) {
         if (n & 1) flip ^= 1;
     }
     if (p.sign && (n & 1)) flip ^= 1;
-    lf_float128 ax = lf_f128_abs(x);
+    lf_float128 ax = _lfortran_f128_abs(x);
     lf_float128 r;
     if (f128_is_zero(ax)) {
         r = (n == 0) ? f128_one() : f128_make_zero(0);
@@ -3148,16 +3148,16 @@ int lf_f128_jn_try(int n, lf_float128 x, lf_float128 *out) {
     return 1;
 }
 
-lf_float128 lf_f128_jn(int n, lf_float128 x) {
+lf_float128 _lfortran_f128_jn(int n, lf_float128 x) {
     /* Y0's series calls this only for x <= 40, which Miller handles.
        A failed try is not a Bessel value, so it is not returned as one. */
     lf_float128 out;
-    if (!lf_f128_jn_try(n, x, &out)) return f128_make_nan();
+    if (!_lfortran_f128_jn_try(n, x, &out)) return f128_make_nan();
     return out;
 }
 
-lf_float128 lf_f128_j0(lf_float128 x) { return lf_f128_jn(0, x); }
-lf_float128 lf_f128_j1(lf_float128 x) { return lf_f128_jn(1, x); }
+lf_float128 _lfortran_f128_j0(lf_float128 x) { return _lfortran_f128_jn(0, x); }
+lf_float128 _lfortran_f128_j1(lf_float128 x) { return _lfortran_f128_jn(1, x); }
 
 /* Hankel expansion of Y0 and Y1 (DLMF 10.17). Accurate for x > 40; below
  * that the truncated series is short of binary128. */
@@ -3197,14 +3197,14 @@ static lf_float128 f128_y01_hankel(int order, lf_float128 x) {
     }
     P = bestP;
     Q = bestQ;
-    lf_float128 s = lf_f128_sin(x);
-    lf_float128 c = lf_f128_cos(x);
-    lf_float128 inv_sqrt2 = f_div(f128_one(), lf_f128_sqrt(f128_two()));
+    lf_float128 s = _lfortran_f128_sin(x);
+    lf_float128 c = _lfortran_f128_cos(x);
+    lf_float128 inv_sqrt2 = f_div(f128_one(), _lfortran_f128_sqrt(f128_two()));
     lf_float128 sinw = f_mul(f_sub(s, c), inv_sqrt2);
     lf_float128 cosw = f_mul(f_add(s, c), inv_sqrt2);
-    lf_float128 pi = lf_float128_from_str(
+    lf_float128 pi = _lfortran_float128_from_str(
         "3.14159265358979323846264338327950288");
-    lf_float128 amp = lf_f128_sqrt(f_div(f128_two(), f_mul(pi, x)));
+    lf_float128 amp = _lfortran_f128_sqrt(f_div(f128_two(), f_mul(pi, x)));
     if (order == 1) {
         /* sin(x - 3pi/4) = -cosw and cos(x - 3pi/4) = sinw. */
         return f_mul(amp, f_sub(f_mul(sinw, Q), f_mul(cosw, P)));
@@ -3215,11 +3215,11 @@ static lf_float128 f128_y01_hankel(int order, lf_float128 x) {
 /* Y0 power series, accumulated as a double-word so the exp(|x|)
  * intermediate terms do not wipe the sum for moderate x. */
 static lf_float128 f128_y0_series(lf_float128 x) {
-    lf_float128 pi = lf_float128_from_str(
+    lf_float128 pi = _lfortran_float128_from_str(
         "3.14159265358979323846264338327950288");
-    f128_dw gamma_e = dw_make(lf_float128_from_str(
+    f128_dw gamma_e = dw_make(_lfortran_float128_from_str(
         "0.577215664901532860606512090082402431"), f128_make_zero(0));
-    f128_dw j0 = dw_make(lf_f128_j0(x), f128_make_zero(0));
+    f128_dw j0 = dw_make(_lfortran_f128_j0(x), f128_make_zero(0));
     f128_dw ln = f128_log_dw(f128_scale(x, -1));
     f128_dw ln_j0 = dw_mul(ln, j0);
     f128_dw sum = dw_make(f128_make_zero(0), f128_make_zero(0));
@@ -3249,7 +3249,7 @@ static lf_float128 f128_y0_series(lf_float128 x) {
     return dw_mul_q(total, f_div(f128_two(), pi)).hi;
 }
 
-lf_float128 lf_f128_y0(lf_float128 x) {
+lf_float128 _lfortran_f128_y0(lf_float128 x) {
     f128_parts p = f128_unpack(x);
     if (p.is_nan || p.sign) return f128_make_nan();
     if (p.is_zero) return f128_make_inf(1);
@@ -3264,14 +3264,14 @@ lf_float128 lf_f128_y0(lf_float128 x) {
  * Y1(x) = (2/pi) (ln(x/2) J1(x) - 1/x
  *         - 1/2 sum (-1)^k (H_k + H_{k+1} - 2 gamma) (x/2)^(2k+1) / (k! (k+1)!)) */
 static lf_float128 f128_y1_series(lf_float128 x) {
-    lf_float128 pi = lf_float128_from_str(
+    lf_float128 pi = _lfortran_float128_from_str(
         "3.14159265358979323846264338327950288");
-    f128_dw gamma_e = dw_make(lf_float128_from_str(
+    f128_dw gamma_e = dw_make(_lfortran_float128_from_str(
         "0.577215664901532860606512090082402431"), f128_make_zero(0));
     f128_dw two_gamma = dw_add(gamma_e, gamma_e);
     lf_float128 half = f128_scale(x, -1);
     f128_dw ln_j1 = dw_mul(f128_log_dw(half),
-        dw_make(lf_f128_j1(x), f128_make_zero(0)));
+        dw_make(_lfortran_f128_j1(x), f128_make_zero(0)));
     f128_dw half2 = two_prod(half, half);
     f128_dw sum = dw_make(f128_make_zero(0), f128_make_zero(0));
     f128_dw term = dw_make(half, f128_make_zero(0));
@@ -3304,7 +3304,7 @@ static lf_float128 f128_y1_series(lf_float128 x) {
     return dw_mul_q(total, f_div(f128_two(), pi)).hi;
 }
 
-lf_float128 lf_f128_y1(lf_float128 x) {
+lf_float128 _lfortran_f128_y1(lf_float128 x) {
     f128_parts p = f128_unpack(x);
     if (p.is_nan) return f128_make_nan();
     if (p.is_zero) return f128_make_inf(1);
@@ -3315,7 +3315,7 @@ lf_float128 lf_f128_y1(lf_float128 x) {
 }
 
 /* Y_n by upward recurrence from Y0 and Y1, which is stable for Y. */
-lf_float128 lf_f128_yn(int n, lf_float128 x) {
+lf_float128 _lfortran_f128_yn(int n, lf_float128 x) {
     f128_parts p = f128_unpack(x);
     if (p.is_nan) return f128_make_nan();
     int flip = 0;
@@ -3327,9 +3327,9 @@ lf_float128 lf_f128_yn(int n, lf_float128 x) {
     if (p.is_zero) return f128_make_inf(flip ? 0 : 1);
     if (p.sign) return f128_make_nan();
     if (p.is_inf) return f128_make_zero(0);
-    lf_float128 y_prev = lf_f128_y0(x);
+    lf_float128 y_prev = _lfortran_f128_y0(x);
     if (n == 0) return y_prev;
-    lf_float128 y_curr = lf_f128_y1(x);
+    lf_float128 y_curr = _lfortran_f128_y1(x);
     lf_float128 two_over = f_div(f128_two(), x);
     for (int k = 1; k < n; k++) {
         if (f128_is_inf(y_curr)) break;
@@ -3341,11 +3341,11 @@ lf_float128 lf_f128_yn(int n, lf_float128 x) {
     return flip ? f_neg(y_curr) : y_curr;
 }
 
-lf_float128 lf_f128_erfc_scaled(lf_float128 a) {
+lf_float128 _lfortran_f128_erfc_scaled(lf_float128 a) {
     f128_parts p = f128_unpack(a);
     if (p.is_nan) return a;
     if (p.is_inf) return p.sign ? f128_make_inf(0) : f128_make_zero(0);
-    lf_float128 ax = lf_f128_abs(a);
+    lf_float128 ax = _lfortran_f128_abs(a);
     if (!p.sign && f128_cmp_internal(ax, f_int(2)) >= 0) {
         /* erfc(x) = exp(-x^2) / (sqrt(π) t), so the scaled value is 1/(sqrt(π) t). */
         lf_float128 t = ax;
@@ -3353,18 +3353,18 @@ lf_float128 lf_f128_erfc_scaled(lf_float128 a) {
             lf_float128 c = f128_scale(f_int(k), -1);
             t = f_add(ax, f_div(c, t));
         }
-        lf_float128 sqrt_pi = lf_float128_from_str(
+        lf_float128 sqrt_pi = _lfortran_float128_from_str(
             "1.77245385090551602729816748334114518");
         return f_div(f128_one(), f_mul(sqrt_pi, t));
     }
-    return f_mul(lf_f128_exp(f_mul(a, a)), lf_f128_erfc(a));
+    return f_mul(_lfortran_f128_exp(f_mul(a, a)), _lfortran_f128_erfc(a));
 }
 
 /* ========================================================================
  * N. Formatting (Dragon4) — verbatim from lf_float128_to_str.c
  * ======================================================================== */
 
-/* [Dragon4 big-integer infrastructure and lf_float128_to_str() are
+/* [Dragon4 big-integer infrastructure and _lfortran_float128_to_str() are
  *  #include'd from the existing lf_float128_to_str.c to avoid duplication.
  *  In the final build, either include it here or compile both .c files.] */
 
@@ -3439,7 +3439,7 @@ static int32_t floor_log10_pow2b(int32_t n) {
  * kind: 0 finite nonzero, 1 NaN, 2 Inf, 3 zero.
  * For kind 0, digits[0..nkeep) are exact leading digits (not rounded),
  * *extra is the next digit, and *sticky is 1 when any remainder follows
- * that digit. *dec_exp is the lf_float128_to_str exponent
+ * that digit. *dec_exp is the _lfortran_float128_to_str exponent
  * (digits[0].digits[1..] * 10^dec_exp). nkeep is a significant-digit count,
  * not the decimal exponent. */
 static int lf_float128_digits(const uint8_t bytes[16], char *digits, int nkeep,
@@ -3482,7 +3482,7 @@ static int lf_float128_digits(const uint8_t bytes[16], char *digits, int nkeep,
 }
 
 /* ndigits is a significant-digit count. The historical buffer holds 48. */
-void lf_float128_to_str_digits(char *result, const uint8_t bytes[16], int ndigits) {
+void _lfortran_float128_to_str_digits(char *result, const uint8_t bytes[16], int ndigits) {
     char digits[48];
     int extra=0, sticky=0, vsign=0;
     int32_t dec_exp=0;
@@ -3523,15 +3523,15 @@ void lf_float128_to_str_digits(char *result, const uint8_t bytes[16], int ndigit
     }
 }
 
-void lf_float128_to_str(char *result, const uint8_t bytes[16]) {
-    lf_float128_to_str_digits(result, bytes, 34);
+void _lfortran_float128_to_str(char *result, const uint8_t bytes[16]) {
+    _lfortran_float128_to_str_digits(result, bytes, 34);
 }
 
 /* ========================================================================
  * O. Parsing: decimal string -> binary128
  * ======================================================================== */
 
-lf_float128 lf_float128_from_str(const char *s) {
+lf_float128 _lfortran_float128_from_str(const char *s) {
     if (!s || !*s) return f128_make_zero(0);
 
     /* Skip whitespace */
@@ -3756,7 +3756,7 @@ lf_float128 lf_float128_from_str(const char *s) {
  * wasm32, RISC-V, MIPS64) and otherwise `__float128` (e.g. 32-bit x86, or
  * PowerPC with -mfloat128). Clang passes both as plain fp128 values, the
  * same way LLVM-emitted code passes them, so only the math entry points
- * (lf_sqrtq, lf_expq, ...) are defined there; the compiler-rt routines come
+ * (_lfortran_sqrtq, _lfortran_expq, ...) are defined there; the compiler-rt routines come
  * from the system's compiler-rt/libgcc. s390x is
  * left out because it passes `long double` indirectly. ARM64 uses the shims
  * of section Q. On targets without a binary128 C type, the math entry points
@@ -3825,48 +3825,48 @@ int __unordtf2(lf_f128_abi a, lf_f128_abi b) { return __unordtf2_lf_impl(lf_f128
 #endif
 
 /* SIMD-ABI public entry points for the math functions called by
- * LLVM-emitted code such as `call fp128 @lf_sqrtq(fp128)`,
- * `lf_powq(fp128, fp128)` or `lf_sinq(fp128)`. */
-lf_f128_abi lf_sqrtq(lf_f128_abi a)                 { return lf_f128_to_abi(lf_f128_sqrt(lf_f128_from_abi(a))); }
-lf_f128_abi lf_powq(lf_f128_abi a, lf_f128_abi b)   { return lf_f128_to_abi(lf_f128_pow(lf_f128_from_abi(a), lf_f128_from_abi(b))); }
-lf_f128_abi lf_atan2q(lf_f128_abi y, lf_f128_abi x) { return lf_f128_to_abi(lf_f128_atan2(lf_f128_from_abi(y), lf_f128_from_abi(x))); }
-lf_f128_abi lf_expq(lf_f128_abi a)                  { return lf_f128_to_abi(lf_f128_exp(lf_f128_from_abi(a))); }
-lf_f128_abi lf_expm1q(lf_f128_abi a)                { return lf_f128_to_abi(lf_f128_expm1(lf_f128_from_abi(a))); }
-lf_f128_abi lf_exp2q(lf_f128_abi a)                 { return lf_f128_to_abi(lf_f128_exp2(lf_f128_from_abi(a))); }
-lf_f128_abi lf_logq(lf_f128_abi a)                  { return lf_f128_to_abi(lf_f128_log(lf_f128_from_abi(a))); }
-lf_f128_abi lf_log10q(lf_f128_abi a)                { return lf_f128_to_abi(lf_f128_log10(lf_f128_from_abi(a))); }
-lf_f128_abi lf_sinq(lf_f128_abi a)                  { return lf_f128_to_abi(lf_f128_sin(lf_f128_from_abi(a))); }
-lf_f128_abi lf_cosq(lf_f128_abi a)                  { return lf_f128_to_abi(lf_f128_cos(lf_f128_from_abi(a))); }
-lf_f128_abi lf_tanq(lf_f128_abi a)                  { return lf_f128_to_abi(lf_f128_tan(lf_f128_from_abi(a))); }
-lf_f128_abi lf_asinq(lf_f128_abi a)                 { return lf_f128_to_abi(lf_f128_asin(lf_f128_from_abi(a))); }
-lf_f128_abi lf_acosq(lf_f128_abi a)                 { return lf_f128_to_abi(lf_f128_acos(lf_f128_from_abi(a))); }
-lf_f128_abi lf_atanq(lf_f128_abi a)                 { return lf_f128_to_abi(lf_f128_atan(lf_f128_from_abi(a))); }
-lf_f128_abi lf_sinhq(lf_f128_abi a)                 { return lf_f128_to_abi(lf_f128_sinh(lf_f128_from_abi(a))); }
-lf_f128_abi lf_coshq(lf_f128_abi a)                 { return lf_f128_to_abi(lf_f128_cosh(lf_f128_from_abi(a))); }
-lf_f128_abi lf_tanhq(lf_f128_abi a)                 { return lf_f128_to_abi(lf_f128_tanh(lf_f128_from_abi(a))); }
-lf_f128_abi lf_asinhq(lf_f128_abi a)                { return lf_f128_to_abi(lf_f128_asinh(lf_f128_from_abi(a))); }
-lf_f128_abi lf_acoshq(lf_f128_abi a)                { return lf_f128_to_abi(lf_f128_acosh(lf_f128_from_abi(a))); }
-lf_f128_abi lf_atanhq(lf_f128_abi a)                { return lf_f128_to_abi(lf_f128_atanh(lf_f128_from_abi(a))); }
-lf_f128_abi lf_erfq(lf_f128_abi a)                  { return lf_f128_to_abi(lf_f128_erf(lf_f128_from_abi(a))); }
-lf_f128_abi lf_erfcq(lf_f128_abi a)                 { return lf_f128_to_abi(lf_f128_erfc(lf_f128_from_abi(a))); }
-lf_f128_abi lf_tgammaq(lf_f128_abi a)               { return lf_f128_to_abi(lf_f128_tgamma(lf_f128_from_abi(a))); }
-lf_f128_abi lf_lgammaq(lf_f128_abi a)               { return lf_f128_to_abi(lf_f128_lgamma(lf_f128_from_abi(a))); }
-lf_f128_abi lf_erfc_scaledq(lf_f128_abi a)          { return lf_f128_to_abi(lf_f128_erfc_scaled(lf_f128_from_abi(a))); }
-lf_f128_abi lf_j0q(lf_f128_abi a)                   { return lf_f128_to_abi(lf_f128_j0(lf_f128_from_abi(a))); }
-lf_f128_abi lf_j1q(lf_f128_abi a)                   { return lf_f128_to_abi(lf_f128_j1(lf_f128_from_abi(a))); }
-lf_f128_abi lf_jnq(int n, lf_f128_abi a)            { return lf_f128_to_abi(lf_f128_jn(n, lf_f128_from_abi(a))); }
-lf_f128_abi lf_y0q(lf_f128_abi a)                   { return lf_f128_to_abi(lf_f128_y0(lf_f128_from_abi(a))); }
-lf_f128_abi lf_y1q(lf_f128_abi a)                   { return lf_f128_to_abi(lf_f128_y1(lf_f128_from_abi(a))); }
-lf_f128_abi lf_ynq(int n, lf_f128_abi a)            { return lf_f128_to_abi(lf_f128_yn(n, lf_f128_from_abi(a))); }
-lf_f128_abi lf_sindq(lf_f128_abi a)                 { return lf_f128_to_abi(lf_f128_sind(lf_f128_from_abi(a))); }
-lf_f128_abi lf_cosdq(lf_f128_abi a)                 { return lf_f128_to_abi(lf_f128_cosd(lf_f128_from_abi(a))); }
-lf_f128_abi lf_tandq(lf_f128_abi a)                 { return lf_f128_to_abi(lf_f128_tand(lf_f128_from_abi(a))); }
-lf_f128_abi lf_asindq(lf_f128_abi a)                { return lf_f128_to_abi(lf_f128_asind(lf_f128_from_abi(a))); }
-lf_f128_abi lf_acosdq(lf_f128_abi a)                { return lf_f128_to_abi(lf_f128_acosd(lf_f128_from_abi(a))); }
-lf_f128_abi lf_atandq(lf_f128_abi a)                { return lf_f128_to_abi(lf_f128_atand(lf_f128_from_abi(a))); }
-lf_f128_abi lf_sinpiq(lf_f128_abi a)                { return lf_f128_to_abi(lf_f128_sinpi(lf_f128_from_abi(a))); }
-lf_f128_abi lf_cospiq(lf_f128_abi a)                { return lf_f128_to_abi(lf_f128_cospi(lf_f128_from_abi(a))); }
-lf_f128_abi lf_tanpiq(lf_f128_abi a)                { return lf_f128_to_abi(lf_f128_tanpi(lf_f128_from_abi(a))); }
+ * LLVM-emitted code such as `call fp128 @_lfortran_sqrtq(fp128)`,
+ * `_lfortran_powq(fp128, fp128)` or `_lfortran_sinq(fp128)`. */
+lf_f128_abi _lfortran_sqrtq(lf_f128_abi a)                 { return lf_f128_to_abi(_lfortran_f128_sqrt(lf_f128_from_abi(a))); }
+lf_f128_abi _lfortran_powq(lf_f128_abi a, lf_f128_abi b)   { return lf_f128_to_abi(_lfortran_f128_pow(lf_f128_from_abi(a), lf_f128_from_abi(b))); }
+lf_f128_abi _lfortran_atan2q(lf_f128_abi y, lf_f128_abi x) { return lf_f128_to_abi(_lfortran_f128_atan2(lf_f128_from_abi(y), lf_f128_from_abi(x))); }
+lf_f128_abi _lfortran_expq(lf_f128_abi a)                  { return lf_f128_to_abi(_lfortran_f128_exp(lf_f128_from_abi(a))); }
+lf_f128_abi _lfortran_expm1q(lf_f128_abi a)                { return lf_f128_to_abi(_lfortran_f128_expm1(lf_f128_from_abi(a))); }
+lf_f128_abi _lfortran_exp2q(lf_f128_abi a)                 { return lf_f128_to_abi(_lfortran_f128_exp2(lf_f128_from_abi(a))); }
+lf_f128_abi _lfortran_logq(lf_f128_abi a)                  { return lf_f128_to_abi(_lfortran_f128_log(lf_f128_from_abi(a))); }
+lf_f128_abi _lfortran_log10q(lf_f128_abi a)                { return lf_f128_to_abi(_lfortran_f128_log10(lf_f128_from_abi(a))); }
+lf_f128_abi _lfortran_sinq(lf_f128_abi a)                  { return lf_f128_to_abi(_lfortran_f128_sin(lf_f128_from_abi(a))); }
+lf_f128_abi _lfortran_cosq(lf_f128_abi a)                  { return lf_f128_to_abi(_lfortran_f128_cos(lf_f128_from_abi(a))); }
+lf_f128_abi _lfortran_tanq(lf_f128_abi a)                  { return lf_f128_to_abi(_lfortran_f128_tan(lf_f128_from_abi(a))); }
+lf_f128_abi _lfortran_asinq(lf_f128_abi a)                 { return lf_f128_to_abi(_lfortran_f128_asin(lf_f128_from_abi(a))); }
+lf_f128_abi _lfortran_acosq(lf_f128_abi a)                 { return lf_f128_to_abi(_lfortran_f128_acos(lf_f128_from_abi(a))); }
+lf_f128_abi _lfortran_atanq(lf_f128_abi a)                 { return lf_f128_to_abi(_lfortran_f128_atan(lf_f128_from_abi(a))); }
+lf_f128_abi _lfortran_sinhq(lf_f128_abi a)                 { return lf_f128_to_abi(_lfortran_f128_sinh(lf_f128_from_abi(a))); }
+lf_f128_abi _lfortran_coshq(lf_f128_abi a)                 { return lf_f128_to_abi(_lfortran_f128_cosh(lf_f128_from_abi(a))); }
+lf_f128_abi _lfortran_tanhq(lf_f128_abi a)                 { return lf_f128_to_abi(_lfortran_f128_tanh(lf_f128_from_abi(a))); }
+lf_f128_abi _lfortran_asinhq(lf_f128_abi a)                { return lf_f128_to_abi(_lfortran_f128_asinh(lf_f128_from_abi(a))); }
+lf_f128_abi _lfortran_acoshq(lf_f128_abi a)                { return lf_f128_to_abi(_lfortran_f128_acosh(lf_f128_from_abi(a))); }
+lf_f128_abi _lfortran_atanhq(lf_f128_abi a)                { return lf_f128_to_abi(_lfortran_f128_atanh(lf_f128_from_abi(a))); }
+lf_f128_abi _lfortran_erfq(lf_f128_abi a)                  { return lf_f128_to_abi(_lfortran_f128_erf(lf_f128_from_abi(a))); }
+lf_f128_abi _lfortran_erfcq(lf_f128_abi a)                 { return lf_f128_to_abi(_lfortran_f128_erfc(lf_f128_from_abi(a))); }
+lf_f128_abi _lfortran_tgammaq(lf_f128_abi a)               { return lf_f128_to_abi(_lfortran_f128_tgamma(lf_f128_from_abi(a))); }
+lf_f128_abi _lfortran_lgammaq(lf_f128_abi a)               { return lf_f128_to_abi(_lfortran_f128_lgamma(lf_f128_from_abi(a))); }
+lf_f128_abi _lfortran_erfc_scaledq(lf_f128_abi a)          { return lf_f128_to_abi(_lfortran_f128_erfc_scaled(lf_f128_from_abi(a))); }
+lf_f128_abi _lfortran_j0q(lf_f128_abi a)                   { return lf_f128_to_abi(_lfortran_f128_j0(lf_f128_from_abi(a))); }
+lf_f128_abi _lfortran_j1q(lf_f128_abi a)                   { return lf_f128_to_abi(_lfortran_f128_j1(lf_f128_from_abi(a))); }
+lf_f128_abi _lfortran_jnq(int n, lf_f128_abi a)            { return lf_f128_to_abi(_lfortran_f128_jn(n, lf_f128_from_abi(a))); }
+lf_f128_abi _lfortran_y0q(lf_f128_abi a)                   { return lf_f128_to_abi(_lfortran_f128_y0(lf_f128_from_abi(a))); }
+lf_f128_abi _lfortran_y1q(lf_f128_abi a)                   { return lf_f128_to_abi(_lfortran_f128_y1(lf_f128_from_abi(a))); }
+lf_f128_abi _lfortran_ynq(int n, lf_f128_abi a)            { return lf_f128_to_abi(_lfortran_f128_yn(n, lf_f128_from_abi(a))); }
+lf_f128_abi _lfortran_sindq(lf_f128_abi a)                 { return lf_f128_to_abi(_lfortran_f128_sind(lf_f128_from_abi(a))); }
+lf_f128_abi _lfortran_cosdq(lf_f128_abi a)                 { return lf_f128_to_abi(_lfortran_f128_cosd(lf_f128_from_abi(a))); }
+lf_f128_abi _lfortran_tandq(lf_f128_abi a)                 { return lf_f128_to_abi(_lfortran_f128_tand(lf_f128_from_abi(a))); }
+lf_f128_abi _lfortran_asindq(lf_f128_abi a)                { return lf_f128_to_abi(_lfortran_f128_asind(lf_f128_from_abi(a))); }
+lf_f128_abi _lfortran_acosdq(lf_f128_abi a)                { return lf_f128_to_abi(_lfortran_f128_acosd(lf_f128_from_abi(a))); }
+lf_f128_abi _lfortran_atandq(lf_f128_abi a)                { return lf_f128_to_abi(_lfortran_f128_atand(lf_f128_from_abi(a))); }
+lf_f128_abi _lfortran_sinpiq(lf_f128_abi a)                { return lf_f128_to_abi(_lfortran_f128_sinpi(lf_f128_from_abi(a))); }
+lf_f128_abi _lfortran_cospiq(lf_f128_abi a)                { return lf_f128_to_abi(_lfortran_f128_cospi(lf_f128_from_abi(a))); }
+lf_f128_abi _lfortran_tanpiq(lf_f128_abi a)                { return lf_f128_to_abi(_lfortran_f128_tanpi(lf_f128_from_abi(a))); }
 #endif
 
 /* ========================================================================
@@ -4016,13 +4016,13 @@ void pub(void) {                                             \
 
 /* Integer order in w0, fp128 argument q0 -> x1/x2; result x0/x1 -> q0 */
 __attribute__((naked))
-void lf_jnq(void) {
+void _lfortran_jnq(void) {
     __asm__ volatile(
         "stp x29, x30, [sp, #-16]!\n\t"
         "mov x29, sp\n\t"
         "fmov x1, d0\n\t"
         "mov  x2, v0.d[1]\n\t"
-        "bl  " _LF_SYM(lf_f128_jn) "\n\t"
+        "bl  " _LF_SYM(_lfortran_f128_jn) "\n\t"
         "fmov d0, x0\n\t"
         "mov  v0.d[1], x1\n\t"
         "ldp x29, x30, [sp], #16\n\t"
@@ -4030,15 +4030,15 @@ void lf_jnq(void) {
     );
 }
 
-/* Same marshalling as lf_jnq above. */
+/* Same marshalling as _lfortran_jnq above. */
 __attribute__((naked))
-void lf_ynq(void) {
+void _lfortran_ynq(void) {
     __asm__ volatile(
         "stp x29, x30, [sp, #-16]!\n\t"
         "mov x29, sp\n\t"
         "fmov x1, d0\n\t"
         "mov  x2, v0.d[1]\n\t"
-        "bl  " _LF_SYM(lf_f128_yn) "\n\t"
+        "bl  " _LF_SYM(_lfortran_f128_yn) "\n\t"
         "fmov d0, x0\n\t"
         "mov  v0.d[1], x1\n\t"
         "ldp x29, x30, [sp], #16\n\t"
@@ -4053,46 +4053,46 @@ _LF_SHIM2(__multf3,          __multf3_lf_impl)
 _LF_SHIM2(__divtf3,          __divtf3_lf_impl)
 #endif
 /* SIMD-ABI public entry points for the math functions called by LLVM-emitted
- * code such as `call fp128 @lf_sqrtq(fp128)`, `lf_powq(fp128, fp128)` or
- * `lf_sinq(fp128)`. They bridge to the struct-ABI implementations lf_f128_*. */
-_LF_SHIM1(lf_sqrtq,          lf_f128_sqrt)
-_LF_SHIM2(lf_powq,           lf_f128_pow)
-_LF_SHIM2(lf_atan2q,         lf_f128_atan2)
-_LF_SHIM1(lf_expq,          lf_f128_exp)
-_LF_SHIM1(lf_expm1q,        lf_f128_expm1)
-_LF_SHIM1(lf_exp2q,         lf_f128_exp2)
-_LF_SHIM1(lf_logq,          lf_f128_log)
-_LF_SHIM1(lf_log10q,        lf_f128_log10)
-_LF_SHIM1(lf_sinq,          lf_f128_sin)
-_LF_SHIM1(lf_cosq,          lf_f128_cos)
-_LF_SHIM1(lf_tanq,          lf_f128_tan)
-_LF_SHIM1(lf_asinq,         lf_f128_asin)
-_LF_SHIM1(lf_acosq,         lf_f128_acos)
-_LF_SHIM1(lf_atanq,         lf_f128_atan)
-_LF_SHIM1(lf_sinhq,         lf_f128_sinh)
-_LF_SHIM1(lf_coshq,         lf_f128_cosh)
-_LF_SHIM1(lf_tanhq,         lf_f128_tanh)
-_LF_SHIM1(lf_asinhq,        lf_f128_asinh)
-_LF_SHIM1(lf_acoshq,        lf_f128_acosh)
-_LF_SHIM1(lf_atanhq,        lf_f128_atanh)
-_LF_SHIM1(lf_erfq,          lf_f128_erf)
-_LF_SHIM1(lf_erfcq,         lf_f128_erfc)
-_LF_SHIM1(lf_tgammaq,       lf_f128_tgamma)
-_LF_SHIM1(lf_lgammaq,       lf_f128_lgamma)
-_LF_SHIM1(lf_erfc_scaledq,  lf_f128_erfc_scaled)
-_LF_SHIM1(lf_j0q,           lf_f128_j0)
-_LF_SHIM1(lf_j1q,           lf_f128_j1)
-_LF_SHIM1(lf_y0q,           lf_f128_y0)
-_LF_SHIM1(lf_y1q,           lf_f128_y1)
-_LF_SHIM1(lf_sindq,         lf_f128_sind)
-_LF_SHIM1(lf_cosdq,         lf_f128_cosd)
-_LF_SHIM1(lf_tandq,         lf_f128_tand)
-_LF_SHIM1(lf_asindq,        lf_f128_asind)
-_LF_SHIM1(lf_acosdq,        lf_f128_acosd)
-_LF_SHIM1(lf_atandq,        lf_f128_atand)
-_LF_SHIM1(lf_sinpiq,        lf_f128_sinpi)
-_LF_SHIM1(lf_cospiq,        lf_f128_cospi)
-_LF_SHIM1(lf_tanpiq,        lf_f128_tanpi)
+ * code such as `call fp128 @_lfortran_sqrtq(fp128)`, `_lfortran_powq(fp128, fp128)` or
+ * `_lfortran_sinq(fp128)`. They bridge to the struct-ABI implementations _lfortran_f128_*. */
+_LF_SHIM1(_lfortran_sqrtq,          _lfortran_f128_sqrt)
+_LF_SHIM2(_lfortran_powq,           _lfortran_f128_pow)
+_LF_SHIM2(_lfortran_atan2q,         _lfortran_f128_atan2)
+_LF_SHIM1(_lfortran_expq,          _lfortran_f128_exp)
+_LF_SHIM1(_lfortran_expm1q,        _lfortran_f128_expm1)
+_LF_SHIM1(_lfortran_exp2q,         _lfortran_f128_exp2)
+_LF_SHIM1(_lfortran_logq,          _lfortran_f128_log)
+_LF_SHIM1(_lfortran_log10q,        _lfortran_f128_log10)
+_LF_SHIM1(_lfortran_sinq,          _lfortran_f128_sin)
+_LF_SHIM1(_lfortran_cosq,          _lfortran_f128_cos)
+_LF_SHIM1(_lfortran_tanq,          _lfortran_f128_tan)
+_LF_SHIM1(_lfortran_asinq,         _lfortran_f128_asin)
+_LF_SHIM1(_lfortran_acosq,         _lfortran_f128_acos)
+_LF_SHIM1(_lfortran_atanq,         _lfortran_f128_atan)
+_LF_SHIM1(_lfortran_sinhq,         _lfortran_f128_sinh)
+_LF_SHIM1(_lfortran_coshq,         _lfortran_f128_cosh)
+_LF_SHIM1(_lfortran_tanhq,         _lfortran_f128_tanh)
+_LF_SHIM1(_lfortran_asinhq,        _lfortran_f128_asinh)
+_LF_SHIM1(_lfortran_acoshq,        _lfortran_f128_acosh)
+_LF_SHIM1(_lfortran_atanhq,        _lfortran_f128_atanh)
+_LF_SHIM1(_lfortran_erfq,          _lfortran_f128_erf)
+_LF_SHIM1(_lfortran_erfcq,         _lfortran_f128_erfc)
+_LF_SHIM1(_lfortran_tgammaq,       _lfortran_f128_tgamma)
+_LF_SHIM1(_lfortran_lgammaq,       _lfortran_f128_lgamma)
+_LF_SHIM1(_lfortran_erfc_scaledq,  _lfortran_f128_erfc_scaled)
+_LF_SHIM1(_lfortran_j0q,           _lfortran_f128_j0)
+_LF_SHIM1(_lfortran_j1q,           _lfortran_f128_j1)
+_LF_SHIM1(_lfortran_y0q,           _lfortran_f128_y0)
+_LF_SHIM1(_lfortran_y1q,           _lfortran_f128_y1)
+_LF_SHIM1(_lfortran_sindq,         _lfortran_f128_sind)
+_LF_SHIM1(_lfortran_cosdq,         _lfortran_f128_cosd)
+_LF_SHIM1(_lfortran_tandq,         _lfortran_f128_tand)
+_LF_SHIM1(_lfortran_asindq,        _lfortran_f128_asind)
+_LF_SHIM1(_lfortran_acosdq,        _lfortran_f128_acosd)
+_LF_SHIM1(_lfortran_atandq,        _lfortran_f128_atand)
+_LF_SHIM1(_lfortran_sinpiq,        _lfortran_f128_sinpi)
+_LF_SHIM1(_lfortran_cospiq,        _lfortran_f128_cospi)
+_LF_SHIM1(_lfortran_tanpiq,        _lfortran_f128_tanpi)
 #if defined(__APPLE__) || defined(_WIN32)
 _LF_SHIM1(__negtf2,          __negtf2_lf_impl)
 _LF_SHIM_FROM_SCALAR(__extenddftf2,   __extenddftf2_lf_impl)
@@ -4149,51 +4149,51 @@ static lf_float128 lf_f128_from_quad(__float128 q) {
     return v;
 }
 
-lf_float128 lf_f128_from_double(double d)  { return lf_f128_from_quad((__float128)d); }
-lf_float128 lf_f128_from_int64(int64_t i)  { return lf_f128_from_quad((__float128)i); }
-double       lf_f128_to_double(lf_float128 v) { return (double)lf_f128_to_quad(v); }
-lf_float128 lf_f128_add(lf_float128 a, lf_float128 b) { return lf_f128_from_quad(lf_f128_to_quad(a) + lf_f128_to_quad(b)); }
-lf_float128 lf_f128_sub(lf_float128 a, lf_float128 b) { return lf_f128_from_quad(lf_f128_to_quad(a) - lf_f128_to_quad(b)); }
-lf_float128 lf_f128_mul(lf_float128 a, lf_float128 b) { return lf_f128_from_quad(lf_f128_to_quad(a) * lf_f128_to_quad(b)); }
-lf_float128 lf_f128_div(lf_float128 a, lf_float128 b) { return lf_f128_from_quad(lf_f128_to_quad(a) / lf_f128_to_quad(b)); }
-lf_float128 lf_f128_neg(lf_float128 a) { return lf_f128_from_quad(-lf_f128_to_quad(a)); }
-int lf_f128_isnan   (lf_float128 v) { return isnanq(lf_f128_to_quad(v)); }
-int lf_f128_isinf   (lf_float128 v) { return isinfq(lf_f128_to_quad(v)); }
-int lf_f128_signbit (lf_float128 v) {
+lf_float128 _lfortran_f128_from_double(double d)  { return lf_f128_from_quad((__float128)d); }
+lf_float128 _lfortran_f128_from_int64(int64_t i)  { return lf_f128_from_quad((__float128)i); }
+double       _lfortran_f128_to_double(lf_float128 v) { return (double)lf_f128_to_quad(v); }
+lf_float128 _lfortran_f128_add(lf_float128 a, lf_float128 b) { return lf_f128_from_quad(lf_f128_to_quad(a) + lf_f128_to_quad(b)); }
+lf_float128 _lfortran_f128_sub(lf_float128 a, lf_float128 b) { return lf_f128_from_quad(lf_f128_to_quad(a) - lf_f128_to_quad(b)); }
+lf_float128 _lfortran_f128_mul(lf_float128 a, lf_float128 b) { return lf_f128_from_quad(lf_f128_to_quad(a) * lf_f128_to_quad(b)); }
+lf_float128 _lfortran_f128_div(lf_float128 a, lf_float128 b) { return lf_f128_from_quad(lf_f128_to_quad(a) / lf_f128_to_quad(b)); }
+lf_float128 _lfortran_f128_neg(lf_float128 a) { return lf_f128_from_quad(-lf_f128_to_quad(a)); }
+int _lfortran_f128_isnan   (lf_float128 v) { return isnanq(lf_f128_to_quad(v)); }
+int _lfortran_f128_isinf   (lf_float128 v) { return isinfq(lf_f128_to_quad(v)); }
+int _lfortran_f128_signbit (lf_float128 v) {
     uint64_t hi; memcpy(&hi, v.bytes + 8, 8); return (int)(hi >> 63);
 }
-int lf_f128_cmp(lf_float128 a, lf_float128 b) {
+int _lfortran_f128_cmp(lf_float128 a, lf_float128 b) {
     __float128 aq = lf_f128_to_quad(a), bq = lf_f128_to_quad(b);
     if (isnanq(aq) || isnanq(bq)) return 1;
     return (aq > bq) - (aq < bq);
 }
-int lf_f128_eq(lf_float128 a, lf_float128 b) {
+int _lfortran_f128_eq(lf_float128 a, lf_float128 b) {
     __float128 aq = lf_f128_to_quad(a), bq = lf_f128_to_quad(b);
     if (isnanq(aq) || isnanq(bq)) return 0;
     return aq == bq;
 }
 
 /* The public compiler-rt comparison entry points are defined once per
- * platform above; this branch only supplies the lf_f128_* helpers. */
+ * platform above; this branch only supplies the _lfortran_f128_* helpers. */
 
 #else /* !LFORTRAN_HAVE_REAL128 — expose the struct-based helpers used by intrinsics.c */
 
-lf_float128 lf_f128_from_double(double d)     { return __extenddftf2_lf_impl(d); }
-lf_float128 lf_f128_from_int64(int64_t i)     { return __floatditf_lf_impl(i); }
-double       lf_f128_to_double(lf_float128 v) { return __trunctfdf2_lf_impl(v); }
-lf_float128 lf_f128_add(lf_float128 a, lf_float128 b) { return __addtf3_lf_impl(a, b); }
-lf_float128 lf_f128_sub(lf_float128 a, lf_float128 b) { return __subtf3_lf_impl(a, b); }
-lf_float128 lf_f128_mul(lf_float128 a, lf_float128 b) { return __multf3_lf_impl(a, b); }
-lf_float128 lf_f128_div(lf_float128 a, lf_float128 b) { return __divtf3_lf_impl(a, b); }
-lf_float128 lf_f128_neg(lf_float128 a) { return __negtf2_lf_impl(a); }
-int lf_f128_isnan   (lf_float128 v) { return f128_is_nan(v); }
-int lf_f128_isinf   (lf_float128 v) { return f128_is_inf(v); }
-int lf_f128_signbit (lf_float128 v) { return f128_sign(v); }
-int lf_f128_cmp     (lf_float128 a, lf_float128 b) {
+lf_float128 _lfortran_f128_from_double(double d)     { return __extenddftf2_lf_impl(d); }
+lf_float128 _lfortran_f128_from_int64(int64_t i)     { return __floatditf_lf_impl(i); }
+double       _lfortran_f128_to_double(lf_float128 v) { return __trunctfdf2_lf_impl(v); }
+lf_float128 _lfortran_f128_add(lf_float128 a, lf_float128 b) { return __addtf3_lf_impl(a, b); }
+lf_float128 _lfortran_f128_sub(lf_float128 a, lf_float128 b) { return __subtf3_lf_impl(a, b); }
+lf_float128 _lfortran_f128_mul(lf_float128 a, lf_float128 b) { return __multf3_lf_impl(a, b); }
+lf_float128 _lfortran_f128_div(lf_float128 a, lf_float128 b) { return __divtf3_lf_impl(a, b); }
+lf_float128 _lfortran_f128_neg(lf_float128 a) { return __negtf2_lf_impl(a); }
+int _lfortran_f128_isnan   (lf_float128 v) { return f128_is_nan(v); }
+int _lfortran_f128_isinf   (lf_float128 v) { return f128_is_inf(v); }
+int _lfortran_f128_signbit (lf_float128 v) { return f128_sign(v); }
+int _lfortran_f128_cmp     (lf_float128 a, lf_float128 b) {
     int c = f128_cmp_internal(a, b);
     return (c >= 2) ? 1 : c;   /* NaN -> 1 (unordered) */
 }
-int lf_f128_eq(lf_float128 a, lf_float128 b) {
+int _lfortran_f128_eq(lf_float128 a, lf_float128 b) {
     return f128_cmp_internal(a, b) == 0;
 }
 
@@ -4210,7 +4210,7 @@ int lf_f128_eq(lf_float128 a, lf_float128 b) {
  * conversions only move and round the significand.
  * ======================================================================== */
 
-lf_float128 lf_f128_from_long_double(long double v) {
+lf_float128 _lfortran_f128_from_long_double(long double v) {
 #if LDBL_MANT_DIG == 64
     uint64_t mant;
     uint16_t sign_exponent;
@@ -4240,13 +4240,13 @@ lf_float128 lf_f128_from_long_double(long double v) {
     return out;
 #elif LDBL_MANT_DIG == 53
     /* Exact for a 53-bit long double */
-    return lf_f128_from_double((double)v);
+    return _lfortran_f128_from_double((double)v);
 #else
 #error "unsupported long double format"
 #endif
 }
 
-long double lf_f128_to_long_double(lf_float128 v) {
+long double _lfortran_f128_to_long_double(lf_float128 v) {
 #if LDBL_MANT_DIG == 64
     uint64_t lo, hi;
     memcpy(&lo, v.bytes, sizeof(lo));
@@ -4295,25 +4295,25 @@ long double lf_f128_to_long_double(lf_float128 v) {
     return out;
 #elif LDBL_MANT_DIG == 53
     /* Rounds once for a 53-bit long double */
-    return (long double)lf_f128_to_double(v);
+    return (long double)_lfortran_f128_to_double(v);
 #else
 #error "unsupported long double format"
 #endif
 }
 
 /* ========================================================================
- * R. format_float128_fortran — Fortran print formatting for real(16)
+ * R. _lfortran_format_float128_fortran — Fortran print formatting for real(16)
  *
  * Output: [-]d.dddddddddddddddddddddddddddddddddE+eee  (34 sig digits)
  *
  * HAVE_REAL128: uses quadmath_snprintf (exact, native).
- * !HAVE_REAL128: delegates to lf_float128_to_str (Dragon4, correct).
+ * !HAVE_REAL128: delegates to _lfortran_float128_to_str (Dragon4, correct).
  *   The old u256-based implementation that lived here overflowed: for
  *   values like 1.5, multiplying the 113-bit significand by 5^112
  *   requires 373 bits — beyond any u256.
  * ======================================================================== */
 
-void format_float128_fortran(char *result, lf_float128 val) {
+void _lfortran_format_float128_fortran(char *result, lf_float128 val) {
 #if LFORTRAN_HAVE_REAL128
     char buf[64];
     lf_c_locale_guard_t prev_loc = lf_c_locale_enter();
@@ -4326,6 +4326,6 @@ void format_float128_fortran(char *result, lf_float128 val) {
         sprintf(result, "%.*sE%c%04d", w, buf, es=='-'?'-':'+', ev<0?-ev:ev);
     } else { strcpy(result, buf); }
 #else
-    lf_float128_to_str(result, val.bytes);
+    _lfortran_float128_to_str(result, val.bytes);
 #endif
 }

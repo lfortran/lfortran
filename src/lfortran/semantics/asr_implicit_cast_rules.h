@@ -238,7 +238,7 @@ public:
                     int64_t i = src_kind == 10
                         ? static_cast<int64_t>(ASRUtils::real_constant_get_r10(r))
                         : src_kind == 16
-                        ? static_cast<int64_t>(lf_f128_to_double(
+                        ? static_cast<int64_t>(_lfortran_f128_to_double(
                             ASRUtils::real_constant_get_r16(r)))
                         : static_cast<int64_t>(r->m_r);
                     value = (ASR::expr_t *)ASR::make_IntegerConstant_t(al, a_loc,
@@ -298,7 +298,7 @@ public:
                         // kind=16 m_r is a pointer to the binary128 bytes;
                         // every int64 value is exact in binary128.
                         value = ASRUtils::make_RealConstant_r16(al, a_loc,
-                            lf_f128_from_int64(i->m_n), dest_type2);
+                            _lfortran_f128_from_int64(i->m_n), dest_type2);
                     } else {
                         double rval = static_cast<double>(i->m_n);
                         value = (ASR::expr_t *)ASR::make_RealConstant_t(al, a_loc,
@@ -370,7 +370,7 @@ public:
                             ASRUtils::real_constant_get_r10(r), dest_type2);
                     } else if (src_kind == 16 && dest_kind == 10) {
                         value = ASRUtils::make_RealConstant_r10(al, a_loc,
-                            lf_f128_to_long_double(
+                            _lfortran_f128_to_long_double(
                                 ASRUtils::real_constant_get_r16(r)), dest_type2);
                     } else if (dest_kind == 10) {
                         // real(4) and real(8) values are exact in real(10)
@@ -382,7 +382,7 @@ public:
                         value = dest_kind == 16
                             ? ASRUtils::make_RealConstant_r16(al, a_loc, v, dest_type2)
                             : ASRUtils::make_RealConstant_util(al, a_loc,
-                                lf_f128_to_double(v), dest_type2);
+                                _lfortran_f128_to_double(v), dest_type2);
                     } else {
                         value = ASRUtils::make_RealConstant_util(al, a_loc,
                             r->m_r, dest_type2);
@@ -435,12 +435,12 @@ public:
                       value = ASRUtils::make_wide_complex_from_real(al, a_loc, value, dest_type2);
                     } else if (src_kind == 16 && dest_kind == 16) {
                       value = ASRUtils::make_ComplexConstant_r16(al, a_loc,
-                          ASRUtils::real_constant_get_r16(r), lf_f128_from_double(0.0), dest_type2);
+                          ASRUtils::real_constant_get_r16(r), _lfortran_f128_from_double(0.0), dest_type2);
                     } else {
                     double rval = src_kind == 10
                         ? ASRUtils::real_constant_get_r10(r)
                         : src_kind == 16
-                        ? lf_f128_to_double(ASRUtils::real_constant_get_r16(r))
+                        ? _lfortran_f128_to_double(ASRUtils::real_constant_get_r16(r))
                         : r->m_r;
                     value = (ASR::expr_t *)ASRUtils::make_ComplexConstant_util(al, a_loc,
                       rval, 0, dest_type2);

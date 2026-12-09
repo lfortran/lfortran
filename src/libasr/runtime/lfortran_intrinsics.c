@@ -2166,7 +2166,7 @@ static void f128_load(const lf_float128 *v, f128_dec *o, int nkeep) {
     memset(o, 0, sizeof(*o));
     o->digits = digits;
     o->cap = nkeep;
-    o->negative = lf_f128_signbit(*v);
+    o->negative = _lfortran_f128_signbit(*v);
     if (vsign) {
         o->negative = 1;
     }
@@ -2866,7 +2866,7 @@ static void handle_f128_g(char *format, lf_float128 val, int scale, char **resul
     if (width == 0 && !has_dot) {
         char buf[80];
         f128_release(&o);
-        format_float128_fortran(buf, val);
+        _lfortran_format_float128_fortran(buf, val);
         if (plus && buf[0] != '-') {
             *result = append_to_string(*result, "+");
         }
@@ -3968,10 +3968,10 @@ typedef lf_float128 real10_storage_t;
 static inline long double load_real10(const void *p) {
     lf_float128 v;
     memcpy(&v, p, sizeof(v));
-    return lf_f128_to_double(v);
+    return _lfortran_f128_to_double(v);
 }
 static inline void store_real10_storage(void *p, long double v) {
-    lf_float128 q = lf_f128_from_double((double)v);
+    lf_float128 q = _lfortran_f128_from_double((double)v);
     memcpy(p, &q, sizeof(q));
 }
 #elif defined(__APPLE__)
@@ -4059,7 +4059,7 @@ static void store_x87_image(void *dst, double v) {
 // written, so the caller does not report a successful read.
 static inline int store_real10(void *dst, long double v) {
 #if defined(__APPLE__) && defined(__aarch64__)
-    lf_float128 q = lf_f128_from_double((double)v);
+    lf_float128 q = _lfortran_f128_from_double((double)v);
     memcpy(dst, &q, sizeof(q));
     return 1;
 #elif defined(__APPLE__)
@@ -5081,17 +5081,17 @@ static int64_t print_into_string(Serialization_Info* s_info,  char* result, int 
             memcpy(&val128, arg, 16);
             if (s_info->current_arg_info.is_complex) {
                 char real_str[256], imag_str[256];
-                format_float128_fortran(real_str, val128);
+                _lfortran_format_float128_fortran(real_str, val128);
                 move_to_next_element(s_info, false);
                 lf_float128 imag128;
                 memcpy(&imag128, s_info->current_arg_info.current_arg, 16);
-                format_float128_fortran(imag_str, imag128);
+                _lfortran_format_float128_fortran(imag_str, imag128);
                 apply_decimal_edit_mode(real_str, decimal_mode);
                 apply_decimal_edit_mode(imag_str, decimal_mode);
                 sprintf(result, "(%s%c%s)", real_str,
                     decimal_mode == 1 ? ';' : ',', imag_str);
             } else {
-                format_float128_fortran(result, val128);
+                _lfortran_format_float128_fortran(result, val128);
                 apply_decimal_edit_mode(result, decimal_mode);
             }
             break;
@@ -6180,7 +6180,7 @@ LFORTRAN_API char* _lcompilers_string_format_fortran(lfortran_allocator_t* al, c
                         break;
                     case FLOAT_128_TYPE: {
                         memcpy(&real128_val, s_info.current_arg_info.current_arg, 16);
-                        real_val = lf_f128_to_double(real128_val);
+                        real_val = _lfortran_f128_to_double(real128_val);
                         break;
                     }
                     case FLOAT_80_TYPE:
@@ -7613,7 +7613,7 @@ LFORTRAN_API void _lfortran_c128_abs(struct _lfortran_complex_128 *x,
 LFORTRAN_API void _lfortran_c128_phase(struct _lfortran_complex_128 *x,
         lf_float128 *result)
 {
-    *result = lf_f128_atan2(x->im, x->re);
+    *result = _lfortran_f128_atan2(x->im, x->re);
 }
 
 LFORTRAN_API void _lfortran_c128_sqrt(struct _lfortran_complex_128 *x,
@@ -7849,9 +7849,9 @@ LFORTRAN_API void _lfortran_rrspacing_f128(const lf_float128 *x, lf_float128 *re
     int e;
     if (f128_is_finite_nonzero(*x)) {
         f128_frexp(*x, &f, &e);
-        *result = f128_scale(lf_f128_abs(f), 113);
+        *result = f128_scale(_lfortran_f128_abs(f), 113);
     } else {
-        *result = lf_f128_abs(*x);
+        *result = _lfortran_f128_abs(*x);
     }
 }
 
@@ -7876,10 +7876,10 @@ LFORTRAN_API void _lfortran_nearest_f128(const lf_float128 *x,
 {
     lf_float128 r = *x;
     int i;
-    int up = !lf_f128_signbit(*s);
+    int up = !_lfortran_f128_signbit(*s);
     int negative = (x->bytes[15] & 0x80) != 0;
-    if (lf_f128_isnan(*x) || f128_is_zero(*s) ||
-            (lf_f128_isinf(*x) && up != negative)) {
+    if (_lfortran_f128_isnan(*x) || f128_is_zero(*s) ||
+            (_lfortran_f128_isinf(*x) && up != negative)) {
         *result = *x;
         return;
     }
@@ -8094,8 +8094,8 @@ LFORTRAN_API int64_t _lfortran_dishftc(int64_t val, int64_t shift_signed, int64_
 // of an odd multiple of 45 are sqrt(1/2) correctly rounded, and large
 // arguments keep their accuracy. r*pi/180 is formed as a double-word
 // bh + bl, and the libm function of bh is corrected by bl. The signs of
-// zero and infinity follow the binary128 lf_f128_sind, lf_f128_cosd and
-// lf_f128_tand (and GFortran). The compiler folds constant expressions with
+// zero and infinity follow the binary128 _lfortran_f128_sind, _lfortran_f128_cosd and
+// _lfortran_f128_tand (and GFortran). The compiler folds constant expressions with
 // these same functions (lfortran_trig.h). real(4) evaluates in real(8), where
 // the reduction of every real(4) argument is equally exact, and rounds once.
 
@@ -8246,8 +8246,8 @@ LFORTRAN_API float _lfortran_stand(float x)
 // sinpi, cospi and tanpi reduce their argument exactly, |x| = n/2 + r with r
 // in [-1/4, 1/4], and evaluate as sind, cosd and tand with r*pi formed as a
 // double-word. The signs of zero and infinity follow IEEE 754 sinPi, cosPi
-// and tanPi, like the binary128 lf_f128_sinpi, lf_f128_cospi and
-// lf_f128_tanpi. The compiler folds constant expressions with these same
+// and tanPi, like the binary128 _lfortran_f128_sinpi, _lfortran_f128_cospi and
+// _lfortran_f128_tanpi. The compiler folds constant expressions with these same
 // functions (lfortran_trig.h).
 
 // pi = TRIG_PI_HI + TRIG_PI_LO to about 2^-107 relative
@@ -9820,17 +9820,17 @@ LFORTRAN_API void _lfortran_qp_rand_num(lf_float128 *r) {
     int bits_per_draw = 0;
     for (double m = radix; m > 1.0; m /= 2.0) bits_per_draw++;
     const int draws = (113 + bits_per_draw - 1) / bits_per_draw;
-    const lf_float128 one = lf_f128_from_int64(1);
-    lf_float128 v = lf_f128_from_int64(0);
+    const lf_float128 one = _lfortran_f128_from_int64(1);
+    lf_float128 v = _lfortran_f128_from_int64(0);
     for (int i = 0; i < draws; i++) {
-        v = lf_f128_div(lf_f128_add(v, lf_f128_from_int64(rand())),
-            lf_f128_from_double(radix));
+        v = _lfortran_f128_div(_lfortran_f128_add(v, _lfortran_f128_from_int64(rand())),
+            _lfortran_f128_from_double(radix));
     }
-    if (lf_f128_cmp(v, one) < 0) {
+    if (_lfortran_f128_cmp(v, one) < 0) {
         *r = v;
     } else {
-        *r = lf_f128_sub(one, lf_f128_div(one,
-            lf_f128_from_double(ldexp(1.0, 113))));
+        *r = _lfortran_f128_sub(one, _lfortran_f128_div(one,
+            _lfortran_f128_from_double(ldexp(1.0, 113))));
     }
 }
 
@@ -15526,7 +15526,7 @@ static const char *lf_scan_f128_special(const char *q)
     return NULL;
 }
 
-// Reading binary128 values: the token is parsed with lf_float128_from_str.
+// Reading binary128 values: the token is parsed with _lfortran_float128_from_str.
 // A numeric token has at most LF_F128_TOKEN_MAX characters (binary128 has 36
 // significant digits, so this leaves room for leading zeros and an exponent).
 // Longer tokens are rejected instead of being truncated. The buffers that
@@ -15569,7 +15569,7 @@ static bool lf_strtof128(const char *s, lf_float128 *val, char **endptr)
     memcpy(token, start, n);
     token[n] = '\0';
     if (endptr) *endptr = (char*)q;
-    *val = lf_float128_from_str(token);
+    *val = _lfortran_float128_from_str(token);
     return true;
 }
 
@@ -16712,14 +16712,14 @@ static bool parse_real_from_buffer(char* buffer, int field_len,
         total_scale += scale_factor;
     }
     if (type_code == 14) {
-        lf_float128 v128 = lf_f128_from_double(0.0);
+        lf_float128 v128 = _lfortran_f128_from_double(0.0);
         if (!lf_strtof128(buffer, &v128, NULL)) {
             const char *digits = buffer + strspn(buffer, " \t");
             if (strspn(digits, "+-.0123456789EeQq") > LF_F128_TOKEN_MAX) return false;
         }
         if (total_scale != 0) {
-            v128 = lf_f128_div(v128, lf_f128_pow(lf_f128_from_double(10.0),
-                lf_f128_from_double((double)total_scale)));
+            v128 = _lfortran_f128_div(v128, _lfortran_f128_pow(_lfortran_f128_from_double(10.0),
+                _lfortran_f128_from_double((double)total_scale)));
         }
         *((lf_float128*)real_ptr) = v128;
         return true;
@@ -20810,13 +20810,13 @@ static bool unit_is_unformatted(int32_t unit_num) {
 }
 
 static struct _lfortran_complex_128 c80_to_c128(const struct _lfortran_complex_80 *c) {
-    return c128_make(lf_f128_from_long_double(load_real10(&c->re)),
-        lf_f128_from_long_double(load_real10(&c->im)));
+    return c128_make(_lfortran_f128_from_long_double(load_real10(&c->re)),
+        _lfortran_f128_from_long_double(load_real10(&c->im)));
 }
 
 static void c128_to_c80(struct _lfortran_complex_80 *c, struct _lfortran_complex_128 v) {
-    store_real10_storage(&c->re, lf_f128_to_long_double(v.re));
-    store_real10_storage(&c->im, lf_f128_to_long_double(v.im));
+    store_real10_storage(&c->re, _lfortran_f128_to_long_double(v.re));
+    store_real10_storage(&c->im, _lfortran_f128_to_long_double(v.im));
 }
 
 LFORTRAN_API void _lfortran_read_complex_float80(struct _lfortran_complex_80 *p, int32_t unit_num, int32_t *iostat)

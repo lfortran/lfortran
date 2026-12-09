@@ -4940,8 +4940,8 @@ public:
         // where that kind exists, and llvm.sqrt.f80 lowers to sqrtl. Do not
         // use llvm.sqrt.f128 for binary128: where long double is not fp128
         // (notably Apple ARM64), LLVM lowers that intrinsic to sqrtl, which
-        // reads only 64 bits and returns a wrong result. lf_sqrtq uses the
-        // fp128 SIMD ABI there and the struct-ABI lf_f128_sqrt elsewhere.
+        // reads only 64 bits and returns a wrong result. _lfortran_sqrtq uses the
+        // fp128 SIMD ABI there and the struct-ABI _lfortran_f128_sqrt elsewhere.
         std::string func_name;
         if (type->isFloatTy()) {
             func_name = "llvm.sqrt.f32";
@@ -4950,7 +4950,7 @@ public:
         } else if (type->isX86_FP80Ty()) {
             func_name = "llvm.sqrt.f80";
         } else if (type->isFP128Ty()) {
-            func_name = "lf_sqrtq";
+            func_name = "_lfortran_sqrtq";
         } else {
             throw CodeGenError("sqrt for real kind " + std::to_string(kind_value) + " is not supported yet.");
         }
@@ -5277,7 +5277,7 @@ public:
         tmp = list_api->index(plist, item, start, end, asr_el_type, module.get());
     }
 
-    // Call the binary128 runtime function `name` (e.g. `lf_expq`) on an fp128
+    // Call the binary128 runtime function `name` (e.g. `_lfortran_expq`) on an fp128
     // value. Don't use llvm.exp.f128 and its relatives for fp128: LLVM lowers
     // them to the `long double` libm functions (`expl`, ...), which are not
     // binary128 on most targets (64-bit on Apple ARM64, 80-bit on x86-64).
@@ -5339,7 +5339,7 @@ public:
     void generate_Expm1(ASR::expr_t* m_arg) {
         llvm::Value *item = get_math_intrinsic_arg_value(m_arg);
         if (item->getType()->isFP128Ty()) {
-            tmp = call_fp128_runtime("lf_expm1q", item);
+            tmp = call_fp128_runtime("_lfortran_expm1q", item);
             return;
         }
 #if LLVM_VERSION_MAJOR >= 12
@@ -5612,7 +5612,7 @@ public:
                 switch (x.m_overload_id) {
                     case 0: {
                         generate_unary_math_intrinsic(x.m_args[0],
-                            llvm::Intrinsic::exp, "lf_expq");
+                            llvm::Intrinsic::exp, "_lfortran_expq");
                         break ;
                     }
                     default: {
@@ -5626,7 +5626,7 @@ public:
                 switch (x.m_overload_id) {
                     case 0: {
                         generate_unary_math_intrinsic(x.m_args[0],
-                            llvm::Intrinsic::exp2, "lf_exp2q");
+                            llvm::Intrinsic::exp2, "_lfortran_exp2q");
                         break ;
                     }
                     default: {
@@ -22995,8 +22995,8 @@ public:
                         if (return_kind == 16) {
                             // No integer-exponent fp128 runtime; promote the
                             // integer exponent to fp128 (sitofp) and call
-                            // lf_powq (SIMD-ABI shim around lf_f128_pow).
-                            func_name = "lf_powq";
+                            // _lfortran_powq (SIMD-ABI shim around _lfortran_f128_pow).
+                            func_name = "_lfortran_powq";
                             right_val = builder->CreateSIToFP(right_val, base_type);
                             exponent_type = base_type;
                         } else if (base_type->isX86_FP80Ty()) {
@@ -23080,7 +23080,7 @@ public:
                                 }
                             }
                         }
-                        // lf_powq is binary128. An x86_fp80 payload is not a
+                        // _lfortran_powq is binary128. An x86_fp80 payload is not a
                         // quad value; passing it there returns NaN. Unlike
                         // llvm.powi, llvm.pow is not overloaded on an integer
                         // width, so the name is llvm.pow.f80 on every LLVM.
@@ -23088,7 +23088,7 @@ public:
                             func_name = "llvm.pow.f80";
                         } else {
                             func_name = (return_kind == 4) ? "llvm.pow.f32" :
-                                         (return_kind == 8) ? "llvm.pow.f64" : "lf_powq";
+                                         (return_kind == 8) ? "llvm.pow.f64" : "_lfortran_powq";
                         }
                         right_val = llvm_utils->convert_kind(right_val, base_type); // `llvm.pow` exponent and base kinds have to match.
                         exponent_type = base_type;

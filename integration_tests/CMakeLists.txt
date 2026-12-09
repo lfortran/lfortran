@@ -2946,6 +2946,7 @@ RUN(NAME bindc_cfi_alloc_copyback_05 LABELS gfortran llvm EXTRAFILES bindc_cfi_a
 RUN(NAME bindc_cfi_alloc_copyback_06 LABELS gfortran llvm)
 RUN(NAME bindc_runtime_clash_01 LABELS gfortran llvm)
 RUN(NAME bindc_runtime_clash_02 LABELS gfortran llvm)
+RUN(NAME bindc_runtime_clash_03 LABELS gfortran llvm)
 RUN(NAME case_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc cpp)
 RUN(NAME case_02 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME case_03 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc cpp)

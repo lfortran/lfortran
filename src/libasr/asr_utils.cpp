@@ -5032,15 +5032,15 @@ ASR::asr_t* make_Cast_t_value(Allocator &al, const Location &a_loc,
                 lf_float128 v = ASRUtils::real_constant_get_r16(rc);
                 if (dest_kind == 10) {
                     value = ASRUtils::make_RealConstant_r10(al, a_loc,
-                        lf_f128_to_long_double(v), a_type);
+                        _lfortran_f128_to_long_double(v), a_type);
                 } else if (dest_kind == 8) {
                     value = ASRUtils::make_RealConstant_util(al, a_loc,
-                        lf_f128_to_double(v), a_type);
+                        _lfortran_f128_to_double(v), a_type);
                 }
             } else if (dest_kind == 16) {
                 value = ASRUtils::make_RealConstant_r16(al, a_loc, src_kind == 10
-                    ? lf_f128_from_long_double(ASRUtils::real_constant_get_r10(rc))
-                    : lf_f128_from_double(rc->m_r), a_type);
+                    ? _lfortran_f128_from_long_double(ASRUtils::real_constant_get_r10(rc))
+                    : _lfortran_f128_from_double(rc->m_r), a_type);
             } else if (src_kind == 10) {
                 // Rounded once, not through double for real(4)
                 value = ASRUtils::make_RealConstant_from_r10(al, a_loc,
@@ -5058,11 +5058,11 @@ ASR::asr_t* make_Cast_t_value(Allocator &al, const Location &a_loc,
                 value = make_wide_complex_from_real(al, a_loc, &rc->base, a_type);
             } else if (src_kind == 10 && dest_kind == 16) {
                 value = ASRUtils::make_ComplexConstant_r16(al, a_loc,
-                    lf_f128_from_long_double(ASRUtils::real_constant_get_r10(rc)),
-                    lf_f128_from_double(0.0), a_type);
+                    _lfortran_f128_from_long_double(ASRUtils::real_constant_get_r10(rc)),
+                    _lfortran_f128_from_double(0.0), a_type);
             } else if (src_kind == 16 && dest_kind == 16) {
                 value = ASRUtils::make_ComplexConstant_r16(al, a_loc,
-                    ASRUtils::real_constant_get_r16(rc), lf_f128_from_double(0.0), a_type);
+                    ASRUtils::real_constant_get_r16(rc), _lfortran_f128_from_double(0.0), a_type);
             } else if (src_kind != 16) {
                 double re = src_kind == 10
                     ? ASRUtils::real_constant_get_r10(rc) : rc->m_r;
@@ -5082,7 +5082,7 @@ ASR::asr_t* make_Cast_t_value(Allocator &al, const Location &a_loc,
                 // int -> real(16) is always exact for int64; build the binary128
                 // bytes directly on the arena and pack them into m_r.
                 uint8_t* bytes = (uint8_t*)al.alloc(16);
-                lf_float128 v = lf_f128_from_int64(int_value);
+                lf_float128 v = _lfortran_f128_from_int64(int_value);
                 std::memcpy(bytes, v.bytes, 16);
                 double m_r = ASRUtils::real_constant_pack_r16(bytes);
                 value = ASR::down_cast<ASR::expr_t>(
@@ -5256,11 +5256,11 @@ ASR::expr_t* fold_binop_constants(Allocator &al, ASR::expr_t* left,
             lf_float128 rv = ASRUtils::real_constant_get_r16(rc);
             lf_float128 res;
             switch (op) {
-                case ASR::Add: res = lf_f128_add(lv, rv); break;
-                case ASR::Sub: res = lf_f128_sub(lv, rv); break;
-                case ASR::Mul: res = lf_f128_mul(lv, rv); break;
-                case ASR::Div: res = lf_f128_div(lv, rv); break;
-                case ASR::Pow: res = lf_f128_pow(lv, rv); break;
+                case ASR::Add: res = _lfortran_f128_add(lv, rv); break;
+                case ASR::Sub: res = _lfortran_f128_sub(lv, rv); break;
+                case ASR::Mul: res = _lfortran_f128_mul(lv, rv); break;
+                case ASR::Div: res = _lfortran_f128_div(lv, rv); break;
+                case ASR::Pow: res = _lfortran_f128_pow(lv, rv); break;
                 default: LCOMPILERS_ASSERT(false); res = lv;
             }
             return ASRUtils::make_RealConstant_r16(al, left->base.loc, res, dest_type);
@@ -5299,7 +5299,7 @@ ASR::expr_t* fold_binop_constants(Allocator &al, ASR::expr_t* left,
         int64_t right_value = ASR::down_cast<ASR::IntegerConstant_t>(right)->m_n;
         if (ASRUtils::extract_kind_from_ttype_t(dest_type) == 16) {
             lf_float128 lv = ASRUtils::real_constant_get_r16(lc);
-            lf_float128 res = lf_f128_pow(lv, lf_f128_from_double((double)right_value));
+            lf_float128 res = _lfortran_f128_pow(lv, _lfortran_f128_from_double((double)right_value));
             return ASRUtils::make_RealConstant_r16(al, left->base.loc, res, dest_type);
         } else if (ASRUtils::extract_kind_from_ttype_t(dest_type) == 10) {
             const uint8_t* l_bytes = ASRUtils::real_constant_get_r10_bytes(lc);
@@ -5462,9 +5462,9 @@ ASR::expr_t* fold_compare_constants(Allocator &al, ASR::expr_t* left,
             lf_float128 lv = ASRUtils::real_constant_get_r16(lc);
             lf_float128 rv = ASRUtils::real_constant_get_r16(rc);
             if (op == ASR::cmpopType::Eq || op == ASR::cmpopType::NotEq) {
-                result = (lf_f128_eq(lv, rv) != 0) == (op == ASR::cmpopType::Eq);
+                result = (_lfortran_f128_eq(lv, rv) != 0) == (op == ASR::cmpopType::Eq);
             } else {
-                result = perform_compare(lf_f128_cmp(lv, rv), 0, op);
+                result = perform_compare(_lfortran_f128_cmp(lv, rv), 0, op);
             }
         } else if (ASRUtils::extract_kind_from_ttype_t(lc->m_type) == 10) {
             result = perform_compare(ASRUtils::real_constant_get_r10(lc),
@@ -10440,7 +10440,7 @@ namespace {
 double real_constant_as_double(const ASR::RealConstant_t* r) {
     int kind = ASRUtils::extract_kind_from_ttype_t(r->m_type);
     if (kind == 16) {
-        return lf_f128_to_double(ASRUtils::real_constant_get_r16(r));
+        return _lfortran_f128_to_double(ASRUtils::real_constant_get_r16(r));
     } else if (kind == 10) {
         return static_cast<double>(ASRUtils::real_constant_get_r10(r));
     }
