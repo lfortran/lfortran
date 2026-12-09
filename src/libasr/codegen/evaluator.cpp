@@ -651,8 +651,15 @@ void validate_code_model(const llvm::Triple &triple, CodeModel code_model)
             + code_model_to_string(code_model) + "' for target '"
             + triple.str() + "'");
     }
-    if (triple.getArch() == llvm::Triple::x86
-            || triple.getArch() == llvm::Triple::x86_64) {
+    if (triple.getArch() == llvm::Triple::x86) {
+        if (code_model == CodeModel::Small) {
+            return;
+        }
+        throw LCompilersException("unsupported code model '"
+            + code_model_to_string(code_model) + "' for target '"
+            + triple.str() + "'");
+    }
+    if (triple.getArch() == llvm::Triple::x86_64) {
         if (code_model == CodeModel::Tiny) {
             throw LCompilersException("unsupported code model 'tiny' for target '"
                 + triple.str() + "'");
