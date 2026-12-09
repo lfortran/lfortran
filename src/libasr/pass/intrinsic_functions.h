@@ -5981,17 +5981,36 @@ namespace Nearest {
     static ASR::expr_t *eval_Nearest(Allocator &al, const Location &loc,
             ASR::ttype_t* t1, Vec<ASR::expr_t*> &args, diag::Diagnostics& diag) {
         int64_t kind = ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(args[0]));
+        int64_t s_kind = ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(args[1]));
+        bool s_is_zero = false;
+        bool s_is_pos = false;
+        if (s_kind == 16) {
+            lf_float128 s = ASRUtils::real_expr_get_r16(args[1]);
+            if (ASRUtils::real16_is_zero(s)) {
+                s_is_zero = true;
+            } else {
+                s_is_pos = lf_f128_cmp(s, lf_f128_from_double(0.0)) > 0;
+            }
+        } else if (s_kind == 10) {
+            long double s = ASRUtils::real_constant_get_r10(
+                ASR::down_cast<ASR::RealConstant_t>(args[1]));
+            s_is_zero = (s == 0.0L);
+            s_is_pos = (s > 0.0L);
+        } else {
+            double s = ASR::down_cast<ASR::RealConstant_t>(args[1])->m_r;
+            s_is_zero = (s == 0.0);
+            s_is_pos = (s > 0.0);
+        }
+        if (s_is_zero) {
+            append_error(diag, "`S` argument of nearest() must be non-zero", loc);
+            return nullptr;
+        }
         if (kind == 16) {
             lf_float128 x = ASRUtils::real_expr_get_r16(args[0]);
             if (!ASRUtils::real16_is_finite(x)) {
                 return nullptr;
             }
-            if (lf_f128_cmp(ASRUtils::real_expr_get_r16(args[1]), lf_f128_from_double(0.0)) == 0) {
-                append_error(diag, "`S` argument of nearest() must be non-zero", loc);
-                return nullptr;
-            }
-            bool up = lf_f128_cmp(ASRUtils::real_expr_get_r16(args[1]), lf_f128_from_double(0.0)) > 0;
-            lf_float128 next = ASRUtils::real16_next(x, up);
+            lf_float128 next = ASRUtils::real16_next(x, s_is_pos);
             if (!ASRUtils::real16_is_finite(next)) {
                 return nullptr;
             }
@@ -5999,18 +6018,12 @@ namespace Nearest {
         }
         // Kind 10 stores a pointer in m_r, not the numeric value.
         if (kind == 10) {
-            long double s = ASRUtils::real_constant_get_r10(
-                ASR::down_cast<ASR::RealConstant_t>(args[1]));
-            if (s == 0.0L) {
-                append_error(diag, "`S` argument of nearest() must be non-zero", loc);
-                return nullptr;
-            }
             long double x = ASRUtils::real_constant_get_r10(
                 ASR::down_cast<ASR::RealConstant_t>(args[0]));
             if (!(fabsl(x) <= std::numeric_limits<long double>::max())) {
                 return nullptr;
             }
-            long double direction = (s > 0.0L)
+            long double direction = s_is_pos
                 ? std::numeric_limits<long double>::infinity()
                 : -std::numeric_limits<long double>::infinity();
             long double next = nextafterl(x, direction);
@@ -6019,22 +6032,16 @@ namespace Nearest {
             }
             return ASRUtils::make_RealConstant_r10(al, loc, next, t1);
         }
-        double s = ASRUtils::real_constant_get_double(
-            ASR::down_cast<ASR::RealConstant_t>(args[1]));
-        if (s == 0.0) {
-            append_error(diag, "`S` argument of nearest() must be non-zero", loc);
-            return nullptr;
-        }
         if (kind == 4) {
             float x = static_cast<float>(ASR::down_cast<ASR::RealConstant_t>(args[0])->m_r);
             float result = 0.0;
-            if (s > 0) result = x + std::fabs(std::nextafterf(x, std::numeric_limits<float>::infinity()) - x);
+            if (s_is_pos) result = x + std::fabs(std::nextafterf(x, std::numeric_limits<float>::infinity()) - x);
             else result = x - std::fabs(std::nextafterf(x, -std::numeric_limits<float>::infinity()) - x);
             return ASRUtils::make_RealConstant_util(al, loc, result, t1);
         } else {
             double x = ASR::down_cast<ASR::RealConstant_t>(args[0])->m_r;
             double result = 0.0;
-            if (s > 0) result = x + std::fabs(std::nextafter(x, std::numeric_limits<double>::infinity()) - x);
+            if (s_is_pos) result = x + std::fabs(std::nextafter(x, std::numeric_limits<double>::infinity()) - x);
             else result = x - std::fabs(std::nextafter(x, -std::numeric_limits<double>::infinity()) - x);
             return ASRUtils::make_RealConstant_util(al, loc, result, t1);
         }
@@ -6043,13 +6050,25 @@ namespace Nearest {
     static inline ASR::expr_t* instantiate_Nearest(Allocator &al, const Location &loc,
             SymbolTable *scope, Vec<ASR::ttype_t*>& arg_types, ASR::ttype_t *return_type,
             Vec<ASR::call_arg_t>& new_args, int64_t /*overload_id*/, int /*index_kind*/) {
-        declare_basic_variables("_lcompilers_optimization_nearest_" + type_to_str_python_expr(arg_types[0], new_args[0].m_value));
+        int x_kind = ASRUtils::extract_kind_from_ttype_t(arg_types[0]);
+        int s_kind = ASRUtils::extract_kind_from_ttype_t(arg_types[1]);
+        std::string nearest_suffix = type_to_str_python_expr(arg_types[0], new_args[0].m_value);
+        if (s_kind != x_kind) {
+            nearest_suffix += "_" + type_to_str_python_expr(arg_types[1], new_args[1].m_value);
+        }
+        declare_basic_variables("_lcompilers_optimization_nearest_" + nearest_suffix);
         fill_func_arg("x", arg_types[0]);
         fill_func_arg("s", arg_types[1]);
         auto result = declare(fn_name, arg_types[0], ReturnVar);
-        if (ASRUtils::extract_kind_from_ttype_t(arg_types[0]) == 16) {
+        if (x_kind == 16) {
+            ASR::expr_t *s_arg = args[1];
+            if (s_kind != 16) {
+                ASR::expr_t *s_f128 = declare("s_f128", arg_types[0], Local);
+                body.push_back(al, b.Assignment(s_f128, b.r2r_t(args[1], arg_types[0])));
+                s_arg = s_f128;
+            }
             call_real16_runtime(al, loc, fn_symtab, dep, body, b,
-                "_lfortran_nearest_f128", {args[0], args[1]}, result);
+                "_lfortran_nearest_f128", {args[0], s_arg}, result);
             ASR::symbol_t *f_sym = make_ASR_Function_t(fn_name, fn_symtab, dep, args,
                 body, result, ASR::abiType::Source, ASR::deftypeType::Implementation, nullptr);
             scope->add_symbol(fn_name, f_sym);
