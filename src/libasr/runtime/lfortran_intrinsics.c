@@ -3819,43 +3819,48 @@ char** parse_fortran_format(const fchar* format, const int64_t format_len, int64
                     index = index + 1 + (cformat[index] == '-' || cformat[index] == '+');
                     format_values_2[format_values_count++] = substring(cformat, start, index + 1);
                 } else if (isdigit(cformat[index])) {
-                    start = index;
+                    int num_start = index;
                     while (isdigit(cformat[index])) index++;
-                    char* repeat_str = substring(cformat, start, index);
-                    int repeat = atoi(repeat_str);
+                    char* repeat_str = substring(cformat, num_start, index);
+                    int64_t repeat = strtoll(repeat_str, NULL, 10);
                     internal_free(repeat_str);
-                    format_values_2 = (char**)internal_realloc(format_values_2, (format_values_count + repeat + 1) * sizeof(char*));
                     if (tolower(cformat[index]) == 'h') {
                         index++;
                         if ((index + repeat) > format_len) {
                             fprintf(stderr, "Error: Hollerith descriptor exceeds format string length\n");
                             error_exit();
                         }
-                        format_values_2[format_values_count++] = substring(cformat, start, index + repeat);
-                        index += repeat - 1;
+                        format_values_2[format_values_count++] = substring(cformat, num_start, (int)(index + repeat));
+                        index += (int)repeat - 1;
                     } else if (cformat[index] == '/') {
-                        for (int i = 0; i < repeat; i++) {
+                        if (repeat == 1) {
                             format_values_2[format_values_count++] = substring(cformat, index, index + 1);
+                        } else if (repeat > 1) {
+                            format_values_2[format_values_count++] = substring(cformat, num_start, index + 1);
                         }
                     } else if (cformat[index] == '(') {
-                        start = index;
+                        int paren_start = index;
                         index = find_matching_parentheses(format, format_len, index);
                         *item_start = format_values_count;
-                        for (int i = 0; i < repeat; i++) {
-                            format_values_2[format_values_count++] = substring(cformat, start, index);
+                        if (repeat == 1) {
+                            format_values_2[format_values_count++] = substring(cformat, paren_start, index);
+                        } else if (repeat > 1) {
+                            format_values_2[format_values_count++] = substring(cformat, num_start, index);
                         }
                         index--;
                     } else if (tolower(cformat[index]) == 'd' &&
                                tolower(cformat[index + 1]) == 't') {
-                        start = index;
-                        index = dt_descriptor_end(cformat, format_len, start);
-                        for (int i = 0; i < repeat; i++) {
-                            format_values_2[format_values_count++] = substring(cformat, start, index);
+                        int dt_start = index;
+                        index = dt_descriptor_end(cformat, format_len, dt_start);
+                        if (repeat == 1) {
+                            format_values_2[format_values_count++] = substring(cformat, dt_start, index);
+                        } else if (repeat > 1) {
+                            format_values_2[format_values_count++] = substring(cformat, num_start, index);
                         }
                         index--;
                     } else {
-                        start = index;
-                        while (isalpha(cformat[index])) index++; 
+                        int desc_start = index;
+                        while (isalpha(cformat[index])) index++;
                         if (isdigit(cformat[index])) {
                             while (isdigit(cformat[index])) index++;
                             if (cformat[index] == '.') index++;
@@ -3863,8 +3868,10 @@ char** parse_fortran_format(const fchar* format, const int64_t format_len, int64
                             if (cformat[index] == 'e' || cformat[index] == 'E') index++;
                             while (isdigit(cformat[index])) index++;
                         }
-                        for (int i = 0; i < repeat; i++) {
-                            format_values_2[format_values_count++] = substring(cformat, start, index);
+                        if (repeat == 1) {
+                            format_values_2[format_values_count++] = substring(cformat, desc_start, index);
+                        } else if (repeat > 1) {
+                            format_values_2[format_values_count++] = substring(cformat, num_start, index);
                         }
                         index--;
                     }
@@ -5766,6 +5773,57 @@ LFORTRAN_API char* _lcompilers_string_format_fortran(lfortran_allocator_t* al, c
             value = format_values[i];
             int64_t value_len = strlen(value);
             if (value_len == 0) continue;
+            if (isdigit((unsigned char)value[0])) {
+                char* p = value;
+                while (isdigit((unsigned char)*p)) p++;
+                if (tolower((unsigned char)*p) != 'p' &&
+                    tolower((unsigned char)*p) != 'h' &&
+                    *p != '\0') {
+                    int64_t rep = strtoll(value, NULL, 10);
+                    if (rep <= 0) {
+                        internal_free(format_values[i]);
+                        format_values[i] = NULL;
+                        continue;
+                    }
+                    int64_t insert_count = (rep > 1) ? 2 : 1;
+                    char** ptr = (char**)internal_realloc(format_values,
+                        (format_values_count + insert_count + 1) * sizeof(char*));
+                    if (ptr == NULL) {
+                        perror("Memory allocation failed.\n");
+                        internal_free(format_values);
+                    } else {
+                        format_values = ptr;
+                    }
+                    for (int64_t k = format_values_count - 1; k >= i + 1; k--) {
+                        format_values[k + insert_count] = format_values[k];
+                    }
+                    size_t item_len = strlen(p);
+                    char* one_copy = (char*)internal_malloc(item_len + 1);
+                    memcpy(one_copy, p, item_len + 1);
+                    format_values[i + 1] = one_copy;
+                    if (rep > 1) {
+                        if (rep - 1 == 1) {
+                            char* rem_copy = (char*)internal_malloc(item_len + 1);
+                            memcpy(rem_copy, p, item_len + 1);
+                            format_values[i + 2] = rem_copy;
+                        } else {
+                            char rep_buf[32];
+                            int rep_len = snprintf(rep_buf, sizeof(rep_buf), "%lld", (long long)(rep - 1));
+                            char* rem_copy = (char*)internal_malloc((size_t)rep_len + item_len + 1);
+                            memcpy(rem_copy, rep_buf, (size_t)rep_len);
+                            memcpy(rem_copy + rep_len, p, item_len + 1);
+                            format_values[i + 2] = rem_copy;
+                        }
+                    }
+                    format_values_count += insert_count;
+                    internal_free(format_values[i]);
+                    format_values[i] = NULL;
+                    if (i < item_start_idx) {
+                        item_start_idx += insert_count;
+                    }
+                    continue;
+                }
+            }
             if (value_len >= 2 && value[0] == '(' && value[value_len - 1] == ')') {
                 value[value_len - 1] = '\0';
                 int64_t new_fmt_val_count = 0;
