@@ -343,6 +343,7 @@ builtin macro values, not parser diagnostic remapping.
 * `--march <value>`, Select the instruction-set architecture. Use `native` for the host ISA.
 * `--mcpu <value>`, Select both the CPU instruction set and scheduling model. Use `native` for the host CPU.
 * `--mtune <value>`, Select the CPU scheduling model without changing the instruction set. Use `native` for the host CPU.
+* `-mcmodel=<model>` / `--mcmodel <model>`, Select the LLVM code model (`tiny`, `small`, `kernel`, `medium`, `large`; target-dependent, e.g. `-mcmodel=medium` on x86-64 for programs with more than 2 GB of static data).
 * `--backend` flag is used to specify the target backend for code generation in LFortran. The supported backends are:
   
   - `llvm`: The most advanced and default backend, used for generating LLVM IR or machine code through LLVM.
