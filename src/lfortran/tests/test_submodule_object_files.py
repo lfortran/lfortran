@@ -170,6 +170,67 @@ end program
 """
 
 
+# A module defined alongside a submodule that uses it and a global procedure:
+# the module is a host_only_object (strong definition in combo.o) and must not
+# also be marked weak_definition.
+COMBO_HELPER_AND_SUB = """\
+module sof_helper_m
+implicit none
+integer, target :: harr(3) = [1, 2, 3]
+integer, pointer :: hp(:) => harr
+contains
+    integer function hfn()
+        hfn = size(hp) + 10
+    end function
+end module
+
+submodule (sof_m) sof_s
+use sof_helper_m
+implicit none
+contains
+    module procedure f
+        r = hfn()
+    end procedure
+end submodule
+
+subroutine sof_g_proc(x)
+    integer, intent(out) :: x
+    x = 7
+end subroutine
+"""
+
+PROGRAM_COMBO_NO_HELPER = """\
+program sof_p
+use sof_m
+implicit none
+interface
+    subroutine sof_g_proc(x)
+        integer, intent(out) :: x
+    end subroutine
+end interface
+integer :: x
+call sof_g_proc(x)
+print *, f(), x
+end program
+"""
+
+PROGRAM_COMBO_WITH_HELPER = """\
+program sof_p
+use sof_m
+use sof_helper_m
+implicit none
+interface
+    subroutine sof_g_proc(x)
+        integer, intent(out) :: x
+    end subroutine
+end interface
+integer :: x
+call sof_g_proc(x)
+print *, hfn(), f(), x
+end program
+"""
+
+
 def run(cmd, cwd):
     p = subprocess.run(cmd, cwd=cwd, stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT, universal_newlines=True)
@@ -268,6 +329,22 @@ def check(lfortran, workdir, flags):
                 compile(lfortran, cwd, flags + ["--separate-compilation"], ["r"])
                 compile(lfortran, cwd, flags, order)
                 link_and_run(lfortran, cwd, flags, expected, rmsp)
+    # A module defined alongside a submodule using it and a global procedure:
+    # host_only_object stays strong (not weak_definition) and is initialized by
+    # the submodule even when the program does not use the helper module.
+    for prog, expected in [
+        (PROGRAM_COMBO_NO_HELPER, "13 7"),
+        (PROGRAM_COMBO_WITH_HELPER, "13 13 7"),
+    ]:
+        for order in [["m", "combo", "p"], ["m", "p", "combo"]]:
+            if prog == PROGRAM_COMBO_WITH_HELPER and order == ["m", "p", "combo"]:
+                continue
+            with tempfile.TemporaryDirectory(dir=workdir) as cwd:
+                write(cwd, "m.f90", MODULE_PARENT)
+                write(cwd, "combo.f90", COMBO_HELPER_AND_SUB)
+                write(cwd, "p.f90", prog)
+                compile(lfortran, cwd, flags, order)
+                link_and_run(lfortran, cwd, flags, expected, ("m", "combo", "p"))
 
 
 def main():
