@@ -22902,8 +22902,12 @@ public:
             this->visit_expr_wrapper(x.m_value, true);
             return;
         }
-        this->visit_expr_wrapper(x.m_arg, true);
-        tmp = builder->CreateNot(tmp);
+        this->visit_expr_load_wrapper(x.m_arg,
+            LLVM::is_llvm_pointer(*ASRUtils::expr_type(x.m_arg)) ? 2 : 1,
+            true);
+        llvm::Value *arg = tmp;
+        load_non_array_non_character_pointers(x.m_arg, ASRUtils::expr_type(x.m_arg), arg);
+        tmp = builder->CreateNot(arg);
     }
 
     void visit_UnsignedIntegerBitNot(const ASR::UnsignedIntegerBitNot_t &x) {
@@ -22911,8 +22915,12 @@ public:
             this->visit_expr_wrapper(x.m_value, true);
             return;
         }
-        this->visit_expr_wrapper(x.m_arg, true);
-        tmp = builder->CreateNot(tmp);
+        this->visit_expr_load_wrapper(x.m_arg,
+            LLVM::is_llvm_pointer(*ASRUtils::expr_type(x.m_arg)) ? 2 : 1,
+            true);
+        llvm::Value *arg = tmp;
+        load_non_array_non_character_pointers(x.m_arg, ASRUtils::expr_type(x.m_arg), arg);
+        tmp = builder->CreateNot(arg);
     }
 
     template <typename T>
@@ -23394,8 +23402,11 @@ public:
             this->visit_expr_wrapper(x.m_value, true);
             return;
         }
-        this->visit_expr_wrapper(x.m_arg, true);
+        this->visit_expr_load_wrapper(x.m_arg,
+            LLVM::is_llvm_pointer(*ASRUtils::expr_type(x.m_arg)) ? 2 : 1,
+            true);
         llvm::Value *arg = tmp;
+        load_non_array_non_character_pointers(x.m_arg, ASRUtils::expr_type(x.m_arg), arg);
         llvm::Value *one = llvm::ConstantInt::get(arg->getType(), 1);
         tmp = builder->CreateXor(arg, one);
     }

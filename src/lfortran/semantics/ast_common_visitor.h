@@ -1557,15 +1557,16 @@ static ASR::expr_t* negate_extended_array_const(Allocator& al, const Location& l
     } else if (x.m_op == AST::unaryopType::Invert) {
 
         if (ASRUtils::is_integer(*operand_type)) {
+            ASR::ttype_t* result_type = ASRUtils::type_get_past_allocatable_pointer(operand_type);
             if (ASRUtils::expr_value(operand) != nullptr) {
                 if (ASR::is_a<ASR::IntegerConstant_t>(*ASRUtils::expr_value(operand))) {
                     int64_t op_value = ASR::down_cast<ASR::IntegerConstant_t>(
                                             ASRUtils::expr_value(operand))->m_n;
                     value = ASR::down_cast<ASR::expr_t>(
-                        ASR::make_IntegerConstant_t(al, x.base.base.loc, ~op_value, operand_type));
+                        ASR::make_IntegerConstant_t(al, x.base.base.loc, ~op_value, result_type));
                 }
             }
-            asr = ASR::make_IntegerBitNot_t(al, x.base.base.loc, operand, operand_type, value);
+            asr = ASR::make_IntegerBitNot_t(al, x.base.base.loc, operand, result_type, value);
             return;
         }
         else {
@@ -1578,15 +1579,16 @@ static ASR::expr_t* negate_extended_array_const(Allocator& al, const Location& l
 
     } else if (x.m_op == AST::unaryopType::Not) {
         if (ASRUtils::is_logical(*operand_type)) {
+            ASR::ttype_t* result_type = ASRUtils::type_get_past_allocatable_pointer(operand_type);
             if (ASRUtils::expr_value(operand) != nullptr) {
                 if (ASR::is_a<ASR::LogicalConstant_t>(*ASRUtils::expr_value(operand))) {
                     bool op_value = ASR::down_cast<ASR::LogicalConstant_t>(
                                     ASRUtils::expr_value(operand))->m_value;
                     value = ASR::down_cast<ASR::expr_t>(ASR::make_LogicalConstant_t(
-                        al, x.base.base.loc, !op_value, operand_type));
+                        al, x.base.base.loc, !op_value, result_type));
                 }
             }
-            asr = ASR::make_LogicalNot_t(al, x.base.base.loc, operand, operand_type, value);
+            asr = ASR::make_LogicalNot_t(al, x.base.base.loc, operand, result_type, value);
             return;
         }
         else {
