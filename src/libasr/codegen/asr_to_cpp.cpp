@@ -754,11 +754,33 @@ Kokkos::View<T*> from_std_vector(const std::vector<T> &v)
 
     void visit_StringLen(const ASR::StringLen_t &x) {
         this->visit_expr(*x.m_arg);
+        if (ASR::is_a<ASR::StringConstant_t>(*x.m_arg)) {
+            src = "std::string(" + src + ")";
+        }
         src = src + ".length()";
+    }
+
+    // Lowers an item of list-directed output to an operand of `<<`.
+    // Fortran prints a logical as T or F.
+    std::string list_directed_item(ASR::expr_t* item) {
+        this->visit_expr(*item);
+        ASR::ttype_t* type = ASRUtils::expr_type(item);
+        if (ASRUtils::is_logical(*type) && !ASRUtils::is_array(type)) {
+            return "((" + src + ") ? \"T\" : \"F\")";
+        }
+        return src;
     }
 
     void visit_Print(const ASR::Print_t &x) {
         std::string indent(indentation_level*indentation_spaces, ' ');
+        if (ASR::is_a<ASR::StringFormat_t>(*x.m_text)) {
+            ASR::StringFormat_t* str_fmt = ASR::down_cast<ASR::StringFormat_t>(x.m_text);
+            if (str_fmt->m_fmt != nullptr) {
+                std::string out = emit_formatted_print(*str_fmt, indent);
+                src = this->check_tmp_buffer() + out;
+                return;
+            }
+        }
         std::string out = indent + "std::cout ", sep;
         //HACKISH way to handle print refactoring (always using stringformat).
         // TODO : Implement stringformat visitor.
@@ -781,8 +803,7 @@ Kokkos::View<T*> from_std_vector(const std::vector<T> &v)
                 x.base.base.loc);
         }
         for (size_t i=0; i<n_values; i++) {
-            this->visit_expr(*(str_fmt->m_args[i]));
-            out += "<< " + src + " ";
+            out += "<< " + list_directed_item(str_fmt->m_args[i]) + " ";
             if (i+1 != n_values) {
                 out += "<< " + sep + " ";
             }
@@ -793,12 +814,34 @@ Kokkos::View<T*> from_std_vector(const std::vector<T> &v)
 
     void visit_FileWrite(const ASR::FileWrite_t &x) {
         std::string indent(indentation_level*indentation_spaces, ' ');
+        if (x.n_values == 1 && x.m_values[0] && ASR::is_a<ASR::StringFormat_t>(*x.m_values[0])) {
+            ASR::StringFormat_t* str_fmt = ASR::down_cast<ASR::StringFormat_t>(x.m_values[0]);
+            if (str_fmt->m_fmt != nullptr) {
+                bool is_stdout = (x.m_unit == nullptr);
+                if (!is_stdout && ASRUtils::is_integer(*ASRUtils::expr_type(x.m_unit))) {
+                    int64_t unit_val = 0;
+                    if (ASRUtils::extract_value(x.m_unit, unit_val) && unit_val == 6) {
+                        is_stdout = true;
+                    }
+                }
+                if (!is_stdout || x.m_end != nullptr || x.m_iostat != nullptr ||
+                        x.m_overloaded != nullptr || x.m_nml != nullptr || !x.m_is_formatted ||
+                        x.m_rec != nullptr || x.m_pos != nullptr || x.m_decimal != nullptr ||
+                        x.m_id != nullptr || x.m_asynchronous != nullptr) {
+                    throw CodeGenError("formatted write with non-stdout unit or I/O specifiers is not "
+                        "supported by the C++ backend yet", x.base.base.loc);
+                }
+                std::string out = emit_formatted_print(*str_fmt, indent);
+                src = this->check_tmp_buffer() + out;
+                return;
+            }
+        }
         std::string out = indent + "std::cout ";
         //HACKISH way to handle print refactoring (always using stringformat).
         // TODO : Implement stringformat visitor.
         ASR::StringFormat_t* str_fmt = nullptr;
         size_t n_values = x.n_values;
-        if(x.m_values[0] && ASR::is_a<ASR::StringFormat_t>(*x.m_values[0])) {
+        if(x.n_values > 0 && x.m_values[0] && ASR::is_a<ASR::StringFormat_t>(*x.m_values[0])) {
             str_fmt = ASR::down_cast<ASR::StringFormat_t>(x.m_values[0]);
             if (str_fmt->n_dtio_bindings > 0) {
                 throw CodeGenError("user-defined derived-type output is not "
@@ -807,11 +850,25 @@ Kokkos::View<T*> from_std_vector(const std::vector<T> &v)
             n_values = str_fmt->n_args;
         }
         for (size_t i=0; i<n_values; i++) {
-            str_fmt? this->visit_expr(*(str_fmt->m_args[i])): this->visit_expr(*x.m_values[i]);
-            out += "<< " + src + " ";
+            out += "<< " + list_directed_item(str_fmt ? str_fmt->m_args[i] : x.m_values[i]) + " ";
         }
         out += "<< std::endl;\n";
         src = out;
+    }
+
+    /*
+        Checks that `target`, a character specifier of inquire (named by
+        `subject` in the message), is a `std::string` lvalue that the shared
+        visitor of INQUIRE can bind a reference to. A substring, for one, is
+        lowered to a temporary.
+    */
+    void check_character_target(ASR::expr_t* target, const std::string &subject) {
+        if (!ASR::is_a<ASR::Var_t>(*target) && !ASR::is_a<ASR::ArrayItem_t>(*target)
+                && !ASR::is_a<ASR::StructInstanceMember_t>(*target)) {
+            throw CodeGenError("only a character variable, array element or "
+                "structure component is supported as " + subject
+                + " by the C++ backend yet", target->base.loc);
+        }
     }
 
     void visit_FileRead(const ASR::FileRead_t &x) {

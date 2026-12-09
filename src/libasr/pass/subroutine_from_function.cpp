@@ -392,17 +392,18 @@ private :
      *  procedure is not in a module itself, but its definition is.
      */
     ASR::symbol_t* get_resolved_symbol(ASR::symbol_t* sym){
-        ASR::Module_t *sym_mod = ASRUtils::get_sym_module(
-            ASRUtils::symbol_get_past_external(sym));
+        auto const sym_deep = ASRUtils::symbol_get_past_external(sym);
+        ASR::symbol_t *owner = ASRUtils::get_asr_owner(sym_deep);
+        bool is_importable = owner != nullptr && (ASR::is_a<ASR::Module_t>(*owner)
+            || ASR::is_a<ASR::Struct_t>(*owner));
         if(ASR::symbol_t* func = current_scope_->resolve_symbol(ASRUtils::symbol_name(sym))){
-            auto const sym_deep  =  ASRUtils::symbol_get_past_external(sym);
-            auto const func_deep =  ASRUtils::symbol_get_past_external(func);
+            auto const func_deep = ASRUtils::symbol_get_past_external(func);
             if(sym_deep == func_deep) return func; // Found In Current Scope -- Do Nothing
-            if (!sym_mod) {
+            if (!is_importable) {
                 return func;
             }
         }
-        if (!sym_mod) {
+        if (!is_importable) {
             return sym;
         }
 
@@ -458,6 +459,30 @@ public :
         ASR::BaseExprReplacer<AllocateVarBasedOnFuncCall>::replace_FunctionCall(x);
     }
     void replace_Var(ASR::Var_t *x){
+        if (ASR::is_a<ASR::Variable_t>(*x->m_v)) {
+            ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(x->m_v);
+            ASR::Function_t *callee = ASRUtils::get_function(f_call_->m_name);
+            if (callee != nullptr && v->m_parent_symtab == callee->m_symtab) {
+                if (v->m_storage == ASR::storage_typeType::HostAssociated &&
+                        v->m_symbolic_value != nullptr) {
+                    ASRUtils::ExprStmtDuplicator duplicator(al_);
+                    *current_expr = duplicator.duplicate_expr(v->m_symbolic_value);
+                    replace_expr(*current_expr);
+                    return;
+                }
+                for (size_t i = 0; i < callee->n_args && i < f_call_->n_args; i++) {
+                    if (ASR::is_a<ASR::Var_t>(*callee->m_args[i]) &&
+                            ASR::down_cast<ASR::Var_t>(callee->m_args[i])->m_v == x->m_v &&
+                            f_call_->m_args[i].m_value != nullptr) {
+                        ASRUtils::ExprStmtDuplicator duplicator(al_);
+                        *current_expr = duplicator.duplicate_expr(
+                            ASRUtils::get_past_array_physical_cast(
+                                f_call_->m_args[i].m_value));
+                        return;
+                    }
+                }
+            }
+        }
         x->m_v = get_resolved_symbol(x->m_v);
     }
 
@@ -1022,6 +1047,16 @@ class ReplaceFunctionCallWithSubroutineCallVisitor:
                     case ASR::exprType::ArrayPhysicalCast:
                         e = ASR::down_cast<ASR::ArrayPhysicalCast_t>(e)->m_arg;
                         break;
+                    case ASR::exprType::Cast: {
+                        ASR::Cast_t *c = ASR::down_cast<ASR::Cast_t>(e);
+                        if (c->m_kind == ASR::cast_kindType::ClassToStruct ||
+                            c->m_kind == ASR::cast_kindType::ClassToClass ||
+                            c->m_kind == ASR::cast_kindType::ClassToIntrinsic) {
+                            e = c->m_arg;
+                            break;
+                        }
+                        return nullptr;
+                    }
                     default:
                         return nullptr;
                 }
@@ -1078,6 +1113,16 @@ class ReplaceFunctionCallWithSubroutineCallVisitor:
                     case ASR::exprType::ArrayPhysicalCast:
                         e = ASR::down_cast<ASR::ArrayPhysicalCast_t>(e)->m_arg;
                         break;
+                    case ASR::exprType::Cast: {
+                        ASR::Cast_t *c = ASR::down_cast<ASR::Cast_t>(e);
+                        if (c->m_kind == ASR::cast_kindType::ClassToStruct ||
+                            c->m_kind == ASR::cast_kindType::ClassToClass ||
+                            c->m_kind == ASR::cast_kindType::ClassToIntrinsic) {
+                            e = c->m_arg;
+                            break;
+                        }
+                        return false;
+                    }
                     default:
                         return false;
                 }
@@ -1099,6 +1144,16 @@ class ReplaceFunctionCallWithSubroutineCallVisitor:
                     case ASR::exprType::StructInstanceMember:
                         e = ASR::down_cast<ASR::StructInstanceMember_t>(e)->m_v;
                         break;
+                    case ASR::exprType::Cast: {
+                        ASR::Cast_t *c = ASR::down_cast<ASR::Cast_t>(e);
+                        if (c->m_kind == ASR::cast_kindType::ClassToStruct ||
+                            c->m_kind == ASR::cast_kindType::ClassToClass ||
+                            c->m_kind == ASR::cast_kindType::ClassToIntrinsic) {
+                            e = c->m_arg;
+                            break;
+                        }
+                        return false;
+                    }
                     default:
                         return false;
                 }

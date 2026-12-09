@@ -1,0 +1,13 @@
+{
+    "basename": "asr-legacy_array_sections_37-e871616",
+    "cmd": "lfortran --semantics-only --continue-compilation --no-color {infile}",
+    "infile": "tests/../integration_tests/legacy_array_sections_37.f90",
+    "infile_hash": "f94354e379296ddba7ded8e68b9f9a5c3896e695c07ce003e9a35347",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "asr-legacy_array_sections_37-e871616.stderr",
+    "stderr_hash": "7d547e3cb5b077e6648e1b600af56ad4d204ab2f1e65c8f60c49c5bf",
+    "returncode": 0
+}

@@ -15,7 +15,7 @@ inline bool is_side_effect_free_intrinsic_impure_subroutine(int64_t id) {
         || id == static_cast<int64_t>(ASRUtils::IntrinsicImpureSubroutines::Mvbits);
 }
 
-class SideEffectFinder : public BaseWalkVisitor<SideEffectFinder> {
+class SideEffectFinder : public ASRUtils::BlockBodyWalkVisitor<SideEffectFinder> {
 public:
     bool found = false;
     Location loc;
@@ -25,6 +25,11 @@ public:
         found = true;
         loc = l;
         description = desc;
+    }
+
+    void visit_stmt(const stmt_t &x) {
+        if (found) return;
+        ASRUtils::BlockBodyWalkVisitor<SideEffectFinder>::visit_stmt(x);
     }
 
     void visit_Print(const Print_t &x) {

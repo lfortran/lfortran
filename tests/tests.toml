@@ -1250,6 +1250,10 @@ filename = "../integration_tests/write_22.f90"
 run = true
 
 [[test]]
+filename = "../integration_tests/write_56.f90"
+llvm = true
+
+[[test]]
 filename = "../integration_tests/derived_types_177.f90"
 run = true
 
@@ -2748,6 +2752,15 @@ filename = "../integration_tests/print_logical_c_01.f90"
 c = true
 
 [[test]]
+filename = "../integration_tests/print_logical_cpp_01.f90"
+cpp = true
+
+[[test]]
+filename = "../integration_tests/print_18.f90"
+c = true
+cpp = true
+
+[[test]]
 filename = "../integration_tests/read_40.f90"
 run = true
 
@@ -4098,6 +4111,15 @@ c = true
 [[test]]
 filename = "errors/write_array_pointer_item_c.f90"
 c = true
+
+[[test]]
+filename = "errors/inquire_save_c.f90"
+c = true
+
+[[test]]
+filename = "errors/inquire_substring_c.f90"
+c = true
+cpp = true
 
 [[test]]
 filename = "errors/continue_compilation_1.f90"
@@ -6553,6 +6575,11 @@ semantics_only_cc = true
 options = "--implicit-typing --implicit-interface"
 
 [[test]]
+filename = "errors/implicit_typing8.f90"
+semantics_only_cc = true
+options = "--implicit-typing"
+
+[[test]]
 filename = "external2.f90"
 asr_implicit_interface_and_typing = true
 
@@ -6693,6 +6720,10 @@ asr = true
 [[test]]
 filename = "errors/parameter_01.f90"
 asr = true
+
+[[test]]
+filename = "errors/parameter_02.f90"
+continue_compilation = true
 
 [[test]]
 filename = "errors/float1.f90"
@@ -7020,6 +7051,26 @@ filename = "errors/coarray_02.f90"
 asr = true
 
 [[test]]
+filename = "errors/get_team_01.f90"
+asr = true
+options = "--coarray=true"
+
+[[test]]
+filename = "errors/get_team_02.f90"
+asr = true
+options = "--coarray=true"
+
+[[test]]
+filename = "errors/get_team_03.f90"
+asr = true
+options = "--coarray=true"
+
+[[test]]
+filename = "errors/get_team_04.f90"
+asr = true
+options = "--coarray=true"
+
+[[test]]
 filename = "errors/coarray_component_01.f90"
 asr = true
 
@@ -7096,6 +7147,11 @@ options = "--openmp"
 filename = "errors/openmp_simd_04.f90"
 llvm = true
 options = "--openmp"
+
+[[test]]
+filename = "errors/openmp_flush_01.f90"
+asr_openmp = true
+options = "--continue-compilation"
 
 [[test]]
 filename = "errors/intrinsics3.f90"
@@ -7610,6 +7666,22 @@ llvm = true
 options = "-c --separate-compilation"
 extrafiles = "../integration_tests/modules_96_m1.f90"
 
+# The same for the bind(c) procedures of a used module, which are loaded as
+# interfaces that keep their bodies (#19707).
+[[test]]
+filename = "../integration_tests/modules_100_m2.f90"
+llvm = true
+options = "-c --separate-compilation"
+extrafiles = "../integration_tests/modules_100_m1.f90"
+
+# A module that uses another without calling its procedures defines none of
+# the intrinsics or helpers that their declarations call (#19708).
+[[test]]
+filename = "../integration_tests/modules_99_m2.f90"
+llvm = true
+options = "-c --separate-compilation"
+extrafiles = "../integration_tests/modules_99_m1.f90"
+
 [[test]]
 filename = "../integration_tests/operator_overloading_12.f90"
 asr = true
@@ -8017,6 +8089,14 @@ filename = "asr/verify/unary_op_assumed_rank_operand.asr"
 asr = true
 
 [[test]]
+filename = "asr/verify/array_item_allocatable_type.asr"
+asr = true
+
+[[test]]
+filename = "asr/verify/array_item_pointer_type.asr"
+asr = true
+
+[[test]]
 filename = "asr/verify/array_item_element_kind_mismatch.asr"
 asr = true
 
@@ -8418,6 +8498,10 @@ filename = "errors/realloc_lhs_fn_result_05.f90"
 run = true
 
 [[test]]
+filename = "errors/realloc_lhs_fn_result_06.f90"
+run = true
+
+[[test]]
 filename = "../integration_tests/global_init_01.f90"
 # Both halves, so the reference output documents the whole shape in one
 # place: the run-once guard, the dependency call, the initialization and the
@@ -8535,6 +8619,13 @@ semantics_only_cc = true
 # The rank-mismatch warning for an array passed to a scalar dummy.
 [[test]]
 filename = "../integration_tests/legacy_array_sections_26.f90"
+semantics_only_cc = true
+options = "--legacy-array-sections"
+
+# The portability warning for an element of a pointer or assumed-shape array
+# passed to an implicit-interface explicit-shape or assumed-size dummy.
+[[test]]
+filename = "../integration_tests/legacy_array_sections_37.f90"
 semantics_only_cc = true
 options = "--legacy-array-sections"
 

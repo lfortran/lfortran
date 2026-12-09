@@ -631,8 +631,8 @@ void yyerror(YYLTYPE *yyloc, LCompilers::LFortran::Parser &p,
 %left "==" "/=" "<" "<=" ">" ">="
 %left "//"
 %left "-" "+"
-%left "*" "/"
 %precedence UMINUS
+%left "*" "/"
 %right "**"
 
 %start units

@@ -38,22 +38,30 @@ program coarrays_54
     if (num_images(team_number=-1_2) /= 4) error stop 5
     if (num_images(team_number=-(this_image()/this_image())) /= 4) error stop 6
 
+    ! TEAM of the initial team, from GET_TEAM()
+    if (num_images(team=get_team()) /= 4) error stop 7
+    if (num_images(get_team()) /= 4) error stop 8
+    if (this_image(get_team()) /= original_image) error stop 9
+    if (this_image(team=get_team()) /= original_image) error stop 10
+
     form team(team_num, team1)
 
     change team(team1)
 
         ! TEAM of the current team, positional and keyword.
-        if (num_images(team1) /= team1_size) error stop 7
-        if (num_images(team=team1) /= team1_size) error stop 8
-        if (num_images(team1) /= num_images()) error stop 9
+        if (num_images(team1) /= team1_size) error stop 11
+        if (num_images(team=team1) /= team1_size) error stop 12
+        if (num_images(team1) /= num_images()) error stop 13
 
-        if (this_image(team1) /= this_image()) error stop 10
-        if (this_image(team=team1) /= this_image()) error stop 11
-        if (this_image(team1) < 1 .or. this_image(team1) > team1_size) error stop 12
+        if (this_image(team1) /= this_image()) error stop 14
+        if (this_image(team=team1) /= this_image()) error stop 15
+        if (this_image(team1) < 1 .or. this_image(team1) > team1_size) error stop 16
+        if (num_images(get_team()) /= team1_size) error stop 17
+        if (this_image(get_team()) /= this_image()) error stop 18
 
         ! TEAM_NUMBER of the current team and of the initial team.
-        if (num_images(team_number=team_num) /= team1_size) error stop 13
-        if (num_images(team_number=-1) /= 4) error stop 14
+        if (num_images(team_number=team_num) /= team1_size) error stop 19
+        if (num_images(team_number=-1) /= 4) error stop 20
 
         team1_image = this_image()
 
@@ -62,31 +70,31 @@ program coarrays_54
 
         change team(team2)
 
-            if (num_images() /= 1) error stop 15
-            if (this_image() /= 1) error stop 16
-            if (num_images(team2) /= 1) error stop 17
-            if (this_image(team2) /= 1) error stop 18
+            if (num_images() /= 1) error stop 21
+            if (this_image() /= 1) error stop 22
+            if (num_images(team2) /= 1) error stop 23
+            if (this_image(team2) /= 1) error stop 24
 
             ! TEAM of an ancestor team.
-            if (num_images(team1) /= team1_size) error stop 19
-            if (this_image(team1) /= team1_image) error stop 20
-            if (this_image(team=team1) /= team1_image) error stop 21
+            if (num_images(team1) /= team1_size) error stop 25
+            if (this_image(team1) /= team1_image) error stop 26
+            if (this_image(team=team1) /= team1_image) error stop 27
 
-            if (num_images(team_number=-1) /= 4) error stop 22
+            if (num_images(team_number=-1) /= 4) error stop 28
 
             sync team (team1)
             sync team (team2)
 
         end team
 
-        if (num_images(team1) /= team1_size) error stop 23
-        if (this_image(team1) /= team1_image) error stop 24
+        if (num_images(team1) /= team1_size) error stop 29
+        if (this_image(team1) /= team1_image) error stop 30
 
     end team
 
-    if (num_images() /= 4) error stop 25
-    if (this_image() /= original_image) error stop 26
-    if (num_images(team_number=-1) /= 4) error stop 27
+    if (num_images() /= 4) error stop 31
+    if (this_image() /= original_image) error stop 32
+    if (num_images(team_number=-1) /= 4) error stop 33
 
     sync all
 

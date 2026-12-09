@@ -90,7 +90,7 @@
                                     2
                                     common~block_1
                                     block_1
-                                    __module_file_common_block_block_1_struct_instance_block_1
+                                    block_1_
                                     [2 a
                                     2 b
                                     2 h]
@@ -104,7 +104,7 @@
                                     2
                                     common~block_2
                                     block_2
-                                    __module_file_common_block_block_2_struct_instance_block_2
+                                    block_2_
                                     [2 c
                                     2 d]
                                     []
@@ -117,7 +117,7 @@
                                     2
                                     common~block_3
                                     block_3
-                                    __module_file_common_block_block_3_struct_instance_block_3
+                                    block_3_
                                     [2 e
                                     2 g]
                                     []
@@ -130,7 +130,7 @@
                                     2
                                     common~block_4
                                     block_4
-                                    __module_file_common_block_block_4_struct_instance_block_4
+                                    block_4_
                                     [2 i]
                                     []
                                     Source
@@ -142,7 +142,7 @@
                                     2
                                     common~block_5
                                     block_5
-                                    __module_file_common_block_block_5_struct_instance_block_5
+                                    block_5_
                                     [2 j
                                     2 k]
                                     []

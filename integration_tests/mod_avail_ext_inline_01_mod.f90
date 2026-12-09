@@ -8,7 +8,11 @@ module mod_avail_ext_inline_01_mod
     real(dp) :: priv_scale = 3.0_dp
     real(dp), parameter :: priv_offset = 2.0_dp
 
-    public :: rate_helper, arrhenius_rate, isnan_wrapper, uses_private_var, uses_private_fn
+    public :: rate_helper, arrhenius_rate, isnan_wrapper, my_is_nan, uses_private_var, uses_private_fn
+
+    interface my_is_nan
+        module procedure priv_isnan_dble
+    end interface
 
 contains
 
@@ -26,6 +30,11 @@ contains
         real(dp), intent(in) :: x
         res = isnan(x)
     end function isnan_wrapper
+
+    logical function priv_isnan_dble(x) result(res)
+        real(dp), intent(in) :: x
+        res = isnan(x)
+    end function priv_isnan_dble
 
     real(dp) function priv_helper(x) result(res)
         real(dp), intent(in) :: x

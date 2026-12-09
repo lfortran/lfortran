@@ -79,7 +79,9 @@ enum RT_FUNCS {
     string_cmp = 13,
     fmod_f32 = 14,
     fmod_f64 = 15,
-    NO_OF_RT_FUNCS = 16,
+    string_alloc = 16,
+    string_section_assign = 17,
+    NO_OF_RT_FUNCS = 18,
 };
 
 enum GLOBAL_VAR {
@@ -781,6 +783,135 @@ class ASRToWASMVisitor : public ASR::BaseVisitor<ASRToWASMVisitor> {
         });
     }
 
+    void emit_string_alloc() {
+        using namespace wasm;
+        uint32_t heap_start = (avail_mem_loc + 3U) & ~3U;
+        m_wa.define_func({i32}, {i32}, {i32}, "string_alloc", [&](){
+            /*
+                local 0 (param 0): len
+                local 1: ptr (allocated IOV address)
+            */
+            m_wa.emit_if_else([&](){
+                m_wa.emit_local_get(0);
+                m_wa.emit_i32_const(0);
+                m_wa.emit_i32_lt_s();
+            }, [&](){
+                m_wa.emit_i32_const(0);
+                m_wa.emit_local_set(0);
+            }, [&](){});
+
+            m_wa.emit_if_else([&](){
+                m_wa.emit_global_get(m_compiler_globals[cur_mem_loc]);
+                m_wa.emit_i32_eqz();
+            }, [&](){
+                m_wa.emit_i32_const(heap_start);
+                m_wa.emit_global_set(m_compiler_globals[cur_mem_loc]);
+            }, [&](){});
+
+            m_wa.emit_global_get(m_compiler_globals[cur_mem_loc]);
+            m_wa.emit_local_set(1);
+
+            // Store IOV: [ptr + 0] = ptr + 8 (data), [ptr + 4] = len
+            m_wa.emit_local_get(1);
+            m_wa.emit_local_get(1);
+            m_wa.emit_i32_const(8);
+            m_wa.emit_i32_add();
+            m_wa.emit_i32_store(mem_align::b8, 0);
+
+            m_wa.emit_local_get(1);
+            m_wa.emit_local_get(0);
+            m_wa.emit_i32_store(mem_align::b8, 4);
+
+            // Advance cur_mem_loc to 4-byte aligned address past [IOV | chars]
+            m_wa.emit_local_get(1);
+            m_wa.emit_local_get(0);
+            m_wa.emit_i32_add();
+            m_wa.emit_i32_const(11);
+            m_wa.emit_i32_add();
+            m_wa.emit_i32_const(-4);
+            m_wa.emit_i32_and();
+            m_wa.emit_global_set(m_compiler_globals[cur_mem_loc]);
+
+            m_wa.emit_local_get(1);
+            m_wa.emit_return();
+        });
+    }
+
+    void emit_string_section_assign() {
+        using namespace wasm;
+        m_wa.define_func({i32, i32, i32, i32}, {}, {i32, i32, i32, i32, i32},
+                "string_section_assign", [&](){
+            /*
+                local 0 (param 0): dst IOV ptr
+                local 1 (param 1): start (1-based)
+                local 2 (param 2): end (1-based)
+                local 3 (param 3): src IOV ptr
+                local 4: dst_data = load_i32(dst + 0) + start - 1
+                local 5: src_data = load_i32(src + 0)
+                local 6: src_len = load_i32(src + 4)
+                local 7: sec_len = end - start + 1
+                local 8: loop counter i
+            */
+            m_wa.emit_local_get(2);
+            m_wa.emit_local_get(1);
+            m_wa.emit_i32_sub();
+            m_wa.emit_i32_const(1);
+            m_wa.emit_i32_add();
+            m_wa.emit_local_set(7);
+
+            m_wa.emit_local_get(0);
+            m_wa.emit_i32_load(mem_align::b8, 0);
+            m_wa.emit_local_get(1);
+            m_wa.emit_i32_add();
+            m_wa.emit_i32_const(1);
+            m_wa.emit_i32_sub();
+            m_wa.emit_local_set(4);
+
+            m_wa.emit_local_get(3);
+            m_wa.emit_i32_load(mem_align::b8, 0);
+            m_wa.emit_local_set(5);
+
+            m_wa.emit_local_get(3);
+            m_wa.emit_i32_load(mem_align::b8, 4);
+            m_wa.emit_local_set(6);
+
+            m_wa.emit_i32_const(0);
+            m_wa.emit_local_set(8);
+
+            m_wa.emit_loop([&](){
+                m_wa.emit_local_get(8);
+                m_wa.emit_local_get(7);
+                m_wa.emit_i32_lt_s();
+            }, [&](){
+                m_wa.emit_if_else([&](){
+                    m_wa.emit_local_get(8);
+                    m_wa.emit_local_get(6);
+                    m_wa.emit_i32_lt_s();
+                }, [&](){
+                    m_wa.emit_local_get(4);
+                    m_wa.emit_local_get(8);
+                    m_wa.emit_i32_add();
+                    m_wa.emit_local_get(5);
+                    m_wa.emit_local_get(8);
+                    m_wa.emit_i32_add();
+                    m_wa.emit_i32_load8_u(mem_align::b8, 0);
+                    m_wa.emit_i32_store8(mem_align::b8, 0);
+                }, [&](){
+                    m_wa.emit_local_get(4);
+                    m_wa.emit_local_get(8);
+                    m_wa.emit_i32_add();
+                    m_wa.emit_i32_const(32); // space padding
+                    m_wa.emit_i32_store8(mem_align::b8, 0);
+                });
+
+                m_wa.emit_local_get(8);
+                m_wa.emit_i32_const(1);
+                m_wa.emit_i32_add();
+                m_wa.emit_local_set(8);
+            });
+        });
+    }
+
     void declare_global_var(ASR::Variable_t* v) {
         if (v->m_type->type == ASR::ttypeType::TypeParameter) {
             // Ignore type variables
@@ -960,6 +1091,8 @@ class ASRToWASMVisitor : public ASR::BaseVisitor<ASRToWASMVisitor> {
         m_rt_funcs_map[string_cmp] = &ASRToWASMVisitor::emit_string_cmp;
         m_rt_funcs_map[fmod_f32] = &ASRToWASMVisitor::emit_fmod_32;
         m_rt_funcs_map[fmod_f64] = &ASRToWASMVisitor::emit_fmod_64;
+        m_rt_funcs_map[string_alloc] = &ASRToWASMVisitor::emit_string_alloc;
+        m_rt_funcs_map[string_section_assign] = &ASRToWASMVisitor::emit_string_section_assign;
 
         {
             // Pre-declare all functions first, then generate code
@@ -1107,7 +1240,7 @@ class ASRToWASMVisitor : public ASR::BaseVisitor<ASRToWASMVisitor> {
             } else if (ASRUtils::is_character(*ttype)) {
                 ASR::String_t *v_int =
                     ASR::down_cast<ASR::String_t>(
-                        ASRUtils::type_get_past_array(ttype));
+                        ASRUtils::extract_type(ttype));
 
                 if (is_array) {
                     type_vec.push_back(i32);
@@ -1838,8 +1971,84 @@ class ASRToWASMVisitor : public ASR::BaseVisitor<ASRToWASMVisitor> {
         } else if (ASR::is_a<ASR::ComplexRe_t>(*x.m_target) ||
                 ASR::is_a<ASR::ComplexIm_t>(*x.m_target)) {
             emit_complex_part_assignment(x);
+        } else if (ASR::is_a<ASR::StringSection_t>(*x.m_target)) {
+            emit_string_section_assignment(x);
         } else {
             LCOMPILERS_ASSERT(false)
+        }
+    }
+
+    void emit_i32_expr(const ASR::expr_t &expr) {
+        this->visit_expr(expr);
+        int kind = ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(&expr));
+        if (kind == 8) {
+            m_wa.emit_i32_wrap_i64();
+        } else if (kind != 4) {
+            throw CodeGenError("Integers of kind 4 and 8 only supported", expr.base.loc);
+        }
+    }
+
+    void emit_string_section_assignment(const ASR::Assignment_t &x) {
+        ASR::StringSection_t *s = ASR::down_cast<ASR::StringSection_t>(x.m_target);
+        int dst_kind = ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(s->m_arg));
+        int src_kind = ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(x.m_value));
+        if (dst_kind != 1 || src_kind != 1) {
+            throw CodeGenError("character(kind=" +
+                std::to_string(dst_kind != 1 ? dst_kind : src_kind) +
+                ") is not supported by the WASM backend, only kind 1 is",
+                x.base.base.loc);
+        }
+        if (s->m_step != nullptr) {
+            ASR::expr_t *step_val = ASRUtils::expr_value(s->m_step);
+            if (!step_val || !ASR::is_a<ASR::IntegerConstant_t>(*step_val) ||
+                    ASR::down_cast<ASR::IntegerConstant_t>(step_val)->m_n != 1) {
+                throw CodeGenError("non-unit step in string section assignment is not "
+                    "supported by the WASM backend", s->m_step->base.loc);
+            }
+        }
+        INCLUDE_RUNTIME_FUNC(string_section_assign);
+        this->visit_expr(*s->m_arg);
+        if (s->m_start != nullptr) {
+            emit_i32_expr(*s->m_start);
+        } else {
+            m_wa.emit_i32_const(1);
+        }
+        if (s->m_end != nullptr) {
+            emit_i32_expr(*s->m_end);
+        } else {
+            this->visit_expr(*s->m_arg);
+            m_wa.emit_i32_load(wasm::mem_align::b8, 4);
+        }
+        this->visit_expr(*x.m_value);
+        m_wa.emit_call(m_rt_func_used_idx[string_section_assign]);
+    }
+
+    void visit_Allocate(const ASR::Allocate_t &x) {
+        if (x.m_stat || x.m_errmsg || x.m_source) {
+            throw CodeGenError("allocate with stat/errmsg/source is not supported "
+                "by the WASM backend", x.base.base.loc);
+        }
+        for (size_t i = 0; i < x.n_args; i++) {
+            const ASR::alloc_arg_t &arg = x.m_args[i];
+            ASR::ttype_t *t = ASRUtils::expr_type(arg.m_a);
+            if (!ASR::is_a<ASR::Var_t>(*arg.m_a) ||
+                    !ASRUtils::is_character(*t) ||
+                    ASRUtils::is_array(t) ||
+                    arg.n_dims > 0 ||
+                    arg.m_len_expr == nullptr) {
+                throw CodeGenError("allocate is only supported for scalar "
+                    "character(kind=1) in the WASM backend", arg.loc);
+            }
+            int kind = ASRUtils::extract_kind_from_ttype_t(t);
+            if (kind != 1) {
+                throw CodeGenError("character(kind=" + std::to_string(kind) +
+                    ") is not supported by the WASM backend, only kind 1 is",
+                    arg.loc);
+            }
+            INCLUDE_RUNTIME_FUNC(string_alloc);
+            emit_i32_expr(*arg.m_len_expr);
+            m_wa.emit_call(m_rt_func_used_idx[string_alloc]);
+            emit_var_set(ASRUtils::EXPR2VAR(arg.m_a));
         }
     }
 
@@ -2654,6 +2863,9 @@ class ASRToWASMVisitor : public ASR::BaseVisitor<ASRToWASMVisitor> {
         const ASR::symbol_t *s = ASRUtils::symbol_get_past_external(x.m_v);
         auto v = ASR::down_cast<ASR::Variable_t>(s);
         ASR::ttype_t* ttype = ASRUtils::type_get_past_array(v->m_type);
+        if (ASR::is_a<ASR::Allocatable_t>(*ttype) && ASRUtils::is_character(*ttype)) {
+            ttype = ASRUtils::type_get_past_allocatable(ttype);
+        }
         switch (ttype->type) {
             case ASR::ttypeType::Integer:
             case ASR::ttypeType::Logical:
@@ -3791,7 +4003,8 @@ class ASRToWASMVisitor : public ASR::BaseVisitor<ASRToWASMVisitor> {
     void visit_Print(const ASR::Print_t &x) {
         if( ASR::is_a<ASR::StringFormat_t>(*x.m_text)){ // loop on stringformat args only.
             this->visit_expr(*x.m_text);
-        } else if (ASR::is_a<ASR::String_t>(*ASRUtils::expr_type(x.m_text))) { //handle the stringconstant and return.
+        } else if (ASRUtils::is_character(*ASRUtils::expr_type(x.m_text)) &&
+                !ASRUtils::is_array(ASRUtils::expr_type(x.m_text))) { //handle the string and return.
             m_wa.emit_i32_const(1); // file type: 1 for stdout
             this->visit_expr(*x.m_text);// iov location
             m_wa.emit_i32_const(1); // size of iov vector
@@ -3823,7 +4036,9 @@ class ASRToWASMVisitor : public ASR::BaseVisitor<ASRToWASMVisitor> {
         }
         if( x.n_values == 1 && ASR::is_a<ASR::StringFormat_t>(*x.m_values[0])){ // loop on stringformat args only.
             this->visit_expr(*x.m_values[0]);
-        } else if (x.n_values == 1 && ASR::is_a<ASR::String_t>(*ASRUtils::expr_type(x.m_values[0]))) { //handle the stringconstant and return.
+        } else if (x.n_values == 1 &&
+                ASRUtils::is_character(*ASRUtils::expr_type(x.m_values[0])) &&
+                !ASRUtils::is_array(ASRUtils::expr_type(x.m_values[0]))) { //handle the string and return.
             m_wa.emit_i32_const(1); // file type: 1 for stdout
             this->visit_expr(*x.m_values[0]);// iov location
             m_wa.emit_i32_const(1); // size of iov vector

@@ -32,7 +32,7 @@ Ninja then recompiles almost everything (a one-line edit can cost 15+ minutes).
 `rebuild` (`cmake --build`) recompiles only what changed. Run `build` again
 only for a new worktree, for new CMake options, or after editing a generator
 input: `src/libasr/ASR.asdl`, `grammar/AST.asdl`,
-`src/lfortran/parser/parser.yy`, `tokenizer.re`, `preprocessor.re`,
+`src/lfortran/parser/parser.yy`, `tokenizer.re`,
 `src/libasr/wasm_instructions.txt`, the generator scripts themselves
 (`asdl_cpp.py`, `wasm_instructions_visitor.py`,
 `intrinsic_func_registry_util_gen.py`) or `src/server/generator/`. `rebuild`
@@ -196,6 +196,10 @@ select `fix-issue` automatically. Do not require the user to repeat these defaul
 - Resolve the complete issue selection, preserving all query filters and
   fetching every page. Record the selected issue numbers once; do not silently
   truncate the batch or keep expanding it as new issues appear.
+- Ignore third-party PRs (open PRs authored by anyone other than the user): do
+  not skip or block an issue, inspect or copy code from them, or take them
+  over. Always create a new fix and fork PR ourselves so we control the LLM
+  model, agent, review, and verification.
 - Use a fresh issue-worker subagent and a separate Git worktree/branch per
   issue, starting from the same fetched upstream `main`. Within each job,
   delegate reproduction, reduction, fixing, and review to fresh phase

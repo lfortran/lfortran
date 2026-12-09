@@ -1,0 +1,67 @@
+semantic error: variable 'a' has no explicit type
+ --> tests/errors/implicit_typing8.f90:5:15
+  |
+5 |     dimension a(3)
+  |               ^^^^ 
+
+semantic error: variable 'a' has no explicit type
+  --> tests/errors/implicit_typing8.f90:11:15
+   |
+11 |     dimension a(3)
+   |               ^^^^ 
+
+semantic error: variable 'x' has no explicit type
+  --> tests/errors/implicit_typing8.f90:16:15
+   |
+16 |     dimension x(3)
+   |               ^^^^ 
+
+semantic error: Dummy argument 'x' not defined
+  --> tests/errors/implicit_typing8.f90:14:1 - 17:14
+   |
+14 |    subroutine dim_untyped_dummy(x)
+   |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^...
+...
+   |
+17 |    end subroutine
+   | ...^^^^^^^^^^^^^^ 
+
+semantic error: variable 'y' has no explicit type
+  --> tests/errors/implicit_typing8.f90:23:19
+   |
+23 |         dimension y(2)
+   |                   ^^^^ 
+
+semantic error: variable 'b' has no explicit type
+  --> tests/errors/implicit_typing8.f90:29:15
+   |
+29 |     dimension b(2)
+   |               ^^^^ 
+
+semantic error: variable 'x' has no explicit type
+  --> tests/errors/implicit_typing8.f90:34:15
+   |
+34 |     dimension x(3)
+   |               ^^^^ 
+
+semantic error: Dummy argument 'x' not defined
+  --> tests/errors/implicit_typing8.f90:32:1 - 36:12
+   |
+32 |    integer function dim_untyped_function_dummy(x)
+   |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^...
+...
+   |
+36 |    end function
+   | ...^^^^^^^^^^^^ 
+
+semantic error: variable 'q' has no explicit type
+  --> tests/errors/implicit_typing8.f90:41:36
+   |
+41 |     dimension dim_typed_result(2), q(3)
+   |                                    ^^^^ 
+
+semantic error: Statement function can only contain variables as arguments.
+ --> tests/errors/implicit_typing8.f90:6:5
+  |
+6 |     a(1) = 1.0
+  |     ^^^^^^^^^^ 

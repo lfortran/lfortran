@@ -93,6 +93,13 @@ inline std::string strip_genericprocedure_suffix(const std::string &sym_name) {
     return sym_name;
 }
 
+// True for compiler-provided runtime modules loaded from a `.mod` file that
+// do not ship a separate compiled object file; their procedures are emitted
+// into each translation unit that uses them and merged by the linker.
+inline bool is_header_only_runtime_module(const ASR::Module_t &m) {
+    return m.m_intrinsic || startswith(m.m_name, "lfortran_intrinsic");
+}
+
 // True when a module loaded from its `.mod` file already has its procedures
 // and globals defined in its own object file (either because this translation
 // unit is compiled with `--separate-compilation`, or because the module itself
@@ -384,11 +391,16 @@ static inline ASR::FunctionType_t* get_FunctionType(const ASR::Function_t& x) {
 // one of a module loaded from its module file under separate compilation, is
 // generated there, together with the helpers its body calls. A code
 // generator that only declares it here sets
-// `PassOptions::skip_bodies_defined_elsewhere`.
+// `PassOptions::skip_bodies_defined_elsewhere`. Such a procedure is an
+// Interface, or has the ExternalUndefined ABI. A module loaded from its
+// module file marks a bind(c) procedure as an Interface, keeping its BindC
+// ABI for its C name (SymbolTable::mark_all_variables_external), so its body
+// is still in the ASR but is not compiled here either.
 static inline bool is_defined_elsewhere(const ASR::Function_t& x) {
     ASR::FunctionType_t* type = get_FunctionType(x);
-    return type->m_abi == ASR::abiType::ExternalUndefined
-        && type->m_deftype == ASR::deftypeType::Implementation;
+    return type->m_deftype == ASR::deftypeType::Interface
+        || (type->m_abi == ASR::abiType::ExternalUndefined
+            && type->m_deftype == ASR::deftypeType::Implementation);
 }
 
 // The execution space a function runs in. Host runs on the CPU only, Device
@@ -2279,7 +2291,8 @@ ASR::Module_t* load_module(Allocator &al, SymbolTable *symtab,
                             const std::function<void (const std::string &, const Location &)> err,
                             LCompilers::LocationManager &lm,
                             bool generate_object_code = false,
-                            bool load_submodules = false);
+                            bool load_submodules = false,
+                            bool prefer_runtime_dir = false);
 
 void load_dependent_submodules(Allocator &al, SymbolTable *symtab,
                                ASR::Module_t* mod, const Location &loc,
@@ -2292,7 +2305,8 @@ void load_dependent_submodules(Allocator &al, SymbolTable *symtab,
 Result<ASR::TranslationUnit_t*, ErrorMessage> find_and_load_module(Allocator &al, const std::string &msym,
                                                 SymbolTable &symtab, bool intrinsic,
                                                 LCompilers::PassOptions& pass_options,
-                                                LCompilers::LocationManager &lm);
+                                                LCompilers::LocationManager &lm,
+                                                bool prefer_runtime_dir = false);
 
 Result<std::vector<ASR::TranslationUnit_t*>, ErrorMessage> find_and_load_submodules(Allocator &al, const std::string &msym,
                                                             SymbolTable &symtab,
@@ -2879,6 +2893,20 @@ struct ImpliedDoExpansion {
 // over derived types that cannot be expanded.
 ImpliedDoExpansion expand_implied_do_loop(Allocator &al,
     ASR::ImpliedDoLoop_t* idl, Vec<ASR::expr_t*> &result);
+
+// Flattens one iteration's values of `idl` (expanding any constant-bound
+// nested implied-do loops that do not reuse an enclosing loop variable) into
+// `items` and returns whether every item can be stored in a temporary struct
+// (see `wrap_tuple_io_items` in the `implied_do_loops` pass).
+bool flatten_tuple_io_items(Allocator &al, ASR::ImpliedDoLoop_t* idl,
+    Vec<ASR::expr_t*> &items,
+    const std::vector<ASR::symbol_t*> &enclosing = {});
+
+// Whether the formatted output implied-do loop `idl` with values of different
+// types can be lowered by wrapping each iteration's values into a temporary
+// struct (see `wrap_tuple_io_items` in the `implied_do_loops` pass).
+bool can_wrap_tuple_io_items(Allocator &al, ASR::ImpliedDoLoop_t* idl,
+    std::vector<ASR::symbol_t*> enclosing = {});
 
 // Returns a copy of `expr`, a value of an implied-do loop with the variable
 // `var`, with every reference to `var` replaced by `value`, e.g. the value
@@ -4367,7 +4395,6 @@ class CheckSymbolReplacer: public ASR::BaseExprReplacer<CheckSymbolReplacer> {
         ADD_ASR_DEPENDENCIES(current_scope, x->m_name, current_function_dependencies);
         if (x->m_original_name) {
             x->m_original_name = handle_symbol(x->m_original_name);
-            ADD_ASR_DEPENDENCIES(current_scope, x->m_original_name, current_function_dependencies);
         }
     }
 
@@ -5699,6 +5726,10 @@ bool has_only_static_component_targets(ASR::symbol_t* struct_sym);
 // from the value. An empty string means the type has no scalar code: an array
 // or a derived type is described through its elements or components.
 std::string get_format_type_code(ASR::ttype_t* type);
+
+// Order SELECT TYPE guards so exact TYPE IS guards precede CLASS IS guards
+// and more specific CLASS IS extensions precede their ancestors (F2018 11.1.11.3).
+void order_select_type_guards(ASR::type_stmt_t **guards, size_t n);
 
 } // namespace ASRUtils
 

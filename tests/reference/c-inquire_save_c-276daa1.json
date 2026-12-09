@@ -1,0 +1,13 @@
+{
+    "basename": "c-inquire_save_c-276daa1",
+    "cmd": "lfortran --no-color --show-c {infile}",
+    "infile": "tests/errors/inquire_save_c.f90",
+    "infile_hash": "bf03a4b85e98ed0333b9d38d53fc1061ff3c0842b242eb4993c102d2",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "c-inquire_save_c-276daa1.stderr",
+    "stderr_hash": "2bf8661901ec085f652ce649188ce2e640da1413723a35202dab716d",
+    "returncode": 1
+}

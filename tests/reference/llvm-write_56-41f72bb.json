@@ -1,0 +1,13 @@
+{
+    "basename": "llvm-write_56-41f72bb",
+    "cmd": "lfortran --no-color --show-llvm {infile} -o {outfile}",
+    "infile": "tests/../integration_tests/write_56.f90",
+    "infile_hash": "406f836e6b63d7d8a6dfd14a82ce5033ee6fc0790294eac9a2dec74d",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": "llvm-write_56-41f72bb.stdout",
+    "stdout_hash": "bc98bcfd18c564fbcddb424bc2cd33552b7966b9182944fc00495723",
+    "stderr": null,
+    "stderr_hash": null,
+    "returncode": 0
+}
