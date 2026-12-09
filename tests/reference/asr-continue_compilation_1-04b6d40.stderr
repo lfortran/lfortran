@@ -2432,6 +2432,72 @@ semantic error: 'cc1_asu_also_missing' in a private statement is not declared in
 6182 |     private :: cc1_asu_also_missing  ! {Error} 'cc1_asu_also_missing' in a private statement is not declared in module 'cc1_access_stmt_undeclared_m'
      |                ^^^^^^^^^^^^^^^^^^^^ 'cc1_asu_also_missing' is undeclared
 
+semantic error: equivalence between two common block variables is not allowed
+    --> tests/errors/continue_compilation_1.f90:6206:32
+     |
+6206 |     equivalence (a, n(1)), (c, n(2))  ! {Error} equivalence between two common block variables is not allowed
+     |                                ^^^^ both variables are in a common block
+
+semantic error: equivalence between two common block variables is not allowed
+    --> tests/errors/continue_compilation_1.f90:6213:32
+     |
+6213 |     equivalence (a, n(1)), (b, n(2))  ! {Error} equivalence between two common block variables is not allowed
+     |                                ^^^^ both variables are in a common block
+
+semantic error: equivalence between two common block variables is not allowed
+    --> tests/errors/continue_compilation_1.f90:6219:27
+     |
+6219 |     equivalence (a, x(1), x(2))  ! {Error} equivalence between two common block variables is not allowed
+     |                           ^^^^ both variables are in a common block
+
+semantic error: EQUIVALENCE cannot extend common block /cc1_eq_pre/ before its first storage unit
+    --> tests/errors/continue_compilation_1.f90:6225:21
+     |
+6225 |     equivalence (b, arr(3))  ! {Error} EQUIVALENCE cannot extend common block /cc1_eq_pre/ before its first storage unit
+     |                     ^^^^^^ 
+
+semantic error: equivalence between two common block variables is not allowed
+    --> tests/errors/continue_compilation_1.f90:6232:40
+     |
+6232 |     equivalence (xy(1), x(1)), (xy(4), y(1))  ! {Error} equivalence between two common block variables is not allowed
+     |                                        ^^^^ both variables are in a common block
+
+semantic error: equivalence between two common block variables is not allowed
+    --> tests/errors/continue_compilation_1.f90:6241:39
+     |
+6241 |     equivalence (arr(1), a), (arr(3), d)  ! {Error} equivalence between two common block variables is not allowed
+     |                                       ^ both variables are in a common block
+
+semantic error: equivalence between two common block variables is not allowed
+    --> tests/errors/continue_compilation_1.f90:6249:34
+     |
+6249 |     equivalence (a, arr(1)), (z, arr(2))  ! {Error} equivalence between two common block variables is not allowed
+     |                                  ^^^^^^ both variables are in a common block
+
+semantic error: equivalence between two common block variables is not allowed
+    --> tests/errors/continue_compilation_1.f90:6257:40
+     |
+6257 |     equivalence (arr(1), p1), (arr(3), a)  ! {Error} equivalence between two common block variables is not allowed
+     |                                        ^ both variables are in a common block
+
+semantic error: equivalence between two common block variables is not allowed
+    --> tests/errors/continue_compilation_1.f90:6267:39
+     |
+6267 |     equivalence (arr(1), e), (arr(2), a)  ! {Error} equivalence between two common block variables is not allowed
+     |                                       ^ both variables are in a common block
+
+semantic error: equivalence between two common block variables is not allowed
+    --> tests/errors/continue_compilation_1.f90:6279:39
+     |
+6279 |     equivalence (arr(1), u), (arr(2), a)  ! {Error} equivalence between two common block variables is not allowed
+     |                                       ^ both variables are in a common block
+
+semantic error: equivalence between two common block variables is not allowed
+    --> tests/errors/continue_compilation_1.f90:6290:39
+     |
+6290 |     equivalence (arr(1), u), (arr(2), x)  ! {Error} equivalence between two common block variables is not allowed
+     |                                       ^ both variables are in a common block
+
 semantic error: Restriction type mismatch with provided function argument
     --> tests/errors/continue_compilation_1.f90:1832:33
      |

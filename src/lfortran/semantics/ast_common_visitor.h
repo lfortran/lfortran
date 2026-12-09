@@ -8325,54 +8325,359 @@ public:
         }
     }
 
-    // The size in bytes of an element of `type` when it is the same on every
-    // target, or -1: integer, logical and real kinds 1 to 8 are their size
-    // in bytes, a complex kind half of it, a character its length.
-    static int64_t target_independent_element_size(ASR::ttype_t *type) {
-        type = ASRUtils::type_get_past_array(type);
-        int64_t kind = ASRUtils::extract_kind_from_ttype_t(type);
-        switch (type->type) {
+    // Safe arithmetic helpers for COMMON/EQUIVALENCE byte offset calculations.
+    static bool checked_add_i64(int64_t a, int64_t b, int64_t &out) {
+        if (b > 0 && a > std::numeric_limits<int64_t>::max() - b) return false;
+        if (b < 0 && a < std::numeric_limits<int64_t>::min() - b) return false;
+        out = a + b;
+        return true;
+    }
+
+    static bool checked_mul_i64(int64_t a, int64_t b, int64_t &out) {
+        if (a < 0 || b < 0) return false;
+        if (a > 0 && b > std::numeric_limits<int64_t>::max() / a) return false;
+        out = a * b;
+        return true;
+    }
+
+    static bool checked_round_up_i64(int64_t val, int64_t align, int64_t &out) {
+        if (val < 0 || align <= 0) return false;
+        if (val > std::numeric_limits<int64_t>::max() - (align - 1)) return false;
+        out = ((val + align - 1) / align) * align;
+        return true;
+    }
+
+    // Backend- and target-independent layout of a SEQUENCE or BIND(C) derived
+    // type for COMMON/EQUIVALENCE offset checks. Returns false for empty
+    // structs, structs with inheritance, pointer/allocatable/target-dependent
+    // components, zero-length character or zero-sized array components, or
+    // structs whose internal or trailing padding can differ across backends.
+    static bool common_struct_layout(const ASR::Struct_t *st,
+            int64_t &size, int64_t &min_align, int64_t &max_align,
+            std::set<const ASR::Struct_t*> &visiting) {
+        if (st == nullptr || st->m_parent != nullptr || st->n_members == 0 ||
+                st->m_is_abstract ||
+                !(st->m_is_sequence || st->m_abi == ASR::abiType::BindC)) {
+            return false;
+        }
+        if (!visiting.insert(st).second) {
+            return false;
+        }
+        int64_t offset = 0;
+        int64_t s_min_align = 1;
+        int64_t s_max_align = 1;
+        for (size_t i = 0; i < st->n_members; i++) {
+            ASR::symbol_t *member_sym = st->m_symtab->get_symbol(
+                st->m_members[i]);
+            member_sym = ASRUtils::symbol_get_past_external(member_sym);
+            if (member_sym == nullptr ||
+                    !ASR::is_a<ASR::Variable_t>(*member_sym)) {
+                visiting.erase(st);
+                return false;
+            }
+            const ASR::Variable_t *member =
+                ASR::down_cast<ASR::Variable_t>(member_sym);
+            int64_t m_size = 0, m_min_al = 0, m_max_al = 0;
+            if (!common_variable_storage_layout(member, m_size, m_min_al,
+                    m_max_al, true, visiting)) {
+                visiting.erase(st);
+                return false;
+            }
+            if (!st->m_is_packed) {
+                int64_t aligned_min = 0, aligned_max = 0;
+                if (!checked_round_up_i64(offset, m_min_al, aligned_min) ||
+                        !checked_round_up_i64(offset, m_max_al, aligned_max) ||
+                        aligned_min != aligned_max) {
+                    visiting.erase(st);
+                    return false;
+                }
+                offset = aligned_min;
+                s_min_align = std::max(s_min_align, m_min_al);
+                s_max_align = std::max(s_max_align, m_max_al);
+            }
+            if (!checked_add_i64(offset, m_size, offset)) {
+                visiting.erase(st);
+                return false;
+            }
+        }
+        visiting.erase(st);
+        if (!st->m_is_packed) {
+            int64_t size_min = 0, size_max = 0;
+            if (!checked_round_up_i64(offset, s_min_align, size_min) ||
+                    !checked_round_up_i64(offset, s_max_align, size_max) ||
+                    size_min != size_max) {
+                return false;
+            }
+            size = size_min;
+            min_align = s_min_align;
+            max_align = s_max_align;
+        } else {
+            size = offset;
+            min_align = 1;
+            max_align = 1;
+        }
+        return size > 0;
+    }
+
+    // Backend- and target-independent element size and alignment range
+    // `[min_align, max_align]` in bytes of a COMMON/EQUIVALENCE variable (or
+    // struct component when `in_struct` is true). `min_align` and `max_align`
+    // bracket backend differences (e.g. complex(4)/complex(8) are packed with
+    // align 1 in LLVM and align `kind` in the C backend). Returns false when
+    // the layout is target- or backend-dependent.
+    static bool common_variable_element_layout(const ASR::Variable_t *v,
+            int64_t &elem_size, int64_t &min_align, int64_t &max_align,
+            bool in_struct, std::set<const ASR::Struct_t*> &visiting) {
+        if (ASRUtils::is_pointer(v->m_type) ||
+                ASRUtils::is_allocatable(v->m_type)) {
+            return false;
+        }
+        ASR::ttype_t *elem_type = v->m_type;
+        if (ASR::is_a<ASR::Array_t>(*elem_type)) {
+            ASR::Array_t *arr = ASR::down_cast<ASR::Array_t>(elem_type);
+            elem_type = arr->m_type;
+            if (ASRUtils::is_pointer(elem_type) ||
+                    ASRUtils::is_allocatable(elem_type)) {
+                return false;
+            }
+            if (!ASR::is_a<ASR::String_t>(*elem_type) &&
+                    arr->m_physical_type !=
+                        ASR::array_physical_typeType::FixedSizeArray) {
+                return false;
+            }
+        }
+        switch (elem_type->type) {
             case ASR::ttypeType::Integer:
-                return kind == 1 || kind == 2 || kind == 4 || kind == 8 || kind == 16
-                    ? kind : -1;
-            case ASR::ttypeType::Logical:
-            case ASR::ttypeType::Real:
-                return kind == 1 || kind == 2 || kind == 4 || kind == 8
-                    ? kind : -1;
-            case ASR::ttypeType::Complex:
-                return kind == 4 || kind == 8 ? 2 * kind : -1;
+            case ASR::ttypeType::UnsignedInteger:
+            case ASR::ttypeType::Logical: {
+                int64_t kind = ASRUtils::extract_kind_from_ttype_t(elem_type);
+                if (kind != 1 && kind != 2 && kind != 4 && kind != 8) {
+                    return false;
+                }
+                elem_size = kind;
+                min_align = kind;
+                max_align = kind;
+                return true;
+            }
+            case ASR::ttypeType::Real: {
+                int64_t kind = ASRUtils::extract_kind_from_ttype_t(elem_type);
+                if (kind == 4 || kind == 8) {
+                    elem_size = kind;
+                    min_align = kind;
+                    max_align = kind;
+                    return true;
+                }
+                if (kind == 16) {
+                    elem_size = 16;
+                    min_align = 8;
+                    max_align = 16;
+                    return true;
+                }
+                return false;
+            }
+            case ASR::ttypeType::Complex: {
+                int64_t kind = ASRUtils::extract_kind_from_ttype_t(elem_type);
+                if (kind == 4 || kind == 8) {
+                    elem_size = 2 * kind;
+                    min_align = 1;
+                    max_align = kind;
+                    return true;
+                }
+                if (kind == 16) {
+                    elem_size = 32;
+                    min_align = 8;
+                    max_align = 16;
+                    return true;
+                }
+                return false;
+            }
             case ASR::ttypeType::String: {
-                int64_t len;
-                ASR::String_t *s = ASR::down_cast<ASR::String_t>(type);
-                return s->m_kind == 1 && s->m_len && ASRUtils::extract_value(
-                    ASRUtils::expr_value(s->m_len), len) ? len : -1;
+                ASR::String_t *s = ASR::down_cast<ASR::String_t>(elem_type);
+                int64_t len = 0;
+                // Inside structs, LLVM's inline_character_storage_size reads
+                // `m_len` directly and clamps lengths < 1 to 1; require a
+                // positive constant length so semantic and backend sizes agree.
+                ASR::expr_t *len_expr = in_struct
+                    ? s->m_len
+                    : (s->m_len ? ASRUtils::expr_value(s->m_len) : nullptr);
+                if ((s->m_kind != 1 && s->m_kind != 4) || len_expr == nullptr ||
+                        !ASRUtils::extract_value(len_expr, len) || len <= 0) {
+                    return false;
+                }
+                if (!checked_mul_i64(len, s->m_kind, elem_size)) {
+                    return false;
+                }
+                min_align = 1;
+                max_align = 1;
+                return true;
+            }
+            case ASR::ttypeType::StructType: {
+                if (!ASR::down_cast<ASR::StructType_t>(elem_type)->m_is_cstruct) {
+                    return false;
+                }
+                if (v->m_type_declaration == nullptr) {
+                    return false;
+                }
+                ASR::symbol_t *decl = ASRUtils::symbol_get_past_external(
+                    v->m_type_declaration);
+                if (decl == nullptr || !ASR::is_a<ASR::Struct_t>(*decl)) {
+                    return false;
+                }
+                return common_struct_layout(ASR::down_cast<ASR::Struct_t>(decl),
+                    elem_size, min_align, max_align, visiting);
             }
             default:
-                return -1;
+                return false;
         }
     }
 
+    // The total storage size and alignment range in bytes of a COMMON variable
+    // or struct component.
+    static bool common_variable_storage_layout(const ASR::Variable_t *v,
+            int64_t &total_size, int64_t &min_align, int64_t &max_align,
+            bool in_struct, std::set<const ASR::Struct_t*> &visiting) {
+        int64_t elem_size = 0;
+        if (!common_variable_element_layout(v, elem_size, min_align, max_align,
+                in_struct, visiting)) {
+            return false;
+        }
+        if (ASRUtils::is_array(v->m_type)) {
+            int64_t n = ASRUtils::get_fixed_size_of_array(v->m_type);
+            if (n <= 0) return false;
+            if (!checked_mul_i64(n, elem_size, total_size)) {
+                return false;
+            }
+        } else {
+            total_size = elem_size;
+        }
+        return true;
+    }
+
+    // The byte offset within `v` of element `element` and character
+    // `character`, or -1 when the layout is unknown or overflows.
+    static int64_t common_designator_byte_offset(const ASR::Variable_t *v,
+            int64_t element, int64_t character) {
+        int64_t elem_size = 0, min_align = 0, max_align = 0;
+        std::set<const ASR::Struct_t*> visiting;
+        if (element < 0 || character < 0 ||
+                !common_variable_element_layout(v, elem_size, min_align,
+                    max_align, false, visiting)) {
+            return -1;
+        }
+        int64_t char_size = 1;
+        ASR::ttype_t *elem_type = ASRUtils::type_get_past_array(v->m_type);
+        if (ASR::is_a<ASR::String_t>(*elem_type)) {
+            char_size = ASR::down_cast<ASR::String_t>(elem_type)->m_kind;
+        }
+        int64_t elem_bytes = 0, char_bytes = 0, total = 0;
+        if (!checked_mul_i64(element, elem_size, elem_bytes) ||
+                !checked_mul_i64(character, char_size, char_bytes) ||
+                !checked_add_i64(elem_bytes, char_bytes, total)) {
+            return -1;
+        }
+        return total;
+    }
+
+    // Computes each placed variable's position in `block` as `(base_id, offset)`.
+    // `base_id == 0` is an exact byte offset from the start of the common block;
+    // any non-zero `base_id` groups variables whose offsets relative to one
+    // another are known even after an earlier member of unknown size or
+    // backend-dependent alignment.
+    static std::map<const ASR::Variable_t*, std::pair<int64_t, int64_t>>
+    compute_common_block_offsets(const ASR::CommonBlock_t *block) {
+        std::map<const ASR::Variable_t*, std::pair<int64_t, int64_t>> offsets;
+        int64_t next_base = 1;
+        int64_t cur_base = 0;
+        int64_t cur_base_align = 0;
+        int64_t end = 0;
+        for (size_t i = 0; i < block->n_members; i++) {
+            const ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(
+                block->m_members[i]);
+            int64_t sz = 0, min_al = 0, max_al = 0;
+            std::set<const ASR::Struct_t*> visiting;
+            if (common_variable_storage_layout(v, sz, min_al, max_al,
+                    false, visiting)) {
+                bool can_continue = false;
+                int64_t aligned = end;
+                if (end >= 0) {
+                    if (cur_base == 0) {
+                        int64_t aligned_min = 0, aligned_max = 0;
+                        if (checked_round_up_i64(end, min_al, aligned_min) &&
+                                checked_round_up_i64(end, max_al, aligned_max) &&
+                                aligned_min == aligned_max) {
+                            aligned = aligned_min;
+                            can_continue = true;
+                        }
+                    } else if (max_al <= cur_base_align &&
+                            (end % max_al == 0)) {
+                        can_continue = true;
+                    }
+                }
+                if (can_continue) {
+                    offsets[v] = {cur_base, aligned};
+                    if (!checked_add_i64(aligned, sz, end)) {
+                        end = -1;
+                    }
+                } else {
+                    cur_base = next_base++;
+                    cur_base_align = min_al;
+                    offsets[v] = {cur_base, 0};
+                    end = sz;
+                }
+            } else {
+                cur_base = next_base++;
+                cur_base_align = 1;
+                offsets[v] = {cur_base, 0};
+                end = -1;
+            }
+        }
+        for (size_t i = 0; i < block->n_associations; i++) {
+            const ASR::common_association_t &a = block->m_associations[i];
+            int64_t a_elem = 0, a_char = 0, v_elem = 0, v_char = 0;
+            ASR::Variable_t *a_var = ASRUtils::get_storage_designator_offset(
+                a.m_anchor, a_elem, a_char);
+            ASR::Variable_t *v_var = ASRUtils::get_storage_designator_offset(
+                a.m_designator, v_elem, v_char);
+            auto it = offsets.find(a_var);
+            int64_t a_off = a_var ? common_designator_byte_offset(
+                a_var, a_elem, a_char) : -1;
+            int64_t v_off = v_var ? common_designator_byte_offset(
+                v_var, v_elem, v_char) : -1;
+            int64_t placed = 0;
+            if (it != offsets.end() && a_off >= 0 && v_off >= 0 &&
+                    checked_add_i64(it->second.second, a_off - v_off, placed)) {
+                offsets[v_var] = {it->second.first, placed};
+            } else if (v_var != nullptr) {
+                offsets[v_var] = {next_base++, 0};
+            }
+        }
+        return offsets;
+    }
+
     // Fortran 2023 8.10.3.3: EQUIVALENCE shall not extend a common block by
-    // storage units preceding its first one. Diagnosed here where it does not
-    // depend on the target: the anchor is in the first member, which every
-    // layout puts at the start of the block, and the positions within the
-    // two variables have sizes independent of the target. The backend checks
-    // the rest with the target's layout.
+    // storage units preceding its first one. Diagnosed here whenever the
+    // anchor's byte offset from the start of the block and both designator
+    // offsets are known; the backend checks any remaining target-dependent
+    // cases.
     void check_common_block_start(ASR::CommonBlock_t *block,
+            const std::map<const ASR::Variable_t*, std::pair<int64_t, int64_t>> &offsets,
             ASR::Variable_t *anchor, int64_t anchor_element,
             int64_t anchor_character, ASR::Variable_t *variable,
             int64_t element, int64_t character, const Location &loc) {
-        if (block->n_members == 0 || block->m_members[0] != &anchor->base) {
+        auto it = offsets.find(anchor);
+        if (it == offsets.end() || it->second.first != 0) {
             return;
         }
-        auto position = [](ASR::Variable_t *v, int64_t e, int64_t c) {
-            int64_t size = target_independent_element_size(v->m_type);
-            return size < 0 ? int64_t(-1) : e * size + c;
-        };
-        int64_t in_anchor = position(anchor, anchor_element, anchor_character);
-        int64_t in_variable = position(variable, element, character);
+        int64_t in_anchor = common_designator_byte_offset(
+            anchor, anchor_element, anchor_character);
+        int64_t in_variable = common_designator_byte_offset(
+            variable, element, character);
         if (in_anchor < 0 || in_variable < 0) return;
-        if (in_anchor < in_variable) {
+        int64_t placed = 0;
+        if (!checked_add_i64(it->second.second, in_anchor - in_variable, placed)) {
+            return;
+        }
+        if (placed < 0) {
             std::string name = block->m_block_name
                 ? "common block /" + std::string(block->m_block_name) + "/"
                 : std::string("blank common");
@@ -8475,6 +8780,52 @@ public:
             return;
         }
         ASR::CommonBlock_t *block = ASRUtils::get_common_block(anchor_variable);
+        auto offsets = compute_common_block_offsets(block);
+
+        auto check_existing_association = [&](ASR::Variable_t *v,
+                int64_t element, int64_t character, const Location &loc) {
+            if (v->m_common_block == &block->base) {
+                if (v == anchor_variable && element == anchor_element &&
+                        character == anchor_character) {
+                    return;
+                }
+                if (v != anchor_variable) {
+                    auto a_it = offsets.find(anchor_variable);
+                    auto v_it = offsets.find(v);
+                    int64_t a_off = common_designator_byte_offset(
+                        anchor_variable, anchor_element, anchor_character);
+                    int64_t v_off = common_designator_byte_offset(
+                        v, element, character);
+                    int64_t a_total = 0, v_total = 0;
+                    if (a_it != offsets.end() && v_it != offsets.end() &&
+                            a_it->second.first == v_it->second.first &&
+                            a_off >= 0 && v_off >= 0 &&
+                            checked_add_i64(a_it->second.second, a_off, a_total) &&
+                            checked_add_i64(v_it->second.second, v_off, v_total) &&
+                            a_total == v_total) {
+                        return;
+                    }
+                }
+            }
+            diag.semantic_error_label(
+                "equivalence between two common block variables is not allowed",
+                {loc}, "both variables are in a common block");
+            throw SemanticAbort();
+        };
+
+        // Validate all already-placed designators before adding new
+        // associations from this set to `block`.
+        for (size_t m = 0; m < designators.size(); m++) {
+            if (designators[m] == anchor) continue;
+            const Location &loc = set.m_set_list[m]->base.loc;
+            int64_t element, character;
+            ASR::Variable_t *v = ASRUtils::get_storage_designator_offset(
+                designators[m], element, character);
+            if (v->m_common_block) {
+                check_existing_association(v, element, character, loc);
+            }
+        }
+
         Vec<ASR::common_association_t> associations;
         associations.reserve(al, block->n_associations + designators.size());
         for (size_t i = 0; i < block->n_associations; i++) {
@@ -8487,18 +8838,13 @@ public:
             ASR::Variable_t *v = ASRUtils::get_storage_designator_offset(
                 designators[m], element, character);
             if (v->m_common_block) {
-                if (v == anchor_variable && element == anchor_element &&
-                        character == anchor_character) {
-                    continue;
-                }
-                diag.semantic_error_label(
-                    "equivalence between two common block variables is not allowed",
-                    {loc}, "both variables are in a common block");
-                throw SemanticAbort();
+                // Re-check in case `v` appeared earlier in this same set.
+                check_existing_association(v, element, character, loc);
+                continue;
             }
             check_common_block_object(*v, loc);
-            check_common_block_start(block, anchor_variable, anchor_element,
-                anchor_character, v, element, character, loc);
+            check_common_block_start(block, offsets, anchor_variable,
+                anchor_element, anchor_character, v, element, character, loc);
             ASR::common_association_t association;
             association.loc = loc;
             association.m_variable = &v->base;
@@ -8511,6 +8857,15 @@ public:
             v->m_common_block = &block->base;
             block->m_associations = associations.p;
             block->n_associations = associations.size();
+            auto a_it = offsets.find(anchor_variable);
+            int64_t a_off = common_designator_byte_offset(
+                anchor_variable, anchor_element, anchor_character);
+            int64_t v_off = common_designator_byte_offset(v, element, character);
+            int64_t placed = 0;
+            if (a_it != offsets.end() && a_off >= 0 && v_off >= 0 &&
+                    checked_add_i64(a_it->second.second, a_off - v_off, placed)) {
+                offsets[v] = {a_it->second.first, placed};
+            }
             if (v->m_symbolic_value || v->m_value) {
                 ASRUtils::update_common_block_role(block);
             }
