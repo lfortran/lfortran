@@ -1,0 +1,5 @@
+code generation error: only a character variable, array element or structure component is supported as the form= specifier of inquire by the C++ backend yet
+ --> tests/errors/inquire_substring_c.f90:7:27
+  |
+7 |     inquire(unit=73, form=frm(1:9))
+  |                           ^^^^^^^^ 

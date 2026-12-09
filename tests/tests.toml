@@ -2752,6 +2752,10 @@ filename = "../integration_tests/print_logical_c_01.f90"
 c = true
 
 [[test]]
+filename = "../integration_tests/print_logical_cpp_01.f90"
+cpp = true
+
+[[test]]
 filename = "../integration_tests/print_18.f90"
 c = true
 cpp = true
@@ -4107,6 +4111,15 @@ c = true
 [[test]]
 filename = "errors/write_array_pointer_item_c.f90"
 c = true
+
+[[test]]
+filename = "errors/inquire_save_c.f90"
+c = true
+
+[[test]]
+filename = "errors/inquire_substring_c.f90"
+c = true
+cpp = true
 
 [[test]]
 filename = "errors/continue_compilation_1.f90"
