@@ -2276,8 +2276,34 @@ static inline bool split_omp_directive_word(const std::string &word,
     return true;
 }
 
+// Returns `text` without an inline comment: on a directive line everything
+// from a `!` that is not inside a character literal is a comment. `start` is
+// past the sentinel, whose own `!` does not open one.
+static inline std::string strip_omp_inline_comment(const std::string &text,
+        size_t start) {
+    char quote = '\0';
+    for (size_t i = start; i < text.size(); i++) {
+        char c = text[i];
+        if (quote != '\0') {
+            if (c == quote) quote = '\0';
+        } else if (c == '\'' || c == '"') {
+            quote = c;
+        } else if (c == '!') {
+            std::string head = text.substr(0, i);
+            LCompilers::rtrim(head);
+            return head;
+        }
+    }
+    return text;
+}
+
 static inline ast_t* OMP_PRAGMA2(Allocator &al,
         Location &loc, std::string omp_str) {
+    size_t sentinel = omp_str.find_first_not_of(" \t\r\n");
+    if (sentinel != std::string::npos && omp_str.size() >= sentinel + 5
+            && LCompilers::to_lower(omp_str.substr(sentinel, 5)) == "!$omp") {
+        omp_str = strip_omp_inline_comment(omp_str, sentinel + 5);
+    }
     std::string lower_text = LCompilers::to_lower(omp_str);
     size_t start = lower_text.find_first_not_of(" \t\r\n");
     if (start != std::string::npos && lower_text.compare(start, 5, "!$omp") == 0) {
