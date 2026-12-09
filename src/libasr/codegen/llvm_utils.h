@@ -2784,14 +2784,26 @@ class ASRToLLVMVisitor;
             }
             if (v->m_storage == ASR::Save) {
                 // Save variables in functions persist across calls and must not
-                // be finalized at function exit.  In the main Program, however,
-                // save struct variables have string members whose data is
-                // heap-allocated during struct initialization.  These must be
-                // finalized at program exit to avoid leaking that memory.
+                // be finalized at function exit.  In the main Program and in
+                // Modules, finalize_symtab only runs at program exit: save
+                // allocatable variables (and main-program save struct variables
+                // whose members hold heap storage) are freed there so
+                // --detect-leaks does not report them as leaked.
                 // (Plain save strings have static data and must NOT be freed.)
                 ASR::symbol_t* owner = ASR::down_cast<ASR::symbol_t>(
                     v->m_parent_symtab->asr_owner);
-                if (ASR::is_a<ASR::Program_t>(*owner)) {
+                if (ASR::is_a<ASR::Module_t>(*owner)) {
+                    if (ASRUtils::is_allocatable(v->m_type)) {
+                        return false;
+                    }
+                } else if (ASR::is_a<ASR::Program_t>(*owner)) {
+                    if (ASRUtils::is_allocatable(v->m_type)) {
+                        if (!(ASRUtils::is_string_only(v->m_type) &&
+                                ASRUtils::get_string_type(v->m_type)->m_len_kind !=
+                                    ASR::DeferredLength)) {
+                            return false;
+                        }
+                    }
                     ASR::ttype_t* t = ASRUtils::type_get_past_array(v->m_type);
                     if (ASR::is_a<ASR::StructType_t>(*t)) {
                         return false;
@@ -3287,6 +3299,35 @@ class ASRToLLVMVisitor;
             // (F2018 7.5.6.4): only its memory is freed.
             with_final_subroutines(false, [&]() {
                 check_userDefinedFinalizer_then_finalize(array_desc, v->m_type, struct_sym, false);
+            });
+        }
+
+        /**
+         * Free a SAVE allocatable scalar of a procedure or block at program exit.
+         *
+         * Like `finalize_saved_struct_variable` and
+         * `finalize_saved_allocatable_array`: the variable outlives every call
+         * to its procedure, so only the program can free what it holds. Its
+         * global is zero-initialized (null pointer or null string descriptor),
+         * so finalizing it when the procedure was never called is a safe no-op.
+         *
+         * @param v the save variable
+         * @param ptr llvm global holding the variable (or pointer to it)
+         */
+        void finalize_saved_allocatable_scalar(ASR::Variable_t* const v, llvm::Value* const ptr){
+            LCOMPILERS_ASSERT(ASRUtils::is_allocatable(v->m_type) && !ASRUtils::is_array(v->m_type))
+            ASR::Struct_t* const struct_sym = get_struct_sym(v);
+            if(!is_finalizable_type(v->m_type, struct_sym, false)) { return; }
+            insert_BB_for_readability((std::string("Finalize_Saved_Variable_") + v->m_name).c_str());
+            llvm::Value* llvm_var = ptr;
+            if (LLVM::is_llvm_pointer(*v->m_type)) {
+                llvm_var = llvm_utils_->CreateLoad2(
+                    get_llvm_type(v->m_type, struct_sym), ptr);
+            }
+            // The program is terminating, so the variable is not finalized
+            // (F2018 7.5.6.4): only its memory is freed.
+            with_final_subroutines(false, [&]() {
+                check_userDefinedFinalizer_then_finalize(llvm_var, v->m_type, struct_sym, false);
             });
         }
 
