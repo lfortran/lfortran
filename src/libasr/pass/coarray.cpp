@@ -3368,7 +3368,14 @@ class PRIFInterface {
                 ASR::symbol_t *prif_sym = get_or_create_prif_image_index_sub(loc, team_arg);
                 Vec<ASR::call_arg_t> call_args; call_args.reserve(al, 4);
                 ASR::call_arg_t handle_arg; handle_arg.loc = loc; handle_arg.m_value = coarray_handle;
-                ASR::call_arg_t sub_call_arg; sub_call_arg.loc = loc; sub_call_arg.m_value = sub_arg;
+                // pass_array_by_data turns `sub` into a data pointer and then
+                // rewrites this cast to PointerArray -> DescriptorArray; it
+                // inserts no cast of its own.
+                ASR::call_arg_t sub_call_arg; sub_call_arg.loc = loc;
+                sub_call_arg.m_value = ASRUtils::EXPR(ASRUtils::make_ArrayPhysicalCast_t_util(
+                    al, loc, sub_arg, ASR::array_physical_typeType::DescriptorArray,
+                    ASR::array_physical_typeType::DescriptorArray,
+                    ASRUtils::duplicate_type(al, i64_arr), nullptr));
                 ASR::call_arg_t index_arg; index_arg.loc = loc; index_arg.m_value = return_var;
                 call_args.push_back(al, handle_arg);
                 call_args.push_back(al, sub_call_arg);
