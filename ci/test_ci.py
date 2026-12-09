@@ -766,6 +766,14 @@ class WorkflowPolicyTests(unittest.TestCase):
         self.assertEqual(action.count("pixi run -e llvm${{ inputs.llvm-version }} build"), 2)
         self.assertEqual(action.count("shell ci/check_build.sh"), 2)
         self.assertIn("bash ci/test_llvm_integration.sh --platform", platform)
+        self.assertIn("      - name: Test CMake Fortran compiler detection (macOS)\n", platform)
+        self.assertIn("      - name: Test LFortran's Command Line Interface (macOS)\n", platform)
+        self.assertIn("      - name: LSP Test (macOS)\n", platform)
+        self.assertIn("      - name: Test Fortran Backend (Linux)\n", platform)
+        self.assertIn("pixi run -e llvm11 integration_tests -b fortran -j1", platform)
+        self.assertIn("pixi run -e llvm11 integration_tests -b fortran -f -j1", platform)
+        self.assertIn("      - name: Test (Windows)\n", platform)
+        self.assertIn("shell ci\\test.sh", platform)
         self.assertNotIn("github.event_name", platform)
 
     def test_quick_owns_full_cpu_regressions(self):
@@ -1001,6 +1009,9 @@ class WorkflowPolicyTests(unittest.TestCase):
     def test_wasm_build_uses_the_compiler_cache(self):
         extra = (ROOT / ".github/workflows/Exhaustive-Checks-CI.yml").read_text()
         wasm = extra.split("\n  build_to_wasm_and_upload:\n", 1)[1].split("\n  debug_outOfSource:\n", 1)[0]
+        self.assertIn("name: Build LFortran to WASM\n", wasm)
+        upload = wasm.split("      - name: Upload to wasm_builds\n", 1)[1]
+        self.assertIn("if: github.event_name == 'push'", upload)
         cache = wasm.split(CCACHE_ACTION, 1)[1].split("\n\n", 1)[0]
         self.assertNotIn("variant: sccache", cache)
         self.assertIn("key: ${{ github.job }}-pixi-ubuntu-latest\n", cache)

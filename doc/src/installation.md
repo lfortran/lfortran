@@ -206,7 +206,7 @@ Full LLVM-WASM, no-LLVM, MLIR, and `Build LFortran to WASM` suites belong to
 Exhaustive so PR queues stay fast while `main` and release tags retain full
 coverage.
 
-To build and test the MLIR backend locally with the MLIR release that Quick
+To build and test the MLIR backend locally with the MLIR release that Exhaustive
 uses:
 
 ```sh

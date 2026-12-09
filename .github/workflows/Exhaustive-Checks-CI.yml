@@ -32,7 +32,7 @@ jobs:
   platform:
     name: Full platform coverage (OS=${{ matrix.os }}, LLVM=${{ matrix.llvm-version }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: ${{ matrix.os == 'windows-2025' && 60 || contains(matrix.os, 'macos') && 130 || 60 }}
+    timeout-minutes: ${{ matrix.os == 'windows-2025' && 60 || contains(matrix.os, 'macos') && 150 || 90 }}
     env:
       MACOSX_DEPLOYMENT_TARGET: 26.0
     strategy:
@@ -74,6 +74,17 @@ jobs:
                 export MACOS=0
             fi
             bash ci/test_llvm_integration.sh --platform
+
+      - name: Test CMake Fortran compiler detection (macOS)
+        if: contains(matrix.os, 'macos')
+        shell: bash -e {0}
+        run: |
+            cd integration_tests
+            mkdir build-lfortran-llvm
+            cd build-lfortran-llvm
+            FC="../../src/bin/lfortran" cmake -DLFORTRAN_BACKEND=llvm -DCURRENT_BINARY_DIR=. ..
+            make -j3 program_cmake_01 program_cmake_02
+            ctest -j3 -R program_cmake
 
       - name: Test LFortran's Command Line Interface (macOS)
         if: contains(matrix.os, 'macos')
