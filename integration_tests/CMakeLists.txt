@@ -6047,6 +6047,7 @@ RUN(NAME allocate_07 LABELS gfortran llvm
     EXTRA_ARGS --realloc-lhs-arrays)
 RUN(NAME allocate_08 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc fortran)
 RUN(NAME allocate_09 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
+RUN(NAME allocate_char_neg_len_01 LABELS llvm) # typed allocate(character(len=n) :: s) with negative n clamps length to 0 (#20206); not gfortran: GFortran 15.3 wraps negative runtime character length to unsigned size_t
 RUN(NAME allocate_deferred_len_string_01 LABELS gfortran llvm cpp)
 
 RUN(NAME dealloc_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc EXTRA_ARGS --realloc-lhs-arrays)

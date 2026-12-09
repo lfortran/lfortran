@@ -6047,6 +6047,78 @@ public:
         }
     }
 
+    // Fortran 2018 7.4.4.2 & 9.7.1.2: a negative character length parameter
+    // evaluates to zero.
+    ASR::expr_t* clamp_character_length_non_negative(ASR::expr_t* len_expr,
+            const Location& loc) {
+        if (!len_expr) return nullptr;
+        ASR::ttype_t* raw_type = ASRUtils::expr_type(len_expr);
+        ASR::ttype_t* len_type = ASRUtils::type_get_past_allocatable_pointer(raw_type);
+        if (!ASR::is_a<ASR::Integer_t>(*len_type)) {
+            return len_expr;
+        }
+        ASR::expr_t* val = ASRUtils::expr_value(len_expr);
+        if (val && ASR::is_a<ASR::IntegerConstant_t>(*val)) {
+            int64_t len_val = ASR::down_cast<ASR::IntegerConstant_t>(val)->m_n;
+            if (len_val < 0) {
+                return ASRUtils::EXPR(ASR::make_IntegerConstant_t(
+                    al, loc, 0, len_type));
+            }
+            return len_expr;
+        }
+        bool is_plain_var = ASR::is_a<ASR::Var_t>(*len_expr) &&
+            !ASRUtils::is_allocatable(raw_type) &&
+            !ASRUtils::is_pointer(raw_type);
+        ASR::ttype_t* logical_type = ASRUtils::TYPE(ASR::make_Logical_t(
+            al, loc, 4));
+        if (!is_plain_var) {
+            // Evaluate non-variable expressions once into a temporary, then
+            // clamp negative values to 0.
+            std::string tmp_name = current_scope->get_unique_name(
+                "lfortran_tmp_alloc_len");
+            ASR::asr_t* tmp_sym = ASRUtils::make_Variable_t_util(
+                al, loc, current_scope, s2c(al, tmp_name),
+                nullptr, 0, ASR::intentType::Local, nullptr, nullptr,
+                ASR::storage_typeType::Default, len_type, nullptr,
+                current_procedure_abi_type, ASR::Public,
+                ASR::presenceType::Required, false);
+            current_scope->add_symbol(tmp_name,
+                ASR::down_cast<ASR::symbol_t>(tmp_sym));
+            ASR::symbol_t* sym = ASR::down_cast<ASR::symbol_t>(tmp_sym);
+            ASR::expr_t* tmp_var = ASRUtils::EXPR(ASR::make_Var_t(
+                al, loc, sym));
+            current_body->push_back(al, ASRUtils::STMT(
+                ASRUtils::make_Assignment_t_util(al, loc,
+                    tmp_var, len_expr, nullptr, false, false)));
+            ASR::expr_t* is_neg = ASRUtils::EXPR(ASR::make_IntegerCompare_t(
+                al, loc, ASRUtils::EXPR(ASR::make_Var_t(al, loc, sym)),
+                ASR::cmpopType::Lt,
+                ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, 0, len_type)),
+                logical_type, nullptr));
+            Vec<ASR::stmt_t*> if_body;
+            if_body.reserve(al, 1);
+            if_body.push_back(al, ASRUtils::STMT(
+                ASRUtils::make_Assignment_t_util(al, loc,
+                    ASRUtils::EXPR(ASR::make_Var_t(al, loc, sym)),
+                    ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, 0, len_type)),
+                    nullptr, false, false)));
+            current_body->push_back(al, ASRUtils::STMT(ASR::make_If_t(
+                al, loc, nullptr, is_neg, if_body.p, if_body.size(),
+                nullptr, 0)));
+            return ASRUtils::EXPR(ASR::make_Var_t(al, loc, sym));
+        }
+        ASR::symbol_t* var_sym = ASR::down_cast<ASR::Var_t>(len_expr)->m_v;
+        ASR::expr_t* is_neg = ASRUtils::EXPR(ASR::make_IntegerCompare_t(
+            al, loc, len_expr, ASR::cmpopType::Lt,
+            ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, 0, len_type)),
+            logical_type, nullptr));
+        return ASRUtils::EXPR(ASR::make_IfExp_t(
+            al, loc, is_neg,
+            ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, 0, len_type)),
+            ASRUtils::EXPR(ASR::make_Var_t(al, len_expr->base.loc, var_sym)),
+            len_type, nullptr));
+    }
+
     // Lowers the type-spec of a typed allocation into the type fields of
     // `alloc_arg`. Returns the symbol that the type name of a derived-type-spec
     // resolves to, and nullptr for an intrinsic type-spec.
@@ -6087,8 +6159,15 @@ public:
                         }
                     }
                 }
+                alloc_arg.m_len_expr = clamp_character_length_non_negative(
+                    alloc_arg.m_len_expr, loc);
+                ASR::expr_t* type_len_expr = alloc_arg.m_len_expr;
+                if (type_len_expr) {
+                    ASRUtils::ExprStmtDuplicator duplicator(al);
+                    type_len_expr = duplicator.duplicate_expr(type_len_expr);
+                }
                 alloc_arg.m_type = ASRUtils::TYPE(ASR::make_String_t(al,
-                    loc, 1, alloc_arg.m_len_expr,
+                    loc, 1, type_len_expr,
                     ASR::string_length_kindType::ExpressionLength,
                     ASR::string_physical_typeType::DescriptorString));
             } else if( type_name == "integer" || type_name == "real"
