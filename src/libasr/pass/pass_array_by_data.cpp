@@ -1192,7 +1192,14 @@ class EditProcedureCallsVisitor : public ASR::ASRPassBaseWalkVisitor<EditProcedu
                         Vec<ASR::dimension_t> cast_dims;
                         ASR::ttype_t* cast_type = nullptr;
                         if ((size_t) n_formal_dims == array_t->n_dims) {
-                            cast_dims.from_pointer_n_copy(al, formal_dims, n_formal_dims);
+                            cast_dims.reserve(al, n_formal_dims);
+                            for (int di = 0; di < n_formal_dims; di++) {
+                                ASR::dimension_t dim;
+                                dim.loc = formal_dims[di].loc;
+                                dim.m_start = nullptr;
+                                dim.m_length = nullptr;
+                                cast_dims.push_back(al, dim);
+                            }
                             cast_type = ASRUtils::duplicate_type(al, orig_arg_type,
                                 &cast_dims, ASR::array_physical_typeType::PointerArray, true);
                         } else {
