@@ -766,6 +766,15 @@ static ASR::expr_t* intrinsic_array_result_len(Allocator& al,
     }
 }
 
+// The array whose shape an elemental operand has. An operand such as an
+// elemental intrinsic is scalarized later, so the temporary is sized from
+// the array it is applied to rather than from the operand itself.
+static ASR::expr_t* elemental_shape_source(ASR::expr_t* arg) {
+    ASR::expr_t* shape_arg = ASRUtils::get_expr_size_expr(
+        ASRUtils::get_past_array_physical_cast(arg));
+    return shape_arg != nullptr ? shape_arg : arg;
+}
+
 bool set_allocation_size(
     Allocator& al, ASR::expr_t* value,
     ASR::expr_t* temporary_var,
@@ -899,7 +908,7 @@ bool set_allocation_size(
             if ( ASRUtils::is_array(ASRUtils::expr_type(logical_not->m_arg)) ) {
                 size_t rank = ASRUtils::extract_n_dims_from_ttype(
                     ASRUtils::expr_type(logical_not->m_arg));
-                ASR::expr_t* selected_array = logical_not->m_arg;
+                ASR::expr_t* selected_array = elemental_shape_source(logical_not->m_arg);
                 allocate_dims.reserve(al, rank);
                 for( size_t i = 0; i < rank; i++ ) {
                     ASR::dimension_t allocate_dim;
@@ -922,7 +931,7 @@ bool set_allocation_size(
             if ( ASRUtils::is_array(ASRUtils::expr_type(cast->m_arg)) ) {
                 size_t rank = ASRUtils::extract_n_dims_from_ttype(
                     ASRUtils::expr_type(cast->m_arg));
-                ASR::expr_t* selected_array = cast->m_arg;
+                ASR::expr_t* selected_array = elemental_shape_source(cast->m_arg);
                 allocate_dims.reserve(al, rank);
                 for( size_t i = 0; i < rank; i++ ) {
                     ASR::dimension_t allocate_dim;
