@@ -2577,49 +2577,46 @@ public:
         }
     }
 
-    // An array section in an implied-do loop of a READ input list, such as
-    // c(:,i) in (ct(i), c(:,i), i=1,n), stands for its elements in array
-    // element order. It is read as the implied-do loops over them,
-    // (c(j,i), j=lbound(c,1),ubound(c,1)). A section with a vector
-    // subscript, or a stride that is not a positive constant, is kept. So is
-    // one that calls a procedure that is not pure: its designator is
-    // evaluated once per iteration of the enclosing loop, but the loops
-    // would evaluate it once per element.
-    ASR::expr_t* read_section_as_implied_do_loop(ASR::ArraySection_t* section) {
-        if (ASRUtils::is_array_indexed_with_array_indices(section)) {
-            return nullptr;
-        }
-        CallFinder call_finder;
-        call_finder.visit_expr(section->base);
-        if (call_finder.found) {
-            return nullptr;
-        }
-        const Location& loc = section->base.base.loc;
+    // Rewrites the dimensions of an array section (`section_args != nullptr`)
+    // or whole array (`section_args == nullptr`) in a READ implied-do list as
+    // nested implied-do loops over its elements in column-major order.
+    ASR::expr_t* read_array_dims_as_implied_do_loop(const Location& loc,
+            ASR::expr_t* arr, ASR::ttype_t* item_type,
+            const ASR::array_index_t* section_args, size_t n_dims) {
         ASRUtils::ASRBuilder b(al, loc);
         Vec<ASR::array_index_t> args;
-        args.reserve(al, section->n_args);
+        args.reserve(al, n_dims);
         // The variable, start, end and increment of the loop over each
-        // dimension of the section, the first one innermost.
+        // dimension of the section or whole array, the first one innermost.
         std::vector<ASR::array_index_t> loops;
         std::vector<ASR::expr_t*> loop_vars;
-        std::vector<int64_t> steps(section->n_args, 1);
-        for (size_t i = 0; i < section->n_args; i++) {
-            ASR::expr_t* step = section->m_args[i].m_step;
-            if (step != nullptr && (!ASRUtils::extract_value(
-                    ASRUtils::expr_value(step), steps[i]) || steps[i] <= 0)) {
-                return nullptr;
+        std::vector<int64_t> steps(n_dims, 1);
+        if (section_args != nullptr) {
+            for (size_t i = 0; i < n_dims; i++) {
+                ASR::expr_t* step = section_args[i].m_step;
+                if (step != nullptr && (!ASRUtils::extract_value(
+                        ASRUtils::expr_value(step), steps[i]) || steps[i] <= 0)) {
+                    return nullptr;
+                }
             }
         }
-        for (size_t i = 0; i < section->n_args; i++) {
-            ASR::array_index_t arg = section->m_args[i];
-            if (arg.m_left == nullptr && arg.m_step == nullptr && arg.m_right != nullptr) {
-                args.push_back(al, arg);
-                continue;
+        for (size_t i = 0; i < n_dims; i++) {
+            ASR::array_index_t arg;
+            arg.loc = loc;
+            arg.m_left = nullptr;
+            arg.m_right = nullptr;
+            arg.m_step = nullptr;
+            if (section_args != nullptr) {
+                arg = section_args[i];
+                if (arg.m_left == nullptr && arg.m_step == nullptr && arg.m_right != nullptr) {
+                    args.push_back(al, arg);
+                    continue;
+                }
             }
             ASR::array_index_t loop;
             loop.loc = arg.loc;
-            loop.m_left = arg.m_left ? arg.m_left : b.ArrayLBound(section->m_v, i + 1);
-            loop.m_right = arg.m_right ? arg.m_right : b.ArrayUBound(section->m_v, i + 1);
+            loop.m_left = arg.m_left ? arg.m_left : b.ArrayLBound(arr, i + 1);
+            loop.m_right = arg.m_right ? arg.m_right : b.ArrayUBound(arr, i + 1);
             loop.m_step = steps[i] == 1 ? nullptr : arg.m_step;
             // A bound known at compile time, such as that of a fixed-size
             // array, is used as a constant, so that the loop has constant
@@ -2660,7 +2657,7 @@ public:
             loop_vars.push_back(var);
         }
         ASR::expr_t* value = ASRUtils::EXPR(ASRUtils::make_ArrayItem_t_util(al, loc,
-            section->m_v, args.p, args.size(), section->m_type,
+            arr, args.p, args.size(), item_type,
             ASR::arraystorageType::ColMajor, nullptr, false));
         for (size_t i = 0; i < loops.size(); i++) {
             Vec<ASR::expr_t*> values;
@@ -2675,16 +2672,91 @@ public:
         return value;
     }
 
-    // Rewrites the array sections in the implied-do loop `idl` of a READ
-    // input list, and in the loops nested in it, as implied-do loops over
-    // their elements (see read_section_as_implied_do_loop).
-    void read_sections_as_implied_do_loops(ASR::ImpliedDoLoop_t* idl) {
+    // An array section in an implied-do loop of a READ input list, such as
+    // c(:,i) in (ct(i), c(:,i), i=1,n), stands for its elements in array
+    // element order. It is read as the implied-do loops over them,
+    // (c(j,i), j=lbound(c,1),ubound(c,1)). A section with a vector
+    // subscript, or a stride that is not a positive constant, is kept. So is
+    // one that calls a procedure that is not pure: its designator is
+    // evaluated once per iteration of the enclosing loop, but the loops
+    // would evaluate it once per element.
+    ASR::expr_t* read_section_as_implied_do_loop(ASR::ArraySection_t* section) {
+        if (ASRUtils::is_array_indexed_with_array_indices(section)) {
+            return nullptr;
+        }
+        CallFinder call_finder;
+        call_finder.visit_expr(section->base);
+        if (call_finder.found) {
+            return nullptr;
+        }
+        return read_array_dims_as_implied_do_loop(section->base.base.loc,
+            section->m_v, section->m_type, section->m_args, section->n_args);
+    }
+
+    // A whole array in an implied-do loop of a READ input list, such as
+    // Jdummy in (Jdummy, i=1,n), stands for its elements in array element
+    // order. Rewrite it as implied-do loops over its elements, just like
+    // read_section_as_implied_do_loop does for an array section.
+    ASR::expr_t* read_whole_array_as_implied_do_loop(ASR::expr_t* arr) {
+        if (!ASR::is_a<ASR::Var_t>(*arr) &&
+                !(ASR::is_a<ASR::StructInstanceMember_t>(*arr) &&
+                  !ASRUtils::is_array(ASRUtils::expr_type(
+                      ASR::down_cast<ASR::StructInstanceMember_t>(arr)->m_v)))) {
+            return nullptr;
+        }
+        ASR::ttype_t* arr_type = ASRUtils::expr_type(arr);
+        if (ASRUtils::is_assumed_rank_array(arr_type)) {
+            return nullptr;
+        }
+        size_t n_dims = ASRUtils::extract_n_dims_from_ttype(arr_type);
+        if (n_dims == 0) {
+            return nullptr;
+        }
+        CallFinder call_finder;
+        call_finder.visit_expr(*arr);
+        if (call_finder.found) {
+            return nullptr;
+        }
+        return read_array_dims_as_implied_do_loop(arr->base.loc, arr, arr_type,
+            nullptr, n_dims);
+    }
+
+    ASR::ttype_t* compute_implied_do_type(ASR::expr_t** values, size_t n_values,
+            const Location& loc) {
+        ASR::ttype_t* type = nullptr;
+        bool unique_type = true;
+        Vec<ASR::ttype_t*> type_tuple;
+        type_tuple.reserve(al, n_values);
+        for (size_t i = 0; i < n_values; i++) {
+            ASR::ttype_t* type_ = ASRUtils::type_get_past_allocatable(
+                ASRUtils::expr_type(values[i]));
+            if (type == nullptr) {
+                type = type_;
+            } else if (unique_type && !implied_do_value_types_equal(
+                    type_, values[i], type, values[0])) {
+                unique_type = false;
+            }
+            type_tuple.push_back(al, type_);
+        }
+        if (!unique_type) {
+            type = ASRUtils::TYPE(ASR::make_Tuple_t(al, loc,
+                type_tuple.p, type_tuple.size()));
+        }
+        return type;
+    }
+
+    // Rewrites the array sections and whole arrays in the implied-do loop
+    // `idl` of a READ input list, and in the loops nested in it, as
+    // implied-do loops over their elements.
+    bool read_sections_as_implied_do_loops(ASR::ImpliedDoLoop_t* idl) {
         bool changed = false;
         for (size_t i = 0; i < idl->n_values; i++) {
             ASR::expr_t* value = idl->m_values[i];
             if (ASR::is_a<ASR::ImpliedDoLoop_t>(*value)) {
-                read_sections_as_implied_do_loops(
-                    ASR::down_cast<ASR::ImpliedDoLoop_t>(value));
+                if (read_sections_as_implied_do_loops(
+                        ASR::down_cast<ASR::ImpliedDoLoop_t>(value))) {
+                    changed = true;
+                }
             } else if (ASR::is_a<ASR::ArraySection_t>(*value)) {
                 ASR::expr_t* loop = read_section_as_implied_do_loop(
                     ASR::down_cast<ASR::ArraySection_t>(value));
@@ -2692,31 +2764,20 @@ public:
                     idl->m_values[i] = loop;
                     changed = true;
                 }
+            } else if (ASRUtils::is_array(ASRUtils::expr_type(value))) {
+                ASR::expr_t* loop = read_whole_array_as_implied_do_loop(value);
+                if (loop) {
+                    idl->m_values[i] = loop;
+                    changed = true;
+                }
             }
         }
-        if (!changed) return;
+        if (!changed) return false;
         // The type of the loop is that of its values, as for any other
         // implied-do loop.
-        ASR::ttype_t* type = nullptr;
-        bool unique_type = true;
-        Vec<ASR::ttype_t*> type_tuple;
-        type_tuple.reserve(al, idl->n_values);
-        for (size_t i = 0; i < idl->n_values; i++) {
-            ASR::ttype_t* type_ = ASRUtils::type_get_past_allocatable(
-                ASRUtils::expr_type(idl->m_values[i]));
-            if (type == nullptr) {
-                type = type_;
-            } else if (unique_type && !implied_do_value_types_equal(
-                    type_, idl->m_values[i], type, idl->m_values[0])) {
-                unique_type = false;
-            }
-            type_tuple.push_back(al, type_);
-        }
-        if (!unique_type) {
-            type = ASRUtils::TYPE(ASR::make_Tuple_t(al, idl->base.base.loc,
-                type_tuple.p, type_tuple.size()));
-        }
-        idl->m_type = type;
+        idl->m_type = compute_implied_do_type(idl->m_values, idl->n_values,
+            idl->base.base.loc);
+        return true;
     }
 
     // Expands the implied-do loops of a READ input list. The backend does a
@@ -4372,6 +4433,32 @@ public:
                             expanded.push_back(al, struct_expr);
                             return;
                         }
+                        if (ASR::is_a<ASR::ImpliedDoLoop_t>(*struct_expr)) {
+                            // For ImpliedDoLoop (including nested ones) with struct values
+                            // like read(*, *) (recs(i), i = 1, n) or read(*, *) (pts, i = 1, n),
+                            // expand struct members inside the loop values.
+                            ASR::ImpliedDoLoop_t* idl = ASR::down_cast<ASR::ImpliedDoLoop_t>(struct_expr);
+                            Vec<ASR::expr_t*> idl_new_values;
+                            idl_new_values.reserve(al, idl->n_values * 4);
+                            for (size_t iv = 0; iv < idl->n_values; iv++) {
+                                expand_struct_expr(idl->m_values[iv], idl_new_values);
+                            }
+                            ASR::ttype_t* new_type = idl->m_type;
+                            if (idl_new_values.size() > 0) {
+                                new_type = compute_implied_do_type(
+                                    idl_new_values.p, idl_new_values.size(), idl->base.base.loc);
+                            }
+                            ASR::expr_t* new_idl = ASRUtils::EXPR(ASR::make_ImpliedDoLoop_t(
+                                al, idl->base.base.loc, idl_new_values.p, idl_new_values.size(),
+                                idl->m_var, idl->m_start, idl->m_end, idl->m_increment,
+                                new_type, idl->m_value));
+                            if (_type == AST::decl_stmtType::Read) {
+                                read_sections_as_implied_do_loops(
+                                    ASR::down_cast<ASR::ImpliedDoLoop_t>(new_idl));
+                            }
+                            expanded.push_back(al, new_idl);
+                            return;
+                        }
                         ASR::symbol_t *struct_sym = ASRUtils::symbol_get_past_external(
                             ASRUtils::get_struct_sym_from_struct_expr(struct_expr));
                         ASR::Struct_t *struct_def = ASR::down_cast<ASR::Struct_t>(struct_sym);
@@ -4395,30 +4482,9 @@ public:
                             // Non-struct value, or one written by its defined
                             // output procedure: keep as-is
                             new_values_vec.push_back(al, expr);
-                        } else if (ASR::is_a<ASR::ImpliedDoLoop_t>(*expr)) {
-                            // For ImpliedDoLoop with struct values like:
-                            //   read(*, *) (recs(i), i = 1, n)
-                            // We expand struct members INSIDE the loop values.
-                            // Before: ImpliedDoLoop(values=[recs(i)], ...)
-                            // After:  ImpliedDoLoop(values=[recs(i)%x, recs(i)%y, ...], ...)
-                            ASR::ImpliedDoLoop_t* idl = ASR::down_cast<ASR::ImpliedDoLoop_t>(expr);
-                            Vec<ASR::expr_t*> idl_new_values;
-                            idl_new_values.reserve(al, idl->n_values * 4);
-                            for (size_t iv = 0; iv < idl->n_values; iv++) {
-                                expand_struct_expr(idl->m_values[iv], idl_new_values);
-                            }
-                            ASR::ttype_t* new_type = idl->m_type;
-                            if (idl_new_values.size() > 0) {
-                                new_type = ASRUtils::expr_type(idl_new_values[0]);
-                            }
-                            ASR::expr_t* new_idl = ASRUtils::EXPR(ASR::make_ImpliedDoLoop_t(
-                                al, idl->base.base.loc, idl_new_values.p, idl_new_values.size(),
-                                idl->m_var, idl->m_start, idl->m_end, idl->m_increment,
-                                new_type, idl->m_value));
-                            new_values_vec.push_back(al, new_idl);
                         } else {
-                            // Direct struct value (e.g., pts(1) from constant-bound
-                            // implied do loop expansion): expand into members.
+                            // Direct struct value or ImpliedDoLoop (including nested)
+                            // with struct values: expand into members.
                             expand_struct_expr(expr, new_values_vec);
                         }
                     }
