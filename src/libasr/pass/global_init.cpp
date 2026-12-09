@@ -600,30 +600,35 @@ class GlobalInitWireVisitor {
                 }
             }
             for (ASR::Module_t *s : submodules) wire_submodule(s, module_order);
-            if (!separate_compilation && !ASRUtils::main_program_present(unit)) {
+            if (!ASRUtils::main_program_present(unit)) {
                 wire_global_procedures(module_order);
             }
         }
 
-        // Outside separate compilation, the object file of a file of global
-        // procedures without a program defines the modules of that file
-        // (`host_only_object`), and copies of the modules they use that only
-        // module files define (`weak_definition`). Modules that the object
-        // file of another such file defines (loaded `host_only_object`) are
-        // initialized there. The program, compiled on its own, may not use
-        // any of them, and nothing then initializes them unless one of these
-        // procedures, the only way into them from such a program, does it.
-        // Each global procedure therefore first runs the initializers of
-        // those of them it uses, directly or through other modules, in
-        // dependency order, each of which runs once however many procedures
-        // and programs call it.
+        // In a file of global procedures without a program, the main program
+        // is compiled separately and may not use the modules that these global
+        // procedures use. Under separate compilation every module is defined
+        // in its own object file; outside separate compilation, this object
+        // file defines the modules of this file (`host_only_object`) and weak
+        // copies of modules that only module files define (`weak_definition`),
+        // while modules defined with another file's global procedures are
+        // loaded `host_only_object`. Nothing initializes any of these modules
+        // unless one of the global procedures using them runs their
+        // initializers. Each global procedure therefore first runs the
+        // initializers of those modules it uses, directly or through other
+        // modules, in dependency order, each of which runs once however many
+        // procedures and programs call it.
         void wire_global_procedures(const std::vector<std::string> &module_order) {
             std::vector<std::pair<std::string, ASR::Function_t*>> inits;
             for (auto &name : module_order) {
                 ASR::symbol_t *sym = unit.m_symtab->get_symbol(name);
                 if (sym == nullptr || !ASR::is_a<ASR::Module_t>(*sym)) continue;
                 ASR::Module_t *m = ASR::down_cast<ASR::Module_t>(sym);
-                if (!m->m_weak_definition && !m->m_host_only_object) continue;
+                if (m->m_parent_module) continue;
+                if (!separate_compilation && !m->m_weak_definition
+                        && !m->m_host_only_object) {
+                    continue;
+                }
                 ASR::Function_t *fn = global_init_of(sym);
                 if (fn == nullptr) continue;
                 inits.push_back({name, fn});
