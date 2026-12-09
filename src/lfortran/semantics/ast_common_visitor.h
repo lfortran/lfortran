@@ -24349,7 +24349,10 @@ public:
                 }
                 int64_t result_size = 64; // Fallback for runtime-sized sources
                 ASR::expr_t* result_size_expr = nullptr;
-                if( src_bytes > 0 ) {
+                // A source of zero bytes, such as an empty string, has a known
+                // size like any other; only the runtime cases above, which set
+                // src_bytes to -1, need the fallback.
+                if( src_bytes >= 0 ) {
                     ASR::ttype_t* mold_elem_type = ASRUtils::type_get_past_array(
                         ASRUtils::type_get_past_allocatable(ASRUtils::expr_type(mold)));
                     int64_t mold_bytes = ASRUtils::get_type_byte_size(mold_elem_type);
