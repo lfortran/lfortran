@@ -3987,6 +3987,8 @@ RUN(NAME allocatable_stmt_01 LABELS gfortran llvm) # ALLOCATABLE statement after
 RUN(NAME allocatable_stmt_02 LABELS gfortran llvm EXTRA_ARGS --fixed-form GFORTRAN_ARGS -ffixed-form) # fixed form (#15291)
 RUN(NAME allocatable_stmt_03 LABELS gfortran llvm NO_STD_F23) # DIMENSION statement with an ALLOCATABLE statement or attribute (#15291); --std=f23: #16169
 RUN(NAME allocatable_stmt_04 LABELS gfortran llvm) # an ALLOCATABLE statement does not apply to a component or a contained procedure's local (#15291)
+RUN(NAME allocatable_stmt_05 LABELS gfortran llvm) # array-spec in an ALLOCATABLE statement with explicit typing (#16355)
+RUN(NAME allocatable_stmt_06 LABELS gfortran llvm EXTRA_ARGS --implicit-typing --implicit-interface) # array-spec in an ALLOCATABLE statement with implicit typing (#16355)
 RUN(NAME pointer_stmt_01 LABELS gfortran llvm EXTRA_ARGS --implicit-interface) # POINTER statement after the deferred-shape type declaration (#15291)
 RUN(NAME pointer_stmt_02 LABELS gfortran llvm EXTRA_ARGS --implicit-interface NO_STD_F23) # DIMENSION statement with a POINTER statement (#15291); --std=f23: #16169
 RUN(NAME pointer_stmt_03 LABELS gfortran llvm EXTRA_ARGS --implicit-interface) # a POINTER statement does not apply to a component (#15291)
