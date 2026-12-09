@@ -1145,6 +1145,26 @@ ASR::expr_t* anchor_struct_constants(Allocator& al, ASR::expr_t* expr,
             }
             return expr;
         }
+        case ASR::exprType::ArrayBroadcast: {
+            ASR::ArrayBroadcast_t* x = ASR::down_cast<ASR::ArrayBroadcast_t>(expr);
+            ASR::expr_t* arr = anchor_struct_constants(al, x->m_array, scope);
+            ASR::expr_t* val = anchor_struct_constants(al, x->m_value, scope);
+            if (arr == x->m_array && val == x->m_value) {
+                return expr;
+            }
+            return ASRUtils::EXPR(ASR::make_ArrayBroadcast_t(
+                al, x->base.base.loc, arr, x->m_shape, x->m_type, val));
+        }
+        case ASR::exprType::ArrayPhysicalCast: {
+            ASR::ArrayPhysicalCast_t* x = ASR::down_cast<ASR::ArrayPhysicalCast_t>(expr);
+            ASR::expr_t* arg = anchor_struct_constants(al, x->m_arg, scope);
+            ASR::expr_t* val = anchor_struct_constants(al, x->m_value, scope);
+            if (arg == x->m_arg && val == x->m_value) {
+                return expr;
+            }
+            return ASRUtils::EXPR(ASR::make_ArrayPhysicalCast_t(
+                al, x->base.base.loc, arg, x->m_old, x->m_new, x->m_type, val));
+        }
         default:
             return expr;
     }
