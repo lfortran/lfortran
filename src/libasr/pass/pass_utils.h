@@ -10,6 +10,7 @@
 #include <cctype>
 #include <deque>
 #include <functional>
+#include <unordered_set>
 
 namespace LCompilers {
 
@@ -853,7 +854,10 @@ namespace LCompilers {
                     function_dependencies.reserve(al, 1);
                     bool fill_function_dependencies_copy = fill_function_dependencies;
                     fill_function_dependencies = true;
+                    std::unordered_set<const ASR::StructType_t*> saved_struct_types;
+                    saved_struct_types.swap(this->visited_struct_types_);
                     BaseWalkVisitor<UpdateDependenciesVisitor>::visit_Function(x);
+                    this->visited_struct_types_.swap(saved_struct_types);
                     xx.m_dependencies = function_dependencies.p;
                     xx.n_dependencies = function_dependencies.size();
                     fill_function_dependencies = fill_function_dependencies_copy;
@@ -879,7 +883,10 @@ namespace LCompilers {
                     module_dependencies.reserve(al, 1);
                     bool fill_module_dependencies_copy = fill_module_dependencies;
                     fill_module_dependencies = true;
+                    std::unordered_set<const ASR::StructType_t*> saved_struct_types;
+                    saved_struct_types.swap(this->visited_struct_types_);
                     BaseWalkVisitor<UpdateDependenciesVisitor>::visit_Module(x);
+                    this->visited_struct_types_.swap(saved_struct_types);
                     for( size_t i = 0; i < xx.n_dependencies; i++ ) {
                         module_dependencies.push_back(al, xx.m_dependencies[i]);
                     }
@@ -900,7 +907,10 @@ namespace LCompilers {
                     _return_var_or_intent_out = (x.m_intent == ASR::intentType::Out ||
                                                 x.m_intent == ASR::intentType::ReturnVar ||
                                                 x.m_intent == ASR::intentType::InOut);
+                    std::unordered_set<const ASR::StructType_t*> saved_struct_types;
+                    saved_struct_types.swap(this->visited_struct_types_);
                     BaseWalkVisitor<UpdateDependenciesVisitor>::visit_Variable(x);
+                    this->visited_struct_types_.swap(saved_struct_types);
                     _return_var_or_intent_out = false;
                     xx.n_dependencies = variable_dependencies.size();
                     xx.m_dependencies = variable_dependencies.p;

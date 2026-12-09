@@ -383,6 +383,8 @@ public:
         BaseWalkVisitor<FixExternalSymbolsVisitor>::visit_Block(x);
         current_scope = current_scope_copy;
     }
+
+    void visit_StructType(const StructType_t& /*x*/) {}
     /**
      * Searches for an enum containing a specific enumerator across all loaded
      * modules.  When multiple modules define an enum with the same name (e.g.
