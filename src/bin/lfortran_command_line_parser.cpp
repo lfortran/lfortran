@@ -700,6 +700,20 @@ namespace LCompilers::CommandLineInterface {
             }
         }
 
+        for (const std::string &w_flag : opts.linker_flags) {
+            if (startswith(w_flag, "error=") || startswith(w_flag, "no-error=")) {
+                size_t eq_pos = w_flag.find('=');
+                std::string warning_name = w_flag.substr(eq_pos + 1);
+                if (warning_name.empty()) {
+                    throw lc::LCompilersException(
+                        "error: missing warning name in '-W" + w_flag + "'");
+                }
+                throw lc::LCompilersException(
+                    "error: unknown warning option '-W" + warning_name
+                    + "' in '-W" + w_flag + "'");
+            }
+        }
+
         for (auto &f_flag : opts.f_flags) {
             if (f_flag == "PIC" || f_flag == "PIE") {
                 // Position Independent Code / Position Independent Executable
