@@ -207,6 +207,13 @@ module defined_assignment_extended_type_03_m_all
         generic :: assignment(=) => ext_tbp_assign
     end type
 
+    type :: rhs_tbp_t
+        integer :: val = 0
+    contains
+        procedure, pass(from) :: rhs_tbp_assign
+        generic :: assignment(=) => rhs_tbp_assign
+    end type
+
     type :: wrap_all_t
         type(st_t) :: c
         integer :: tag = 0
@@ -226,12 +233,19 @@ contains
         to%extra = from%extra + 300
     end subroutine
 
+    subroutine rhs_tbp_assign(to, from)
+        type(st_t), intent(inout) :: to
+        class(rhs_tbp_t), intent(in) :: from
+        to%state = from%val + 400
+    end subroutine
+
     subroutine check_use_all()
         type(st_t) :: sx, sy
         type(ext_all_t) :: a, b
         type(ext_unref_all_t) :: ua, ub
         type(cext_all_t) :: ca, cb
         type(ext_tbp_t) :: ta, tb
+        type(rhs_tbp_t) :: ra
         type(wrap_all_t) :: w1, w2
         type(wrap_unref_all_t) :: uw1, uw2
 
@@ -259,6 +273,10 @@ contains
         ta%extra = 7
         tb = ta
         if (tb%state /= 305 .or. tb%extra /= 307) error stop 24
+
+        ra%val = 9
+        sy = ra
+        if (sy%state /= 409) error stop 27
 
         w1%c%state = 6
         w1%tag = 8
