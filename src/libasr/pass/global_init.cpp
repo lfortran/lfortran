@@ -690,11 +690,14 @@ class GlobalInitWireVisitor {
                 ASR::Function_t *fn = global_init_of(sym);
                 if (fn == nullptr) continue;
                 // Outside separate compilation, a module only declared here
-                // is one that only submodules read back from `.smod` files
-                // use. Its definitions are in their object files, whose
+                // is either defined in its own object file (`host_only_object`),
+                // which the program initializes like any other, or one that
+                // only submodules read back from `.smod` files use. The
+                // definitions of the latter are in their object files, whose
                 // procedures initialize it (see `wire_submodule`).
-                if (!separate_compilation && ASRUtils::get_FunctionType(fn)->m_abi
-                        == ASR::abiType::ExternalUndefined) {
+                if (!separate_compilation && !m->m_host_only_object
+                        && ASRUtils::get_FunctionType(fn)->m_abi
+                            == ASR::abiType::ExternalUndefined) {
                     continue;
                 }
                 module_inits.push_back(fn);
