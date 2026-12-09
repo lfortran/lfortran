@@ -3327,7 +3327,7 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
             al, loc, target_item, value, nullptr, false, false));
         // The standard leaves the trailing part of the result undefined when
         // the source is shorter than the result. Copy the remaining source
-        // bytes into a zero-padded element when the last element is partial,
+        // bytes into a space-padded element when the last element is partial,
         // and skip elements completely past the end of the buffer.
         int64_t buffer_len = -1;
         ASR::String_t* buffer_str_type = ASR::down_cast<ASR::String_t>(
@@ -3360,15 +3360,7 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
                 current_scope->add_symbol(pad_name, pad_sym);
                 ASR::expr_t* pad = ASRUtils::EXPR(ASR::make_Var_t(al, loc, pad_sym));
 
-                ASR::ttype_t* char1_type = b.String(b.i32(1),
-                    ASR::string_length_kindType::ExpressionLength,
-                    ASR::string_physical_typeType::DescriptorString, 1);
-                ASR::expr_t* nul_char = ASRUtils::EXPR(ASR::make_StringChr_t(
-                    al, loc,
-                    b.i_t(0, ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 1))),
-                    char1_type, nullptr));
-                ASR::expr_t* zero_pad = ASRUtils::EXPR(ASR::make_StringRepeat_t(
-                    al, loc, nul_char, b.i32(elem_bytes), section_type, nullptr));
+                ASR::expr_t* blank_pad = b.StringBlank(1);
 
                 ASR::expr_t* rem = b.Add(
                     b.Sub(duplicator.duplicate_expr(buffer_len_expr),
@@ -3398,7 +3390,7 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
                 Vec<ASR::stmt_t*> partial_body;
                 partial_body.reserve(al, 3);
                 partial_body.push_back(al, ASRUtils::STMT(
-                    ASRUtils::make_Assignment_t_util(al, loc, pad, zero_pad,
+                    ASRUtils::make_Assignment_t_util(al, loc, pad, blank_pad,
                         nullptr, false, false)));
                 partial_body.push_back(al, ASRUtils::STMT(
                     ASRUtils::make_Assignment_t_util(al, loc, pad_slice, src_slice,
