@@ -7835,6 +7835,33 @@ public:
     }
 
     llvm::Constant* get_const_array(ASR::expr_t *value, llvm::Type* type) {
+        if (ASR::is_a<ASR::ArrayBroadcast_t>(*value)) {
+            ASR::ArrayBroadcast_t* broadcast = ASR::down_cast<ASR::ArrayBroadcast_t>(value);
+            int64_t n_eles = ASRUtils::get_fixed_size_of_array(broadcast->m_type);
+            if (n_eles < 0) {
+                throw CodeGenError("array broadcast initializer requires a fixed-size array",
+                    broadcast->base.base.loc);
+            }
+            llvm::ArrayType* arr_type = nullptr;
+            llvm::Type* elem_type = type;
+            if (type->isArrayTy()) {
+                arr_type = llvm::cast<llvm::ArrayType>(type);
+                elem_type = arr_type->getElementType();
+            } else {
+                arr_type = llvm::ArrayType::get(elem_type, static_cast<uint64_t>(n_eles));
+            }
+            llvm::Constant* elem = create_llvm_constant_from_asr_expr(
+                broadcast->m_array, ASRUtils::type_get_past_array(broadcast->m_type));
+            if (elem == nullptr) {
+                throw CodeGenError("Non-constant value found in array broadcast initializer",
+                    broadcast->base.base.loc);
+            }
+            if (n_eles == 0 || elem->isNullValue()) {
+                return llvm::ConstantAggregateZero::get(arr_type);
+            }
+            return llvm::ConstantArray::get(arr_type,
+                std::vector<llvm::Constant*>(static_cast<size_t>(n_eles), elem));
+        }
         LCOMPILERS_ASSERT(ASR::is_a<ASR::ArrayConstant_t>(*value)
             || is_constant_real_array_constructor(value));
         ASR::ArrayConstant_t* arr_const = ASR::is_a<ASR::ArrayConstant_t>(*value) ?
@@ -8125,6 +8152,45 @@ public:
             ASR::String_t *str = ASRUtils::get_string_type(v->m_type);
             int64_t length = 0;
             ASRUtils::extract_value(ASRUtils::expr_value(str->m_len), length);
+            auto encode_element = [&](ASR::expr_t *e) -> std::vector<uint8_t> {
+                int64_t n = 0;
+                if (e == nullptr || !ASR::is_a<ASR::StringConstant_t>(*e)
+                        || !ASRUtils::extract_value(ASRUtils::expr_value(
+                            ASRUtils::get_string_type(ASRUtils::expr_type(e))->m_len), n)) {
+                    throw CodeGenError("the initial value of character variable '"
+                        + std::string(v->m_name) + "' in a common block is "
+                        "not constant", v->base.base.loc);
+                }
+                const char *characters = ASR::down_cast<ASR::StringConstant_t>(e)->m_s;
+                std::vector<uint8_t> element = str->m_kind == 1
+                    ? std::vector<uint8_t>(characters, characters + n)
+                    : LCompilers::utf8_to_unicode_bytes(characters, checked_integer_cast<int>(str->m_kind));
+                for (size_t i = element.size() / str->m_kind;
+                        i < static_cast<size_t>(length); i++) {
+                    element.push_back(' ');
+                    element.insert(element.end(), str->m_kind - 1, 0);
+                }
+                element.resize(length * str->m_kind);
+                return element;
+            };
+            if (ASR::is_a<ASR::ArrayBroadcast_t>(*value)) {
+                ASR::ArrayBroadcast_t *b = ASR::down_cast<ASR::ArrayBroadcast_t>(value);
+                int64_t n = ASRUtils::get_fixed_size_of_array(b->m_type);
+                ASR::expr_t *elem_expr = ASRUtils::expr_value(b->m_array);
+                if (elem_expr == nullptr) elem_expr = b->m_array;
+                std::vector<uint8_t> element = encode_element(elem_expr);
+                bool all_zero = std::all_of(element.begin(), element.end(),
+                    [](uint8_t c) { return c == 0; });
+                if (n <= 0 || element.empty() || all_zero) {
+                    return llvm::ConstantAggregateZero::get(storage_type);
+                }
+                std::vector<uint8_t> bytes;
+                bytes.reserve(static_cast<size_t>(n) * element.size());
+                for (int64_t i = 0; i < n; i++) {
+                    bytes.insert(bytes.end(), element.begin(), element.end());
+                }
+                return llvm::ConstantDataArray::get(context, bytes);
+            }
             std::vector<ASR::expr_t*> elements;
             if (ASR::is_a<ASR::ArrayConstant_t>(*value)) {
                 ASR::ArrayConstant_t *a = ASR::down_cast<ASR::ArrayConstant_t>(value);
@@ -8146,24 +8212,7 @@ public:
             // kind as its code points.
             std::vector<uint8_t> bytes;
             for (ASR::expr_t *e : elements) {
-                int64_t n = 0;
-                if (e == nullptr || !ASR::is_a<ASR::StringConstant_t>(*e)
-                        || !ASRUtils::extract_value(ASRUtils::expr_value(
-                            ASRUtils::get_string_type(ASRUtils::expr_type(e))->m_len), n)) {
-                    throw CodeGenError("the initial value of character variable '"
-                        + std::string(v->m_name) + "' in a common block is "
-                        "not constant", v->base.base.loc);
-                }
-                const char *characters = ASR::down_cast<ASR::StringConstant_t>(e)->m_s;
-                std::vector<uint8_t> element = str->m_kind == 1
-                    ? std::vector<uint8_t>(characters, characters + n)
-                    : LCompilers::utf8_to_unicode_bytes(characters, checked_integer_cast<int>(str->m_kind));
-                for (size_t i = element.size() / str->m_kind;
-                        i < static_cast<size_t>(length); i++) {
-                    element.push_back(' ');
-                    element.insert(element.end(), str->m_kind - 1, 0);
-                }
-                element.resize(length * str->m_kind);
+                std::vector<uint8_t> element = encode_element(e);
                 bytes.insert(bytes.end(), element.begin(), element.end());
             }
             return llvm::ConstantDataArray::get(context, bytes);
@@ -8956,11 +9005,13 @@ public:
                 }
             }
             
-            // A struct array broadcast is not a constant `visit_expr` can
-            // emit. One that reaches here is static data the `global_init`
-            // pass left on the declaration, and it is laid out below by
-            // `get_static_struct_array_initializer`.
-            if (!alias_target && get_struct_array_broadcast(x.m_symbolic_value) == nullptr) {
+            // An ArrayBroadcast is not a constant `visit_expr` can emit at
+            // global scope. One that reaches here is static data (a struct
+            // array broadcast or a BIND(C) intrinsic array broadcast) that
+            // `global_init` left on the declaration, and it is laid out below
+            // by `get_static_struct_array_initializer`, `get_const_array`, or
+            // `handle_global_nonallocatable_stringArray`.
+            if (!alias_target && !ASR::is_a<ASR::ArrayBroadcast_t>(*x.m_symbolic_value)) {
                 this->visit_expr_wrapper(x.m_symbolic_value, true);
                 init_value = llvm::dyn_cast<llvm::Constant>(tmp);
             }
@@ -9052,14 +9103,17 @@ public:
                         ASRUtils::is_value_constant(x.m_symbolic_value) ) {
                     value = x.m_symbolic_value;
                 }
-                if(value){LCOMPILERS_ASSERT(ASR::is_a<ASR::ArrayConstant_t>(*value));}
+                if (value) {
+                    LCOMPILERS_ASSERT(ASR::is_a<ASR::ArrayConstant_t>(*value)
+                        || ASR::is_a<ASR::ArrayBroadcast_t>(*value));
+                }
                 if (x.m_abi == ASR::abiType::BindC) {
                     // The C-visible name must be the character storage, as
                     // for a bind(C) character scalar, not the descriptor. The
                     // descriptor only points at that storage, so it can stay
                     // private to each translation unit.
                     ptr = llvm::cast<llvm::Constant>(llvm_utils->handle_global_nonallocatable_stringArray(al,
-                        ASR::down_cast<ASR::Array_t>(x.m_type), value?ASR::down_cast<ASR::ArrayConstant_t>(value):nullptr,
+                        ASR::down_cast<ASR::Array_t>(x.m_type), value,
                         llvm_var_name + "__desc", llvm_var_name,
                         needs_common_linkage_for_global(x) ? llvm::GlobalValue::CommonLinkage
                             : llvm::GlobalValue::ExternalLinkage,
@@ -9068,7 +9122,7 @@ public:
                     ptr = module->getOrInsertGlobal(llvm_var_name, llvm_utils->get_StringType(x.m_type));
                 } else {
                     ptr = llvm::cast<llvm::Constant>(llvm_utils->handle_global_nonallocatable_stringArray(al,
-                        ASR::down_cast<ASR::Array_t>(x.m_type), value?ASR::down_cast<ASR::ArrayConstant_t>(value):nullptr, llvm_var_name));
+                        ASR::down_cast<ASR::Array_t>(x.m_type), value, llvm_var_name));
                     if (compiler_options.separate_compilation
                             || compiler_options.interactive) {
                         // Other translation units (or later interactive
@@ -11723,13 +11777,13 @@ public:
                     (v->m_storage == ASR::Save || v->m_storage == ASR::Parameter) &&
                     !ASRUtils::is_allocatable(v->m_type) &&
                     ASRUtils::extract_physical_type(v->m_type) == ASR::array_physical_typeType::PointerArray ) {
-                ASR::ArrayConstant_t* arr_const = nullptr;
+                ASR::expr_t* arr_init = nullptr;
                 ASR::expr_t* value = v->m_value != nullptr ? v->m_value : v->m_symbolic_value;
                 if (value) {
-                    arr_const = ASR::down_cast<ASR::ArrayConstant_t>(ASRUtils::expr_value(value));
+                    arr_init = ASRUtils::expr_value(value);
                 }
                 ptr = llvm_utils->handle_global_nonallocatable_stringArray(
-                    al, ASR::down_cast<ASR::Array_t>(v->m_type), arr_const, v->m_name);
+                    al, ASR::down_cast<ASR::Array_t>(v->m_type), arr_init, v->m_name);
             } else if( !compiler_options.po.stack_arrays && array_size ) { // malloc for PointerArray
                 if(is_array_of_strings){
                     ptr = create_and_setup_string_for_array(v->m_type, array_size, compiler_options.po.stack_arrays, v->m_name);

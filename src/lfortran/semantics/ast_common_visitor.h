@@ -13869,7 +13869,6 @@ public:
                             && !has_pdt_kind_placeholder(type)
                             && size > MAX_MATERIALIZED_BROADCAST_SIZE
                             && storage_type != ASR::storage_typeType::Parameter
-                            && s_abi != ASR::abiType::BindC
                             && !is_derived_type
                             && !ASRUtils::is_tu_scope(current_scope);
                         if (deferred_extent) {

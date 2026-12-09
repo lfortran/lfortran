@@ -243,6 +243,7 @@ class InitExprVisitor : public ASR::CallReplacerOnExpressionsVisitor<InitExprVis
                 ASR::is_a<ASR::ArrayBroadcast_t>(*symbolic_value) &&
                 !is_struct_array_broadcast &&
                 x.m_storage != ASR::storage_typeType::Parameter &&
+                x.m_abi != ASR::abiType::BindC &&
                 !is_static_global;
             // The initial value of a variable in a common block is the
             // initial value of the block's static storage, not code.

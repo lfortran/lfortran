@@ -8,6 +8,8 @@
 #include <libasr/exception.h>
 #include <libasr/asr_utils.h>
 #include <libasr/string_utils.h>
+#include <libasr/pass/replace_init_expr.h>
+#include <libasr/pass/global_init.h>
 #include <libasr/pass/unused_functions.h>
 #include <libasr/pass/nested_vars.h>
 #include <libasr/pass/intrinsic_array_function_registry.h>
@@ -460,10 +462,10 @@ public:
                     + "' not supported", {v.base.base.loc}, "");
                 throw Abort();
             }
-            if (dims.size() == 0 && v.m_storage == ASR::storage_typeType::Save && use_static) {
+            if (!is_array && dims.size() == 0 && v.m_storage == ASR::storage_typeType::Save && use_static) {
                 sub = "static " + sub;
             }
-            if (dims.size() == 0 && v.m_symbolic_value) {
+            if (!is_array && dims.size() == 0 && v.m_symbolic_value) {
                 this->visit_expr(*v.m_symbolic_value);
                 std::string init = src;
                 sub += "=" + init;
@@ -1808,6 +1810,7 @@ Kokkos::View<T*> from_std_vector(const std::vector<T> &v)
             "", fill);
         last_expr_precedence = 2;
     }
+
     void visit_ArraySize(const ASR::ArraySize_t& x) {
         visit_expr(*x.m_v);
         std::string var_name = src;
@@ -2098,6 +2101,9 @@ Result<std::string> asr_to_cpp(Allocator &al, ASR::TranslationUnit_t &asr,
     int64_t default_lower_bound)
 {
     co.po.always_run = true;
+    pass_replace_init_expr(al, asr, co.po);
+    pass_global_init(al, asr, co.po);
+    pass_global_init_wire(al, asr, co.po);
     pass_unused_functions(al, asr, co.po);
     // Internal procedures reach the variables of their host through a
     // frame, which the visitor lowers.

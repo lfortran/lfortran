@@ -565,13 +565,34 @@ public:
         return r + "}";
     }
 
+    std::string array_broadcast_initializer(ASR::ArrayBroadcast_t *b, int64_t n) {
+        ASR::expr_t *elem = ASRUtils::expr_value(b->m_array);
+        if (elem == nullptr) elem = b->m_array;
+        if (n <= 0) return "{0}";
+        self().visit_expr(*elem);
+        std::string elem_src = src;
+        if (elem_src == "0" || elem_src == "0.0" || elem_src == "false") {
+            return "{0}";
+        }
+        std::string r = "{";
+        for (int64_t i = 0; i < n; i++) {
+            if (i > 0) r += ", ";
+            r += elem_src;
+        }
+        return r + "}";
+    }
+
     // The initializer of the field of `v` in the initial value of the
     // storage of its common block: the constant `v` is initialized with, as
     // any constant of the program is written, or the elements of an array
     // constant.
     std::string common_initial_value(const ASR::Variable_t &v) {
-        ASR::expr_t *value = ASRUtils::expr_value(
-            v.m_value ? v.m_value : v.m_symbolic_value);
+        ASR::expr_t *raw_value = v.m_value ? v.m_value : v.m_symbolic_value;
+        ASR::expr_t *value = ASRUtils::expr_value(raw_value);
+        if (value == nullptr && raw_value != nullptr
+                && ASR::is_a<ASR::ArrayBroadcast_t>(*raw_value)) {
+            value = raw_value;
+        }
         if (value != nullptr && ASRUtils::is_array(v.m_type)
                 && ASR::is_a<ASR::ArrayConstant_t>(*value)) {
             ASR::ArrayConstant_t *a = ASR::down_cast<ASR::ArrayConstant_t>(value);
@@ -580,6 +601,16 @@ public:
                     (ASRUtils::extract_n_dims_from_ttype(v.m_type) == 1 ||
                      a->m_storage_format == ASR::arraystorageType::ColMajor)) {
                 return array_constant_initializer(a);
+            }
+        } else if (value != nullptr && ASRUtils::is_array(v.m_type)
+                && ASR::is_a<ASR::ArrayBroadcast_t>(*value)) {
+            ASR::ArrayBroadcast_t *b = ASR::down_cast<ASR::ArrayBroadcast_t>(value);
+            int64_t n = ASRUtils::get_fixed_size_of_array(v.m_type);
+            ASR::expr_t *elem = ASRUtils::expr_value(b->m_array);
+            if (elem == nullptr) elem = b->m_array;
+            if (ASRUtils::get_fixed_size_of_array(b->m_type) == n
+                    && ASRUtils::is_value_constant(elem)) {
+                return array_broadcast_initializer(b, n);
             }
         } else if (value != nullptr && !ASRUtils::is_array(v.m_type)
                 && ASRUtils::is_value_constant(value)) {

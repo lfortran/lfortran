@@ -17200,10 +17200,11 @@ void CheckSymbolReplacer::replace_StructInstanceMember(ASR::StructInstanceMember
 }
 
 void RemoveArrayProcessingNodeReplacer::replace_ArrayBroadcast(ASR::ArrayBroadcast_t* x) {
-    if (preserve_struct_array_broadcast
-            && ASRUtils::is_array(x->m_type)
-            && ASR::is_a<ASR::StructType_t>(
-                *ASRUtils::type_get_past_array(x->m_type))) {
+    if (preserve_static_array_broadcast
+            || (preserve_struct_array_broadcast
+                && ASRUtils::is_array(x->m_type)
+                && ASR::is_a<ASR::StructType_t>(
+                    *ASRUtils::type_get_past_array(x->m_type)))) {
         ASR::BaseExprReplacer<RemoveArrayProcessingNodeReplacer>::
             replace_ArrayBroadcast(x);
         return;
@@ -17214,7 +17215,10 @@ void RemoveArrayProcessingNodeReplacer::replace_ArrayBroadcast(ASR::ArrayBroadca
 void RemoveArrayProcessingNodeVisitor::visit_Variable(const ASR::Variable_t& x) {
     ASR::Variable_t& xx = const_cast<ASR::Variable_t&>(x);
     bool preserve_copy = replacer.preserve_struct_array_broadcast;
+    bool preserve_static_copy = replacer.preserve_static_array_broadcast;
     replacer.preserve_struct_array_broadcast = true;
+    replacer.preserve_static_array_broadcast =
+        (x.m_common_block != nullptr || x.m_abi == ASR::abiType::BindC);
     if (xx.m_symbolic_value != nullptr) {
         ASR::expr_t** current_expr_copy = current_expr;
         current_expr = &(xx.m_symbolic_value);
@@ -17228,6 +17232,7 @@ void RemoveArrayProcessingNodeVisitor::visit_Variable(const ASR::Variable_t& x) 
         current_expr = current_expr_copy;
     }
     replacer.preserve_struct_array_broadcast = preserve_copy;
+    replacer.preserve_static_array_broadcast = preserve_static_copy;
 }
 
 void order_select_type_guards(ASR::type_stmt_t **guards, size_t n) {

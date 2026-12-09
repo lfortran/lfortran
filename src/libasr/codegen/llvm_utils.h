@@ -828,7 +828,7 @@ class ASRToLLVMVisitor;
                     is the same representation as the string PhysicalType  
             */
             llvm::Value* handle_global_nonallocatable_stringArray(Allocator& al, ASR::Array_t* array_t,
-                ASR::ArrayConstant_t* arrayConst_t, std::string name,
+                ASR::expr_t* array_init, std::string name,
                 std::string data_name="_data",
                 llvm::GlobalValue::LinkageTypes data_linkage=llvm::GlobalValue::PrivateLinkage,
                 bool is_external_data = false);
