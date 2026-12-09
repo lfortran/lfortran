@@ -9,10 +9,21 @@ else()
 endif()
 mark_as_advanced( MATH_LIBRARIES )
 
-add_library(lfortran_runtime SHARED ${SRC})
+if (LFORTRAN_COARRAY_FORTRAN_OBJS)
+    set_source_files_properties(${LFORTRAN_COARRAY_FORTRAN_OBJS} PROPERTIES
+        EXTERNAL_OBJECT TRUE
+        GENERATED TRUE
+    )
+endif()
+
+if(NOT WITH_COARRAY OR LFORTRAN_RUNTIME_FINAL_BUILD)
+add_library(lfortran_runtime SHARED ${SRC} ${LFORTRAN_COARRAY_OBJECTS})
 target_include_directories(lfortran_runtime BEFORE PUBLIC ${libasr_SOURCE_DIR}/..)
 target_include_directories(lfortran_runtime BEFORE PUBLIC ${libasr_BINARY_DIR}/..)
-target_link_libraries(lfortran_runtime PRIVATE ${MATH_LIBRARIES})
+target_link_libraries(lfortran_runtime PRIVATE ${MATH_LIBRARIES} ${LFORTRAN_COARRAY_LIBS})
+if (LFORTRAN_COARRAY_DEPS)
+    add_dependencies(lfortran_runtime ${LFORTRAN_COARRAY_DEPS})
+endif()
 if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
     # Stream files read by the shared runtime are read ahead by helper threads.
     find_package(Threads)
@@ -30,19 +41,25 @@ set_target_properties(lfortran_runtime PROPERTIES
   SOVERSION ${PROJECT_VERSION_MAJOR})
 set_target_properties(lfortran_runtime PROPERTIES
   LIBRARY_OUTPUT_DIRECTORY ..)
+endif()
 
-add_library(lfortran_runtime_static STATIC ${SRC})
+add_library(lfortran_runtime_static STATIC ${SRC} ${LFORTRAN_COARRAY_OBJECTS})
 target_include_directories(lfortran_runtime_static BEFORE PUBLIC ${libasr_SOURCE_DIR}/..)
 target_include_directories(lfortran_runtime_static BEFORE PUBLIC ${libasr_BINARY_DIR}/..)
 target_link_libraries(lfortran_runtime_static PRIVATE ${MATH_LIBRARIES})
+if (LFORTRAN_COARRAY_DEPS)
+    add_dependencies(lfortran_runtime_static ${LFORTRAN_COARRAY_DEPS})
+endif()
 if (HAVE_INTERNAL_ALLOC_CHECK)
     target_compile_definitions(lfortran_runtime_static PRIVATE LFORTRAN_INTERNAL_ALLOC_CHECK)
 endif()
+if(NOT WITH_COARRAY OR LFORTRAN_RUNTIME_FINAL_BUILD)
 set_target_properties(lfortran_runtime_static PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY ..
     # The driver looks for liblfortran_runtime_static.a next to the shared
     # runtime. LIBRARY_OUTPUT_DIRECTORY does not move a static archive.
     ARCHIVE_OUTPUT_DIRECTORY ..)
+endif()
 if (WIN32)
     # Static and import libraries (ARCHIVE) and DLLs (RUNTIME) go next to the
     # runtime modules too, where the driver looks for them.
@@ -85,6 +102,7 @@ if(WITH_TARGET_WASM)
     endif()
 endif()
 
+if(NOT WITH_COARRAY OR LFORTRAN_RUNTIME_FINAL_BUILD)
 install(TARGETS lfortran_runtime_static
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
     ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
@@ -109,3 +127,4 @@ install(
     FILES ../../../src/libasr/runtime/ISO_Fortran_binding.h
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/lfortran
 )
+endif()

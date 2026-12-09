@@ -102,6 +102,12 @@ if [[ "${LFORTRAN_LINKER:-}" == gcc ]] ; then
   toolchain+=" --sysroot=$CONDA_PREFIX/x86_64-conda-linux-gnu/sysroot -fPIC "
   export CFLAGS="${CFLAGS:-} $toolchain"
   export CXXFLAGS="${CXXFLAGS:-} $toolchain"
+else
+  # Build GASNet with -fPIC so libgasnet-smp-seq.a can be linked into
+  # LFortran's shared liblfortran_runtime library. Trailing space separates
+  # from flags run-fpm.sh appends to CFLAGS.
+  export CFLAGS="${CFLAGS:-} -fPIC "
+  export CXXFLAGS="${CXXFLAGS:-} -fPIC "
 fi
 
 echo "FC=${FC}"
@@ -146,6 +152,30 @@ export PATH="$PWD/caffeine/inst/bin:$PATH"
 
 make -C caffeine/app prif
 
+(set +x
+ echo "##[endgroup]"
+ echo "##[group] Build unified LFortran coarray runtime"
+)
+
+# Fold Caffeine + GASNet-EX into LFortran's runtime library so coarray programs
+# compile with just `--coarray=true` and no extra -L/-l flags.
+libasr_bin_dir="${LFORTRAN_BUILD_DIR:+$LFORTRAN_BUILD_DIR/src/libasr}"
+if [[ -z "$libasr_bin_dir" || ! -f "$libasr_bin_dir/config.h" ]]; then
+  libasr_bin_dir="$PWD/src/libasr"
+fi
+
+cmake -S src/runtime -B build_coarray_runtime \
+    -DCMAKE_C_COMPILER="$CC" \
+    -DCMAKE_Fortran_COMPILER="$(command -v lfortran)" \
+    -DWITH_COARRAY=yes \
+    -DCAFFEINE_SOURCE_DIR="$PWD/caffeine" \
+    -DGASNET_PREFIX="$PWD/caffeine/inst" \
+    -Dlibasr_SOURCE_DIR="$PWD/src/libasr" \
+    -Dlibasr_BINARY_DIR="$libasr_bin_dir"
+cmake --build build_coarray_runtime
+mkdir -p src/runtime
+cp -af build_coarray_runtime/liblfortran_runtime* src/runtime/
+
 
 (set +x 
  echo "##[endgroup]"
@@ -171,13 +201,6 @@ echo "Using CAF_IMAGES=$CAF_IMAGES"
 # coarrays_49: gfortran ICEs on the `ptr => co_var` declaration initializer (internal compiler error in record_reference, cgraphbuild.cc:65, with 13.3); per @bonachea 16.2 still does not run this correctly
 # coarrays_55: gfortran 13.3 rejects it (CURRENT_TEAM missing from ISO_FORTRAN_ENV, GET_TEAM() mis-typed: gcc PR 97210)
 # coarrays_56, coarrays_57: same reason (GET_TEAM)
-gasnet_libs=(-lgasnet-smp-seq)
-if [[ $(uname -s) == Linux ]] ; then
-  # GASNet calls shm_open, which glibc < 2.34 (such as the conda sysroot)
-  # keeps in librt.
-  gasnet_libs+=(-lrt)
-fi
-
 opencoarrays_unsupported="coarrays_06 coarrays_11 coarrays_13 coarrays_21 coarrays_27 coarrays_31 coarrays_32 coarrays_34 coarrays_39 coarrays_45 coarrays_46 coarrays_47 coarrays_49 coarrays_55 coarrays_56 coarrays_57"
 
 # loop over $tests
@@ -198,15 +221,12 @@ fi
 base=$(basename "$testfile" .f90)
 
 # ----------------------------------------
-# Compile with LFortran + caffeine
+# Compile with LFortran (unified coarray runtime)
 # ----------------------------------------
 
 lfortran "$@" $extrafiles $testfile \
     $extra_args \
-    -o "${base}_lf.out" \
-    -L$PWD/caffeine/inst/lib \
-    -lcaffeine \
-    "${gasnet_libs[@]}"
+    -o "${base}_lf.out"
 
 # ----------------------------------------
 # Run LFortran executable
@@ -251,7 +271,7 @@ done 3<<< "$tests" # end of while loop over tests
 echo
 echo "All coarray runtime tests passed"
 
-rm -rf caffeine
+rm -rf caffeine build_coarray_runtime
 if [[ "$reference" == true ]]; then
     rm -rf OpenCoarrays
 fi
