@@ -5595,6 +5595,7 @@ RUN(NAME pass_array_by_data_18 LABELS gfortran llvm EXTRA_ARGS --separate-compil
 RUN(NAME pass_array_by_data_19 LABELS gfortran llvm)
 RUN(NAME pass_array_by_data_20 LABELS gfortran llvm)
 RUN(NAME pass_array_by_data_21 LABELS gfortran llvm EXTRAFILES pass_array_by_data_21_lib.f90)
+RUN(NAME pass_array_by_data_22 LABELS gfortran llvm)
 RUN(NAME pass_array_by_data_value_extents LABELS gfortran llvm)
 RUN(NAME pass_array_by_data_extname_01 LABELS gfortran llvm)
 
