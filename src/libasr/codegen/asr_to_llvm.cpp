@@ -18472,6 +18472,15 @@ public:
                 }, []() {});
                 data_ptr = llvm_utils->CreateLoad2(llvm_utils->i8_ptr, data_field_ptr);
                 target = builder->CreateBitCast(data_ptr, value_llvm_type->getPointerTo());
+                // A component is lowered to its storage, whatever ptr_loads
+                // is. The storage of an allocatable or pointer component
+                // holds the address of the value, which a variable gives
+                // with one load.
+                if (ASR::is_a<ASR::StructInstanceMember_t>(*x.m_value) &&
+                        LLVM::is_llvm_pointer(*asr_value_type) &&
+                        !ASRUtils::is_array(asr_value_type)) {
+                    value = llvm_utils->CreateLoad2(value_llvm_type->getPointerTo(), value);
+                }
                 // With ptr_loads=0, variables produce a pointer while
                 // constants produce a value directly.  deepcopy for scalar
                 // intrinsic types expects a loaded value, so load only when
@@ -18481,14 +18490,17 @@ public:
                         value->getType()->isPointerTy()) {
                     value = llvm_utils->CreateLoad2(value_llvm_type, value);
                 }
+                // The value of a pointer is the value of its target, which
+                // is copied here, not the association.
+                ASR::ttype_t* copy_value_type = ASRUtils::type_get_past_pointer(asr_value_type);
                 // The target pointer has been reinterpreted as value type,
                 // so pass value type wrapped in Allocatable as dest type
                 // (retains the allocatable flag needed for string data
                 // allocation inside the unlimited polymorphic container).
                 ASR::ttype_t* dest_type_for_copy = ASRUtils::TYPE(
-                    ASR::make_Allocatable_t(al, asr_value_type->base.loc, asr_value_type));
+                    ASR::make_Allocatable_t(al, copy_value_type->base.loc, copy_value_type));
                 llvm_utils->deepcopy(x.m_value, value, target,
-                    dest_type_for_copy, asr_value_type, module.get());
+                    dest_type_for_copy, copy_value_type, module.get());
             }
             return;
         } else if (is_target_class && is_value_class) {
