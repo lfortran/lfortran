@@ -13051,6 +13051,33 @@ public:
         current_arena_alloc_count = saved_arena_alloc_count;
     }
 
+    // Return an existing LLVM function for `fn_name` if one was already
+    // declared in `module` outside `llvm_symtab_fn_names` (for example by
+    // `LLVM::get_or_declare_function`, such as `@exit` for STOP/ERROR STOP),
+    // or create a new external declaration. Checking `module->getFunction`
+    // prevents LLVM from auto-renaming duplicate declarations (e.g. `@exit.1`).
+    llvm::Function* get_or_create_llvm_function(
+            const std::string &fn_name,
+            llvm::FunctionType *function_type,
+            bool is_implementation,
+            const Location &loc) {
+        if (llvm::Function *existing = module->getFunction(fn_name)) {
+            if (existing->getFunctionType() != function_type) {
+                throw CodeGenError("function '" + fn_name
+                    + "' is already declared with an incompatible signature",
+                    loc);
+            }
+            if (!existing->isDeclaration() && is_implementation) {
+                throw CodeGenError("function '" + fn_name
+                    + "' is already defined in module",
+                    loc);
+            }
+            return existing;
+        }
+        return llvm::Function::Create(function_type,
+            llvm::Function::ExternalLinkage, fn_name, module.get());
+    }
+
     void instantiate_function(const ASR::Function_t &x){
         // An abstract interface names no procedure, so it has no link name
         // to declare. Procedure pointers, dummy procedures and deferred
@@ -13081,6 +13108,8 @@ public:
             );
             if (llvm_symtab_fn_names.find(fn_name) != llvm_symtab_fn_names.end()) {
                 llvm_symtab_fn[h] = llvm_symtab_fn[llvm_symtab_fn_names[fn_name]];
+            } else if (llvm::Function *existing = module->getFunction(fn_name)) {
+                llvm_symtab_fn[h] = existing;
             } else {
                 llvm::FunctionType* function_type =
                     llvm_utils->get_function_type(x, module.get());
@@ -13107,15 +13136,17 @@ public:
                 tu_symbol_prefix(x.m_symtab->parent, mangle_prefix, sym_name), procedure_host
             );
             if (llvm_symtab_fn_names.find(fn_name) == llvm_symtab_fn_names.end()) {
+                bool is_impl = ftype->m_deftype == ASR::deftypeType::Implementation;
+                bool existed = module->getFunction(fn_name) != nullptr;
+                F = get_or_create_llvm_function(
+                    fn_name, function_type, is_impl, x.base.base.loc);
                 llvm_symtab_fn_names[fn_name] = h;
-                F = llvm::Function::Create(function_type,
-                    llvm::Function::ExternalLinkage, fn_name, module.get());
                 // Compiler-generated helper functions (e.g.
                 // _lcompiler_optimization_exponent_*) are emitted identically
                 // in every compilation unit that uses them.  Use
                 // LinkOnceODRLinkage so the linker keeps only one copy
                 // instead of erroring with "multiple definition".
-                if (fn_name.rfind("_lcompiler_", 0) == 0) {
+                if (!existed && fn_name.rfind("_lcompiler_", 0) == 0) {
                     F->setLinkage(llvm::Function::LinkOnceODRLinkage);
                 }
             } else {
@@ -13429,9 +13460,9 @@ public:
                         fn_name = mangle_prefix + sym_name;
                     }
                     if (llvm_symtab_fn_names.find(fn_name) == llvm_symtab_fn_names.end()) {
+                        llvm::Function* F = get_or_create_llvm_function(
+                            fn_name, function_type, false, v->base.base.loc);
                         llvm_symtab_fn_names[fn_name] = h;
-                        llvm::Function* F = llvm::Function::Create(function_type,
-                            llvm::Function::ExternalLinkage, fn_name, module.get());
                         llvm_symtab_fn[h] = F;
                     } else {
                         uint64_t old_h = llvm_symtab_fn_names[fn_name];
