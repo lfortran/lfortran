@@ -19486,6 +19486,13 @@ LFORTRAN_API void _lfortran_string_array_next_record(
     *offset = pos;
 }
 
+static int _lfortran_buf_is_blank(const char *s) {
+    while (*s == ' ' || *s == '\t' || *s == '\n' || *s == '\r') {
+        s++;
+    }
+    return *s == '\0';
+}
+
 // Helper function to skip whitespace, and handle commas in list-directed I/O
 static int _lfortran_skip_comma(char *buf, int *skip, int64_t off, int64_t *offset, int32_t *iostat) {
     while (buf[*skip] && (buf[*skip] == ' ' || buf[*skip] == '\t')) {
@@ -19531,8 +19538,8 @@ LFORTRAN_API void _lfortran_string_read_i8(char *str, int64_t len, char *format,
     char *buf = to_c_string((const fchar*)(str + off), len - off);
     int rc;
     int32_t tmp;
+    int skip = 0;
     if (offset) {
-        int skip = 0;
         if (_lfortran_skip_comma(buf, &skip, off, offset, iostat)) {
             internal_free(buf);
             return;
@@ -19543,9 +19550,10 @@ LFORTRAN_API void _lfortran_string_read_i8(char *str, int64_t len, char *format,
     } else {
         rc = sscanf(buf, format, &tmp);
     }
+    int is_eof = _lfortran_buf_is_blank(buf + skip);
     internal_free(buf);
     if (rc != 1) {
-        if (iostat) { *iostat = 5010; return; }
+        if (iostat) { *iostat = is_eof ? -1 : 5010; return; }
         fprintf(stderr, "Error: Bad integer for item in list input\n");
         error_exit();
     }
@@ -19563,8 +19571,8 @@ LFORTRAN_API void _lfortran_string_read_i16(char *str, int64_t len, char *format
     char *buf = to_c_string((const fchar*)(str + off), len - off);
     int rc;
     int32_t tmp;
+    int skip = 0;
     if (offset) {
-        int skip = 0;
         if (_lfortran_skip_comma(buf, &skip, off, offset, iostat)) {
             internal_free(buf);
             return;
@@ -19575,9 +19583,10 @@ LFORTRAN_API void _lfortran_string_read_i16(char *str, int64_t len, char *format
     } else {
         rc = sscanf(buf, format, &tmp);
     }
+    int is_eof = _lfortran_buf_is_blank(buf + skip);
     internal_free(buf);
     if (rc != 1) {
-        if (iostat) { *iostat = 5010; return; }
+        if (iostat) { *iostat = is_eof ? -1 : 5010; return; }
         fprintf(stderr, "Error: Bad integer for item in list input\n");
         error_exit();
     }
@@ -19621,9 +19630,10 @@ LFORTRAN_API void _lfortran_string_read_i32(char *str, int64_t len, char *format
             if (offset) *offset = off + skip + n;
         }
     }
+    int is_eof = _lfortran_buf_is_blank(buf + skip);
     internal_free(buf);
     if (rc != 1) {
-        if (iostat) { *iostat = 5010; return; }
+        if (iostat) { *iostat = is_eof ? -1 : 5010; return; }
         fprintf(stderr, "Error: Bad integer for item in list input\n");
         error_exit();
     }
@@ -19666,9 +19676,10 @@ LFORTRAN_API void _lfortran_string_read_i64(char *str, int64_t len, char *format
             if (offset) *offset = off + skip + n;
         }
     }
+    int is_eof = _lfortran_buf_is_blank(buf + skip);
     internal_free(buf);
     if (rc != 1) {
-        if (iostat) { *iostat = 5010; return; }
+        if (iostat) { *iostat = is_eof ? -1 : 5010; return; }
         fprintf(stderr, "Error: Bad integer for item in list input\n");
         error_exit();
     }
@@ -19687,8 +19698,8 @@ LFORTRAN_API void _lfortran_string_read_f32(char *str, int64_t len, char *format
     // statement can select the COMMA decimal edit mode here.
     normalize_numeric_input(buf, _lfortran_get_decimal_mode(-1));
     int rc;
+    int skip = 0;
     if (offset) {
-        int skip = 0;
 
         /* Handle empty fields like: 1.5, , 2.5 */
         if (_lfortran_skip_comma(buf, &skip, off, offset, iostat)) {
@@ -19721,9 +19732,10 @@ LFORTRAN_API void _lfortran_string_read_f32(char *str, int64_t len, char *format
             rc = lf_c_sscanf(buf, format, f);
         }
     }
+    int is_eof = _lfortran_buf_is_blank(buf + skip);
     internal_free(buf);
     if (rc != 1) {
-        if (iostat) { *iostat = 5010; return; }
+        if (iostat) { *iostat = is_eof ? -1 : 5010; return; }
         fprintf(stderr, "Error: Bad real for item in list input\n");
         error_exit();
     }
@@ -19742,8 +19754,8 @@ LFORTRAN_API void _lfortran_string_read_f64(char *str, int64_t len, char *format
     // statement can select the COMMA decimal edit mode here.
     normalize_numeric_input(buf, _lfortran_get_decimal_mode(-1));
     int rc;
+    int skip = 0;
     if (offset) {
-        int skip = 0;
 
         /* Handle empty fields like: 1.5, , 2.5 */
         if (_lfortran_skip_comma(buf, &skip, off, offset, iostat)) {
@@ -19776,9 +19788,10 @@ LFORTRAN_API void _lfortran_string_read_f64(char *str, int64_t len, char *format
             rc = lf_c_sscanf(buf, format, f);
         }
     }
+    int is_eof = _lfortran_buf_is_blank(buf + skip);
     internal_free(buf);
     if (rc != 1) {
-        if (iostat) { *iostat = 5010; return; }
+        if (iostat) { *iostat = is_eof ? -1 : 5010; return; }
         fprintf(stderr, "Error: Bad real for item in list input\n");
         error_exit();
     }
@@ -19924,9 +19937,10 @@ LFORTRAN_API void _lfortran_string_read_bool(char *str, int64_t len, char *forma
         *offset = off + skip + token_len;
     }
     (void)format;
+    int is_eof = _lfortran_buf_is_blank(buf + skip);
     internal_free(buf);
     if (rc != 1) {
-        if (iostat) { *iostat = 5010; return; }
+        if (iostat) { *iostat = is_eof ? -1 : 5010; return; }
         fprintf(stderr, "Error: Bad logical for item in list input\n");
         error_exit();
     }
@@ -19956,8 +19970,8 @@ LFORTRAN_API void _lfortran_string_read_c32(char *str, int64_t len, char *format
     normalize_numeric_input(buf, _lfortran_get_decimal_mode(-1));
     _lfortran_replace_d_exponent(buf);
     int rc;
+    int skip = 0;
     if (offset) {
-        int skip = 0;
         while (buf[skip] && (buf[skip] == ' ' || buf[skip] == '\t' || buf[skip] == ',')) skip++;
         int n = 0;
         rc = lf_c_sscanf(buf + skip, " (%f,%f)%n", &c->re, &c->im, &n);
@@ -19965,9 +19979,10 @@ LFORTRAN_API void _lfortran_string_read_c32(char *str, int64_t len, char *format
     } else {
         rc = lf_c_sscanf(buf, format, &c->re, &c->im);
     }
+    int is_eof = _lfortran_buf_is_blank(buf + skip);
     internal_free(buf);
     if (rc != 2) {
-        if (iostat) { *iostat = 5010; return; }
+        if (iostat) { *iostat = is_eof ? -1 : 5010; return; }
         fprintf(stderr, "Error: Bad complex for item in list input\n");
         error_exit();
     }
@@ -19987,8 +20002,8 @@ LFORTRAN_API void _lfortran_string_read_c64(char *str, int64_t len, char *format
     normalize_numeric_input(buf, _lfortran_get_decimal_mode(-1));
     _lfortran_replace_d_exponent(buf);
     int rc;
+    int skip = 0;
     if (offset) {
-        int skip = 0;
         while (buf[skip] && (buf[skip] == ' ' || buf[skip] == '\t' || buf[skip] == ',')) skip++;
         int n = 0;
         rc = lf_c_sscanf(buf + skip, " (%lf,%lf)%n", &c->re, &c->im, &n);
@@ -19996,9 +20011,10 @@ LFORTRAN_API void _lfortran_string_read_c64(char *str, int64_t len, char *format
     } else {
         rc = lf_c_sscanf(buf, format, &c->re, &c->im);
     }
+    int is_eof = _lfortran_buf_is_blank(buf + skip);
     internal_free(buf);
     if (rc != 2) {
-        if (iostat) { *iostat = 5010; return; }
+        if (iostat) { *iostat = is_eof ? -1 : 5010; return; }
         fprintf(stderr, "Error: Bad complex for item in list input\n");
         error_exit();
     }
