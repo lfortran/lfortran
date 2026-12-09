@@ -1059,6 +1059,7 @@ RUN(NAME doconcurrentloop_01 LABELS gfortran cpp)
 RUN(NAME doconcurrentloop_03 LABELS llvm llvm_wasm llvm_wasm_emcc fortran) # type-spec in concurrent-header is not yet implemented by gfortran.
 
 RUN(NAME arrays_01 LABELS lean gfortran cpp llvm llvmStackArray wasm)
+RUN(NAME arrays_elemental_cpp_01 LABELS gfortran llvm c cpp)
 RUN(NAME arrays_01_size LABELS lean gfortran llvm llvm_wasm llvm_wasm_emcc llvmStackArray wasm fortran)
 RUN(NAME arrays_02_size LABELS lean gfortran llvm llvm_wasm llvm_wasm_emcc llvmStackArray wasm fortran)
 RUN(NAME arrays_03_size LABELS lean gfortran llvm llvm_wasm llvm_wasm_emcc llvmStackArray fortran)
