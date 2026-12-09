@@ -7018,6 +7018,7 @@ class ReplaceExprWithTemporary: public ASR::BaseExprReplacer<ReplaceExprWithTemp
             ASRUtils::extract_indices(target, m_args, n_args);
             if( (target_Type == targetType::OriginalTarget && (realloc_lhs ||
                  ASRUtils::is_array_indexed_with_array_indices(m_args, n_args) ||
+                 is_strided_struct_designator(target) ||
                  ((ASRUtils::is_array(ASRUtils::expr_type(target)) ||
                    ASRUtils::is_array(x->m_type)) &&
                    is_common_symbol_present_in_lhs_and_rhs(al, target, *current_expr, dummies_sharing_actual))) ) ||
@@ -7089,6 +7090,7 @@ class ReplaceExprWithTemporary: public ASR::BaseExprReplacer<ReplaceExprWithTemp
              exprs_with_target[*current_expr].second == targetType::OriginalTarget) ||
             exprs_with_target[*current_expr].second ==
                 targetType::GeneratedTargetPointerForArraySection ||
+            is_strided_struct_designator(exprs_with_target[*current_expr].first) ||
             is_common_symbol_present_in_lhs_and_rhs(
                 al, exprs_with_target[*current_expr].first, *current_expr, dummies_sharing_actual))
         ) {
