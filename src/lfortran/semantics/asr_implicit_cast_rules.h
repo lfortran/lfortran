@@ -782,14 +782,67 @@ public:
                 }
             }
         } else if ((ASR::cast_kindType)cast_kind == ASR::cast_kindType::StringToString) {
+            LCOMPILERS_ASSERT(ASR::is_a<ASR::String_t>(*dest_type2))
+            LCOMPILERS_ASSERT(ASR::is_a<ASR::String_t>(*source_type2))
+            ASR::String_t *src_str = ASR::down_cast<ASR::String_t>(source_type2);
+            ASR::String_t *dst_str = ASR::down_cast<ASR::String_t>(dest_type2);
+            // A character-kind cast preserves the source length; padding,
+            // truncation, or reallocation is handled by the enclosing assignment.
+            dest_type2 = ASRUtils::TYPE(ASR::make_String_t(
+                al, dst_str->base.base.loc, dst_str->m_kind,
+                src_str->m_len, src_str->m_len_kind,
+                ASR::string_physical_typeType::DescriptorString));
+            dest_type = dest_type2;
             if (ASRUtils::expr_value(*convert_can)) {
-                LCOMPILERS_ASSERT(ASR::is_a<ASR::String_t>(*dest_type2))
-                LCOMPILERS_ASSERT(ASR::is_a<ASR::String_t>(*ASRUtils::extract_type(ASRUtils::expr_type(*convert_can))))
                 value = ASRUtils::expr_value(*convert_can);
-                if( ASR::is_a<ASR::StringConstant_t>(*value) ) {
+                if (ASR::is_a<ASR::StringConstant_t>(*value)) {
                     ASR::StringConstant_t *s = ASR::down_cast<ASR::StringConstant_t>(value);
-                    value = (ASR::expr_t *)ASR::make_StringConstant_t(al, a_loc,
-                        s->m_s, dest_type2);
+                    ASR::String_t *s_type = ASR::down_cast<ASR::String_t>(
+                        ASRUtils::extract_type(s->m_type));
+                    int64_t s_len = 0;
+                    bool has_len = s_type->m_len && ASRUtils::extract_value(s_type->m_len, s_len) && s_len >= 0;
+                    ASR::ttype_t *const_dest_type = ASRUtils::TYPE(ASR::make_String_t(
+                        al, dst_str->base.base.loc, dst_str->m_kind,
+                        s_type->m_len, ASR::string_length_kindType::ExpressionLength,
+                        ASR::string_physical_typeType::DescriptorString));
+                    if (has_len && s_type->m_kind == 1 && dst_str->m_kind == 4) {
+                        bool has_nul = false;
+                        for (int64_t i = 0; i < s_len; i++) {
+                            if (s->m_s[i] == '\0') {
+                                has_nul = true;
+                                break;
+                            }
+                        }
+                        if (!has_nul) {
+                            std::string utf8_out;
+                            utf8_out.reserve(static_cast<size_t>(s_len));
+                            for (int64_t i = 0; i < s_len; i++) {
+                                uint32_t cp = static_cast<unsigned char>(s->m_s[i]);
+                                LCompilers::utf8_encode_codepoint(utf8_out, cp);
+                            }
+                            Str converted;
+                            converted.from_str(al, utf8_out);
+                            value = (ASR::expr_t *)ASR::make_StringConstant_t(al, a_loc,
+                                converted.c_str(al), const_dest_type);
+                        } else {
+                            value = nullptr;
+                        }
+                    } else if (has_len && s_type->m_kind == 4 && dst_str->m_kind == 1) {
+                        std::vector<uint32_t> cps = LCompilers::utf8_decode(std::string(s->m_s));
+                        if (static_cast<int64_t>(cps.size()) == s_len) {
+                            char *buf = al.allocate<char>(static_cast<size_t>(s_len) + 1);
+                            for (int64_t i = 0; i < s_len; i++) {
+                                buf[i] = static_cast<char>(static_cast<uint8_t>(cps[i] & 0xFFu));
+                            }
+                            buf[s_len] = '\0';
+                            value = (ASR::expr_t *)ASR::make_StringConstant_t(al, a_loc,
+                                buf, const_dest_type);
+                        } else {
+                            value = nullptr;
+                        }
+                    } else {
+                        value = nullptr;
+                    }
                 } else {
                     value = nullptr;
                 }

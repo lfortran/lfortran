@@ -108,7 +108,7 @@
                                             },
                                             "loc": {
                                                 "first": 186,
-                                                "last": 239,
+                                                "last": 243,
                                                 "first_filename": "tests/json_loc_continuation.f90",
                                                 "first_line": 5,
                                                 "first_column": 1,
@@ -126,7 +126,7 @@
                                                 },
                                                 "loc": {
                                                     "first": 186,
-                                                    "last": 239,
+                                                    "last": 243,
                                                     "first_filename": "tests/json_loc_continuation.f90",
                                                     "first_line": 5,
                                                     "first_column": 1,
@@ -214,8 +214,8 @@
                                                                     }
                                                                 },
                                                                 "loc": {
-                                                                    "first": 222,
-                                                                    "last": 224,
+                                                                    "first": 226,
+                                                                    "last": 228,
                                                                     "first_filename": "tests/json_loc_continuation.f90",
                                                                     "first_line": 8,
                                                                     "first_column": 5,
@@ -275,7 +275,7 @@
                                                         },
                                                         "loc": {
                                                             "first": 216,
-                                                            "last": 224,
+                                                            "last": 228,
                                                             "first_filename": "tests/json_loc_continuation.f90",
                                                             "first_line": 7,
                                                             "first_column": 5,
@@ -292,7 +292,7 @@
                                                 },
                                                 "loc": {
                                                     "first": 212,
-                                                    "last": 224,
+                                                    "last": 228,
                                                     "first_filename": "tests/json_loc_continuation.f90",
                                                     "first_line": 7,
                                                     "first_column": 1,
@@ -310,7 +310,7 @@
                                     },
                                     "loc": {
                                         "first": 186,
-                                        "last": 239,
+                                        "last": 243,
                                         "first_filename": "tests/json_loc_continuation.f90",
                                         "first_line": 5,
                                         "first_column": 1,
@@ -368,8 +368,8 @@
                                                         "common_block": []
                                                     },
                                                     "loc": {
-                                                        "first": 277,
-                                                        "last": 277,
+                                                        "first": 281,
+                                                        "last": 281,
                                                         "first_filename": "tests/json_loc_continuation.f90",
                                                         "first_line": 14,
                                                         "first_column": 9,
@@ -416,8 +416,8 @@
                                                 "exec_space": "Host"
                                             },
                                             "loc": {
-                                                "first": 253,
-                                                "last": 292,
+                                                "first": 257,
+                                                "last": 296,
                                                 "first_filename": "tests/json_loc_continuation.f90",
                                                 "first_line": 13,
                                                 "first_column": 1,
@@ -434,8 +434,8 @@
                                                     "v": "y (SymbolTable4)"
                                                 },
                                                 "loc": {
-                                                    "first": 253,
-                                                    "last": 292,
+                                                    "first": 257,
+                                                    "last": 296,
                                                     "first_filename": "tests/json_loc_continuation.f90",
                                                     "first_line": 13,
                                                     "first_column": 1,
@@ -453,8 +453,8 @@
                                         "module_file": []
                                     },
                                     "loc": {
-                                        "first": 253,
-                                        "last": 292,
+                                        "first": 257,
+                                        "last": 296,
                                         "first_filename": "tests/json_loc_continuation.f90",
                                         "first_line": 13,
                                         "first_column": 1,
@@ -476,7 +476,7 @@
                     },
                     "loc": {
                         "first": 0,
-                        "last": 303,
+                        "last": 307,
                         "first_filename": "tests/json_loc_continuation.f90",
                         "first_line": 1,
                         "first_column": 1,
@@ -492,7 +492,7 @@
     },
     "loc": {
         "first": 0,
-        "last": 303,
+        "last": 307,
         "first_filename": "tests/json_loc_continuation.f90",
         "first_line": 1,
         "first_column": 1,

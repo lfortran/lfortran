@@ -376,12 +376,6 @@ semantic error: Result of `erfc` underflows its kind
 296 |     real(8), parameter :: erfc_param = erfc(40.12_8)
     |                                        ^^^^^^^^^^^^^ 
 
-semantic error: Contiguous attribute can only be applied to declared variables
-   --> tests/errors/continue_compilation_1.f90:298:19
-    |
-298 |     contiguous :: contig_not_declared
-    |                   ^^^^^^^^^^^^^^^^^^^ 
-
 semantic error: Contiguous attribute can only be applied to variables
    --> tests/errors/continue_compilation_1.f90:299:19
     |
@@ -477,6 +471,18 @@ semantic error: Dimensions specified for 'm' after its initialization
     |
 654 |     dimension :: m(3)
     |                  ^^^^ 
+
+semantic error: Contiguous attribute can only be applied to declared variables
+   --> tests/errors/continue_compilation_1.f90:298:19
+    |
+298 |     contiguous :: contig_not_declared
+    |                   ^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: Contiguous attribute can only be applied to variables
+   --> tests/errors/continue_compilation_1.f90:309:19
+    |
+309 |     contiguous :: contig_later_type
+    |                   ^^^^^^^^^^^^^^^^^ 
 
 semantic error: Cannot convert LOGICAL to REAL
    --> tests/errors/continue_compilation_1.f90:687:24
@@ -2188,6 +2194,48 @@ semantic error: 'cc1_bsip_set' must be a module procedure or an external procedu
      |
 5445 |             procedure, nopass :: cc1_bsip_set  ! {Error} 'cc1_bsip_set' must be a module procedure or an external procedure with an explicit interface
      |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: variable 'a' has no explicit type
+    --> tests/errors/continue_compilation_1.f90:5454:15
+     |
+5454 |     dimension a(3)  ! {Error} variable 'a' has no explicit type
+     |               ^^^^ 
+
+semantic error: result 'r' of pure function 'cc1_ppr_iface' cannot have a polymorphic allocatable ultimate component
+    --> tests/errors/continue_compilation_1.f90:5540:32
+     |
+5540 |             type(cc1_ppr_w) :: r  ! {Error} result 'r' of pure function 'cc1_ppr_iface' cannot have a polymorphic allocatable ultimate component
+     |                                ^ 
+
+semantic error: result 'r' of pure function 'cc1_ppr_comp' cannot have a polymorphic allocatable ultimate component
+    --> tests/errors/continue_compilation_1.f90:5545:28
+     |
+5545 |         type(cc1_ppr_w) :: r  ! {Error} result 'r' of pure function 'cc1_ppr_comp' cannot have a polymorphic allocatable ultimate component
+     |                            ^ 
+
+semantic error: result 'r' of pure function 'cc1_ppr_nested' cannot have a polymorphic allocatable ultimate component
+    --> tests/errors/continue_compilation_1.f90:5549:29
+     |
+5549 |         type(cc1_ppr_w2) :: r(n)  ! {Error} result 'r' of pure function 'cc1_ppr_nested' cannot have a polymorphic allocatable ultimate component
+     |                             ^^^^ 
+
+semantic error: result 'r' of pure function 'cc1_ppr_parent' cannot have a polymorphic allocatable ultimate component
+    --> tests/errors/continue_compilation_1.f90:5553:28
+     |
+5553 |         type(cc1_ppr_e) :: r  ! {Error} result 'r' of pure function 'cc1_ppr_parent' cannot have a polymorphic allocatable ultimate component
+     |                            ^ 
+
+semantic error: result 'r' of pure function 'cc1_ppr_class' cannot be both polymorphic and allocatable
+    --> tests/errors/continue_compilation_1.f90:5556:42
+     |
+5556 |         class(cc1_ppr_t), allocatable :: r  ! {Error} result 'r' of pure function 'cc1_ppr_class' cannot be both polymorphic and allocatable
+     |                                          ^ 
+
+semantic error: result 'r' of pure function 'cc1_ppr_star' cannot be both polymorphic and allocatable
+    --> tests/errors/continue_compilation_1.f90:5560:34
+     |
+5560 |         class(*), allocatable :: r(:)  ! {Error} result 'r' of pure function 'cc1_ppr_star' cannot be both polymorphic and allocatable
+     |                                  ^^^^ 
 
 semantic error: Restriction type mismatch with provided function argument
     --> tests/errors/continue_compilation_1.f90:1832:33
@@ -5208,37 +5256,19 @@ semantic error: a bound in a pointer bounds specification or remapping list must
      |           ^^^^ 
 
 semantic error: output of an implied-do loop with run-time bounds or step and values of different types, including derived types, is not supported yet
-    --> tests/errors/continue_compilation_1.f90:3691:25
+    --> tests/errors/continue_compilation_1.f90:3693:25
      |
-3691 |     print '(*(i0,1x))', (x(i), y(i), i=1,n)  ! {Error} run-time bounds or step is not supported yet
-     |                         ^^^^^^^^^^^^^^^^^^^ 
+3693 |     print '(*(i0,1x))', (x, y(1), i=1,n)  ! {Error} run-time bounds or step is not supported yet
+     |                         ^^^^^^^^^^^^^^^^ 
      |
-3691 |     print '(*(i0,1x))', (x(i), y(i), i=1,n)  ! {Error} run-time bounds or step is not supported yet
-     |                                          ~ not a constant expression
-
-semantic error: output of an implied-do loop with run-time bounds or step and values of different types, including derived types, is not supported yet
-    --> tests/errors/continue_compilation_1.f90:3692:14
-     |
-3692 |     print *, (x(i), y(i), i=1,3,n)  ! {Error} run-time bounds or step is not supported yet
-     |              ^^^^^^^^^^^^^^^^^^^^^ 
-     |
-3692 |     print *, (x(i), y(i), i=1,3,n)  ! {Error} run-time bounds or step is not supported yet
-     |                                 ~ not a constant expression
-
-semantic error: output of an implied-do loop with run-time bounds or step and values of different types, including derived types, is not supported yet
-    --> tests/errors/continue_compilation_1.f90:3693:31
-     |
-3693 |     write(line, '(*(i0,1x))') (k(i), x(i), i=1,n)  ! {Error} run-time bounds or step is not supported yet
-     |                               ^^^^^^^^^^^^^^^^^^^ 
-     |
-3693 |     write(line, '(*(i0,1x))') (k(i), x(i), i=1,n)  ! {Error} run-time bounds or step is not supported yet
-     |                                                ~ not a constant expression
+3693 |     print '(*(i0,1x))', (x, y(1), i=1,n)  ! {Error} run-time bounds or step is not supported yet
+     |                                       ~ not a constant expression
 
 semantic error: output of an implied-do loop with more than 256 iterations, bounds that are not all literals and values of different types, including derived types, is not supported yet
     --> tests/errors/continue_compilation_1.f90:3695:25
      |
-3695 |     print '(*(i0,1x))', (x(1), y(1), i=1,m)  ! {Error} more than 256 iterations, bounds that are not all literals ... is not supported yet
-     |                         ^^^^^^^^^^^^^^^^^^^ 
+3695 |     print '(*(i0,1x))', (x, y(1), i=1,m)  ! {Error} more than 256 iterations, bounds that are not all literals ... is not supported yet
+     |                         ^^^^^^^^^^^^^^^^ 
 
 semantic error: unformatted output of an implied-do loop with values of different types, including derived types, is not supported yet
     --> tests/errors/continue_compilation_1.f90:3696:15
@@ -5247,16 +5277,10 @@ semantic error: unformatted output of an implied-do loop with values of differen
      |               ^^^^^^^^^^^^^^^^^^^ 
 
 semantic error: output of an implied-do loop with more than 1000 values of different derived types is not supported yet
-    --> tests/errors/continue_compilation_1.f90:3701:25
-     |
-3701 |     print '(*(i0,1x))', (x(1), y(1), i=1,501)  ! {Error} more than 1000 values ... is not supported yet
-     |                         ^^^^^^^^^^^^^^^^^^^^^ 
-
-semantic error: output of an implied-do loop with more than 1000 values of different derived types is not supported yet
     --> tests/errors/continue_compilation_1.f90:3702:25
      |
-3702 |     print '(*(i0,1x))', ((x(1), j=1,2), y(1), i=1,334)  ! {Error} more than 1000 values ... is not supported yet
-     |                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+3702 |     print '(*(i0,1x))', (x, y(1), i=1,501)  ! {Error} more than 1000 values ... is not supported yet
+     |                         ^^^^^^^^^^^^^^^^^^ 
 
 semantic error: defined output of the elements of a polymorphic array is not supported yet
     --> tests/errors/continue_compilation_1.f90:3733:29
@@ -6703,6 +6727,54 @@ semantic error: input item cannot be the variable of an implied-do loop that con
      |
 5416 |     read(cc1_riv_s, *) ((cc1_riv_a(cc1_riv_j), cc1_riv_i, cc1_riv_j = 1, 2), cc1_riv_i = 1, 2)  ! {Error} input item cannot be the variable of an implied-do loop that contains it
      |                                                ^^^^^^^^^ 
+
+semantic error: PRINT statement is not allowed inside a PURE procedure
+    --> tests/errors/continue_compilation_1.f90:5475:13
+     |
+5475 |             print *, "side effect"  ! {Error} PRINT statement is not allowed inside a PURE procedure
+     |             ^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: Call to impure procedure 'cc1_pb_impure_sub' is not allowed inside a PURE procedure
+    --> tests/errors/continue_compilation_1.f90:5483:13
+     |
+5483 |             call cc1_pb_impure_sub()  ! {Error} Call to impure procedure 'cc1_pb_impure_sub' is not allowed inside a PURE procedure
+     |             ^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: PRINT statement is not allowed inside a PURE procedure
+    --> tests/errors/continue_compilation_1.f90:5491:13
+     |
+5491 |             print *, y  ! {Error} PRINT statement is not allowed inside a PURE procedure
+     |             ^^^^^^^^^^ 
+
+semantic error: Call to impure procedure 'cc1_pb_impure_sub' is not allowed inside a PURE procedure
+    --> tests/errors/continue_compilation_1.f90:5499:13
+     |
+5499 |             call cc1_pb_impure_sub()  ! {Error} Call to impure procedure 'cc1_pb_impure_sub' is not allowed inside a PURE procedure
+     |             ^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: Call to impure procedure 'cc1_pb_impure_fn' is not allowed inside a PURE procedure
+    --> tests/errors/continue_compilation_1.f90:5507:43
+     |
+5507 |                 cc1_pb_nested_impure_fn = cc1_pb_impure_fn(y)  ! {Error} Call to impure procedure 'cc1_pb_impure_fn' is not allowed inside a PURE procedure
+     |                                           ^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: Incorrect number of arguments passed to the 'dble' intrinsic. It accepts exactly 1 arguments.
+    --> tests/errors/continue_compilation_1.f90:5517:14
+     |
+5517 |     print *, dble()
+     |              ^^^^^^ 
+
+semantic error: Unrecognized keyword argument x passed to float intrinsic.
+    --> tests/errors/continue_compilation_1.f90:5518:14
+     |
+5518 |     print *, float(x=2)
+     |              ^^^^^^^^^^ 
+
+semantic error: Unrecognized keyword argument x passed to dfloat intrinsic.
+    --> tests/errors/continue_compilation_1.f90:5519:14
+     |
+5519 |     print *, dfloat(x=2)
+     |              ^^^^^^^^^^^ 
 
 semantic error: branch to label 20 enters a DO loop from outside it
     --> tests/errors/continue_compilation_1.f90:4024:9

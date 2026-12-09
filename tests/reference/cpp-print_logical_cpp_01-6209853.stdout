@@ -1,0 +1,58 @@
+#include <iostream>
+#include <string>
+#include <vector>
+#include <cassert>
+#include <cmath>
+#include <complex>
+#include <Kokkos_Core.hpp>
+#include <lfortran_intrinsics.h>
+
+template <typename T>
+Kokkos::View<T*> from_std_vector(const std::vector<T> &v)
+{
+    Kokkos::View<T*> r("r", v.size());
+    for (size_t i=0; i < v.size(); i++) {
+        r(i) = v[i];
+    }
+    return r;
+}
+
+// Forward declarations
+namespace {
+}
+
+// Implementations
+namespace {
+
+void main2() {
+    bool f;
+    int32_t i;
+    bool l;
+    bool l8;
+    std::string lfortran_iomsg;
+    std::string lfortran_iomsg1;
+    l = true;
+    f = false;
+    l8 = true;
+    i = 3;
+    std::cout << ((l) ? "T" : "F") << std::endl;
+    std::cout << ((f) ? "T" : "F") << std::endl;
+    std::cout << ((l) ? "T" : "F") << " " << 5 << std::endl;
+    std::cout << ((l) ? "T" : "F") << " " << ((f) ? "T" : "F") << " " << ((l) ? "T" : "F") << std::endl;
+    std::cout << ((l8) ? "T" : "F") << " " << ((i > 2) ? "T" : "F") << " " << ((!l) ? "T" : "F") << std::endl;
+    std::cout << ((f) ? "T" : "F") << std::endl;
+    std::cout << ((i == 3) ? "T" : "F") << std::endl;
+    if (!l || f || !l8) {
+        std::cerr << "ERROR STOP" << std::endl;
+        exit(1);
+    }
+}
+
+}
+int main(int argc, char* argv[])
+{
+    Kokkos::initialize(argc, argv);
+    main2();
+    Kokkos::finalize();
+    return 0;
+}

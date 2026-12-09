@@ -2672,6 +2672,11 @@ int link_executable(const std::vector<std::string> &infiles,
             post_options += "-L" + kokkos_libdir + " -lkokkoscontainers "
                 + "-lkokkoscore -ldl" + " -Wl,-rpath," + kokkos_libdir;
         }
+        std::string base_path = "\"" + runtime_library_dir + "\"";
+        std::string runtime_lib = "lfortran_runtime";
+        if (static_executable) {
+            runtime_lib = "lfortran_runtime_static";
+        }
         std::string cmd = CXX + options + " -o " + outfile + " ";
         for (auto &s : infiles) {
             cmd += quote_path(s) + " ";
@@ -2679,7 +2684,11 @@ int link_executable(const std::vector<std::string> &infiles,
         if(!extra_library_flags.empty()) {
             cmd += extra_library_flags + " ";
         }
-        cmd += " " + post_options + " -lm";
+        cmd += " -L" + base_path + " -Wl,-rpath," + base_path;
+        if (!extra_linker_flags.empty()) {
+            cmd += extra_linker_flags;
+        }
+        cmd += " -l" + runtime_lib + " " + post_options + " -lm";
         if (verbose) {
             std::cout << cmd << std::endl;
         }
@@ -3432,7 +3441,7 @@ int main_app(int argc, char *argv[]) {
 #endif
             } else if (backend == Backend::cpp) {
                 err = compile_to_object_file_cpp(arg_file, tmp_o, opts.arg_v, false,
-                        true, rtlib_header_dir, compiler_options, true, &found_main);
+                        true, rtlib_c_header_dir, compiler_options, true, &found_main);
             } else if (backend == Backend::c) {
                 err = compile_to_object_file_c(arg_file, tmp_o, opts.arg_v,
                         false, rtlib_c_header_dir, lfortran_pass_manager, compiler_options, true, &found_main);

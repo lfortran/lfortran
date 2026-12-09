@@ -1,0 +1,5 @@
+semantic error: Incorrect number of arguments passed to the 'get_team' intrinsic. It accepts at least 0 and at most 1 arguments.
+ --> tests/errors/get_team_03.f90:4:9
+  |
+4 |     t = get_team(1, 2)
+  |         ^^^^^^^^^^^^^^ 

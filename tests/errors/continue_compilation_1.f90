@@ -306,10 +306,10 @@ program continue_compilation_1
         real :: data(n)
     end type
     type(MyClass) :: eoshift_derived_array(1), eoshift_derived_result(1)
-
-
-
-
+    contiguous :: contig_later_type
+    type :: contig_later_type
+        integer :: x
+    end type contig_later_type
 
 
 
@@ -3669,10 +3669,10 @@ contains
 end module cc1_pure_poly_intent_out
 
 ! An output implied-do loop with values of different types, some of them of
-! derived type, is not supported yet with run-time bounds or step, with a
-! nested loop that reuses the variable of an enclosing loop, with more than
-! 256 iterations of bounds that are not all literals, with more than 1000
-! values of different derived types, or in an unformatted transfer.
+! derived type, that cannot be wrapped into a per-iteration struct is not
+! supported yet with run-time bounds or step, with a nested loop that reuses
+! the variable of an enclosing loop, with more than 256 iterations of bounds
+! that are not all literals, with >1000 values, or in an unformatted transfer.
 subroutine implied_do_mixed_derived_types_error(n)
     implicit none
     type :: cc1_idl_a
@@ -3688,18 +3688,18 @@ subroutine implied_do_mixed_derived_types_error(n)
     integer :: i, j, k(3)
     character(80) :: line
     k = 3
-    print '(*(i0,1x))', (x(i), y(i), i=1,n)  ! {Error} run-time bounds or step is not supported yet
-    print *, (x(i), y(i), i=1,3,n)  ! {Error} run-time bounds or step is not supported yet
-    write(line, '(*(i0,1x))') (k(i), x(i), i=1,n)  ! {Error} run-time bounds or step is not supported yet
+    print '(*(i0,1x))', (x(i), y(i), i=1,n)
+    print *, (x(i), y(i), i=1,3,n)
+    print '(*(i0,1x))', (x, y(1), i=1,n)  ! {Error} run-time bounds or step is not supported yet
     print '(*(i0,1x))', ((x(1), i=1,2), y(1), i=1,3)  ! not conforming, but accepted: the nested loop has a variable of its own
-    print '(*(i0,1x))', (x(1), y(1), i=1,m)  ! {Error} more than 256 iterations, bounds that are not all literals ... is not supported yet
+    print '(*(i0,1x))', (x, y(1), i=1,m)  ! {Error} more than 256 iterations, bounds that are not all literals ... is not supported yet
     write(10) (x(i), y(i), i=1,3)  ! {Error} unformatted output of an implied-do loop ... is not supported yet
     print '(*(i0,1x))', (x(i), y(i), i=1,3)
     print '(*(i0,1x))', (x(i), (y(j), j=1,2), i=1,3)
     print '(*(i0,1x))', ((x(i), j=1,1), y(i), i=1,3)
     print '(*(i0,1x))', (x(i), (y(j), j=1,i), i=1,3)
-    print '(*(i0,1x))', (x(1), y(1), i=1,501)  ! {Error} more than 1000 values ... is not supported yet
-    print '(*(i0,1x))', ((x(1), j=1,2), y(1), i=1,334)  ! {Error} more than 1000 values ... is not supported yet
+    write(line, '(*(i0,1x))') (k(i), x(i), i=1,n)
+    print '(*(i0,1x))', (x, y(1), i=1,501)  ! {Error} more than 1000 values ... is not supported yet
     print '(*(i0,1x))', (x(1), y(1), i=1,500)
     print '(*(i0,1x))', (x(1), k(1), i=1,501)
     print *, (x(i), (y(j), j=1,n), i=1,0)
@@ -5446,3 +5446,118 @@ contains
         end type
     end subroutine
 end subroutine
+
+! DIMENSION on an untyped entity under IMPLICIT NONE must produce a semantic
+! error even when the entity is not referenced (#19858).
+subroutine cc1_dimension_implicit_none()
+    implicit none
+    dimension a(3)  ! {Error} variable 'a' has no explicit type
+end subroutine
+
+! PURE constraints apply inside BLOCK and ASSOCIATE constructs (#12911).
+module cc1_pure_block_mod
+    implicit none
+contains
+    subroutine cc1_pb_impure_sub()
+        print *, "impure"
+    end subroutine
+
+    integer function cc1_pb_impure_fn(x)
+        integer, intent(in) :: x
+        print *, x
+        cc1_pb_impure_fn = x
+    end function
+
+    pure real function cc1_pb_print_in_block(x)
+        real, intent(in) :: x
+        cc1_pb_print_in_block = x
+        block
+            print *, "side effect"  ! {Error} PRINT statement is not allowed inside a PURE procedure
+        end block
+    end function
+
+    pure real function cc1_pb_call_in_block(x)
+        real, intent(in) :: x
+        cc1_pb_call_in_block = x
+        block
+            call cc1_pb_impure_sub()  ! {Error} Call to impure procedure 'cc1_pb_impure_sub' is not allowed inside a PURE procedure
+        end block
+    end function
+
+    pure real function cc1_pb_print_in_associate(x)
+        real, intent(in) :: x
+        cc1_pb_print_in_associate = x
+        associate(y => x)
+            print *, y  ! {Error} PRINT statement is not allowed inside a PURE procedure
+        end associate
+    end function
+
+    pure real function cc1_pb_call_in_associate(x)
+        real, intent(in) :: x
+        cc1_pb_call_in_associate = x
+        associate(y => x)
+            call cc1_pb_impure_sub()  ! {Error} Call to impure procedure 'cc1_pb_impure_sub' is not allowed inside a PURE procedure
+        end associate
+    end function
+
+    pure integer function cc1_pb_nested_impure_fn(x)
+        integer, intent(in) :: x
+        associate(y => x)
+            block
+                cc1_pb_nested_impure_fn = cc1_pb_impure_fn(y)  ! {Error} Call to impure procedure 'cc1_pb_impure_fn' is not allowed inside a PURE procedure
+            end block
+        end associate
+    end function
+end module cc1_pure_block_mod
+
+! Invalid calls to dble, float, and dfloat must be diagnosed rather than
+! silently returning 0 (#17356).
+subroutine cc1_dble_float_dfloat_args()
+    implicit none
+    print *, dble()
+    print *, float(x=2)
+    print *, dfloat(x=2)
+end subroutine
+
+! C1584: the result of a pure function shall not be both polymorphic and
+! allocatable, or have a polymorphic allocatable ultimate component (#16109).
+module cc1_pure_poly_result
+    implicit none
+    type :: cc1_ppr_t
+        integer :: i = 0
+    end type
+    type :: cc1_ppr_w
+        class(cc1_ppr_t), allocatable :: c
+    end type
+    type :: cc1_ppr_w2
+        type(cc1_ppr_w) :: inner
+    end type
+    type, extends(cc1_ppr_w) :: cc1_ppr_e
+    end type
+    abstract interface
+        pure function cc1_ppr_iface() result(r)
+            import :: cc1_ppr_w
+            type(cc1_ppr_w) :: r  ! {Error} result 'r' of pure function 'cc1_ppr_iface' cannot have a polymorphic allocatable ultimate component
+        end function
+    end interface
+contains
+    pure function cc1_ppr_comp() result(r)
+        type(cc1_ppr_w) :: r  ! {Error} result 'r' of pure function 'cc1_ppr_comp' cannot have a polymorphic allocatable ultimate component
+    end function
+    pure function cc1_ppr_nested(n) result(r)
+        integer, intent(in) :: n
+        type(cc1_ppr_w2) :: r(n)  ! {Error} result 'r' of pure function 'cc1_ppr_nested' cannot have a polymorphic allocatable ultimate component
+    end function
+    elemental function cc1_ppr_parent(i) result(r)
+        integer, intent(in) :: i
+        type(cc1_ppr_e) :: r  ! {Error} result 'r' of pure function 'cc1_ppr_parent' cannot have a polymorphic allocatable ultimate component
+    end function
+    pure function cc1_ppr_class() result(r)
+        class(cc1_ppr_t), allocatable :: r  ! {Error} result 'r' of pure function 'cc1_ppr_class' cannot be both polymorphic and allocatable
+        allocate(r)
+    end function
+    pure function cc1_ppr_star() result(r)
+        class(*), allocatable :: r(:)  ! {Error} result 'r' of pure function 'cc1_ppr_star' cannot be both polymorphic and allocatable
+        allocate(integer :: r(1))
+    end function
+end module cc1_pure_poly_result

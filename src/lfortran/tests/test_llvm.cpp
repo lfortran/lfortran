@@ -12509,7 +12509,10 @@ TEST_CASE("LLVM available_externally for small scalar .mod functions under --fas
     real(8), public :: b_coeff = -1.2d0
     real(8) :: priv_scale = 3.0d0
     real(8), parameter :: priv_offset = 2.0d0
-    public :: clamp_scaled, isnan_wrapper, exp_rate, uses_private_var, uses_private_fn
+    public :: clamp_scaled, isnan_wrapper, my_is_nan, exp_rate, uses_private_var, uses_private_fn
+    interface my_is_nan
+        module procedure priv_isnan_dble
+    end interface
 contains
     real(8) function clamp_scaled(temp) result(res)
         real(8), intent(in) :: temp
@@ -12520,6 +12523,11 @@ contains
         real(8), intent(in) :: x
         res = isnan(x)
     end function isnan_wrapper
+
+    logical function priv_isnan_dble(x) result(res)
+        real(8), intent(in) :: x
+        res = isnan(x)
+    end function priv_isnan_dble
 
     real(8) function exp_rate(x) result(res)
         real(8), intent(in) :: x
@@ -12563,12 +12571,12 @@ end module avail_ext_test_mod
     }
 
     const char *callersrc = R"(module avail_ext_caller_mod
-    use avail_ext_test_mod, only: clamp_scaled, isnan_wrapper, exp_rate, uses_private_var, uses_private_fn
+    use avail_ext_test_mod, only: clamp_scaled, isnan_wrapper, my_is_nan, exp_rate, uses_private_var, uses_private_fn
     implicit none
 contains
     real(8) function eval_all(t) result(r)
         real(8), intent(in) :: t
-        if (isnan_wrapper(t)) then
+        if (isnan_wrapper(t) .or. my_is_nan(t)) then
             r = 0.0d0
         else
             r = clamp_scaled(t) + exp_rate(t) + uses_private_var(t) + uses_private_fn(t)
@@ -12614,11 +12622,15 @@ end module avail_ext_caller_mod
 
         llvm::Function *clamp_scaled = find_fn("clamp_scaled");
         llvm::Function *isnan_wrapper = find_fn("isnan_wrapper");
+        llvm::Function *priv_isnan_dble = find_fn("priv_isnan_dble");
+        llvm::Function *priv_helper = find_fn("priv_helper");
         llvm::Function *exp_rate = find_fn("exp_rate");
         llvm::Function *uses_priv_var = find_fn("uses_private_var");
         llvm::Function *uses_priv_fn = find_fn("uses_private_fn");
         REQUIRE(clamp_scaled != nullptr);
         REQUIRE(isnan_wrapper != nullptr);
+        REQUIRE(priv_isnan_dble != nullptr);
+        REQUIRE(priv_helper != nullptr);
         REQUIRE(exp_rate != nullptr);
         REQUIRE(uses_priv_var != nullptr);
         REQUIRE(uses_priv_fn != nullptr);
@@ -12628,6 +12640,9 @@ end module avail_ext_caller_mod
             CHECK(clamp_scaled->hasAvailableExternallyLinkage());
             CHECK(!isnan_wrapper->isDeclaration());
             CHECK(isnan_wrapper->hasAvailableExternallyLinkage());
+            CHECK(!priv_isnan_dble->isDeclaration());
+            CHECK(priv_isnan_dble->hasAvailableExternallyLinkage());
+            CHECK(priv_helper->isDeclaration());
             CHECK(exp_rate->isDeclaration());
             CHECK(uses_priv_var->isDeclaration());
             CHECK(uses_priv_fn->isDeclaration());
@@ -12642,7 +12657,8 @@ end module avail_ext_caller_mod
                     if (!call || !call->getCalledFunction()) continue;
                     std::string cname = call->getCalledFunction()->getName().str();
                     if (cname.find("clamp_scaled") != std::string::npos ||
-                        cname.find("isnan_wrapper") != std::string::npos) {
+                        cname.find("isnan_wrapper") != std::string::npos ||
+                        cname.find("priv_isnan_dble") != std::string::npos) {
                         direct_calls++;
                     }
                 }
@@ -12651,12 +12667,108 @@ end module avail_ext_caller_mod
         } else {
             CHECK(clamp_scaled->isDeclaration());
             CHECK(isnan_wrapper->isDeclaration());
+            CHECK(priv_isnan_dble->isDeclaration());
+            CHECK(priv_helper->isDeclaration());
             CHECK(exp_rate->isDeclaration());
             CHECK(uses_priv_var->isDeclaration());
             CHECK(uses_priv_fn->isDeclaration());
         }
     }
     std::remove("avail_ext_test_mod.mod");
+}
+
+TEST_CASE("--fast optimizes out dead assertions and no-op calls") {
+    const char *src = R"(
+module dead_assert_test_mod
+    implicit none
+    logical, parameter :: DEBUG = .false.
+contains
+    pure subroutine assert_mod(condition, message)
+        logical, intent(in) :: condition
+        character(len=*), intent(in) :: message
+        if (DEBUG) then
+            if (.not. condition) then
+                error stop "***" // new_line("a") // "ASSERTION FAILED. " // message
+            end if
+        end if
+    end subroutine assert_mod
+
+    subroutine driver(s, c)
+        character(len=*), intent(in) :: s
+        logical, intent(in) :: c
+        call assert_local(.false., "debug mode")
+        call assert_local(.false., "hello " // s)
+        if (c) call assert_local(.false., "guarded " // s)
+        call assert_mod(.false., "mod " // s)
+        if (c) call assert_mod(.false., "guarded mod " // s)
+        if (DEBUG) then
+            error stop "inline " // s
+        end if
+    contains
+        pure subroutine assert_local(condition, message)
+            logical, intent(in) :: condition
+            character(len=*), intent(in) :: message
+            if (DEBUG) then
+                if (.not. condition) then
+                    error stop "LOCAL: " // message
+                end if
+            end if
+        end subroutine assert_local
+    end subroutine driver
+end module dead_assert_test_mod
+)";
+
+    Allocator al(64 * 1024 * 1024);
+    LCompilers::diag::Diagnostics diagnostics;
+    CompilerOptions co;
+    co.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
+    co.platform = LCompilers::get_platform();
+    co.po.fast = true;
+    LCompilers::LocationManager lm;
+    LCompilers::LocationManager::FileLocations fl;
+    fl.in_filename = "test_dead_assert.f90";
+    lm.files.push_back(fl);
+    lm.file_ends.push_back(LCompilers::LFortran::source_offset(std::strlen(src)));
+    LCompilers::LFortran::AST::TranslationUnit_t* ast = TRY(
+        LCompilers::LFortran::parse(al, src, diagnostics, co));
+    LCompilers::ASR::TranslationUnit_t* asr = TRY(
+        LCompilers::LFortran::ast_to_asr(al, *ast, diagnostics, nullptr,
+            false, co, lm));
+    LCompilers::LLVMEvaluator e(co);
+    LCompilers::PassManager lpm;
+    lpm.use_default_passes();
+    LCompilers::Result<std::unique_ptr<LCompilers::LLVMModule>> res =
+        LCompilers::asr_to_llvm(*asr, diagnostics, e.get_context(),
+            e.get_target_config(), al, lpm, co, "", "", "", lm);
+    REQUIRE(res.ok);
+
+    e.opt(*res.result->m_m);
+
+    llvm::Function *driver_fn = nullptr;
+    for (llvm::Function &f : *res.result->m_m) {
+        if (f.getName().str().find("driver") != std::string::npos) {
+            driver_fn = &f;
+            break;
+        }
+    }
+    REQUIRE(driver_fn != nullptr);
+    std::vector<std::string> residual_calls;
+    for (llvm::BasicBlock &bb : *driver_fn) {
+        for (llvm::Instruction &inst : bb) {
+            auto *call = llvm::dyn_cast<llvm::CallInst>(&inst);
+            if (!call || !call->getCalledFunction()) continue;
+            std::string cname = call->getCalledFunction()->getName().str();
+            if (cname.find("assert") != std::string::npos ||
+                cname.find("_lfortran_free_alloc") != std::string::npos ||
+                cname.find("_lfortran_get_default_allocator") != std::string::npos ||
+                cname.find("_lfortran_string_malloc") != std::string::npos ||
+                cname.find("_lfortran_strcpy") != std::string::npos ||
+                cname.find("stringconcat") != std::string::npos) {
+                residual_calls.push_back(cname);
+            }
+        }
+    }
+    CHECK(residual_calls.empty());
 }
 #endif // __EMSCRIPTEN__
 

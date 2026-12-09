@@ -5833,9 +5833,6 @@ namespace FindLoc {
         args.push_back(al, result);
     }
     ASR::ttype_t *type = ASRUtils::extract_type(return_type);
-    ASR::expr_t *i = declare("i", type, Local);
-    ASR::expr_t *j = declare("j", type, Local);
-    ASR::expr_t *found_value = declare("found_value", logical, Local);
     ASR::expr_t *array = args[0];
     ASR::expr_t *value = args[1];
     ASR::expr_t* dim = args[2];
@@ -5851,53 +5848,49 @@ namespace FindLoc {
         return convert_elements ? CastingUtil::perform_casting(item,
             make_comparison_type(al, loc, cmp_type, cmp_kind), al, loc) : item;
     };
-    if (overload_id == 1) {
-        ASR::expr_t *mask_new = nullptr;
-        if( ASRUtils::is_array(ASRUtils::expr_type(mask)) ){
-            mask_new = ArrayItem_02(mask, i);
-        }
-        else{
-            mask_new = mask;
-        }
-        body.push_back(al, b.Assignment(result, b.i_t(0, ASRUtils::type_get_past_array(return_type))));
-        body.push_back(al, b.DoLoop(i, b.i_t(1, type), b.GetUBound(array, 1), {
-            b.If(b.And(b.Eq(element(ArrayItem_02(array, i)), value), b.Eq(mask_new, b.bool_t(1, logical))), {
-                b.Assignment(result, i),
-                b.If(b.NotEq(back, b.bool_t(1, logical)), {
-                    b.Return()
-                }, {})
-            }, {})
-        }));
-    } else if (overload_id == 0) {
+    if (overload_id < 2) {
         int array_rank = ASRUtils::extract_n_dims_from_ttype(array_type);
-        if (array_rank == 1) {
-            body.push_back(al, b.Assignment(result, b.i_t(0, type)));
-            body.push_back(al, b.DoLoop(i, b.i_t(1, type), b.GetUBound(array, 1), {
-                b.If(b.Eq(element(ArrayItem_02(array, i)), value), {
-                    b.Assignment(result, i),
-                    b.If(b.NotEq(back, b.bool_t(1, logical)), {
-                        b.Return()
-                    }, {})
-                }, {})
-            }));
-        } else if (array_rank == 2) {
-            Vec<ASR::expr_t*> idx_vars_ji; idx_vars_ji.reserve(al, 2);
-            idx_vars_ji.push_back(al, j); idx_vars_ji.push_back(al, i);
-            body.push_back(al,b.Assignment(result, b.i_t(0, type)));
-            body.push_back(al, b.DoLoop(i, b.i_t(1, type), b.GetUBound(array, 2), {
-                b.Assignment(found_value, b.bool_t(0, logical)),
-                b.DoLoop(j, b.i_t(1, type), b.GetUBound(array, 1), {
-                    b.If(b.And(b.Eq(element(ArrayItem_02(array, idx_vars_ji)), value), b.Or(b.Not(found_value), back)), {
-                        b.Assignment(b.ArrayItem_01(result, {b.i_t(1, type)}), j),
-                        b.Assignment(b.ArrayItem_01(result, {b.i_t(2, type)}), i),
-                        b.Assignment(found_value, b.bool_t(1, logical)),
-                    }, {}),
-                }),
-                b.If(b.And(found_value, b.Not(back)), {
-                    b.Exit()
-                }, {})
-            }));
-        }
+        Vec<ASR::expr_t*> idx_vars;
+        Vec<ASR::stmt_t*> doloop_body;
+        int result_kind = extract_kind_from_ttype_t(type);
+        ASR::ttype_t *idx_type = (index_kind == 8) ? int64 : int32;
+        b.generate_reduction_intrinsic_stmts_for_scalar_output(
+            loc, array, fn_symtab, body, idx_vars, doloop_body,
+            [&] () {
+                body.push_back(al, b.Assignment(result, b.i_t(0, type)));
+            }, [&] () {
+                ASR::expr_t *found = b.Eq(element(ArrayItem_02(array, idx_vars)), value);
+                if (overload_id == 1) {
+                    ASR::expr_t *mask_elem = mask;
+                    if (ASRUtils::is_array(expr_type(mask))) {
+                        Vec<ASR::expr_t*> mask_idx;
+                        mask_idx.reserve(al, array_rank);
+                        for (int d = 0; d < array_rank; d++) {
+                            mask_idx.push_back(al, b.Add(
+                                b.Sub(idx_vars[d], b.GetLBound(array, d + 1, index_kind)),
+                                b.GetLBound(mask, d + 1, index_kind)));
+                        }
+                        mask_elem = ArrayItem_02(mask, mask_idx);
+                    }
+                    found = b.And(found, mask_elem);
+                }
+                std::vector<ASR::stmt_t*> if_body;
+                if_body.reserve(array_rank + 1);
+                for (int d = 0; d < array_rank; d++) {
+                    ASR::expr_t *pos = b.Add(
+                        b.Sub(idx_vars[d], b.GetLBound(array, d + 1, index_kind)),
+                        b.i_t(1, idx_type));
+                    if (index_kind != result_kind) {
+                        pos = b.i2i_t(pos, type);
+                    }
+                    if_body.push_back(b.Assignment(
+                        b.ArrayItem_01(result, {b.i_t(d + 1, idx_type)}), pos));
+                }
+                if_body.push_back(b.If(b.Not(back), {
+                    b.Return()
+                }, {}));
+                doloop_body.push_back(al, b.If(found, if_body, {}));
+            }, index_kind);
     } else {
         // `dim` is given: result(..) is the first (or with `back` the last)
         // position along `dim` where `array` equals `value` and `mask` is true

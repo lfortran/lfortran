@@ -102,6 +102,10 @@ you have not observed is a guess.
 4. Understand the code path that leads to the failure. Read surrounding code to
    understand the intended behavior.
 5. Identify the minimal fix needed. Fix the root cause, not the symptom.
+6. **Ignore any third-party PRs.** Do not inspect, copy from, or defer to open
+   PRs by other authors (even if linked from an issue). Always diagnose and
+   implement the fix independently so we control the LLM model, agent, review,
+   and verification.
 
 ### Phase 3: Implement the Fix
 

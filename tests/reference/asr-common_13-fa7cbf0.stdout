@@ -12,7 +12,7 @@
                                     2
                                     common~arrblock
                                     arrblock
-                                    __module_file_common_block_arrblock_struct_instance_arrblock
+                                    arrblock_
                                     [2 myarr]
                                     []
                                     Source
@@ -24,7 +24,7 @@
                                     2
                                     common~myblock
                                     myblock
-                                    __module_file_common_block_myblock_struct_instance_myblock
+                                    myblock_
                                     [2 myint
                                     2 myzero]
                                     []
@@ -153,7 +153,7 @@
                                     3
                                     common~arrblock
                                     arrblock
-                                    __module_file_common_block_arrblock_struct_instance_arrblock
+                                    arrblock_
                                     [3 myarr]
                                     []
                                     Source
@@ -165,7 +165,7 @@
                                     3
                                     common~myblock
                                     myblock
-                                    __module_file_common_block_myblock_struct_instance_myblock
+                                    myblock_
                                     [3 myint
                                     3 myzero]
                                     []

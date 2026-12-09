@@ -1435,9 +1435,11 @@ class ParallelRegionVisitor :
             file.in_newlines0.push_back(0);
             lm.files.push_back(file);
             std::set<std::string> empty_set;
+            bool prefer_runtime_dir = (module_name == "omp_lib");
             ASR::symbol_t* module_sym = (ASR::symbol_t*)(ASRUtils::load_module(al, current_scope,
                 module_name, loc, false, empty_set, pass_options, true,
-                [&](const std::string &/*msg*/, const Location &/*loc*/) { }, lm
+                [&](const std::string &/*msg*/, const Location &/*loc*/) { }, lm,
+                false, false, prefer_runtime_dir
                 ));
             LCOMPILERS_ASSERT(module_sym != nullptr && ASR::is_a<ASR::Module_t>(*module_sym));
             current_scope = current_scope_copy;
@@ -2923,6 +2925,10 @@ class ParallelRegionVisitor :
                 visit_OMPTaskwait(x);
                 break;
 
+                case ASR::omp_region_typeType::OMPFlush:
+                visit_OMPFlush(x);
+                break;
+
                 case ASR::omp_region_typeType::Taskloop:
                 visit_OMPTaskloop(x);
                 break;
@@ -3854,6 +3860,13 @@ class ParallelRegionVisitor :
             Location loc = x.base.base.loc;
             ASRUtils::ASRBuilder b(al, loc);
 
+            // An orphaned single/master construct is not in an outlined
+            // function, which imports omp_lib, so import it here.
+            ASR::symbol_t* mod_sym = create_module(loc, "omp_lib");
+            LCOMPILERS_ASSERT(mod_sym != nullptr && ASR::is_a<ASR::Module_t>(*mod_sym));
+            std::string unsupported_sym_name = import_all(ASR::down_cast<ASR::Module_t>(mod_sym));
+            LCOMPILERS_ASSERT(unsupported_sym_name == "");
+
             // Restrict execution to thread 0
             ASR::expr_t* condition = b.Eq(b.i32(0),
                             ASRUtils::EXPR(ASR::make_FunctionCall_t(al, loc, current_scope->get_symbol("omp_get_thread_num"),
@@ -3872,6 +3885,7 @@ class ParallelRegionVisitor :
 
             // Create if statement for single region
             nested_lowered_body.push_back(b.If(condition, single_body_s, {}));
+            remove_original_statement = true;
         }
 
         // The iterations of a SIMD loop may run concurrently in SIMD lanes of
@@ -4090,6 +4104,13 @@ class ParallelRegionVisitor :
             Location loc = x.base.base.loc;
             ASRUtils::ASRBuilder b(al, loc);
 
+            // An orphaned barrier construct is not in an outlined function,
+            // which imports omp_lib, so import it here.
+            ASR::symbol_t* mod_sym = create_module(loc, "omp_lib");
+            LCOMPILERS_ASSERT(mod_sym != nullptr && ASR::is_a<ASR::Module_t>(*mod_sym));
+            std::string unsupported_sym_name = import_all(ASR::down_cast<ASR::Module_t>(mod_sym));
+            LCOMPILERS_ASSERT(unsupported_sym_name == "");
+
             // Generate gomp_barrier call
             Vec<ASR::call_arg_t> barrier_args;
             barrier_args.reserve(al, 0);
@@ -4097,12 +4118,20 @@ class ParallelRegionVisitor :
                 current_scope->get_symbol("gomp_barrier"), nullptr, barrier_args.p, barrier_args.n, nullptr, false)));
 
             clauses_heirarchial[nesting_lvl].clear();
+            remove_original_statement = true;
         }
 
         void visit_OMPTaskwait(const ASR::OMPRegion_t &x) {
             nested_lowered_body = {};
             Location loc = x.base.base.loc;
             ASRUtils::ASRBuilder b(al, loc);
+
+            // An orphaned taskwait construct is not in an outlined function,
+            // which imports omp_lib, so import it here.
+            ASR::symbol_t* mod_sym = create_module(loc, "omp_lib");
+            LCOMPILERS_ASSERT(mod_sym != nullptr && ASR::is_a<ASR::Module_t>(*mod_sym));
+            std::string unsupported_sym_name = import_all(ASR::down_cast<ASR::Module_t>(mod_sym));
+            LCOMPILERS_ASSERT(unsupported_sym_name == "");
 
             // Generate gomp_taskwait call
             Vec<ASR::call_arg_t> taskwait_args;
@@ -4111,6 +4140,16 @@ class ParallelRegionVisitor :
                 current_scope->get_symbol("gomp_taskwait"), nullptr, taskwait_args.p, taskwait_args.n, nullptr, false)));
 
             clauses_heirarchial[nesting_lvl].clear();
+            remove_original_statement = true;
+        }
+
+        void visit_OMPFlush(const ASR::OMPRegion_t &x) {
+            nested_lowered_body = {};
+            Location loc = x.base.base.loc;
+            nested_lowered_body.push_back(ASRUtils::STMT(
+                ASR::make_SyncMemory_t(al, loc, nullptr, nullptr)));
+            clauses_heirarchial[nesting_lvl].clear();
+            remove_original_statement = true;
         }
 
         void visit_OMPTaskloop(const ASR::OMPRegion_t &x) {

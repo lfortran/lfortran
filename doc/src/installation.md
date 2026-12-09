@@ -56,6 +56,16 @@ options, and after editing a generator input (`src/libasr/ASR.asdl`,
 `src/libasr/wasm_instructions.txt`, the generator scripts or
 `src/server/generator/`); `rebuild` would compile stale generated sources.
 
+Use `build-release` and `rebuild-release` to build in Release mode (with LSP
+enabled) into a separate `build/<environment>-release` directory and install
+into `inst/`:
+
+```bash
+pixi run build-release > build-release.log 2>&1
+./inst/bin/lfortran --version
+pixi run rebuild-release > build-release.log 2>&1
+```
+
 Select another environment explicitly to keep multiple configurations:
 
 ```bash

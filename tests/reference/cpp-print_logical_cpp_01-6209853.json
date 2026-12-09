@@ -1,0 +1,13 @@
+{
+    "basename": "cpp-print_logical_cpp_01-6209853",
+    "cmd": "lfortran --no-color --show-cpp {infile}",
+    "infile": "tests/../integration_tests/print_logical_cpp_01.f90",
+    "infile_hash": "dc037dbb1389d085c11d2022a20acd3cd6dd347e041b12a00fca6325",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": "cpp-print_logical_cpp_01-6209853.stdout",
+    "stdout_hash": "75d356617cea298c9b9905fd0d4b4b78467400fe41f63ac68144f4f1",
+    "stderr": null,
+    "stderr_hash": null,
+    "returncode": 0
+}

@@ -990,8 +990,9 @@ namespace LCompilers {
             builder->CreateStore(builder->CreateAdd(r_val, llvm::ConstantInt::get(context, llvm::APInt(32, 1))), r_alloca);
             builder->CreateBr(loophead);
             llvm_utils->start_new_block(loopend);
+            llvm::Value* dest_folded_offset = this->get_folded_offset(type, arr, false);
             builder->CreateStore(llvm_utils->CreateLoad2(index_type, folded_alloca),
-                this->get_folded_offset(type, arr, false));
+                dest_folded_offset);
         }
 
         llvm::Value* SimpleCMODescriptor::get_lower_bound(llvm::Value* dims, bool load) {
@@ -1470,9 +1471,10 @@ namespace LCompilers {
                 result_type = result_desc_type;
             } else {
                 int result_rank = 15;
-                ASR::array_physical_typeType shape_phys =
-                    ASRUtils::extract_physical_type(asr_shape_type);
-                if (shape_phys == ASR::array_physical_typeType::FixedSizeArray) {
+                if (asr_result_type != nullptr) {
+                    result_rank = (int)ASRUtils::extract_n_dims_from_ttype(asr_result_type);
+                } else if (ASRUtils::extract_physical_type(asr_shape_type) ==
+                        ASR::array_physical_typeType::FixedSizeArray) {
                     result_rank = (int)ASRUtils::get_fixed_size_of_array(asr_shape_type);
                 }
                 result_type = get_array_type_for_rank(llvm_data_type, result_rank);
@@ -1628,13 +1630,41 @@ namespace LCompilers {
                     });
                 is_source_gathered = true;
             } else if (!has_order) {
-                llvm::DataLayout data_layout(module->getDataLayout());
-                uint64_t size = data_layout.getTypeAllocSize(llvm_data_type);
-                llvm::Value* llvm_size = llvm::ConstantInt::get(context, llvm::APInt(32, size));
-                llvm::Value* total_size = builder->CreateMul(num_elements, llvm_size);
-                builder->CreateMemCpy(llvm_utils->CreateLoad2(llvm_data_type->getPointerTo(), first_ptr), llvm::MaybeAlign(),
-                                      llvm_utils->CreateLoad2(llvm_data_type->getPointerTo(), ptr2firstptr), llvm::MaybeAlign(),
-                                      total_size);
+                int src_rank = array_expr != nullptr
+                    ? ASRUtils::extract_n_dims_from_ttype(ASRUtils::expr_type(array_expr))
+                    : 0;
+                if (array_expr != nullptr && src_rank > 0 &&
+                        (asr_data_type == nullptr || !ASRUtils::is_character(*asr_data_type))) {
+                    llvm::Value* dest_data = llvm_utils->CreateLoad2(
+                        llvm_data_type->getPointerTo(), first_ptr);
+                    llvm::Value* limit = builder->CreateSExtOrTrunc(num_elements, index_type);
+                    for_each_element_of_descriptor(arr_type, array, llvm_data_type,
+                        src_rank, "reshape_copy",
+                        [&](llvm::Value* iter, llvm::Value* src_elem) {
+                            auto copy_elem = [&]() {
+                                llvm::Value* dest_elem = builder->CreateInBoundsGEP(
+                                    llvm_data_type, dest_data, iter);
+                                llvm::Value* val = llvm_utils->CreateLoad2(llvm_data_type, src_elem);
+                                builder->CreateStore(val, dest_elem);
+                            };
+                            if (result) {
+                                llvm_utils->create_if_else(
+                                    builder->CreateICmpSLT(iter, limit),
+                                    copy_elem, []() {});
+                            } else {
+                                copy_elem();
+                            }
+                        });
+                    is_source_gathered = true;
+                } else {
+                    llvm::DataLayout data_layout(module->getDataLayout());
+                    uint64_t size = data_layout.getTypeAllocSize(llvm_data_type);
+                    llvm::Value* llvm_size = llvm::ConstantInt::get(context, llvm::APInt(32, size));
+                    llvm::Value* total_size = builder->CreateMul(num_elements, llvm_size);
+                    builder->CreateMemCpy(llvm_utils->CreateLoad2(llvm_data_type->getPointerTo(), first_ptr), llvm::MaybeAlign(),
+                                          llvm_utils->CreateLoad2(llvm_data_type->getPointerTo(), ptr2firstptr), llvm::MaybeAlign(),
+                                          total_size);
+                }
             }
 
             builder->CreateStore(
@@ -1709,7 +1739,9 @@ namespace LCompilers {
                 update_folded_offset_dynamic(result_type, reshaped, n_dims);
 
                 if (has_order) {
-                    int64_t rank = ASRUtils::get_fixed_size_of_array(asr_shape_type);
+                    int64_t rank = asr_result_type != nullptr
+                        ? static_cast<int64_t>(ASRUtils::extract_n_dims_from_ttype(asr_result_type))
+                        : ASRUtils::get_fixed_size_of_array(asr_shape_type);
                     LCOMPILERS_ASSERT(rank > 0);
 
                     ASR::ttype_t* asr_order_type = ASRUtils::expr_type(order_expr);

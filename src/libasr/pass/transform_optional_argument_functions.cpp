@@ -704,7 +704,9 @@ bool fill_new_args(Vec<ASR::call_arg_t>& new_args, Allocator& al,
                         // dynamic type, so the placeholder is an array of
                         // the declared type instead. An abstract declared
                         // type cannot have such an array, so its placeholder
-                        // keeps the dummy's type (#19681).
+                        // keeps the dummy's type. Like a scalar class
+                        // placeholder, its class wrapper is then initialized
+                        // with the declared type and no data.
                         if( ASR::is_a<ASR::Struct_t>(*struct_sym) &&
                                 !ASR::down_cast<ASR::Struct_t>(struct_sym)->m_is_abstract ) {
                             element_type = ASRUtils::make_StructType_t_util(al,
@@ -814,8 +816,12 @@ bool fill_new_args(Vec<ASR::call_arg_t>& new_args, Allocator& al,
                     ASR::expr_t* arg_i = x.m_args[i].m_value;
                     const Location& loc = arg_i->base.loc;
                     LCOMPILERS_ASSERT(arg_i != nullptr);
+                    ASR::expr_t* unwrapped_arg_i = arg_i;
+                    if (ASR::is_a<ASR::ArrayPhysicalCast_t>(*unwrapped_arg_i)) {
+                        unwrapped_arg_i = ASR::down_cast<ASR::ArrayPhysicalCast_t>(unwrapped_arg_i)->m_arg;
+                    }
                     bool is_dummy_pointer = ASRUtils::is_pointer(func_arg_j->m_type);
-                    bool is_data_pointer = ASRUtils::is_pointer(ASRUtils::expr_type(arg_i));
+                    bool is_data_pointer = ASRUtils::is_pointer(ASRUtils::expr_type(unwrapped_arg_i));
                     bool is_proc_pointer = ASR::is_a<ASR::FunctionType_t>(
                         *ASRUtils::expr_type(arg_i)) &&
                         ASR::is_a<ASR::Var_t>(*arg_i) &&
@@ -826,7 +832,7 @@ bool fill_new_args(Vec<ASR::call_arg_t>& new_args, Allocator& al,
                         ASR::ttype_t* associated_type_ = ASRUtils::TYPE(
                             ASR::make_Logical_t(al, loc, 4));
                         is_present = ASRUtils::EXPR(ASR::make_PointerAssociated_t(
-                            al, loc, arg_i, nullptr, associated_type_, nullptr));
+                            al, loc, is_data_pointer ? unwrapped_arg_i : arg_i, nullptr, associated_type_, nullptr));
                     } else {
                         is_present = ASRUtils::EXPR(ASR::make_LogicalConstant_t(
                             al, loc, true, logical_t));
@@ -843,11 +849,16 @@ bool fill_new_args(Vec<ASR::call_arg_t>& new_args, Allocator& al,
             }
             ASR::call_arg_t present_arg;
             present_arg.loc = x.m_args[i].loc;
-            if( i < (int)x.n_args &&
-                x.m_args[i].m_value &&
-                ASRUtils::is_allocatable(x.m_args[i].m_value) &&
+            ASR::expr_t* raw_arg_val = (i < (int)x.n_args) ? x.m_args[i].m_value : nullptr;
+            ASR::ArrayPhysicalCast_t* unwrapped_arr_cast = nullptr;
+            if (raw_arg_val && ASR::is_a<ASR::ArrayPhysicalCast_t>(*raw_arg_val)) {
+                unwrapped_arr_cast = ASR::down_cast<ASR::ArrayPhysicalCast_t>(raw_arg_val);
+                raw_arg_val = unwrapped_arr_cast->m_arg;
+            }
+            if( raw_arg_val &&
+                ASRUtils::is_allocatable(raw_arg_val) &&
                 !ASRUtils::is_allocatable(func_arg_j->m_type) ) {
-                ASR::expr_t* arg_expr = x.m_args[i].m_value;
+                ASR::expr_t* arg_expr = raw_arg_val;
                 ASR::ttype_t* arg_expr_type = ASRUtils::expr_type(arg_expr);
                 // Create a temporary variable if arg_expr is a FunctionCall
                 // This is to avoid calling the function more than once
@@ -929,10 +940,11 @@ bool fill_new_args(Vec<ASR::call_arg_t>& new_args, Allocator& al,
                             s.m_len = one;
                         });
                 }
-                // Pass in a FixedSizeArray of same rank when non-allocatable DescriptorArray is expected
+                // Pass in a FixedSizeArray of same rank when a non-allocatable array is expected
+                // (including explicit-shape PointerArray dummies whose extents belong to the callee scope)
                 if (ASRUtils::is_array(dummy_variable_type) &&
                     !ASRUtils::is_allocatable(dummy_variable_type) &&
-                    ASRUtils::extract_physical_type(dummy_variable_type) == ASR::array_physical_typeType::DescriptorArray) {
+                    !ASRUtils::is_assumed_rank_array(dummy_variable_type)) {
                     Vec<ASR::dimension_t> dims;
                     dims.reserve(al, 1);
                     size_t n_dims = ASRUtils::extract_n_dims_from_ttype(dummy_variable_type);
@@ -1035,7 +1047,17 @@ bool fill_new_args(Vec<ASR::call_arg_t>& new_args, Allocator& al,
                 pass_result.push_back(al, builder.If(is_allocated, if_body, else_body));
 
                 ASR::call_arg_t replaced_arg;
-                replaced_arg.m_value = pointer_variable;
+                replaced_arg.loc = x.m_args[i].loc;
+                ASR::expr_t* replaced_val = pointer_variable;
+                if (unwrapped_arr_cast) {
+                    replaced_val = ASRUtils::EXPR(ASRUtils::make_ArrayPhysicalCast_t_util(
+                        al, x.m_args[i].loc, pointer_variable,
+                        ASRUtils::extract_physical_type(ASRUtils::expr_type(pointer_variable)),
+                        unwrapped_arr_cast->m_new,
+                        unwrapped_arr_cast->m_type,
+                        nullptr));
+                }
+                replaced_arg.m_value = replaced_val;
                 new_args.p[new_args.n - 1] = replaced_arg;
             }
             present_arg.m_value = is_present;
@@ -1068,9 +1090,11 @@ class ReplaceFunctionCallsWithOptionalArguments: public ASR::BaseExprReplacer<Re
     {}
 
     void replace_FunctionCall(ASR::FunctionCall_t* x) {
+        if( new_func_calls.find(*current_expr) != new_func_calls.end() ) {
+            return ;
+        }
         Vec<ASR::call_arg_t> new_args;
-        if( !fill_new_args(new_args, al, *x, current_scope, sym2optionalargidx, pass_result) ||
-            new_func_calls.find(*current_expr) != new_func_calls.end() ) {
+        if( !fill_new_args(new_args, al, *x, current_scope, sym2optionalargidx, pass_result) ) {
             return ;
         }
         *current_expr = ASRUtils::EXPR(ASRUtils::make_FunctionCall_t_util(al,

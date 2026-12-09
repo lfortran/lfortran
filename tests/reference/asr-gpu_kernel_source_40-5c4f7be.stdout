@@ -2,6 +2,146 @@
     (SymbolTable
         1
         {
+            __lcompilers_created_helper_function_:
+                (Function
+                    (SymbolTable
+                        7
+                        {
+                            __lcompilers_return_var_:
+                                (Variable
+                                    7
+                                    __lcompilers_return_var_
+                                    []
+                                    ReturnVar
+                                    ()
+                                    ()
+                                    Default
+                                    (Integer 4)
+                                    ()
+                                    Source
+                                    Public
+                                    Required
+                                    .false.
+                                    .false.
+                                    .false.
+                                    ()
+                                    .false.
+                                    .false.
+                                    .false.
+                                    NotMethod
+                                    ()
+                                    []
+                                    ()
+                                ),
+                            a:
+                                (Variable
+                                    7
+                                    a
+                                    []
+                                    In
+                                    ()
+                                    ()
+                                    Default
+                                    (Array
+                                        (Integer 4)
+                                        [(()
+                                        ())]
+                                        DescriptorArray
+                                        Global
+                                    )
+                                    ()
+                                    Source
+                                    Public
+                                    Required
+                                    .false.
+                                    .false.
+                                    .false.
+                                    ()
+                                    .false.
+                                    .false.
+                                    .false.
+                                    NotMethod
+                                    ()
+                                    []
+                                    ()
+                                )
+                        })
+                    __lcompilers_created_helper_function_
+                    (FunctionType
+                        [(Array
+                            (Integer 4)
+                            [(()
+                            ())]
+                            DescriptorArray
+                            Global
+                        )]
+                        (Integer 4)
+                        Source
+                        Implementation
+                        ()
+                        .false.
+                        .false.
+                        .false.
+                        .false.
+                        .false.
+                        []
+                        .false.
+                        Host
+                    )
+                    []
+                    [(Var 7 a)]
+                    [(Assignment
+                        (Var 7 __lcompilers_return_var_)
+                        (IntrinsicElementalFunction
+                            Max
+                            [(IntegerConstant 0 (Integer 4) Decimal)
+                            (IntrinsicArrayFunction
+                                Sum
+                                [(ArrayPhysicalCast
+                                    (IntrinsicArrayFunction
+                                        Shape
+                                        [(Var 7 a)]
+                                        0
+                                        (Array
+                                            (Integer 4)
+                                            [((IntegerConstant 1 (Integer 4) Decimal)
+                                            (IntegerConstant 1 (Integer 4) Decimal))]
+                                            FixedSizeArray
+                                            Global
+                                        )
+                                        ()
+                                    )
+                                    FixedSizeArray
+                                    DescriptorArray
+                                    (Array
+                                        (Integer 4)
+                                        [((IntegerConstant 1 (Integer 4) Decimal)
+                                        (IntegerConstant 1 (Integer 4) Decimal))]
+                                        DescriptorArray
+                                        Global
+                                    )
+                                    ()
+                                )]
+                                0
+                                (Integer 4)
+                                ()
+                            )]
+                            0
+                            (Integer 4)
+                            ()
+                        )
+                        ()
+                        .false.
+                        .false.
+                        .false.
+                        .false.
+                    )]
+                    (Var 7 __lcompilers_return_var_)
+                    Private
+                    .false.
+                    .false.
+                    ()
+                ),
             __lfortran_gpu_kernel_0_24descriptor_inquiry_entry:
                 (Function
                     (SymbolTable
@@ -980,146 +1120,6 @@
                                     []
                                     ()
                                 ),
-                            __lcompilers_created_helper_function_:
-                                (Function
-                                    (SymbolTable
-                                        7
-                                        {
-                                            __lcompilers_return_var_:
-                                                (Variable
-                                                    7
-                                                    __lcompilers_return_var_
-                                                    []
-                                                    ReturnVar
-                                                    ()
-                                                    ()
-                                                    Default
-                                                    (Integer 4)
-                                                    ()
-                                                    Source
-                                                    Public
-                                                    Required
-                                                    .false.
-                                                    .false.
-                                                    .false.
-                                                    ()
-                                                    .false.
-                                                    .false.
-                                                    .false.
-                                                    NotMethod
-                                                    ()
-                                                    []
-                                                    ()
-                                                ),
-                                            a:
-                                                (Variable
-                                                    7
-                                                    a
-                                                    []
-                                                    In
-                                                    ()
-                                                    ()
-                                                    Default
-                                                    (Array
-                                                        (Integer 4)
-                                                        [(()
-                                                        ())]
-                                                        DescriptorArray
-                                                        Global
-                                                    )
-                                                    ()
-                                                    Source
-                                                    Public
-                                                    Required
-                                                    .false.
-                                                    .false.
-                                                    .false.
-                                                    ()
-                                                    .false.
-                                                    .false.
-                                                    .false.
-                                                    NotMethod
-                                                    ()
-                                                    []
-                                                    ()
-                                                )
-                                        })
-                                    __lcompilers_created_helper_function_
-                                    (FunctionType
-                                        [(Array
-                                            (Integer 4)
-                                            [(()
-                                            ())]
-                                            DescriptorArray
-                                            Global
-                                        )]
-                                        (Integer 4)
-                                        Source
-                                        Implementation
-                                        ()
-                                        .false.
-                                        .false.
-                                        .false.
-                                        .false.
-                                        .false.
-                                        []
-                                        .false.
-                                        Host
-                                    )
-                                    []
-                                    [(Var 7 a)]
-                                    [(Assignment
-                                        (Var 7 __lcompilers_return_var_)
-                                        (IntrinsicElementalFunction
-                                            Max
-                                            [(IntegerConstant 0 (Integer 4) Decimal)
-                                            (IntrinsicArrayFunction
-                                                Sum
-                                                [(ArrayPhysicalCast
-                                                    (IntrinsicArrayFunction
-                                                        Shape
-                                                        [(Var 7 a)]
-                                                        0
-                                                        (Array
-                                                            (Integer 4)
-                                                            [((IntegerConstant 1 (Integer 4) Decimal)
-                                                            (IntegerConstant 1 (Integer 4) Decimal))]
-                                                            FixedSizeArray
-                                                            Global
-                                                        )
-                                                        ()
-                                                    )
-                                                    FixedSizeArray
-                                                    DescriptorArray
-                                                    (Array
-                                                        (Integer 4)
-                                                        [((IntegerConstant 1 (Integer 4) Decimal)
-                                                        (IntegerConstant 1 (Integer 4) Decimal))]
-                                                        DescriptorArray
-                                                        Global
-                                                    )
-                                                    ()
-                                                )]
-                                                0
-                                                (Integer 4)
-                                                ()
-                                            )]
-                                            0
-                                            (Integer 4)
-                                            ()
-                                        )
-                                        ()
-                                        .false.
-                                        .false.
-                                        .false.
-                                        .false.
-                                    )]
-                                    (Var 7 __lcompilers_return_var_)
-                                    Public
-                                    .false.
-                                    .false.
-                                    ()
-                                ),
                             entry_control:
                                 (Function
                                     (SymbolTable
@@ -1190,8 +1190,8 @@
                                                     a]
                                                     Local
                                                     (FunctionCall
-                                                        2 __lcompilers_created_helper_function_
-                                                        2 __lcompilers_created_helper_function_
+                                                        1 __lcompilers_created_helper_function_
+                                                        1 __lcompilers_created_helper_function_
                                                         [((ArrayPhysicalCast
                                                             (Var 4 a)
                                                             DescriptorArray
