@@ -7324,25 +7324,10 @@ namespace SelectedIntKind {
 
 namespace SelectedRealKind {
 
-    // Decimal precision and range of each real kind, in the order
-    // selected_real_kind searches: increasing precision, then range, then
-    // kind. Kind 10 is x87 80-bit extended precision (precision 18, range
-    // 4931) and is present only when the target's C long double is that type.
-    struct RealKindSpec {
-        int kind;
-        int64_t precision;
-        int64_t range;
-    };
-
-    static inline int supported_real_kinds(RealKindSpec kinds[4]) {
-        int n = 0;
-        kinds[n++] = {4, 6, 37};
-        kinds[n++] = {8, 15, 307};
-        if (get_active_c_long_double_kind() == 10) {
-            kinds[n++] = {10, 18, 4931};
-        }
-        kinds[n++] = {16, 33, 4931};
-        return n;
+    // The real kinds of the target, the same ones the intrinsic
+    // iso_fortran_env module lists as real_kinds
+    static inline std::vector<RealKindSpec> supported_real_kinds() {
+        return get_supported_real_kinds(get_active_c_long_double_kind());
     }
 
     // Fortran failure codes when no kind satisfies both requests:
@@ -7369,8 +7354,8 @@ namespace SelectedRealKind {
         if (radix != 2) {
             return -5;
         }
-        RealKindSpec kinds[4];
-        int n = supported_real_kinds(kinds);
+        std::vector<RealKindSpec> kinds = supported_real_kinds();
+        int n = kinds.size();
         bool precision_available = false;
         bool range_available = false;
         for (int i = 0; i < n; i++) {
@@ -7420,8 +7405,8 @@ namespace SelectedRealKind {
         body.push_back(al, b.Assignment(r_wide, b.i2i_t(r, int64)));
 
         // Same kinds, thresholds, and failure codes as selected_real_kind_value.
-        RealKindSpec kinds[4];
-        int n = supported_real_kinds(kinds);
+        std::vector<RealKindSpec> kinds = supported_real_kinds();
+        int n = kinds.size();
         auto found_precision = declare("found_precision", logical, Local);
         auto found_range = declare("found_range", logical, Local);
         std::vector<ASR::stmt_t*> choice = {
