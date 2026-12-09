@@ -11292,9 +11292,12 @@ public:
         // A call through a component (`call obj%name(...)`) is always a
         // type-bound or procedure-pointer call, never an intrinsic.
         bool user_procedure_found = x.n_member > 0;
-        if (!user_procedure_found) {
+        bool is_explicit_intrinsic = !user_procedure_found
+            && !current_scope->get_symbol(sub_name)
+            && check_is_explicit_intrinsic(sub_name);
+        if (!user_procedure_found && !is_explicit_intrinsic) {
             ASR::symbol_t *sym = current_scope->resolve_symbol(sub_name);
-            if (sym) {
+            if (sym && !is_undeclared_same_file_external(sym, sub_name)) {
                 ASR::symbol_t *s = ASRUtils::symbol_get_past_external(sym);
                 if (ASR::is_a<ASR::Function_t>(*s) ||
                     ASR::is_a<ASR::GenericProcedure_t>(*s)) {
