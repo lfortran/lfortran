@@ -2029,6 +2029,7 @@ RUN(NAME procedure_pointer_component_01 LABELS gfortran llvm EXTRA_ARGS --verify
 RUN(NAME bindc_assumed_rank_01 LABELS gfortran llvm)
 RUN(NAME bindc_assumed_rank_02 LABELS gfortran llvm) # SIZE and SHAPE of an assumed-rank dummy of a bind(c) procedure
 RUN(NAME bindc_assumed_rank_component_01 LABELS gfortran llvm) # array components passed to assumed-rank and assumed-shape bind(c) dummies (#17154)
+RUN(NAME bindc_assumed_rank_03 LABELS gfortran llvm EXTRAFILES bindc_assumed_rank_03c.c) # C caller passes CFI_establish and CFI_section descriptors to bind(c) assumed-rank dummies (#17321)
 
 
 RUN(NAME floor_01 LABELS lean gfortran llvm llvm_wasm llvm_wasm_emcc wasm fortran) # floor body
