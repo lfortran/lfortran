@@ -830,6 +830,7 @@ namespace LCompilers {
                 bool _return_var_or_intent_out = false;
                 SymbolTable* current_scope;
                 std::string current_name;
+                std::unordered_set<const ASR::StructType_t*> visited_struct_types_;
 
             public:
 
@@ -871,8 +872,16 @@ namespace LCompilers {
                 void visit_Program(const ASR::Program_t& x){
                     SymbolTable* current_scope_copy = current_scope;
                     current_scope = x.m_symtab;
+                    std::unordered_set<const ASR::StructType_t*> saved_struct_types;
+                    saved_struct_types.swap(this->visited_struct_types_);
                     BaseWalkVisitor::visit_Program(x);
+                    this->visited_struct_types_.swap(saved_struct_types);
                     current_scope = current_scope_copy;
+                }
+
+                void visit_StructType(const ASR::StructType_t& x) {
+                    if (!this->visited_struct_types_.insert(&x).second) return;
+                    BaseWalkVisitor<UpdateDependenciesVisitor>::visit_StructType(x);
                 }
 
                 void visit_Module(const ASR::Module_t& x) {

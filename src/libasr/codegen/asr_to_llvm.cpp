@@ -8789,7 +8789,10 @@ public:
                                     }
                                 }
                                 if (all_const && linear_offset != 0 && alias_target) {
-                                    llvm::Type* pointee_ty = alias_target->getType()->getPointerElementType();
+                                    llvm::Type* pointee_ty = llvm::isa<llvm::GlobalValue>(alias_target)
+                                        ? llvm::cast<llvm::GlobalValue>(alias_target)->getValueType()
+                                        : llvm_utils->get_type_from_ttype_t_util(
+                                              target_var->m_type, target_var->m_type_declaration, module.get());
                                     if (pointee_ty->isArrayTy()) {
                                         llvm::Constant* indices[] = {
                                             llvm::ConstantInt::get(context, llvm::APInt(32, 0)),
@@ -15798,6 +15801,10 @@ public:
             const ASR::array_index_t& idx = base_section->m_args[0];
             llvm::Value* one = llvm::ConstantInt::get(idx_type, 1);
             llvm::Value* zero = llvm::ConstantInt::get(idx_type, 0);
+            if (idx.m_step) {
+                visit_expr_wrapper(idx.m_step, true);
+                slice_step = builder->CreateSExtOrTrunc(tmp, idx_type);
+            }
             llvm::Value* slice_lb = base_lb;
             if (idx.m_left) {
                 visit_expr_wrapper(idx.m_left, true);
@@ -15808,20 +15815,20 @@ public:
                 visit_expr_wrapper(idx.m_right, true);
                 slice_ub = builder->CreateSExtOrTrunc(tmp, idx_type);
             }
-            if (idx.m_step) {
-                visit_expr_wrapper(idx.m_step, true);
-                slice_step = builder->CreateSExtOrTrunc(tmp, idx_type);
-            }
             if (idx.m_left) {
                 llvm::Value* start_off = builder->CreateMul(
                     builder->CreateSub(slice_lb, base_lb), base_stride);
                 base_data_ptr = builder->CreateGEP(struct_llvm_type, base_data_ptr, start_off);
             }
             if (idx.m_left || idx.m_right || idx.m_step) {
+                llvm::Value* step_pos = builder->CreateICmpSGT(slice_step, zero);
+                llvm::Value* step_is_neg = builder->CreateICmpSLT(slice_step, zero);
+                llvm::Value* empty_pos = builder->CreateAnd(step_pos, builder->CreateICmpSLT(slice_ub, slice_lb));
+                llvm::Value* empty_neg = builder->CreateAnd(step_is_neg, builder->CreateICmpSGT(slice_ub, slice_lb));
+                llvm::Value* is_empty = builder->CreateOr(empty_pos, empty_neg);
                 llvm::Value* span = builder->CreateSub(slice_ub, slice_lb);
                 llvm::Value* raw_len = builder->CreateAdd(builder->CreateSDiv(span, slice_step), one);
-                llvm::Value* neg = builder->CreateICmpSLT(raw_len, zero);
-                final_size = builder->CreateSelect(neg, zero, raw_len);
+                final_size = builder->CreateSelect(is_empty, zero, raw_len);
             }
         }
 

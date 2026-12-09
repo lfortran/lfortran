@@ -23,7 +23,14 @@ contains
     subroutine update_coeffs(n, c)
         integer, intent(in) :: n
         type(coeff_t), intent(inout) :: c(n)
-        associate(k1 => c(:)%k1, k2_sub => c(2:4)%k2)
+        associate(k1 => c(:)%k1, k2_sub => c(2:4)%k2, &
+                  k1_empty => c(4:3:2)%k1, k1_rev => c(4:1:-1)%k1, &
+                  k1_all_rev => c(::-1)%k1)
+            if (size(k1_empty) /= 0) error stop 6
+            if (size(k1_rev) /= 4) error stop 7
+            if (abs(k1_rev(1) - 4.0d0) > 1.0d-12) error stop 8
+            if (abs(k1_rev(4) - 1.0d0) > 1.0d-12) error stop 9
+            if (size(k1_all_rev) /= 0) error stop 10
             k1 = k1 + 10.0d0
             k2_sub = k2_sub + 2.0d0
         end associate

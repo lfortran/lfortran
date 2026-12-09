@@ -384,7 +384,12 @@ public:
         current_scope = current_scope_copy;
     }
 
-    void visit_StructType(const StructType_t& /*x*/) {}
+    std::unordered_set<const StructType_t*> visited_struct_types_;
+
+    void visit_StructType(const StructType_t& x) {
+        if (!visited_struct_types_.insert(&x).second) return;
+        BaseWalkVisitor<FixExternalSymbolsVisitor>::visit_StructType(x);
+    }
     /**
      * Searches for an enum containing a specific enumerator across all loaded
      * modules.  When multiple modules define an enum with the same name (e.g.

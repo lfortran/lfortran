@@ -9,6 +9,7 @@
 #include <libasr/pass/gpu_loop_utils.h>
 #include <libasr/pass/gpu_kernel_abi.h>
 #include <libasr/pass/gpu_offload_array_reduction.h>
+#include <unordered_map>
 #include <unordered_set>
 #include <libasr/pass/gpu_offload_rewrite.h>
 
@@ -98,7 +99,7 @@ private:
     std::vector<std::string> variable_dependencies;
 
     std::set<std::pair<uint64_t, std::string>> const_assigned;
-    std::unordered_set<const StructType_t*> visited_struct_types;
+    std::unordered_map<const SymbolTable*, std::unordered_set<const StructType_t*>> visited_struct_types;
 
     // checks whether we've visited any `Var`, which isn't a global `Variable`
     bool non_global_symbol_visited;
@@ -5233,7 +5234,7 @@ public:
     }
 
     void visit_StructType(const StructType_t& x) {
-        if (!visited_struct_types.insert(&x).second) {
+        if (!visited_struct_types[current_symtab].insert(&x).second) {
             return;
         }
         for (size_t i = 0; i < x.n_data_member_types; i++) {

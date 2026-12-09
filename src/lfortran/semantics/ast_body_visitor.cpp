@@ -9890,7 +9890,9 @@ public:
                                 offset = b.Div(offset, idl->m_increment);
                             }
                         }
-                        ASR::expr_t* rhs_idx = b.Add(b.i_t(1, ASRUtils::expr_type(offset)), offset);
+                        int idx_kind = ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(offset));
+                        ASR::expr_t* rhs_lb = b.ArrayLBound(tmp_rhs, 1, idx_kind);
+                        ASR::expr_t* rhs_idx = b.Add(rhs_lb, offset);
                         Vec<ASR::array_index_t> idx_args;
                         idx_args.reserve(al, 1);
                         ASR::array_index_t ai;

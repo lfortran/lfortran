@@ -2,6 +2,9 @@ program where_24
     implicit none
     real(8) :: wp2(4), Skw(4), sigma_sqd_w(4), mixt_frac(4), out_arr(4)
     real(8) :: w_1_n(4), w_2_n(4), mixt_frac_max_mag
+    real(8), target :: arr(5)
+    real(8), pointer :: p1(:), p2(:)
+    logical :: mask(4)
 
     ! Part 1: simple WHERE with sequential assignment + min(max(...))
     wp2 = [0.0d0, 1.0d0, 1.0d0, 1.0d0]
@@ -50,6 +53,20 @@ program where_24
     if (abs(w_1_n(1) - sqrt(0.88d0)) > 1.0d-12) error stop 10
     if (abs(w_1_n(3) - sqrt(0.88d0)) > 1.0d-12) error stop 11
     if (abs(w_2_n(3) + sqrt(0.88d0)) > 1.0d-12) error stop 12
+
+    ! Part 3: pointer aliasing inside WHERE must still preserve snapshot semantics
+    arr = [10.0d0, 2.0d0, -3.0d0, 4.0d0, 5.0d0]
+    p1 => arr(2:5)
+    p2 => arr(1:4)
+    mask = [.true., .true., .true., .true.]
+    where (mask)
+        p1 = max(p2, 0.0d0)
+    endwhere
+    if (abs(arr(1) - 10.0d0) > 1.0d-12) error stop 13
+    if (abs(arr(2) - 10.0d0) > 1.0d-12) error stop 14
+    if (abs(arr(3) - 2.0d0) > 1.0d-12) error stop 15
+    if (abs(arr(4) - 0.0d0) > 1.0d-12) error stop 16
+    if (abs(arr(5) - 4.0d0) > 1.0d-12) error stop 17
 
     print *, "ok"
 end program

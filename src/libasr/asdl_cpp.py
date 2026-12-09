@@ -589,8 +589,6 @@ class ASTWalkVisitorVisitor(ASDLVisitor):
         self.emit("    StructType& self() { return static_cast<StructType&>(*this); }")
         self.emit("public:")
         self.emit("    bool visit_compile_time_value = true;")
-        if mod.name == "ASR":
-            self.emit("    std::unordered_set<const StructType_t*> visited_struct_types_;")
         super(ASTWalkVisitorVisitor, self).visitModule(mod)
         self.emit("};")
 
@@ -607,8 +605,6 @@ class ASTWalkVisitorVisitor(ASDLVisitor):
 
     def make_visitor(self, name, fields):
         self.emit("void visit_%s(const %s_t &x) {" % (name, name), 1)
-        if name == "StructType":
-            self.emit("if (!visited_struct_types_.insert(&x).second) return;", 2)
         self.used = False
         have_body = False
         for field in fields:
@@ -675,7 +671,6 @@ class ASRPassWalkVisitorVisitor(ASDLVisitor):
         self.emit("    StructType& self() { return static_cast<StructType&>(*this); }")
         self.emit("public:")
         self.emit("    SymbolTable* current_scope=nullptr;")
-        self.emit("    std::unordered_set<const StructType_t*> visited_struct_types_;")
         self.emit("    void transform_stmts(ASR::stmt_t **&m_body, size_t &n_body) {")
         self.emit("    for (size_t i = 0; i < n_body; i++) {", 1)
         self.emit("        self().visit_stmt(*m_body[i]);", 1)
@@ -697,8 +692,6 @@ class ASRPassWalkVisitorVisitor(ASDLVisitor):
 
     def make_visitor(self, name, fields):
         self.emit("void visit_%s(const %s_t &x) {" % (name, name), 1)
-        if name == "StructType":
-            self.emit("if (!visited_struct_types_.insert(&x).second) return;", 2)
         is_symtab_present = False
         is_stmt_present = False
         symtab_field_name = ""
@@ -790,7 +783,6 @@ class CallReplacerOnExpressionsVisitor(ASDLVisitor):
         self.emit("    bool visit_expr_after_replacement=true;")
         self.emit("    ASR::expr_t** current_expr=nullptr;")
         self.emit("    SymbolTable* current_scope=nullptr;")
-        self.emit("    std::unordered_set<const StructType_t*> visited_struct_types_;")
         self.emit("")
         self.emit("    void call_replacer() {}")
         self.emit("    // An interned type holds only constants and is shared, so "
@@ -821,8 +813,6 @@ class CallReplacerOnExpressionsVisitor(ASDLVisitor):
 
     def make_visitor(self, name, fields):
         self.emit("void visit_%s(const %s_t &x) {" % (name, name), 1)
-        if name == "StructType":
-            self.emit("if (!visited_struct_types_.insert(&x).second) return;", 2)
         is_symtab_present = False
         is_stmt_present = False
         symtab_field_name = ""
@@ -4403,7 +4393,6 @@ HEAD_VISITOR = r"""#pragma once
 #include <cstring>
 #include <limits>
 #include <type_traits>
-#include <unordered_set>
 
 #include <libasr/alloc.h>
 #include <libasr/location.h>
