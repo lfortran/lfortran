@@ -3368,7 +3368,8 @@ namespace LCompilers {
     llvm::Value* LLVMUtils::declare_global_string(
         ASR::String_t* str, std::string initial_data, bool is_const, std::string name,
         llvm::GlobalValue::LinkageTypes linkage,
-        std::string data_name){
+        std::string data_name,
+        bool is_allocatable_or_pointer){
         if (data_name.empty()) {
             data_name = name + "_data";
         }
@@ -3383,68 +3384,68 @@ namespace LCompilers {
         llvm::Constant* len_constant = llvm::ConstantInt::get(context, llvm::APInt(64, len));
         llvm::Constant* string_constant;
         // setup global string constant (llvm array of i8)
-        switch(str->m_len_kind){
-            case ASR::DeferredLength:{
-                string_constant = llvm::ConstantPointerNull::get(character_type);
-                LCOMPILERS_ASSERT_MSG(
-                    initial_data.size() == 0,
-                    "Can't declare global-allocatable-string variable with initial value"
-                )
-                break;
-            }
-            case ASR::AssumedLength:
-            case ASR::ExpressionLength:{
-                if (str->m_len_kind == ASR::ExpressionLength) {
-                    LCOMPILERS_ASSERT_MSG(
-                        ASRUtils::is_value_constant(str->m_len),
-                        "Global variable should have constant-compile-time known length"
-                    );
-                }
-                int kind = checked_integer_cast<int>(str->m_kind);
-                // Type -> [len * kind x i8]
-                llvm::ArrayType *char_array_type = llvm::ArrayType::get(llvm::Type::getInt8Ty(context), len * kind);
-                // [len * kind x i8] c "DATA HERE"
-                llvm::Constant* const_data_as_array {};
-                {
-                    std::string initial_data_padded = std::string(initial_data);
-                    if (kind == 1) {
-                        initial_data_padded.resize(len, ' ');
-                        const_data_as_array = llvm::ConstantDataArray::getString(context, initial_data_padded, false);
-                    } else if (kind == 2 || kind == 4) {
-                        std::vector<uint8_t> bytes = LCompilers::utf8_to_unicode_bytes(initial_data_padded, kind);
-                        size_t orig_count = bytes.size() / kind;
-                        bytes.resize(len * kind, 0x00);
-                        // Pad remaining slots with space character (0x20)
-                        for (size_t idx = orig_count; idx < (size_t)len; ++idx) {
-                            bytes[idx * kind] = 0x20; // space
-                            for (int b = 1; b < kind; ++b) bytes[idx * kind + b] = 0x00;
-                        }
-                        const_data_as_array = llvm::ConstantDataArray::get(context, bytes);
-                    } else {
-                        initial_data_padded.resize(len * kind, ' ');
-                        const_data_as_array = llvm::ConstantDataArray::getString(context, initial_data_padded, false);
+        if (is_allocatable_or_pointer || str->m_len_kind == ASR::DeferredLength) {
+            string_constant = llvm::ConstantPointerNull::get(character_type);
+            LCOMPILERS_ASSERT_MSG(
+                initial_data.size() == 0,
+                "Can't declare global-allocatable-string variable with initial value"
+            )
+        } else {
+            switch(str->m_len_kind){
+                case ASR::AssumedLength:
+                case ASR::ExpressionLength:{
+                    if (str->m_len_kind == ASR::ExpressionLength) {
+                        LCOMPILERS_ASSERT_MSG(
+                            ASRUtils::is_value_constant(str->m_len),
+                            "Global variable should have constant-compile-time known length"
+                        );
                     }
+                    int kind = checked_integer_cast<int>(str->m_kind);
+                    // Type -> [len * kind x i8]
+                    llvm::ArrayType *char_array_type = llvm::ArrayType::get(llvm::Type::getInt8Ty(context), len * kind);
+                    // [len * kind x i8] c "DATA HERE"
+                    llvm::Constant* const_data_as_array {};
+                    {
+                        std::string initial_data_padded = std::string(initial_data);
+                        if (kind == 1) {
+                            initial_data_padded.resize(len, ' ');
+                            const_data_as_array = llvm::ConstantDataArray::getString(context, initial_data_padded, false);
+                        } else if (kind == 2 || kind == 4) {
+                            std::vector<uint8_t> bytes = LCompilers::utf8_to_unicode_bytes(initial_data_padded, kind);
+                            size_t orig_count = bytes.size() / kind;
+                            bytes.resize(len * kind, 0x00);
+                            // Pad remaining slots with space character (0x20)
+                            for (size_t idx = orig_count; idx < (size_t)len; ++idx) {
+                                bytes[idx * kind] = 0x20; // space
+                                for (int b = 1; b < kind; ++b) bytes[idx * kind + b] = 0x00;
+                            }
+                            const_data_as_array = llvm::ConstantDataArray::get(context, bytes);
+                        } else {
+                            initial_data_padded.resize(len * kind, ' ');
+                            const_data_as_array = llvm::ConstantDataArray::getString(context, initial_data_padded, false);
+                        }
+                    }
+                    // global [len * kind x i8] c "DATA HERE"
+                    llvm::GlobalVariable *global_string_as_array = new llvm::GlobalVariable(
+                        *module,
+                        char_array_type,
+                        is_const,
+                        linkage,
+                        const_data_as_array,
+                        data_name
+                    );
+                    llvm::Value *zero_const = llvm::ConstantInt::get(llvm::Type::getInt32Ty(context), 0);
+                    // i8* getelementptr inbounds ( global [len * kind x i8] c "DATA HERE", i32 0, i32 0)
+                    llvm::Constant *char_ptr = llvm::ConstantExpr::getInBoundsGetElementPtr(
+                        char_array_type,
+                        global_string_as_array,
+                        {zero_const, zero_const});
+                    string_constant = char_ptr;
+                    break;
                 }
-                // global [len * kind x i8] c "DATA HERE"
-                llvm::GlobalVariable *global_string_as_array = new llvm::GlobalVariable(
-                    *module,
-                    char_array_type,
-                    is_const,
-                    linkage,
-                    const_data_as_array,
-                    data_name
-                );
-                llvm::Value *zero_const = llvm::ConstantInt::get(llvm::Type::getInt32Ty(context), 0);
-                // i8* getelementptr inbounds ( global [len * kind x i8] c "DATA HERE", i32 0, i32 0)
-                llvm::Constant *char_ptr = llvm::ConstantExpr::getInBoundsGetElementPtr(
-                    char_array_type,
-                    global_string_as_array,
-                    {zero_const, zero_const});
-                string_constant = char_ptr;
-                break;
+                default:
+                    throw LCompilersException("Wrong physicalType for global string declaration");
             }
-            default:
-                throw LCompilersException("Wrong physicalType for global string declaration");
         }
         // Declare the global string based on its physical type
         switch(str->m_physical_type) {
