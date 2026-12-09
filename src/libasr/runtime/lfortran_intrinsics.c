@@ -22918,8 +22918,8 @@ static void namelist_read_impl(nml_reader_t *reader, int32_t *iostat, char *ioms
 
     if (!found_group) {
         internal_free(line_buf);
-        nml_read_error(iostat, iomsg, iomsg_len, 5010,
-            "Namelist group '%s' not found", group->group_name);
+        nml_read_error(iostat, iomsg, iomsg_len, -1,
+            "End of file: namelist group '%s' not found", group->group_name);
         return;
     }
 
