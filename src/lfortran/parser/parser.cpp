@@ -542,12 +542,20 @@ enum LineType {
     ContinuationTab, StatementTab, Include, Directive,
 };
 
+bool is_fixed_form_include(const unsigned char *pos)
+{
+    if (!str_compare_ci(pos, "include")) return false;
+    const unsigned char *p = pos + 7;
+    while (*p == ' ' || *p == '\t') p++;
+    return *p == '"' || *p == '\'';
+}
+
 // Determines the type of line in the fixed-form prescanner
 // `pos` points to the first character (column) of the line
 // The line ends with either `\n` or `\0`.  Only used for fixed-form
 LineType determine_line_type(const unsigned char *pos)
 {
-    int col=1;
+    int col = 1;
     if (*pos == '\n') {
         // Empty line => classified as comment
         return LineType::Comment;
@@ -560,47 +568,72 @@ LineType determine_line_type(const unsigned char *pos)
         // A preprocessor line marker is skipped like a comment line, so it
         // does not end a continued statement or character literal
         return LineType::Comment;
-    } else if (*pos == '\t') {
-        pos++;
-        // Skip any additional whitespace after the leading tab so that a
-        // line containing only whitespace is treated as a blank line
-        // rather than a (broken) statement.
-        const unsigned char *p = pos;
-        while (*p == ' ' || *p == '\t') p++;
-        if (*p == '\0') {
-            return LineType::EndOfFile;
-        } else if (*p == '\n' || (*p == '\r' && *(p+1) == '\n')) {
-            // Blank line (tab followed only by whitespace) => comment
-            return LineType::Comment;
-        } else if (*p == '!') {
-            // A tab in columns 1-6 skips to column 7, so this '!' is not
-            // in column 6. The line is a comment.
-            return LineType::Comment;
-        } else if (is_digit(*pos)) {
-            // A continuation line after a tab
-            return LineType::ContinuationTab;
-        } else if (str_compare_ci(p, "include")) {
-            const unsigned char *q = p + 7;
-            while (*q == ' ' || *q == '\t') q++;
-            if (*q == '"' || *q == '\'') {
-                return LineType::Include;
-            }
-            return LineType::StatementTab;
-        } else {
-            // A statement line after a tab
-            return LineType::StatementTab;
-        }
     } else {
         while (*pos == ' ') {
             pos++;
-            col+=1;
+            col += 1;
         }
-        if (*pos == '\n' || *pos == '\0' || (*pos == '\r' && *(pos+1) == '\n')
-	    || col > 72)
-	  return LineType::Comment;
+        if (col <= 6 && *pos == '\t') {
+            pos++;
+            // A tab in columns 1-6 advances to column 7 (fixed-form tab
+            // extension). Skip any additional whitespace after it so a line
+            // containing only whitespace (or a comment) is treated as a
+            // blank/comment line rather than a statement or continuation.
+            const unsigned char *p = pos;
+            int pcol = 7;
+            while (*p == ' ' || *p == '\t') {
+                p++;
+                pcol += 1;
+            }
+            if (*p == '\0') {
+                return LineType::EndOfFile;
+            } else if (*p == '\n' || (*p == '\r' && *(p+1) == '\n')
+                    || pcol > 72) {
+                return LineType::Comment;
+            } else if (*p == '!') {
+                // A tab in columns 1-6 skips to column 7, so this '!' is not
+                // in column 6. The line is a comment.
+                return LineType::Comment;
+            } else if (is_digit(*pos) && *pos != '0') {
+                // A continuation line after a tab (non-zero digit immediately
+                // following a tab in columns 1-6)
+                return LineType::ContinuationTab;
+            } else if (is_fixed_form_include(p)) {
+                return LineType::Include;
+            } else {
+                // A statement line after a tab
+                return LineType::StatementTab;
+            }
+        }
+        if (col >= 7) {
+            while (*pos == ' ' || *pos == '\t') {
+                pos++;
+                col += 1;
+            }
+        }
+        if (*pos == '\0') {
+            return LineType::EndOfFile;
+        }
+        if (*pos == '\n' || (*pos == '\r' && *(pos+1) == '\n')
+                || col > 72) {
+            return LineType::Comment;
+        }
         if (*pos == '!' && col != 6) return LineType::Comment;
         if (col == 6) {
             if (*pos == ' ' || *pos == '0') {
+                // Column 6 is '0' (initial line, not continuation). If
+                // columns 7-72 are blank or start with '!', treat as comment.
+                pos++;
+                col += 1;
+                while (*pos == ' ' || *pos == '\t') {
+                    pos++;
+                    col += 1;
+                }
+                if (*pos == '\0') return LineType::EndOfFile;
+                if (*pos == '\n' || (*pos == '\r' && *(pos+1) == '\n')
+                        || col > 72 || *pos == '!') {
+                    return LineType::Comment;
+                }
                 return LineType::Statement;
             } else {
                 return LineType::Continuation;
@@ -608,16 +641,9 @@ LineType determine_line_type(const unsigned char *pos)
         }
         if (col <= 6) {
             return LineType::LabeledStatement;
+        } else if (is_fixed_form_include(pos)) {
+            return LineType::Include;
         } else {
-            const unsigned char *p = pos;
-            while (*p == ' ' || *p == '\t') p++;
-            if (str_compare_ci(p, "include")) {
-                p += 7;
-                while (*p == ' ' || *p == '\t') p++;
-                if (*p == '"' || *p == '\'') {
-                    return LineType::Include;
-                }
-            }
             return LineType::Statement;
         }
     }
@@ -728,6 +754,7 @@ bool skip_to_continuation_text(const std::string &s, size_t &pos,
     if (lt == LineType::Continuation) {
         pos = next + 6;
     } else if (lt == LineType::ContinuationTab) {
+        while (s[next] == ' ') next++;
         pos = next + 2;
     } else {
         return false;
@@ -1234,7 +1261,8 @@ bool prescan_impl(std::string &out, const std::string &s, LocationManager &lm,
                     break;
                 }
                 case LineType::StatementTab : {
-                    // Copy from column 2
+                    // Skip leading spaces and the tab in columns 1-6
+                    while (s[pos] == ' ') pos++;
                     pos += 1;
                     lm.files.back().out_start.push_back(source_offset(out.size()));
                     lm.files.back().in_start.push_back(source_offset(pos));
@@ -1263,8 +1291,11 @@ bool prescan_impl(std::string &out, const std::string &s, LocationManager &lm,
                     break;
                 }
                 case LineType::ContinuationTab : {
-                    // Append from column 3 to previous line
-                    out = out.substr(0, out.size()-1); // Remove the last '\n'
+                    // Append from after `<spaces><tab><digit>` to previous line
+                    if (!out.empty() && out.back() == '\n') {
+                        out.pop_back(); // Remove the last '\n'
+                    }
+                    while (s[pos] == ' ') pos++;
                     pos += 2;
                     lm.files.back().out_start.push_back(source_offset(out.size()));
                     lm.files.back().in_start.push_back(source_offset(pos));
