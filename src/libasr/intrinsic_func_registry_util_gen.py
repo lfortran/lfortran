@@ -34,8 +34,10 @@ intrinsic_funcs_args = {
     ],
     "Trailz": [
         {
+            # Always a default integer, whatever the kind of the argument
+            # (F2018 16.9.109, 16.9.193).
             "args": [("int",)],
-            "ret_type_arg_idx": 0
+            "return": "int32"
         },
     ],
     "Spacing": [
@@ -64,8 +66,10 @@ intrinsic_funcs_args = {
     ],
     "Leadz": [
         {
+            # Always a default integer, whatever the kind of the argument
+            # (F2018 16.9.109, 16.9.193).
             "args": [("int",)],
-            "ret_type_arg_idx": 0
+            "return": "int32"
         },
     ],
     "ToLowerCase": [
