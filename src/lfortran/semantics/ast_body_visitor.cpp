@@ -14031,6 +14031,32 @@ public:
                 }
             }
 
+            std::string construct_name_lower = to_lower(x.m_construct_name);
+            if (construct_name_lower == "barrier"
+                    || construct_name_lower == "taskwait") {
+                Vec<ASR::omp_clause_t*> clauses = get_clauses(x);
+                Vec<ASR::stmt_t*> body;
+                body.reserve(al, 0);
+                ASR::omp_region_typeType region_type =
+                    construct_name_lower == "barrier"
+                        ? ASR::omp_region_typeType::Barrier
+                        : ASR::omp_region_typeType::Taskwait;
+                ASR::asr_t *region = ASR::make_OMPRegion_t(
+                    al, loc, region_type, clauses.p, clauses.n,
+                    body.p, body.n, ASR::exec_targetType::ExecAuto);
+                // Standalone directives have no body and no end directive:
+                // attach directly to the active OpenMP region body only when
+                // statements at this point belong to it; otherwise emit into
+                // the current statement list via `tmp`.
+                if ((all_blocks_nesting == 0 || pragma_in_block)
+                        && !do_in_pragma && !omp_region_body.empty()) {
+                    omp_region_body.push_back(ASRUtils::STMT(region));
+                } else {
+                    tmp = region;
+                }
+                return;
+            }
+
             if(all_blocks_nesting>0) pragma_in_block=true;
             if (to_lower(x.m_construct_name) == "parallel") {
                 pragma_nesting_level_2++;
@@ -14155,24 +14181,6 @@ public:
                 body.reserve(al, 0);
                 omp_region_body.push_back(ASRUtils::STMT(
                     ASR::make_OMPRegion_t(al, loc, ASR::omp_region_typeType::Critical, clauses.p, clauses.n, body.p, body.n, ASR::exec_targetType::ExecAuto)));
-            } else if (to_lower(x.m_construct_name) == "barrier") {
-                // pragma_nesting_level_2++;
-                Vec<ASR::omp_clause_t*> clauses;
-                clauses = get_clauses(x);
-                Vec<ASR::stmt_t*> body;
-                body.reserve(al, 0);
-                omp_region_body.push_back(ASRUtils::STMT(
-                    ASR::make_OMPRegion_t(al, loc, ASR::omp_region_typeType::Barrier, clauses.p, clauses.n, body.p, body.n, ASR::exec_targetType::ExecAuto)));
-                finish_omp_region(open_regions);
-            } else if (to_lower(x.m_construct_name) == "taskwait") {
-                // pragma_nesting_level_2++;
-                Vec<ASR::omp_clause_t*> clauses;
-                clauses = get_clauses(x);
-                Vec<ASR::stmt_t*> body;
-                body.reserve(al, 0);
-                omp_region_body.push_back(ASRUtils::STMT(
-                    ASR::make_OMPRegion_t(al, loc, ASR::omp_region_typeType::Taskwait, clauses.p, clauses.n, body.p, body.n, ASR::exec_targetType::ExecAuto)));
-                finish_omp_region(open_regions);
             } else if (to_lower(x.m_construct_name) == "flush" ||
                     LCompilers::startswith(to_lower(x.m_construct_name), "flush(")) {
                 std::string construct_name = to_lower(x.m_construct_name);

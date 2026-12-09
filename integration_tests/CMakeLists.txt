@@ -7166,6 +7166,7 @@ RUN(NAME openmp_127 LABELS gfortran llvm_omp GFORTRAN_ARGS -fopenmp)
 RUN(NAME openmp_128 LABELS gfortran llvm_omp GFORTRAN_ARGS -fopenmp)
 RUN(NAME openmp_129 LABELS gfortran llvm_omp
     EXTRAFILES modules_102_mod.f90 GFORTRAN_ARGS -fopenmp ISOLATE_MODULES) # !$omp lowering with user omp_lib.mod in module dir (#18037)
+RUN(NAME openmp_130 LABELS gfortran llvm_omp GFORTRAN_ARGS -fopenmp)
 RUN(NAME openmp_optional_end_1 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp)
 RUN(NAME openmp_clause_split_1 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp)
 RUN(NAME openmp_declare_simd_1 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp)
