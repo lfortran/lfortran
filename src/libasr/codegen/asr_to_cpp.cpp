@@ -10,6 +10,7 @@
 #include <libasr/string_utils.h>
 #include <libasr/pass/unused_functions.h>
 #include <libasr/pass/nested_vars.h>
+#include <libasr/pass/intrinsic_array_function_registry.h>
 
 
 namespace LCompilers {
@@ -76,12 +77,29 @@ public:
     std::map<std::string, std::map<std::string,
              std::map<size_t, std::string>>> eltypedims2arraytype;
 
+    struct LoweredSectionDim {
+        bool is_slice;
+        std::string start;
+        std::string step;
+        std::string extent;
+    };
+
+    struct LoweredArraySection {
+        std::string base_array;
+        std::vector<LoweredSectionDim> dims;
+        std::vector<std::string> extents;
+    };
+
     // While an elemental array expression is lowered one element at a
-    // time, the C++ expression of the linear (column-major) index of that
-    // element; empty otherwise.
-    std::string array_element_index;
-    // The temporary arrays that the statement being visited needs before it.
+    // time, the C++ expressions of the 0-based loop indices for each
+    // dimension (column-major, dimension 0 first); empty otherwise.
+    std::vector<std::string> array_element_indices;
+    // The temporary arrays and hoisted bounds that the statement being
+    // visited needs before it, and any copy-back loops needed after it.
     std::string array_temporaries;
+    std::string array_post_temporaries;
+    std::map<const ASR::ArraySection_t*, LoweredArraySection> lowered_sections;
+    bool in_subroutine_call = false;
     int64_t array_name_count = 0;
 
     ASRToCPPVisitor(diag::Diagnostics &diag, CompilerOptions &co,
@@ -217,27 +235,51 @@ public:
 
     std::string convert_procedure_actual(ASR::expr_t* actual, ASR::expr_t* dummy,
                                         const std::string& value) {
-        if (!ASR::is_a<ASR::Var_t>(*actual)
-                || !ASR::is_a<ASR::Function_t>(
+        if (ASR::is_a<ASR::Var_t>(*actual)
+                && ASR::is_a<ASR::Function_t>(
                     *ASRUtils::symbol_get_past_external(
                         ASR::down_cast<ASR::Var_t>(actual)->m_v))
-                || !ASR::is_a<ASR::Var_t>(*dummy)) {
+                && ASR::is_a<ASR::Var_t>(*dummy)) {
+            ASR::symbol_t* symbol = ASRUtils::symbol_get_past_external(
+                ASR::down_cast<ASR::Var_t>(dummy)->m_v);
+            if (ASR::is_a<ASR::Variable_t>(*symbol)) {
+                ASR::Function_t* iface = get_dummy_procedure_interface(
+                    ASR::down_cast<ASR::Variable_t>(symbol));
+                if (iface && ASRUtils::get_FunctionType(*iface)->m_abi == ASR::abiType::Source) {
+                    std::string args = current_scope->get_unique_name("args");
+                    // The actual's emitted name may come from an enclosing scope.
+                    if (args == value) {
+                        args = current_scope->get_unique_name(args + "_");
+                    }
+                    // Delay specialization of array templates until the callback is invoked.
+                    return "[](auto&&... " + args + ") -> decltype(auto) { return "
+                        + value + "(" + args + "...); }";
+                }
+            }
             return value;
         }
-        ASR::symbol_t* symbol = ASRUtils::symbol_get_past_external(
-            ASR::down_cast<ASR::Var_t>(dummy)->m_v);
-        if (ASR::is_a<ASR::Variable_t>(*symbol)) {
-            ASR::Function_t* iface = get_dummy_procedure_interface(
-                ASR::down_cast<ASR::Variable_t>(symbol));
-            if (iface && ASRUtils::get_FunctionType(*iface)->m_abi == ASR::abiType::Source) {
-                std::string args = current_scope->get_unique_name("args");
-                // The actual's emitted name may come from an enclosing scope.
-                if (args == value) {
-                    args = current_scope->get_unique_name(args + "_");
+        ASR::expr_t *unwrapped = unwrap_array_physical_cast(actual);
+        if (ASR::is_a<ASR::ArraySection_t>(*unwrapped) && ASR::is_a<ASR::Var_t>(*dummy)) {
+            ASR::symbol_t *symbol = ASRUtils::symbol_get_past_external(
+                ASR::down_cast<ASR::Var_t>(dummy)->m_v);
+            if (ASR::is_a<ASR::Variable_t>(*symbol)) {
+                ASR::Variable_t *param = ASR::down_cast<ASR::Variable_t>(symbol);
+                if (param->m_intent != ASRUtils::intent_in) {
+                    if (!in_subroutine_call) {
+                        throw CodeGenError("passing an array section to a non-INTENT(IN) "
+                            "argument of a function is not supported by the C++ backend yet",
+                            actual->base.loc);
+                    }
+                    if (!is_assignable_array_section(unwrapped)) {
+                        throw CodeGenError("passing this array section to a non-INTENT(IN) "
+                            "argument is not supported by the C++ backend yet",
+                            actual->base.loc);
+                    }
+                    ASR::ArraySection_t *sec = ASR::down_cast<ASR::ArraySection_t>(unwrapped);
+                    LoweredArraySection lowered = get_lowered_section(sec);
+                    std::string indent(indentation_level*indentation_spaces, ' ');
+                    array_post_temporaries += copy_descriptor_to_section(lowered, value, indent);
                 }
-                // Delay specialization of array templates until the callback is invoked.
-                return "[](auto&&... " + args + ") -> decltype(auto) { return "
-                    + value + "(" + args + "...); }";
             }
         }
         return value;
@@ -750,8 +792,48 @@ Kokkos::View<T*> from_std_vector(const std::vector<T> &v)
             || ASR::is_a<ASR::ArrayConstructor_t>(*u);
     }
 
+    static bool is_scalar_integer(ASR::expr_t *x) {
+        ASR::ttype_t *t = ASRUtils::expr_type(x);
+        return !ASRUtils::is_array(t) && ASRUtils::is_integer(*t);
+    }
+
+    bool is_supported_array_section(ASR::ArraySection_t *sec) {
+        if (!is_descriptor_array(sec->m_type)
+                || !is_elemental_array_expr(sec->m_v)) {
+            return false;
+        }
+        size_t slice_dims = 0;
+        for (size_t i = 0; i < sec->n_args; i++) {
+            const ASR::array_index_t &idx = sec->m_args[i];
+            if (idx.m_left == nullptr && idx.m_step == nullptr) {
+                if (idx.m_right == nullptr || !is_scalar_integer(idx.m_right)) {
+                    return false;
+                }
+            } else {
+                if ((idx.m_left && !is_scalar_integer(idx.m_left))
+                        || (idx.m_right && !is_scalar_integer(idx.m_right))
+                        || (idx.m_step && !is_scalar_integer(idx.m_step))) {
+                    return false;
+                }
+                slice_dims++;
+            }
+        }
+        size_t expected_rank = ASRUtils::extract_n_dims_from_ttype(sec->m_type);
+        return slice_dims > 0 && slice_dims == expected_rank;
+    }
+
+    bool is_assignable_array_section(ASR::expr_t *x) {
+        x = unwrap_array_physical_cast(x);
+        if (!ASR::is_a<ASR::ArraySection_t>(*x)) {
+            return false;
+        }
+        ASR::ArraySection_t *sec = ASR::down_cast<ASR::ArraySection_t>(x);
+        return is_whole_array_var(sec->m_v) && is_supported_array_section(sec);
+    }
+
     // Whether `x` is an array expression whose elements can be computed one
-    // at a time from the elements of whole arrays and broadcast scalars.
+    // at a time from the elements of whole arrays, array sections, and
+    // broadcast scalars.
     bool is_elemental_array_expr(ASR::expr_t *x) {
         if (!is_descriptor_array(ASRUtils::expr_type(x))) {
             return false;
@@ -760,6 +842,7 @@ Kokkos::View<T*> from_std_vector(const std::vector<T> &v)
                 && !ASR::is_a<ASR::ArrayPhysicalCast_t>(*x)
                 && !ASR::is_a<ASR::ArrayConstant_t>(*x)
                 && !ASR::is_a<ASR::ArrayConstructor_t>(*x)
+                && !ASR::is_a<ASR::ArraySection_t>(*x)
                 && ASRUtils::expr_value(x)) {
             // --fast lowers the compile-time value instead.
             return is_elemental_array_expr(ASRUtils::expr_value(x));
@@ -771,6 +854,8 @@ Kokkos::View<T*> from_std_vector(const std::vector<T> &v)
             case ASR::exprType::ArrayConstant:
             case ASR::exprType::ArrayConstructor:
                 return ASRUtils::extract_n_dims_from_ttype(ASRUtils::expr_type(x)) == 1;
+            case ASR::exprType::ArraySection:
+                return is_supported_array_section(ASR::down_cast<ASR::ArraySection_t>(x));
             case ASR::exprType::ArrayPhysicalCast: {
                 ASR::ArrayPhysicalCast_t *cast = ASR::down_cast<ASR::ArrayPhysicalCast_t>(x);
                 return cast->m_new != ASR::array_physical_typeType::SIMDArray
@@ -827,61 +912,370 @@ Kokkos::View<T*> from_std_vector(const std::vector<T> &v)
             *ASRUtils::symbol_get_past_external(ASR::down_cast<ASR::Var_t>(x)->m_v));
     }
 
-    // A whole array that the elemental array expression `x` refers to.
-    ASR::expr_t *find_array_variable(ASR::expr_t *x) {
+    // Linearizes 0-based column-major indices into the flat Kokkos::View of
+    // descriptor `array`.
+    static std::string linear_array_index(const std::string &array,
+            const std::vector<std::string> &indices) {
+        LCOMPILERS_ASSERT(!indices.empty());
+        std::string linear = indices.back();
+        for (size_t i = indices.size() - 1; i > 0; i--) {
+            linear = "(" + indices[i - 1] + ") + " + array + "->dims["
+                + std::to_string(i - 1) + "].length * (" + linear + ")";
+        }
+        return linear;
+    }
+
+    // Builds nested column-major loops (outermost dimension first, dimension 0
+    // innermost) over `extents`, invoking `emit_body(loop_vars, body_indent)`
+    // at the innermost level.
+    template <typename BodyFn>
+    std::string emit_elemental_loops(const std::vector<std::string> &extents,
+            const std::string &indent, BodyFn emit_body) {
+        size_t rank = extents.size();
+        LCOMPILERS_ASSERT(rank > 0);
+        std::vector<std::string> loop_vars(rank);
+        for (size_t d = 0; d < rank; d++) {
+            loop_vars[d] = new_array_name("i");
+        }
+        std::string out;
+        std::string cur_indent = indent;
+        for (size_t d = rank; d > 0; d--) {
+            const std::string &v = loop_vars[d - 1];
+            out += cur_indent + "for (int64_t " + v + " = 0; " + v + " < "
+                + extents[d - 1] + "; " + v + "++) {\n";
+            cur_indent += std::string(indentation_spaces, ' ');
+        }
+        out += emit_body(loop_vars, cur_indent);
+        for (size_t d = 0; d < rank; d++) {
+            cur_indent.erase(cur_indent.size() - indentation_spaces);
+            out += cur_indent + "}\n";
+        }
+        return out;
+    }
+
+    // Evaluates a scalar integer section bound/stride/subscript outside any
+    // elemental loop. Literal integer constants are returned directly; all
+    // other expressions are hoisted into a `const int64_t` temporary in
+    // `array_temporaries` so they are evaluated once before the loop.
+    std::string hoist_section_index(ASR::expr_t *e, const std::string &kind,
+            bool &is_const, int64_t &const_val) {
+        is_const = false;
+        const_val = 0;
+        if (ASR::is_a<ASR::IntegerConstant_t>(*e)) {
+            const_val = ASR::down_cast<ASR::IntegerConstant_t>(e)->m_n;
+            is_const = true;
+            return std::to_string(const_val);
+        }
+        if (ASR::is_a<ASR::IntegerUnaryMinus_t>(*e)) {
+            ASR::IntegerUnaryMinus_t *u = ASR::down_cast<ASR::IntegerUnaryMinus_t>(e);
+            if (ASR::is_a<ASR::IntegerConstant_t>(*u->m_arg)) {
+                const_val = -ASR::down_cast<ASR::IntegerConstant_t>(u->m_arg)->m_n;
+                is_const = true;
+                return std::to_string(const_val);
+            }
+        }
+        visit_expr(*e);
+        std::string expr_src = src;
+        std::string indent(indentation_level*indentation_spaces, ' ');
+        std::string name = new_array_name(kind);
+        array_temporaries += indent + "const int64_t " + name + " = " + expr_src + ";\n";
+        return name;
+    }
+
+    // Lowers `sec`'s base array and all subscript bounds/strides/scalar
+    // indices once per statement, caching the result in `lowered_sections`.
+    LoweredArraySection get_lowered_section(const ASR::ArraySection_t *sec) {
+        auto it = lowered_sections.find(sec);
+        if (it != lowered_sections.end()) {
+            return it->second;
+        }
+        std::vector<std::string> saved_indices = std::move(array_element_indices);
+        array_element_indices.clear();
+
+        LoweredArraySection lowered;
+        visit_expr(*sec->m_v);
+        lowered.base_array = src;
+        std::string indent(indentation_level*indentation_spaces, ' ');
+
+        for (size_t d = 0; d < sec->n_args; d++) {
+            const ASR::array_index_t &idx = sec->m_args[d];
+            LoweredSectionDim dim;
+            if (idx.m_left == nullptr && idx.m_step == nullptr) {
+                dim.is_slice = false;
+                bool is_c = false;
+                int64_t c_val = 0;
+                dim.start = hoist_section_index(idx.m_right, "idx", is_c, c_val);
+                lowered.dims.push_back(dim);
+                continue;
+            }
+            dim.is_slice = true;
+            bool start_const = false, end_const = false, step_const = false;
+            int64_t start_val = 0, end_val = 0, step_val = 1;
+            std::string dim_desc = lowered.base_array + "->dims[" + std::to_string(d) + "]";
+
+            if (idx.m_left) {
+                dim.start = hoist_section_index(idx.m_left, "start", start_const, start_val);
+            } else {
+                std::string name = new_array_name("start");
+                array_temporaries += indent + "const int64_t " + name + " = "
+                    + dim_desc + ".lower_bound;\n";
+                dim.start = name;
+            }
+
+            std::string end_str;
+            if (idx.m_right) {
+                end_str = hoist_section_index(idx.m_right, "end", end_const, end_val);
+            } else {
+                std::string name = new_array_name("end");
+                array_temporaries += indent + "const int64_t " + name + " = "
+                    + dim_desc + ".lower_bound + " + dim_desc + ".length - 1;\n";
+                end_str = name;
+            }
+
+            if (idx.m_step) {
+                dim.step = hoist_section_index(idx.m_step, "step", step_const, step_val);
+            } else {
+                step_const = true;
+                step_val = 1;
+                dim.step = "1";
+            }
+
+            if (start_const && end_const && step_const && step_val != 0) {
+                int64_t ext = 0;
+                if (step_val > 0) {
+                    ext = end_val >= start_val ? (end_val - start_val) / step_val + 1 : 0;
+                } else {
+                    ext = start_val >= end_val ? (start_val - end_val) / (-step_val) + 1 : 0;
+                }
+                dim.extent = std::to_string(ext);
+            } else {
+                std::string ext_name = new_array_name("ext");
+                std::string ext_expr;
+                if (step_const && step_val == 1) {
+                    ext_expr = "(" + end_str + " >= " + dim.start
+                        + " ? (" + end_str + ") - (" + dim.start + ") + 1 : 0)";
+                } else if (step_const && step_val == -1) {
+                    ext_expr = "(" + dim.start + " >= " + end_str
+                        + " ? (" + dim.start + ") - (" + end_str + ") + 1 : 0)";
+                } else if (step_const && step_val > 1) {
+                    ext_expr = "(" + end_str + " >= " + dim.start
+                        + " ? ((" + end_str + ") - (" + dim.start + ")) / "
+                        + std::to_string(step_val) + " + 1 : 0)";
+                } else if (step_const && step_val < -1) {
+                    ext_expr = "(" + dim.start + " >= " + end_str
+                        + " ? ((" + dim.start + ") - (" + end_str + ")) / "
+                        + std::to_string(-step_val) + " + 1 : 0)";
+                } else {
+                    ext_expr = "((" + dim.step + ") > 0 ? ((" + end_str + ") >= (" + dim.start
+                        + ") ? ((" + end_str + ") - (" + dim.start + ")) / (" + dim.step
+                        + ") + 1 : 0) : ((" + dim.start + ") >= (" + end_str
+                        + ") ? ((" + dim.start + ") - (" + end_str + ")) / (-(" + dim.step
+                        + ")) + 1 : 0))";
+                }
+                array_temporaries += indent + "const int64_t " + ext_name
+                    + " = " + ext_expr + ";\n";
+                dim.extent = ext_name;
+            }
+            lowered.extents.push_back(dim.extent);
+            lowered.dims.push_back(dim);
+        }
+
+        array_element_indices = std::move(saved_indices);
+        lowered_sections[sec] = lowered;
+        return lowered;
+    }
+
+    // C++ lvalue expression for the element of `sec` at 0-based section loop
+    // indices `sec_indices`.
+    static std::string section_element_expr(const LoweredArraySection &sec,
+            const std::vector<std::string> &sec_indices) {
+        std::vector<std::string> base_zero_indices;
+        base_zero_indices.reserve(sec.dims.size());
+        size_t k = 0;
+        for (size_t d = 0; d < sec.dims.size(); d++) {
+            const LoweredSectionDim &dim = sec.dims[d];
+            std::string lb = sec.base_array + "->dims[" + std::to_string(d) + "].lower_bound";
+            std::string f_idx;
+            if (!dim.is_slice) {
+                f_idx = dim.start;
+            } else {
+                const std::string &loop_i = sec_indices[k++];
+                if (dim.step == "1") {
+                    f_idx = "(" + dim.start + ") + " + loop_i;
+                } else if (dim.step == "-1") {
+                    f_idx = "(" + dim.start + ") - " + loop_i;
+                } else {
+                    f_idx = "(" + dim.start + ") + " + loop_i + " * (" + dim.step + ")";
+                }
+            }
+            base_zero_indices.push_back("(" + f_idx + ") - " + lb);
+        }
+        LCOMPILERS_ASSERT(k == sec_indices.size());
+        return sec.base_array + "->data->operator[]("
+            + linear_array_index(sec.base_array, base_zero_indices) + ")";
+    }
+
+    // Finds a Var or ArraySection inside `x` that has the same shape as `x`.
+    // When `allow_broadcast_shape` is false, skips ArrayBroadcast::m_shape so
+    // direct array operands are preferred over Shape(...) arguments.
+    ASR::expr_t *find_array_shape_source(ASR::expr_t *x,
+            bool allow_broadcast_shape = false) {
         if (!ASRUtils::is_array(ASRUtils::expr_type(x))) {
             return nullptr;
         }
         switch (x->type) {
             case ASR::exprType::Var:
+            case ASR::exprType::ArraySection:
                 return x;
             case ASR::exprType::ArrayPhysicalCast: {
                 ASR::ArrayPhysicalCast_t *cast = ASR::down_cast<ASR::ArrayPhysicalCast_t>(x);
                 return cast->m_new != ASR::array_physical_typeType::SIMDArray
-                    ? find_array_variable(cast->m_arg) : nullptr;
+                    ? find_array_shape_source(cast->m_arg, allow_broadcast_shape) : nullptr;
+            }
+            case ASR::exprType::ArrayBroadcast: {
+                if (!allow_broadcast_shape) {
+                    return nullptr;
+                }
+                ASR::ArrayBroadcast_t *bcast = ASR::down_cast<ASR::ArrayBroadcast_t>(x);
+                if (bcast->m_shape
+                        && ASR::is_a<ASR::IntrinsicArrayFunction_t>(*bcast->m_shape)) {
+                    ASR::IntrinsicArrayFunction_t *fn =
+                        ASR::down_cast<ASR::IntrinsicArrayFunction_t>(bcast->m_shape);
+                    if (fn->m_arr_intrinsic_id ==
+                            static_cast<int64_t>(ASRUtils::IntrinsicArrayFunctions::Shape)
+                            && fn->n_args == 1) {
+                        return find_array_shape_source(fn->m_args[0], true);
+                    }
+                }
+                return nullptr;
             }
             case ASR::exprType::IntegerBinOp: {
                 ASR::IntegerBinOp_t *op = ASR::down_cast<ASR::IntegerBinOp_t>(x);
-                ASR::expr_t *left = find_array_variable(op->m_left);
-                return left ? left : find_array_variable(op->m_right);
+                ASR::expr_t *left = find_array_shape_source(op->m_left, allow_broadcast_shape);
+                return left ? left : find_array_shape_source(op->m_right, allow_broadcast_shape);
             }
             case ASR::exprType::RealBinOp: {
                 ASR::RealBinOp_t *op = ASR::down_cast<ASR::RealBinOp_t>(x);
-                ASR::expr_t *left = find_array_variable(op->m_left);
-                return left ? left : find_array_variable(op->m_right);
+                ASR::expr_t *left = find_array_shape_source(op->m_left, allow_broadcast_shape);
+                return left ? left : find_array_shape_source(op->m_right, allow_broadcast_shape);
             }
             case ASR::exprType::ComplexBinOp: {
                 ASR::ComplexBinOp_t *op = ASR::down_cast<ASR::ComplexBinOp_t>(x);
-                ASR::expr_t *left = find_array_variable(op->m_left);
-                return left ? left : find_array_variable(op->m_right);
+                ASR::expr_t *left = find_array_shape_source(op->m_left, allow_broadcast_shape);
+                return left ? left : find_array_shape_source(op->m_right, allow_broadcast_shape);
             }
             case ASR::exprType::IntegerUnaryMinus:
-                return find_array_variable(
-                    ASR::down_cast<ASR::IntegerUnaryMinus_t>(x)->m_arg);
+                return find_array_shape_source(
+                    ASR::down_cast<ASR::IntegerUnaryMinus_t>(x)->m_arg, allow_broadcast_shape);
             case ASR::exprType::RealUnaryMinus:
-                return find_array_variable(
-                    ASR::down_cast<ASR::RealUnaryMinus_t>(x)->m_arg);
+                return find_array_shape_source(
+                    ASR::down_cast<ASR::RealUnaryMinus_t>(x)->m_arg, allow_broadcast_shape);
             case ASR::exprType::ComplexUnaryMinus:
-                return find_array_variable(
-                    ASR::down_cast<ASR::ComplexUnaryMinus_t>(x)->m_arg);
+                return find_array_shape_source(
+                    ASR::down_cast<ASR::ComplexUnaryMinus_t>(x)->m_arg, allow_broadcast_shape);
             case ASR::exprType::Cast:
-                return find_array_variable(ASR::down_cast<ASR::Cast_t>(x)->m_arg);
+                return find_array_shape_source(
+                    ASR::down_cast<ASR::Cast_t>(x)->m_arg, allow_broadcast_shape);
             default:
                 return nullptr;
         }
     }
 
+    // Whether writing elements of `target_sym` in a loop could corrupt reads
+    // of `x` (self-overlap / aliasing).
+    static bool rhs_aliases_array_target(ASR::symbol_t *target_sym, ASR::expr_t *x,
+            bool target_is_section) {
+        if (!target_sym || !ASRUtils::is_array(ASRUtils::expr_type(x))) {
+            return false;
+        }
+        switch (x->type) {
+            case ASR::exprType::Var: {
+                if (!target_is_section) {
+                    return false;
+                }
+                ASR::symbol_t *sym = ASRUtils::symbol_get_past_external(
+                    ASR::down_cast<ASR::Var_t>(x)->m_v);
+                return sym == target_sym;
+            }
+            case ASR::exprType::ArraySection: {
+                ASR::ArraySection_t *sec = ASR::down_cast<ASR::ArraySection_t>(x);
+                ASR::expr_t *base = unwrap_array_physical_cast(sec->m_v);
+                if (ASR::is_a<ASR::Var_t>(*base)) {
+                    ASR::symbol_t *sym = ASRUtils::symbol_get_past_external(
+                        ASR::down_cast<ASR::Var_t>(base)->m_v);
+                    return sym == target_sym;
+                }
+                return rhs_aliases_array_target(target_sym, base, true);
+            }
+            case ASR::exprType::ArrayPhysicalCast:
+                return rhs_aliases_array_target(target_sym,
+                    ASR::down_cast<ASR::ArrayPhysicalCast_t>(x)->m_arg, target_is_section);
+            case ASR::exprType::ArrayBroadcast:
+                return false;
+            case ASR::exprType::IntegerBinOp: {
+                ASR::IntegerBinOp_t *op = ASR::down_cast<ASR::IntegerBinOp_t>(x);
+                return rhs_aliases_array_target(target_sym, op->m_left, target_is_section)
+                    || rhs_aliases_array_target(target_sym, op->m_right, target_is_section);
+            }
+            case ASR::exprType::RealBinOp: {
+                ASR::RealBinOp_t *op = ASR::down_cast<ASR::RealBinOp_t>(x);
+                return rhs_aliases_array_target(target_sym, op->m_left, target_is_section)
+                    || rhs_aliases_array_target(target_sym, op->m_right, target_is_section);
+            }
+            case ASR::exprType::ComplexBinOp: {
+                ASR::ComplexBinOp_t *op = ASR::down_cast<ASR::ComplexBinOp_t>(x);
+                return rhs_aliases_array_target(target_sym, op->m_left, target_is_section)
+                    || rhs_aliases_array_target(target_sym, op->m_right, target_is_section);
+            }
+            case ASR::exprType::IntegerUnaryMinus:
+                return rhs_aliases_array_target(target_sym,
+                    ASR::down_cast<ASR::IntegerUnaryMinus_t>(x)->m_arg, target_is_section);
+            case ASR::exprType::RealUnaryMinus:
+                return rhs_aliases_array_target(target_sym,
+                    ASR::down_cast<ASR::RealUnaryMinus_t>(x)->m_arg, target_is_section);
+            case ASR::exprType::ComplexUnaryMinus:
+                return rhs_aliases_array_target(target_sym,
+                    ASR::down_cast<ASR::ComplexUnaryMinus_t>(x)->m_arg, target_is_section);
+            case ASR::exprType::Cast:
+                return rhs_aliases_array_target(target_sym,
+                    ASR::down_cast<ASR::Cast_t>(x)->m_arg, target_is_section);
+            default:
+                return false;
+        }
+    }
+
     // The extents of the elemental array expression `x`: the constant ones
-    // of its type, otherwise those of a whole array that it refers to.
+    // of its type, otherwise those of a whole array or array section it
+    // refers to.
     std::vector<std::string> elemental_extents(ASR::expr_t *x) {
         ASR::dimension_t *m_dims = nullptr;
         size_t n_dims = ASRUtils::extract_dimensions_from_ttype(
             ASRUtils::expr_type(x), m_dims);
-        ASR::expr_t *array = find_array_variable(x);
+        bool needs_source = false;
+        for (size_t i = 0; i < n_dims; i++) {
+            int64_t length = 0;
+            if (!(m_dims[i].m_length && ASRUtils::extract_value(
+                    ASRUtils::expr_value(m_dims[i].m_length), length))) {
+                needs_source = true;
+                break;
+            }
+        }
+        ASR::expr_t *source = nullptr;
         std::string array_name;
-        if (array) {
-            visit_expr(*array);
-            array_name = src;
+        std::vector<std::string> section_extents;
+        if (needs_source) {
+            source = find_array_shape_source(x, false);
+            if (!source) {
+                source = find_array_shape_source(x, true);
+            }
+            if (source && ASR::is_a<ASR::ArraySection_t>(*source)) {
+                LoweredArraySection lowered = get_lowered_section(
+                    ASR::down_cast<ASR::ArraySection_t>(source));
+                section_extents = std::move(lowered.extents);
+            } else if (source) {
+                visit_expr(*source);
+                array_name = src;
+            }
         }
         std::vector<std::string> extents;
         for (size_t i = 0; i < n_dims; i++) {
@@ -889,7 +1283,9 @@ Kokkos::View<T*> from_std_vector(const std::vector<T> &v)
             if (m_dims[i].m_length && ASRUtils::extract_value(
                     ASRUtils::expr_value(m_dims[i].m_length), length)) {
                 extents.push_back(std::to_string(length));
-            } else if (array) {
+            } else if (i < section_extents.size()) {
+                extents.push_back(section_extents[i]);
+            } else if (!array_name.empty()) {
                 extents.push_back(array_name + "->dims[" + std::to_string(i)
                     + "].length");
             } else if (m_dims[i].m_length) {
@@ -904,6 +1300,7 @@ Kokkos::View<T*> from_std_vector(const std::vector<T> &v)
     }
 
     static std::string product(const std::vector<std::string> &factors) {
+        if (factors.empty()) return "1";
         std::string out;
         for (size_t i = 0; i < factors.size(); i++) {
             if (i > 0) out += "*";
@@ -913,12 +1310,13 @@ Kokkos::View<T*> from_std_vector(const std::vector<T> &v)
     }
 
     // The C++ expression of the element of the elemental array expression
-    // `x` at the linear index `index`.
-    std::string array_element(ASR::expr_t *x, const std::string &index) {
-        std::string saved_index = array_element_index;
-        array_element_index = index;
+    // `x` at the 0-based multi-dimensional indices `indices`.
+    std::string array_element(ASR::expr_t *x,
+            const std::vector<std::string> &indices) {
+        std::vector<std::string> saved_indices = std::move(array_element_indices);
+        array_element_indices = indices;
         visit_expr(*x);
-        array_element_index = saved_index;
+        array_element_indices = std::move(saved_indices);
         return src;
     }
 
@@ -952,53 +1350,105 @@ Kokkos::View<T*> from_std_vector(const std::vector<T> &v)
         return name;
     }
 
-    // A loop that assigns the elements of the elemental array expression `x`
+    // Loops that assign the elements of the elemental array expression `x`
     // to those of the array descriptor `target`.
     std::string assign_array_elements(const std::string &target, ASR::expr_t *x,
             const std::vector<std::string> &extents, const std::string &indent) {
-        std::string i = new_array_name("i");
-        return indent + "for (int64_t " + i + " = 0; " + i + " < "
-            + product(extents) + "; " + i + "++) {\n"
-            + indent + std::string(indentation_spaces, ' ') + target
-            + "->data->operator[](" + i + ") = " + array_element(x, i) + ";\n"
-            + indent + "}\n";
+        return emit_elemental_loops(extents, indent,
+            [&](const std::vector<std::string> &vars, const std::string &body_indent) {
+                return body_indent + target + "->data->operator[]("
+                    + linear_array_index(target, vars) + ") = "
+                    + array_element(x, vars) + ";\n";
+            });
     }
 
-    // A loop that prints the elements of the elemental array expression `x`,
-    // separated by `sep`.
+    // Loops that assign the elements of the elemental array expression `x`
+    // to the lowered array section `target`.
+    std::string assign_section_elements(const LoweredArraySection &target,
+            ASR::expr_t *x, const std::string &indent) {
+        return emit_elemental_loops(target.extents, indent,
+            [&](const std::vector<std::string> &vars, const std::string &body_indent) {
+                return body_indent + section_element_expr(target, vars) + " = "
+                    + array_element(x, vars) + ";\n";
+            });
+    }
+
+    // Loops that copy the elements of temporary descriptor `source` into
+    // whole descriptor `target`.
+    std::string copy_descriptor_to_descriptor(const std::string &target,
+            const std::string &source, const std::vector<std::string> &extents,
+            const std::string &indent) {
+        return emit_elemental_loops(extents, indent,
+            [&](const std::vector<std::string> &vars, const std::string &body_indent) {
+                return body_indent + target + "->data->operator[]("
+                    + linear_array_index(target, vars) + ") = "
+                    + source + "->data->operator[]("
+                    + linear_array_index(source, vars) + ");\n";
+            });
+    }
+
+    // Loops that copy the elements of temporary descriptor `source` into
+    // lowered array section `target`.
+    std::string copy_descriptor_to_section(const LoweredArraySection &target,
+            const std::string &source, const std::string &indent) {
+        return emit_elemental_loops(target.extents, indent,
+            [&](const std::vector<std::string> &vars, const std::string &body_indent) {
+                return body_indent + section_element_expr(target, vars) + " = "
+                    + source + "->data->operator[]("
+                    + linear_array_index(source, vars) + ");\n";
+            });
+    }
+
+    // Loops that print the elements of the elemental array expression `x`
+    // in column-major order, separated by `sep`.
     std::string print_array_elements(ASR::expr_t *x, const std::string &sep,
             const std::string &indent) {
-        std::string i = new_array_name("i");
-        std::string size;
-        std::string elem;
         if (is_array_value(x)) {
             visit_expr(*x);
             std::string arr = src;
-            size = arr + "->dims[0].length";
-            elem = arr + "->data->operator[](" + i + ")";
-        } else {
-            size = product(elemental_extents(x));
-            elem = array_element(x, i);
+            std::string size = arr + "->dims[0].length";
+            std::string i = new_array_name("i");
+            std::string indent1 = indent + std::string(indentation_spaces, ' ');
+            return indent + "for (int64_t " + i + " = 0; " + i + " < " + size
+                + "; " + i + "++) {\n"
+                + indent1 + "std::cout << " + arr + "->data->operator[](" + i + ");\n"
+                + indent1 + "if (" + i + " + 1 < " + size + ") std::cout << "
+                + sep + ";\n"
+                + indent + "}\n";
         }
-        std::string indent1 = indent + std::string(indentation_spaces, ' ');
-        return indent + "for (int64_t " + i + " = 0; " + i + " < " + size
-            + "; " + i + "++) {\n"
-            + indent1 + "std::cout << " + elem + ";\n"
-            + indent1 + "if (" + i + " + 1 < " + size + ") std::cout << "
-            + sep + ";\n"
-            + indent + "}\n";
+        std::vector<std::string> extents = elemental_extents(x);
+        if (extents.size() == 1) {
+            std::string size = extents[0];
+            std::string i = new_array_name("i");
+            std::string indent1 = indent + std::string(indentation_spaces, ' ');
+            return indent + "for (int64_t " + i + " = 0; " + i + " < " + size
+                + "; " + i + "++) {\n"
+                + indent1 + "std::cout << " + array_element(x, {i}) + ";\n"
+                + indent1 + "if (" + i + " + 1 < " + size + ") std::cout << "
+                + sep + ";\n"
+                + indent + "}\n";
+        }
+        std::string first = new_array_name("first");
+        std::string out = indent + "bool " + first + " = true;\n";
+        out += emit_elemental_loops(extents, indent,
+            [&](const std::vector<std::string> &vars, const std::string &body_indent) {
+                return body_indent + "if (!" + first + ") std::cout << " + sep + ";\n"
+                    + body_indent + first + " = false;\n"
+                    + body_indent + "std::cout << " + array_element(x, vars) + ";\n";
+            });
+        return out;
     }
 
     void visit_expr(const ASR::expr_t &x) {
         ASR::expr_t *e = const_cast<ASR::expr_t*>(&x);
         bool is_array = ASRUtils::is_array(ASRUtils::expr_type(e));
-        if (!array_element_index.empty()) {
+        if (!array_element_indices.empty()) {
             if (!is_array) {
                 // A scalar is the same for every element.
-                std::string saved_index = std::move(array_element_index);
-                array_element_index.clear();
+                std::vector<std::string> saved_indices = std::move(array_element_indices);
+                array_element_indices.clear();
                 BaseCCPPVisitor<ASRToCPPVisitor>::visit_expr(x);
-                array_element_index = std::move(saved_index);
+                array_element_indices = std::move(saved_indices);
                 if (!is_element_invariant(e)) {
                     // The right-hand side is evaluated before any element
                     // is assigned, so the scalar is evaluated once, before
@@ -1018,11 +1468,12 @@ Kokkos::View<T*> from_std_vector(const std::vector<T> &v)
             }
             if (ASR::is_a<ASR::Var_t>(x) || ASR::is_a<ASR::ArrayConstant_t>(x)
                     || ASR::is_a<ASR::ArrayConstructor_t>(x)) {
-                std::string index = std::move(array_element_index);
-                array_element_index.clear();
+                std::vector<std::string> indices = std::move(array_element_indices);
+                array_element_indices.clear();
                 BaseCCPPVisitor<ASRToCPPVisitor>::visit_expr(x);
-                array_element_index = std::move(index);
-                src = src + "->data->operator[](" + array_element_index + ")";
+                array_element_indices = std::move(indices);
+                src = src + "->data->operator[]("
+                    + linear_array_index(src, array_element_indices) + ")";
                 last_expr_precedence = 2;
                 return;
             }
@@ -1058,7 +1509,7 @@ Kokkos::View<T*> from_std_vector(const std::vector<T> &v)
     }
 
     void visit_ArrayBroadcast(const ASR::ArrayBroadcast_t &x) {
-        if (array_element_index.empty()) {
+        if (array_element_indices.empty()) {
             throw CodeGenError("using a scalar as an array here is not "
                 "supported by the C++ backend yet", x.base.base.loc);
         }
@@ -1070,6 +1521,8 @@ Kokkos::View<T*> from_std_vector(const std::vector<T> &v)
         std::string indent(indentation_level*indentation_spaces, ' ');
         std::string saved_temporaries = std::move(array_temporaries);
         array_temporaries.clear();
+        auto saved_sections = std::move(lowered_sections);
+        lowered_sections.clear();
         bracket_open++;
         indentation_level += 1;
         visit_expr(*x.m_test);
@@ -1078,6 +1531,7 @@ Kokkos::View<T*> from_std_vector(const std::vector<T> &v)
         bracket_open--;
         std::string cond_temporaries = std::move(array_temporaries);
         array_temporaries = std::move(saved_temporaries);
+        lowered_sections = std::move(saved_sections);
         std::string out;
         if (cond_temporaries.empty()) {
             out = check_tmp_buffer() + indent + "while (" + cond + ") {\n";
@@ -1098,9 +1552,41 @@ Kokkos::View<T*> from_std_vector(const std::vector<T> &v)
         src = out;
     }
 
+    void visit_ArraySection(const ASR::ArraySection_t &x) {
+        if (array_element_indices.empty()) {
+            throw CodeGenError("this array section is not supported by the "
+                "C++ backend yet", x.base.base.loc);
+        }
+        LoweredArraySection sec = get_lowered_section(&x);
+        src = section_element_expr(sec, array_element_indices);
+        last_expr_precedence = 2;
+    }
+
+    void visit_SubroutineCall(const ASR::SubroutineCall_t &x) {
+        bool saved_in_sub = in_subroutine_call;
+        std::string saved_post = std::move(array_post_temporaries);
+        array_post_temporaries.clear();
+        in_subroutine_call = true;
+        BaseCCPPVisitor<ASRToCPPVisitor>::visit_SubroutineCall(x);
+        in_subroutine_call = saved_in_sub;
+        if (!array_post_temporaries.empty()) {
+            src += array_post_temporaries;
+        }
+        array_post_temporaries = std::move(saved_post);
+    }
+
+    void visit_FunctionCall(const ASR::FunctionCall_t &x) {
+        bool saved_in_sub = in_subroutine_call;
+        in_subroutine_call = false;
+        BaseCCPPVisitor<ASRToCPPVisitor>::visit_FunctionCall(x);
+        in_subroutine_call = saved_in_sub;
+    }
+
     void visit_stmt(const ASR::stmt_t &x) {
         std::string saved_temporaries = std::move(array_temporaries);
         array_temporaries.clear();
+        auto saved_sections = std::move(lowered_sections);
+        lowered_sections.clear();
         BaseCCPPVisitor<ASRToCPPVisitor>::visit_stmt(x);
         if (!array_temporaries.empty()) {
             // The block scopes the temporaries to the statement.
@@ -1108,9 +1594,11 @@ Kokkos::View<T*> from_std_vector(const std::vector<T> &v)
             src = indent + "{\n" + array_temporaries + src + indent + "}\n";
         }
         array_temporaries = std::move(saved_temporaries);
+        lowered_sections = std::move(saved_sections);
     }
 
     void visit_Assignment(const ASR::Assignment_t &x) {
+        ASR::expr_t *target_unwrapped = unwrap_array_physical_cast(x.m_target);
         if (is_whole_array_var(x.m_target)
                 && is_elemental_array_expr(x.m_target)
                 && is_elemental_array_expr(x.m_value)) {
@@ -1125,8 +1613,36 @@ Kokkos::View<T*> from_std_vector(const std::vector<T> &v)
                 extents.push_back(target + "->dims[" + std::to_string(i)
                     + "].length");
             }
-            src = assign_array_elements(target, x.m_value, extents, indent);
+            ASR::symbol_t *target_sym = ASRUtils::symbol_get_past_external(
+                ASR::down_cast<ASR::Var_t>(target_unwrapped)->m_v);
+            if (rhs_aliases_array_target(target_sym, x.m_value, false)) {
+                std::string rhs_tmp = array_temporary(x.m_value);
+                src = copy_descriptor_to_descriptor(target, rhs_tmp, extents, indent);
+            } else {
+                src = assign_array_elements(target, x.m_value, extents, indent);
+            }
             return;
+        }
+        if (is_assignable_array_section(x.m_target)
+                && is_elemental_array_expr(x.m_value)) {
+            std::string indent(indentation_level*indentation_spaces, ' ');
+            ASR::ArraySection_t *target_sec =
+                ASR::down_cast<ASR::ArraySection_t>(target_unwrapped);
+            LoweredArraySection lowered_target = get_lowered_section(target_sec);
+            ASR::expr_t *base_var = unwrap_array_physical_cast(target_sec->m_v);
+            ASR::symbol_t *target_sym = ASRUtils::symbol_get_past_external(
+                ASR::down_cast<ASR::Var_t>(base_var)->m_v);
+            if (rhs_aliases_array_target(target_sym, x.m_value, true)) {
+                std::string rhs_tmp = array_temporary(x.m_value);
+                src = copy_descriptor_to_section(lowered_target, rhs_tmp, indent);
+            } else {
+                src = assign_section_elements(lowered_target, x.m_value, indent);
+            }
+            return;
+        }
+        if (ASR::is_a<ASR::ArraySection_t>(*target_unwrapped)) {
+            throw CodeGenError("assigning to this array section is not "
+                "supported by the C++ backend yet", x.base.base.loc);
         }
         if (ASRUtils::is_array(ASRUtils::expr_type(x.m_target))
                 && !is_whole_array_var(x.m_value)
@@ -1202,9 +1718,12 @@ Kokkos::View<T*> from_std_vector(const std::vector<T> &v)
     std::string visit_expr_declaring_values(ASR::expr_t &x, std::string &out) {
         std::string saved_temporaries = std::move(array_temporaries);
         array_temporaries.clear();
+        auto saved_sections = std::move(lowered_sections);
+        lowered_sections.clear();
         visit_expr(x);
         out += array_temporaries;
         array_temporaries = std::move(saved_temporaries);
+        lowered_sections = std::move(saved_sections);
         return src;
     }
 
@@ -1309,11 +1828,15 @@ Kokkos::View<T*> from_std_vector(const std::vector<T> &v)
             visit_expr(*x.m_value);
             return;
         }
+        if (x.m_dim == nullptr) {
+            throw CodeGenError("lbound/ubound without a dimension argument is "
+                "not supported by the C++ backend yet", x.base.base.loc);
+        }
         visit_expr(*x.m_v);
         std::string var_name = src;
         std::string result_type = CUtils::get_c_type_from_ttype_t(x.m_type);
         visit_expr(*x.m_dim);
-        std::string dim = var_name + "->dims[" + src + "-1]";
+        std::string dim = var_name + "->dims[(" + src + ") - 1]";
         // A dimension of zero extent has LBOUND 1 and UBOUND 0, whatever its
         // declared bounds; its stored length may be negative.
         std::string empty = "(" + dim + ".length <= 0)";
@@ -1539,27 +2062,23 @@ Kokkos::View<T*> from_std_vector(const std::vector<T> &v)
     void visit_ArrayItem(const ASR::ArrayItem_t &x) {
         this->visit_expr(*x.m_v);
         std::string array = src;
-        std::string out = array;
-        ASR::dimension_t* m_dims;
-        ASRUtils::extract_dimensions_from_ttype(ASRUtils::expr_type(x.m_v), m_dims);
-        out += "->data->operator[](";
-        std::string index = "";
-        for (size_t i=0; i<x.n_args; i++) {
-            std::string current_index = "";
+        std::vector<std::string> zero_indices;
+        zero_indices.reserve(x.n_args);
+        for (size_t i = 0; i < x.n_args; i++) {
             if (x.m_args[i].m_right) {
                 this->visit_expr(*x.m_args[i].m_right);
+                if (x.n_args > 1 && last_expr_precedence > 6) {
+                    src = "(" + src + ")";
+                }
             } else {
                 src = "/* FIXME right index */";
             }
-            out += src;
-            out += " - " + array + "->dims[" + std::to_string(i) + "].lower_bound";
-            if (i < x.n_args - 1) {
-                out += ", ";
-            }
+            zero_indices.push_back(src + " - " + array + "->dims["
+                + std::to_string(i) + "].lower_bound");
         }
-        out += ")";
+        src = array + "->data->operator[]("
+            + linear_array_index(array, zero_indices) + ")";
         last_expr_precedence = 2;
-        src = out;
     }
 
 };
