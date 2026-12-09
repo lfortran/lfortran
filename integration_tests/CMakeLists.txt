@@ -52,6 +52,7 @@ message("LLVM_GOC: ${LLVM_GOC}")
 if (LFORTRAN_BACKEND AND NOT LFORTRAN_BACKEND STREQUAL "flang")
     # LFortran
     set(ISO_FORTRAN_BINDING_INCLUDE_DIR "${CMAKE_SOURCE_DIR}/../src/libasr/runtime")
+    set(CMAKE_Fortran_MODDIR_FLAG "-J")
 elseif (NOT LFORTRAN_BACKEND AND APPLE)
     # GFortran on macOS
     find_file(ISO_FORTRAN_BINDING_H ISO_Fortran_binding.h
@@ -441,10 +442,11 @@ macro(RUN_UTIL RUN_FAIL RUN_NAME RUN_FILE_NAME RUN_LABELS RUN_EXTRAFILES RUN_EXT
             file(COPY ${CMAKE_CURRENT_SOURCE_DIR}/${copy_to_bin} DESTINATION ${CURRENT_BINARY_DIR})
         endif()
 
-        # A test that reuses another test's source (FILE) builds the same
-        # modules as that test. Give it its own module directory, so that a
-        # parallel build of the two targets does not write the same .mod file.
-        if (RUN_FILE AND TARGET ${name})
+        # A test that reuses another test's source (FILE) or opts into
+        # ISOLATE_MODULES builds modules that must not collide with other
+        # targets. Give it its own module directory, so that a parallel build
+        # does not write or read a shared .mod file.
+        if ((RUN_FILE OR RUN_ISOLATE_MODULES) AND TARGET ${name})
             set_target_properties(${name} PROPERTIES
                 Fortran_MODULE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/modules/${name})
         endif()
@@ -452,7 +454,7 @@ macro(RUN_UTIL RUN_FAIL RUN_NAME RUN_FILE_NAME RUN_LABELS RUN_EXTRAFILES RUN_EXT
 endmacro(RUN_UTIL)
 
 macro(RUN)
-    set(options FAIL NO_FAST NO_FAST_MATH NO_DETECT_LEAKS NO_STD_F23 NO_LLVM_GOC HOST_STATIC_LIBRARY SEPARATE_STATIC_LIBRARY)
+    set(options FAIL NO_FAST NO_FAST_MATH NO_DETECT_LEAKS NO_STD_F23 NO_LLVM_GOC HOST_STATIC_LIBRARY SEPARATE_STATIC_LIBRARY ISOLATE_MODULES)
     set(oneValueArgs NAME FILE INCLUDE_PATH COPY_TO_BIN NUM_IMAGES)
     set(multiValueArgs LABELS EXTRAFILES EXTRA_ARGS GFORTRAN_ARGS SHARED_LIBRARY_FILES STATIC_LIBRARY_FILES)
     cmake_parse_arguments(RUN "${options}" "${oneValueArgs}"
@@ -2787,6 +2789,7 @@ RUN(NAME modules_97 LABELS gfortran llvm EXTRAFILES modules_97_m1.f90 EXTRA_ARGS
 RUN(NAME modules_99 LABELS gfortran llvm EXTRAFILES modules_99_m1.f90 modules_99_m2.f90 modules_99_m3.f90 EXTRA_ARGS --separate-compilation) # a module's object has no intrinsics of the declarations of a used module's procedures it does not call (#19708)
 RUN(NAME modules_100 LABELS gfortran llvm EXTRAFILES modules_100_m1.f90 modules_100_m2.f90 EXTRA_ARGS --separate-compilation) # a module's object has no intrinsics of the bind(c) procedures it uses (#19707)
 RUN(NAME modules_101 LABELS gfortran llvm EXTRAFILES modules_101_m1.f90 modules_101_m2.f90 EXTRA_ARGS --separate-compilation) # a call to a used procedure whose local is declared with a call to another module's procedure (#19708)
+RUN(NAME modules_102 LABELS gfortran llvm EXTRAFILES modules_102_mod.f90 ISOLATE_MODULES) # user module named omp_lib shadows built-in omp_lib (#18037)
 RUN(NAME mod_avail_ext_inline_01 LABELS gfortran llvm EXTRAFILES mod_avail_ext_inline_01_mod.f90 EXTRA_ARGS --separate-compilation) # cross-module available_externally inlining of small scalar .mod functions under --fast
 RUN(NAME associate_06 LABELS gfortran EXTRAFILES
         associate_06_module.f90)
@@ -7159,6 +7162,8 @@ RUN(NAME openmp_125 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp)
 RUN(NAME openmp_126 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp)
 RUN(NAME openmp_127 LABELS gfortran llvm_omp GFORTRAN_ARGS -fopenmp)
 RUN(NAME openmp_128 LABELS gfortran llvm_omp GFORTRAN_ARGS -fopenmp)
+RUN(NAME openmp_129 LABELS gfortran llvm_omp
+    EXTRAFILES modules_102_mod.f90 GFORTRAN_ARGS -fopenmp ISOLATE_MODULES) # !$omp lowering with user omp_lib.mod in module dir (#18037)
 RUN(NAME openmp_optional_end_1 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp)
 RUN(NAME openmp_clause_split_1 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp)
 RUN(NAME openmp_declare_simd_1 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp)

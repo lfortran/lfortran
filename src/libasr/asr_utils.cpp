@@ -1754,7 +1754,8 @@ ASR::Module_t* load_module(Allocator &al, SymbolTable *symtab,
                             const std::function<void (const std::string &, const Location &)> err,
                             LCompilers::LocationManager &lm,
                             bool generate_object_code,
-                            bool load_submodules) {
+                            bool load_submodules,
+                            bool prefer_runtime_dir) {
     LCOMPILERS_ASSERT(symtab);
     // In interactive mode each cell is a TranslationUnit chained to the
     // previous one, so a module declared in an earlier cell lives in a parent
@@ -1771,7 +1772,7 @@ ASR::Module_t* load_module(Allocator &al, SymbolTable *symtab,
         ASRUtils::is_tu_scope(symtab->parent));
     ASR::TranslationUnit_t* mod1 = nullptr;
     Result<ASR::TranslationUnit_t*, ErrorMessage> res
-        = find_and_load_module(al, module_name, *symtab, intrinsic, pass_options, lm);
+        = find_and_load_module(al, module_name, *symtab, intrinsic, pass_options, lm, prefer_runtime_dir);
     std::string error_message = "Module '" + module_name + "' not declared in the current source and the modfile was not found";
     if (res.ok) {
         mod1 = res.result;
@@ -2319,19 +2320,20 @@ static void set_iso_c_binding_target_kinds(Allocator &al,
 Result<ASR::TranslationUnit_t*, ErrorMessage> find_and_load_module(Allocator &al, const std::string &msym,
                                                 SymbolTable &symtab, bool intrinsic,
                                                 LCompilers::PassOptions& pass_options,
-                                                LCompilers::LocationManager &lm) {
+                                                LCompilers::LocationManager &lm,
+                                                bool prefer_runtime_dir) {
     std::filesystem::path runtime_library_dir { pass_options.runtime_library_dir };
     std::filesystem::path filename {msym + ".mod"};
     std::vector<std::pair<std::filesystem::path, bool>> mod_files_dirs;
 
-    if (intrinsic) {
+    if (intrinsic || prefer_runtime_dir) {
         mod_files_dirs.push_back({runtime_library_dir, true});
     }
     mod_files_dirs.push_back({pass_options.mod_files_dir, false});
     for (const auto &inc : pass_options.include_dirs) {
         mod_files_dirs.push_back({inc, false});
     }
-    if (!intrinsic && !runtime_library_dir.empty()) {
+    if (!intrinsic && !prefer_runtime_dir && !runtime_library_dir.empty()) {
         mod_files_dirs.push_back({runtime_library_dir, true});
     }
 
