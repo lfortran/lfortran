@@ -6083,3 +6083,44 @@ contains
         v = k
     end subroutine getenv
 end subroutine cc1_getenv_user_shadow
+
+! Semantic diagnostics for Fortran 2023 TOKENIZE intrinsic subroutine (#19471).
+subroutine cc1_tokenize_errors(in_tok, in_first)
+    implicit none
+    character(:), allocatable, intent(in) :: in_tok(:)
+    integer, allocatable, intent(in) :: in_first(:)
+    character(:), allocatable :: tok(:), sep(:), tok2d(:,:)
+    character(len=:, kind=4), allocatable :: tok4(:)
+    character(len=1, kind=4) :: set4
+    character(5), allocatable :: fixed_tok(:)
+    character(5) :: non_alloc_tok(2)
+    character(1) :: carr(2)
+    integer, allocatable :: f(:), l(:), f2d(:,:)
+    integer :: non_alloc_f(2)
+    real, allocatable :: r(:)
+
+    call tokenize("a", ",")  ! {Error} argument count < 3
+    call tokenize("a", ",", tok, sep, sep)  ! {Error} argument count > 4
+    call tokenize("a", ",", foo=tok)  ! {Error} unrecognized keyword
+    call tokenize("a", ",", tokens=tok, first=f)  ! {Error} mixing form 1 and form 2
+    call tokenize("a", ",", first=f, separator=sep)  ! {Error} mixing form 1 and form 2
+    call tokenize("a", ",", separator=sep)  ! {Error} missing tokens
+    call tokenize("a", ",", first=f)  ! {Error} missing last
+    call tokenize(1, ",", tok)  ! {Error} string not character
+    call tokenize(carr, ",", tok)  ! {Error} string not scalar
+    call tokenize("a", 1, tok)  ! {Error} set not character
+    call tokenize("a", carr, tok)  ! {Error} set not scalar
+    call tokenize("a", ",", non_alloc_tok)  ! {Error} tokens not allocatable
+    call tokenize("a", ",", fixed_tok)  ! {Error} tokens not deferred length
+    call tokenize("a", ",", tok2d)  ! {Error} tokens wrong rank
+    call tokenize("a", ",", in_tok)  ! {Error} tokens not definable
+    call tokenize("a", ",", tok, fixed_tok)  ! {Error} separator not deferred length
+    call tokenize("a", ",", tok, f)  ! {Error} separator not character
+    call tokenize("a", ",", r)  ! {Error} tokens not character
+    call tokenize("a", ",", non_alloc_f, l)  ! {Error} first not allocatable
+    call tokenize("a", ",", f2d, l)  ! {Error} first wrong rank
+    call tokenize("a", ",", in_first, l)  ! {Error} first not definable
+    call tokenize("a", ",", f, tok)  ! {Error} last not integer
+    call tokenize("a", set4, tok)  ! {Error} set kind mismatch
+    call tokenize("a", ",", tok4)  ! {Error} tokens kind mismatch
+end subroutine

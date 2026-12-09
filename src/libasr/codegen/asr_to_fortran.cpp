@@ -3044,6 +3044,7 @@ public:
             SET_INTRINSIC_SUBROUTINE_NAME(CoBroadcast, "co_broadcast")
             SET_INTRINSIC_SUBROUTINE_NAME(CoMax, "co_max")
             SET_INTRINSIC_SUBROUTINE_NAME(CoMin, "co_min")
+            SET_INTRINSIC_SUBROUTINE_NAME(Tokenize, "tokenize")
             default : {
                 throw LCompilersException("IntrinsicImpureSubroutine: `"
                     + ASRUtils::get_intrinsic_subroutine_name(x.m_sub_intrinsic_id)

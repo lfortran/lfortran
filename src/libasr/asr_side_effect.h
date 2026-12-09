@@ -12,7 +12,8 @@ namespace ASR {
 
 inline bool is_side_effect_free_intrinsic_impure_subroutine(int64_t id) {
     return id == static_cast<int64_t>(ASRUtils::IntrinsicImpureSubroutines::MoveAlloc)
-        || id == static_cast<int64_t>(ASRUtils::IntrinsicImpureSubroutines::Mvbits);
+        || id == static_cast<int64_t>(ASRUtils::IntrinsicImpureSubroutines::Mvbits)
+        || id == static_cast<int64_t>(ASRUtils::IntrinsicImpureSubroutines::Tokenize);
 }
 
 class SideEffectFinder : public ASRUtils::BlockBodyWalkVisitor<SideEffectFinder> {
