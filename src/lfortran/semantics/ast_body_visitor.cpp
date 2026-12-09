@@ -9157,7 +9157,9 @@ public:
                 visit_decl_stmt(*x.m_items[i]);
             is_Function = false;
         }
-        if (entry_functions.find(to_lower(v->m_name)) != entry_functions.end()) {
+        std::string master_function_name = to_lower(v->m_name) + "_main__lcompilers";
+        if (entry_functions.find(to_lower(v->m_name)) != entry_functions.end()
+                && old_scope->get_symbol(master_function_name) != nullptr) {
             /*
                 Subroutine is parent of entry function.
                 For all template functions, create a subroutine call to master function and add it to the body
@@ -9169,7 +9171,6 @@ public:
                 add_subroutine_call(x.base.base.loc, it.first, v->m_name, label++);
             }
             // populate master function
-            std::string master_function_name = to_lower(v->m_name) + "_main__lcompilers";
             populate_master_function(x, x.base.base.loc, master_function_name);
 
             // Sync argument types from master function to entry functions
@@ -9267,7 +9268,9 @@ public:
         ASR::Function_t *v = ASR::down_cast<ASR::Function_t>(t);
         current_scope = v->m_symtab;
         record_procedure_references(current_scope, x.m_items, x.n_items);
-        if (entry_functions.find(to_lower(v->m_name)) != entry_functions.end()) {
+        std::string master_function_name = to_lower(v->m_name) + "_main__lcompilers";
+        if (entry_functions.find(to_lower(v->m_name)) != entry_functions.end()
+                && old_scope->get_symbol(master_function_name) != nullptr) {
             /*
                 Subroutine is parent of entry function.
                 For all template functions, create a subroutine call to master function and add it to the body
@@ -9279,7 +9282,6 @@ public:
                 add_subroutine_call(x.base.base.loc, it.first, v->m_name, label++);
             }
             // populate master function
-            std::string master_function_name = to_lower(v->m_name) + "_main__lcompilers";
             populate_master_function(x, x.base.base.loc, master_function_name);
 
             // Sync argument types from master function to entry functions
@@ -11292,16 +11294,17 @@ public:
         // A call through a component (`call obj%name(...)`) is always a
         // type-bound or procedure-pointer call, never an intrinsic.
         bool user_procedure_found = x.n_member > 0;
-        bool is_explicit_intrinsic = !user_procedure_found
-            && !current_scope->get_symbol(sub_name)
-            && check_is_explicit_intrinsic(sub_name);
-        if (!user_procedure_found && !is_explicit_intrinsic) {
+        if (!user_procedure_found) {
             ASR::symbol_t *sym = current_scope->resolve_symbol(sub_name);
             if (sym && !is_undeclared_same_file_external(sym, sub_name)) {
-                ASR::symbol_t *s = ASRUtils::symbol_get_past_external(sym);
-                if (ASR::is_a<ASR::Function_t>(*s) ||
-                    ASR::is_a<ASR::GenericProcedure_t>(*s)) {
-                    user_procedure_found = true;
+                SymbolTable *sym_scope = ASRUtils::symbol_parent_symtab(sym);
+                if (!has_explicit_intrinsic_before(sub_name, sym_scope)) {
+                    ASR::symbol_t *s = ASRUtils::symbol_get_past_external(sym);
+                    if (ASR::is_a<ASR::Function_t>(*s) ||
+                        ASR::is_a<ASR::GenericProcedure_t>(*s) ||
+                        ASRUtils::is_symbol_procedure_variable(s)) {
+                        user_procedure_found = true;
+                    }
                 }
             }
         }
@@ -11365,7 +11368,11 @@ public:
                 original_sym, current_scope);
         } else {
             original_sym = current_scope->resolve_symbol(sub_name);
-            if (is_non_enclosing_module(original_sym)) {
+            if (is_non_enclosing_module(original_sym)
+                    || (original_sym && sub_name == "flush"
+                        && (is_undeclared_same_file_external(original_sym, sub_name)
+                            || has_explicit_intrinsic_before(sub_name,
+                                ASRUtils::symbol_parent_symtab(original_sym))))) {
                 original_sym = nullptr;
             }
         }

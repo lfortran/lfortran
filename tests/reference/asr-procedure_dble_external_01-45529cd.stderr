@@ -1,0 +1,29 @@
+semantic error: intrinsic procedure 'dble' is not allowed in a procedure declaration statement
+  --> tests/errors/procedure_dble_external_01.f90:13:5
+   |
+13 |     procedure(dble), pointer :: f
+   |     ^^^^^^^^^^^^^^^ 
+
+semantic error: intrinsic procedure 'dble' is not allowed in a procedure declaration statement
+  --> tests/errors/procedure_dble_external_01.f90:18:5
+   |
+18 |     procedure(dble), pointer :: f
+   |     ^^^^^^^^^^^^^^^ 
+
+semantic error: intrinsic procedure 'dble' is not allowed in a procedure declaration statement
+  --> tests/errors/procedure_dble_external_01.f90:24:5
+   |
+24 |     procedure(dble), pointer :: f
+   |     ^^^^^^^^^^^^^^^ 
+
+semantic error: Variable 'f' is not declared
+  --> tests/errors/procedure_dble_external_01.f90:19:5
+   |
+19 |     f => null()
+   |     ^ 'f' is undeclared
+
+semantic error: Variable 'f' is not declared
+  --> tests/errors/procedure_dble_external_01.f90:25:5
+   |
+25 |     f => null()
+   |     ^ 'f' is undeclared
