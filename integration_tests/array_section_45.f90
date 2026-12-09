@@ -2,9 +2,9 @@ program array_section_45
     implicit none
     real :: a(3), b(6), v(5), w(4)
     real :: mat(4, 4), mat2(4, 4), x(4), alpha
-    real :: lb(-2:3)
+    real :: lb(-2:3), empty_arr(5:3)
     real(8) :: d8(4)
-    integer :: iv(6), jv(4), ncalls, i, j, n
+    integer :: iv(6), jv(4), ncalls, i, j, k, n
     integer(8) :: i8(4)
     complex :: z(4), z2(4)
 
@@ -171,6 +171,19 @@ program array_section_45
     if (v(1) /= 1.0 .or. v(2) /= 1.0 .or. v(3) /= 2.0 .or. v(4) /= 3.0 .or. v(5) /= 4.0) error stop 33
     call copy_explicit(5, v)
     if (v(1) /= 1.0 .or. v(2) /= 1.0 .or. v(3) /= 1.0 .or. v(4) /= 2.0 .or. v(5) /= 3.0) error stop 34
+
+    ! 13. lbound/ubound on zero-sized array, non-1 lower bound, and do while
+    if (lbound(empty_arr, 1) /= 1) error stop 37
+    if (ubound(empty_arr, 1) /= 0) error stop 38
+    if (lbound(lb, 1) /= -2 .or. ubound(lb, 1) /= 3) error stop 39
+
+    i = 1
+    k = 0
+    do while (i <= ubound(b, 1))
+        k = k + 1
+        i = i + 1
+    end do
+    if (k /= 6) error stop 40
 
 contains
 

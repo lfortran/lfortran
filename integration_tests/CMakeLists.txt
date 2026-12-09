@@ -775,6 +775,7 @@ RUN(NAME conditional_expr_07 LABELS llvm)
 RUN(NAME conditional_expr_08 LABELS llvm)
 RUN(NAME conditional_expr_09 LABELS llvm)
 RUN(NAME conditional_expr_10 LABELS llvm)
+RUN(NAME conditional_expr_11 LABELS llvm cpp)
 RUN(NAME conditional_arg_01 LABELS llvm)
 RUN(NAME conditional_arg_02 LABELS llvm)
 RUN(NAME conditional_arg_03 LABELS llvm)
@@ -1128,6 +1129,7 @@ RUN(NAME array_bound_13 LABELS gfortran llvm) # allocatable or pointer bound rea
 RUN(NAME array_bound_14 LABELS gfortran llvm) # allocatable integer scalar as a bound
 RUN(NAME array_bound_15 LABELS gfortran llvm c cpp) # lbound and ubound with dim in the C and C++ backends
 RUN(NAME array_bound_16 LABELS gfortran llvm cpp) # lbound and ubound of a zero-extent dimension
+RUN(NAME array_bound_17 LABELS llvm cpp) # lbound/ubound evaluate side-effecting dim once (gfortran evaluates it 3 times)
 RUN(NAME arrays_op_1 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc llvmStackArray wasm fortran)
 RUN(NAME arrays_op_2 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc llvmStackArray wasm fortran)
 RUN(NAME arrays_op_3 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc llvmStackArray wasm fortran)

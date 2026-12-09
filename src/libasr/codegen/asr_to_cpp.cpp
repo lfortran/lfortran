@@ -1832,20 +1832,27 @@ Kokkos::View<T*> from_std_vector(const std::vector<T> &v)
             throw CodeGenError("lbound/ubound without a dimension argument is "
                 "not supported by the C++ backend yet", x.base.base.loc);
         }
+        if (!is_descriptor_array(ASRUtils::expr_type(x.m_v))) {
+            throw CodeGenError("lbound/ubound on this array type is not "
+                "supported by the C++ backend yet", x.base.base.loc);
+        }
         visit_expr(*x.m_v);
         std::string var_name = src;
-        std::string result_type = CUtils::get_c_type_from_ttype_t(x.m_type);
         visit_expr(*x.m_dim);
-        std::string dim = var_name + "->dims[(" + src + ") - 1]";
+        std::string dim_idx = src;
+        std::string result_type = CUtils::get_c_type_from_ttype_t(x.m_type);
+        std::string dim = var_name + "->dims[(" + dim_idx + ") - 1]";
         // A dimension of zero extent has LBOUND 1 and UBOUND 0, whatever its
         // declared bounds; its stored length may be negative.
-        std::string empty = "(" + dim + ".length <= 0)";
         if (x.m_bound == ASR::arrayboundType::LBound) {
-            src = "((" + result_type + ") (" + empty + " ? 1 : "
-                + dim + ".lower_bound))";
+            src = "([](const auto &_d) -> " + result_type
+                + " { return (" + result_type
+                + ")(_d.length <= 0 ? 1 : _d.lower_bound); }(" + dim + "))";
         } else {
-            src = "((" + result_type + ") (" + empty + " ? 0 : "
-                + dim + ".length + " + dim + ".lower_bound - 1))";
+            src = "([](const auto &_d) -> " + result_type
+                + " { return (" + result_type
+                + ")(_d.length <= 0 ? 0 : (int64_t)_d.length + (int64_t)_d.lower_bound - 1); }("
+                + dim + "))";
         }
         last_expr_precedence = 2;
     }
@@ -2067,7 +2074,7 @@ Kokkos::View<T*> from_std_vector(const std::vector<T> &v)
         for (size_t i = 0; i < x.n_args; i++) {
             if (x.m_args[i].m_right) {
                 this->visit_expr(*x.m_args[i].m_right);
-                if (x.n_args > 1 && last_expr_precedence > 6) {
+                if (last_expr_precedence > 6) {
                     src = "(" + src + ")";
                 }
             } else {
