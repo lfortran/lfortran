@@ -13732,6 +13732,7 @@ public:
             // report the construct that needs it
             if (region->m_region != ASR::omp_region_typeType::Barrier
                     && region->m_region != ASR::omp_region_typeType::Taskwait
+                    && region->m_region != ASR::omp_region_typeType::OMPFlush
                     && region->m_region != ASR::omp_region_typeType::Section
                     && closed_omp_regions.find(region) == closed_omp_regions.end()) {
                 diag.add(Diagnostic("the end directive of this OpenMP construct is missing",
@@ -14162,6 +14163,7 @@ public:
                 body.reserve(al, 0);
                 omp_region_body.push_back(ASRUtils::STMT(
                     ASR::make_OMPRegion_t(al, loc, ASR::omp_region_typeType::Barrier, clauses.p, clauses.n, body.p, body.n, ASR::exec_targetType::ExecAuto)));
+                finish_omp_region(open_regions);
             } else if (to_lower(x.m_construct_name) == "taskwait") {
                 // pragma_nesting_level_2++;
                 Vec<ASR::omp_clause_t*> clauses;
@@ -14170,6 +14172,71 @@ public:
                 body.reserve(al, 0);
                 omp_region_body.push_back(ASRUtils::STMT(
                     ASR::make_OMPRegion_t(al, loc, ASR::omp_region_typeType::Taskwait, clauses.p, clauses.n, body.p, body.n, ASR::exec_targetType::ExecAuto)));
+                finish_omp_region(open_regions);
+            } else if (to_lower(x.m_construct_name) == "flush" ||
+                    LCompilers::startswith(to_lower(x.m_construct_name), "flush(")) {
+                std::string construct_name = to_lower(x.m_construct_name);
+                if (construct_name != "flush") {
+                    if (x.n_clauses > 0) {
+                        diag.add(Diagnostic("flush with a list cannot have clauses",
+                            Level::Error, Stage::Semantic, {Label("", {loc})}));
+                        throw SemanticAbort();
+                    }
+                    if (construct_name.back() != ')') {
+                        diag.add(Diagnostic("missing closing parenthesis in flush list",
+                            Level::Error, Stage::Semantic, {Label("", {loc})}));
+                        throw SemanticAbort();
+                    }
+                    std::string list = construct_name.substr(
+                        std::string("flush(").size());
+                    list.pop_back();
+                    if (list.find_first_not_of(" \t") == std::string::npos) {
+                        diag.add(Diagnostic("the flush list must not be empty",
+                            Level::Error, Stage::Semantic, {Label("", {loc})}));
+                        throw SemanticAbort();
+                    }
+                    for (std::string item : LCompilers::string_split(list, ",", false)) {
+                        size_t s = item.find_first_not_of(" \t");
+                        if (s == std::string::npos) {
+                            diag.add(Diagnostic("invalid variable in flush list",
+                                Level::Error, Stage::Semantic, {Label("", {loc})}));
+                            throw SemanticAbort();
+                        }
+                        item.erase(0, s);
+                        LCompilers::rtrim(item);
+                        if (item.size() > 2 && item.front() == '/' && item.back() == '/') {
+                            continue;
+                        }
+                        ASR::symbol_t *sym = current_scope->resolve_symbol(item);
+                        if (!sym || !ASR::is_a<ASR::Variable_t>(
+                                *ASRUtils::symbol_get_past_external(sym))) {
+                            diag.add(Diagnostic("the flush list item `" + item
+                                + "` is not a declared variable",
+                                Level::Error, Stage::Semantic, {Label("", {loc})}));
+                            throw SemanticAbort();
+                        }
+                    }
+                } else {
+                    for (size_t i = 0; i < x.n_clauses; i++) {
+                        std::string clause = to_lower(
+                            AST::down_cast<AST::String_t>(x.m_clauses[i])->m_s);
+                        if (clause != "seq_cst" && clause != "acq_rel"
+                                && clause != "release" && clause != "acquire") {
+                            diag.add(Diagnostic("the clause `" + clause
+                                + "` is not supported for flush",
+                                Level::Error, Stage::Semantic, {Label("", {loc})}));
+                            throw SemanticAbort();
+                        }
+                    }
+                }
+                Vec<ASR::omp_clause_t*> clauses;
+                clauses.reserve(al, 0);
+                Vec<ASR::stmt_t*> body;
+                body.reserve(al, 0);
+                omp_region_body.push_back(ASRUtils::STMT(
+                    ASR::make_OMPRegion_t(al, loc, ASR::omp_region_typeType::OMPFlush,
+                        clauses.p, clauses.n, body.p, body.n, ASR::exec_targetType::ExecAuto)));
+                finish_omp_region(open_regions);
             } else if (to_lower(x.m_construct_name) == "taskloop") {
                 pragma_nesting_level_2++;
                 Vec<ASR::omp_clause_t*> clauses;

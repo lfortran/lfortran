@@ -2275,6 +2275,8 @@ R"(    // Initialise Numpy
             opening_pragma = "#pragma omp task ";
         } else if (x.m_region == ASR::omp_region_typeType::Taskwait) {
             opening_pragma = "#pragma omp taskwait ";
+        } else if (x.m_region == ASR::omp_region_typeType::OMPFlush) {
+            opening_pragma = "#pragma omp flush ";
         } else if (x.m_region == ASR::omp_region_typeType::Master) {
             opening_pragma = "#pragma omp master ";
         } else if (x.m_region == ASR::omp_region_typeType::ParallelDo) {
@@ -2395,7 +2397,8 @@ R"(    // Initialise Numpy
         opening_pragma += clauses;
         
         if (x.m_region == ASR::omp_region_typeType::Barrier || 
-            x.m_region == ASR::omp_region_typeType::Taskwait) {
+            x.m_region == ASR::omp_region_typeType::Taskwait ||
+            x.m_region == ASR::omp_region_typeType::OMPFlush) {
             // These are standalone directives
             src = opening_pragma + "\n";
             return;
