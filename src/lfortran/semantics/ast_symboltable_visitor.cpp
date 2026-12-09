@@ -1964,6 +1964,10 @@ public:
             }
         }
 
+        if (!is_master) {
+            remove_unused_assumed_length_locals(current_scope);
+        }
+
         // populate the external_procedures_mapping and implicit_mapping
         uint64_t hash = get_hash(tmp_);
         external_procedures_mapping[hash] = external_procedures;
@@ -1975,6 +1979,27 @@ public:
         current_function_dependencies = current_function_dependencies_copy;
         external_procedures = copy_external_procedure;
         current_procedure_args.clear();
+    }
+
+    static void remove_unused_assumed_length_locals(SymbolTable *scope) {
+        std::vector<std::string> to_erase;
+        for (auto &item : scope->get_scope()) {
+            if (!ASR::is_a<ASR::Variable_t>(*item.second)) continue;
+            ASR::Variable_t *var = ASR::down_cast<ASR::Variable_t>(item.second);
+            if (var->m_intent == ASR::intentType::Local &&
+                    var->m_storage != ASR::storage_typeType::Parameter &&
+                    !ASRUtils::is_pointer(var->m_type) &&
+                    ASRUtils::is_character(*var->m_type)) {
+                ASR::String_t *str = ASR::down_cast<ASR::String_t>(
+                    ASRUtils::extract_type(var->m_type));
+                if (str->m_len_kind == ASR::AssumedLength) {
+                    to_erase.push_back(item.first);
+                }
+            }
+        }
+        for (const auto &name : to_erase) {
+            scope->erase_symbol(name);
+        }
     }
 
     template <typename T>
@@ -2953,6 +2978,7 @@ public:
             std::vector<AST::arg_t> master_args = perform_argument_mapping(x, sym_name);
 
             create_template_entry_function(x.base.base.loc, sym_name+"_main__lcompilers", master_args, true);
+            remove_unused_assumed_length_locals(current_scope);
         }
         entry_function_args.clear();
         try {
@@ -3987,6 +4013,7 @@ public:
             std::vector<AST::arg_t> master_args = perform_argument_mapping(x, sym_name, result_names);
 
             create_template_entry_function(x.base.base.loc, sym_name+"_main__lcompilers", master_args, true, result_names);
+            remove_unused_assumed_length_locals(current_scope);
         }
         try {
             add_class_procedures();

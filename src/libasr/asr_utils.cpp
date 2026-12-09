@@ -1145,6 +1145,26 @@ ASR::expr_t* anchor_struct_constants(Allocator& al, ASR::expr_t* expr,
             }
             return expr;
         }
+        case ASR::exprType::ArrayBroadcast: {
+            ASR::ArrayBroadcast_t* x = ASR::down_cast<ASR::ArrayBroadcast_t>(expr);
+            ASR::expr_t* arr = anchor_struct_constants(al, x->m_array, scope);
+            ASR::expr_t* val = anchor_struct_constants(al, x->m_value, scope);
+            if (arr == x->m_array && val == x->m_value) {
+                return expr;
+            }
+            return ASRUtils::EXPR(ASR::make_ArrayBroadcast_t(
+                al, x->base.base.loc, arr, x->m_shape, x->m_type, val));
+        }
+        case ASR::exprType::ArrayPhysicalCast: {
+            ASR::ArrayPhysicalCast_t* x = ASR::down_cast<ASR::ArrayPhysicalCast_t>(expr);
+            ASR::expr_t* arg = anchor_struct_constants(al, x->m_arg, scope);
+            ASR::expr_t* val = anchor_struct_constants(al, x->m_value, scope);
+            if (arg == x->m_arg && val == x->m_value) {
+                return expr;
+            }
+            return ASRUtils::EXPR(ASR::make_ArrayPhysicalCast_t(
+                al, x->base.base.loc, arg, x->m_old, x->m_new, x->m_type, val));
+        }
         default:
             return expr;
     }
@@ -3402,7 +3422,7 @@ void process_overloaded_assignment_function(ASR::symbol_t* proc, ASR::expr_t* ta
             std::string subrout_name = to_lower(subrout->m_name);
             ASR::symbol_t* resolved = curr_scope->resolve_symbol(subrout_name);
             ASR::symbol_t *a_name = nullptr;
-            if (specific != nullptr) {
+            if (specific != nullptr && ASRUtils::is_named_from(specific, curr_scope)) {
                 a_name = specific;
                 matched_subrout_name = ASRUtils::symbol_name(a_name);
             } else if( resolved && ASRUtils::symbol_get_past_external(resolved) == proc ) {
@@ -16091,6 +16111,16 @@ void ReplaceArgVisitor::replace_Var(ASR::Var_t* x) {
         *current_expr = orig_args[arg_idx].m_value;
     }  else if (ASRUtils::expr_value((ASR::expr_t*)x)){ //  Replace Constant args 
         *current_expr = ASRUtils::expr_value((ASR::expr_t*)x); 
+    } else if (x->m_v != nullptr && current_scope != nullptr &&
+            !ASRUtils::is_named_from(x->m_v, current_scope)) {
+        ASR::symbol_t* new_es = import_symbol(al, x->m_v, current_scope);
+        if (new_es != x->m_v) {
+            if (ASRUtils::symbol_parent_symtab(new_es)->get_counter() != current_scope->get_counter()) {
+                ADD_ASR_DEPENDENCIES(current_scope, new_es, current_function_dependencies);
+            }
+            ASRUtils::insert_module_dependency(new_es, al, current_module_dependencies);
+            x->m_v = new_es;
+        }
     }
 }
 
@@ -16811,6 +16841,10 @@ ASR::symbol_t* SymbolDuplicator::duplicate_Namelist(ASR::Namelist_t* namelist,
     var_list.reserve(al, namelist->n_var_list);
     for (size_t i = 0; i < namelist->n_var_list; i++) {
         ASR::symbol_t* var = namelist->m_var_list[i];
+        if (ASRUtils::symbol_parent_symtab(var) != namelist->m_parent_symtab) {
+            var_list.push_back(al, var);
+            continue;
+        }
         std::string var_name = ASRUtils::symbol_name(var);
         ASR::symbol_t* new_var = destination_symtab->get_symbol(var_name);
         if (!new_var) {

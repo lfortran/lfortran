@@ -1095,6 +1095,9 @@ enum class IntrinsicImpureFunctions : int64_t {
     IsIostatEor,
     Allocated,
     GetCwd,
+    Chdir,
+    System,
+    GetPid,
     // ...
 };
 
@@ -1234,6 +1237,185 @@ namespace GetCwd {
 
 } // namespace GetCwd
 
+namespace ChdirFn {
+
+    static inline bool valid_path(ASR::expr_t* arg) {
+        ASR::ttype_t* type = expr_type(arg);
+        return is_character(*type) && !is_array(type) &&
+            extract_kind_from_ttype_t(type) == 1;
+    }
+
+    static inline ASR::asr_t* create_Chdir(Allocator& al, const Location& loc,
+            Vec<ASR::expr_t*>& args, diag::Diagnostics& diag) {
+        if (args.n != 1 || !valid_path(args[0])) {
+            append_error(diag, "chdir requires one scalar default-kind character argument", loc);
+            return nullptr;
+        }
+        return ASR::make_IntrinsicImpureFunction_t(al, loc,
+            static_cast<int64_t>(IntrinsicImpureFunctions::Chdir),
+            args.p, args.n, 0, int32, nullptr);
+    }
+
+    static inline void verify_args(const ASR::IntrinsicImpureFunction_t& x,
+            diag::Diagnostics& diagnostics) {
+        require_impl(x.n_args == 1, "chdir requires one argument",
+            x.base.base.loc, diagnostics);
+        if (x.n_args == 1) {
+            require_impl(valid_path(x.m_args[0]),
+                "chdir name must be a scalar default-kind character",
+                x.base.base.loc, diagnostics);
+        }
+        require_impl(x.m_type && is_integer(*x.m_type) &&
+            extract_kind_from_ttype_t(x.m_type) == 4,
+            "chdir result must be integer(4)", x.base.base.loc, diagnostics);
+    }
+
+    static inline ASR::expr_t* runtime_call(Allocator& al, const Location& loc,
+            SymbolTable* scope, ASR::expr_t* path, SetChar& dep) {
+        ASRBuilder b(al, loc);
+        std::string name = "_lfortran_chdir";
+        Vec<ASR::ttype_t*> types; types.reserve(al, 2);
+        types.push_back(al, b.UnboundedArray(b.String(b.i32(1), ASR::ExpressionLength, ASR::CChar), 1));
+        types.push_back(al, int64);
+        ASR::symbol_t* interface = b.create_c_func(name, scope, int32, 2, types);
+        ASR::Variable_t* input = EXPR2VAR(ASR::down_cast<ASR::Function_t>(interface)->m_args[0]);
+        input->m_intent = ASR::intentType::In;
+        input->m_value_attr = false;
+        scope->add_symbol(name, interface);
+        dep.push_back(al, s2c(al, name));
+        Vec<ASR::expr_t*> actuals; actuals.reserve(al, 2);
+        actuals.push_back(al, create_string_physical_cast(al, path, ASR::CChar));
+        actuals.push_back(al, EXPR(ASR::make_StringLen_t(al, loc, path, int64, nullptr)));
+        return b.Call(interface, actuals, int32);
+    }
+
+    static inline ASR::expr_t* instantiate_Chdir(Allocator& al, const Location& loc,
+            SymbolTable* scope, Vec<ASR::call_arg_t>& new_args) {
+        declare_basic_variables("_lcompilers_chdir_function");
+        fill_func_arg_sub("name", b.String(nullptr, ASR::AssumedLength), In);
+        ASR::expr_t* result = declare("status", int32, ReturnVar);
+        body.push_back(al, b.Assignment(result, runtime_call(al, loc, fn_symtab, args[0], dep)));
+        ASR::symbol_t* function = make_ASR_Function_t(fn_name, fn_symtab, dep, args,
+            body, result, ASR::abiType::Source, ASR::deftypeType::Implementation, nullptr);
+        scope->add_symbol(fn_name, function);
+        return b.Call(function, new_args, int32);
+    }
+
+} // namespace ChdirFn
+
+namespace SystemFn {
+
+    static inline bool valid_command(ASR::expr_t* arg) {
+        ASR::ttype_t* type = expr_type(arg);
+        return is_character(*type) && !is_array(type) &&
+            extract_kind_from_ttype_t(type) == 1;
+    }
+
+    static inline ASR::asr_t* create_System(Allocator& al, const Location& loc,
+            Vec<ASR::expr_t*>& args, diag::Diagnostics& diag) {
+        if (args.n != 1 || !valid_command(args[0])) {
+            append_error(diag, "system requires one scalar default-kind character argument", loc);
+            return nullptr;
+        }
+        return ASR::make_IntrinsicImpureFunction_t(al, loc,
+            static_cast<int64_t>(IntrinsicImpureFunctions::System),
+            args.p, args.n, 0, int32, nullptr);
+    }
+
+    static inline void verify_args(const ASR::IntrinsicImpureFunction_t& x,
+            diag::Diagnostics& diagnostics) {
+        require_impl(x.n_args == 1, "system requires one argument",
+            x.base.base.loc, diagnostics);
+        if (x.n_args == 1) {
+            require_impl(valid_command(x.m_args[0]),
+                "system command must be a scalar default-kind character",
+                x.base.base.loc, diagnostics);
+        }
+        require_impl(x.m_type && is_integer(*x.m_type) &&
+            extract_kind_from_ttype_t(x.m_type) == 4,
+            "system result must be integer(4)", x.base.base.loc, diagnostics);
+    }
+
+    static inline ASR::expr_t* runtime_call(Allocator& al, const Location& loc,
+            SymbolTable* scope, ASR::expr_t* cmd, SetChar& dep) {
+        ASRBuilder b(al, loc);
+        std::string name = "_lfortran_exec_command";
+        Vec<ASR::ttype_t*> types; types.reserve(al, 2);
+        types.push_back(al, b.UnboundedArray(b.String(b.i32(1), ASR::ExpressionLength, ASR::CChar), 1));
+        types.push_back(al, int64);
+        ASR::symbol_t* interface = b.create_c_func(name, scope, int32, 2, types);
+        ASR::Variable_t* input = EXPR2VAR(ASR::down_cast<ASR::Function_t>(interface)->m_args[0]);
+        input->m_intent = ASR::intentType::In;
+        input->m_value_attr = false;
+        scope->add_symbol(name, interface);
+        dep.push_back(al, s2c(al, name));
+        Vec<ASR::expr_t*> actuals; actuals.reserve(al, 2);
+        actuals.push_back(al, create_string_physical_cast(al, cmd, ASR::CChar));
+        actuals.push_back(al, EXPR(ASR::make_StringLen_t(al, loc, cmd, int64, nullptr)));
+        return b.Call(interface, actuals, int32);
+    }
+
+    static inline ASR::expr_t* instantiate_System(Allocator& al, const Location& loc,
+            SymbolTable* scope, Vec<ASR::call_arg_t>& new_args) {
+        declare_basic_variables("_lcompilers_system_function");
+        fill_func_arg_sub("command", b.String(nullptr, ASR::AssumedLength), In);
+        ASR::expr_t* result = declare("status", int32, ReturnVar);
+        body.push_back(al, b.Assignment(result, runtime_call(al, loc, fn_symtab, args[0], dep)));
+        ASR::symbol_t* function = make_ASR_Function_t(fn_name, fn_symtab, dep, args,
+            body, result, ASR::abiType::Source, ASR::deftypeType::Implementation, nullptr);
+        scope->add_symbol(fn_name, function);
+        return b.Call(function, new_args, int32);
+    }
+
+} // namespace SystemFn
+
+namespace GetPidFn {
+
+    static inline ASR::asr_t* create_GetPid(Allocator& al, const Location& loc,
+            Vec<ASR::expr_t*>& args, diag::Diagnostics& diag) {
+        if (args.n != 0) {
+            append_error(diag, "getpid takes no arguments", loc);
+            return nullptr;
+        }
+        return ASR::make_IntrinsicImpureFunction_t(al, loc,
+            static_cast<int64_t>(IntrinsicImpureFunctions::GetPid),
+            args.p, args.n, 0, int32, nullptr);
+    }
+
+    static inline void verify_args(const ASR::IntrinsicImpureFunction_t& x,
+            diag::Diagnostics& diagnostics) {
+        require_impl(x.n_args == 0, "getpid takes no arguments",
+            x.base.base.loc, diagnostics);
+        require_impl(x.m_type && is_integer(*x.m_type) &&
+            extract_kind_from_ttype_t(x.m_type) == 4,
+            "getpid result must be integer(4)", x.base.base.loc, diagnostics);
+    }
+
+    static inline ASR::expr_t* runtime_call(Allocator& al, const Location& loc,
+            SymbolTable* scope, SetChar& dep) {
+        ASRBuilder b(al, loc);
+        std::string name = "_lfortran_getpid";
+        Vec<ASR::ttype_t*> types; types.reserve(al, 0);
+        ASR::symbol_t* interface = b.create_c_func(name, scope, int32, 0, types);
+        scope->add_symbol(name, interface);
+        dep.push_back(al, s2c(al, name));
+        Vec<ASR::expr_t*> actuals; actuals.reserve(al, 0);
+        return b.Call(interface, actuals, int32);
+    }
+
+    static inline ASR::expr_t* instantiate_GetPid(Allocator& al, const Location& loc,
+            SymbolTable* scope, Vec<ASR::call_arg_t>& new_args) {
+        declare_basic_variables("_lcompilers_getpid_function");
+        ASR::expr_t* result = declare("pid", int32, ReturnVar);
+        body.push_back(al, b.Assignment(result, runtime_call(al, loc, fn_symtab, dep)));
+        ASR::symbol_t* function = make_ASR_Function_t(fn_name, fn_symtab, dep, args,
+            body, result, ASR::abiType::Source, ASR::deftypeType::Implementation, nullptr);
+        scope->add_symbol(fn_name, function);
+        return b.Call(function, new_args, int32);
+    }
+
+} // namespace GetPidFn
+
 typedef void (*verify_impure_function)(
     const ASR::IntrinsicImpureFunction_t&, diag::Diagnostics&);
 
@@ -1250,6 +1432,9 @@ namespace IntrinsicImpureFunctionRegistry {
             {"is_iostat_eor", {&IsIostatEor::create_IsIostatEor, nullptr}},
             {"allocated", {&Allocated::create_Allocated, nullptr}},
             {"getcwd", {&GetCwd::create_GetCwd, nullptr}},
+            {"chdir", {&ChdirFn::create_Chdir, nullptr}},
+            {"system", {&SystemFn::create_System, nullptr}},
+            {"getpid", {&GetPidFn::create_GetPid, nullptr}},
         };
         return function_by_name_db;
     }
@@ -1268,6 +1453,9 @@ namespace IntrinsicImpureFunctionRegistry {
     static inline verify_impure_function get_verify_function(int64_t id) {
         switch (static_cast<IntrinsicImpureFunctions>(id)) {
             case IntrinsicImpureFunctions::GetCwd: return &GetCwd::verify_args;
+            case IntrinsicImpureFunctions::Chdir: return &ChdirFn::verify_args;
+            case IntrinsicImpureFunctions::System: return &SystemFn::verify_args;
+            case IntrinsicImpureFunctions::GetPid: return &GetPidFn::verify_args;
             default: return nullptr;
         }
     }
@@ -1275,6 +1463,9 @@ namespace IntrinsicImpureFunctionRegistry {
     static inline instantiate_impure_function get_instantiate_function(int64_t id) {
         switch (static_cast<IntrinsicImpureFunctions>(id)) {
             case IntrinsicImpureFunctions::GetCwd: return &GetCwd::instantiate_GetCwd;
+            case IntrinsicImpureFunctions::Chdir: return &ChdirFn::instantiate_Chdir;
+            case IntrinsicImpureFunctions::System: return &SystemFn::instantiate_System;
+            case IntrinsicImpureFunctions::GetPid: return &GetPidFn::instantiate_GetPid;
             default: return nullptr;
         }
     }
@@ -1283,7 +1474,10 @@ namespace IntrinsicImpureFunctionRegistry {
     // not allowed inside a PURE procedure.
     static inline bool has_side_effects(int64_t id) {
         switch (static_cast<IntrinsicImpureFunctions>(id)) {
-            case IntrinsicImpureFunctions::GetCwd: return true;
+            case IntrinsicImpureFunctions::GetCwd:
+            case IntrinsicImpureFunctions::Chdir:
+            case IntrinsicImpureFunctions::System:
+            case IntrinsicImpureFunctions::GetPid: return true;
             default: return false;
         }
     }
@@ -1302,6 +1496,9 @@ inline std::string get_impure_intrinsic_name(int64_t x) {
         IMPURE_INTRINSIC_NAME_CASE(IsIostatEor)
         IMPURE_INTRINSIC_NAME_CASE(Allocated)
         IMPURE_INTRINSIC_NAME_CASE(GetCwd)
+        IMPURE_INTRINSIC_NAME_CASE(Chdir)
+        IMPURE_INTRINSIC_NAME_CASE(System)
+        IMPURE_INTRINSIC_NAME_CASE(GetPid)
         default : {
             throw LCompilersException("pickle: intrinsic_id not implemented");
         }

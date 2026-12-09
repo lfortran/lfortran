@@ -5727,14 +5727,19 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
                 (ASR::is_a<ASR::Var_t>(*lhs_var) && is_unaliased_variable(
                     ASR::down_cast<ASR::Var_t>(lhs_var)->m_v));
             // Mutating list intrinsics have no result type to inspect.
-            if (!inside_where && unaliased_target && x.m_type != nullptr &&
+            // Inside WHERE, unaliased elementwise operands stay in place so they
+            // are not hoisted before the WHERE construct (which would read
+            // stale values from earlier statements in the WHERE block and
+            // evaluate masked-out elements).
+            if (unaliased_target && x.m_type != nullptr &&
                     ASRUtils::ElementwiseReduction::is_elementwise_operation(
                     const_cast<ASR::expr_t*>(&x.base))) {
                 for (size_t i = 0; i < x.n_args; i++) {
                     if (x.m_args[i] != nullptr &&
                             ASRUtils::ElementwiseReduction::is_elementwise_operation(x.m_args[i]) &&
-                            ASRUtils::get_expr_size_expr(
-                                ASRUtils::get_past_array_physical_cast(x.m_args[i])) != nullptr) {
+                            (inside_where ||
+                             ASRUtils::get_expr_size_expr(
+                                ASRUtils::get_past_array_physical_cast(x.m_args[i])) != nullptr)) {
                         operations_read_in_place.insert(
                             ASRUtils::get_past_array_physical_cast(x.m_args[i]));
                     }
@@ -7827,6 +7832,38 @@ class ReplaceExprWithTemporaryVisitor:
         bool reads_target_in_place = assignments_reading_target_in_place &&
             assignments_reading_target_in_place->count(
                 const_cast<ASR::stmt_t*>(&x.base)) > 0;
+        bool unaliased_target = lhs_array_var != nullptr &&
+            ASR::is_a<ASR::Var_t>(*lhs_array_var) &&
+            is_unaliased_variable(ASR::down_cast<ASR::Var_t>(lhs_array_var)->m_v);
+        if (!reads_target_in_place && inside_where && unaliased_target &&
+                x.m_overloaded == nullptr && !x.m_move_allocation &&
+                !ASR::is_a<ASR::ArraySection_t>(*x.m_target) &&
+                !ASR::is_a<ASR::ArrayItem_t>(*x.m_target) &&
+                ASRUtils::ElementwiseReduction::is_elementwise_operation(x.m_value)) {
+            // Inside WHERE, a purely elementwise whole-array assignment to an
+            // unaliased target (e.g. `a = min(max(a, lo), hi)`) whose array
+            // operands are only whole-array variables and nested elementwise
+            // operations reads each element `a(i)` in place, so it must not
+            // hoist a temporary before the WHERE construct.
+            std::function<bool(ASR::expr_t*)> is_pure_elementwise_in_place =
+                [&](ASR::expr_t* expr) -> bool {
+                    expr = ASRUtils::get_past_array_physical_cast(expr);
+                    if (!ASRUtils::is_array(ASRUtils::expr_type(expr))) {
+                        return true;
+                    }
+                    if (ASR::is_a<ASR::Var_t>(*expr)) {
+                        return true;
+                    }
+                    if (ASRUtils::ElementwiseReduction::is_elementwise_operation(expr)) {
+                        return ASRUtils::ElementwiseReduction::is_elementwise_operation_of(
+                            expr, is_pure_elementwise_in_place, true, false);
+                    }
+                    return false;
+                };
+            if (is_pure_elementwise_in_place(x.m_value)) {
+                reads_target_in_place = true;
+            }
+        }
         current_expr = const_cast<ASR::expr_t**>(&(x.m_value));
         // A scalar value is assigned to each element of an array target.
         replacer.in_array_context = ASRUtils::is_array(

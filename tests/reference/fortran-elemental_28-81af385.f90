@@ -183,7 +183,6 @@ real(4), dimension(2, 2) :: __libasr_created__intrinsic_elemental_function_Abs7
 real(4), dimension(4) :: __libasr_created__intrinsic_elemental_function_Abs8
 real(4), dimension(4) :: __libasr_created__intrinsic_elemental_function_Sqrt
 real(4), dimension(4) :: __libasr_created__intrinsic_elemental_function_Sqrt1
-real(4), dimension(4) :: __libasr_created__intrinsic_elemental_function_Sqrt2
 real(4) :: __libasr_created__scalar_operand_
 real(4), dimension(4) :: __libasr_created__subroutine_call_e_max
 integer(4), dimension(2, 2), parameter :: __libasr_created__subroutine_call_e_rank2 = reshape([0, 3, 8, 15], [2, 2])
@@ -269,8 +268,6 @@ integer(4) :: __libasr_index_0_60
 integer(4) :: __libasr_index_0_61
 integer(4) :: __libasr_index_0_62
 integer(4) :: __libasr_index_0_63
-integer(4) :: __libasr_index_0_64
-integer(4) :: __libasr_index_0_65
 integer(4) :: __libasr_index_0_7
 integer(4) :: __libasr_index_0_8
 integer(4) :: __libasr_index_0_9
@@ -568,34 +565,28 @@ end if
 do __libasr_index_0_56 = lbound(y, 1), ubound(y, 1)
     y(__libasr_index_0_56) = -1.00000000e+00
 end do
-__libasr_index_0_58 = lbound(x, 1)
-do __libasr_index_0_57 = lbound(__libasr_created__intrinsic_elemental_function_Sqrt2, 1),&
-         ubound(__libasr_created__intrinsic_elemental_function_Sqrt2, 1)
-    __libasr_created__intrinsic_elemental_function_Sqrt2(__libasr_index_0_57) = x(__libasr_index_0_58) - 1.00000000e+00
-    __libasr_index_0_58 = __libasr_index_0_58 + 1
-end do
 where (x > 0.00000000e+00)
-    __libasr_index_0_60 = lbound(__libasr_created__intrinsic_elemental_function_Sqrt2, 1)
-    do __libasr_index_0_59 = lbound(y, 1), ubound(y, 1)
-        y(__libasr_index_0_59) = Sqrt(__libasr_created__intrinsic_elemental_function_Sqrt2(__libasr_index_0_60))
-        __libasr_index_0_60 = __libasr_index_0_60 + 1
+    __libasr_index_0_58 = lbound(x, 1)
+    do __libasr_index_0_57 = lbound(y, 1), ubound(y, 1)
+        y(__libasr_index_0_57) = Sqrt(x(__libasr_index_0_58) - 1.00000000e+00)
+        __libasr_index_0_58 = __libasr_index_0_58 + 1
     end do
 end where
-__libasr_index_0_62 = lbound(y, 1)
-__libasr_index_0_63 = lbound(__libasr_created_real_binop_right_8, 1)
-do __libasr_index_0_61 = lbound(__libasr_created__intrinsic_elemental_function_Abs8, 1),&
+__libasr_index_0_60 = lbound(y, 1)
+__libasr_index_0_61 = lbound(__libasr_created_real_binop_right_8, 1)
+do __libasr_index_0_59 = lbound(__libasr_created__intrinsic_elemental_function_Abs8, 1),&
          ubound(__libasr_created__intrinsic_elemental_function_Abs8, 1)
-    __libasr_created__intrinsic_elemental_function_Abs8(__libasr_index_0_61) = y(__libasr_index_0_62) - __libasr_created&
-        _real_binop_right_8(__libasr_index_0_63)
-    __libasr_index_0_62 = __libasr_index_0_62 + 1
-    __libasr_index_0_63 = __libasr_index_0_63 + 1
+    __libasr_created__intrinsic_elemental_function_Abs8(__libasr_index_0_59) = y(__libasr_index_0_60) - __libasr_created&
+        _real_binop_right_8(__libasr_index_0_61)
+    __libasr_index_0_60 = __libasr_index_0_60 + 1
+    __libasr_index_0_61 = __libasr_index_0_61 + 1
 end do
-__libasr_index_0_65 = lbound(__libasr_created__intrinsic_elemental_function_Abs8, 1)
-do __libasr_index_0_64 = lbound(__libasr_created__intrinsic_array_function_Any8, 1),&
+__libasr_index_0_63 = lbound(__libasr_created__intrinsic_elemental_function_Abs8, 1)
+do __libasr_index_0_62 = lbound(__libasr_created__intrinsic_array_function_Any8, 1),&
          ubound(__libasr_created__intrinsic_array_function_Any8, 1)
-    __libasr_created__intrinsic_array_function_Any8(__libasr_index_0_64) = Abs(__libasr_created__intrinsic_elemental_fun&
-        ction_Abs8(__libasr_index_0_65)) > 9.99999997e-07
-    __libasr_index_0_65 = __libasr_index_0_65 + 1
+    __libasr_created__intrinsic_array_function_Any8(__libasr_index_0_62) = Abs(__libasr_created__intrinsic_elemental_fun&
+        ction_Abs8(__libasr_index_0_63)) > 9.99999997e-07
+    __libasr_index_0_63 = __libasr_index_0_63 + 1
 end do
 __libasr_created__intrinsic_array_function_Any17 = Any(__libasr_created__intrinsic_array_function_Any8)
 if (__libasr_created__intrinsic_array_function_Any17) then

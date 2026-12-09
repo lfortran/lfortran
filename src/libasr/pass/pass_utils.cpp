@@ -54,7 +54,11 @@ namespace LCompilers {
             diag::Diagnostics local_diagnostics;
             diag::Diagnostics &diagnostics = pass_options.diagnostics != nullptr
                 ? *pass_options.diagnostics : local_diagnostics;
-            if (!asr_verify(unit, verify_options, diagnostics)) {
+            ASRVerifyOptions opts = verify_options;
+            if (pass_options.skip_bodies_defined_elsewhere) {
+                opts.skip_bodies_defined_elsewhere = true;
+            }
+            if (!asr_verify(unit, opts, diagnostics)) {
                 std::cerr << diagnostics.render2();
                 throw LCompilersException("pass=" + pass_name,
                     LFORTRAN_ASR_PASS_VERIFY_FAILED);

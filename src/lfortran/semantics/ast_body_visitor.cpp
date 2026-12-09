@@ -9851,8 +9851,61 @@ public:
 
                     this->visit_expr(*x.m_value);
                     ASR::expr_t* value = ASRUtils::EXPR(tmp);
-                    // Cast value to match element (scalar string) type if needed
                     ASR::ttype_t* target_elem_type = ASRUtils::expr_type(string_section_target);
+                    if (ASRUtils::is_array(ASRUtils::expr_type(value))) {
+                        const Location& loc = x.base.base.loc;
+                        ASRUtils::ASRBuilder b(al, loc);
+                        ASR::ttype_t* val_elem_type = ASRUtils::duplicate_type(al,
+                            ASRUtils::extract_type(ASRUtils::expr_type(value)));
+                        if (ASR::is_a<ASR::String_t>(*val_elem_type)) {
+                            ASR::String_t* st = ASR::down_cast<ASR::String_t>(val_elem_type);
+                            if (st->m_len_kind == ASR::AssumedLength) {
+                                val_elem_type = ASRUtils::TYPE(ASR::make_String_t(al, loc,
+                                    st->m_kind, nullptr, ASR::DeferredLength, st->m_physical_type));
+                            }
+                        }
+                        Vec<ASR::dimension_t> empty_dims;
+                        empty_dims.reserve(al, 1);
+                        ASR::dimension_t d;
+                        d.loc = loc;
+                        d.m_start = nullptr;
+                        d.m_length = nullptr;
+                        empty_dims.push_back(al, d);
+                        ASR::ttype_t* tmp_arr_type = ASRUtils::TYPE(ASR::make_Allocatable_t(al, loc,
+                            ASRUtils::TYPE(ASR::make_Array_t(al, loc, val_elem_type,
+                                empty_dims.p, empty_dims.size(),
+                                ASR::array_physical_typeType::DescriptorArray,
+                                ASR::memory_spaceType::Global))));
+                        std::string tmp_name = current_scope->get_unique_name("__libasr_str_sec_rhs");
+                        ASR::expr_t* tmp_rhs = b.Variable(current_scope, tmp_name, tmp_arr_type,
+                            ASR::intentType::Local);
+                        current_body->push_back(al, ASRUtils::STMT(
+                            ASRUtils::make_Assignment_t_util(al, loc, tmp_rhs, value,
+                                nullptr, /*realloc_lhs=*/true, /*move_allocation=*/false)));
+                        ASR::expr_t* offset = b.Sub(idl->m_var, idl->m_start);
+                        if (idl->m_increment) {
+                            int64_t step_val = 0;
+                            if (!ASRUtils::extract_value(ASRUtils::expr_value(idl->m_increment), step_val) ||
+                                    step_val != 1) {
+                                offset = b.Div(offset, idl->m_increment);
+                            }
+                        }
+                        int idx_kind = ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(offset));
+                        ASR::expr_t* rhs_lb = b.ArrayLBound(tmp_rhs, 1, idx_kind);
+                        ASR::expr_t* rhs_idx = b.Add(rhs_lb, offset);
+                        Vec<ASR::array_index_t> idx_args;
+                        idx_args.reserve(al, 1);
+                        ASR::array_index_t ai;
+                        ai.loc = loc;
+                        ai.m_left = nullptr;
+                        ai.m_right = rhs_idx;
+                        ai.m_step = nullptr;
+                        idx_args.push_back(al, ai);
+                        value = ASRUtils::EXPR(ASRUtils::make_ArrayItem_t_util(al, loc,
+                            tmp_rhs, idx_args.p, idx_args.size(),
+                            val_elem_type, ASR::arraystorageType::ColMajor, nullptr));
+                    }
+                    // Cast value to match element (scalar string) type if needed
                     ImplicitCastRules::set_converted_value(al, x.base.base.loc, &value,
                         ASRUtils::expr_type(value), target_elem_type, diag);
 
@@ -10357,6 +10410,7 @@ public:
         }
 
         ASRUtils::make_ArrayBroadcast_t_util(al, x.base.base.loc, target, value);
+        value = ASRUtils::anchor_struct_constants(al, value, current_scope);
 
         tmp = ASRUtils::make_Assignment_t_util(al, x.base.base.loc, target, value,
                             overloaded_stmt, compiler_options.po.realloc_lhs_arrays, false);
