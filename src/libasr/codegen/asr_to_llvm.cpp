@@ -8761,16 +8761,46 @@ public:
                             
                             if (ASR::is_a<ASR::ArrayItem_t>(*get_ptr->m_arg)) {
                                 ASR::ArrayItem_t* arr_item = ASR::down_cast<ASR::ArrayItem_t>(get_ptr->m_arg);
-                                if (arr_item->n_args > 0 && arr_item->m_args[0].m_right && ASR::is_a<ASR::IntegerConstant_t>(*arr_item->m_args[0].m_right)) {
-                                    int64_t offset = ASR::down_cast<ASR::IntegerConstant_t>(arr_item->m_args[0].m_right)->m_n;
-                                    offset -= 1; // 1-based to 0-based
-                                    if (offset != 0 && alias_target) {
+                                int64_t linear_offset = 0;
+                                int64_t stride = 1;
+                                ASR::dimension_t* tgt_dims = nullptr;
+                                size_t n_tgt_dims = ASRUtils::extract_dimensions_from_ttype(
+                                    target_var->m_type, tgt_dims);
+                                bool all_const = (arr_item->n_args > 0);
+                                for (size_t d = 0; d < arr_item->n_args && all_const; d++) {
+                                    int64_t idx_val = 1;
+                                    if (!arr_item->m_args[d].m_right ||
+                                            !ASRUtils::extract_value(
+                                                ASRUtils::expr_value(arr_item->m_args[d].m_right), idx_val)) {
+                                        all_const = false;
+                                        break;
+                                    }
+                                    int64_t lb = 1;
+                                    if (d < n_tgt_dims && tgt_dims[d].m_start) {
+                                        ASRUtils::extract_value(
+                                            ASRUtils::expr_value(tgt_dims[d].m_start), lb);
+                                    }
+                                    linear_offset += (idx_val - lb) * stride;
+                                    if (d < n_tgt_dims && tgt_dims[d].m_length) {
+                                        int64_t len = 1;
+                                        ASRUtils::extract_value(
+                                            ASRUtils::expr_value(tgt_dims[d].m_length), len);
+                                        stride *= len;
+                                    }
+                                }
+                                if (all_const && linear_offset != 0 && alias_target) {
+                                    llvm::Type* pointee_ty = alias_target->getType()->getPointerElementType();
+                                    if (pointee_ty->isArrayTy()) {
                                         llvm::Constant* indices[] = {
                                             llvm::ConstantInt::get(context, llvm::APInt(32, 0)),
-                                            llvm::ConstantInt::get(context, llvm::APInt(32, offset, true))
+                                            llvm::ConstantInt::get(context, llvm::APInt(32, linear_offset, true))
                                         };
-                                        llvm::Type* target_ty = llvm_utils->get_type_from_ttype_t_util(x.m_symbolic_value, target_var->m_type, module.get());
-                                        alias_target = llvm::ConstantExpr::getGetElementPtr(target_ty, alias_target, indices);
+                                        alias_target = llvm::ConstantExpr::getGetElementPtr(pointee_ty, alias_target, indices);
+                                    } else {
+                                        llvm::Constant* indices[] = {
+                                            llvm::ConstantInt::get(context, llvm::APInt(32, linear_offset, true))
+                                        };
+                                        alias_target = llvm::ConstantExpr::getGetElementPtr(pointee_ty, alias_target, indices);
                                     }
                                 }
                             }

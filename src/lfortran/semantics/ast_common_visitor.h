@@ -11010,7 +11010,9 @@ public:
                                         "This equivalence statement is not implemented yet, for now we will ignore it",
                                         {x.base.base.loc}, "ignored for now");
                                 }
-                                make_var_ptr_array(loc, target_variable, type, target_arr->n_dims);
+                                if (!(in_module && !in_Subroutine)) {
+                                    make_var_ptr_array(loc, target_variable, type, target_arr->n_dims);
+                                }
                                 ASR::asr_t* shape = make_shape_from_arr(loc, target_arr, int_type, one);
                                 emit_cptr_to_pointer(loc, first_pointer_to_cptr, target_var_ref, shape);
                             } else {
