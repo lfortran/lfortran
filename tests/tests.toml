@@ -8891,3 +8891,8 @@ asr = true
 [[test]]
 filename = "errors/procedure_dble_external_01.f90"
 semantics_only_cc = true
+
+# Malformed character type-specs in ALLOCATE statements (#19475).
+[[test]]
+filename = "errors/allocate_char_type_spec_01.f90"
+semantics_only_cc = true

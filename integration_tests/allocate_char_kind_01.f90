@@ -127,12 +127,54 @@ program allocate_char_kind_01
     ! Unlimited polymorphic with character(kind=c_char) (no LEN)
     allocate(character(kind=c_char) :: u)
     select type (u)
-    type is (character(len=*))
+    type is (character(kind=1, len=*))
         if (len(u) /= 1) error stop 31
         u = "p"
         if (u /= "p") error stop 32
-    class default
+    type is (character(kind=4, len=*))
         error stop 33
+    class default
+        error stop 34
+    end select
+    deallocate(u)
+
+    ! Unlimited polymorphic with kind=4 (proves evaluated kind end-to-end)
+    allocate(character(kind=4) :: u)
+    select type (u)
+    type is (character(kind=4, len=*))
+        if (len(u) /= 1) error stop 35
+        u = 4_"a"
+        if (u /= 4_"a") error stop 36
+    type is (character(kind=1, len=*))
+        error stop 37
+    class default
+        error stop 38
+    end select
+    deallocate(u)
+
+    allocate(character(3, 4) :: u)
+    select type (u)
+    type is (character(kind=4, len=*))
+        if (len(u) /= 3) error stop 39
+        u = 4_"xyz"
+        if (u /= 4_"xyz") error stop 40
+    type is (character(kind=1, len=*))
+        error stop 41
+    class default
+        error stop 42
+    end select
+    deallocate(u)
+
+    allocate(character(2, kind=4) :: u)
+    select type (u)
+    type is (character(kind=4, len=*))
+        if (len(u) /= 2) error stop 43
+        u = 4_"ab"
+        if (u /= 4_"ab") error stop 44
+    type is (character(kind=1, len=*))
+        error stop 45
+    class default
+        error stop 46
     end select
     deallocate(u)
 

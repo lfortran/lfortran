@@ -6143,13 +6143,42 @@ public:
                 int64_t kind = 1;
                 bool has_len = false;
                 bool has_kind = false;
-                if (func_call_t->n_args > 2 || func_call_t->n_args + func_call_t->n_keywords > 2) {
+                if (func_call_t->n_member > 0 || func_call_t->n_subargs > 0
+                        || func_call_t->n_temp_args > 0) {
+                    diag.add(Diagnostic(
+                        "invalid character type-spec in ALLOCATE statement",
+                        Level::Error, Stage::Semantic, {
+                            Label("", {type_spec->base.loc})
+                        }));
+                    throw SemanticAbort();
+                }
+                if (func_call_t->n_args == 0 && func_call_t->n_keywords == 0) {
+                    diag.add(Diagnostic(
+                        "character type-spec requires at least one type parameter (`len` or `kind`)",
+                        Level::Error, Stage::Semantic, {
+                            Label("", {type_spec->base.loc})
+                        }));
+                    throw SemanticAbort();
+                }
+                if (func_call_t->n_args + func_call_t->n_keywords > 2) {
                     diag.add(Diagnostic(
                         "character type-spec accepts at most two type parameters (`len` and `kind`)",
                         Level::Error, Stage::Semantic, {
                             Label("", {type_spec->base.loc})
                         }));
                     throw SemanticAbort();
+                }
+                if (func_call_t->n_args > 0 && func_call_t->n_keywords > 0) {
+                    for (size_t i = 0; i < func_call_t->n_args; i++) {
+                        if (func_call_t->m_args[i].loc.first > func_call_t->m_keywords[0].loc.first) {
+                            diag.add(Diagnostic(
+                                "positional type parameter cannot follow a keyword type parameter in character type-spec",
+                                Level::Error, Stage::Semantic, {
+                                    Label("", {func_call_t->m_args[i].loc})
+                                }));
+                            throw SemanticAbort();
+                        }
+                    }
                 }
                 for (size_t i = 0; i < func_call_t->n_args; i++) {
                     const AST::fnarg_t& arg = func_call_t->m_args[i];

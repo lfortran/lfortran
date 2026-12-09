@@ -1,0 +1,13 @@
+{
+    "basename": "asr-allocate_char_type_spec_01-6001317",
+    "cmd": "lfortran --semantics-only --continue-compilation --no-color {infile}",
+    "infile": "tests/errors/allocate_char_type_spec_01.f90",
+    "infile_hash": "4d03cda243fd19672399c74875bded9b8a10dea410a3596cbf6c802c",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "asr-allocate_char_type_spec_01-6001317.stderr",
+    "stderr_hash": "b97e77545b2f35b17f9508da98f19aca9d64fe2db993573245c4899d",
+    "returncode": 1
+}
