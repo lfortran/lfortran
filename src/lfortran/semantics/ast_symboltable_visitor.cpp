@@ -4256,7 +4256,10 @@ public:
         current_scope = al.make_new<SymbolTable>(parent_scope);
         data_member_names.reserve(al, 0);
         is_derived_type = true;
-        ASR::accessType dflt_access_copy = dflt_access;
+        // The components of a union are public, whatever the default
+        // accessibility of the enclosing module (see visit_DerivedTypeUtil).
+        ASR::accessType union_access = dflt_access;
+        DefaultAccessScope component_dflt_access(dflt_access);
         for (size_t i=0; i<x.n_items; i++) {
             try {
                 this->visit_decl_stmt(*x.m_items[i]);
@@ -4318,7 +4321,7 @@ public:
         tmp = ASR::make_Union_t(al, x.base.base.loc, current_scope, 
                                 s2c(al, to_lower(x.m_name)), union_dependencies.p, union_dependencies.n,
                                 data_member_names.p, data_member_names.n, ASR::abiType::Source,
-                                dflt_access,  nullptr, 0, parent_sym);
+                                union_access,  nullptr, 0, parent_sym);
 
         ASR::symbol_t* union_type_sym = ASR::down_cast<ASR::symbol_t>(tmp);
         if (compiler_options.implicit_typing) {
@@ -4329,7 +4332,6 @@ public:
 
         current_scope = parent_scope;
         is_derived_type = false;
-        dflt_access = dflt_access_copy;
     }
 
     void visit_InterfaceProc(const AST::InterfaceProc_t &x) {

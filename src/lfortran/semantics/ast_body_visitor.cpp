@@ -11269,6 +11269,7 @@ public:
                             to_lower(x.m_member[x.n_member - 1].m_name), v_expr,
                             ASRUtils::type_get_past_pointer(ASRUtils::expr_type(v_expr)), scope);
             check_binding_accessible(original_sym, x.base.base.loc);
+            check_component_accessible(original_sym, x.base.base.loc);
             original_sym = ASRUtils::import_class_procedure(al, x.base.base.loc,
                 original_sym, current_scope);
         } else {

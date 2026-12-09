@@ -1929,6 +1929,26 @@ public:
     }
 };
 
+// Sets the default accessibility `access` to PUBLIC while the components of a
+// derived type are declared, and restores the enclosing default afterwards.
+class DefaultAccessScope {
+    ASR::accessType &access;
+    ASR::accessType enclosing;
+
+public:
+    explicit DefaultAccessScope(ASR::accessType &access)
+            : access(access), enclosing(access) {
+        access = ASR::accessType::Public;
+    }
+
+    DefaultAccessScope(const DefaultAccessScope &) = delete;
+    DefaultAccessScope &operator=(const DefaultAccessScope &) = delete;
+
+    ~DefaultAccessScope() {
+        access = enclosing;
+    }
+};
+
 class SymbolTableVisitor;
 
 // The scope of a BLOCK construct is created by the body visitor, which visits
@@ -11833,7 +11853,9 @@ public:
                     }
                 }
 
-                if (assgnd_access.count(sym)) {
+                // An access statement of the module names module entities,
+                // never a component of a type defined there.
+                if (!is_derived_type && assgnd_access.count(sym)) {
                     s_access = assgnd_access[sym];
                 }
                 if (assgnd_presence.count(sym)) {
@@ -14336,6 +14358,12 @@ public:
             current_scope->add_symbol(dt_name, ASR::down_cast<ASR::symbol_t>(tmp));
             return;
         }
+        // F2018 7.5.4.8: a component is public unless the type definition
+        // has a `private` statement among its components (which changes
+        // `dflt_access` while they are visited); the default accessibility
+        // of the enclosing module does not apply to components. The module
+        // default is restored on every exit.
+        DefaultAccessScope component_dflt_access(dflt_access);
         ASR::symbol_t* parent_sym = nullptr;
         if( attr_extend != nullptr ) {
             std::string parent_sym_name = to_lower(attr_extend->m_name);
@@ -14509,7 +14537,6 @@ public:
         data_member_names.reserve(al, 0);
         final_proc_names.reserve(al, 0);
         is_derived_type = true;
-        ASR::accessType dflt_access_copy = dflt_access;
         for (size_t i=0; i<x.n_items; i++) {
             try {
                 this->visit_decl_stmt(*x.m_items[i]);
@@ -14678,7 +14705,6 @@ public:
 
         current_scope = parent_scope;
         is_derived_type = false;
-        dflt_access = dflt_access_copy;
     }
 
     // A `deferred procedure (iface) :: p` statement (F2028 R1622) declares a
@@ -17087,10 +17113,12 @@ public:
     // and `null_args`, and returns how many leading components it gives: all
     // the components of an ancestor type when it is a value of that type (an
     // extension, see `get_positional_ancestor()`), and the first component
-    // otherwise.
+    // otherwise. `gives_ancestor` is set to whether it gives an ancestor.
     size_t visit_first_struct_constructor_arg(AST::fnarg_t& arg,
             ASR::symbol_t* struct_sym, const std::vector<ASR::symbol_t*>& members,
-            Vec<ASR::call_arg_t>& vals, std::vector<NullReference>& null_args) {
+            Vec<ASR::call_arg_t>& vals, std::vector<NullReference>& null_args,
+            bool& gives_ancestor) {
+        gives_ancestor = false;
         visit_struct_constructor_args(&arg, 1, members, vals, null_args);
         ASR::expr_t* value = vals[0].m_value;
         ASR::Struct_t* struct_type = ASR::down_cast<ASR::Struct_t>(
@@ -17137,6 +17165,7 @@ public:
             value, n_ancestor_args, diag);
         vals = ancestor_vals;
         null_args.assign(n_ancestor_args, NullReference::none);
+        gives_ancestor = true;
         return n_ancestor_args;
     }
 
@@ -17643,6 +17672,35 @@ public:
         return args[first_extra].m_end->base.loc;
     }
 
+    // F2018 C7107: each component given a value in a structure constructor
+    // must be accessible where the constructor is. `args[i]` gives the value
+    // of `members[first_member + i]`.
+    void check_constructor_components_accessible(AST::fnarg_t* args, size_t n,
+            const std::vector<ASR::symbol_t*>& members, size_t first_member = 0) {
+        for (size_t i = 0; i < n && first_member + i < members.size(); i++) {
+            ASR::symbol_t* member = members[first_member + i];
+            if (member != nullptr) {
+                check_component_accessible(member, args[i].m_end != nullptr
+                    ? args[i].m_end->base.loc : args[i].loc);
+            }
+        }
+    }
+
+    // The keyword arguments of a structure constructor for the components
+    // `members` (a parent component keyword names none of them).
+    void check_constructor_components_accessible(AST::keyword_t* kwargs,
+            size_t n, const std::vector<ASR::symbol_t*>& members) {
+        for (size_t i = 0; i < n; i++) {
+            std::string name = to_lower(kwargs[i].m_arg);
+            for (ASR::symbol_t* member : members) {
+                if (member != nullptr && name == ASRUtils::symbol_name(member)) {
+                    check_component_accessible(member, kwargs[i].m_value->base.loc);
+                    break;
+                }
+            }
+        }
+    }
+
     ASR::asr_t* create_DerivedTypeConstructor(const AST::FuncCallOrArray_t& x,
             ASR::symbol_t *v, bool is_const = false) {
         const Location& loc = x.base.base.loc;
@@ -17683,12 +17741,14 @@ public:
             visit_struct_constructor_args(x.m_args, x.n_args, kind_members, vals, null_args);
         } else if (is_pdt || x.n_args == 0) {
             visit_struct_constructor_args(x.m_args, x.n_args, info.members, vals, null_args);
+            check_constructor_components_accessible(x.m_args, x.n_args, info.members);
         } else {
             // The first argument of an extended type may give a whole
             // ancestor, so the arguments after it give the components from
             // the ones it covers on.
+            bool gives_ancestor = false;
             size_t n_given = visit_first_struct_constructor_arg(x.m_args[0], v,
-                info.members, vals, null_args);
+                info.members, vals, null_args, gives_ancestor);
             size_t n_rest = x.n_args - 1;
             if (n_given + n_rest > info.members.size()) {
                 error_too_many_constructor_args(diag, extra_argument_loc(x.m_args,
@@ -17699,6 +17759,14 @@ public:
             std::vector<NullReference> rest_null_args;
             visit_struct_constructor_args(x.m_args + 1, n_rest, info.members,
                 rest_vals, rest_null_args, n_given);
+            // A first argument that gives a whole ancestor is the parent
+            // component, which has the accessibility of the parent type, so
+            // only a first argument that gives the first component is checked.
+            if (!gives_ancestor) {
+                check_constructor_components_accessible(x.m_args, 1, info.members);
+            }
+            check_constructor_components_accessible(x.m_args + 1, n_rest,
+                info.members, n_given);
             for (size_t i = 0; i < rest_vals.size(); i++) {
                 vals.push_back(al, rest_vals[i]);
                 null_args.push_back(rest_null_args[i]);
@@ -17716,6 +17784,8 @@ public:
             std::vector<NullReference> component_null_args;
             visit_struct_constructor_args(x.m_subargs, x.n_subargs, component_members,
                 components, component_null_args);
+            check_constructor_components_accessible(x.m_subargs, x.n_subargs,
+                component_members);
             Vec<ASR::call_arg_t> combined;
             combined.reserve(al, info.members.size());
             std::vector<NullReference> combined_null_args(info.members.size(),
@@ -17741,6 +17811,8 @@ public:
             vals = combined;
             null_args = combined_null_args;
         }
+        check_constructor_components_accessible(x.m_keywords, x.n_keywords,
+            info.members);
         if (is_pdt) {
             visit_kwargs(vals, x.m_keywords, x.n_keywords, loc, v, diag, false, false,
                 &null_args);
@@ -21602,6 +21674,7 @@ public:
                     Level::Error, Stage::Semantic, {Label("", {loc})}));
                 throw SemanticAbort();
             }
+            check_component_accessible(member, loc);
             ASR::asr_t* v_var = ASR::make_Var_t(al, loc, v);
             ASR::asr_t* expr_ = (ASR::asr_t*) ASRUtils::getStructInstanceMember_t(
                 al, loc, v_var, nullptr, member, current_scope);
@@ -21691,6 +21764,7 @@ public:
                         Level::Error, Stage::Semantic, {Label("", {loc})}));
                     throw SemanticAbort();
                 }
+                check_component_accessible(member, loc);
                 ASR::asr_t* v_var = ASR::make_Var_t(al, loc, v);
                 if (dt_struct_n_args == 0) {
                     v_var = &resolve_selector_object(ASRUtils::EXPR(v_var), loc)->base;
@@ -21921,6 +21995,11 @@ public:
     // Whether `scope` is in module `mod_name` or in one of its submodules.
     bool is_scope_in_module(SymbolTable *scope, const std::string &mod_name) {
         ASR::Module_t *mod = nullptr;
+        // The symbol table visitor creates a procedure only after its
+        // specification part, so look past scopes without an owner yet.
+        while (scope->asr_owner == nullptr && scope->parent != nullptr) {
+            scope = scope->parent;
+        }
         if (scope->asr_owner != nullptr && ASR::is_a<ASR::symbol_t>(*scope->asr_owner)) {
             ASR::symbol_t *owner = ASR::down_cast<ASR::symbol_t>(scope->asr_owner);
             mod = ASR::is_a<ASR::Module_t>(*owner) ? ASR::down_cast<ASR::Module_t>(owner)
@@ -22026,6 +22105,39 @@ public:
         diag.add(Diagnostic(what + " '"
             + std::string(ASRUtils::symbol_name(b)) + "' of derived type '"
             + std::string(ASRUtils::symbol_name(type_sym))
+            + "' is private and cannot be accessed outside module '"
+            + std::string(mod->m_name) + "'",
+            Level::Error, Stage::Semantic, {Label("", {loc})}));
+        if (!compiler_options.continue_compilation) throw SemanticAbort();
+    }
+
+    // Fortran 2018 7.5.4.8: a private component is accessible only within
+    // the module containing the definition of the type that declares it.
+    // `component` is the component as found in the symbol table of that
+    // type (an inherited component is not copied into an extension type).
+    void check_component_accessible(ASR::symbol_t *component, const Location &loc) {
+        ASR::symbol_t *c = ASRUtils::symbol_get_past_external(component);
+        if (c == nullptr || !ASR::is_a<ASR::Variable_t>(*c)
+                || ASR::down_cast<ASR::Variable_t>(c)->m_access
+                    != ASR::accessType::Private) {
+            return;
+        }
+        ASR::asr_t *owner = ASRUtils::symbol_parent_symtab(c)->asr_owner;
+        if (owner == nullptr || !ASR::is_a<ASR::symbol_t>(*owner)
+                || !ASR::is_a<ASR::Struct_t>(*ASR::down_cast<ASR::symbol_t>(owner))) {
+            return;
+        }
+        // A specialization of a parameterized type has the accessibility of
+        // the type it is a specialization of.
+        ASR::Struct_t *type = ASRUtils::get_kind_template(
+            ASR::down_cast<ASR::Struct_t>(ASR::down_cast<ASR::symbol_t>(owner)));
+        ASR::Module_t *mod = ASRUtils::get_sym_module0(&type->base);
+        if (mod == nullptr || is_scope_in_module(current_scope, mod->m_name)) {
+            return;
+        }
+        diag.add(Diagnostic("component '"
+            + std::string(ASRUtils::symbol_name(c)) + "' of derived type '"
+            + std::string(type->m_name)
             + "' is private and cannot be accessed outside module '"
             + std::string(mod->m_name) + "'",
             Level::Error, Stage::Semantic, {Label("", {loc})}));
@@ -28064,6 +28176,7 @@ public:
                     to_lower(x.m_member[x.n_member - 1].m_name), v_expr,
                     ASRUtils::type_get_past_pointer(ASRUtils::expr_type(v_expr)), scope);
             check_binding_accessible(v, x.base.base.loc);
+            check_component_accessible(v, x.base.base.loc);
             v = ASRUtils::import_class_procedure(al, x.base.base.loc, v, current_scope);
         } else {
             // for a GenericProcedure and a derived type with the same name,
@@ -28772,6 +28885,7 @@ public:
             v = resolve_deriv_type_proc(loc, var_name,
                     to_lower(x.m_member[x.n_member - 1].m_name), v_expr,
                     ASRUtils::type_get_past_pointer(ASRUtils::expr_type(v_expr)), scope);
+            check_component_accessible(v, loc);
             ASR::symbol_t *f2 = ASRUtils::symbol_get_past_external(v);
 
             // Semantic check: variable must be a coarray
