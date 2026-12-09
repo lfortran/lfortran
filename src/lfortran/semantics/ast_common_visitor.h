@@ -28057,18 +28057,24 @@ public:
             // we prefer GenericProcedure matching first, if it doesn't workout
             // we eventually try matching it with derived type *constructor* as well
             // e.g.; see: integration_tests/derived_types_64.f90
-            v = current_scope->resolve_symbol("~" + var_name);
-            if (!v) {
-                v = current_scope->resolve_symbol(var_name);
-            } else if (x.n_subargs > 0) {
-                // `t(4)(x=1.0)` is a structure constructor of the
-                // parameterized derived type `t`, also when a generic
-                // interface `t` exists: a function reference cannot be
-                // subscripted.
-                ASR::symbol_t* struct_sym = current_scope->resolve_symbol(var_name);
-                if (struct_sym && is_parameterized_derived_type(struct_sym)) {
-                    v = struct_sym;
+            // Ignore operator symbols like `~div` (CustomOperator) and do not
+            // let a `~name` generic shadow a variable/array `name`.
+            ASR::symbol_t* tilde_v = current_scope->resolve_symbol("~" + var_name);
+            ASR::symbol_t* plain_v = current_scope->resolve_symbol(var_name);
+            if (tilde_v && ASR::is_a<ASR::GenericProcedure_t>(
+                    *ASRUtils::symbol_get_past_external(tilde_v)) &&
+                (!plain_v || !ASR::is_a<ASR::Variable_t>(
+                    *ASRUtils::symbol_get_past_external(plain_v)))) {
+                v = tilde_v;
+                if (x.n_subargs > 0 && plain_v && is_parameterized_derived_type(plain_v)) {
+                    // `t(4)(x=1.0)` is a structure constructor of the
+                    // parameterized derived type `t`, also when a generic
+                    // interface `t` exists: a function reference cannot be
+                    // subscripted.
+                    v = plain_v;
                 }
+            } else {
+                v = plain_v;
             }
             // `s(2:3)` is a substring of the local variable, not a call to an
             // external function `s` of another program unit. That function is
