@@ -5450,6 +5450,9 @@ RUN(NAME mangle_underscore_external_04 LABELS gfortran llvm
 RUN(NAME mangle_underscore_external_05 LABELS gfortran llvm
     EXTRAFILES mangle_underscore_external_05_mod.f90 mangle_underscore_external_05b.f90
     EXTRA_ARGS --mangle-underscore-external) # external specific sharing generic interface name (#16167)
+RUN(NAME mangle_underscore_external_06 LABELS gfortran llvm
+    EXTRAFILES mangle_underscore_external_06c.c
+    EXTRA_ARGS --implicit-interface --mangle-underscore-external) # implicit/EXTERNAL underscore mangling vs explicit bind(C) (#9480)
 RUN(NAME external_14 LABELS gfortran llvm EXTRAFILES external_14_module.f90)
 RUN(NAME external_15 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc EXTRA_ARGS --implicit-interface)
 RUN(NAME external_16 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc EXTRA_ARGS --implicit-interface)
