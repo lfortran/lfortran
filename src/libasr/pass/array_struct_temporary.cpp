@@ -2082,12 +2082,14 @@ ASR::expr_t* create_and_allocate_temporary_variable_for_struct(
             current_body->push_back(al, assign_stmt);
         } else {
             // A new target is not allocated by the assignment. A function
-            // result is returned into the temporary itself, or allocates it
-            // only when it is copied (subroutine_from_function); allocated
-            // here, it would be a default-initialised object that is
-            // deallocated, and finalized, before the call.
+            // result (including a defined operation) is returned into the
+            // temporary itself, or allocates it only when it is copied
+            // (subroutine_from_function); allocated here, it would be a
+            // default-initialised object that is deallocated, and finalized,
+            // before the call.
             if (is_allocatable_temporary && new_target &&
-                    !ASR::is_a<ASR::FunctionCall_t>(*struct_expr)) {
+                    !ASR::is_a<ASR::FunctionCall_t>(
+                        *get_past_defined_operation(struct_expr))) {
                 ASRUtils::ASRBuilder builder(al, loc);
                 Vec<ASR::expr_t*> allocated_args; allocated_args.reserve(al, 1);
                 allocated_args.push_back(al, struct_var_temporary);

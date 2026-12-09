@@ -19,6 +19,10 @@ module defined_assignment_07_m
         final :: fin
     end type
 
+    interface operator(+)
+        module procedure add_child
+    end interface
+
 contains
 
     subroutine copy(lhs, rhs)
@@ -55,6 +59,14 @@ contains
         r%i = n
     end function
 
+    function add_child(a, b) result(r)
+        type(child), intent(in) :: a, b
+        type(child), allocatable :: r
+        allocate(r)
+        r%k = a%k + b%k
+        r%i = a%i + b%i
+    end function
+
     subroutine show(x, k, n)
         type(child), intent(in) :: x
         integer, intent(in) :: k, n
@@ -64,6 +76,7 @@ contains
 
     subroutine work(v)
         class(*), intent(in) :: v
+        type(child) :: a, b
         integer :: j
         call show(make(7), 3, 7)
         if (nfin > 1) error stop
@@ -77,6 +90,15 @@ contains
             call show(makev(v, j), 5, j)
             if (nbad /= 0) error stop
         end do
+        a%k = 1; a%i = 2
+        b%k = 2; b%i = 3
+        call show(a + b, 3, 5)
+        if (nbad /= 0) error stop
+        do j = 1, 2
+            b%i = j
+            call show(a + b, 3, 2 + j)
+            if (nbad /= 0) error stop
+        end do
     end subroutine
 
 end module
@@ -87,6 +109,6 @@ program defined_assignment_07
     call work(5)
     if (ncopy /= 0) error stop
     if (nbad /= 0) error stop
-    if (nfin < 7) error stop
+    if (nfin < 12) error stop
     print *, ncopy, nfin
 end program
