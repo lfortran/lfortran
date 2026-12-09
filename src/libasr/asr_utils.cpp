@@ -5616,41 +5616,25 @@ ASR::symbol_t* import_class_procedure(Allocator &al, const Location& loc,
                     std::string imported_module_name;
                     if( find_or_name_external_symbol(current_scope, module_sym,
                             "1_" + module_name, true, imported_module_name) == nullptr ) {
-                        LCOMPILERS_ASSERT(ASR::is_a<ASR::Module_t>(
-                            *ASRUtils::get_asr_owner(module_sym)));
-                        ASR::symbol_t* imported_module = ASR::down_cast<ASR::symbol_t>(
-                            ASR::make_ExternalSymbol_t(
-                                al, loc, current_scope, s2c(al, imported_module_name),
-                                module_sym, ASRUtils::symbol_name(ASRUtils::get_asr_owner(module_sym)),
-                                nullptr, 0, s2c(al, module_name), ASR::accessType::Public
-                            )
-                        );
-                        current_scope->add_symbol(imported_module_name, imported_module);
+                        ASR::symbol_t* module_owner = ASRUtils::get_asr_owner(module_sym);
+                        if (module_owner != nullptr && ASR::is_a<ASR::Module_t>(*module_owner)) {
+                            ASR::symbol_t* imported_module = ASR::down_cast<ASR::symbol_t>(
+                                ASR::make_ExternalSymbol_t(
+                                    al, loc, current_scope, s2c(al, imported_module_name),
+                                    module_sym, ASRUtils::symbol_name(module_owner),
+                                    nullptr, 0, s2c(al, module_name), ASR::accessType::Public
+                                )
+                            );
+                            current_scope->add_symbol(imported_module_name, imported_module);
+                            module_name = imported_module_name;
+                        }
+                    } else {
+                        module_name = imported_module_name;
                     }
-                    module_name = imported_module_name;
                 }
-                // Use the owning module's name as module_name and encode
-                // the struct path in scope_names. This avoids ambiguity
-                // during deserialization when a struct and a top-level module
-                // share the same name.
-                std::string ext_module_name = module_name;
-                char** scope_names_arr = nullptr;
-                size_t n_scope_names = 0;
-                ASR::symbol_t* struct_owner = ASRUtils::get_asr_owner(
-                    ASRUtils::symbol_get_past_external(module_sym));
-                if (struct_owner != nullptr && ASR::is_a<ASR::Module_t>(*struct_owner)) {
-                    ext_module_name = ASRUtils::symbol_name(struct_owner);
-                    scope_names_arr = al.allocate<char*>(1);
-                    scope_names_arr[0] = s2c(al, struct_name);
-                    n_scope_names = 1;
-                }
-                ASR::symbol_t* imported_sym = ASR::down_cast<ASR::symbol_t>(
-                    ASR::make_ExternalSymbol_t(
-                        al, loc, current_scope, s2c(al, imported_proc_name),
-                        original_sym, s2c(al, ext_module_name), scope_names_arr, n_scope_names,
-                        ASRUtils::symbol_name(original_sym), ASR::accessType::Public
-                    )
-                );
+                ASR::symbol_t* imported_sym = ASRUtils::make_struct_member_external_symbol(
+                    al, loc, current_scope, imported_proc_name, original_sym,
+                    module_name, ASR::accessType::Public);
                 current_scope->add_symbol(imported_proc_name, imported_sym);
                 original_sym = imported_sym;
             } else {
@@ -11168,10 +11152,17 @@ ASR::symbol_t* import_symbol(Allocator &al, ASR::symbol_t* sym,
     for (int i = 1; scope->resolve_symbol(local_name) != nullptr; i++) {
         local_name = name_prefix + name + name_suffix + std::to_string(i);
     }
-    ASR::symbol_t* imported = ASR::down_cast<ASR::symbol_t>(
-        ASR::make_ExternalSymbol_t(al, definition->base.loc, scope,
-            s2c(al, local_name), definition, symbol_name(module_sym),
-            nullptr, 0, s2c(al, name), access));
+    ASR::symbol_t* imported = nullptr;
+    if (ASR::is_a<ASR::Struct_t>(*module_sym)) {
+        imported = ASRUtils::make_struct_member_external_symbol(
+            al, definition->base.loc, scope, local_name, definition,
+            symbol_name(module_sym), access);
+    } else {
+        imported = ASR::down_cast<ASR::symbol_t>(
+            ASR::make_ExternalSymbol_t(al, definition->base.loc, scope,
+                s2c(al, local_name), definition, symbol_name(module_sym),
+                nullptr, 0, s2c(al, name), access));
+    }
     scope->add_symbol(local_name, imported);
     return imported;
 }
