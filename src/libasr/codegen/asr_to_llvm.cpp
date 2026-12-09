@@ -14319,12 +14319,11 @@ public:
                             type_code, cfi_attr});
                     }
                 } else {
-                    // An assumed-shape `type(*)` dummy holds its data address
-                    // in a polymorphic box, with strides counted in elements
-                    // of its run-time elem_len; its C descriptor holds the
-                    // address and byte strides
-                    bool box_cfi_data = ASRUtils::is_assumed_type_dummy(arg) &&
-                        phys == ASR::array_physical_typeType::DescriptorArray;
+                    // An assumed-shape or assumed-rank `type(*)` dummy holds
+                    // its data address in a polymorphic box, with strides
+                    // counted in elements of its run-time elem_len; its C
+                    // descriptor holds the address and byte strides
+                    bool box_cfi_data = ASRUtils::is_assumed_type_dummy(arg);
                     // sym_val is the CFI descriptor pointer directly.
                     // For optional parameters, the pointer may be NULL
                     // (not present). Skip conversion if NULL — the body
