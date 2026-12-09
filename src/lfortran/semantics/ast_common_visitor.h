@@ -20322,11 +20322,42 @@ public:
             external_proc_defs.count(reinterpret_cast<ASR::symbol_t*>(f)) > 0;
     }
 
+    // Whether `dummy_type` is an explicit-shape array with constant total size 1
+    // (e.g. `x(1)`). A single scalar element is always contiguous of length 1,
+    // so sequence association with a non-polymorphic element is always valid.
+    static bool is_unit_size_explicit_shape_dummy(ASR::ttype_t *dummy_type) {
+        if (!is_sequence_associable_dummy(dummy_type) ||
+                ASRUtils::is_assumed_size_array(dummy_type)) {
+            return false;
+        }
+        ASR::dimension_t *dims = nullptr;
+        size_t n_dims = ASRUtils::extract_dimensions_from_ttype(dummy_type, dims);
+        if (n_dims == 0) return false;
+        for (size_t i = 0; i < n_dims; i++) {
+            int64_t len = 0;
+            if (!dims[i].m_length ||
+                    !ASRUtils::extract_value(ASRUtils::expr_value(dims[i].m_length), len) ||
+                    len != 1) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     // Whether the array element `actual` is sequence associated with the
     // array dummy argument `dummy`.
     static bool is_sequence_associable_element(ASR::expr_t *actual, ASR::expr_t *dummy) {
-        return is_sequence_associable_dummy(ASRUtils::expr_type(dummy)) &&
-            element_of_nonsequence_array(actual) == nullptr;
+        ASR::ttype_t *dummy_type = ASRUtils::expr_type(dummy);
+        if (!is_sequence_associable_dummy(dummy_type)) {
+            return false;
+        }
+        if (element_of_nonsequence_array(actual) == nullptr) {
+            return true;
+        }
+        ASR::expr_t *array = ASR::down_cast<ASR::ArrayItem_t>(actual)->m_v;
+        ASR::ttype_t *array_type = ASRUtils::expr_type(array);
+        return is_unit_size_explicit_shape_dummy(dummy_type) &&
+            !ASRUtils::is_class_type(ASRUtils::extract_type(array_type));
     }
 
     // Check whether `actual` (an ArrayItem) may be sequence-associated with
