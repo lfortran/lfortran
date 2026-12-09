@@ -7323,6 +7323,7 @@ RUN(NAME separate_compilation_77 LABELS gfortran llvm STATIC_LIBRARY_FILES separ
 RUN(NAME separate_compilation_78 LABELS gfortran llvm EXTRAFILES separate_compilation_78a.f90) # reload modfile with substring of an imported character variable (#19983)
 RUN(NAME separate_compilation_79 LABELS gfortran llvm EXTRAFILES separate_compilation_79a.f90 separate_compilation_79b.f90 EXTRA_ARGS --separate-compilation --mangle-underscore) # helpers for the declarations of a used module's procedure in two object files link (#19708)
 RUN(NAME separate_compilation_80 LABELS gfortran llvm EXTRAFILES separate_compilation_80a.f90) # reload modfile with imported stat=/errmsg= in deallocate (#20002)
+RUN(NAME separate_compilation_81 LABELS gfortran llvm EXTRAFILES separate_compilation_81a.f90 separate_compilation_81b.f90) # function result bound calling type-bound procedure on dummy (#18671)
 
 RUN(NAME no_explicit_return_type_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc
     EXTRA_ARGS --implicit-typing)

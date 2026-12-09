@@ -6382,6 +6382,14 @@ class ReplaceExprWithTemporary: public ASR::BaseExprReplacer<ReplaceExprWithTemp
                                     size->m_value, true));
                         }
                     }
+                    void replace_FunctionCall(ASR::FunctionCall_t* call) {
+                        ASR::BaseExprReplacer<NormalizeMetadata>
+                            ::replace_FunctionCall(call);
+                        if (ASR::symbol_t* resolved =
+                                ASRUtils::resolve_overridden_struct_method(call)) {
+                            call->m_name = resolved;
+                        }
+                    }
                 } normalize_metadata(al);
                 // A formal descriptor in a metadata inquiry may have been
                 // replaced by a fixed-size or pointer-array actual.
