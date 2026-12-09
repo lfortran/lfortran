@@ -25233,6 +25233,15 @@ public:
                 if (var_name == "getcwd") {
                     std::vector<std::string> kwarg_names = {"c"};
                     handle_intrinsic_node_args(x, args, kwarg_names, 1, 1, var_name);
+                } else if (var_name == "chdir") {
+                    std::vector<std::string> kwarg_names = {"name"};
+                    handle_intrinsic_node_args(x, args, kwarg_names, 1, 1, var_name);
+                } else if (var_name == "system") {
+                    std::vector<std::string> kwarg_names = {"command"};
+                    handle_intrinsic_node_args(x, args, kwarg_names, 1, 1, var_name);
+                } else if (var_name == "getpid") {
+                    std::vector<std::string> kwarg_names = {};
+                    handle_intrinsic_node_args(x, args, kwarg_names, 0, 0, var_name);
                 } else {
                     args.reserve(al, 1);
                     for( size_t i = 0; i < x.n_args; i++ ) {
@@ -25244,9 +25253,21 @@ public:
                 ASRUtils::create_intrinsic_function create_func =
                     ASRUtils::IntrinsicImpureFunctionRegistry::get_create_function(var_name);
                 tmp = create_func(al, x.base.base.loc, args, diag);
-                if (var_name == "getcwd") {
+                if (var_name == "getcwd" || var_name == "chdir" || var_name == "system" || var_name == "getpid") {
                     if (!tmp) throw SemanticAbort();
-                    warn_getcwd_extension(x.base.base.loc);
+                    if (var_name == "getcwd") {
+                        warn_getcwd_extension(x.base.base.loc);
+                    } else if (var_name == "chdir") {
+                        warn_chdir_extension(x.base.base.loc);
+                    } else if (var_name == "system") {
+                        diag.semantic_warning_label(
+                            "`system` is a non-standard extension for legacy codes",
+                            { x.base.base.loc }, "Use `execute_command_line` instead");
+                    } else if (var_name == "getpid") {
+                        diag.semantic_warning_label(
+                            "`getpid` is a non-standard extension for legacy codes",
+                            { x.base.base.loc }, "GNU extension");
+                    }
                     current_function_deterministic = false;
                     current_function_side_effect_free = false;
                 }

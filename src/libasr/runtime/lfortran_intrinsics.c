@@ -20985,6 +20985,17 @@ LFORTRAN_API int32_t _lfortran_chdir(char* name, int64_t length) {
 #endif
 }
 
+// getpid (GNU extension function).
+LFORTRAN_API int32_t _lfortran_getpid(void) {
+#if defined(COMPILE_TO_WASM) && !defined(__EMSCRIPTEN__)
+    return 0;
+#elif defined(_WIN32)
+    return (int32_t)GetCurrentProcessId();
+#else
+    return (int32_t)getpid();
+#endif
+}
+
 // get_command_argument
 LFORTRAN_API void _lfortran_get_command_argument_value(int n, char* receiver) {
     if (n >= 0 && n < _argc) {
