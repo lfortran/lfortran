@@ -6693,6 +6693,19 @@ public:
                                 new_arg.m_codims = nullptr;
                                 new_arg.n_codims = 0;
                                 new_alloc_args_vec.push_back(al, new_arg);
+                            } else if ( ASRUtils::is_integer(*mold_type) ||
+                                        ASRUtils::is_real(*mold_type) ||
+                                        ASRUtils::is_complex(*mold_type) ||
+                                        ASRUtils::is_logical(*mold_type) ||
+                                        ASR::is_a<ASR::CPtr_t>(*mold_type) ) {
+                                // A scalar mold of a numeric, logical or
+                                // C pointer type has no shape, length or
+                                // dynamic type to give. Record its type: it
+                                // marks the allocation as MOLD=, so the
+                                // mold's value is not copied.
+                                ASR::alloc_arg_t new_arg = alloc_args_vec[i];
+                                new_arg.m_type = mold_type;
+                                new_alloc_args_vec.push_back(al, new_arg);
                             } else {
                                 diag.add(Diagnostic("The type of the argument is not supported yet for mold.",
                                     Level::Error, Stage::Semantic, {
