@@ -194,7 +194,10 @@ pixi run -e llvm11 caf_run integration_tests/coarrays_02.f90 --coarray=false
 
 `caffeine` installs Caffeine, at the commit `ci/test_caffeine.sh` tests, into
 `build/<environment>/caffeine` and does nothing if it is already installed;
-`caffeine --force` rebuilds it, e.g. after changes to the coarray pass.
+`caffeine --force` rebuilds it, e.g. after changes to the compiler that might
+impact the Fortran code in Caffeine. A rebuild re-uses the GASNet already
+installed there. Other arguments are passed to Caffeine's `install.sh`, for
+example `pixi run caffeine --force --verbose`.
 
 `caf_run [-n images] file.f90 [lfortran args...]` passes the arguments after
 the source file, such as extra source files and `--coarray=true` or

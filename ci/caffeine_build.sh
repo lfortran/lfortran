@@ -2,20 +2,24 @@
 # Build Caffeine, the PRIF runtime that `--coarray=true` programs link with,
 # using this Pixi environment's LFortran. Installs into
 # $LFORTRAN_BUILD_DIR/caffeine/inst and skips the build when it is already
-# installed. Pass --force to rebuild, e.g. after changes to the coarray pass.
+# installed. Pass --force to rebuild, e.g. after changes to the compiler that
+# might impact the Fortran code in Caffeine. Other arguments are passed to
+# Caffeine's install.sh (e.g. --disable-fpm, --disable-debug or --verbose).
 #
-# Usage: pixi run -e llvm11 caffeine [--force]
+# Usage: pixi run -e llvm11 caffeine [--force] [install.sh args...]
 set -euo pipefail
 
 # Release 0.8.4, the commit ci/test_caffeine.sh tests.
 commit=0f9ca691cbe6782838266a9bb5005ae187f253a2
 
 force=false
-case "${1:-}" in
-  "") ;;
-  --force) force=true ;;
-  *) echo "usage: $0 [--force]" >&2; exit 2 ;;
-esac
+install_args=()
+for arg in "$@"; do
+  case "$arg" in
+    --force) force=true ;;
+    *) install_args+=("$arg") ;;
+  esac
+done
 
 root="${LFORTRAN_BUILD_DIR:?run this script through a Pixi task}/caffeine"
 src="$root/src"
@@ -26,7 +30,20 @@ if [[ "$force" == false && -f "$prefix/lib/libcaffeine.a" ]]; then
   exit 0
 fi
 
-rm -rf "$root"
+# Caffeine's install.sh needs these. Pixi's build and test features provide
+# fpm, CMake, make and pkg-config; git and curl come from the system.
+missing=()
+for tool in git curl pkg-config make; do
+  command -v "$tool" > /dev/null || missing+=("$tool")
+done
+command -v fpm > /dev/null || command -v cmake > /dev/null || missing+=("fpm or cmake")
+if [[ ${#missing[@]} -gt 0 ]]; then
+  echo "Caffeine's install.sh needs: ${missing[*]}" >&2
+  exit 1
+fi
+
+# Don't delete $prefix, allowing Caffeine to re-use the GASNet install.
+rm -rf "$src"
 git clone https://github.com/BerkeleyLab/caffeine.git "$src"
 git -C "$src" checkout "$commit"
 
@@ -53,6 +70,6 @@ command -v "$FC"
 "$FC" --version
 
 cd "$src"
-./install.sh --yes --prefix="$prefix" --verbose --enable-rpath --enable-debug
+./install.sh --prefix="$prefix" --enable-rpath --enable-debug ${install_args[@]+"${install_args[@]}"}
 
 echo "Caffeine installed in $prefix"
