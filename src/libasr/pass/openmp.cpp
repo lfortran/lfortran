@@ -3941,11 +3941,23 @@ class ParallelRegionVisitor :
             }
 
             if (is_scheduled_loop) {
-                // GOMP_loop_end is the implicit barrier of the scheduled loop;
-                // GOMP_loop_end_nowait cleans up without synchronizing.
-                nested_lowered_body.push_back(ASRUtils::STMT(ASR::make_SubroutineCall_t(al, loc,
-                    current_scope->get_symbol(has_nowait ? "gomp_loop_end_nowait" : "gomp_loop_end"),
-                    nullptr, nullptr, 0, nullptr, false)));
+                bool is_static_chunked = schedule_kind == ASR::schedule_typeType::Static
+                    && chunk_size != nullptr;
+                if (is_static_chunked) {
+                    // schedule(static, chunk) does not start a GOMP loop,
+                    // so only emit the implicit barrier when nowait is absent.
+                    if (!has_nowait) {
+                        nested_lowered_body.push_back(ASRUtils::STMT(ASR::make_SubroutineCall_t(al, loc,
+                            current_scope->get_symbol("gomp_barrier"),
+                            nullptr, nullptr, 0, nullptr, false)));
+                    }
+                } else {
+                    // GOMP_loop_end is the implicit barrier of the scheduled loop;
+                    // GOMP_loop_end_nowait cleans up without synchronizing.
+                    nested_lowered_body.push_back(ASRUtils::STMT(ASR::make_SubroutineCall_t(al, loc,
+                        current_scope->get_symbol(has_nowait ? "gomp_loop_end_nowait" : "gomp_loop_end"),
+                        nullptr, nullptr, 0, nullptr, false)));
+                }
             } else if (x.m_region == ASR::omp_region_typeType::Do && !has_nowait) {
                 nested_lowered_body.push_back(ASRUtils::STMT(ASR::make_SubroutineCall_t(al, loc,
                     current_scope->get_symbol("gomp_barrier"), nullptr, nullptr, 0, nullptr, false)));
@@ -4125,6 +4137,29 @@ class ParallelRegionVisitor :
                     chunk_long = b.i64(0); // 0 means let runtime decide
                 }
                 
+                // schedule(static, chunk) deals the chunks to the threads in
+                // round-robin order, which GOMP_loop_static_start does not
+                // guarantee (libomp ignores its chunk size), so each thread
+                // walks its own chunks.
+                bool is_static_chunked = schedule_kind == ASR::schedule_typeType::Static
+                    && chunk_size != nullptr;
+                ASR::expr_t* chunk_var = nullptr;
+                ASR::expr_t* stride_var = nullptr;
+                if (is_static_chunked) {
+                    ASR::ttype_t* int_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
+                    chunk_var = b.Variable(current_scope, current_scope->get_unique_name("chunk"), long_type, ASR::intentType::Local);
+                    stride_var = b.Variable(current_scope, current_scope->get_unique_name("stride"), long_type, ASR::intentType::Local);
+                    ASR::expr_t* num_threads = ASRUtils::EXPR(ASR::make_FunctionCall_t(al, loc,
+                        current_scope->get_symbol("omp_get_num_threads"), current_scope->get_symbol("omp_get_num_threads"),
+                        nullptr, 0, int_type, nullptr, nullptr));
+                    ASR::expr_t* thread_num = ASRUtils::EXPR(ASR::make_FunctionCall_t(al, loc,
+                        current_scope->get_symbol("omp_get_thread_num"), current_scope->get_symbol("omp_get_thread_num"),
+                        nullptr, 0, int_type, nullptr, nullptr));
+                    nested_lowered_body.push_back(b.Assignment(chunk_var, chunk_long));
+                    nested_lowered_body.push_back(b.Assignment(stride_var, b.Mul(chunk_var, b.i2i_t(num_threads, long_type))));
+                    nested_lowered_body.push_back(b.Assignment(start_iter, b.Mul(chunk_var, b.i2i_t(thread_num, long_type))));
+                }
+
                 // Choose appropriate GOMP function based on schedule type
                 std::string gomp_start_func;
                 std::string gomp_next_func;
@@ -4167,10 +4202,12 @@ class ParallelRegionVisitor :
                 
                 // Call GOMP_loop_*_start
                 
-                nested_lowered_body.push_back(ASRUtils::STMT(ASR::make_Assignment_t(al, loc, while_condition, 
-                    ASRUtils::EXPR(ASR::make_FunctionCall_t(al, loc,
-                        current_scope->get_symbol(gomp_start_func), nullptr, start_args.p, start_args.n,
-                        ASRUtils::TYPE(ASR::make_Logical_t(al, loc, 1)), nullptr,  nullptr)), nullptr, 0, false, false, false)));
+                if (!is_static_chunked) {
+                    nested_lowered_body.push_back(ASRUtils::STMT(ASR::make_Assignment_t(al, loc, while_condition,
+                        ASRUtils::EXPR(ASR::make_FunctionCall_t(al, loc,
+                            current_scope->get_symbol(gomp_start_func), nullptr, start_args.p, start_args.n,
+                            ASRUtils::TYPE(ASR::make_Logical_t(al, loc, 1)), nullptr,  nullptr)), nullptr, 0, false, false, false)));
+                }
                 
                 // Create the scheduled loop using GOMP_loop_*_next
                 Vec<ASR::stmt_t*> while_body;
@@ -4203,6 +4240,21 @@ class ParallelRegionVisitor :
                 
                 // Create the inner loop that processes the assigned chunk
                 ASR::stmt_t* inner_loop = b.DoLoop(I, start_iter, b.Sub(end_iter, b.i64(1)), iteration_body, nullptr);
+                if (is_static_chunked) {
+                    // do while (start_iter < total_iterations)
+                    //     end_iter = min(start_iter + chunk, total_iterations)
+                    //     <inner_loop>
+                    //     start_iter = start_iter + chunk * num_threads
+                    while_body.reserve(al, 4);
+                    while_body.push_back(al, b.Assignment(end_iter, b.Add(start_iter, chunk_var)));
+                    while_body.push_back(al, b.If(b.Gt(end_iter, b.Var(loop_info.total_iterations_sym)),
+                        {b.Assignment(end_iter, b.Var(loop_info.total_iterations_sym))}, {}));
+                    while_body.push_back(al, inner_loop);
+                    while_body.push_back(al, b.Assignment(start_iter, b.Add(start_iter, stride_var)));
+                    nested_lowered_body.push_back(ASRUtils::STMT(ASR::make_WhileLoop_t(al, loc, nullptr,
+                        b.Lt(start_iter, b.Var(loop_info.total_iterations_sym)), while_body.p, while_body.n, nullptr, 0)));
+                    return;
+                }
                 while_body.reserve(al, 1);
                 while_body.push_back(al, inner_loop);
                 
