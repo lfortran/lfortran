@@ -11195,14 +11195,35 @@ public:
                         elem_type = llvm_utils->get_type_from_ttype_t_util(
                             expr, elem_asr_type, module.get());
                     }
+                    llvm::ArrayType* arr_type = llvm::ArrayType::get(elem_type, n_eles);
+                    if (n_eles == 0) {
+                        return llvm::ConstantArray::get(arr_type, {});
+                    }
                     llvm::Constant* elem = create_llvm_constant_from_asr_expr(
                         broadcast->m_array, elem_asr_type);
                     if (elem == nullptr) {
                         throw CodeGenError("Non-constant value found in array broadcast initializer");
                     }
-                    llvm::ArrayType* arr_type = llvm::ArrayType::get(elem_type, n_eles);
                     if (elem->isNullValue()) {
                         return llvm::ConstantArray::getNullValue(arr_type);
+                    }
+                    if (ASR::is_a<ASR::StructType_t>(*elem_asr_type)) {
+                        // A derived-type constant may embed mutable per-element
+                        // globals (writable CHARACTER buffers, single-use null
+                        // array descriptors). Build each element freshly so
+                        // broadcast elements never alias one another.
+                        std::vector<llvm::Constant*> arr_elements;
+                        arr_elements.reserve(n_eles);
+                        arr_elements.push_back(elem);
+                        for (int64_t i = 1; i < n_eles; ++i) {
+                            llvm::Constant* next_elem = create_llvm_constant_from_asr_expr(
+                                broadcast->m_array, elem_asr_type);
+                            if (next_elem == nullptr) {
+                                throw CodeGenError("Non-constant value found in array broadcast initializer");
+                            }
+                            arr_elements.push_back(next_elem);
+                        }
+                        return llvm::ConstantArray::get(arr_type, arr_elements);
                     }
                     std::vector<llvm::Constant*> arr_elements(n_eles, elem);
                     return llvm::ConstantArray::get(arr_type, arr_elements);
