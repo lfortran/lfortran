@@ -25836,16 +25836,29 @@ public:
                         ASR::expr_t *matrix_a = args[0], *matrix_b = args[1];
                         ASR::ttype_t *type_a = ASRUtils::expr_type(matrix_a);
                         ASR::ttype_t *type_b = ASRUtils::expr_type(matrix_b);
-                        if((ASRUtils::is_real(*type_b) && ASRUtils::is_integer(*type_a)) ||
-                            (ASRUtils::is_complex(*type_b) && ASRUtils::is_integer(*type_a)) ||
-                            (ASRUtils::is_complex(*type_b) && ASRUtils::is_real(*type_a)) ){
+                        if ((ASRUtils::is_complex(*type_a) && ASRUtils::is_real(*type_b)) ||
+                            (ASRUtils::is_real(*type_a) && ASRUtils::is_complex(*type_b))) {
+                            int kind_a = ASRUtils::extract_kind_from_ttype_t(type_a);
+                            int kind_b = ASRUtils::extract_kind_from_ttype_t(type_b);
+                            int max_kind = std::max(kind_a, kind_b);
+                            ASR::ttype_t *target_type = ASRUtils::TYPE(
+                                ASR::make_Complex_t(al, x.base.base.loc, max_kind));
+                            if (ASRUtils::is_real(*type_a) || kind_a != max_kind) {
+                                ImplicitCastRules::set_converted_value(al, x.base.base.loc, &matrix_a,
+                                    type_a, target_type, diag);
+                            }
+                            if (ASRUtils::is_real(*type_b) || kind_b != max_kind) {
+                                ImplicitCastRules::set_converted_value(al, x.base.base.loc, &matrix_b,
+                                    type_b, target_type, diag);
+                            }
+                        } else if ((ASRUtils::is_real(*type_b) && ASRUtils::is_integer(*type_a)) ||
+                            (ASRUtils::is_complex(*type_b) && ASRUtils::is_integer(*type_a))) {
                             ImplicitCastRules::set_converted_value(al, x.base.base.loc, &matrix_a,
-                                            type_a, ASRUtils::type_get_past_allocatable(type_b), diag);
-                        } else if((ASRUtils::is_real(*type_a) && ASRUtils::is_integer(*type_b)) ||
-                                   (ASRUtils::is_complex(*type_a) && ASRUtils::is_integer(*type_b)) ||
-                                    (ASRUtils::is_complex(*type_a) && ASRUtils::is_real(*type_b)) ){
+                                            type_a, ASRUtils::extract_type(type_b), diag);
+                        } else if ((ASRUtils::is_real(*type_a) && ASRUtils::is_integer(*type_b)) ||
+                            (ASRUtils::is_complex(*type_a) && ASRUtils::is_integer(*type_b))) {
                             ImplicitCastRules::set_converted_value(al, x.base.base.loc, &matrix_b,
-                                            type_b, ASRUtils::type_get_past_allocatable(type_a), diag);
+                                            type_b, ASRUtils::extract_type(type_a), diag);
                         }
                         args.p[0] = matrix_a;
                         args.p[1] = matrix_b;
