@@ -8885,3 +8885,9 @@ semantics_only_cc = true
 [[test]]
 filename = "read_implied_do_impure_subscript_01.f90"
 asr = true
+
+# A same-file external named `dble` must not satisfy `procedure(dble)` in
+# another program unit (#19472).
+[[test]]
+filename = "errors/procedure_dble_external_01.f90"
+semantics_only_cc = true

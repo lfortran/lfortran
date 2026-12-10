@@ -3674,7 +3674,9 @@ public:
         SymbolTable *scope = current_scope;
         ASR::symbol_t *v = scope->resolve_symbol(var_name);
         if (v && (is_inaccessible_external_procedure(v, var_name)
-                || is_non_enclosing_module(v))) {
+                || is_non_enclosing_module(v)
+                || (is_undeclared_same_file_external(v, var_name)
+                    && check_is_explicit_intrinsic(var_name)))) {
             v = nullptr;
         }
         if (compiler_options.implicit_typing) {
@@ -8998,6 +9000,49 @@ public:
         return true;
     }
 
+    // Whether `sym` is a top-level external procedure defined in the same
+    // translation unit, reached only through the translation unit's symbol
+    // table rather than a local, host-associated, or use-associated
+    // declaration (such as an interface body, EXTERNAL, or PROCEDURE
+    // declaration), and the current scope is not inside `sym` itself (nor
+    // inside a procedure whose ENTRY points include `name`).
+    //
+    // Per Fortran 2023 (J3/24-007) 15.5.5.4 p2, when a scoping unit references
+    // a procedure name that is not established in that scoping unit and matches
+    // an intrinsic procedure of the same kind (function or subroutine), it
+    // resolves to the intrinsic rather than an external procedure of the same
+    // name defined elsewhere in the same file.
+    bool is_undeclared_same_file_external(ASR::symbol_t *sym,
+            const std::string &name, SymbolTable *from_scope = nullptr) const {
+        if (!sym || !ASR::is_a<ASR::Function_t>(*sym)) {
+            return false;
+        }
+        SymbolTable *scope = from_scope ? from_scope : current_scope;
+        SymbolTable *sym_scope = ASRUtils::symbol_parent_symtab(sym);
+        if (!ASRUtils::is_tu_scope(sym_scope) || sym_scope == scope) {
+            return false;
+        }
+        for (SymbolTable *s = scope; s && s != sym_scope; s = s->parent) {
+            if (s->asr_owner == &sym->base || ASRUtils::is_tu_scope(s)) {
+                return false;
+            }
+            if (s->parent == sym_scope && s->asr_owner
+                    && ASR::is_a<ASR::symbol_t>(*s->asr_owner)
+                    && ASR::is_a<ASR::Function_t>(
+                        *ASR::down_cast<ASR::symbol_t>(s->asr_owner))) {
+                std::string owner = to_lower(ASRUtils::symbol_name(
+                    ASR::down_cast<ASR::symbol_t>(s->asr_owner)));
+                owner = owner.substr(0, owner.find("_main__lcompilers"));
+                auto entries = entry_functions.find(owner);
+                if (entries != entry_functions.end() && (name == owner
+                        || entries->second.count(name) > 0)) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
     // Interactive evaluation compiles each cell as its own translation unit
     // and qualifies the link names of the procedures that a cell after the
     // first defines by that cell, see `ASRUtils::cell_prefix()`. An interface
@@ -9110,14 +9155,19 @@ public:
         return true;
     }
 
-    bool is_pending_proc_placeholder(ASR::symbol_t *s) {
+    const ProcPlaceholder *find_pending_proc_placeholder(ASR::symbol_t *s) const {
+        if (!s) return nullptr;
         s = ASRUtils::symbol_get_past_external(s);
-        for (auto &placeholder : pending_proc_placeholders) {
+        for (const auto &placeholder : pending_proc_placeholders) {
             if (ASRUtils::symbol_get_past_external(placeholder.placeholder) == s) {
-                return true;
+                return &placeholder;
             }
         }
-        return false;
+        return nullptr;
+    }
+
+    bool is_pending_proc_placeholder(ASR::symbol_t *s) const {
+        return find_pending_proc_placeholder(s) != nullptr;
     }
 
     // Whether the initializer `init_expr`, of type `init_type` before any
@@ -9412,6 +9462,25 @@ public:
                 }
             }
             s = s->parent;
+        }
+        return false;
+    }
+
+    // Whether `sym` has an explicit INTRINSIC declaration in `scope` or an
+    // enclosing scope strictly closer than `stop_scope` (or any enclosing
+    // scope if `stop_scope == nullptr`).
+    bool has_explicit_intrinsic_before(const std::string &sym,
+            SymbolTable *stop_scope, SymbolTable *scope = nullptr) const {
+        for (SymbolTable *s = scope ? scope : current_scope;
+                s && s != stop_scope; s = s->parent) {
+            if (!s->asr_owner) continue;
+            auto it = explicit_intrinsic_procedures_mapping.find(
+                get_hash(s->asr_owner));
+            if (it != explicit_intrinsic_procedures_mapping.end()
+                    && std::find(it->second.begin(), it->second.end(), sym)
+                        != it->second.end()) {
+                return true;
+            }
         }
         return false;
     }
@@ -13570,14 +13639,15 @@ public:
                         // is checked against it only then. Any other target
                         // is checked now. Components are excluded: their
                         // known targets are bound directly below.
+                        const ProcPlaceholder *pending_iface =
+                            find_pending_proc_placeholder(type_declaration);
                         bool is_pending_interface = !is_derived_type
                             && init_sym
                             && ASR::is_a<ASR::Function_t>(
                                 *ASRUtils::symbol_get_past_external(init_sym))
-                            && type_declaration
-                            && is_pending_proc_placeholder(type_declaration)
+                            && pending_iface != nullptr
                             && static_cast<Derived&>(*this).procedure_declared_later(
-                                ASRUtils::symbol_name(type_declaration))
+                                pending_iface->name)
                                 == ProcedureDeclaredLater::InModule;
                         if ((!init_sym || is_pending_placeholder
                                 || is_pending_interface) &&
@@ -16836,6 +16906,11 @@ public:
                     }
                 }
                 ASR::symbol_t *v = current_scope->resolve_symbol(func_name);
+                if (v && is_undeclared_same_file_external(v, func_name) &&
+                        (is_fortran_intrinsic_function(func_name) ||
+                         is_intrinsic_registry_subroutine(func_name))) {
+                    v = nullptr;
+                }
                 // A module procedure or an internal procedure may be defined
                 // after it is used as an interface. Then the name is not the
                 // specific intrinsic function, unless it has the INTRINSIC
@@ -16876,7 +16951,7 @@ public:
                     v = create_specific_intrinsic_interface(
                         sym_type->base.base.loc, func_name, iface_name,
                         current_scope->parent);
-                    if (!v && (is_intrinsic_registry_function(func_name)
+                    if (!v && (is_fortran_intrinsic_function(func_name)
                             || is_intrinsic_registry_subroutine(func_name)
                             || intrinsic_procedures.is_intrinsic(func_name))) {
                         diag.add(Diagnostic("intrinsic procedure '" + func_name
@@ -16897,11 +16972,16 @@ public:
                         ASR::exec_spaceType::Host));
                     SymbolTable *parent_scope = current_scope->parent; 
                     SymbolTable *fn_scope = al.make_new<SymbolTable>(parent_scope);
+                    std::string placeholder_key = func_name;
+                    if (parent_scope->get_symbol(placeholder_key) != nullptr) {
+                        placeholder_key = parent_scope->get_unique_name(
+                            "__" + func_name + "_placeholder", false);
+                    }
                     ASR::symbol_t *placeholder = ASR::down_cast<ASR::symbol_t>(
                         ASR::make_Function_t(
                             al, attr_loc,
                             fn_scope,       
-                            s2c(al, func_name),      
+                            s2c(al, placeholder_key),      
                             func_type,         
                             nullptr, 0,              
                             nullptr, 0,              
@@ -16915,7 +16995,7 @@ public:
                         )
                     );
                     
-                    parent_scope->add_symbol(func_name, placeholder); 
+                    parent_scope->add_symbol(placeholder_key, placeholder); 
                     v = placeholder;
                     pending_proc_placeholders.push_back({func_name, placeholder,
                         is_derived_type ? parent_scope : current_scope});
@@ -24995,6 +25075,15 @@ public:
         return false;
     }
 
+    bool is_fortran_intrinsic_function(const std::string &var_name) {
+        if (is_non_fortran_registry_intrinsic(var_name)) {
+            return false;
+        }
+        return var_name == "dble" || var_name == "float" ||
+            var_name == "dfloat" || var_name == "sizeof" ||
+            is_intrinsic_registry_function(var_name);
+    }
+
     bool is_intrinsic_registry_subroutine( std::string var_name ) {
         if ( ASRUtils::IntrinsicImpureSubroutineRegistry::is_intrinsic_subroutine(var_name) ) {
             return true;
@@ -28812,6 +28901,15 @@ public:
                 ASR::asr_t *var_asr = resolve_variable(x.base.base.loc, var_name);
                 v = ASR::down_cast<ASR::Var_t>(ASRUtils::EXPR(var_asr))->m_v;
             }
+            // An external procedure defined in another program unit of the same
+            // file is not established in this scoping unit (F2023 15.5.5.4 p2);
+            // if the name matches an intrinsic function, resolve to the
+            // intrinsic instead of the unrelated external procedure.
+            if (v && !is_external_procedure && !is_section_designator(x)
+                    && is_undeclared_same_file_external(v, var_name)
+                    && is_fortran_intrinsic_function(var_name)) {
+                v = nullptr;
+            }
             if (v && !is_external_procedure && ASR::is_a<ASR::Function_t>(
                     *ASRUtils::symbol_get_past_external(v))) {
                 check_implicit_none_external(var_name, v, x.base.base.loc);
@@ -28989,6 +29087,7 @@ public:
             ASR::symbol_t *parent_sym = current_scope->parent
                 ? current_scope->parent->resolve_symbol(var_name) : nullptr;
             bool user_function_found = parent_sym &&
+                !is_undeclared_same_file_external(parent_sym, var_name) &&
                 ASR::is_a<ASR::Function_t>(
                     *ASRUtils::symbol_get_past_external(parent_sym)) &&
                 !ASRUtils::is_intrinsic_symbol(parent_sym);

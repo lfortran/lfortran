@@ -6461,7 +6461,15 @@ public:
     ASR::symbol_t *proc_placeholder_target(const ProcPlaceholder &pending) {
         for (SymbolTable *s = pending.scope; s; s = s->parent) {
             ASR::symbol_t *sym = s->get_symbol(pending.name);
-            if (sym && !is_pending_proc_placeholder(sym)) return sym;
+            if (sym && !is_pending_proc_placeholder(sym)) {
+                if ((is_fortran_intrinsic_function(pending.name)
+                        || is_intrinsic_registry_subroutine(pending.name))
+                        && is_undeclared_same_file_external(sym, pending.name,
+                            pending.scope)) {
+                    continue;
+                }
+                return sym;
+            }
         }
         return nullptr;
     }
@@ -6511,8 +6519,9 @@ public:
         for (auto &pending : pending_proc_placeholders) {
             if (placeholder_to_real.count(pending.placeholder) == 0) continue;
             SymbolTable *scope = proc_placeholder_scope(pending.placeholder);
-            if (scope->get_symbol(pending.name) == pending.placeholder) {
-                scope->erase_symbol(pending.name);
+            std::string key = ASRUtils::symbol_name(pending.placeholder);
+            if (scope->get_symbol(key) == pending.placeholder) {
+                scope->erase_symbol(key);
             }
         }
         if (!placeholder_to_real.empty()) {
