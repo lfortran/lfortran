@@ -12706,6 +12706,211 @@ end module avail_ext_caller_mod
     std::remove("avail_ext_test_mod.mod");
 }
 
+TEST_CASE("OpenMP pass skips procedures defined elsewhere in loaded modules") {
+    const char *modsrc = R"(module omp_skip_loaded_mod
+    implicit none
+contains
+    subroutine dbl_omp(x)
+        integer, intent(inout) :: x(4)
+        integer :: i
+        !$omp parallel do
+        do i = 1, 4
+            x(i) = 2 * x(i)
+        end do
+        !$omp end parallel do
+    end subroutine dbl_omp
+
+    subroutine dbl_dc(x)
+        integer, intent(inout) :: x(4)
+        integer :: i
+        do concurrent (i = 1:4)
+            x(i) = 2 * x(i)
+        end do
+    end subroutine dbl_dc
+
+    integer function add_one(n) result(r)
+        integer, intent(in) :: n
+        r = n + 1
+    end function add_one
+end module omp_skip_loaded_mod
+)";
+    {
+        Allocator al(1024*1024);
+        LCompilers::diag::Diagnostics diagnostics;
+        CompilerOptions co;
+        co.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
+        co.platform = LCompilers::get_platform();
+        co.po.openmp = true;
+        LCompilers::LocationManager lm;
+        LCompilers::LocationManager::FileLocations fl;
+        fl.in_filename = "omp_skip_loaded_mod.f90";
+        lm.files.push_back(fl);
+        lm.file_ends.push_back(LCompilers::LFortran::source_offset(std::strlen(modsrc)));
+        LCompilers::LFortran::AST::TranslationUnit_t* ast = TRY(
+            LCompilers::LFortran::parse(al, modsrc, diagnostics, co));
+        LCompilers::ASR::TranslationUnit_t* asr = TRY(
+            LCompilers::LFortran::ast_to_asr(al, *ast, diagnostics, nullptr,
+                false, co, lm));
+        std::ofstream out("omp_skip_loaded_mod.mod", std::ios::binary);
+        out << LCompilers::save_modfile(*asr, lm);
+    }
+
+    auto has_fn_substr = [](llvm::Module &m, const std::string &substr) -> llvm::Function* {
+        for (llvm::Function &f : m) {
+            if (f.getName().str().find(substr) != std::string::npos) {
+                return &f;
+            }
+        }
+        return nullptr;
+    };
+
+    const char *progsrc = R"(program omp_skip_use
+    use omp_skip_loaded_mod, only: dbl_omp, dbl_dc, add_one
+    implicit none
+    integer :: x(4), y(4), k
+    x = 1
+    y = 1
+    call dbl_omp(x)
+    call dbl_dc(y)
+    k = add_one(1)
+    if (any(x /= 2) .or. any(y /= 2) .or. k /= 2) error stop 1
+end program omp_skip_use
+)";
+    // Separate compilation: loaded module procedures are ExternalUndefined;
+    // no dead outlined OpenMP helpers may be emitted into the using unit.
+    for (bool fast : {false, true}) {
+        CAPTURE(fast);
+        Allocator al(1024*1024);
+        LCompilers::diag::Diagnostics diagnostics;
+        CompilerOptions co;
+        co.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
+        co.platform = LCompilers::get_platform();
+        co.separate_compilation = true;
+        co.po.separate_compilation = true;
+        co.po.openmp = true;
+        co.po.fast = fast;
+        LCompilers::LocationManager lm;
+        LCompilers::LocationManager::FileLocations fl;
+        fl.in_filename = "omp_skip_use.f90";
+        lm.files.push_back(fl);
+        lm.file_ends.push_back(LCompilers::LFortran::source_offset(std::strlen(progsrc)));
+        LCompilers::LFortran::AST::TranslationUnit_t* ast = TRY(
+            LCompilers::LFortran::parse(al, progsrc, diagnostics, co));
+        LCompilers::ASR::TranslationUnit_t* asr = TRY(
+            LCompilers::LFortran::ast_to_asr(al, *ast, diagnostics, nullptr,
+                false, co, lm));
+        LCompilers::LLVMEvaluator e(co);
+        LCompilers::PassManager lpm;
+        lpm.use_default_passes();
+        LCompilers::Result<std::unique_ptr<LCompilers::LLVMModule>> res =
+            LCompilers::asr_to_llvm(*asr, diagnostics, e.get_context(),
+                e.get_target_config(), al, lpm, co, "", "", "", lm);
+        REQUIRE(res.ok);
+
+        CHECK(has_fn_substr(*res.result->m_m, "lcompilers_parallel_func") == nullptr);
+        CHECK(has_fn_substr(*res.result->m_m, "_lcompilers_optimization_mod") == nullptr);
+        CHECK(has_fn_substr(*res.result->m_m, "__libasr_intent_out_reset_thread_data") == nullptr);
+
+        llvm::Function *dbl_omp = has_fn_substr(*res.result->m_m, "dbl_omp");
+        llvm::Function *dbl_dc = has_fn_substr(*res.result->m_m, "dbl_dc");
+        llvm::Function *add_one = has_fn_substr(*res.result->m_m, "add_one");
+        REQUIRE(dbl_omp != nullptr);
+        REQUIRE(dbl_dc != nullptr);
+        REQUIRE(add_one != nullptr);
+        CHECK(dbl_omp->isDeclaration());
+        CHECK(dbl_dc->isDeclaration());
+        if (fast) {
+            CHECK(!add_one->isDeclaration());
+            CHECK(add_one->hasAvailableExternallyLinkage());
+        } else {
+            CHECK(add_one->isDeclaration());
+        }
+    }
+
+    // Subroutine-only -c without --separate-compilation: lfortran marks
+    // loaded modules external before codegen; no dead outlined helpers either.
+    const char *subsrc = R"(subroutine omp_skip_sub(x, y)
+    use omp_skip_loaded_mod, only: dbl_omp, dbl_dc
+    implicit none
+    integer, intent(inout) :: x(4), y(4)
+    call dbl_omp(x)
+    call dbl_dc(y)
+end subroutine omp_skip_sub
+)";
+    for (bool fast : {false, true}) {
+        CAPTURE(fast);
+        Allocator al(1024*1024);
+        LCompilers::diag::Diagnostics diagnostics;
+        CompilerOptions co;
+        co.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
+        co.platform = LCompilers::get_platform();
+        co.po.openmp = true;
+        co.po.fast = fast;
+        LCompilers::LocationManager lm;
+        LCompilers::LocationManager::FileLocations fl;
+        fl.in_filename = "omp_skip_sub.f90";
+        lm.files.push_back(fl);
+        lm.file_ends.push_back(LCompilers::LFortran::source_offset(std::strlen(subsrc)));
+        LCompilers::LFortran::AST::TranslationUnit_t* ast = TRY(
+            LCompilers::LFortran::parse(al, subsrc, diagnostics, co));
+        LCompilers::ASR::TranslationUnit_t* asr = TRY(
+            LCompilers::LFortran::ast_to_asr(al, *ast, diagnostics, nullptr,
+                false, co, lm));
+        LCompilers::ASRUtils::mark_modules_as_external(*asr);
+        LCompilers::LLVMEvaluator e(co);
+        LCompilers::PassManager lpm;
+        lpm.use_default_passes();
+        LCompilers::Result<std::unique_ptr<LCompilers::LLVMModule>> res =
+            LCompilers::asr_to_llvm(*asr, diagnostics, e.get_context(),
+                e.get_target_config(), al, lpm, co, "", "", "", lm);
+        REQUIRE(res.ok);
+
+        CHECK(has_fn_substr(*res.result->m_m, "lcompilers_parallel_func") == nullptr);
+        CHECK(has_fn_substr(*res.result->m_m, "_lcompilers_optimization_mod") == nullptr);
+        CHECK(has_fn_substr(*res.result->m_m, "__libasr_intent_out_reset_thread_data") == nullptr);
+    }
+
+    // Whole-program mode without --separate-compilation: loaded module
+    // procedures are compiled into the main unit and must still be outlined.
+    {
+        Allocator al(1024*1024);
+        LCompilers::diag::Diagnostics diagnostics;
+        CompilerOptions co;
+        co.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
+        co.platform = LCompilers::get_platform();
+        co.po.openmp = true;
+        LCompilers::LocationManager lm;
+        LCompilers::LocationManager::FileLocations fl;
+        fl.in_filename = "omp_skip_whole.f90";
+        lm.files.push_back(fl);
+        lm.file_ends.push_back(LCompilers::LFortran::source_offset(std::strlen(progsrc)));
+        LCompilers::LFortran::AST::TranslationUnit_t* ast = TRY(
+            LCompilers::LFortran::parse(al, progsrc, diagnostics, co));
+        LCompilers::ASR::TranslationUnit_t* asr = TRY(
+            LCompilers::LFortran::ast_to_asr(al, *ast, diagnostics, nullptr,
+                false, co, lm));
+        LCompilers::LLVMEvaluator e(co);
+        LCompilers::PassManager lpm;
+        lpm.use_default_passes();
+        LCompilers::Result<std::unique_ptr<LCompilers::LLVMModule>> res =
+            LCompilers::asr_to_llvm(*asr, diagnostics, e.get_context(),
+                e.get_target_config(), al, lpm, co, "", "", "", lm);
+        REQUIRE(res.ok);
+
+        llvm::Function *par_fn = has_fn_substr(*res.result->m_m, "lcompilers_parallel_func");
+        llvm::Function *dbl_omp = has_fn_substr(*res.result->m_m, "dbl_omp");
+        llvm::Function *dbl_dc = has_fn_substr(*res.result->m_m, "dbl_dc");
+        REQUIRE(par_fn != nullptr);
+        REQUIRE(dbl_omp != nullptr);
+        REQUIRE(dbl_dc != nullptr);
+        CHECK(!par_fn->isDeclaration());
+        CHECK(!dbl_omp->isDeclaration());
+        CHECK(!dbl_dc->isDeclaration());
+    }
+
+    std::remove("omp_skip_loaded_mod.mod");
+}
+
 TEST_CASE("--fast optimizes out dead assertions and no-op calls") {
     const char *src = R"(
 module dead_assert_test_mod
