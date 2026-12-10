@@ -1760,11 +1760,15 @@ void handle_float(FloatFormatType format_type, char* format, fmt_real val, bool 
     }
 
     fmt_real scaled = fmt_div_pow10(decimal_part, -decimal_digits, extended);
-    // For a real(10) value, `scaled` + `scaled_error` is exactly
-    // decimal_part * 10^d, so that the rounding below is that of the exact
-    // product; a real(4) or real(8) value is rounded as with double arithmetic.
+    // `scaled` + `scaled_error` is exactly decimal_part * 10^d, so that the
+    // rounding below is that of the exact product and not of a product that
+    // has already been rounded to a tie: 0.015 is 0.014999999999999999445,
+    // yet 0.015 * 100 is 1.5 in double, and only the error of the product
+    // tells that the value is below it. `fma` recovers that error while 10^d
+    // itself is exact, which holds up to 10^27 in the extended format and up
+    // to 10^22 in double.
     fmt_real scaled_error = 0;
-    if (extended && decimal_digits <= 27) {
+    if (decimal_digits <= (extended ? 27 : 22)) {
         scaled_error = fmt_ext_fma(decimal_part, fmt_ext_pow10(decimal_digits), -scaled);
     }
 
