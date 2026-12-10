@@ -17357,11 +17357,13 @@ public:
         }
     }
 
-    // A parent component of an extended type: the component's name and the
-    // ancestor type that is its type.
+    // A parent component of an extended type: the component's name, the
+    // ancestor type that is its type, and the type whose parent component it
+    // is.
     struct ParentComponent {
         std::string name;
         ASR::symbol_t* type;
+        ASR::Struct_t* extension;
     };
 
     // The parent components of the derived type `struct_sym`, its own and the
@@ -17377,7 +17379,7 @@ public:
             ASR::symbol_t* ancestor = ASRUtils::symbol_get_past_external(
                 struct_type->m_parent);
             parents.push_back({to_lower(ASRUtils::symbol_name(
-                struct_type->m_parent)), ancestor});
+                struct_type->m_parent)), ancestor, struct_type});
             struct_type = ASR::down_cast<ASR::Struct_t>(ancestor);
         }
         return parents;
@@ -17452,12 +17454,12 @@ public:
     // and `null_args`, and returns how many leading components it gives: all
     // the components of an ancestor type when it is a value of that type (an
     // extension, see `get_positional_ancestor()`), and the first component
-    // otherwise. `gives_ancestor` is set to whether it gives an ancestor.
+    // otherwise. `positional_ancestor` is set to that ancestor type, or nullptr.
     size_t visit_first_struct_constructor_arg(AST::fnarg_t& arg,
             ASR::symbol_t* struct_sym, const std::vector<ASR::symbol_t*>& members,
             Vec<ASR::call_arg_t>& vals, std::vector<NullReference>& null_args,
-            bool& gives_ancestor) {
-        gives_ancestor = false;
+            ASR::symbol_t*& positional_ancestor) {
+        positional_ancestor = nullptr;
         visit_struct_constructor_args(&arg, 1, members, vals, null_args);
         ASR::expr_t* value = vals[0].m_value;
         ASR::Struct_t* struct_type = ASR::down_cast<ASR::Struct_t>(
@@ -17504,7 +17506,7 @@ public:
             value, n_ancestor_args, diag);
         vals = ancestor_vals;
         null_args.assign(n_ancestor_args, NullReference::none);
-        gives_ancestor = true;
+        positional_ancestor = ancestor;
         return n_ancestor_args;
     }
 
@@ -18025,16 +18027,54 @@ public:
         }
     }
 
+    // F2018 7.5.7.2: the parent component of an extended type has the
+    // accessibility of the parent type. If the parent type is private, the
+    // parent component is accessible only within the module defining the
+    // extended type and its submodules.
+    void check_parent_component_accessible(const ParentComponent& parent,
+            const Location& loc) {
+        if (ASR::down_cast<ASR::Struct_t>(parent.type)->m_access
+                != ASR::accessType::Private) {
+            return;
+        }
+        ASR::Module_t* mod = ASRUtils::get_sym_module0(&parent.extension->base);
+        if (mod == nullptr || is_scope_in_module(current_scope, mod->m_name)) {
+            return;
+        }
+        diag.add(Diagnostic("parent component '" + parent.name
+            + "' of derived type '" + std::string(parent.extension->m_name)
+            + "' is private and cannot be accessed outside module '"
+            + std::string(mod->m_name) + "'",
+            Level::Error, Stage::Semantic, {Label("", {loc})}));
+        if (!compiler_options.continue_compilation) throw SemanticAbort();
+    }
+
     // The keyword arguments of a structure constructor for the components
-    // `members` (a parent component keyword names none of them).
+    // `members` and parent components of `struct_sym`.
     void check_constructor_components_accessible(AST::keyword_t* kwargs,
-            size_t n, const std::vector<ASR::symbol_t*>& members) {
+            size_t n, const std::vector<ASR::symbol_t*>& members,
+            ASR::symbol_t* struct_sym) {
+        std::vector<ParentComponent> parents;
+        bool parents_loaded = false;
         for (size_t i = 0; i < n; i++) {
             std::string name = to_lower(kwargs[i].m_arg);
+            const Location& kw_loc = kwargs[i].m_value != nullptr
+                ? kwargs[i].m_value->base.loc : kwargs[i].loc;
+            bool matched_member = false;
             for (ASR::symbol_t* member : members) {
                 if (member != nullptr && name == ASRUtils::symbol_name(member)) {
-                    check_component_accessible(member, kwargs[i].m_value->base.loc);
+                    check_component_accessible(member, kw_loc);
+                    matched_member = true;
                     break;
+                }
+            }
+            if (!matched_member) {
+                if (!parents_loaded) {
+                    parents = get_parent_components(struct_sym);
+                    parents_loaded = true;
+                }
+                if (const ParentComponent* parent = find_parent_component(parents, name)) {
+                    check_parent_component_accessible(*parent, kw_loc);
                 }
             }
         }
@@ -18085,9 +18125,9 @@ public:
             // The first argument of an extended type may give a whole
             // ancestor, so the arguments after it give the components from
             // the ones it covers on.
-            bool gives_ancestor = false;
+            ASR::symbol_t* positional_ancestor = nullptr;
             size_t n_given = visit_first_struct_constructor_arg(x.m_args[0], v,
-                info.members, vals, null_args, gives_ancestor);
+                info.members, vals, null_args, positional_ancestor);
             size_t n_rest = x.n_args - 1;
             if (n_given + n_rest > info.members.size()) {
                 error_too_many_constructor_args(diag, extra_argument_loc(x.m_args,
@@ -18099,9 +18139,16 @@ public:
             visit_struct_constructor_args(x.m_args + 1, n_rest, info.members,
                 rest_vals, rest_null_args, n_given);
             // A first argument that gives a whole ancestor is the parent
-            // component, which has the accessibility of the parent type, so
-            // only a first argument that gives the first component is checked.
-            if (!gives_ancestor) {
+            // component, which has the accessibility of the parent type.
+            if (positional_ancestor != nullptr) {
+                std::vector<ParentComponent> parents = get_parent_components(v);
+                auto parent = std::find_if(parents.begin(), parents.end(),
+                    [&](const ParentComponent& p) { return p.type == positional_ancestor; });
+                LCOMPILERS_ASSERT(parent != parents.end());
+                const Location& arg_loc = x.m_args[0].m_end != nullptr
+                    ? x.m_args[0].m_end->base.loc : x.m_args[0].loc;
+                check_parent_component_accessible(*parent, arg_loc);
+            } else {
                 check_constructor_components_accessible(x.m_args, 1, info.members);
             }
             check_constructor_components_accessible(x.m_args + 1, n_rest,
@@ -18151,7 +18198,7 @@ public:
             null_args = combined_null_args;
         }
         check_constructor_components_accessible(x.m_keywords, x.n_keywords,
-            info.members);
+            info.members, v);
         if (is_pdt) {
             visit_kwargs(vals, x.m_keywords, x.n_keywords, loc, v, diag, false, false,
                 &null_args);

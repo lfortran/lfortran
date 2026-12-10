@@ -7139,6 +7139,48 @@ semantic error: an array constructor value must be of the derived type that the 
 5900 |     cc1_acsc_x = [cc1_acsc_a :: cc1_acsc_c()]  ! {Error} an array constructor value must be of the derived type that the type-spec specifies
      |                  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~ array constructor
 
+warning: giving the parent component positionally in a structure constructor is an extension
+    --> tests/errors/continue_compilation_1.f90:5974:29
+     |
+5974 |         ch = cc1_pp_child_t(cc1_pp_hidden_var, 1)
+     |                             ^^^^^^^^^^^^^^^^^ use the parent component keyword instead: cc1_pp_hidden_t=...
+
+semantic error: parent component 'cc1_pp_hidden_t' of derived type 'cc1_pp_child_t' is private and cannot be accessed outside module 'cc1_private_parent_def'
+    --> tests/errors/continue_compilation_1.f90:5996:50
+     |
+5996 |         gc = cc1_pp_grandchild_t(cc1_pp_hidden_t=cc1_pp_hidden_var, c=1, g=2)  ! {Error} parent component 'cc1_pp_hidden_t' of derived type 'cc1_pp_child_t' is private and cannot be accessed outside module 'cc1_private_parent_def'
+     |                                                  ^^^^^^^^^^^^^^^^^ 
+
+warning: giving an inherited parent component positionally in a structure constructor is an extension
+    --> tests/errors/continue_compilation_1.f90:5997:34
+     |
+5997 |         gc = cc1_pp_grandchild_t(cc1_pp_hidden_var, 1, 2)  ! {Error} parent component 'cc1_pp_hidden_t' of derived type 'cc1_pp_child_t' is private and cannot be accessed outside module 'cc1_private_parent_def'
+     |                                  ^^^^^^^^^^^^^^^^^ use the parent component keyword instead: cc1_pp_hidden_t=...
+
+semantic error: parent component 'cc1_pp_hidden_t' of derived type 'cc1_pp_child_t' is private and cannot be accessed outside module 'cc1_private_parent_def'
+    --> tests/errors/continue_compilation_1.f90:5997:34
+     |
+5997 |         gc = cc1_pp_grandchild_t(cc1_pp_hidden_var, 1, 2)  ! {Error} parent component 'cc1_pp_hidden_t' of derived type 'cc1_pp_child_t' is private and cannot be accessed outside module 'cc1_private_parent_def'
+     |                                  ^^^^^^^^^^^^^^^^^ 
+
+semantic error: parent component 'cc1_pp_hidden_t' of derived type 'cc1_pp_child_t' is private and cannot be accessed outside module 'cc1_private_parent_def'
+    --> tests/errors/continue_compilation_1.f90:6006:41
+     |
+6006 |     ch = cc1_pp_child_t(cc1_pp_hidden_t=cc1_pp_hidden_var, c=1)  ! {Error} parent component 'cc1_pp_hidden_t' of derived type 'cc1_pp_child_t' is private and cannot be accessed outside module 'cc1_private_parent_def'
+     |                                         ^^^^^^^^^^^^^^^^^ 
+
+warning: giving the parent component positionally in a structure constructor is an extension
+    --> tests/errors/continue_compilation_1.f90:6007:25
+     |
+6007 |     ch = cc1_pp_child_t(cc1_pp_hidden_var, 1)  ! {Error} parent component 'cc1_pp_hidden_t' of derived type 'cc1_pp_child_t' is private and cannot be accessed outside module 'cc1_private_parent_def'
+     |                         ^^^^^^^^^^^^^^^^^ use the parent component keyword instead: cc1_pp_hidden_t=...
+
+semantic error: parent component 'cc1_pp_hidden_t' of derived type 'cc1_pp_child_t' is private and cannot be accessed outside module 'cc1_private_parent_def'
+    --> tests/errors/continue_compilation_1.f90:6007:25
+     |
+6007 |     ch = cc1_pp_child_t(cc1_pp_hidden_var, 1)  ! {Error} parent component 'cc1_pp_hidden_t' of derived type 'cc1_pp_child_t' is private and cannot be accessed outside module 'cc1_private_parent_def'
+     |                         ^^^^^^^^^^^^^^^^^ 
+
 semantic error: branch to label 20 enters a DO loop from outside it
     --> tests/errors/continue_compilation_1.f90:4024:9
      |
