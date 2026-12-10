@@ -1818,6 +1818,16 @@ class ParallelRegionVisitor :
                     DoConcurrentStatementVisitor stmt_visitor(al, current_scope, program_procedure_copies);
                     stmt_visitor.current_expr = nullptr;
                     nested_lowered_body={};
+
+                    ASR::If_t& xx = const_cast<ASR::If_t&>(x);
+                    if (xx.m_test) {
+                        stmt_visitor.current_expr = &xx.m_test;
+                        stmt_visitor.call_replacer();
+                        stmt_visitor.current_expr = nullptr;
+                        if (failed()) return;
+                        stmt_visitor.visit_expr(*xx.m_test);
+                        if (failed()) return;
+                    }
     
                     for (size_t i = 0; i < x.n_body; i++) {
                         if (ASR::is_a<ASR::OMPRegion_t>(*x.m_body[i])) {
@@ -1880,9 +1890,6 @@ class ParallelRegionVisitor :
             for (size_t j = 0; j < n_body; j++) {
                 if (!ASR::is_a<ASR::OMPRegion_t>(*body[j]) && !ASR::is_a<ASR::DoLoop_t>(*body[j]) && !ASR::is_a<ASR::If_t>(*body[j])) {
                     stmt_visitor.visit_stmt(*body[j]);
-                } else if (ASR::is_a<ASR::If_t>(*body[j])) {
-                    ASR::If_t* if_stmt = ASR::down_cast<ASR::If_t>(body[j]);
-                    stmt_visitor.visit_expr(*if_stmt->m_test);
                 }
                 if (failed()) return;
                 std::vector<ASR::stmt_t*> body_copy = nested_lowered_body;
