@@ -2884,16 +2884,22 @@ class ASRToLLVMVisitor;
             if (v->m_storage == ASR::Save) {
                 // Save variables in functions persist across calls and must not
                 // be finalized at function exit.  In the main Program and in
-                // Modules, finalize_symtab only runs at program exit: save
-                // allocatable variables (and main-program save struct variables
-                // whose members hold heap storage) are freed there so
-                // --detect-leaks does not report them as leaked.
-                // (Plain save strings have static data and must NOT be freed.)
+                // Modules, finalize_symtab only runs at program exit (and for
+                // Modules, only when --detect-leaks is enabled).
                 ASR::symbol_t* owner = ASR::down_cast<ASR::symbol_t>(
                     v->m_parent_symtab->asr_owner);
                 if (ASR::is_a<ASR::Module_t>(*owner)) {
-                    if (ASRUtils::is_allocatable(v->m_type)) {
-                        return false;
+                    // A module variable lives until the program ends whether or
+                    // not it has SAVE, so it is released at program exit like
+                    // the module's other variables, below, except the class
+                    // wrapper of a scalar class pointer with SAVE: that wrapper
+                    // is static storage (get_static_class_wrapper in
+                    // asr_to_llvm.cpp).
+                    bool static_class_wrapper = ASRUtils::is_pointer(v->m_type)
+                        && !ASRUtils::is_array(v->m_type)
+                        && ASRUtils::is_class_type(ASRUtils::extract_type(v->m_type));
+                    if (static_class_wrapper) {
+                        return true;
                     }
                 } else if (ASR::is_a<ASR::Program_t>(*owner)) {
                     if (ASRUtils::is_allocatable(v->m_type)) {
@@ -2903,8 +2909,10 @@ class ASRToLLVMVisitor;
                     if (ASR::is_a<ASR::StructType_t>(*t)) {
                         return false;
                     }
+                    return true;
+                } else {
+                    return true;
                 }
-                return true;
             }
             // Module-scope non-allocatable, non-pointer string variables
             // (including arrays of strings) have their data in static global
