@@ -1503,9 +1503,6 @@ public:
         llvm::Value* saved_tmp = tmp;
         int64_t saved_ptr_loads = ptr_loads;
         ptr_loads = LLVM::is_llvm_pointer(*target_arr_type);
-        if (ASRUtils::is_unlimited_polymorphic_type(target_arr_type) && ptr_loads > 0) {
-            ptr_loads--;
-        }
         this->visit_expr_wrapper(target_ai->m_v, true);
         ptr_loads = saved_ptr_loads;
         llvm::Value* target_arr = tmp;
@@ -15723,16 +15720,15 @@ public:
                     } else if( tgt_ptype == ASR::array_physical_typeType::DescriptorArray ) {
                         llvm::Type *array_inner_type = llvm_utils->get_type_from_ttype_t_util(x.m_tgt,
                             ASRUtils::extract_type(tgt_type), module.get());
-                        // Only a pointer or allocatable array Var (other than class(*))
-                        // is held through a pointer to its descriptor that was not
-                        // already loaded by visit_expr_wrapper(x.m_tgt, true).
-                        // StructInstanceMember, ArrayItem, ArraySection, Cast, and
-                        // class(*) targets are already at descriptor level, as are
+                        // Only a pointer or allocatable array Var is held through
+                        // a pointer to its descriptor that was not already loaded
+                        // by visit_expr_wrapper(x.m_tgt, true).
+                        // StructInstanceMember, ArrayItem, ArraySection, and Cast
+                        // targets are already at descriptor level, as are
                         // non-pointer/allocatable descriptor arrays (e.g. assumed-shape
                         // dummies).
                         if (LLVM::is_llvm_pointer(*tgt_type) &&
-                                ASR::is_a<ASR::Var_t>(*x.m_tgt) &&
-                                !ASRUtils::is_unlimited_polymorphic_type(x.m_tgt)) {
+                                ASR::is_a<ASR::Var_t>(*x.m_tgt)) {
                             llvm::Type* array_type_desc = llvm_utils->get_type_from_ttype_t_util(x.m_tgt,
                                 tgt_type, module.get());
                             nptr = llvm_utils->CreateLoad2(array_type_desc, nptr);
@@ -18320,10 +18316,6 @@ public:
             if (ASR::is_a<ASR::ArrayItem_t>(*x.m_value)) {
                 ASR::ArrayItem_t* array_item = ASR::down_cast<ASR::ArrayItem_t>(x.m_value);
                 ptr_loads = LLVM::is_llvm_pointer(*ASRUtils::expr_type(array_item->m_v));
-                if (ASRUtils::is_unlimited_polymorphic_type(
-                        ASRUtils::expr_type(array_item->m_v)) && ptr_loads > 0) {
-                    ptr_loads--;
-                }
                 this->visit_expr_wrapper(array_item->m_v, true);
                 ptr_loads = ptr_loads_copy;
                 llvm::Type* struct_llvm_type = llvm_utils->get_type_from_ttype_t_util(
@@ -18930,9 +18922,7 @@ public:
         if(ASRUtils::is_string_only(value_type)){
             ptr_loads = 0;
         } else if(ASRUtils::is_array(value_type)){
-            // visit_expr_wrapper loads a class(*) allocatable or pointer once more.
-            ptr_loads = !(ASRUtils::is_unlimited_polymorphic_type(value_type) &&
-                LLVM::is_llvm_pointer(*value_type));
+            ptr_loads = 1;
         } else {
             ptr_loads = 2;
         }
@@ -20621,10 +20611,14 @@ public:
         }
 
         // A null pointer constant is already the pointer value itself, not a
-        // reference to one.
+        // reference to one. An unlimited polymorphic array has already been
+        // loaded by fetch_ptr() in fetch_var() (which only skips the load for
+        // scalar unlimited polymorphic variables).
         if (load_ref && LLVM::is_llvm_pointer(*ASRUtils::expr_type(x)) &&
                 !ASR::is_a<ASR::PointerNullConstant_t>(*x) &&
-                (ASRUtils::is_unlimited_polymorphic_type(x) || ASR::is_a<ASR::Cast_t>(*x))) {
+                ((ASRUtils::is_unlimited_polymorphic_type(x) &&
+                  !ASRUtils::is_array(ASRUtils::expr_type(x))) ||
+                 ASR::is_a<ASR::Cast_t>(*x))) {
             llvm::Type* x_llvm_type = llvm_utils->get_type_from_ttype_t_util(x, ASRUtils::expr_type(x), module.get());
             tmp = llvm_utils->CreateLoad2(x_llvm_type, tmp, is_volatile);
             return;
@@ -34689,7 +34683,9 @@ public:
         ptr_loads = ptr_loads_copy;
         int n_dims = ASRUtils::extract_n_dims_from_ttype(asr_type);
         if (ASRUtils::is_class_type(ASRUtils::extract_type(asr_type)) &&
-                ASRUtils::is_unlimited_polymorphic_type(arg) && !ASR::is_a<ASR::StructInstanceMember_t>(*arg)) {
+                ASRUtils::is_unlimited_polymorphic_type(arg) &&
+                !ASRUtils::is_array(asr_type) &&
+                !ASR::is_a<ASR::StructInstanceMember_t>(*arg)) {
             // For unlimited polymorphic Var with new_classes, fetch_var returns
             // the raw alloca; load once to get the actual pointer value.
             // StructInstanceMember is already loaded via ref=true above.
