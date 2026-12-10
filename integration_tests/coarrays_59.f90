@@ -31,8 +31,8 @@ program coarrays_59
     if (image_index(a, [2], get_team()) /= 2) error stop
 
     ! Team 1: images 1 and 3; team 2: images 2 and 4
-    form team (mod(this_image() - 1, 2) + 1, half)
     mine = mod(this_image() - 1, 2) + 1
+    form team (mine, half)
     initial8 = -1
     change team (half)
         ! Without a team, the current team (2 images)

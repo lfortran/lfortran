@@ -2506,9 +2506,22 @@ namespace ImageIndex {
         return nullptr;
     }
 
+    // Whether `team` is a scalar of type `team_type` from `iso_fortran_env`
+    static inline bool is_team_type_scalar(ASR::expr_t *team) {
+        ASR::ttype_t *team_type = expr_type(team);
+        if (!is_struct(*team_type) || is_array(team_type)) {
+            return false;
+        }
+        ASR::symbol_t *team_decl = get_struct_sym_from_struct_expr(team);
+        return team_decl != nullptr && is_iso_fortran_env_team_type_symbol(
+            symbol_parent_symtab(team_decl), team_decl);
+    }
+
     static inline ASR::asr_t* create_ImageIndex(Allocator& al, const Location& loc,
             Vec<ASR::expr_t*>& args, diag::Diagnostics& diag) {
-        // The third argument is either `team` or `team_number`
+        // Arguments come as (COARRAY, SUB, TEAM, TEAM_NUMBER). The frontend
+        // has already moved a positional integer third argument to the
+        // TEAM_NUMBER slot, so each slot holds the argument it is named for.
         ASR::expr_t *team = args.n > 2 ? args[2] : nullptr;
         ASR::expr_t *team_number = args.n > 3 ? args[3] : nullptr;
         if (team && team_number) {
@@ -2516,23 +2529,10 @@ namespace ImageIndex {
                 "cannot both be present", loc);
             return nullptr;
         }
-        // IMAGE_INDEX (COARRAY, SUB, TEAM) and IMAGE_INDEX (COARRAY, SUB,
-        // TEAM_NUMBER) are told apart by the type of the third argument, so a
-        // positional integer third argument is `team_number`.
-        if (team && is_integer(*expr_type(team))) {
-            team_number = team;
-            team = nullptr;
-        }
-        if (team) {
-            ASR::ttype_t *team_type = expr_type(team);
-            ASR::symbol_t *team_decl = (is_struct(*team_type) && !is_array(team_type))
-                ? get_struct_sym_from_struct_expr(team) : nullptr;
-            if (team_decl == nullptr || !is_iso_fortran_env_team_type_symbol(
-                    symbol_parent_symtab(team_decl), team_decl)) {
-                append_error(diag, "`team` argument of `image_index` must be a "
-                    "scalar of type `team_type`", loc);
-                return nullptr;
-            }
+        if (team && !is_team_type_scalar(team)) {
+            append_error(diag, "`team` argument of `image_index` must be a "
+                "scalar of type `team_type`", loc);
+            return nullptr;
         }
         if (team_number) {
             ASR::ttype_t *team_number_type = expr_type(team_number);

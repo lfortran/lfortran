@@ -25092,6 +25092,27 @@ public:
                         }
                     }
                 }
+                if (var_name == "image_index" && x.n_args >= 3
+                        && args[2] != nullptr && args[3] == nullptr) {
+                    // IMAGE_INDEX (COARRAY, SUB, TEAM) and IMAGE_INDEX (COARRAY,
+                    // SUB, TEAM_NUMBER) are told apart by the type of a
+                    // positional third argument, so an integer one is
+                    // TEAM_NUMBER. A keyword `team` or `team_number` argument is
+                    // checked by create_ImageIndex.
+                    ASR::ttype_t *third_type = ASRUtils::expr_type(args[2]);
+                    if (ASRUtils::is_integer(*third_type)
+                            && !ASRUtils::is_array(third_type)) {
+                        args.p[3] = args[2];
+                        args.p[2] = nullptr;
+                    } else if (!ASRUtils::ImageIndex::is_team_type_scalar(args[2])) {
+                        diag.add(Diagnostic(
+                            "positional third argument of `image_index` must be an "
+                            "integer scalar or a scalar of type `team_type`",
+                            Level::Error, Stage::Semantic, {
+                                Label("", {x.base.base.loc})}));
+                        throw SemanticAbort();
+                    }
+                }
                 if( ASRUtils::IntrinsicElementalFunctionRegistry::is_intrinsic_function(var_name) ) {
                     // real, aimag, conjg and merge fold complex(10) and
                     // complex(16) values exactly

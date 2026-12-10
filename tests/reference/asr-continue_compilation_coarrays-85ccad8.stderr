@@ -148,20 +148,38 @@ semantic error: The last upper cobound of a coarray must be `*`
 34 |     allocate(acoarr2[2, 2])
    |                         ^ 
 
-semantic error: `team` argument of `image_index` must be a scalar of type `team_type`
-  --> tests/errors/continue_compilation_coarrays.f90:75:12
-   |
-75 |     ii_k = image_index(ii_co, [1], 1.0)
-   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
-
-semantic error: `team_number` argument of `image_index` must be an integer scalar
+semantic error: positional third argument of `image_index` must be an integer scalar or a scalar of type `team_type`
   --> tests/errors/continue_compilation_coarrays.f90:76:12
    |
-76 |     ii_k = image_index(ii_co, [1], [1, 2])
+76 |     ii_k = image_index(ii_co, [1], 1.0)
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: positional third argument of `image_index` must be an integer scalar or a scalar of type `team_type`
+  --> tests/errors/continue_compilation_coarrays.f90:77:12
+   |
+77 |     ii_k = image_index(ii_co, [1], [1, 2])
    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
 
 semantic error: `team` and `team_number` arguments of `image_index` cannot both be present
-  --> tests/errors/continue_compilation_coarrays.f90:77:12
+  --> tests/errors/continue_compilation_coarrays.f90:78:12
    |
-77 |     ii_k = image_index(ii_co, [1], team=ii_team, team_number=1)
+78 |     ii_k = image_index(ii_co, [1], team=ii_team, team_number=1)
    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: `team` argument of `image_index` must be a scalar of type `team_type`
+  --> tests/errors/continue_compilation_coarrays.f90:79:12
+   |
+79 |     ii_k = image_index(ii_co, [1], team=1.0)
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: `team` argument of `image_index` must be a scalar of type `team_type`
+  --> tests/errors/continue_compilation_coarrays.f90:80:12
+   |
+80 |     ii_k = image_index(ii_co, [1], team=1)
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: `team_number` argument of `image_index` must be an integer scalar
+  --> tests/errors/continue_compilation_coarrays.f90:81:12
+   |
+81 |     ii_k = image_index(ii_co, [1], team_number=[1, 2])
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
