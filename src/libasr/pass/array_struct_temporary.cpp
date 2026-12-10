@@ -7231,9 +7231,7 @@ class ReplaceExprWithTemporary: public ASR::BaseExprReplacer<ReplaceExprWithTemp
         bool is_struct = ASR::is_a<ASR::StructType_t>(*element_type);
         if ((!is_struct && ASRUtils::extract_physical_type(source_type) ==
                 ASR::array_physical_typeType::FixedSizeArray) ||
-                ASRUtils::is_class_type(element_type) ||
-                (ASRUtils::is_character(*element_type) &&
-                 ASRUtils::get_fixed_string_len(element_type) < 0)) {
+                ASRUtils::is_class_type(element_type)) {
             return;
         }
         const Location& loc = x->base.base.loc;
@@ -7258,8 +7256,15 @@ class ReplaceExprWithTemporary: public ASR::BaseExprReplacer<ReplaceExprWithTemp
         }
         ASR::expr_t* source = get_subscriptable_array(x->m_array, "_reshape_source_");
         ASR::expr_t* pad = get_subscriptable_array(x->m_pad, "_reshape_pad_");
-        ASR::ttype_t* padded_type = ASRUtils::TYPE(ASRUtils::make_Allocatable_t_util(
-            al, loc, ASRUtils::create_array_type_with_empty_dims(al, 1, source_type)));
+        ASR::ttype_t* padded_type = normalize_string_temporary_type(al, loc,
+            ASRUtils::TYPE(ASRUtils::make_Allocatable_t_util(al, loc,
+                ASRUtils::create_array_type_with_empty_dims(al, 1, source_type))), true);
+        // A character `source` of run-time length gives its length to `padded`
+        ASR::expr_t* padded_len = nullptr;
+        if (ASRUtils::is_character(*element_type) &&
+                ASRUtils::get_fixed_string_len(element_type) < 0) {
+            padded_len = b.StringLen(source);
+        }
         ASR::expr_t* padded = create_temporary_variable_for_array(al, loc,
             current_scope, "_reshape_padded_source_", padded_type, source);
         ASR::expr_t* k = create_temporary_variable_for_array(al, loc,
@@ -7272,7 +7277,7 @@ class ReplaceExprWithTemporary: public ASR::BaseExprReplacer<ReplaceExprWithTemp
         dim.m_length = result_size;
         dims.push_back(al, dim);
         current_body->push_back(al, b.Deallocate(padded));
-        current_body->push_back(al, b.Allocate(padded, dims));
+        current_body->push_back(al, b.Allocate(padded, dims.p, dims.n, padded_len));
         current_body->push_back(al, b.Assignment(k, b.i32(0)));
         auto append_element = [&](ASR::expr_t* element) -> std::vector<ASR::stmt_t*> {
             return {
