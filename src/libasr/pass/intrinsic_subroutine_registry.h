@@ -131,6 +131,8 @@ namespace IntrinsicImpureSubroutineRegistry {
                 {"etime", &Etime::create_EtimeSubroutine},
                 {"system_clock", &SystemClock::create_SystemClock},
                 {"get_environment_variable", &GetEnvironmentVariable::create_GetEnvironmentVariable},
+                // GNU/g77 extension alias for get_environment_variable(name, value).
+                {"getenv", &GetEnvironmentVariable::create_GetEnv},
                 {"execute_command_line", &ExecuteCommandLine::create_ExecuteCommandLine},
                 {"cpu_time", &CpuTime::create_CpuTime},
                 {"date_and_time", &DateAndTime::create_DateAndTime},
