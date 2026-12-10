@@ -8158,72 +8158,106 @@ namespace DotProduct {
     }
 
     template<typename T>
-    void populate_vector_complex(Allocator &al, std::vector<T> &a, std::vector<T>& b, ASR::expr_t *vector_a, ASR::expr_t* vector_b, int dim) {
-        vector_a = ASRUtils::expr_value(vector_a);
-        vector_b = ASRUtils::expr_value(vector_b);
-        if (ASR::is_a<ASR::ArrayPhysicalCast_t>(*vector_a)) {
-            vector_a = ASR::down_cast<ASR::ArrayPhysicalCast_t>(vector_a)->m_arg;
+    static inline bool extract_complex_element(ASR::expr_t *arg, T &out) {
+        if (!arg) return false;
+        if (ASR::is_a<ASR::ComplexConstructor_t>(*arg)) {
+            arg = ASR::down_cast<ASR::ComplexConstructor_t>(arg)->m_value;
+            if (!arg) return false;
         }
-        if (ASR::is_a<ASR::ArrayPhysicalCast_t>(*vector_b)) {
-            vector_b = ASR::down_cast<ASR::ArrayPhysicalCast_t>(vector_b)->m_arg;
+        if (ASR::is_a<ASR::ComplexConstant_t>(*arg)) {
+            out = complex_element_from_constant<T>(
+                ASR::down_cast<ASR::ComplexConstant_t>(arg));
+            return true;
         }
-        LCOMPILERS_ASSERT(ASR::is_a<ASR::ArrayConstant_t>(*vector_a) && ASR::is_a<ASR::ArrayConstant_t>(*vector_b));
-        ASR::ArrayConstant_t *a_const = ASR::down_cast<ASR::ArrayConstant_t>(vector_a);
-        ASR::ArrayConstant_t *b_const = ASR::down_cast<ASR::ArrayConstant_t>(vector_b);
-
-        for (int i = 0; i < dim; i++) {
-            ASR::expr_t* arg_a = ASRUtils::fetch_ArrayConstant_value(al, a_const, i);
-            ASR::expr_t* arg_b = ASRUtils::fetch_ArrayConstant_value(al, b_const, i);
-
-            if (ASR::is_a<ASR::ComplexConstructor_t>(*arg_a)) {
-                arg_a = ASR::down_cast<ASR::ComplexConstructor_t>(arg_a)->m_value;
-            }
-            if (ASR::is_a<ASR::ComplexConstructor_t>(*arg_b)) {
-                arg_b = ASR::down_cast<ASR::ComplexConstructor_t>(arg_b)->m_value;
-            }
-
-            if (arg_a && arg_b && ASR::is_a<ASR::ComplexConstant_t>(*arg_a)) {
-                ASR::ComplexConstant_t *c_a = ASR::down_cast<ASR::ComplexConstant_t>(arg_a);
-                ASR::ComplexConstant_t *c_b = ASR::down_cast<ASR::ComplexConstant_t>(arg_b);
-                a[i] = complex_element_from_constant<T>(c_a);
-                b[i] = complex_element_from_constant<T>(c_b);
-            } else {
-                LCOMPILERS_ASSERT(false);
-            }
+        if (ASR::is_a<ASR::RealConstant_t>(*arg)) {
+            out = {static_cast<typename T::first_type>(
+                ASR::down_cast<ASR::RealConstant_t>(arg)->m_r),
+                static_cast<typename T::second_type>(0)};
+            return true;
         }
+        if (ASR::is_a<ASR::IntegerConstant_t>(*arg)) {
+            out = {static_cast<typename T::first_type>(
+                ASR::down_cast<ASR::IntegerConstant_t>(arg)->m_n),
+                static_cast<typename T::second_type>(0)};
+            return true;
+        }
+        return false;
     }
 
     template<typename T>
-    void populate_vector(Allocator &al, std::vector<T> &a, std::vector<T>& b, ASR::expr_t *vector_a, ASR::expr_t* vector_b, int dim) {
+    static inline bool extract_scalar_element(ASR::expr_t *arg, T &out) {
+        if (!arg) return false;
+        if (ASR::is_a<ASR::IntegerConstant_t>(*arg)) {
+            out = array_element_from_integer<T>(
+                ASR::down_cast<ASR::IntegerConstant_t>(arg)->m_n);
+            return true;
+        }
+        if (ASR::is_a<ASR::RealConstant_t>(*arg)) {
+            out = static_cast<T>(ASR::down_cast<ASR::RealConstant_t>(arg)->m_r);
+            return true;
+        }
+        if (ASR::is_a<ASR::LogicalConstant_t>(*arg)) {
+            out = static_cast<T>(ASR::down_cast<ASR::LogicalConstant_t>(arg)->m_value);
+            return true;
+        }
+        return false;
+    }
+
+    template<typename T>
+    bool populate_vector_complex(Allocator &al, std::vector<T> &a, std::vector<T>& b, ASR::expr_t *vector_a, ASR::expr_t* vector_b, int dim) {
         vector_a = ASRUtils::expr_value(vector_a);
         vector_b = ASRUtils::expr_value(vector_b);
+        if (!vector_a || !vector_b) return false;
         if (ASR::is_a<ASR::ArrayPhysicalCast_t>(*vector_a)) {
             vector_a = ASR::down_cast<ASR::ArrayPhysicalCast_t>(vector_a)->m_arg;
         }
         if (ASR::is_a<ASR::ArrayPhysicalCast_t>(*vector_b)) {
             vector_b = ASR::down_cast<ASR::ArrayPhysicalCast_t>(vector_b)->m_arg;
         }
-        LCOMPILERS_ASSERT(ASR::is_a<ASR::ArrayConstant_t>(*vector_a) && ASR::is_a<ASR::ArrayConstant_t>(*vector_b));
+        if (!ASR::is_a<ASR::ArrayConstant_t>(*vector_a) || !ASR::is_a<ASR::ArrayConstant_t>(*vector_b)) {
+            return false;
+        }
         ASR::ArrayConstant_t *a_const = ASR::down_cast<ASR::ArrayConstant_t>(vector_a);
         ASR::ArrayConstant_t *b_const = ASR::down_cast<ASR::ArrayConstant_t>(vector_b);
 
         for (int i = 0; i < dim; i++) {
             ASR::expr_t* arg_a = ASRUtils::fetch_ArrayConstant_value(al, a_const, i);
             ASR::expr_t* arg_b = ASRUtils::fetch_ArrayConstant_value(al, b_const, i);
-
-            if (ASR::is_a<ASR::IntegerConstant_t>(*arg_a)) {
-                a[i] = array_element_from_integer<T>(ASR::down_cast<ASR::IntegerConstant_t>(arg_a)->m_n);
-                b[i] = array_element_from_integer<T>(ASR::down_cast<ASR::IntegerConstant_t>(arg_b)->m_n);
-            } else if (ASR::is_a<ASR::RealConstant_t>(*arg_a)) {
-                a[i] = static_cast<T>(ASR::down_cast<ASR::RealConstant_t>(arg_a)->m_r);
-                b[i] = static_cast<T>(ASR::down_cast<ASR::RealConstant_t>(arg_b)->m_r);
-            } else if (ASR::is_a<ASR::LogicalConstant_t>(*arg_a)) {
-                a[i] = ASR::down_cast<ASR::LogicalConstant_t>(arg_a)->m_value;
-                b[i] = ASR::down_cast<ASR::LogicalConstant_t>(arg_b)->m_value;
-            } else {
-                LCOMPILERS_ASSERT(false);
+            if (!extract_complex_element(arg_a, a[i]) || !extract_complex_element(arg_b, b[i])) {
+                return false;
             }
         }
+        return true;
+    }
+
+    template<typename T>
+    bool populate_vector(Allocator &al, std::vector<T> &a, std::vector<T>& b, ASR::expr_t *vector_a, ASR::expr_t* vector_b, int dim) {
+        vector_a = ASRUtils::expr_value(vector_a);
+        vector_b = ASRUtils::expr_value(vector_b);
+        if (!vector_a || !vector_b) return false;
+        if (ASR::is_a<ASR::ArrayPhysicalCast_t>(*vector_a)) {
+            vector_a = ASR::down_cast<ASR::ArrayPhysicalCast_t>(vector_a)->m_arg;
+        }
+        if (ASR::is_a<ASR::ArrayPhysicalCast_t>(*vector_b)) {
+            vector_b = ASR::down_cast<ASR::ArrayPhysicalCast_t>(vector_b)->m_arg;
+        }
+        if (!ASR::is_a<ASR::ArrayConstant_t>(*vector_a) || !ASR::is_a<ASR::ArrayConstant_t>(*vector_b)) {
+            return false;
+        }
+        ASR::ArrayConstant_t *a_const = ASR::down_cast<ASR::ArrayConstant_t>(vector_a);
+        ASR::ArrayConstant_t *b_const = ASR::down_cast<ASR::ArrayConstant_t>(vector_b);
+
+        for (int i = 0; i < dim; i++) {
+            ASR::expr_t* arg_a = ASRUtils::fetch_ArrayConstant_value(al, a_const, i);
+            ASR::expr_t* arg_b = ASRUtils::fetch_ArrayConstant_value(al, b_const, i);
+            T va{}, vb{};
+            if (!extract_scalar_element(arg_a, va) || !extract_scalar_element(arg_b, vb)) {
+                return false;
+            }
+            a[i] = va;
+            b[i] = vb;
+        }
+        return true;
     }
 
     // Folds dot_product of real(10), real(16) or complex(16) array constants
@@ -8274,18 +8308,20 @@ namespace DotProduct {
         const Location & loc, ASR::ttype_t *return_type, Vec<ASR::expr_t*>& args, diag::Diagnostics& /*diag*/) {
         ASR::expr_t *vector_a = args[0], *vector_b = args[1];
         ASR::ttype_t *type_vector_a = ASRUtils::type_get_past_pointer(ASRUtils::type_get_past_allocatable(expr_type(vector_a)));
-        ASR::ttype_t* type_a = ASRUtils::type_get_past_array(type_vector_a);
+        ASR::ttype_t *type_a = ASRUtils::type_get_past_array(type_vector_a);
 
-        int kind = ASRUtils::extract_kind_from_ttype_t(type_a);
+        int kind_a = ASRUtils::extract_kind_from_ttype_t(type_a);
         int dim = checked_integer_cast<int>(ASRUtils::get_fixed_size_of_array(type_vector_a));
 
         if (dim < 0) return nullptr;
         if (dim == 0) {
-            if (ASRUtils::is_integer(*type_a) || ASRUtils::is_real(*type_a)) {
+            if (ASRUtils::is_integer(*return_type)) {
                 return make_ConstantWithType(make_IntegerConstant_t, 0, return_type, loc);
-            } else if (ASRUtils::is_logical(*type_a)) {
+            } else if (ASRUtils::is_real(*return_type)) {
+                return ASRUtils::make_RealConstant_util(al, loc, 0.0, return_type);
+            } else if (ASRUtils::is_logical(*return_type)) {
                 return make_ConstantWithType(make_LogicalConstant_t, false, return_type, loc);
-            } else if (ASRUtils::is_complex(*type_a)) {
+            } else if (ASRUtils::is_complex(*return_type)) {
                 return EXPR(ASRUtils::make_ComplexConstant_util(al, loc, 0.0, 0.0, return_type));
             }
             return nullptr;
@@ -8294,14 +8330,14 @@ namespace DotProduct {
         ASR::ttype_t *type_vector_b = ASRUtils::type_get_past_pointer(ASRUtils::type_get_past_allocatable(expr_type(vector_b)));
         ASR::ttype_t *type_b = ASRUtils::type_get_past_array(type_vector_b);
         int kind_b = ASRUtils::extract_kind_from_ttype_t(type_b);
-        bool kind16_a = kind == 16 && (ASRUtils::is_real(*type_a) || ASRUtils::is_complex(*type_a));
+        bool kind16_a = kind_a == 16 && (ASRUtils::is_real(*type_a) || ASRUtils::is_complex(*type_a));
         bool kind16_b = kind_b == 16 && (ASRUtils::is_real(*type_b) || ASRUtils::is_complex(*type_b));
         if (kind16_a || kind16_b) {
             if (!(kind16_a && kind16_b)) return nullptr;
             return eval_extended_dot_product<lf_float128>(al, loc, return_type,
                 vector_a, vector_b, dim);
         }
-        bool real10_a = kind == 10 && ASRUtils::is_real(*type_a);
+        bool real10_a = kind_a == 10 && ASRUtils::is_real(*type_a);
         bool real10_b = kind_b == 10 && ASRUtils::is_real(*type_b);
         if (real10_a || real10_b) {
             if (!(real10_a && real10_b)) return nullptr;
@@ -8309,51 +8345,62 @@ namespace DotProduct {
                 vector_a, vector_b, dim);
         }
 
-        if (ASRUtils::is_real(*type_a)) {
-            if (kind == 4) {
+        int ret_kind = ASRUtils::extract_kind_from_ttype_t(return_type);
+        if (ASRUtils::is_real(*return_type)) {
+            if (ret_kind == 4) {
                 std::vector<float> a(dim), b(dim);
-                populate_vector(al, a, b, vector_a, vector_b, dim);
+                if (!populate_vector(al, a, b, vector_a, vector_b, dim)) return nullptr;
                 float result = std::inner_product(a.begin(), a.end(), b.begin(), 0.0f);
                 return ASRUtils::make_RealConstant_util(al, loc, result, return_type);
-            } else if (kind == 8) {
+            } else if (ret_kind == 8) {
                 std::vector<double> a(dim), b(dim);
-                populate_vector(al, a, b, vector_a, vector_b, dim);
+                if (!populate_vector(al, a, b, vector_a, vector_b, dim)) return nullptr;
                 double result = std::inner_product(a.begin(), a.end(), b.begin(), 0.0);
                 return ASRUtils::make_RealConstant_util(al, loc, result, return_type);
             }
-        } else if (ASRUtils::is_integer(*type_a)) {
-            if (kind == 4) {
-                std::vector<int32_t> a(dim), b(dim);
-                populate_vector(al, a, b, vector_a, vector_b, dim);
-                int32_t result = std::inner_product(a.begin(), a.end(), b.begin(), 0);
+        } else if (ASRUtils::is_integer(*return_type)) {
+            if (ret_kind == 1) {
+                std::vector<int8_t> a(dim), b(dim);
+                if (!populate_vector(al, a, b, vector_a, vector_b, dim)) return nullptr;
+                int8_t result = std::inner_product(a.begin(), a.end(), b.begin(), int8_t{0});
                 return make_ConstantWithType(make_IntegerConstant_t, result, return_type, loc);
-            } else if (kind == 8) {
+            } else if (ret_kind == 2) {
+                std::vector<int16_t> a(dim), b(dim);
+                if (!populate_vector(al, a, b, vector_a, vector_b, dim)) return nullptr;
+                int16_t result = std::inner_product(a.begin(), a.end(), b.begin(), int16_t{0});
+                return make_ConstantWithType(make_IntegerConstant_t, result, return_type, loc);
+            } else if (ret_kind == 4) {
+                std::vector<int32_t> a(dim), b(dim);
+                if (!populate_vector(al, a, b, vector_a, vector_b, dim)) return nullptr;
+                int32_t result = std::inner_product(a.begin(), a.end(), b.begin(), int32_t{0});
+                return make_ConstantWithType(make_IntegerConstant_t, result, return_type, loc);
+            } else if (ret_kind == 8) {
                 std::vector<int64_t> a(dim), b(dim);
-                populate_vector(al, a, b, vector_a, vector_b, dim);
+                if (!populate_vector(al, a, b, vector_a, vector_b, dim)) return nullptr;
                 int64_t result = std::inner_product(a.begin(), a.end(), b.begin(), int64_t{0});
                 return make_ConstantWithType(make_IntegerConstant_t, result, return_type, loc);
             }
-        } else if (ASRUtils::is_logical(*type_a)) {
+        } else if (ASRUtils::is_logical(*return_type)) {
             std::vector<bool> a(dim), b(dim);
-            populate_vector(al, a, b, vector_a, vector_b, dim);
+            if (!populate_vector(al, a, b, vector_a, vector_b, dim)) return nullptr;
             bool result = false;
             for (int i = 0; i < dim; i++) {
                 result = result || (a[i] && b[i]);
             }
             return make_ConstantWithType(make_LogicalConstant_t, result, return_type, loc);
-        } else if (ASRUtils::is_complex(*type_a)) {
-            if (kind == 4) {
+        } else if (ASRUtils::is_complex(*return_type)) {
+            if (ret_kind == 4) {
                 std::vector<std::pair<float, float>> a(dim), b(dim);
-                populate_vector_complex(al, a, b, vector_a, vector_b, dim);
+                if (!populate_vector_complex(al, a, b, vector_a, vector_b, dim)) return nullptr;
                 std::pair<float, float> result = {0.0f, 0.0f};
                 for (int i = 0; i < dim; i++) {
                     result.first += a[i].first * b[i].first + (a[i].second * b[i].second);
                     result.second += a[i].first * b[i].second + ((-a[i].second)* b[i].first);
                 }
                 return EXPR(ASRUtils::make_ComplexConstant_util(al, loc, result.first, result.second, return_type));
-            } else if (kind == 8) {
+            } else if (ret_kind == 8) {
                 std::vector<std::pair<double, double>> a(dim), b(dim);
-                populate_vector_complex(al, a, b, vector_a, vector_b, dim);
+                if (!populate_vector_complex(al, a, b, vector_a, vector_b, dim)) return nullptr;
                 std::pair<double, double> result = {0.0, 0.0};
                 for (int i = 0; i < dim; i++) {
                     result.first += a[i].first * b[i].first + (a[i].second * b[i].second);
@@ -8364,6 +8411,78 @@ namespace DotProduct {
         }
         // Other types and kinds are not folded at compile time.
         return nullptr;
+    }
+
+    static inline ASR::ttype_t* dot_product_result_type(Allocator &al,
+            const Location &loc, ASR::ttype_t *type_a, ASR::ttype_t *type_b) {
+        ASR::ttype_t *elem_a = extract_type(type_a);
+        ASR::ttype_t *elem_b = extract_type(type_b);
+        int kind_a = extract_kind_from_ttype_t(elem_a);
+        int kind_b = extract_kind_from_ttype_t(elem_b);
+        if (is_logical(*elem_a)) {
+            return kind_a >= kind_b ? elem_a : elem_b;
+        }
+        if (is_complex(*elem_a) && is_complex(*elem_b)) {
+            return kind_a >= kind_b ? elem_a : elem_b;
+        }
+        if (is_complex(*elem_a) && is_real(*elem_b)) {
+            return kind_a >= kind_b ? elem_a : TYPE(ASR::make_Complex_t(al, loc, kind_b));
+        }
+        if (is_real(*elem_a) && is_complex(*elem_b)) {
+            return kind_b >= kind_a ? elem_b : TYPE(ASR::make_Complex_t(al, loc, kind_a));
+        }
+        if (is_complex(*elem_a)) {
+            return elem_a;
+        }
+        if (is_complex(*elem_b)) {
+            return elem_b;
+        }
+        if (is_real(*elem_a) && is_real(*elem_b)) {
+            return kind_a >= kind_b ? elem_a : elem_b;
+        }
+        if (is_real(*elem_a)) {
+            return elem_a;
+        }
+        if (is_real(*elem_b)) {
+            return elem_b;
+        }
+        return kind_a >= kind_b ? elem_a : elem_b;
+    }
+
+    static inline ASR::expr_t* cast_dot_product_element(Allocator &al,
+            const Location &loc, ASR::expr_t *elem, ASR::ttype_t *target_type) {
+        ASR::ttype_t *src_type = ASRUtils::extract_type(ASRUtils::expr_type(elem));
+        ASR::ttype_t *dst_type = ASRUtils::extract_type(target_type);
+        int src_kind = ASRUtils::extract_kind_from_ttype_t(src_type);
+        int dst_kind = ASRUtils::extract_kind_from_ttype_t(dst_type);
+        if (src_type->type == dst_type->type && src_kind == dst_kind) {
+            return elem;
+        }
+        ASR::cast_kindType cast_kind;
+        if (is_complex(*dst_type)) {
+            if (is_complex(*src_type)) {
+                cast_kind = ASR::cast_kindType::ComplexToComplex;
+            } else if (is_real(*src_type)) {
+                cast_kind = ASR::cast_kindType::RealToComplex;
+            } else {
+                LCOMPILERS_ASSERT(is_integer(*src_type));
+                cast_kind = ASR::cast_kindType::IntegerToComplex;
+            }
+        } else if (is_real(*dst_type)) {
+            if (is_real(*src_type)) {
+                cast_kind = ASR::cast_kindType::RealToReal;
+            } else {
+                LCOMPILERS_ASSERT(is_integer(*src_type));
+                cast_kind = ASR::cast_kindType::IntegerToReal;
+            }
+        } else if (is_integer(*dst_type)) {
+            LCOMPILERS_ASSERT(is_integer(*src_type));
+            cast_kind = ASR::cast_kindType::IntegerToInteger;
+        } else {
+            LCOMPILERS_ASSERT(is_logical(*dst_type) && is_logical(*src_type));
+            cast_kind = ASR::cast_kindType::LogicalToLogical;
+        }
+        return EXPR(ASR::make_Cast_t(al, loc, elem, cast_kind, dst_type, nullptr, nullptr));
     }
 
     static inline ASR::asr_t* create_DotProduct(Allocator& al, const Location& loc,
@@ -8399,7 +8518,7 @@ namespace DotProduct {
                 return nullptr;
             }
         }
-        ret_type = extract_type(type_a);
+        ret_type = dot_product_result_type(al, loc, type_a, type_b);
         ASR::dimension_t* matrix_a_dims = nullptr;
         ASR::dimension_t* matrix_b_dims = nullptr;
         int matrix_a_rank = checked_integer_cast<int>(extract_dimensions_from_ttype(type_a, matrix_a_dims));
@@ -8453,17 +8572,21 @@ namespace DotProduct {
                 res = res + matrix_a(i) * matrix_b(i)
             end do
         */
+        ASR::expr_t *a_elem = cast_dot_product_element(al, loc,
+            b.ArrayItem_01(args[0], {i}), return_type);
+        ASR::expr_t *b_elem = cast_dot_product_element(al, loc,
+            b.ArrayItem_01(args[1], {i}), return_type);
         if (is_logical(*return_type)) {
             body.push_back(al, b.Assignment(result, ASRUtils::EXPR(ASR::make_LogicalConstant_t(al, loc, false, return_type))));
             body.push_back(al, b.DoLoop(i, b.GetLBound(args[0], 1), b.GetUBound(args[0], 1), {
-                b.Assignment(result, b.Or(result, b.And(b.ArrayItem_01(args[0], {i}), b.ArrayItem_01(args[1], {i}))))
+                b.Assignment(result, b.Or(result, b.And(a_elem, b_elem)))
             }));
         } else if (is_complex(*return_type)) {
             body.push_back(al, b.Assignment(result, EXPR(ASRUtils::make_ComplexConstant_util(al, loc, 0.0, 0.0, return_type))));
 
             Vec<ASR::call_arg_t> new_args_conjg; new_args_conjg.reserve(al, 1);
             ASR::call_arg_t call_arg; call_arg.loc = loc;
-            call_arg.m_value = b.ArrayItem_01(args[0], {i});
+            call_arg.m_value = a_elem;
             new_args_conjg.push_back(al, call_arg);
 
             Vec<ASR::ttype_t*> arg_types_conjg; arg_types_conjg.reserve(al, 1);
@@ -8471,17 +8594,17 @@ namespace DotProduct {
 
             ASR::expr_t* func_call_conjg = Conjg::instantiate_Conjg(al, loc, scope, arg_types_conjg, return_type, new_args_conjg, 0, index_kind);
             body.push_back(al, b.DoLoop(i, b.GetLBound(args[0], 1), b.GetUBound(args[0], 1), {
-                b.Assignment(result, b.Add(result, EXPR(ASR::make_ComplexBinOp_t(al, loc, func_call_conjg, ASR::binopType::Mul, b.ArrayItem_01(args[1], {i}), return_type, nullptr))))
+                b.Assignment(result, b.Add(result, EXPR(ASR::make_ComplexBinOp_t(al, loc, func_call_conjg, ASR::binopType::Mul, b_elem, return_type, nullptr))))
             }, nullptr));
         } else if (is_real(*return_type)) {
             body.push_back(al, b.Assignment(result, ASRUtils::make_RealConstant_util(al, loc, 0.0, return_type)));
             body.push_back(al, b.DoLoop(i, b.GetLBound(args[0], 1), b.GetUBound(args[0], 1), {
-                b.Assignment(result, b.Add(result, b.Mul(b.ArrayItem_01(args[0], {i}), b.r2r_t(b.ArrayItem_01(args[1], {i}), ASRUtils::extract_type(arg_types[0])))))
+                b.Assignment(result, b.Add(result, b.Mul(a_elem, b_elem)))
             }, nullptr));
         } else {
             body.push_back(al, b.Assignment(result, make_ConstantWithType(make_IntegerConstant_t, 0, return_type, loc)));
             body.push_back(al, b.DoLoop(i, b.GetLBound(args[0], 1), b.GetUBound(args[0], 1), {
-                b.Assignment(result, b.Add(result, b.Mul(b.ArrayItem_01(args[0], {i}), b.i2i_t(b.ArrayItem_01(args[1], {i}), ASRUtils::extract_type(arg_types[0])))))
+                b.Assignment(result, b.Add(result, b.Mul(a_elem, b_elem)))
             }, nullptr));
         }
         body.push_back(al, b.Return());
@@ -8902,11 +9025,11 @@ namespace ElementwiseReduction {
         }
         if (vector_b) {
             vector_b = ASRUtils::get_past_array_physical_cast(vector_b);
-            // The generated function converts the elements of the second
-            // vector to the kind of the first one. The loop needs no such
-            // conversion: it accumulates only vectors whose elements have
-            // the type of the result, as the arguments of a DOT_PRODUCT
-            // that are converted to a common type do.
+            // The generated function converts the elements of both vectors
+            // to the result type. The loop needs no such conversion: it
+            // accumulates only vectors whose elements have the type of the
+            // result, as the arguments of a DOT_PRODUCT that are converted
+            // to a common type do.
             if (!ASRUtils::is_array(ASRUtils::expr_type(vector_b)) ||
                     !ASRUtils::types_equal(ASRUtils::extract_type(ASRUtils::expr_type(array)),
                         ASRUtils::extract_type(ASRUtils::expr_type(vector_b)), array, vector_b) ||
