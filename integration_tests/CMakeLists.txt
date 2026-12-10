@@ -775,6 +775,7 @@ RUN(NAME conditional_expr_07 LABELS llvm)
 RUN(NAME conditional_expr_08 LABELS llvm)
 RUN(NAME conditional_expr_09 LABELS llvm)
 RUN(NAME conditional_expr_10 LABELS llvm)
+RUN(NAME conditional_expr_11 LABELS llvm cpp)
 RUN(NAME conditional_arg_01 LABELS llvm)
 RUN(NAME conditional_arg_02 LABELS llvm)
 RUN(NAME conditional_arg_03 LABELS llvm)
@@ -1128,6 +1129,7 @@ RUN(NAME array_bound_13 LABELS gfortran llvm) # allocatable or pointer bound rea
 RUN(NAME array_bound_14 LABELS gfortran llvm) # allocatable integer scalar as a bound
 RUN(NAME array_bound_15 LABELS gfortran llvm c cpp) # lbound and ubound with dim in the C and C++ backends
 RUN(NAME array_bound_16 LABELS gfortran llvm cpp) # lbound and ubound of a zero-extent dimension
+RUN(NAME array_bound_17 LABELS llvm cpp) # lbound/ubound evaluate side-effecting dim once (gfortran evaluates it 3 times)
 RUN(NAME arrays_op_1 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc llvmStackArray wasm fortran)
 RUN(NAME arrays_op_2 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc llvmStackArray wasm fortran)
 RUN(NAME arrays_op_3 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc llvmStackArray wasm fortran)
@@ -1553,6 +1555,9 @@ RUN(NAME array_constructor_char_len_04 LABELS gfortran llvm EXTRA_ARGS --realloc
 RUN(NAME array_constant_char_assumed_len_01 LABELS gfortran llvm) # constant array assigned to an explicit-shape character(len=*) dummy
 RUN(NAME array_constructor_22 LABELS gfortran llvm) # [pts%x] with pts not starting at 1 (#17259)
 RUN(NAME array_constructor_23 LABELS gfortran llvm) # [integer(ip) :: ...] with 1200 values: no long-lived GLR split
+RUN(NAME array_constructor_24 LABELS gfortran llvm c cpp) # array constants assigned and passed as arguments (#16286)
+RUN(NAME array_constructor_25 LABELS gfortran llvm c cpp) # array constructors of variables, arrays and implied-do loops (#16286)
+RUN(NAME array_constructor_26 LABELS gfortran cpp) # array constructors and expressions in DO WHILE conditions (#16286)
 RUN(NAME allocatble_c_ptr LABELS gfortran llvm llvm_wasm llvm_wasm_emcc fortran)
 RUN(NAME hashmap_struct_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc fortran)
 RUN(NAME hashmap_nested_dealloc_derived_pointer LABELS gfortran llvm llvm_wasm llvm_wasm_emcc fortran)
@@ -5507,6 +5512,7 @@ RUN(NAME array_section_41 LABELS gfortran llvm c)
 RUN(NAME array_section_42 LABELS gfortran llvm)
 RUN(NAME array_section_43 LABELS gfortran llvm EXTRA_ARGS --descriptor-index-64) # omitted section bounds beyond huge(0) (#15067)
 RUN(NAME array_section_44 LABELS gfortran llvm) # section bounds that differ in an uncompared operand (#16723)
+RUN(NAME array_section_45 LABELS gfortran llvm cpp)
 
 RUN(NAME nested_vars_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc llvmStackArray)
 RUN(NAME nested_vars_02 LABELS gfortran llvm)
@@ -9120,6 +9126,8 @@ RUN(NAME derived_types_char_array_print_01 LABELS gfortran llvm)
 RUN(NAME char_call_in_dummy_decl_01 LABELS gfortran llvm)
 
 RUN(NAME newunit_external_01 LABELS gfortran llvm EXTRAFILES newunit_external_01b.f90 newunit_external_01c.f90)
+RUN(NAME array_broadcast_01 LABELS gfortran llvm c cpp)
+RUN(NAME array_broadcast_02 LABELS gfortran llvm cpp)
 
 RUN(NAME intrinsics_nearest_inf_01 LABELS gfortran llvm NO_FAST_MATH)
 

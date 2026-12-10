@@ -225,7 +225,6 @@ public:
 
     std::string template_for_Kokkos;
     size_t template_number;
-    std::string from_std_vector_helper;
 
     std::unique_ptr<CCPPDSUtils> c_ds_api;
     std::unique_ptr<CUtils::CUtilFunctions> c_utils_functions;
@@ -1962,7 +1961,7 @@ PyMODINIT_FUNC PyInit_lpython_module_)" + fn_name + R"((void) {
 
     void visit_ArrayPhysicalCast(const ASR::ArrayPhysicalCast_t& x) {
         src = "";
-        this->visit_expr(*x.m_arg);
+        self().visit_expr(*x.m_arg);
         if (x.m_old == ASR::array_physical_typeType::FixedSizeArray &&
                 x.m_new == ASR::array_physical_typeType::SIMDArray) {
             std::string arr_element_type = CUtils::get_c_type_from_ttype_t(ASRUtils::expr_type(x.m_arg));
@@ -2410,7 +2409,6 @@ PyMODINIT_FUNC PyInit_lpython_module_)" + fn_name + R"((void) {
         } else {
             LCOMPILERS_ASSERT(false)
         }
-        from_std_vector_helper.clear();
         if( ASR::is_a<ASR::UnionConstructor_t>(*x.m_value) ) {
             src = "";
             return ;
@@ -2431,11 +2429,6 @@ PyMODINIT_FUNC PyInit_lpython_module_)" + fn_name + R"((void) {
                  ASR::is_a<ASR::UnionInstanceMember_t>(*x.m_target)) {
                  target = "&" + target;
              }
-        }
-        if( !from_std_vector_helper.empty() ) {
-            src = from_std_vector_helper;
-        } else {
-            src.clear();
         }
         src = check_tmp_buffer();
         if (is_c && !ASRUtils::is_array(m_target_type) &&
@@ -2581,7 +2574,6 @@ PyMODINIT_FUNC PyInit_lpython_module_)" + fn_name + R"((void) {
                 src += indent + c_ds_api->get_deepcopy(m_target_type, value, target) + "\n";
             }
         }
-        from_std_vector_helper.clear();
     }
 
     std::string cmo_convertor_single_element(
@@ -4445,7 +4437,7 @@ PyMODINIT_FUNC PyInit_lpython_module_)" + fn_name + R"((void) {
                 bracket_open--;
                 indentation_level += 1;
                 for (size_t j = 0; j < case_stmt->n_body; j++) {
-                    this->visit_stmt(*case_stmt->m_body[j]);
+                    self().visit_stmt(*case_stmt->m_body[j]);
                     out += src;
                 }
                 out += indent + "}\n";
@@ -4478,7 +4470,7 @@ PyMODINIT_FUNC PyInit_lpython_module_)" + fn_name + R"((void) {
                 bracket_open--;
                 indentation_level += 1;
                 for (size_t j = 0; j < case_stmt_range->n_body; j++) {
-                    this->visit_stmt(*case_stmt_range->m_body[j]);
+                    self().visit_stmt(*case_stmt_range->m_body[j]);
                     out += src;
                 }
                 out += indent + "}\n";
@@ -4489,7 +4481,7 @@ PyMODINIT_FUNC PyInit_lpython_module_)" + fn_name + R"((void) {
             out += indent + "else {\n";
             indentation_level += 1;
             for (size_t i = 0; i < x.n_default; i++) {
-                this->visit_stmt(*x.m_default[i]);
+                self().visit_stmt(*x.m_default[i]);
                 out += src;
             }
             out += indent + "}\n";
