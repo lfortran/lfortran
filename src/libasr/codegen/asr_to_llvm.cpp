@@ -23237,6 +23237,79 @@ public:
                 ASRUtils::expr_value(x.m_right), a_kind, type);
             return;
         }
+        auto is_real_promoted_to_complex = [](ASR::expr_t *expr) -> bool {
+            if (ASR::is_a<ASR::Cast_t>(*expr)) {
+                auto *c = ASR::down_cast<ASR::Cast_t>(expr);
+                return c->m_kind == ASR::cast_kindType::RealToComplex ||
+                       c->m_kind == ASR::cast_kindType::IntegerToComplex;
+            }
+            return false;
+        };
+        bool right_is_real = is_real_promoted_to_complex(x.m_right);
+        bool left_is_real = is_real_promoted_to_complex(x.m_left);
+        if (right_is_real && (x.m_op == ASR::binopType::Add ||
+                x.m_op == ASR::binopType::Sub ||
+                x.m_op == ASR::binopType::Mul ||
+                x.m_op == ASR::binopType::Div)) {
+            left_val = convert_complex_vector_to_struct(left_val, type);
+            right_val = convert_complex_vector_to_struct(right_val, type);
+            llvm::Value *a = builder->CreateExtractValue(left_val, {0});
+            llvm::Value *b = builder->CreateExtractValue(left_val, {1});
+            llvm::Value *r = builder->CreateExtractValue(right_val, {0});
+            llvm::Value *res_re = nullptr;
+            llvm::Value *res_im = nullptr;
+            switch (x.m_op) {
+                case ASR::binopType::Add:
+                    res_re = builder->CreateFAdd(a, r);
+                    res_im = b;
+                    break;
+                case ASR::binopType::Sub:
+                    res_re = builder->CreateFSub(a, r);
+                    res_im = b;
+                    break;
+                case ASR::binopType::Mul:
+                    res_re = builder->CreateFMul(a, r);
+                    res_im = builder->CreateFMul(b, r);
+                    break;
+                case ASR::binopType::Div:
+                    res_re = builder->CreateFDiv(a, r);
+                    res_im = builder->CreateFDiv(b, r);
+                    break;
+                default:
+                    LCOMPILERS_ASSERT(false);
+            }
+            tmp = complex_from_floats(res_re, res_im, type);
+            return;
+        }
+        if (left_is_real && (x.m_op == ASR::binopType::Add ||
+                x.m_op == ASR::binopType::Sub ||
+                x.m_op == ASR::binopType::Mul)) {
+            left_val = convert_complex_vector_to_struct(left_val, type);
+            right_val = convert_complex_vector_to_struct(right_val, type);
+            llvm::Value *r = builder->CreateExtractValue(left_val, {0});
+            llvm::Value *a = builder->CreateExtractValue(right_val, {0});
+            llvm::Value *b = builder->CreateExtractValue(right_val, {1});
+            llvm::Value *res_re = nullptr;
+            llvm::Value *res_im = nullptr;
+            switch (x.m_op) {
+                case ASR::binopType::Add:
+                    res_re = builder->CreateFAdd(r, a);
+                    res_im = b;
+                    break;
+                case ASR::binopType::Sub:
+                    res_re = builder->CreateFSub(r, a);
+                    res_im = builder->CreateFNeg(b);
+                    break;
+                case ASR::binopType::Mul:
+                    res_re = builder->CreateFMul(r, a);
+                    res_im = builder->CreateFMul(r, b);
+                    break;
+                default:
+                    LCOMPILERS_ASSERT(false);
+            }
+            tmp = complex_from_floats(res_re, res_im, type);
+            return;
+        }
         std::string fn_name;
         switch (x.m_op) {
             case ASR::binopType::Add: {

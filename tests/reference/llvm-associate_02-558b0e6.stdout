@@ -204,52 +204,48 @@ free_done15:                                      ; preds = %free_nonnull14, %fr
   %86 = extractvalue %complex_4 %85, 0
   %87 = extractvalue %complex_4 %85, 1
   %88 = fmul float 2.000000e+00, %86
-  %89 = fmul float 0.000000e+00, %87
-  %90 = fmul float 2.000000e+00, %87
-  %91 = fmul float 0.000000e+00, %86
-  %92 = fsub float %88, %89
-  %93 = fadd float %90, %91
-  %94 = insertvalue %complex_4 undef, float %92, 0
-  %95 = insertvalue %complex_4 %94, float %93, 1
-  store %complex_4 %95, %complex_4* %83, align 1
-  %96 = load %complex_4*, %complex_4** %p3, align 8
-  %97 = call i8* (i8*, i8*, i64, i8*, i64*, i32, i32, i32, i32, i32, i32, i32, i32, i8**, ...) @_lcompilers_string_format_fortran(i8* %9, i8* null, i64 0, i8* getelementptr inbounds ([8 x i8], [8 x i8]* @serialization_info.6, i32 0, i32 0), i64* %3, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i8** null, %complex_4* %96)
-  %98 = load i64, i64* %3, align 8
-  %99 = getelementptr %string_descriptor, %string_descriptor* %stringFormat_desc16, i32 0, i32 0
-  store i8* %97, i8** %99, align 8
-  %100 = getelementptr %string_descriptor, %string_descriptor* %stringFormat_desc16, i32 0, i32 1
-  store i64 %98, i64* %100, align 8
-  %101 = getelementptr %string_descriptor, %string_descriptor* %stringFormat_desc16, i32 0, i32 0
-  %102 = load i8*, i8** %101, align 8
-  %103 = getelementptr %string_descriptor, %string_descriptor* %stringFormat_desc16, i32 0, i32 1
-  %104 = load i64, i64* %103, align 8
-  %105 = trunc i64 %104 to i32
-  call void @_lfortran_printf(i8* getelementptr inbounds ([5 x i8], [5 x i8]* @13, i32 0, i32 0), i8* %102, i32 %105, i32 1, i8* getelementptr inbounds ([2 x i8], [2 x i8]* @12, i32 0, i32 0), i32 1)
-  %106 = icmp eq i8* %97, null
-  br i1 %106, label %free_done18, label %free_nonnull17
+  %89 = fmul float 2.000000e+00, %87
+  %90 = insertvalue %complex_4 undef, float %88, 0
+  %91 = insertvalue %complex_4 %90, float %89, 1
+  store %complex_4 %91, %complex_4* %83, align 1
+  %92 = load %complex_4*, %complex_4** %p3, align 8
+  %93 = call i8* (i8*, i8*, i64, i8*, i64*, i32, i32, i32, i32, i32, i32, i32, i32, i8**, ...) @_lcompilers_string_format_fortran(i8* %9, i8* null, i64 0, i8* getelementptr inbounds ([8 x i8], [8 x i8]* @serialization_info.6, i32 0, i32 0), i64* %3, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i8** null, %complex_4* %92)
+  %94 = load i64, i64* %3, align 8
+  %95 = getelementptr %string_descriptor, %string_descriptor* %stringFormat_desc16, i32 0, i32 0
+  store i8* %93, i8** %95, align 8
+  %96 = getelementptr %string_descriptor, %string_descriptor* %stringFormat_desc16, i32 0, i32 1
+  store i64 %94, i64* %96, align 8
+  %97 = getelementptr %string_descriptor, %string_descriptor* %stringFormat_desc16, i32 0, i32 0
+  %98 = load i8*, i8** %97, align 8
+  %99 = getelementptr %string_descriptor, %string_descriptor* %stringFormat_desc16, i32 0, i32 1
+  %100 = load i64, i64* %99, align 8
+  %101 = trunc i64 %100 to i32
+  call void @_lfortran_printf(i8* getelementptr inbounds ([5 x i8], [5 x i8]* @13, i32 0, i32 0), i8* %98, i32 %101, i32 1, i8* getelementptr inbounds ([2 x i8], [2 x i8]* @12, i32 0, i32 0), i32 1)
+  %102 = icmp eq i8* %93, null
+  br i1 %102, label %free_done18, label %free_nonnull17
 
 free_nonnull17:                                   ; preds = %free_done15
-  call void @_lfortran_free_alloc(i8* %9, i8* %97)
+  call void @_lfortran_free_alloc(i8* %9, i8* %93)
   br label %free_done18
 
 free_done18:                                      ; preds = %free_nonnull17, %free_done15
-  %107 = call i8* (i8*, i8*, i64, i8*, i64*, i32, i32, i32, i32, i32, i32, i32, i32, i8**, ...) @_lcompilers_string_format_fortran(i8* %9, i8* null, i64 0, i8* getelementptr inbounds ([8 x i8], [8 x i8]* @serialization_info.7, i32 0, i32 0), i64* %2, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i8** null, %complex_4* @associate_02.t3)
-  %108 = load i64, i64* %2, align 8
-  %109 = getelementptr %string_descriptor, %string_descriptor* %stringFormat_desc19, i32 0, i32 0
-  store i8* %107, i8** %109, align 8
-  %110 = getelementptr %string_descriptor, %string_descriptor* %stringFormat_desc19, i32 0, i32 1
-  store i64 %108, i64* %110, align 8
-  %111 = getelementptr %string_descriptor, %string_descriptor* %stringFormat_desc19, i32 0, i32 0
-  %112 = load i8*, i8** %111, align 8
-  %113 = getelementptr %string_descriptor, %string_descriptor* %stringFormat_desc19, i32 0, i32 1
-  %114 = load i64, i64* %113, align 8
-  %115 = trunc i64 %114 to i32
-  call void @_lfortran_printf(i8* getelementptr inbounds ([5 x i8], [5 x i8]* @15, i32 0, i32 0), i8* %112, i32 %115, i32 1, i8* getelementptr inbounds ([2 x i8], [2 x i8]* @14, i32 0, i32 0), i32 1)
-  %116 = icmp eq i8* %107, null
-  br i1 %116, label %free_done21, label %free_nonnull20
+  %103 = call i8* (i8*, i8*, i64, i8*, i64*, i32, i32, i32, i32, i32, i32, i32, i32, i8**, ...) @_lcompilers_string_format_fortran(i8* %9, i8* null, i64 0, i8* getelementptr inbounds ([8 x i8], [8 x i8]* @serialization_info.7, i32 0, i32 0), i64* %2, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i8** null, %complex_4* @associate_02.t3)
+  %104 = load i64, i64* %2, align 8
+  %105 = getelementptr %string_descriptor, %string_descriptor* %stringFormat_desc19, i32 0, i32 0
+  store i8* %103, i8** %105, align 8
+  %106 = getelementptr %string_descriptor, %string_descriptor* %stringFormat_desc19, i32 0, i32 1
+  store i64 %104, i64* %106, align 8
+  %107 = getelementptr %string_descriptor, %string_descriptor* %stringFormat_desc19, i32 0, i32 0
+  %108 = load i8*, i8** %107, align 8
+  %109 = getelementptr %string_descriptor, %string_descriptor* %stringFormat_desc19, i32 0, i32 1
+  %110 = load i64, i64* %109, align 8
+  %111 = trunc i64 %110 to i32
+  call void @_lfortran_printf(i8* getelementptr inbounds ([5 x i8], [5 x i8]* @15, i32 0, i32 0), i8* %108, i32 %111, i32 1, i8* getelementptr inbounds ([2 x i8], [2 x i8]* @14, i32 0, i32 0), i32 1)
+  %112 = icmp eq i8* %103, null
+  br i1 %112, label %free_done21, label %free_nonnull20
 
 free_nonnull20:                                   ; preds = %free_done18
-  call void @_lfortran_free_alloc(i8* %9, i8* %107)
+  call void @_lfortran_free_alloc(i8* %9, i8* %103)
   br label %free_done21
 
 free_done21:                                      ; preds = %free_nonnull20, %free_done18
