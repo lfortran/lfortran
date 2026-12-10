@@ -120,14 +120,24 @@ uint64_t parse_int(const unsigned char *s)
     }
 }
 
+static const unsigned char *strip_trailing_cr(const unsigned char *start,
+        const unsigned char *end)
+{
+    while (end > start && end[-1] == '\r') end--;
+    return end;
+}
+
 #define KW(x) token(yylval.string); RET(KW_##x);
 #define RET(x) token_loc(loc); last_token=yytokentype::x; return yytokentype::x;
 #define WARN_REL(x) add_rel_warning(diagnostics, fixed_form, yytokentype::TK_##x);
 
 #define TK_TRIVIA(X) {                              \
     line_num++; cur_line=cur;                       \
-    token(yylval.string);                           \
-    token_loc(loc);                                 \
+    const unsigned char *end = strip_trailing_cr(tok, cur); \
+    yylval.string.p = (char*)tok;                   \
+    yylval.string.n = end - tok;                    \
+    loc.first = source_offset(tok-string_start+loc_offset); \
+    loc.last = source_offset(end-string_start-1+loc_offset); \
     if (last_token == yytokentype::TK_NEWLINE) {    \
         return yytokentype::X;                      \
     } else {                                        \
@@ -227,8 +237,11 @@ int Tokenizer::lex_omp_directive(Allocator &al, YYSTYPE &yylval,
     if (last_token != yytokentype::TK_NEWLINE) {
         // A directive after a statement on the same line is a comment
         line_num++; cur_line=cur;
-        token(yylval.string);
-        token_loc(loc);
+        const unsigned char *end = strip_trailing_cr(tok, cur);
+        yylval.string.p = (char*)tok;
+        yylval.string.n = end - tok;
+        loc.first = source_offset(tok - string_start + loc_offset);
+        loc.last = source_offset(end - string_start - 1 + loc_offset);
         last_token=yytokentype::TK_NEWLINE;
         return yytokentype::TK_EOLCOMMENT;
     }
@@ -282,15 +295,18 @@ int Tokenizer::lex_omp_directive(Allocator &al, YYSTYPE &yylval,
         line_num += skipped_lines + 1;
         continued = true;
     }
+    const unsigned char *end = strip_trailing_cr(line_start, final_end);
+    const unsigned char *loc_end = strip_trailing_cr(tok, cur);
     line_num++; cur_line=cur;
     if (continued) {
-        joined.append((const char*)line_start, (const char*)final_end);
+        joined.append((const char*)line_start, (const char*)end);
         yylval.string.from_str(al, joined);
     } else {
-        yylval.string.p = (char*) tok;
-        yylval.string.n = final_end - tok;
+        yylval.string.p = (char*)tok;
+        yylval.string.n = end - tok;
     }
-    token_loc(loc);
+    loc.first = source_offset(tok - string_start + loc_offset);
+    loc.last = source_offset(loc_end - string_start - 1 + loc_offset);
     return directive_token;
 }
 
@@ -865,6 +881,10 @@ int Tokenizer::lex(Allocator &al, YYSTYPE &yylval, Location &loc, diag::Diagnost
                 line_num++; cur_line=cur;
                 token(yylval.string);
                 yylval.string.n--;
+                while (yylval.string.n > 0 &&
+                        yylval.string.p[yylval.string.n - 1] == '\r') {
+                    yylval.string.n--;
+                }
                 token_loc(loc);
                 if (last_token == yytokentype::TK_NEWLINE) {
                     return yytokentype::TK_COMMENT;

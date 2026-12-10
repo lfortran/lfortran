@@ -1876,3 +1876,73 @@ TEST_CASE("cpp: unified macro expander and directive edge cases") {
         CHECK(r.first.result.find("integer :: a = 1\ninteger :: b = 2\n") != std::string::npos);
     }
 }
+
+TEST_CASE("OpenMP and pragma directives with CRLF line endings") {
+    Allocator al(64 * 1024);
+    LCompilers::CompilerOptions co;
+    co.openmp = true;
+
+    std::string source =
+        "program p\r\n"
+        "  integer :: i, a(4)\r\n"
+        "!$omp threadprivate(i)\r\n"
+        "!LF$ attributes simd :: a\r\n"
+        "!$omp parallel do\r\n"
+        "  do i = 1, 4\r\n"
+        "    a(i) = i\r\n"
+        "  end do\r\n"
+        "!$omp end parallel do\r\n"
+        "!$omp parallel &\r\n"
+        "!$omp& do private(i)\r\n"
+        "  do i = 1, 4\r\n"
+        "    a(i) = i\r\n"
+        "  end do\r\n"
+        "!$omp end parallel &\r\n"
+        "!$omp& do\r\n"
+        "end program\r\n";
+
+    LCompilers::diag::Diagnostics diagnostics;
+    Result<LCompilers::LFortran::AST::TranslationUnit_t*> res =
+        parse(al, source, diagnostics, co);
+    REQUIRE(res.ok);
+    REQUIRE(res.result->n_items == 1);
+    auto *prog = LCompilers::LFortran::AST::down_cast<LCompilers::LFortran::AST::Program_t>(
+        LCompilers::LFortran::AST::down_cast<LCompilers::LFortran::AST::mod_t>(
+            res.result->m_items[0]));
+
+    std::vector<LCompilers::LFortran::AST::DeclarationPragma_t*> decl_pragmas;
+    std::vector<LCompilers::LFortran::AST::Pragma_t*> pragmas;
+    for (size_t i = 0; i < prog->n_items; i++) {
+        auto *stmt = prog->m_items[i];
+        if (LCompilers::LFortran::AST::is_a<LCompilers::LFortran::AST::DeclarationPragma_t>(*stmt)) {
+            decl_pragmas.push_back(
+                LCompilers::LFortran::AST::down_cast<LCompilers::LFortran::AST::DeclarationPragma_t>(stmt));
+        } else if (LCompilers::LFortran::AST::is_a<LCompilers::LFortran::AST::Pragma_t>(*stmt)) {
+            pragmas.push_back(
+                LCompilers::LFortran::AST::down_cast<LCompilers::LFortran::AST::Pragma_t>(stmt));
+        }
+    }
+
+    REQUIRE(decl_pragmas.size() == 2);
+    CHECK(std::string(decl_pragmas[0]->m_text) == "!$omp threadprivate(i)");
+    CHECK(std::string(decl_pragmas[1]->m_text) == "attributes simd :: a");
+
+    REQUIRE(pragmas.size() == 4);
+    CHECK(!pragmas[0]->m_end);
+    CHECK(std::string(pragmas[0]->m_construct_name) == "parallel do");
+    CHECK(pragmas[0]->n_clauses == 0);
+
+    CHECK(pragmas[1]->m_end);
+    CHECK(std::string(pragmas[1]->m_construct_name) == "parallel do");
+    CHECK(pragmas[1]->n_clauses == 0);
+
+    CHECK(!pragmas[2]->m_end);
+    CHECK(std::string(pragmas[2]->m_construct_name) == "parallel do");
+    REQUIRE(pragmas[2]->n_clauses == 1);
+    CHECK(std::string(LCompilers::LFortran::AST::down_cast<
+        LCompilers::LFortran::AST::String_t>(pragmas[2]->m_clauses[0])->m_s) == "private(i)");
+
+    CHECK(pragmas[3]->m_end);
+    CHECK(std::string(pragmas[3]->m_construct_name) == "parallel do");
+    CHECK(pragmas[3]->n_clauses == 0);
+}
