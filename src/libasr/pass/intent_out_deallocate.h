@@ -34,8 +34,8 @@ namespace LCompilers {
 
     // Append to `out` the statements that finalize `entity`, a nonpolymorphic
     // scalar of derived type (F2018 7.5.6.2): the final subroutines of its
-    // type, then its finalizable components, as for an intent(out) dummy
-    // argument on entry to a procedure.
+    // type, then its finalizable components, then its parent component, as
+    // for an intent(out) dummy argument on entry to a procedure.
     void finalize_entity(Allocator &al, ASR::expr_t *entity,
                          SymbolTable *scope, Vec<ASR::stmt_t*> &out);
 

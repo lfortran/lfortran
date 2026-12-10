@@ -715,9 +715,9 @@ class IntentOutDeallocateVisitor : public ASR::BaseWalkVisitor<IntentOutDealloca
             return false;
         }
         visited.insert(st);
-        if (st->n_member_functions > 0) return true;
         ASR::Struct_t* level = st;
         while (level != nullptr) {
+            if (level->n_member_functions > 0) return true;
             for (auto& m : level->m_symtab->get_scope()) {
                 if (!ASR::is_a<ASR::Variable_t>(*m.second)) continue;
                 ASR::Variable_t* m_var = ASR::down_cast<ASR::Variable_t>(
@@ -863,17 +863,23 @@ class IntentOutDeallocateVisitor : public ASR::BaseWalkVisitor<IntentOutDealloca
     // Finalize the finalizable components of `struct_expr` (F2018 7.5.6.2,
     // step 2).  A component of derived type is an entity in its own right, so
     // the same sequence applies to it: its type's final subroutines first,
-    // then its own components.  Components inherited from a parent type are
-    // finalized too; the parent component itself is not, because its final
-    // subroutine takes the parent type and this pass cannot form a reference
-    // of that type.  `finalizable_component_struct_type` says which
-    // components this covers.
+    // then its own components.  `finalizable_component_struct_type` says
+    // which components this covers.
+    //
+    // For a scalar entity, `parent_component` also finalizes the parent
+    // component afterwards (step 3): an entity of the parent type, whose
+    // final subroutines run with it, followed by its own components and its
+    // own parent component.  Without it, as for the elements of an array
+    // entity, whose parent component is an array that this pass does not
+    // form, the inherited components are finalized with the entity's own
+    // and no final subroutine of a parent type is called.
     void emit_struct_component_finalize_stmts(
             ASR::expr_t* struct_expr,
             ASR::Struct_t* struct_type,
             SymbolTable* current_scope,
             const Location& loc,
-            Vec<ASR::stmt_t*>& out_stmts) {
+            Vec<ASR::stmt_t*>& out_stmts,
+            bool parent_component = false) {
         ASR::Struct_t* st = struct_type;
         while (st != nullptr) {
             for (auto& m : st->m_symtab->get_scope()) {
@@ -898,14 +904,26 @@ class IntentOutDeallocateVisitor : public ASR::BaseWalkVisitor<IntentOutDealloca
                 emit_final_calls(member_expr, m_struct, current_scope, loc,
                     out_stmts);
                 emit_struct_component_finalize_stmts(member_expr, m_struct,
-                    current_scope, loc, out_stmts);
+                    current_scope, loc, out_stmts, parent_component);
             }
-            if (st->m_parent != nullptr) {
-                st = ASR::down_cast<ASR::Struct_t>(
+            ASR::Struct_t* parent = st->m_parent == nullptr ? nullptr
+                : ASR::down_cast<ASR::Struct_t>(
                     ASRUtils::symbol_get_past_external(st->m_parent));
-            } else {
-                st = nullptr;
+            if (parent_component && parent != nullptr) {
+                std::set<ASR::Struct_t*> visited;
+                if (struct_needs_finalization(parent, visited)) {
+                    ASR::expr_t* parent_expr = ASRUtils::EXPR(
+                        ASRUtils::getStructInstanceMember_t(al, loc,
+                            (ASR::asr_t*)struct_expr, &parent->base,
+                            &parent->base, current_scope));
+                    emit_final_calls(parent_expr, parent, current_scope, loc,
+                        out_stmts);
+                    emit_struct_component_finalize_stmts(parent_expr, parent,
+                        current_scope, loc, out_stmts, true);
+                }
+                break;
             }
+            st = parent;
         }
     }
 
@@ -1193,7 +1211,7 @@ public:
             emit_final_calls(entity, struct_type, scope, loc, out_stmts);
         }
         emit_struct_component_finalize_stmts(entity, struct_type, scope, loc,
-            out_stmts);
+            out_stmts, !ASRUtils::is_array(ASRUtils::expr_type(entity)));
     }
 
     // Compiler-generated intrinsic implementations handle their own
@@ -1311,7 +1329,7 @@ public:
             }
             if (!is_polymorphic) {
                 emit_struct_component_finalize_stmts(var_expr,
-                    struct_type, xx.m_symtab, loc, entry_stmts);
+                    struct_type, xx.m_symtab, loc, entry_stmts, true);
             }
             // The components that the dynamic type of a polymorphic dummy
             // adds are known only to the binding that resets it, which
