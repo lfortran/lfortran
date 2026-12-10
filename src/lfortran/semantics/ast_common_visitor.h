@@ -16524,9 +16524,13 @@ public:
             }
 
             ASR::symbol_t* v = current_scope->resolve_symbol(derived_type_name);
-            if (v && ASR::is_a<ASR::Variable_t>(*v) && (ASR::is_a<ASR::Integer_t>(*ASR::down_cast<ASR::Variable_t>(v)->m_type) || 
-                ASR::is_a<ASR::Real_t>(*ASR::down_cast<ASR::Variable_t>(v)->m_type))) {
-                // v is implicitly-declared variable which is of no use when referring Struct
+            if (v && ASR::is_a<ASR::Variable_t>(*v)
+                  && !ASR::is_a<ASR::TypeParameter_t>(*ASRUtils::type_get_past_array(
+                        ASR::down_cast<ASR::Variable_t>(v)->m_type))
+                  && compiler_options.implicit_typing
+                  && explicitly_typed_variables.find(v) == explicitly_typed_variables.end()) {
+                // v is an implicitly-declared variable (e.g. from an earlier
+                // access-stmt such as `public :: derived_type_name`), not a Struct.
                 v = nullptr;
             }
             if (v && ASR::is_a<ASR::Variable_t>(*v)
@@ -16717,6 +16721,13 @@ public:
                 }
                 return type;
             }
+            if (v && ASR::is_a<ASR::Variable_t>(*v)
+                  && compiler_options.implicit_typing
+                  && explicitly_typed_variables.find(v) == explicitly_typed_variables.end()) {
+                // v is an implicitly-declared variable (e.g. from an earlier
+                // access-stmt such as `public :: derived_type_name`), not a Struct.
+                v = nullptr;
+            }
             if( !v ) {
                 if( derived_type_name != "~unlimited_polymorphic_type" ) {
                     if (this->is_derived_type && (is_pointer || is_allocatable)) {
@@ -16788,8 +16799,17 @@ public:
             } else {
                 // this is class variable declaration
                 // set the variable's type declaration to the derived type
-                ASR::Struct_t* pdt_struct = ASR::down_cast<ASR::Struct_t>(
-                    ASRUtils::symbol_get_past_external(v));
+                ASR::symbol_t* v_orig = ASRUtils::symbol_get_past_external(v);
+                if (!ASR::is_a<ASR::Struct_t>(*v_orig)) {
+                    diag.add(Diagnostic(
+                        "Derived type '" + derived_type_name
+                        + "' not declared",
+                        Level::Error, Stage::Semantic, {
+                            Label("", {loc})
+                        }));
+                    throw SemanticAbort();
+                }
+                ASR::Struct_t* pdt_struct = ASR::down_cast<ASR::Struct_t>(v_orig);
                 if (has_pdt_kind_params(pdt_struct)) {
                     type = instantiate_pdt(loc, derived_type_name, sym_type,
                         is_pointer, is_allocatable, dims, type_declaration,
