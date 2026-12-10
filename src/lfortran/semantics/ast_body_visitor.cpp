@@ -9453,6 +9453,7 @@ public:
                 value);
             declared_type = ASRUtils::make_Array_t_util(
                 al, loc, scalar_type, arr->m_dims, arr->n_dims);
+            is_struct = ASR::is_a<ASR::StructType_t>(*scalar_type);
         } else {
             declared_type = infer_scalar_type(loc, inferred_type,
                 value);

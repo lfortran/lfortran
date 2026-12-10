@@ -7697,6 +7697,7 @@ RUN(NAME infer_walrus_array_03 LABELS llvm_infer NO_STD_F23)
 RUN(NAME infer_walrus_struct_01 LABELS llvm_infer NO_STD_F23)
 RUN(NAME infer_walrus_struct_02 LABELS llvm_infer NO_STD_F23)
 RUN(NAME infer_walrus_struct_03 LABELS llvm_infer NO_STD_F23)
+RUN(NAME infer_walrus_struct_04 LABELS llvm llvm_infer NO_STD_F23)
 
 # Type inference scope shadowing
 RUN(NAME infer_walrus_shadow_01 LABELS llvm_infer NO_STD_F23)
