@@ -64,7 +64,6 @@ enum class IntrinsicArrayFunctions : int64_t {
     Product,
     Shape,
     Coshape,
-    ThisImageCoarray,
     Sum,
     Iparity,
     Transpose,
@@ -78,6 +77,7 @@ enum class IntrinsicArrayFunctions : int64_t {
     Spread,
     Reduce,
     // ...
+    ThisImageCoarray,
 };
 
 #define ARRAY_INTRINSIC_NAME_CASE(X)                                            \
