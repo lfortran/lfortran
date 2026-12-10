@@ -616,7 +616,8 @@ class DoConcurrentStatementVisitor : public ASR::CallReplacerOnExpressionsVisito
     void visit_Call(const T &x) {
         if (copies.failed) return;
         T* x_copy = const_cast<T*>(&x);
-        if (ASR::is_a<ASR::Variable_t>(*ASRUtils::symbol_get_past_external(x.m_name))) {
+        ASR::symbol_t* target = ASRUtils::symbol_get_past_external(x.m_name);
+        if (ASR::is_a<ASR::Variable_t>(*target)) {
             // A call through a procedure variable, which is declared in
             // the visited scopes like every other variable of the region.
             ASR::symbol_t* var_sym = resolve_symbol_within(current_scope, outermost_scope,
@@ -631,8 +632,37 @@ class DoConcurrentStatementVisitor : public ASR::CallReplacerOnExpressionsVisito
             }
             return;
         }
-        ASR::Function_t* fn = ASR::down_cast<ASR::Function_t>(
-                            ASRUtils::symbol_get_past_external(x_copy->m_name));
+        if (ASR::is_a<ASR::StructMethodDeclaration_t>(*target)) {
+            // A type-bound procedure call: keep the StructMethodDeclaration
+            // target (preserving method metadata and dynamic dispatch) and
+            // import its ExternalSymbol into the outlined scope if needed.
+            ASR::symbol_t* method_sym = resolve_symbol_within(current_scope, outermost_scope,
+                ASRUtils::symbol_name(x.m_name));
+            if (method_sym == nullptr
+                    || ASRUtils::symbol_get_past_external(method_sym) != target) {
+                if (ASR::is_a<ASR::ExternalSymbol_t>(*x.m_name)) {
+                    ASR::ExternalSymbol_t* ext = ASR::down_cast<ASR::ExternalSymbol_t>(x.m_name);
+                    std::string sym_name = ASRUtils::symbol_name(x.m_name);
+                    if (current_scope->get_symbol(sym_name) != nullptr) {
+                        sym_name = current_scope->get_unique_name(sym_name, false);
+                    }
+                    method_sym = ASR::down_cast<ASR::symbol_t>(ASR::make_ExternalSymbol_t(
+                        al, x.base.base.loc, current_scope, s2c(al, sym_name),
+                        ext->m_external, ext->m_module_name,
+                        ext->m_scope_names, ext->n_scope_names,
+                        ext->m_original_name, ext->m_access));
+                    current_scope->add_symbol(sym_name, method_sym);
+                } else {
+                    method_sym = x.m_name;
+                }
+            }
+            x_copy->m_name = method_sym;
+            if (x_copy->m_original_name != nullptr) {
+                x_copy->m_original_name = method_sym;
+            }
+            return;
+        }
+        ASR::Function_t* fn = ASR::down_cast<ASR::Function_t>(target);
         ASR::asr_t* asr_owner = ASRUtils::symbol_parent_symtab(x.m_name)->asr_owner;
         if (asr_owner == nullptr) {
             // The symbol was imported into the scope of a region nested in
@@ -5089,6 +5119,10 @@ class RepointCallArguments: public PassUtils::PassVisitor<RepointCallArguments> 
         void repoint(ASR::symbol_t* name, ASR::call_arg_t* args, size_t n_args,
                 const Location& loc) {
             ASR::symbol_t* callee = ASRUtils::symbol_get_past_external(name);
+            if (callee != nullptr && ASR::is_a<ASR::StructMethodDeclaration_t>(*callee)) {
+                callee = ASRUtils::symbol_get_past_external(
+                    ASR::down_cast<ASR::StructMethodDeclaration_t>(callee)->m_proc);
+            }
             if( callee == nullptr || !ASR::is_a<ASR::Function_t>(*callee) ||
                 current_scope == nullptr ) {
                 return;
