@@ -14049,8 +14049,7 @@ public:
             }
         }
         store_string_in_cfi_descriptor(str, cfi, str_type->m_kind);
-        builder->CreateStore(
-            llvm::ConstantInt::get(llvm::Type::getInt32Ty(context), 20180515),
+        builder->CreateStore(LLVMArrUtils::cfi_version(context),
             llvm_utils->create_gep2(cfi_type, cfi,
                 LLVMArrUtils::SimpleCMODescriptor::CFI_FIELD_VERSION));
         builder->CreateStore(llvm::ConstantInt::get(i8, rank),
@@ -32170,8 +32169,7 @@ public:
                     llvm_utils->create_gep2(cfi_type, descriptor,
                         LLVMArrUtils::SimpleCMODescriptor::CFI_FIELD_EXTRA));
                 // version
-                builder->CreateStore(
-                    llvm::ConstantInt::get(llvm::Type::getInt32Ty(context), 20180515),
+                builder->CreateStore(LLVMArrUtils::cfi_version(context),
                     llvm_utils->create_gep2(cfi_type, descriptor,
                         LLVMArrUtils::SimpleCMODescriptor::CFI_FIELD_VERSION));
                 tmp = descriptor;
