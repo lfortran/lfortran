@@ -24190,38 +24190,45 @@ public:
             return;
         }
         llvm::Value* source{};
-        int64_t p_load = 0 ;
+        int64_t p_load = 0;
         bool load_ref = true;
-        bool is_descriptor_source = ASRUtils::is_array(expr_type(x.m_source)) &&
-            ASRUtils::extract_physical_type(expr_type(x.m_source)) == ASR::DescriptorArray;
-        if(ASRUtils::is_character(*expr_type(x.m_source))){
-            const bool source_is_descriptor_array_= ASR::is_a<ASR::Array_t>(*ASRUtils::type_get_past_allocatable_pointer(expr_type(x.m_source)))
-                                                    && ASRUtils::extract_physical_type(expr_type(x.m_source)) == ASR::DescriptorArray;
-            p_load = source_is_descriptor_array_? 1 : 0;
+        ASR::ttype_t* source_asr_type = ASRUtils::expr_type(x.m_source);
+        bool is_array = ASRUtils::is_array(source_asr_type);
+        ASR::ttype_t* source_arr_type = ASRUtils::type_get_past_allocatable_pointer(
+            source_asr_type);
+        bool is_descriptor_source = is_array &&
+            ASRUtils::extract_physical_type(source_asr_type) == ASR::DescriptorArray;
+        if (ASRUtils::is_character(*source_asr_type)) {
+            const bool source_is_descriptor_array_ =
+                ASR::is_a<ASR::Array_t>(*source_arr_type) &&
+                ASRUtils::extract_physical_type(source_asr_type) == ASR::DescriptorArray;
+            p_load = source_is_descriptor_array_ ? 1 : 0;
             // Other character sources are read through their address
             // (string descriptor pointer), so they must not be loaded.
             load_ref = source_is_descriptor_array_;
         } else if (is_descriptor_source) {
             // A pointer to the descriptor, whatever the loads the caller asked for
-            p_load = 2 - LLVM::is_llvm_pointer(*expr_type(x.m_source));
+            p_load = 2 - LLVM::is_llvm_pointer(*source_asr_type);
             load_ref = false;
         } else {
-            p_load = ptr_loads;
+            // Evaluate non-character sources according to their own type rather
+            // than inheriting the caller's ptr_loads (which reflects the mold
+            // / result type). One load yields the descriptor or data pointer
+            // for allocatable/pointer arrays and scalars, and the value (or
+            // address for structs and non-allocatable arrays) otherwise.
+            p_load = 1;
         }
         this->visit_expr_load_wrapper(x.m_source, p_load, load_ref);
         source = tmp;
-        if (is_descriptor_source && !ASRUtils::is_character(*expr_type(x.m_source)) &&
+        if (is_descriptor_source && !ASRUtils::is_character(*source_asr_type) &&
                 ASR::is_a<ASR::StructInstanceMember_t>(*x.m_source)) {
             // A component holds a pointer to its descriptor, as in visit_ArraySizeUtil
             llvm::Type* llvm_desc_type = llvm_utils->get_type_from_ttype_t_util(x.m_source,
-                ASRUtils::type_get_past_allocatable_pointer(expr_type(x.m_source)), module.get());
+                source_arr_type, module.get());
             source = llvm_utils->CreateLoad2(llvm_desc_type->getPointerTo(), source);
         }
-        llvm::Type* source_type = llvm_utils->get_type_from_ttype_t_util(x.m_source, ASRUtils::expr_type(x.m_source), module.get());
+        llvm::Type* source_type = llvm_utils->get_type_from_ttype_t_util(x.m_source, source_asr_type, module.get());
         llvm::Value* source_ptr;
-        bool is_array = ASRUtils::is_array(ASRUtils::expr_type(x.m_source));
-        ASR::ttype_t* source_arr_type = ASRUtils::type_get_past_allocatable_pointer(
-            ASRUtils::expr_type(x.m_source));
         if (ASRUtils::is_character(*expr_type(x.m_source))) {
             if (ASRUtils::is_inline_character_struct_member(x.m_source)) { //bindc or sequence type
                 tmp = source_ptr = builder->CreateBitCast(tmp, character_type);
@@ -24245,8 +24252,7 @@ public:
                 llvm::Value* offset = arr_descr->get_offset(llvm_source_arr_type, source);
                 source_ptr = llvm_utils->create_ptr_gep2(
                     llvm_source_elem_type, source_ptr, offset);
-            } else if (ASR::is_a<ASR::CPtr_t>(
-                    *ASRUtils::type_get_past_allocatable_pointer(expr_type(x.m_source)))) {
+            } else if (ASR::is_a<ASR::CPtr_t>(*source_asr_type)) {
                 source_ptr = llvm_utils->CreateAlloca(
                     source->getType(), nullptr, "bitcast_cptr_source");
                 builder->CreateStore(source, source_ptr);
