@@ -56,11 +56,8 @@ ASR::Function_t* GpuProcedureImplementations::find(
     if (!ASR::is_a<ASR::Module_t>(*owner)) return fn;
     std::string smod_prefix = std::string(
         ASR::down_cast<ASR::Module_t>(owner)->m_name) + "@";
-    std::vector<std::filesystem::path> mod_dirs;
-    mod_dirs.push_back(pass_options.runtime_library_dir);
-    mod_dirs.push_back(pass_options.mod_files_dir);
-    mod_dirs.insert(mod_dirs.end(), pass_options.include_dirs.begin(),
-        pass_options.include_dirs.end());
+    std::vector<std::filesystem::path> mod_dirs =
+        ASRUtils::get_mod_files_dirs(pass_options);
     for (auto &dir : mod_dirs) {
         if (dir.empty()) dir = ".";
         if (!std::filesystem::is_directory(dir)) continue;

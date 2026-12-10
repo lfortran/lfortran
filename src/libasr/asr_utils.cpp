@@ -2406,25 +2406,62 @@ static void set_iso_fortran_env_target_kinds(Allocator &al,
     v->m_value = value;
 }
 
+static std::vector<std::pair<std::filesystem::path, bool>> get_mod_files_dirs_with_provenance(
+        const LCompilers::PassOptions &pass_options,
+        bool prefer_runtime_dir) {
+    std::vector<std::pair<std::filesystem::path, bool>> mod_files_dirs;
+    auto push_unique = [&](const std::filesystem::path &dir, bool from_runtime_dir) {
+        std::filesystem::path norm = dir.empty() ? std::filesystem::path(".") : dir;
+        for (const auto &[existing, _] : mod_files_dirs) {
+            if (existing == norm) {
+                return;
+            }
+            std::error_code ec;
+            if (std::filesystem::equivalent(existing, norm, ec) && !ec) {
+                return;
+            }
+        }
+        mod_files_dirs.push_back({norm, from_runtime_dir});
+    };
+
+    if (prefer_runtime_dir && !pass_options.runtime_library_dir.empty()) {
+        push_unique(pass_options.runtime_library_dir, true);
+    }
+    if (pass_options.mod_files_dir.empty()) {
+        push_unique(std::filesystem::path("."), false);
+        for (const auto &inc : pass_options.include_dirs) {
+            push_unique(inc, false);
+        }
+    } else {
+        push_unique(pass_options.mod_files_dir, false);
+        for (const auto &inc : pass_options.include_dirs) {
+            push_unique(inc, false);
+        }
+        push_unique(std::filesystem::path("."), false);
+    }
+    if (!prefer_runtime_dir && !pass_options.runtime_library_dir.empty()) {
+        push_unique(pass_options.runtime_library_dir, true);
+    }
+    return mod_files_dirs;
+}
+
+std::vector<std::filesystem::path> get_mod_files_dirs(
+        const LCompilers::PassOptions &pass_options) {
+    std::vector<std::filesystem::path> dirs;
+    for (auto &[path, _] : get_mod_files_dirs_with_provenance(pass_options, true)) {
+        dirs.push_back(std::move(path));
+    }
+    return dirs;
+}
+
 Result<ASR::TranslationUnit_t*, ErrorMessage> find_and_load_module(Allocator &al, const std::string &msym,
                                                 SymbolTable &symtab, bool intrinsic,
                                                 LCompilers::PassOptions& pass_options,
                                                 LCompilers::LocationManager &lm,
                                                 bool prefer_runtime_dir) {
-    std::filesystem::path runtime_library_dir { pass_options.runtime_library_dir };
     std::filesystem::path filename {msym + ".mod"};
-    std::vector<std::pair<std::filesystem::path, bool>> mod_files_dirs;
-
-    if (intrinsic || prefer_runtime_dir) {
-        mod_files_dirs.push_back({runtime_library_dir, true});
-    }
-    mod_files_dirs.push_back({pass_options.mod_files_dir, false});
-    for (const auto &inc : pass_options.include_dirs) {
-        mod_files_dirs.push_back({inc, false});
-    }
-    if (!intrinsic && !prefer_runtime_dir && !runtime_library_dir.empty()) {
-        mod_files_dirs.push_back({runtime_library_dir, true});
-    }
+    auto mod_files_dirs = get_mod_files_dirs_with_provenance(
+        pass_options, intrinsic || prefer_runtime_dir);
 
     bool found_empty_mod = false;
     for (const auto &[path, from_runtime_dir] : mod_files_dirs) {
@@ -2500,14 +2537,7 @@ Result<std::vector<ASR::TranslationUnit_t*>, ErrorMessage> find_and_load_submodu
                                                             LCompilers::PassOptions &pass_options,
                                                             LCompilers::LocationManager &lm) {
     std::vector<ASR::TranslationUnit_t*> submodules_collector;
-    std::filesystem::path runtime_library_dir { pass_options.runtime_library_dir };
-    std::vector<std::filesystem::path> mod_files_dirs;
-
-    mod_files_dirs.push_back(runtime_library_dir);
-    mod_files_dirs.push_back(pass_options.mod_files_dir);
-    mod_files_dirs.insert(mod_files_dirs.end(),
-                          pass_options.include_dirs.begin(),
-                          pass_options.include_dirs.end());
+    std::vector<std::filesystem::path> mod_files_dirs = get_mod_files_dirs(pass_options);
 
     std::string smod_prefix = parent_module_name + "@";
     for (auto &path : mod_files_dirs) {

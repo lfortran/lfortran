@@ -1584,14 +1584,8 @@ void GpuOffloadVisitor::visit_OMPRegion(const ASR::OMPRegion_t &region) {
                             std::string smod_prefix =
                                 parent_mod + "@";
                             std::vector<std::filesystem::path>
-                                mod_dirs;
-                            mod_dirs.push_back(
-                                pass_options.runtime_library_dir);
-                            mod_dirs.push_back(
-                                pass_options.mod_files_dir);
-                            mod_dirs.insert(mod_dirs.end(),
-                                pass_options.include_dirs.begin(),
-                                pass_options.include_dirs.end());
+                                mod_dirs = ASRUtils::get_mod_files_dirs(
+                                    pass_options);
                             for (auto &dir : mod_dirs) {
                                 if (dir.empty())
                                     dir = ".";
@@ -1951,17 +1945,9 @@ void GpuOffloadVisitor::visit_OMPRegion(const ASR::OMPRegion_t &region) {
                                         parent_mod + "@";
                                     std::vector<
                                         std::filesystem::path>
-                                            mod_dirs;
-                                    mod_dirs.push_back(
-                                        pass_options
-                                            .runtime_library_dir);
-                                    mod_dirs.push_back(
-                                        pass_options.mod_files_dir);
-                                    mod_dirs.insert(mod_dirs.end(),
-                                        pass_options.include_dirs
-                                            .begin(),
-                                        pass_options.include_dirs
-                                            .end());
+                                            mod_dirs = ASRUtils::
+                                                get_mod_files_dirs(
+                                                    pass_options);
                                     for (auto &dir : mod_dirs) {
                                         if (dir.empty())
                                             dir = ".";
