@@ -7211,6 +7211,18 @@ semantic error: parent component 'cc1_pp_hidden_t' of derived type 'cc1_pp_child
 6007 |     ch = cc1_pp_child_t(cc1_pp_hidden_var, 1)  ! {Error} parent component 'cc1_pp_hidden_t' of derived type 'cc1_pp_child_t' is private and cannot be accessed outside module 'cc1_private_parent_def'
      |                         ^^^^^^^^^^^^^^^^^ 
 
+semantic error: Type mismatch in argument `x`: expected `integer(4)` but got `real(4)`
+    --> tests/errors/continue_compilation_1.f90:6048:21
+     |
+6048 |         call obj%sp(1.5)  ! {Error} Type mismatch in argument `x`: expected `integer(4)` but got `real(4)`
+     |                     ^^^ 
+
+semantic error: Type mismatch in argument `x`: expected `integer(4)` but got `real(4)`
+    --> tests/errors/continue_compilation_1.f90:6049:21
+     |
+6049 |         call obj%np(1.5)  ! {Error} Type mismatch in argument `x`: expected `integer(4)` but got `real(4)`
+     |                     ^^^ 
+
 semantic error: branch to label 20 enters a DO loop from outside it
     --> tests/errors/continue_compilation_1.f90:4024:9
      |

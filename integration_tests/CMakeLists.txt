@@ -2022,6 +2022,7 @@ RUN(NAME procedure_pointer_52 LABELS gfortran llvm llvm_submodule EXTRAFILES pro
 RUN(NAME procedure_pointer_53 LABELS gfortran llvm llvm_submodule EXTRAFILES procedure_pointer_53_mod.f90) # nullifying that component through an optional procedure dummy
 RUN(NAME procedure_pointer_54 LABELS gfortran llvm llvm_submodule EXTRAFILES procedure_pointer_54_mod.f90) # array arguments on a procedure pointer component
 RUN(NAME procedure_pointer_55 LABELS gfortran llvm) # module procedure pointer with function call in character result length (#19997)
+RUN(NAME procedure_pointer_component_01 LABELS gfortran llvm EXTRA_ARGS --verify-all-passes)
 RUN(NAME bindc_assumed_rank_01 LABELS gfortran llvm)
 RUN(NAME bindc_assumed_rank_02 LABELS gfortran llvm) # SIZE and SHAPE of an assumed-rank dummy of a bind(c) procedure
 RUN(NAME bindc_assumed_rank_component_01 LABELS gfortran llvm) # array components passed to assumed-rank and assumed-shape bind(c) dummies (#17154)
