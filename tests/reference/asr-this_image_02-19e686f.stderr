@@ -1,0 +1,5 @@
+semantic error: The `dim` argument of `this_image` must be between 1 and the corank of `coarray`
+ --> tests/errors/this_image_02.f90:3:14
+  |
+3 |     print *, this_image(b, 3)
+  |              ^^^^^^^^^^^^^^^^ 

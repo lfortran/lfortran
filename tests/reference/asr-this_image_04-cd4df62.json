@@ -1,0 +1,13 @@
+{
+    "basename": "asr-this_image_04-cd4df62",
+    "cmd": "lfortran --show-asr --no-color {infile} -o {outfile}",
+    "infile": "tests/errors/this_image_04.f90",
+    "infile_hash": "de5c91b8301eeb16f707df1350d5689b909b607a1ad5a0be5a67fc2f",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "asr-this_image_04-cd4df62.stderr",
+    "stderr_hash": "9539b7d3b5336105223250f84caf3d3a332bb58360d994487cccac1b",
+    "returncode": 2
+}
