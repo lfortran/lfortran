@@ -15226,12 +15226,12 @@ void Call_t_body(Allocator& al, ASR::symbol_t* a_name,
                     dimensions = &dimension_;
                     cast_physical_type = ASR::array_physical_typeType::DescriptorArray;
                 } else if (ASRUtils::is_pointer(physical_cast_type) &&
-                           orig_arg_array_t->m_physical_type != ASR::array_physical_typeType::FixedSizeArray) {
-                    // A pointer actual keeps its own extents: leaving the
-                    // dimensions empty keeps the actual argument's dimensions
-                    // in the cast target, so the target is not the dummy's
-                    // declared shape. A deferred-shape pointer stays deferred,
-                    // for which the size gate emits no check (pre-existing).
+                           orig_arg_array_t->m_physical_type != ASR::array_physical_typeType::FixedSizeArray &&
+                           orig_arg_array_t->m_physical_type != ASR::array_physical_typeType::PointerArray) {
+                    // A pointer actual passed to a descriptor/pointer dummy keeps
+                    // its own extents (and Pointer wrapper). For FixedSizeArray
+                    // and PointerArray dummies, fall through so the cast target
+                    // carries the dummy's declared shape instead of empty dims.
                     dimensions = nullptr;
                 } else if (ASRUtils::is_fixed_size_array(orig_arg_array_t->m_dims, orig_arg_array_t->n_dims)) {
                     dimensions = &dimension_;

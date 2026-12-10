@@ -3127,6 +3127,38 @@ class ReplaceFunctionParamWithArg: public ASR::BaseExprReplacer<ReplaceFunctionP
         }
     }
 
+    // Indexing a multi-dimensional PointerArray requires explicit extents for
+    // every leading dimension (r < n_args - 1). When a substituted actual is a
+    // DescriptorArray->PointerArray cast whose target dimensions could not be
+    // instantiated in the caller (e.g., referencing a symbol private to the
+    // callee), fall back to indexing the underlying DescriptorArray directly if
+    // its rank matches.
+    void replace_ArrayItem(ASR::ArrayItem_t *x) {
+        ASR::expr_t *orig_v = x->m_v;
+        ASR::BaseExprReplacer<ReplaceFunctionParamWithArg>::replace_ArrayItem(x);
+        if (x->n_args > 1 && ASR::is_a<ASR::ArrayPhysicalCast_t>(*x->m_v)) {
+            ASR::ArrayPhysicalCast_t *cast = ASR::down_cast<ASR::ArrayPhysicalCast_t>(x->m_v);
+            if (cast->m_new == ASR::array_physical_typeType::PointerArray &&
+                cast->m_old == ASR::array_physical_typeType::DescriptorArray) {
+                ASR::dimension_t *m_dims = nullptr;
+                size_t n_dims = ASRUtils::extract_dimensions_from_ttype(cast->m_type, m_dims);
+                bool missing_dim = (n_dims < x->n_args);
+                for (size_t r = 0; !missing_dim && r + 1 < x->n_args; r++) {
+                    if (m_dims[r].m_length == nullptr) {
+                        missing_dim = true;
+                    }
+                }
+                if (missing_dim &&
+                    ASRUtils::extract_n_dims_from_ttype(ASRUtils::expr_type(cast->m_arg)) == x->n_args) {
+                    if (x->m_v == orig_v) {
+                        replacements.push_back({&x->m_v, orig_v});
+                    }
+                    x->m_v = cast->m_arg;
+                }
+            }
+        }
+    }
+
     ASR::expr_t* replace_FunctionParam_with_arg(ASR::expr_t* t);
 
     // The type `t` with each FunctionParam in its lengths and bounds

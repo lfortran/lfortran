@@ -6241,8 +6241,9 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
             // sections or array expressions.
             if (func_type && i < func_type->n_arg_types &&
                 ASRUtils::is_array(func_type->m_arg_types[i]) &&
-                !ASRUtils::is_pointer(ASRUtils::type_get_past_allocatable(
-                    ASRUtils::expr_type(cast->m_arg)))) {
+                (!ASRUtils::is_pointer(ASRUtils::type_get_past_allocatable(
+                    ASRUtils::expr_type(cast->m_arg))) ||
+                 cast->m_new == ASR::array_physical_typeType::PointerArray)) {
                 ASR::ttype_t* orig_t = ASRUtils::type_get_past_allocatable_pointer(
                     func_type->m_arg_types[i]);
                 ASR::ttype_t* cast_t = ASRUtils::type_get_past_allocatable_pointer(
