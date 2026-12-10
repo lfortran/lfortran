@@ -1,12 +1,9 @@
 #include <libasr/asr.h>
 #include <libasr/containers.h>
-#include <libasr/exception.h>
 #include <libasr/asr_utils.h>
-#include <libasr/asr_verify.h>
 #include <libasr/pass/pass_utils.h>
 #include <libasr/pass/string_length_arguments.h>
 
-#include <iostream>
 #include <map>
 #include <set>
 #include <vector>
@@ -72,9 +69,10 @@ the statement too.
 The pass runs after the other lowering passes, so that every call is in place,
 and after the .mod files are written, so they keep the argument lists as
 declared: every translation unit applies it to the procedures it reads from
-them. When the passes are verified, the pass verifies its own result with
-ASRVerifyOptions::string_length_arguments set, which requires every such dummy
-to have its hidden length and every call to pass it.
+them. When the passes are verified, the pass manager verifies the result of
+this pass and of every later one with ASRVerifyOptions::string_length_arguments
+set, which requires every such dummy to have its hidden length and every call
+to pass it, and tells the verifier which arguments are hidden lengths.
 
 The LLVM and C code generators pass character dummies as this pass lays them
 out, so it is required for them, like the other lowering passes.
@@ -697,7 +695,7 @@ public:
 } // namespace
 
 void pass_string_length_arguments(Allocator &al, ASR::TranslationUnit_t &unit,
-        const LCompilers::PassOptions &pass_options) {
+        const LCompilers::PassOptions &/*pass_options*/) {
     // In interactive mode each cell is a TranslationUnit chained to copies of
     // the earlier cells (see FortranEvaluator::snapshot_cell_scope), which no
     // pass has seen. Their procedures were compiled with hidden lengths, so
@@ -746,10 +744,6 @@ void pass_string_length_arguments(Allocator &al, ASR::TranslationUnit_t &unit,
     PassUtils::normalize_string_physical_casts(al, unit);
     PassUtils::UpdateDependenciesVisitor d(al);
     d.visit_TranslationUnit(unit);
-    ASRVerifyOptions verify_options;
-    verify_options.string_length_arguments = true;
-    PassUtils::verify_pass_invariant(unit, pass_options, verify_options,
-        "string_length_arguments");
 }
 
 } // namespace LCompilers

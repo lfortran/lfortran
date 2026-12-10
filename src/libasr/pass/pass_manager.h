@@ -219,6 +219,14 @@ namespace LCompilers {
 
         bool apply_default_passes;
         bool c_skip_pass; // This will contain the passes that are to be skipped in C
+        // Whether the translation unit being processed has been through the
+        // string_length_arguments pass, whose hidden character lengths the
+        // verification after it and every later pass then requires.
+        bool string_lengths_added = false;
+
+        void ran_pass(pass_function pass) {
+            if (pass == &pass_string_length_arguments) string_lengths_added = true;
+        }
 
         public:
         // This should be removed after a refactor to `pass_manager.h` (This action should be done using more flexible function)
@@ -229,6 +237,7 @@ namespace LCompilers {
                            diag::Diagnostics &diagnostics,
                            double &cummulative_time_taken_by_passes_in_microseconds) {
             pass_options.diagnostics = &diagnostics;
+            string_lengths_added = false;
             if (pass_options.pass_cumulative) {
                 passes = cumulative_passes(passes);
             }
@@ -257,6 +266,7 @@ namespace LCompilers {
                 bool had_error = diagnostics.has_error();
                 _passes_db[passes[i]](al, *asr, pass_options);
                 if (!had_error && diagnostics.has_error()) return;
+                ran_pass(_passes_db[passes[i]]);
                 bool verify_after_pass = pass_options.verify_all_passes;
 #if defined(WITH_LFORTRAN_ASSERT)
                 verify_after_pass = true;
@@ -264,6 +274,7 @@ namespace LCompilers {
                 if (passes[i] == "nested_vars") {
                     verify_options.nested_vars = true;
                 }
+                verify_options.string_length_arguments = string_lengths_added;
                 if (verify_after_pass &&
                         !asr_verify(*asr, verify_options, diagnostics)) {
                     std::cerr << diagnostics.render2();
@@ -648,6 +659,7 @@ namespace LCompilers {
         void dump_all_passes(Allocator& al, ASR::TranslationUnit_t* asr,
                            PassOptions &pass_options,
                            [[maybe_unused]] diag::Diagnostics &diagnostics, LocationManager &lm) {
+            string_lengths_added = false;
             std::vector<std::string> passes = default_passes(pass_options);
             size_t pass_cnt_asr_dump = 0, pass_cnt_fortran_dump = 0;
             // The verifier options for the ASR after each pass
@@ -668,6 +680,7 @@ namespace LCompilers {
                 bool had_error = diagnostics.has_error();
                 _passes_db[passes[i]](al, *asr, pass_options);
                 if (!had_error && diagnostics.has_error()) return;
+                ran_pass(_passes_db[passes[i]]);
                 if (pass_options.dump_all_passes) {
                     std::string str_i = std::to_string(pass_cnt_asr_dump+1);
                     if ( pass_cnt_asr_dump < 9 )  str_i = "0" + str_i;
@@ -715,6 +728,7 @@ namespace LCompilers {
                 if (passes[i] == "nested_vars") {
                     verify_options.nested_vars = true;
                 }
+                verify_options.string_length_arguments = string_lengths_added;
                 if (verify_after_pass &&
                         !asr_verify(*asr, verify_options, diagnostics)) {
                     std::cerr << diagnostics.render2();
