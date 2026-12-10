@@ -13843,8 +13843,14 @@ public:
             ASR::omp_region_typeType region) {
         if (stmt->type != AST::decl_stmtType::Pragma) return false;
         const AST::Pragma_t *pragma = AST::down_cast<AST::Pragma_t>(stmt);
-        return pragma->m_type == AST::OMPPragma && pragma->m_end &&
-            to_lower(pragma->m_construct_name) == omp_construct_name(region);
+        if (pragma->m_type != AST::OMPPragma || !pragma->m_end) return false;
+        std::string name = to_lower(pragma->m_construct_name);
+        if (name == omp_construct_name(region)) return true;
+        if (region == ASR::omp_region_typeType::ParallelDo
+                && name == "parallel do simd") return true;
+        if (region == ASR::omp_region_typeType::Do
+                && name == "do simd") return true;
+        return false;
     }
 
     // `m_body[i]` is a statement of `region`, a construct whose end directive
@@ -14263,13 +14269,17 @@ public:
                     throw SemanticAbort();
                 }
             } else if (clause_name == "simdlen"
-                    && to_lower(x.m_construct_name) == "simd") {
+                    && (to_lower(x.m_construct_name) == "simd"
+                        || to_lower(x.m_construct_name) == "do simd"
+                        || to_lower(x.m_construct_name) == "parallel do simd")) {
                 // simdlen only suggests how many iterations to run
                 // concurrently in SIMD lanes and does not change what the
                 // program means, so it is not needed to lower the construct.
                 continue;
             } else if (clause_name == "safelen"
-                    && to_lower(x.m_construct_name) == "simd") {
+                    && (to_lower(x.m_construct_name) == "simd"
+                        || to_lower(x.m_construct_name) == "do simd"
+                        || to_lower(x.m_construct_name) == "parallel do simd")) {
                 // safelen limits how many iterations may run concurrently.
                 // Running them in order satisfies it, but a simd region can
                 // also be offloaded with every iteration concurrent, so the
@@ -14297,7 +14307,7 @@ public:
                 // read, write, update, capture, and all memory-order clauses.
                 continue;
             } else {
-                diag.add(Diagnostic("The clause " + clause_name + " is not supported for parallel sections", Level::Error, Stage::Semantic, {Label("", {loc})}));
+                diag.add(Diagnostic("the clause " + clause_name + " is not supported for " + to_lower(x.m_construct_name), Level::Error, Stage::Semantic, {Label("", {loc})}));
                 throw SemanticAbort();
             }
         }
@@ -14462,7 +14472,8 @@ public:
                 body.reserve(al, 0);
                 omp_region_body.push_back(ASRUtils::STMT(
                     ASR::make_OMPRegion_t(al, loc, ASR::omp_region_typeType::Parallel, clauses.p, clauses.n, body.p, body.n, ASR::exec_targetType::ExecAuto)));
-            } else if ( to_lower(x.m_construct_name) == "do" ) {
+            } else if ( to_lower(x.m_construct_name) == "do"
+                    || to_lower(x.m_construct_name) == "do simd" ) {
                 pragma_nesting_level_2++;
                 Vec<ASR::omp_clause_t*> clauses;
                 clauses = get_clauses(x);
@@ -14471,7 +14482,8 @@ public:
                 body.reserve(al, 0);
                 omp_region_body.push_back(ASRUtils::STMT(
                     ASR::make_OMPRegion_t(al, loc, ASR::omp_region_typeType::Do, clauses.p, clauses.n, body.p, body.n, ASR::exec_targetType::ExecAuto)));
-            } else if (to_lower(x.m_construct_name) == "parallel do") {
+            } else if (to_lower(x.m_construct_name) == "parallel do"
+                    || to_lower(x.m_construct_name) == "parallel do simd") {
                 pragma_nesting_level_2++;
                 Vec<ASR::omp_clause_t*> clauses;
                 clauses = get_clauses(x);

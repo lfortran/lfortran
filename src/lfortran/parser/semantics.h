@@ -2250,7 +2250,7 @@ static inline bool split_omp_directive_word(const std::string &word,
     // `taskloop` comes before its prefix `task`
     static const std::string keywords[] = {"distribute", "workshare", "critical",
         "parallel", "sections", "taskloop", "atomic", "master", "single",
-        "target", "teams", "task", "do"};
+        "target", "teams", "task", "simd", "do"};
     std::string name = word.substr(0, word.find('('));
     std::vector<std::string> parts;
     size_t pos = 0;
@@ -2309,9 +2309,10 @@ static inline ast_t* OMP_PRAGMA2(Allocator &al,
         m_end = true;
         construct_name = omp_stmt[i++];
     }
-    auto is_construct_keyword = [](const std::string &w) {
+    auto is_construct_keyword = [&construct_name](const std::string &w) {
         return w == "do" || w == "sections" || w == "workshare" ||
-               w == "section" || w == "parallel" || w == "distribute";
+               w == "section" || w == "parallel" || w == "distribute" ||
+               (w == "simd" && construct_name != "declare");
     };
     Vec<expr_t *> m_clauses; m_clauses.reserve(al, 1);
     for (; i < omp_stmt.size(); i++) {
