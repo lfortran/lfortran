@@ -632,6 +632,33 @@ static inline ASR::ttype_t* type_get_past_allocatable_pointer(ASR::ttype_t* f) {
 
 int extract_kind_from_ttype_t(const ASR::ttype_t* type);
 
+// The target-independent kind type parameter values that this implementation
+// supports for an intrinsic numeric or logical type, in increasing order:
+// integer and logical 1, 2, 4 and 8; real and complex 4, 8 and 16.
+// Kind 10 (C_LONG_DOUBLE / x87 extended precision) is target-dependent and
+// handled separately via get_supported_real_kinds(). Other types have none.
+static inline const std::vector<int64_t> &supported_kinds(ASR::ttypeType type) {
+    static const std::vector<int64_t> integer_kinds = {1, 2, 4, 8};
+    static const std::vector<int64_t> logical_kinds = {1, 2, 4, 8};
+    static const std::vector<int64_t> real_kinds = {4, 8, 16};
+    static const std::vector<int64_t> complex_kinds = {4, 8, 16};
+    static const std::vector<int64_t> none;
+    switch (type) {
+        case ASR::ttypeType::Integer: return integer_kinds;
+        case ASR::ttypeType::Logical: return logical_kinds;
+        case ASR::ttypeType::Real: return real_kinds;
+        case ASR::ttypeType::Complex: return complex_kinds;
+        default: return none;
+    }
+}
+
+static inline bool is_supported_kind(ASR::ttypeType type, int64_t kind) {
+    for (int64_t supported : supported_kinds(type)) {
+        if (supported == kind) return true;
+    }
+    return false;
+}
+
 // Kind-aware RealConstant constructor from a `double`. For kind 4/8 the value
 // is stored directly; for kind=16 the double is widened to binary128 and the
 // pointer-encoded payload is produced via make_RealConstant_r16. This is the

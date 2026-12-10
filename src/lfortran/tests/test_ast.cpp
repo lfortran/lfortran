@@ -10,6 +10,7 @@
 #include <libasr/alloc.h>
 #include <lfortran/ast.h>
 #include <libasr/asr.h>
+#include <libasr/asr_utils.h>
 #include <lfortran/parser/parser.h>
 #include <lfortran/semantics/ast_to_asr.h>
 #include <libasr/asr_verify.h>
@@ -663,6 +664,37 @@ end program
         CHECK(it.last_line == 7);
         CHECK(it.last_column == 11);
     }
+}
+
+TEST_CASE("ASRUtils supported intrinsic kinds") {
+    using LCompilers::ASR::ttypeType;
+    CHECK(ASRUtils::supported_kinds(ttypeType::Integer) == std::vector<int64_t>{1, 2, 4, 8});
+    CHECK(ASRUtils::supported_kinds(ttypeType::Logical) == std::vector<int64_t>{1, 2, 4, 8});
+    CHECK(ASRUtils::supported_kinds(ttypeType::Real) == std::vector<int64_t>{4, 8, 16});
+    CHECK(ASRUtils::supported_kinds(ttypeType::Complex) == std::vector<int64_t>{4, 8, 16});
+    CHECK(ASRUtils::supported_kinds(ttypeType::StructType).empty());
+
+    CHECK(ASRUtils::is_supported_kind(ttypeType::Integer, 1));
+    CHECK(ASRUtils::is_supported_kind(ttypeType::Integer, 8));
+    CHECK(!ASRUtils::is_supported_kind(ttypeType::Integer, 16));
+    CHECK(!ASRUtils::is_supported_kind(ttypeType::Integer, 0));
+
+    CHECK(ASRUtils::is_supported_kind(ttypeType::Logical, 2));
+    CHECK(!ASRUtils::is_supported_kind(ttypeType::Logical, 16));
+
+    CHECK(ASRUtils::is_supported_kind(ttypeType::Real, 4));
+    CHECK(ASRUtils::is_supported_kind(ttypeType::Real, 8));
+    CHECK(ASRUtils::is_supported_kind(ttypeType::Real, 16));
+    CHECK(!ASRUtils::is_supported_kind(ttypeType::Real, 10));
+    CHECK(!ASRUtils::is_supported_kind(ttypeType::Real, 2));
+
+    CHECK(ASRUtils::is_supported_kind(ttypeType::Complex, 4));
+    CHECK(ASRUtils::is_supported_kind(ttypeType::Complex, 8));
+    CHECK(ASRUtils::is_supported_kind(ttypeType::Complex, 16));
+    CHECK(!ASRUtils::is_supported_kind(ttypeType::Complex, 10));
+    CHECK(!ASRUtils::is_supported_kind(ttypeType::Complex, 2));
+
+    CHECK(!ASRUtils::is_supported_kind(ttypeType::StructType, 4));
 }
 
 
