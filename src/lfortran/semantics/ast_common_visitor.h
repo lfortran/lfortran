@@ -19732,7 +19732,7 @@ public:
                     // 7.5.10, NOTE 1), so such a reference is visited below.
                     if (sym_found != nullptr && ASR::is_a<ASR::Struct_t>(
                             *ASRUtils::symbol_get_past_external(sym_found))
-                            && current_scope->resolve_symbol("~" + func_name) == nullptr) {
+                            && resolve_same_name_generic(func_name) == nullptr) {
                         expr = ASRUtils::EXPR(create_DerivedTypeConstructor(
                             *func_call, sym_found, true));
                     }
