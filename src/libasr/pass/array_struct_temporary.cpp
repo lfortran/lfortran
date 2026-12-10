@@ -8682,7 +8682,31 @@ class TransformVariableInitialiser:
         replacer.replace_expr(*current_expr);
     }
 
+    void replace_module_params_in_type(const ASR::Variable_t &x) {
+        SymbolTable* current_scope_copy = current_scope;
+        current_scope = x.m_parent_symtab;
+        visit_ttype(*x.m_type);
+        current_scope = current_scope_copy;
+    }
+
     void visit_Variable(const ASR::Variable_t &x) {
+        SymbolTable* parent_scope = x.m_parent_symtab;
+        bool in_external_undefined_fn = false;
+        if ( ASR::is_a<ASR::symbol_t>(*parent_scope->asr_owner) ) {
+            ASR::symbol_t* parent_scope_symbol = ASR::down_cast<ASR::symbol_t>(parent_scope->asr_owner);
+            if ( ASR::is_a<ASR::Function_t>(*parent_scope_symbol) ) {
+                ASR::Function_t* func = ASR::down_cast<ASR::Function_t>(parent_scope_symbol);
+                ASR::FunctionType_t* func_type = ASR::down_cast<ASR::FunctionType_t>(func->m_function_signature);
+                in_external_undefined_fn = (func_type->m_abi == ASR::abiType::ExternalUndefined);
+            }
+        }
+        bool in_type_or_module_scope =
+            check_if_ASR_owner_is_module(parent_scope->asr_owner) ||
+            check_if_ASR_owner_is_enum(parent_scope->asr_owner) ||
+            check_if_ASR_owner_is_struct(parent_scope->asr_owner);
+        if (!in_external_undefined_fn && !in_type_or_module_scope) {
+            replace_module_params_in_type(x);
+        }
         if (!ASRUtils::has_own_storage(x)) {
             // The initial value of a variable in a common block is the
             // initial value of the block's static storage, which the view
@@ -8693,26 +8717,18 @@ class TransformVariableInitialiser:
         ASR::expr_t* value = x.m_value ? x.m_value : x.m_symbolic_value;
         // TODO: StructType expressions aren't evaluated at compile time
         // currently, see: https://github.com/lfortran/lfortran/issues/4909
-        SymbolTable* parent_scope = x.m_parent_symtab;
-        if ( ASR::is_a<ASR::symbol_t>(*parent_scope->asr_owner) ) {
-            ASR::symbol_t* parent_scope_symbol = ASR::down_cast<ASR::symbol_t>(parent_scope->asr_owner);
-            if ( ASR::is_a<ASR::Function_t>(*parent_scope_symbol) ) {
-                ASR::Function_t* func = ASR::down_cast<ASR::Function_t>(parent_scope_symbol);
-                ASR::FunctionType_t* func_type = ASR::down_cast<ASR::FunctionType_t>(func->m_function_signature);
-                if (func_type->m_abi == ASR::abiType::ExternalUndefined) {
-                    // Preserve compile-time values of Parameter locals so
-                    // available_externally inlining and constant folding see
-                    // their true values instead of uninitialized allocas.
-                    if (x.m_storage == ASR::storage_typeType::Parameter) {
-                        return;
-                    }
-                    // it is safe to do because we are not going to instantiate this function in LLVM
-                    ASR::Variable_t& xx = const_cast<ASR::Variable_t&>(x);
-                    xx.m_symbolic_value = nullptr;
-                    xx.m_value = nullptr;
-                    return;
-                }
+        if (in_external_undefined_fn) {
+            // Preserve compile-time values of Parameter locals so
+            // available_externally inlining and constant folding see
+            // their true values instead of uninitialized allocas.
+            if (x.m_storage == ASR::storage_typeType::Parameter) {
+                return;
             }
+            // it is safe to do because we are not going to instantiate this function in LLVM
+            ASR::Variable_t& xx = const_cast<ASR::Variable_t&>(x);
+            xx.m_symbolic_value = nullptr;
+            xx.m_value = nullptr;
+            return;
         }
         bool parameter_struct_type = false;
         bool parameter_value_is_array = false;
@@ -8742,7 +8758,23 @@ class TransformVariableInitialiser:
             (!parameter_struct_type || parameter_value_is_array ||
                 (parameter_struct_has_array_member &&
                     !parameter_struct_has_character_member));
-        if ((check_if_ASR_owner_is_module(x.m_parent_symtab->asr_owner)) ||
+        if (ASRUtils::is_entry_initialized_local(x)) {
+            // It must be evaluated before the declarations that depend on
+            // it (e.g. an automatic array bound), not in the body, but any
+            // module Parameter reference inside it must still be substituted
+            // because module Parameter variables are not emitted as globals.
+            if (x.m_symbolic_value != nullptr) {
+                SymbolTable* current_scope_copy = current_scope;
+                ASR::expr_t** current_expr_copy = current_expr;
+                current_scope = x.m_parent_symtab;
+                current_expr = const_cast<ASR::expr_t**>(&(x.m_symbolic_value));
+                call_replacer();
+                current_expr = current_expr_copy;
+                current_scope = current_scope_copy;
+            }
+            return;
+        }
+        if (in_type_or_module_scope ||
             // A global that a statement of an interactive cell declares
             // belongs to that cell's translation unit: its constant
             // initializer is static data the backend lays out, and no
@@ -8751,16 +8783,11 @@ class TransformVariableInitialiser:
             (ASRUtils::is_tu_scope(x.m_parent_symtab) &&
                 x.m_type->type == ASR::ttypeType::StructType &&
                 value != nullptr && ASRUtils::is_value_constant(value)) ||
-            (check_if_ASR_owner_is_enum(x.m_parent_symtab->asr_owner)) ||
-            (check_if_ASR_owner_is_struct(x.m_parent_symtab->asr_owner)) ||
             skip_parameter_constant || (
                 x.m_storage == ASR::storage_typeType::Save &&
                 value &&
                 ASRUtils::is_value_constant(value)
-            ) ||
-            // It must be evaluated before the declarations that depend on
-            // it (e.g. an automatic array bound), not in the body.
-            ASRUtils::is_entry_initialized_local(x)
+            )
         ) {
             return;
         }
