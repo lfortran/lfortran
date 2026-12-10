@@ -7804,6 +7804,11 @@ public:
                 } else {
                     throw CodeGenError("Unsupported non-array type in struct ArrayConstant initializer");
                 }
+            } else if (ASR::is_a<ASR::ArrayBroadcast_t>(*value)) {
+                initializer = create_llvm_constant_from_asr_expr(value, member_type);
+                if (!initializer) {
+                    throw CodeGenError("Non-constant value found in struct initialization");
+                }
             } else if (ASR::is_a<ASR::StringConstant_t>(*value)) {
                 // Build the string's backing data buffer as writable. This
                 // constant initializes a writable struct/common-block global,
@@ -11235,8 +11240,9 @@ public:
                 // such as a derived-type component default.
                 ASR::ArrayBroadcast_t* broadcast =
                     ASR::down_cast<ASR::ArrayBroadcast_t>(expr);
-                if (ASR::is_a<ASR::StructType_t>(
-                        *ASRUtils::type_get_past_array(broadcast->m_type))) {
+                ASR::ttype_t* elem_asr_type =
+                    ASRUtils::type_get_past_array(broadcast->m_type);
+                if (!ASRUtils::is_character(*elem_asr_type)) {
                     int64_t n_eles = ASRUtils::get_fixed_size_of_array(
                         broadcast->m_type);
                     if (n_eles < 0) {
@@ -11246,26 +11252,45 @@ public:
                     if (target_type != nullptr && ASRUtils::is_array(target_type)) {
                         llvm::Type* array_type = llvm_utils->get_type_from_ttype_t_util(
                             expr, target_type, module.get());
-                        elem_type = llvm::cast<llvm::ArrayType>(array_type)->getElementType();
-                    } else {
-                        elem_type = llvm_utils->get_type_from_ttype_t_util(
-                            expr, ASRUtils::type_get_past_array(broadcast->m_type), module.get());
+                        if (array_type->isArrayTy()) {
+                            elem_type = llvm::cast<llvm::ArrayType>(array_type)->getElementType();
+                        }
                     }
-                    llvm::Constant* elem = llvm::dyn_cast<llvm::Constant>(
-                        create_llvm_constant_from_asr_expr(broadcast->m_array,
-                            ASRUtils::type_get_past_array(broadcast->m_type)));
-                    if (elem == nullptr) {
-                        throw CodeGenError("Non-constant value found in struct array initializer");
+                    if (elem_type == nullptr) {
+                        elem_type = llvm_utils->get_type_from_ttype_t_util(
+                            expr, elem_asr_type, module.get());
                     }
                     llvm::ArrayType* arr_type = llvm::ArrayType::get(elem_type, n_eles);
+                    if (n_eles == 0) {
+                        return llvm::ConstantArray::get(arr_type, {});
+                    }
+                    llvm::Constant* elem = create_llvm_constant_from_asr_expr(
+                        broadcast->m_array, elem_asr_type);
+                    if (elem == nullptr) {
+                        throw CodeGenError("Non-constant value found in array broadcast initializer");
+                    }
                     if (elem->isNullValue()) {
                         return llvm::ConstantArray::getNullValue(arr_type);
                     }
-                    std::vector<llvm::Constant*> arr_elements;
-                    arr_elements.reserve(n_eles);
-                    for (int64_t i = 0; i < n_eles; i++) {
+                    if (ASR::is_a<ASR::StructType_t>(*elem_asr_type)) {
+                        // A derived-type constant may embed mutable per-element
+                        // globals (writable CHARACTER buffers, single-use null
+                        // array descriptors). Build each element freshly so
+                        // broadcast elements never alias one another.
+                        std::vector<llvm::Constant*> arr_elements;
+                        arr_elements.reserve(n_eles);
                         arr_elements.push_back(elem);
+                        for (int64_t i = 1; i < n_eles; ++i) {
+                            llvm::Constant* next_elem = create_llvm_constant_from_asr_expr(
+                                broadcast->m_array, elem_asr_type);
+                            if (next_elem == nullptr) {
+                                throw CodeGenError("Non-constant value found in array broadcast initializer");
+                            }
+                            arr_elements.push_back(next_elem);
+                        }
+                        return llvm::ConstantArray::get(arr_type, arr_elements);
                     }
+                    std::vector<llvm::Constant*> arr_elements(n_eles, elem);
                     return llvm::ConstantArray::get(arr_type, arr_elements);
                 }
                 break;
