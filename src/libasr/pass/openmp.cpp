@@ -3693,6 +3693,25 @@ class ParallelRegionVisitor :
                 heads.push_back(do_loop->m_head);
             }
             ASR::DoLoop_t* innermost_loop = loops.back();
+            // The enclosing parallel region lowers the private clauses of a
+            // combined `parallel do`. The iteration variables of the
+            // partitioned loops are assigned by name below, and are private
+            // to the thread already.
+            if (x.m_region == ASR::omp_region_typeType::Do) {
+                std::set<std::string> loop_variables;
+                for (auto &head : heads) {
+                    loop_variables.insert(ASRUtils::symbol_name(
+                        ASR::down_cast<ASR::Var_t>(head.m_v)->m_v));
+                }
+                std::vector<ASR::stmt_t*> copy_in;
+                if (!make_private_scalar_copies(x, "do", loop_variables, false,
+                        private_copies, copy_in)) {
+                    return;
+                }
+                for (ASR::stmt_t* stmt : copy_in) {
+                    nested_lowered_body.push_back(stmt);
+                }
+            }
             ASR::stmt_t* bounds_block = evaluate_result_bounds_once(heads, loc);
             if (!private_copies.empty()) {
                 AssociateVarResolverVisitor private_copy_replacer(al, private_copies);
@@ -4447,6 +4466,20 @@ class ParallelRegionVisitor :
             ASR::stmt_t* while_loop = ASRUtils::STMT(ASR::make_WhileLoop_t(al, loc, nullptr, 
                 while_condition, while_body.p, while_body.n, nullptr, 0));
             
+            // Each thread that runs sections of the construct has its own
+            // copy of the private variables
+            std::map<ASR::symbol_t*, ASR::expr_t*> private_copies;
+            std::vector<ASR::stmt_t*> copy_in;
+            if (!make_private_scalar_copies(x, "sections", {}, false,
+                    private_copies, copy_in)) {
+                return;
+            }
+            if (!private_copies.empty()) {
+                AssociateVarResolverVisitor private_copy_replacer(al, private_copies);
+                private_copy_replacer.visit_stmt(*while_loop);
+                nested_lowered_body.insert(nested_lowered_body.begin(),
+                    copy_in.begin(), copy_in.end());
+            }
             nested_lowered_body.push_back(while_loop);
             
             // Call GOMP_sections_end()
@@ -4487,7 +4520,20 @@ class ParallelRegionVisitor :
             stmt_visitor.current_expr = nullptr;
             visit_OMPBody(&x, single_body);
             if (failed()) return;
-            std::vector<ASR::stmt_t*> single_body_s={};
+            // The thread that runs the construct has its own copy of the
+            // private variables
+            std::map<ASR::symbol_t*, ASR::expr_t*> private_copies;
+            std::vector<ASR::stmt_t*> single_body_s;
+            if (!make_private_scalar_copies(x, "single", {}, false,
+                    private_copies, single_body_s)) {
+                return;
+            }
+            if (!private_copies.empty()) {
+                AssociateVarResolverVisitor private_copy_replacer(al, private_copies);
+                for (size_t i = 0; i < single_body.size(); i++) {
+                    private_copy_replacer.visit_stmt(*single_body[i]);
+                }
+            }
             for(size_t i=0;i<single_body.size();i++){
                 single_body_s.push_back(single_body[i]);
             }
@@ -4517,39 +4563,48 @@ class ParallelRegionVisitor :
             remove_original_statement = true;
         }
 
-        // The iterations of a SIMD loop may run concurrently in SIMD lanes of
-        // one thread. Running them one after another, in order, is one way to
-        // do that: a reduction then accumulates directly into its variable,
-        // and the loop variable ends as a sequential loop leaves it. A
-        // private scalar still gets storage of its own, as the thread running
-        // the loop may share the original with the other threads of an
-        // enclosing parallel region. A private variable of another type is
-        // not copied yet (as for a worksharing construct, #13032): it is
-        // rejected when the threads of an enclosing region share it, or when
-        // it is static storage (a module variable or a saved variable of a
-        // procedure) that threads calling the procedure share. Otherwise it
-        // keeps using the original, which is local to the thread, except for
-        // a dummy argument of a procedure called from a parallel region: the
-        // actual argument may be shared, which the pass cannot see.
-        void visit_OMPSimd(const ASR::OMPRegion_t &x) {
-            nested_lowered_body = {};
-            Location loc = x.base.base.loc;
-            ASRUtils::ASRBuilder b(al, loc);
-            Vec<ASR::stmt_t*> simd_body;
-            simd_body.reserve(al, x.n_body);
-            visit_OMPBody(&x, simd_body);
-            if (failed()) return;
-
-            std::map<ASR::symbol_t*, ASR::expr_t*> private_copies;
+        // The private and firstprivate clauses of a construct that the
+        // pass lowers inline, in the function the thread runs, give the
+        // thread storage of its own for each listed scalar (OpenMP 5.2,
+        // 5.4.3 and 5.4.4): the thread may share the original with the
+        // other threads of an enclosing parallel region, which was outlined
+        // into a function. Each copy is added to `private_copies`, for the
+        // body to use instead of the original, and a firstprivate copy is
+        // initialized from the original by a statement added to `copy_in`.
+        // The variables named in `excluded` keep using the original. A
+        // private variable of another type is not copied yet (#13032). When
+        // `reject_unsupported` is set, such a variable is rejected when the
+        // threads of an enclosing region share it, or when it is static
+        // storage (a module variable or a saved variable of a procedure)
+        // that threads calling the procedure share; otherwise it keeps
+        // using the original. Returns false after reporting an error.
+        bool make_private_scalar_copies(const ASR::OMPRegion_t &x,
+                const std::string &construct,
+                const std::set<std::string> &excluded, bool reject_unsupported,
+                std::map<ASR::symbol_t*, ASR::expr_t*> &private_copies,
+                std::vector<ASR::stmt_t*> &copy_in) {
+            ASRUtils::ASRBuilder b(al, x.base.base.loc);
             for (size_t i = 0; i < x.n_clauses; i++) {
-                if (x.m_clauses[i]->type != ASR::omp_clauseType::OMPPrivate) continue;
-                ASR::OMPPrivate_t* c = ASR::down_cast<ASR::OMPPrivate_t>(x.m_clauses[i]);
-                for (size_t j = 0; j < c->n_vars; j++) {
-                    if (!ASR::is_a<ASR::Var_t>(*c->m_vars[j])) continue;
+                ASR::expr_t** vars = nullptr;
+                size_t n_vars = 0;
+                bool first_private = false;
+                if (x.m_clauses[i]->type == ASR::omp_clauseType::OMPPrivate) {
+                    ASR::OMPPrivate_t* c = ASR::down_cast<ASR::OMPPrivate_t>(x.m_clauses[i]);
+                    vars = c->m_vars;
+                    n_vars = c->n_vars;
+                } else if (x.m_clauses[i]->type == ASR::omp_clauseType::OMPFirstPrivate) {
+                    ASR::OMPFirstPrivate_t* c = ASR::down_cast<ASR::OMPFirstPrivate_t>(x.m_clauses[i]);
+                    vars = c->m_vars;
+                    n_vars = c->n_vars;
+                    first_private = true;
+                }
+                for (size_t j = 0; j < n_vars; j++) {
+                    if (!ASR::is_a<ASR::Var_t>(*vars[j])) continue;
                     std::string name = ASRUtils::symbol_name(
-                        ASR::down_cast<ASR::Var_t>(c->m_vars[j])->m_v);
+                        ASR::down_cast<ASR::Var_t>(vars[j])->m_v);
+                    if (excluded.count(name)) continue;
                     ASR::symbol_t* sym = current_scope->resolve_symbol(name);
-                    if (sym == nullptr) continue;
+                    if (sym == nullptr || private_copies.count(sym)) continue;
                     ASR::symbol_t* target = ASRUtils::symbol_get_past_external(sym);
                     if (!ASR::is_a<ASR::Variable_t>(*target)) continue;
                     ASR::ttype_t* type = ASRUtils::symbol_type(target);
@@ -4579,55 +4634,88 @@ class ParallelRegionVisitor :
                     if (shared && ASR::is_a<ASR::Pointer_t>(*type)) {
                         type = ASR::down_cast<ASR::Pointer_t>(type)->m_type;
                     }
-                    // A variable of a module, or a variable of a procedure
-                    // with the save attribute, is one storage that every
-                    // thread running the procedure uses, even when the simd
-                    // construct is not inside a parallel region of its own
-                    // procedure. A variable of the main program is not: the
-                    // main program runs on one thread, except in a parallel
-                    // region, which was outlined into a function.
-                    ASR::symbol_t* owner = ASRUtils::get_asr_owner(target);
-                    while (owner != nullptr && (ASR::is_a<ASR::Block_t>(*owner) ||
-                            ASR::is_a<ASR::AssociateBlock_t>(*owner))) {
-                        owner = ASRUtils::get_asr_owner(owner);
-                    }
-                    ASR::storage_typeType storage
-                        = ASR::down_cast<ASR::Variable_t>(target)->m_storage;
-                    bool module_variable = owner != nullptr
-                        && ASR::is_a<ASR::Module_t>(*owner);
-                    bool saved_variable = owner != nullptr
-                        && ASR::is_a<ASR::Function_t>(*owner)
-                        && storage == ASR::storage_typeType::Save;
-                    bool static_storage = storage != ASR::storage_typeType::Threadprivate
-                        && (module_variable || saved_variable);
                     if (!(ASR::is_a<ASR::Integer_t>(*type) || ASR::is_a<ASR::Real_t>(*type)
                             || ASR::is_a<ASR::Complex_t>(*type)
                             || ASR::is_a<ASR::Logical_t>(*type))) {
+                        if (!reject_unsupported) continue;
+                        // A variable of a module, or a variable of a procedure
+                        // with the save attribute, is one storage that every
+                        // thread running the procedure uses, even when the
+                        // construct is not inside a parallel region of its own
+                        // procedure. A variable of the main program is not: the
+                        // main program runs on one thread, except in a parallel
+                        // region, which was outlined into a function.
+                        ASR::symbol_t* owner = ASRUtils::get_asr_owner(target);
+                        while (owner != nullptr && (ASR::is_a<ASR::Block_t>(*owner) ||
+                                ASR::is_a<ASR::AssociateBlock_t>(*owner))) {
+                            owner = ASRUtils::get_asr_owner(owner);
+                        }
+                        ASR::storage_typeType storage
+                            = ASR::down_cast<ASR::Variable_t>(target)->m_storage;
+                        bool module_variable = owner != nullptr
+                            && ASR::is_a<ASR::Module_t>(*owner);
+                        bool saved_variable = owner != nullptr
+                            && ASR::is_a<ASR::Function_t>(*owner)
+                            && storage == ASR::storage_typeType::Save;
+                        bool static_storage = storage != ASR::storage_typeType::Threadprivate
+                            && (module_variable || saved_variable);
                         if (shared || static_storage) {
                             std::string reason = shared ? "inside a parallel region"
                                 : module_variable ? "declared in a module"
                                 : "with the save attribute";
                             program_procedure_copies.failed = true;
                             program_procedure_copies.diagnostics.message_label(
-                                "private variable '" + name + "' of a simd construct "
-                                + reason + " is not supported yet",
-                                {c->m_vars[j]->base.loc},
+                                "private variable '" + name + "' of a " + construct
+                                + " construct " + reason + " is not supported yet",
+                                {vars[j]->base.loc},
                                 "only an integer, real, complex or logical scalar is supported here",
                                 diag::Level::Error, diag::Stage::ASRPass);
-                            return;
+                            return false;
                         }
                         continue;
                     }
-                    private_copies[sym] = b.Variable(current_scope,
-                        current_scope->get_unique_name(name + "_simd_private"),
+                    ASR::expr_t* copy = b.Variable(current_scope,
+                        current_scope->get_unique_name(name + "_" + construct + "_private"),
                         type, ASR::intentType::Local);
+                    private_copies[sym] = copy;
+                    if (first_private) {
+                        copy_in.push_back(b.Assignment(copy, b.Var(sym)));
+                    }
                 }
+            }
+            return true;
+        }
+
+        // The iterations of a SIMD loop may run concurrently in SIMD lanes of
+        // one thread. Running them one after another, in order, is one way to
+        // do that: a reduction then accumulates directly into its variable,
+        // and the loop variable ends as a sequential loop leaves it. A
+        // private scalar still gets storage of its own (see
+        // make_private_scalar_copies). A private variable of another type
+        // keeps using the original, which is local to the thread, except for
+        // a dummy argument of a procedure called from a parallel region: the
+        // actual argument may be shared, which the pass cannot see.
+        void visit_OMPSimd(const ASR::OMPRegion_t &x) {
+            nested_lowered_body = {};
+            Vec<ASR::stmt_t*> simd_body;
+            simd_body.reserve(al, x.n_body);
+            visit_OMPBody(&x, simd_body);
+            if (failed()) return;
+
+            std::map<ASR::symbol_t*, ASR::expr_t*> private_copies;
+            std::vector<ASR::stmt_t*> copy_in;
+            if (!make_private_scalar_copies(x, "simd", {}, true,
+                    private_copies, copy_in)) {
+                return;
             }
             if (!private_copies.empty()) {
                 AssociateVarResolverVisitor private_copy_replacer(al, private_copies);
                 for (size_t i = 0; i < simd_body.size(); i++) {
                     private_copy_replacer.visit_stmt(*simd_body[i]);
                 }
+            }
+            for (ASR::stmt_t* stmt : copy_in) {
+                nested_lowered_body.push_back(stmt);
             }
             for (size_t i = 0; i < simd_body.size(); i++) {
                 nested_lowered_body.push_back(simd_body[i]);
