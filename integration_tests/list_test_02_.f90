@@ -7,7 +7,7 @@ contains
       integer, intent(in) :: size
       type(_lfortran_list(character(len=:))) :: a
       integer :: i
-      character(len=:), allocatable :: str_tmp
+      character(len=16) :: str_tmp
 
       a = _lfortran_list_constant("0_str", "1_str")
 
@@ -23,7 +23,7 @@ contains
       type(_lfortran_list(character(len=:))) :: a, b
       character(len=:), allocatable :: string
       integer :: i
-      character(len=:), allocatable :: str_tmp
+      character(len=16) :: str_tmp
 
       string = "string_"
       b = _lfortran_list_constant(string, string)
@@ -61,7 +61,8 @@ contains
    subroutine test_list_02()
       type(_lfortran_list(character(len=:))) :: x, y
       integer :: i
-      character(len=:), allocatable :: str_tmp, s
+      character(len=16) :: str_tmp
+      character(len=:), allocatable :: s
 
       x = _lfortran_list_constant("1", "2")
 
