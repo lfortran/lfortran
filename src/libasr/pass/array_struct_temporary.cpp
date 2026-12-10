@@ -1527,7 +1527,21 @@ bool set_allocation_size(
             ASR::ttype_t* bc_source_elem = ASRUtils::extract_type(bc_source_type);
             ASR::ttype_t* bc_result_elem = ASRUtils::extract_type(bit_cast->m_type);
             int64_t source_elem_bytes = ASRUtils::get_type_byte_size(bc_source_elem);
+            if (ASR::is_a<ASR::StructType_t>(*bc_source_elem)) {
+                int64_t struct_bytes =
+                    ASRUtils::get_struct_expr_byte_size(bit_cast->m_source);
+                if (struct_bytes > 0) {
+                    source_elem_bytes = struct_bytes;
+                }
+            }
             int64_t result_elem_bytes = ASRUtils::get_type_byte_size(bc_result_elem);
+            if (ASR::is_a<ASR::StructType_t>(*bc_result_elem)) {
+                int64_t struct_bytes =
+                    ASRUtils::get_struct_expr_byte_size(bit_cast->m_mold);
+                if (struct_bytes > 0) {
+                    result_elem_bytes = struct_bytes;
+                }
+            }
             ASR::expr_t* source_elem_bytes_expr = nullptr;
             if (source_elem_bytes >= 0) {
                 source_elem_bytes_expr = b.i32(source_elem_bytes);
@@ -1568,17 +1582,37 @@ bool set_allocation_size(
                     result_minus_one), result_elem_bytes_expr);
                 allocate_dims.push_back(al, allocate_dim);
             } else {
-                size_t mold_dims = ASRUtils::extract_n_dims_from_ttype(bit_cast->m_type);
+                ASR::dimension_t* bc_dims = nullptr;
+                size_t mold_dims = ASRUtils::extract_dimensions_from_ttype(
+                    bit_cast->m_type, bc_dims);
                 if (mold_dims != 0) {
-                    ASR::ttype_t* source_type = ASRUtils::expr_type(bit_cast->m_source);
-                    ASR::ttype_t* mold_type = ASRUtils::expr_type(bit_cast->m_mold);
-                    int source_kind = ASRUtils::extract_kind_from_ttype_t(source_type);
-                    int mold_kind = ASRUtils::extract_kind_from_ttype_t(mold_type);
-                    int source_bits = source_kind * 8;
-                    int mold_elem_bits = mold_kind * 8;
-                    int n_elems = (source_bits + mold_elem_bits - 1) / mold_elem_bits;
-                    allocate_dim.m_length = b.i32(n_elems);
-                    allocate_dims.push_back(al, allocate_dim);
+                    if (bc_dims != nullptr && bc_dims[0].m_length != nullptr) {
+                        ASRUtils::ExprStmtDuplicator duplicator(al);
+                        allocate_dim.m_length = duplicator.duplicate_expr(bc_dims[0].m_length);
+                        allocate_dims.push_back(al, allocate_dim);
+                    } else {
+                        ASR::ttype_t* source_unwrapped =
+                            ASRUtils::type_get_past_allocatable_pointer(
+                                ASRUtils::expr_type(bit_cast->m_source));
+                        ASR::ttype_t* mold_type = ASRUtils::expr_type(bit_cast->m_mold);
+                        int64_t source_bytes =
+                            ASRUtils::get_type_byte_size(source_unwrapped);
+                        if (ASR::is_a<ASR::StructType_t>(*source_unwrapped)) {
+                            int64_t struct_bytes =
+                                ASRUtils::get_struct_expr_byte_size(bit_cast->m_source);
+                            if (struct_bytes > 0) {
+                                source_bytes = struct_bytes;
+                            }
+                        }
+                        int64_t mold_bytes = ASRUtils::get_type_byte_size(
+                            ASRUtils::extract_type(mold_type));
+                        if (source_bytes <= 0 || mold_bytes <= 0) {
+                            return false;
+                        }
+                        int64_t n_elems = (source_bytes + mold_bytes - 1) / mold_bytes;
+                        allocate_dim.m_length = b.i32(n_elems);
+                        allocate_dims.push_back(al, allocate_dim);
+                    }
                 }
             }
             if (ASRUtils::is_character(*bit_cast->m_type)) {
