@@ -65,6 +65,7 @@
 #include <libasr/codegen/asr_to_llvm.h>
 #include <libasr/pass/pass_manager.h>
 #include <libasr/pass/pass_utils.h>
+#include <libasr/pass/intent_out_deallocate.h>
 #include <libasr/exception.h>
 #include <libasr/asr_utils.h>
 #include <libasr/asr_goto_scopes.h>
@@ -10321,6 +10322,16 @@ public:
         if (ASR::is_a<ASR::StructType_t>(*asr_type)) {
             struct_type_t = struct_sym;
         } else {
+            return;
+        }
+        if (is_intent_out &&
+                ASRUtils::is_class_type(ASRUtils::extract_type(asr_type)) &&
+                struct_sym->m_symtab->get_symbol(intent_out_reset_binding_name) != nullptr) {
+            // A scalar polymorphic intent(out) dummy with a reset binding is
+            // finalized, cleaned up and default-initialized by that binding at
+            // the start of the procedure body; initializing its declared-type
+            // components here would overwrite values before the dynamic type's
+            // finalizer runs.
             return;
         }
         bool struct_has_finalizer = false;
