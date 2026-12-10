@@ -1,0 +1,1 @@
+tests/warnings/short_format_warn1.F90:1-1:1-15: warning: #warning hello
