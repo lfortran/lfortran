@@ -392,6 +392,7 @@ void yyerror(YYLTYPE *yyloc, LCompilers::LFortran::Parser &p,
 // Nonterminal tokens
 
 %type <ast> designator
+%type <ast> file_unit_expr
 %type <ast> signed_numeric_constant
 %type <ast> expr
 %type <ast> array_ctor_type_spec
@@ -2111,34 +2112,54 @@ inquire_statement
     | KW_INQUIRE "(" write_arg_list ")" { $$ = INQUIRE0($3, @$); }
     ;
 
+// Scalar integer expression for short-form REWIND, BACKSPACE, ENDFILE, and
+// FLUSH without parentheses (Fortran R1224/R1225/R1226/R1228). Excludes a
+// leading "(" (handled by the parenthesized specifier-list form) and leading
+// unary "+"/"-" (which would conflict with `expr` in `script_unit` when a
+// variable is named `rewind`, `backspace`, `endfile`, or `flush`). Mirrors
+// all binary operators of `expr` so Bison preserves Fortran operator
+// precedence identically to `expr`.
+file_unit_expr
+    : designator { $$ = $1; }
+    | TK_INTEGER { $$ = INTEGER($1, @$); }
+    | file_unit_expr "+" expr { $$ = ADD($1, $3, @$); }
+    | file_unit_expr "-" expr { $$ = SUB($1, $3, @$); }
+    | file_unit_expr "*" expr { $$ = MUL($1, $3, @$); }
+    | file_unit_expr "/" expr { $$ = DIV($1, $3, @$); }
+    | file_unit_expr "**" expr { $$ = POW($1, $3, @$); }
+    | file_unit_expr "//" expr { $$ = STRCONCAT($1, $3, @$); }
+    | file_unit_expr "==" expr { $$ = EQ($1, $3, @$); }
+    | file_unit_expr "/=" expr { $$ = NE($1, $3, @$); }
+    | file_unit_expr "<" expr { $$ = LT($1, $3, @$); }
+    | file_unit_expr "<=" expr { $$ = LE($1, $3, @$); }
+    | file_unit_expr ">" expr { $$ = GT($1, $3, @$); }
+    | file_unit_expr ">=" expr { $$ = GE($1, $3, @$); }
+    | file_unit_expr ".and." expr { $$ = AND($1, $3, @$); }
+    | file_unit_expr ".or." expr { $$ = OR($1, $3, @$); }
+    | file_unit_expr ".xor." expr { $$ = XOR($1, $3, @$); }
+    | file_unit_expr ".eqv." expr { $$ = EQV($1, $3, @$); }
+    | file_unit_expr ".neqv." expr { $$ = NEQV($1, $3, @$); }
+    | file_unit_expr TK_DEF_OP expr { $$ = DEFOP($1, $2, $3, @$); }
+    ;
+
 rewind_statement
     : KW_REWIND "(" write_arg_list ")" { $$ = REWIND($3, @$); }
-    | KW_REWIND id { $$ = REWIND2($2, @$); }
-    | KW_REWIND TK_INTEGER { $$ = REWIND2(INTEGER($2, @$), @$); }
-    | KW_REWIND id "(" fnarray_arg_list_opt ")" {
-            $$ =  REWIND2(FUNCCALLORARRAY($2, $4, @$), @$); }
+    | KW_REWIND file_unit_expr { $$ = REWIND2($2, @$); }
     ;
 
 backspace_statement
     : KW_BACKSPACE "(" write_arg_list ")" { $$ = BACKSPACE($3, @$); }
-    | KW_BACKSPACE id { $$ = BACKSPACE2($2, @$); }
-    | KW_BACKSPACE TK_INTEGER { $$ = BACKSPACE2(INTEGER($2, @$), @$); }
-    | KW_BACKSPACE id "(" fnarray_arg_list_opt ")" {
-            $$ =  BACKSPACE2(FUNCCALLORARRAY($2, $4, @$), @$); }
+    | KW_BACKSPACE file_unit_expr { $$ = BACKSPACE2($2, @$); }
     ;
 
 flush_statement
     : KW_FLUSH "(" write_arg_list ")" { $$ = FLUSH($3, @$); }
-    | KW_FLUSH id { $$ = FLUSH2($2, @$); }
-    | KW_FLUSH TK_INTEGER { $$ = FLUSH2(INTEGER($2, @$), @$); }
-    | KW_FLUSH id "(" fnarray_arg_list_opt ")" {
-            $$ =  FLUSH2(FUNCCALLORARRAY($2, $4, @$), @$); }
+    | KW_FLUSH file_unit_expr { $$ = FLUSH2($2, @$); }
     ;
 
 endfile_statement
     : end_file "(" write_arg_list ")" { $$ = ENDFILE($3, @$); }
-    | end_file id { $$ = ENDFILE2($2, @$); }
-    | end_file TK_INTEGER { $$ = ENDFILE2(INTEGER($2, @$), @$); }
+    | end_file file_unit_expr { $$ = ENDFILE2($2, @$); }
     ;
 
 end_file
