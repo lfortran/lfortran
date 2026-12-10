@@ -2366,6 +2366,18 @@ semantic error: access-spec for 'write(formatted)' was already specified
 5930 |     public :: write(formatted), write(unformatted)
      |               ~~~~~~~~~~~~~~~~ first given here
 
+semantic error: The symbol 'no_such_name' not found in the module 'ieee_arithmetic'
+    --> tests/errors/continue_compilation_1.f90:5945:46
+     |
+5945 |     use, intrinsic :: ieee_arithmetic, only: no_such_name  ! {Error} The symbol 'no_such_name' not found in the module 'ieee_arithmetic'
+     |                                              ^^^^^^^^^^^^ 
+
+semantic error: The symbol 'no_such_exc' not found in the module 'ieee_exceptions'
+    --> tests/errors/continue_compilation_1.f90:5946:46
+     |
+5946 |     use, intrinsic :: ieee_exceptions, only: no_such_exc  ! {Error} The symbol 'no_such_exc' not found in the module 'ieee_exceptions'
+     |                                              ^^^^^^^^^^^ 
+
 semantic error: Restriction type mismatch with provided function argument
     --> tests/errors/continue_compilation_1.f90:1832:33
      |

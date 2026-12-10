@@ -5939,3 +5939,10 @@ contains
         access_twice_add = x%i + y%i
     end function
 end module
+
+! Missing USE ONLY symbol from intrinsic IEEE modules names the module as written.
+module cc1_ieee_use_only
+    use, intrinsic :: ieee_arithmetic, only: no_such_name  ! {Error} The symbol 'no_such_name' not found in the module 'ieee_arithmetic'
+    use, intrinsic :: ieee_exceptions, only: no_such_exc  ! {Error} The symbol 'no_such_exc' not found in the module 'ieee_exceptions'
+    implicit none
+end module cc1_ieee_use_only

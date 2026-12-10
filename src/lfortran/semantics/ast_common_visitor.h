@@ -34358,7 +34358,9 @@ public:
     }
 
     void import_use_symbols(ASR::Module_t *m, const AST::Use_t &x) {
-        std::string msym = to_lower(x.m_module);
+        // Diagnostics name the module as written in the USE statement.
+        std::string written = to_lower(x.m_module);
+        std::string msym = written;
         if (msym == "ieee_arithmetic" || msym == "ieee_exceptions") {
             msym = "lfortran_intrinsic_" + msym;
         }
@@ -34440,7 +34442,7 @@ public:
                 } else {
                     local_sym = remote_sym;
                 }
-                import_symbols_util(m, msym, remote_sym, local_sym,
+                import_symbols_util(m, written, remote_sym, local_sym,
                                     to_be_imported_with_renaming, x.m_symbols[i]->base.loc);
                 symbols_already_imported_with_renaming.push_back(remote_sym);
             }
@@ -34454,7 +34456,7 @@ public:
                 std::string local_sym = to_be_imported_with_renaming.front().second;
                 to_be_imported_with_renaming.pop();
                 if( current_scope->resolve_symbol(local_sym) == nullptr ) {
-                    import_symbols_util(m, msym, remote_sym, local_sym,
+                    import_symbols_util(m, written, remote_sym, local_sym,
                                         to_be_imported_with_renaming, x.base.base.loc);
                     symbols_already_imported_with_renaming.push_back(remote_sym);
                 }
@@ -34551,7 +34553,7 @@ public:
                     remote_sym = to_lower(remote_sym);
                     local_sym = remote_sym;
                 }
-                import_symbols_util(m, msym, remote_sym, local_sym,
+                import_symbols_util(m, written, remote_sym, local_sym,
                                     to_be_imported_later, x.m_symbols[i]->base.loc);
             }
 
@@ -34565,7 +34567,7 @@ public:
                 std::string local_sym = to_be_imported_later.front().second;
                 to_be_imported_later.pop();
                 if( current_scope->resolve_symbol(local_sym) == nullptr ) {
-                    import_symbols_util(m, msym, remote_sym, local_sym,
+                    import_symbols_util(m, written, remote_sym, local_sym,
                                         to_be_imported_later, x.base.base.loc);
                 }
             }
