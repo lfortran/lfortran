@@ -2187,6 +2187,7 @@ public:
         {"getcwd", IntrinsicSignature({"c", "status"}, 1, 2)},
         {"getpid", IntrinsicSignature({}, 0, 0)},
         {"chdir", IntrinsicSignature({"name", "status"}, 1, 2)},
+        {"etime", IntrinsicSignature({"values", "time"}, 2, 2)},
         {"system_clock", IntrinsicSignature({"count", "count_rate", "count_max"}, 0, 3)},
         {"cpu_time", IntrinsicSignature({"time"}, 1, 1)},
         {"date_and_time", IntrinsicSignature({"date", "time", "zone", "values"}, 0, 4)},
@@ -25622,6 +25623,9 @@ public:
                 } else if (var_name == "getpid") {
                     std::vector<std::string> kwarg_names = {};
                     handle_intrinsic_node_args(x, args, kwarg_names, 0, 0, var_name);
+                } else if (var_name == "etime") {
+                    std::vector<std::string> kwarg_names = {"values"};
+                    handle_intrinsic_node_args(x, args, kwarg_names, 1, 1, var_name);
                 } else {
                     args.reserve(al, 1);
                     for( size_t i = 0; i < x.n_args; i++ ) {
@@ -25648,6 +25652,11 @@ public:
                             "`getpid` is a non-standard extension for legacy codes",
                             { x.base.base.loc }, "GNU extension");
                     }
+                    current_function_deterministic = false;
+                    current_function_side_effect_free = false;
+                } else if (var_name == "etime") {
+                    if (!tmp) throw SemanticAbort();
+                    warn_etime_extension(x.base.base.loc);
                     current_function_deterministic = false;
                     current_function_side_effect_free = false;
                 }
@@ -25835,6 +25844,13 @@ public:
             "`chdir` is a GNU extension",
             {loc},
             "standard Fortran has no chdir intrinsic; call the platform function through a bind(c) interface");
+    }
+
+    void warn_etime_extension(const Location& loc) {
+        diag.semantic_warning_label(
+            "`etime` is a GNU extension",
+            {loc},
+            "standard Fortran has no etime intrinsic; use the standard `cpu_time` intrinsic instead");
     }
 
     ASR::asr_t* create_SizeOf(const AST::FuncCallOrArray_t& x) {

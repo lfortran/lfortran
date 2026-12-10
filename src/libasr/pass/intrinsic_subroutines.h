@@ -44,6 +44,7 @@ enum class IntrinsicImpureSubroutines : int64_t {
     GetCwd,
     Pause,
     Chdir,
+    Etime,
     // ...
 };
 
@@ -60,27 +61,6 @@ typedef ASR::asr_t* (*create_intrinsic_subroutine)(
 typedef void (*verify_subroutine)(
     const ASR::IntrinsicImpureSubroutine_t&,
     diag::Diagnostics&);
-
-// The type of a dummy for a rank 1 array argument that is accessed element
-// by element from index 1: assumed shape, or assumed size for an assumed-size
-// actual argument, which has no extent to describe it with.
-static inline ASR::ttype_t* elementwise_array_dummy_type(Allocator& al,
-        const Location& loc, ASR::ttype_t* t) {
-    t = ASRUtils::type_get_past_allocatable_pointer(t);
-    if (ASRUtils::extract_physical_type(t) !=
-            ASR::array_physical_typeType::UnboundedPointerArray) {
-        return ASRUtils::duplicate_type_with_empty_dims(al, t);
-    }
-    Vec<ASR::dimension_t> dims; dims.reserve(al, 1);
-    ASR::dimension_t dim;
-    dim.loc = loc;
-    dim.m_start = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, 1,
-        ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4))));
-    dim.m_length = nullptr;
-    dims.push_back(al, dim);
-    return ASRUtils::duplicate_type(al, t, &dims,
-        ASR::array_physical_typeType::UnboundedPointerArray, true);
-}
 
 typedef ASR::expr_t* (*get_initial_value_sub)(Allocator&, ASR::ttype_t*);
 
@@ -142,6 +122,59 @@ namespace GetCwd {
     }
 
 } // namespace GetCwd
+
+namespace Etime {
+
+    static inline void verify_args(const ASR::IntrinsicImpureSubroutine_t& x,
+            diag::Diagnostics& diagnostics) {
+        require_impl(x.n_args == 2,
+            "etime requires two arguments", x.base.base.loc, diagnostics);
+        if (x.n_args > 0) {
+            require_impl(valid_values(x.m_args[0]),
+                "etime values argument must be a rank-1 real(4) output array of size at least 2",
+                x.base.base.loc, diagnostics);
+        }
+        if (x.n_args == 2) {
+            require_impl(valid_time(x.m_args[1]),
+                "etime time argument must be a scalar real(4) output variable",
+                x.base.base.loc, diagnostics);
+        }
+    }
+
+    static inline ASR::asr_t* create_EtimeSubroutine(Allocator& al, const Location& loc,
+            Vec<ASR::expr_t*>& args, diag::Diagnostics& diag) {
+        if (args.n != 2 || !valid_values(args[0])) {
+            append_error(diag, "etime values argument must be a rank-1 real(4) output array of size at least 2", loc);
+            return nullptr;
+        }
+        if (!valid_time(args[1])) {
+            append_error(diag, "etime time argument must be a scalar real(4) output variable", loc);
+            return nullptr;
+        }
+        return ASR::make_IntrinsicImpureSubroutine_t(al, loc,
+            static_cast<int64_t>(IntrinsicImpureSubroutines::Etime), args.p, args.n, 0);
+    }
+
+    static inline ASR::stmt_t* instantiate_EtimeSubroutine(Allocator& al, const Location& loc,
+            SymbolTable* scope, Vec<ASR::ttype_t*>& arg_types,
+            Vec<ASR::call_arg_t>& new_args, int64_t /*overload_id*/) {
+        declare_basic_variables("_lcompilers_etime_subroutine");
+        ASR::ttype_t* values_type = elementwise_array_dummy_type(al, loc, arg_types[0]);
+        fill_func_arg_sub("values", values_type, Out);
+        fill_func_arg_sub("time", real32, Out);
+        ASR::expr_t* user_time = declare("user_time", real32, Local);
+        ASR::expr_t* sys_time = declare("sys_time", real32, Local);
+        body.push_back(al, b.Assignment(args[1],
+            runtime_call(al, loc, fn_symtab, user_time, sys_time, dep)));
+        body.push_back(al, b.Assignment(b.ArrayItem_01(args[0], {b.i32(1)}), user_time));
+        body.push_back(al, b.Assignment(b.ArrayItem_01(args[0], {b.i32(2)}), sys_time));
+        ASR::symbol_t* subroutine = make_ASR_Function_t(fn_name, fn_symtab, dep, args,
+            body, nullptr, ASR::abiType::Source, ASR::deftypeType::Implementation, nullptr);
+        scope->add_symbol(fn_name, subroutine);
+        return b.SubroutineCall(subroutine, new_args);
+    }
+
+} // namespace Etime
 
 namespace Chdir {
 
