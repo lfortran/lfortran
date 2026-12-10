@@ -2701,6 +2701,7 @@ RUN(NAME parameter_38 LABELS gfortran llvm) # separate PARAMETER statement broad
 RUN(NAME fortuno_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 
 RUN(NAME modules_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc wasm fortran mlir)
+RUN(NAME module_directory_01 LABELS gfortran llvm fortran ISOLATE_MODULES)
 RUN(NAME modules_02 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc wasm)
 RUN(NAME modules_03 LABELS lean gfortran llvm)
 RUN(NAME modules_04 LABELS gfortran llvm)

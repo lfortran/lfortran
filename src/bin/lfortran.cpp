@@ -2044,6 +2044,9 @@ int compile_to_binary_fortran(const std::string &infile,
 
     std::string cmd = "gfortran -fno-backtrace -o " + quote_path(outfile)
         + " -c " + quote_path(in_file);
+    if (!compiler_options.po.mod_files_dir.empty()) {
+        cmd += " -J " + quote_path(compiler_options.po.mod_files_dir.string());
+    }
     int err = system(cmd.c_str());
     if (err) {
         std::cout << "The command '" + cmd + "' failed." << std::endl;
