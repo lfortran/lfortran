@@ -21150,17 +21150,39 @@ public:
         ASR::String_t* right_str = ASRUtils::get_string_type(x.m_right);
         bool is_kind_1 = (left_str->m_kind == 1) && (right_str->m_kind == 1);
         bool is_single_char = false;
-        { // Set `is_single_char` flag
+        bool is_equal_const_len = false;
+        int64_t equal_const_len = 0;
+        { // Set `is_single_char` and `is_equal_const_len` flags
             int64_t l_str_len, r_str_len;
             if( is_kind_1 &&
                 ASRUtils::is_value_constant(left_str->m_len, l_str_len) &&
                 ASRUtils::is_value_constant(right_str->m_len, r_str_len)){// Check + Fetch len
                 is_single_char = (l_str_len == 1) && (r_str_len == 1);
+                if (l_str_len == r_str_len) {
+                    is_equal_const_len = true;
+                    equal_const_len = l_str_len;
+                }
             }
         }
         if( is_single_char ) {
             left = llvm_utils->CreateLoad2(llvm::Type::getInt8Ty(context), left);
             right = llvm_utils->CreateLoad2(llvm::Type::getInt8Ty(context), right);
+        } else if (is_kind_1 && compiler_options.po.fast && is_equal_const_len) {
+            if (equal_const_len <= 0) {
+                tmp = llvm::ConstantInt::get(llvm_utils->i32, 0);
+            } else {
+                llvm::Type *size_t_ty = module->getDataLayout().getIntPtrType(context);
+                llvm::Function *memcmp_fn = LLVM::get_or_declare_function(
+                    *module, "memcmp", llvm_utils->i32,
+                    {character_type, character_type, size_t_ty});
+                memcmp_fn->setOnlyReadsMemory();
+                memcmp_fn->setDoesNotThrow();
+#if LLVM_VERSION_MAJOR >= 9
+                memcmp_fn->addFnAttr(llvm::Attribute::WillReturn);
+#endif
+                llvm::Value *len_val = llvm::ConstantInt::get(size_t_ty, equal_const_len);
+                tmp = builder->CreateCall(memcmp_fn, {left, right, len_val});
+            }
         } else if (is_kind_1 && compiler_options.po.fast) {
             llvm::Function *fn = builder->GetInsertBlock()->getParent();
             llvm::BasicBlock *first_byte_bb = llvm::BasicBlock::Create(
