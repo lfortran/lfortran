@@ -9135,6 +9135,8 @@ RUN(NAME array_broadcast_02 LABELS gfortran llvm cpp)
 
 RUN(NAME intrinsics_nearest_inf_01 LABELS gfortran llvm NO_FAST_MATH)
 
+RUN(NAME pointer_component_array_section_01 LABELS gfortran llvm)
+
 if (LFORTRAN_SMOKE)
     get_property(smoke_tests DIRECTORY PROPERTY TESTS)
     list(LENGTH smoke_tests smoke_count)
