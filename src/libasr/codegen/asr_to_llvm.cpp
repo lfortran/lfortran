@@ -18915,7 +18915,9 @@ public:
         if(ASRUtils::is_string_only(value_type)){
             ptr_loads = 0;
         } else if(ASRUtils::is_array(value_type)){
-            ptr_loads = 1;
+            // visit_expr_wrapper loads a class(*) allocatable or pointer once more.
+            ptr_loads = !(ASRUtils::is_unlimited_polymorphic_type(value_type) &&
+                LLVM::is_llvm_pointer(*value_type));
         } else {
             ptr_loads = 2;
         }
