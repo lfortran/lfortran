@@ -10,6 +10,7 @@
 #include <libasr/pass/replace_openmp.h>
 #include <libasr/pass/function_result_scope.h>
 #include <libasr/pass/nested_vars.h>
+#include <libasr/pass/intrinsic_function_registry.h>
 
 #include <algorithm>
 #include <unordered_map>
@@ -1229,6 +1230,10 @@ class InvolvedSymbolsCollector:
         }
         // Variables listed in a private or firstprivate clause
         std::set<std::string> private_clause_vars;
+        // Shared allocatable variables passed via Reference_t + BindReference
+        // and bound as HostAssociated in the outlined body, preserving their
+        // Allocatable type and propagating allocations/deallocations back.
+        std::set<std::string> reference_allocatables;
         // Named constants used in the region. They are not data passed to
         // the region; its procedure declares them with their values.
         std::map<std::string, ASR::symbol_t*> named_constants;
@@ -1575,6 +1580,45 @@ class ParallelRegionVisitor :
         ASR::expr_t* tdata_expr_copy;
         ASR::symbol_t* thread_data_sym_copy;
         OpenMPOutlineState program_procedure_copies;
+        // BindReference statements for thread_data frames declared in each scope,
+        // prepended to the start of that scope's body so every frame member is
+        // bound before any branch, loop, or use of the frame.
+        std::map<SymbolTable*, std::vector<ASR::stmt_t*>> scope_frame_bindings;
+
+        void prepend_frame_bindings(SymbolTable* scope, ASR::stmt_t**& m_body, size_t& n_body) {
+            auto it = scope_frame_bindings.find(scope);
+            if (it == scope_frame_bindings.end() || it->second.empty()) {
+                return;
+            }
+            Vec<ASR::stmt_t*> new_body;
+            new_body.reserve(al, it->second.size() + n_body);
+            for (ASR::stmt_t* stmt : it->second) {
+                new_body.push_back(al, stmt);
+            }
+            for (size_t i = 0; i < n_body; i++) {
+                new_body.push_back(al, m_body[i]);
+            }
+            m_body = new_body.p;
+            n_body = new_body.size();
+            scope_frame_bindings.erase(it);
+        }
+
+        void prepend_frame_bindings(SymbolTable* scope, Vec<ASR::stmt_t*>& fn_body) {
+            auto it = scope_frame_bindings.find(scope);
+            if (it == scope_frame_bindings.end() || it->second.empty()) {
+                return;
+            }
+            Vec<ASR::stmt_t*> new_body;
+            new_body.reserve(al, it->second.size() + fn_body.size());
+            for (ASR::stmt_t* stmt : it->second) {
+                new_body.push_back(al, stmt);
+            }
+            for (size_t i = 0; i < fn_body.size(); i++) {
+                new_body.push_back(al, fn_body[i]);
+            }
+            fn_body = new_body;
+            scope_frame_bindings.erase(it);
+        }
     public:
         ParallelRegionVisitor(Allocator& al_, PassOptions pass_options_) :
         al(al_), remove_original_statement(false), pass_options(pass_options_),
@@ -2200,7 +2244,8 @@ class ParallelRegionVisitor :
         }
 
         bool check_is_argument(SymbolTable *current_scope, std::string arg_name) {
-            if (ASR::is_a<ASR::symbol_t>(*current_scope->asr_owner) &&
+            if (current_scope->asr_owner != nullptr &&
+                ASR::is_a<ASR::symbol_t>(*current_scope->asr_owner) &&
                 ASR::is_a<ASR::Function_t>(*ASR::down_cast<ASR::symbol_t>(current_scope->asr_owner)) ) {
                 ASR::Function_t* func = ASR::down_cast<ASR::Function_t>(ASR::down_cast<ASR::symbol_t>(current_scope->asr_owner));
                 for (size_t i = 0; i < func->n_args; i++) {
@@ -2232,6 +2277,7 @@ class ParallelRegionVisitor :
             }
 
             transform_stmts(xx.m_body, xx.n_body);
+            prepend_frame_bindings(xx.m_symtab, xx.m_body, xx.n_body);
             current_scope = current_scope_copy;
         }
 
@@ -2246,6 +2292,7 @@ class ParallelRegionVisitor :
             }
 
             transform_stmts(xx.m_body, xx.n_body);
+            prepend_frame_bindings(xx.m_symtab, xx.m_body, xx.n_body);
             current_scope = current_scope_copy;
         }
 
@@ -2258,6 +2305,9 @@ class ParallelRegionVisitor :
             SymbolTable* saved_scope = current_scope;
             current_scope = block->m_symtab;
             transform_stmts(block->m_body, block->n_body);
+            if (!failed()) {
+                prepend_frame_bindings(block->m_symtab, block->m_body, block->n_body);
+            }
             current_scope = saved_scope;
         }
 
@@ -2496,15 +2546,28 @@ class ParallelRegionVisitor :
             }
         }
 
+        ASR::expr_t* make_allocated_check(const Location& loc, ASR::expr_t* var_expr) {
+            Vec<ASR::expr_t*> args;
+            args.reserve(al, 1);
+            args.push_back(al, var_expr);
+            return ASRUtils::EXPR(ASR::make_IntrinsicImpureFunction_t(
+                al, loc,
+                static_cast<int64_t>(ASRUtils::IntrinsicImpureFunctions::Allocated),
+                args.p, args.n, 0,
+                ASRUtils::TYPE(ASR::make_Logical_t(al, loc, 4)), nullptr));
+        }
+
         // Frees the storage of the private arrays of the outlined function
         // whose scope is current_scope, at the end of its body
         void deallocate_private_arrays(const Location& loc, InvolvedSymbolsCollector* c, Vec<ASR::stmt_t*>& body) {
             ASRUtils::ASRBuilder b(al, loc);
             for (auto& it: c->private_arrays) {
                 ASR::expr_t* private_array = b.Var(current_scope->get_symbol(it.first));
-                ASR::expr_t* is_associated = ASRUtils::EXPR(ASR::make_PointerAssociated_t(al, loc,
-                    private_array, nullptr, ASRUtils::TYPE(ASR::make_Logical_t(al, loc, 4)), nullptr));
-                body.push_back(al, b.If(is_associated, {b.Deallocate(private_array)}, {}));
+                ASR::expr_t* is_allocated = ASR::is_a<ASR::Allocatable_t>(*ASRUtils::expr_type(private_array))
+                    ? make_allocated_check(loc, private_array)
+                    : ASRUtils::EXPR(ASR::make_PointerAssociated_t(al, loc,
+                        private_array, nullptr, ASRUtils::TYPE(ASR::make_Logical_t(al, loc, 4)), nullptr));
+                body.push_back(al, b.If(is_allocated, {b.Deallocate(private_array)}, {}));
             }
             for (auto& it: c->private_strings) {
                 ASR::expr_t* private_str = b.Var(current_scope->get_symbol(it.first));
@@ -2654,6 +2717,181 @@ class ParallelRegionVisitor :
             return true;
         }
 
+        bool can_pass_allocatable_by_reference(ASR::Variable_t* var) {
+            if (!ASR::is_a<ASR::Allocatable_t>(*var->m_type)) {
+                return false;
+            }
+            ASR::ttype_t* elem = ASRUtils::extract_type(var->m_type);
+            if (ASR::is_a<ASR::FunctionType_t>(*elem)) {
+                return false;
+            }
+            if (ASR::is_a<ASR::String_t>(*elem)) {
+                ASR::String_t* str = ASR::down_cast<ASR::String_t>(elem);
+                if (str->m_len != nullptr && ASRUtils::expr_value(str->m_len) == nullptr) {
+                    return false;
+                }
+            }
+            if (ASR::is_a<ASR::StructType_t>(*elem)) {
+                if (var->m_type_declaration == nullptr) {
+                    return false;
+                }
+                ASR::symbol_t* def = ASRUtils::symbol_get_past_external(var->m_type_declaration);
+                if (!ASR::is_a<ASR::Struct_t>(*def)) {
+                    return false;
+                }
+                if (!ASRUtils::is_unlimited_polymorphic_type(elem)) {
+                    SymbolTable* def_parent = ASRUtils::symbol_parent_symtab(def);
+                    if (def_parent == nullptr || def_parent->asr_owner == nullptr
+                            || !ASR::is_a<ASR::symbol_t>(*def_parent->asr_owner)
+                            || !ASR::is_a<ASR::Module_t>(*ASR::down_cast<ASR::symbol_t>(def_parent->asr_owner))) {
+                        return false;
+                    }
+                }
+            }
+            return true;
+        }
+
+        ASR::symbol_t* import_struct_to_scope(const Location& loc, SymbolTable* scope,
+                ASR::symbol_t* type_decl, SetChar* module_deps = nullptr,
+                std::set<std::string>* added_module_deps = nullptr) {
+            if (type_decl == nullptr) {
+                return nullptr;
+            }
+            ASR::symbol_t* def = ASRUtils::symbol_get_past_external(type_decl);
+            if (!ASR::is_a<ASR::Struct_t>(*def)) {
+                return nullptr;
+            }
+            SymbolTable* def_parent = ASRUtils::symbol_parent_symtab(def);
+            if (def_parent == nullptr || def_parent->asr_owner == nullptr
+                    || !ASR::is_a<ASR::symbol_t>(*def_parent->asr_owner)
+                    || !ASR::is_a<ASR::Module_t>(*ASR::down_cast<ASR::symbol_t>(def_parent->asr_owner))) {
+                return nullptr;
+            }
+            ASR::symbol_t* mod_sym = ASR::down_cast<ASR::symbol_t>(def_parent->asr_owner);
+            std::string mod_name = ASRUtils::symbol_name(mod_sym);
+            if (module_deps != nullptr && added_module_deps != nullptr) {
+                if (added_module_deps->insert(mod_name).second) {
+                    module_deps->push_back(al, s2c(al, mod_name));
+                }
+            }
+            std::string orig_name = ASRUtils::symbol_name(def);
+            std::string local_name = to_lower(orig_name);
+            ASR::symbol_t* existing = scope->get_symbol(local_name);
+            if (existing != nullptr && ASRUtils::symbol_get_past_external(existing) == def) {
+                return existing;
+            }
+            if (existing != nullptr) {
+                local_name = scope->get_unique_name(local_name);
+            }
+            ASR::symbol_t* ext = ASR::down_cast<ASR::symbol_t>(ASR::make_ExternalSymbol_t(
+                al, loc, scope, s2c(al, local_name), def, s2c(al, mod_name),
+                nullptr, 0, s2c(al, orig_name), ASR::accessType::Public));
+            scope->add_symbol(local_name, ext);
+            return ext;
+        }
+
+        void declare_host_associated_allocatable(const Location& loc, SymbolTable* scope,
+                ASR::symbol_t* thread_data_sym, ASR::expr_t* tdata_expr,
+                const std::string& name, ASR::expr_t* orig_var_expr) {
+            ASR::symbol_t* thread_data_ext_sym = ASRUtils::symbol_get_past_external(thread_data_sym);
+            SymbolTable* thread_data_symtab = ASRUtils::symbol_symtab(thread_data_ext_sym);
+            std::string sym_name = std::string(ASRUtils::symbol_name(thread_data_sym)) + "_" + name;
+            ASR::symbol_t* member_sym = thread_data_symtab->resolve_symbol(name);
+            LCOMPILERS_ASSERT(member_sym != nullptr && ASR::is_a<ASR::Variable_t>(*member_sym));
+            ASR::symbol_t* ext_member_sym = ASR::down_cast<ASR::symbol_t>(ASR::make_ExternalSymbol_t(
+                al, loc, scope, s2c(al, sym_name), member_sym, ASRUtils::symbol_name(thread_data_sym),
+                nullptr, 0, s2c(al, name), ASR::accessType::Public));
+            scope->add_symbol(sym_name, ext_member_sym);
+
+            ASR::Variable_t* member_var = ASR::down_cast<ASR::Variable_t>(member_sym);
+            ASRUtils::ExprStmtDuplicator duplicator(al);
+            ASR::ttype_t* referenced_type = duplicator.duplicate_ttype(
+                ASR::down_cast<ASR::Reference_t>(member_var->m_type)->m_type);
+            ASR::ttype_t* var_type = duplicator.duplicate_ttype(referenced_type);
+            ASR::expr_t* symbolic_value = ASRUtils::EXPR(ASR::make_StructInstanceMember_t(
+                al, loc, tdata_expr, ext_member_sym, referenced_type, nullptr));
+
+            ASR::symbol_t* type_decl = nullptr;
+            if (member_var->m_type_declaration != nullptr) {
+                type_decl = import_struct_to_scope(loc, scope, member_var->m_type_declaration);
+            }
+
+            bool target = false, is_volatile = false, is_asynchronous = false;
+            if (orig_var_expr != nullptr && ASR::is_a<ASR::Var_t>(*orig_var_expr)) {
+                ASR::symbol_t* orig_sym = ASRUtils::symbol_get_past_external(
+                    ASR::down_cast<ASR::Var_t>(orig_var_expr)->m_v);
+                if (ASR::is_a<ASR::Variable_t>(*orig_sym)) {
+                    ASR::Variable_t* orig_var = ASR::down_cast<ASR::Variable_t>(orig_sym);
+                    target = orig_var->m_target_attr;
+                    is_volatile = orig_var->m_is_volatile;
+                    is_asynchronous = orig_var->m_is_asynchronous;
+                }
+            }
+
+            ASR::symbol_t* var_sym = ASR::down_cast<ASR::symbol_t>(ASRUtils::make_Variable_t_util(
+                al, loc, scope, s2c(al, name), nullptr, 0, ASR::intentType::Local,
+                symbolic_value, nullptr, ASR::storage_typeType::HostAssociated,
+                var_type, type_decl, ASR::abiType::Source, ASR::accessType::Public,
+                ASR::presenceType::Required, false, target, false, nullptr,
+                is_volatile, is_asynchronous));
+            scope->add_symbol(name, var_sym);
+        }
+
+        // Wraps an outlined body taking `type(thread_data), intent(in) :: tdata`
+        // in a `bind(c)` entry taking `type(c_ptr), value :: data` for libgomp.
+        ASR::symbol_t* wrap_with_cptr_entry(const Location& loc, const std::string& base_name,
+                ASR::symbol_t* body_fn, const std::string& thread_data_module_name,
+                const std::string& data_root_name, std::vector<ASR::symbol_t*>& module_symbols) {
+            SymbolTable* global_scope = current_scope->parent;
+            SymbolTable* saved_scope = current_scope;
+            current_scope = al.make_new<SymbolTable>(global_scope);
+
+            std::string unsupported_sym_name = import_all(ASR::down_cast<ASR::Module_t>(module_symbols[0]));
+            LCOMPILERS_ASSERT(unsupported_sym_name == "");
+            ASR::symbol_t* mod_sym = create_module(loc, thread_data_module_name);
+            LCOMPILERS_ASSERT(mod_sym != nullptr && ASR::is_a<ASR::Module_t>(*mod_sym));
+            unsupported_sym_name = import_all(ASR::down_cast<ASR::Module_t>(mod_sym));
+            LCOMPILERS_ASSERT(unsupported_sym_name == "");
+
+            ASRUtils::ASRBuilder b(al, loc);
+            ASR::symbol_t* thread_data_sym = current_scope->get_symbol(
+                data_root_name + thread_data_module_name.substr(data_root_name.size() + 7));
+            ASR::expr_t* data_expr = b.Variable(current_scope,
+                current_scope->get_unique_name("__lcompilers_omp_data"),
+                ASRUtils::TYPE(ASR::make_CPtr_t(al, loc, ASR::cptr_kindType::CPtrUnspecified)),
+                ASR::intentType::InOut, nullptr, ASR::abiType::BindC, true);
+            ASR::expr_t* tdata_expr = b.Variable(current_scope,
+                current_scope->get_unique_name("__lcompilers_omp_tdata"),
+                ASRUtils::TYPE(ASR::make_Pointer_t(al, loc,
+                    ASRUtils::make_StructType_t_util(al, loc, thread_data_sym, true))),
+                ASR::intentType::Local, thread_data_sym, ASR::abiType::BindC);
+
+            Vec<ASR::stmt_t*> wrapper_body; wrapper_body.reserve(al, 2);
+            wrapper_body.push_back(al, b.CPtrToPointer(data_expr, tdata_expr));
+            Vec<ASR::call_arg_t> call_args; call_args.reserve(al, 1);
+            ASR::call_arg_t arg; arg.loc = loc; arg.m_value = tdata_expr;
+            call_args.push_back(al, arg);
+            wrapper_body.push_back(al, ASRUtils::STMT(ASR::make_SubroutineCall_t(
+                al, loc, body_fn, nullptr, call_args.p, call_args.n, nullptr, false)));
+
+            Vec<ASR::expr_t*> wrapper_args; wrapper_args.reserve(al, 1);
+            wrapper_args.push_back(al, data_expr);
+            Vec<char*> deps; deps.reserve(al, 1);
+            deps.push_back(al, s2c(al, ASRUtils::symbol_name(body_fn)));
+
+            std::string wrapper_name = global_scope->get_unique_name(base_name);
+            ASR::symbol_t* wrapper_fn = ASR::down_cast<ASR::symbol_t>(
+                ASRUtils::make_Function_t_util(al, loc, current_scope,
+                s2c(al, wrapper_name), deps.p, deps.n, wrapper_args.p, wrapper_args.n,
+                wrapper_body.p, wrapper_body.n, nullptr, ASR::abiType::BindC,
+                ASR::accessType::Public, ASR::deftypeType::Implementation,
+                nullptr, false, false, false, false, false, nullptr, 0,
+                false, false, false, nullptr));
+            global_scope->add_symbol(ASRUtils::symbol_name(wrapper_fn), wrapper_fn);
+            current_scope = saved_scope;
+            return wrapper_fn;
+        }
+
         /*
             share_descriptors: the region runs before the enclosing procedure continues, so
             a pointer member that refers to the enclosing procedure's descriptor stays valid.
@@ -2668,6 +2906,9 @@ class ParallelRegionVisitor :
             
             SetChar module_dependencies; module_dependencies.reserve(al, 1);
             module_dependencies.push_back(al, s2c(al, "iso_c_binding"));
+            std::set<std::string> added_module_deps = {"iso_c_binding"};
+            SetChar struct_dependencies; struct_dependencies.reserve(al, 0);
+            std::set<std::string> added_struct_deps;
             LCompilers::LocationManager lm;
             lm.file_ends.push_back(0);
             LCompilers::LocationManager::FileLocations file;
@@ -2699,8 +2940,16 @@ class ParallelRegionVisitor :
                 ASR::Variable_t* var = ASR::down_cast<ASR::Variable_t>(ASRUtils::symbol_get_past_external(current_scope_copy->resolve_symbol(it.first)));
                 bool is_shared = c->variable_accessibility[it.first] == ASR::omp_clauseType::OMPShared && !(var->m_storage == ASR::storage_typeType::Parameter);
 
+                bool is_reference_allocatable = share_descriptors
+                    && is_shared
+                    && !c->private_clause_vars.count(it.first)
+                    && c->private_arrays.count(it.first) == 0
+                    && can_pass_allocatable_by_reference(var);
                 bool noncontiguous = is_array && may_be_noncontiguous_array(current_scope_copy, it.first);
+                // A shared allocatable passed by reference already shares its
+                // descriptor, including allocations made inside the region.
                 bool is_shared_mutated_array = allow_shared_descriptor_arrays && share_descriptors
+                    && !is_reference_allocatable
                     && is_array && is_shared && c->private_arrays.count(it.first) == 0
                     && c->mutated_descriptor_arrays.count(it.first) != 0
                     && can_store_descriptor_in_thread_data(var->m_type);
@@ -2730,13 +2979,33 @@ class ParallelRegionVisitor :
                         : c->struct_references).insert(it.first);
                 }
                 // Arrays that may be non-contiguous keep their descriptor in a pointer member.
+                // Shared allocatables keep a Reference to the original variable/descriptor.
                 // Shared or non-constant-length scalar strings keep their descriptor in a
                 // deferred-length string pointer member so that both data and length are kept.
                 // Other arrays and shared/default variables use CPtr.
                 // For private variables, use original type
                 bool is_descriptor_string = is_descriptor_string_scalar(it.second.first)
                     && (is_shared || has_nonconstant_string_length(it.second.first));
-                if (shares_descriptor) {
+                ASR::symbol_t* type_decl = nullptr;
+                if (is_reference_allocatable) {
+                    c->reference_allocatables.insert(it.first);
+                    ASRUtils::ExprStmtDuplicator duplicator(al);
+                    ASR::ttype_t* dup_type = duplicator.duplicate_ttype(var->m_type);
+                    ASR::ttype_t* elem = ASRUtils::extract_type(dup_type);
+                    if (ASR::is_a<ASR::StructType_t>(*elem)) {
+                        if (ASRUtils::is_unlimited_polymorphic_type(elem)) {
+                            type_decl = outline_type_declaration(var->m_type_declaration, parent_scope);
+                        } else {
+                            type_decl = import_struct_to_scope(loc, parent_scope,
+                                var->m_type_declaration, &module_dependencies, &added_module_deps);
+                        }
+                        if (type_decl != nullptr
+                                && added_struct_deps.insert(ASRUtils::symbol_name(type_decl)).second) {
+                            struct_dependencies.push_back(al, s2c(al, ASRUtils::symbol_name(type_decl)));
+                        }
+                    }
+                    sym_type = ASRUtils::TYPE(ASR::make_Reference_t(al, loc, dup_type));
+                } else if (shares_descriptor) {
                     sym_type = descriptor_pointer_type(var->m_type);
                     c->descriptor_arrays.insert(it.first);
                 } else if (is_descriptor_string) {
@@ -2750,8 +3019,7 @@ class ParallelRegionVisitor :
                 }
 
                 // A procedure variable passed by value keeps its interface.
-                ASR::symbol_t* type_decl = nullptr;
-                if (!is_array && !is_shared && var->m_type_declaration &&
+                if (!is_reference_allocatable && !is_array && !is_shared && var->m_type_declaration &&
                         ASR::is_a<ASR::FunctionType_t>(*ASRUtils::type_get_past_pointer(sym_type))) {
                     type_decl = import_procedure_declaration(al, program_procedure_copies,
                         parent_scope,
@@ -2764,7 +3032,7 @@ class ParallelRegionVisitor :
                 b.VariableDeclaration(current_scope, it.first, sym_type, ASR::intentType::Local,
                     type_decl);
 
-                if (is_array && !shares_descriptor) {
+                if (is_array && !shares_descriptor && !is_reference_allocatable) {
                     // Add lbound and ubound variables for arrays
                     ASR::Array_t* arr_type = ASR::down_cast<ASR::Array_t>(ASRUtils::type_get_past_allocatable(ASRUtils::type_get_past_pointer(it.second.first)));
                     for (size_t i = 0; i < arr_type->n_dims; i++) {
@@ -2784,7 +3052,7 @@ class ParallelRegionVisitor :
             std::string thread_data_name = data_struct_name + suffix;
             
             ASR::symbol_t* thread_data_struct = ASR::down_cast<ASR::symbol_t>(ASR::make_Struct_t(al, loc,
-                current_scope, s2c(al, thread_data_name), nullptr, nullptr, 0, involved_symbols_set.p, involved_symbols_set.n, nullptr, 0, ASR::abiType::Source,
+                current_scope, s2c(al, thread_data_name), nullptr, struct_dependencies.p, struct_dependencies.n, involved_symbols_set.p, involved_symbols_set.n, nullptr, 0, ASR::abiType::Source,
                 ASR::accessType::Public, false, false, false, nullptr, 0, nullptr, nullptr, nullptr, 0, nullptr));
             ASR::ttype_t* struct_type = ASRUtils::make_StructType_t_util(al, loc, thread_data_struct, true);
             ASR::Struct_t* struct_ = ASR::down_cast<ASR::Struct_t>(thread_data_struct);
@@ -2811,6 +3079,9 @@ class ParallelRegionVisitor :
             SymbolTable* thread_data_symtab = ASRUtils::symbol_symtab(thread_data_ext_sym);
             std::map<std::string, std::pair<ASR::ttype_t*, ASR::expr_t*>> &involved_symbols = c->symbols;
             for (auto it: involved_symbols) {
+                if (c->reference_allocatables.count(it.first)) {
+                    continue;
+                }
                 std::string sym_name = std::string(ASRUtils::symbol_name(thread_data_sym)) + "_" + it.first;
                 ASR::symbol_t* sym = ASR::down_cast<ASR::symbol_t>(ASR::make_ExternalSymbol_t(al, loc,
                     current_scope, s2c(al, sym_name), thread_data_symtab->resolve_symbol(it.first), ASRUtils::symbol_name(thread_data_sym), nullptr, 0,
@@ -2867,6 +3138,9 @@ class ParallelRegionVisitor :
 
             // Process arrays and shared variables (both use CPtr approach)
             for (auto it: involved_symbols) {
+                if (c->reference_allocatables.count(it.first)) {
+                    continue;
+                }
                 std::string sym_name = std::string(ASRUtils::symbol_name(thread_data_sym)) + "_" + it.first;
                 ASR::symbol_t* sym = current_scope->get_symbol(sym_name);
 
@@ -2923,7 +3197,7 @@ class ParallelRegionVisitor :
                     body.push_back(al, b.If(is_associated, allocate_copy, {}));
                 } else if (is_array) {
                     // Handle arrays (existing logic)
-                    ASR::Array_t* array_type = ASR::down_cast<ASR::Array_t>(ASRUtils::type_get_past_pointer(sym_type));
+                    ASR::Array_t* array_type = ASR::down_cast<ASR::Array_t>(ASRUtils::type_get_past_allocatable_pointer(sym_type));
                     Vec<ASR::expr_t*> size_args; size_args.reserve(al, array_type->n_dims);
                     Vec<ASR::expr_t*> lbounds; lbounds.reserve(al, array_type->n_dims);
                     
@@ -2988,8 +3262,10 @@ class ParallelRegionVisitor :
                         ASR::symbol_t* declaration = involved_type_declaration(it.second.second);
                         if (failed()) return;
                         declaration = outline_type_declaration(declaration, current_scope);
+                        ASR::ttype_t* original_type = ASR::is_a<ASR::Pointer_t>(*sym_type)
+                            ? sym_type : descriptor_pointer_type(sym_type);
                         ASR::expr_t* original = b.Variable(current_scope,
-                            current_scope->get_unique_name("original_" + it.first), sym_type,
+                            current_scope->get_unique_name("original_" + it.first), original_type,
                             ASR::intentType::Local, declaration,
                             ASR::abiType::BindC);
                         allocate_copy.push_back(b.CPtrToPointer(original_data, original, shape, lbounds_constructor));
@@ -3043,6 +3319,9 @@ class ParallelRegionVisitor :
 
             // Process arrays first (existing logic with some modifications)
             for (auto it: involved_symbols) {
+                if (c->reference_allocatables.count(it.first)) {
+                    continue;
+                }
                 ASR::ttype_t* sym_type = it.second.first;
                 if (ASR::is_a<ASR::FunctionType_t>(*ASRUtils::type_get_past_pointer(sym_type))) {
                     continue;
@@ -3090,7 +3369,12 @@ class ParallelRegionVisitor :
                         ASRUtils::symbol_get_past_external(current_scope->resolve_symbol(it.first)));
                     array_variable->m_type = ASRUtils::duplicate_type(al, array_variable->m_type,
                         nullptr, array_type->m_physical_type, true);
-                    involved_symbols[it.first].first = array_pointer_type;
+                    if (ASR::is_a<ASR::Allocatable_t>(*sym_type) && c->private_arrays.count(it.first)) {
+                        ASRUtils::ExprStmtDuplicator duplicator(al);
+                        involved_symbols[it.first].first = duplicator.duplicate_ttype(sym_type);
+                    } else {
+                        involved_symbols[it.first].first = array_pointer_type;
+                    }
                     continue;
                 }
             }
@@ -3098,8 +3382,43 @@ class ParallelRegionVisitor :
             // Add external symbols to struct members
             ASR::symbol_t* thread_data_sym = thread_data_module.second;
             SymbolTable* thread_data_symtab = ASRUtils::symbol_symtab(thread_data_sym);
+
+            // Bind all Reference members first so the frame is fully bound
+            // before any other member of data_expr is accessed.
+            for (auto it: involved_symbols) {
+                if (!c->reference_allocatables.count(it.first)) {
+                    continue;
+                }
+                std::string sym_name = std::string(ASRUtils::symbol_name(thread_data_sym)) + "_" + it.first;
+                ASR::symbol_t* sym = ASR::down_cast<ASR::symbol_t>(ASR::make_ExternalSymbol_t(al, loc,
+                    current_scope, s2c(al, sym_name), thread_data_symtab->resolve_symbol(it.first), ASRUtils::symbol_name(thread_data_sym), nullptr, 0,
+                    s2c(al, it.first), ASR::accessType::Public));
+                current_scope->add_symbol(sym_name, sym);
+
+                ASR::Variable_t* member_var = ASR::down_cast<ASR::Variable_t>(
+                    ASRUtils::symbol_get_past_external(sym));
+                ASRUtils::ExprStmtDuplicator duplicator(al);
+                ASR::ttype_t* referenced_type = duplicator.duplicate_ttype(
+                    ASR::down_cast<ASR::Reference_t>(member_var->m_type)->m_type);
+                ASR::expr_t* member_ref = ASRUtils::EXPR(ASR::make_StructInstanceMember_t(
+                    al, loc, data_expr, sym, referenced_type, nullptr));
+                ASR::symbol_t* resolved_sym = current_scope->resolve_symbol(it.first);
+                ASR::expr_t* var_ref = nullptr;
+                if (ASR::is_a<ASR::Variable_t>(*resolved_sym) && ASRUtils::is_host_associated(
+                        *ASR::down_cast<ASR::Variable_t>(resolved_sym))) {
+                    var_ref = duplicator.duplicate_expr(
+                        ASR::down_cast<ASR::Variable_t>(resolved_sym)->m_symbolic_value);
+                } else {
+                    var_ref = b.Var(resolved_sym);
+                }
+                scope_frame_bindings[current_scope].push_back(ASRUtils::STMT(ASR::make_BindReference_t(
+                    al, loc, member_ref, var_ref)));
+            }
             
             for (auto it: involved_symbols) {
+                if (c->reference_allocatables.count(it.first)) {
+                    continue;
+                }
                 std::string sym_name = std::string(ASRUtils::symbol_name(thread_data_sym)) + "_" + it.first;
                 ASR::symbol_t* sym = ASR::down_cast<ASR::symbol_t>(ASR::make_ExternalSymbol_t(al, loc,
                     current_scope, s2c(al, sym_name), thread_data_symtab->resolve_symbol(it.first), ASRUtils::symbol_name(thread_data_sym), nullptr, 0,
@@ -3142,26 +3461,29 @@ class ParallelRegionVisitor :
                         continue;
                     }
                     ASR::expr_t* array_var = array_ref;
+                    ASR::ttype_t* ptr_type = ASR::is_a<ASR::Pointer_t>(*sym_type)
+                        ? sym_type : descriptor_pointer_type(sym_type);
                     if (!ASR::is_a<ASR::Pointer_t>(*ASRUtils::expr_type(array_var))) {
                         // non-pointer arrays keep their type in the enclosing scope; take their address
                         array_var = ASRUtils::EXPR(ASR::make_GetPointer_t(al, loc, array_var,
-                            sym_type, nullptr));
+                            ptr_type, nullptr));
                     }
-                    nested_lowered_body.push_back(b.Assignment(
+                    std::vector<ASR::stmt_t*> pack_stmts;
+                    pack_stmts.push_back(b.Assignment(
                         ASRUtils::EXPR(ASR::make_StructInstanceMember_t(al, loc, data_expr,
                         sym, ASRUtils::symbol_type(sym), nullptr)),
                         b.PointerToCPtr(array_var, ASRUtils::symbol_type(sym))
                     ));
                     
                     // Add sym, assignment for Ubound and Lbound
-                    ASR::Array_t *array_type = ASR::down_cast<ASR::Array_t>(ASRUtils::type_get_past_pointer(sym_type));
+                    ASR::Array_t *array_type = ASR::down_cast<ASR::Array_t>(ASRUtils::type_get_past_allocatable_pointer(sym_type));
                     for (size_t i = 0; i < array_type->n_dims; i++) {
                         std::string lbound_name = std::string(ASRUtils::symbol_name(thread_data_sym)) + "_" + "lbound_" + it.first + "_" + std::to_string(i);
                         ASR::symbol_t* lbound_sym = ASR::down_cast<ASR::symbol_t>(ASR::make_ExternalSymbol_t(al, loc,
                             current_scope, s2c(al, lbound_name), thread_data_symtab->resolve_symbol("lbound_" + it.first + "_" + std::to_string(i)), ASRUtils::symbol_name(thread_data_sym), nullptr, 0,
                             s2c(al, "lbound_" + it.first + "_" + std::to_string(i)), ASR::accessType::Public));
                             current_scope->add_symbol(lbound_name, lbound_sym);
-                        nested_lowered_body.push_back(b.Assignment(
+                        pack_stmts.push_back(b.Assignment(
                             ASRUtils::EXPR(ASR::make_StructInstanceMember_t(al, loc, data_expr,
                             lbound_sym, ASRUtils::symbol_type(lbound_sym), nullptr)),
                             b.ArrayLBound(array_ref, i+1)
@@ -3172,17 +3494,29 @@ class ParallelRegionVisitor :
                             current_scope, s2c(al, ubound_name), thread_data_symtab->resolve_symbol("ubound_" + it.first + "_" + std::to_string(i)), ASRUtils::symbol_name(thread_data_sym), nullptr, 0,
                             s2c(al, "ubound_" + it.first + "_" + std::to_string(i)), ASR::accessType::Public));
                         current_scope->add_symbol(ubound_name, ubound_sym);
-                        nested_lowered_body.push_back(b.Assignment(
+                        pack_stmts.push_back(b.Assignment(
                             ASRUtils::EXPR(ASR::make_StructInstanceMember_t(al, loc, data_expr,
                             ubound_sym, ASRUtils::symbol_type(ubound_sym), nullptr)),
                             b.ArrayUBound(array_ref, i+1)
                         ));
                     }
+                    if (ASR::is_a<ASR::Allocatable_t>(*ASRUtils::expr_type(array_ref))) {
+                        ASR::stmt_t* set_null = b.Assignment(
+                            ASRUtils::EXPR(ASR::make_StructInstanceMember_t(al, loc, data_expr,
+                            sym, ASRUtils::symbol_type(sym), nullptr)),
+                            ASRUtils::EXPR(ASR::make_PointerNullConstant_t(
+                                al, loc, ASRUtils::symbol_type(sym), nullptr)));
+                        nested_lowered_body.push_back(b.If(make_allocated_check(loc, array_ref), pack_stmts, {set_null}));
+                    } else {
+                        for (ASR::stmt_t* s : pack_stmts) {
+                            nested_lowered_body.push_back(s);
+                        }
+                    }
                     if (c->contiguity_checked_arrays.count(it.first)) {
                         check_task_array_view(loc, it.first, array_ref,
                             ASRUtils::EXPR(ASR::make_StructInstanceMember_t(al, loc, data_expr,
                             sym, ASRUtils::symbol_type(sym), nullptr)),
-                            descriptor_pointer_type(sym_type));
+                            ptr_type);
                     }
                 } else if (is_shared || is_non_polymorphic_struct_pointer(sym_type)) {
                     // Handle shared non-array variables using pointer approach.
@@ -3414,26 +3748,36 @@ class ParallelRegionVisitor :
             ASRUtils::ASRBuilder b(al, loc);
             ASR::symbol_t* thread_data_sym = current_scope->get_symbol("thread_data" + thread_data_module_name.substr(18));
 
-            ASR::expr_t* data_expr = b.Variable(current_scope, current_scope->get_unique_name("__lcompilers_omp_data"), 
-                ASRUtils::TYPE(ASR::make_CPtr_t(al, loc, ASR::cptr_kindType::CPtrUnspecified)), ASR::intentType::InOut, nullptr, ASR::abiType::BindC, true);
-            
-            // create tdata variable: `type(thread_data), pointer :: tdata`
-            ASR::expr_t* tdata_expr = b.Variable(current_scope, current_scope->get_unique_name("__lcompilers_omp_tdata"), ASRUtils::TYPE(ASR::make_Pointer_t(al, loc, ASRUtils::make_StructType_t_util(al, loc, thread_data_sym, true))),
-                    ASR::intentType::Local, thread_data_sym, ASR::abiType::BindC);
-            LCOMPILERS_ASSERT(tdata_expr != nullptr);
+            bool has_ref_allocatables = !c->reference_allocatables.empty();
+            ASR::expr_t* tdata_expr = nullptr;
+            Vec<ASR::stmt_t*> fn_body; fn_body.reserve(al, x.n_body);
+            Vec<ASR::expr_t*> fn_args; fn_args.reserve(al, 1);
+            if (has_ref_allocatables) {
+                tdata_expr = b.Variable(current_scope, current_scope->get_unique_name("__lcompilers_omp_tdata"),
+                    ASRUtils::make_StructType_t_util(al, loc, thread_data_sym, true),
+                    ASR::intentType::In, thread_data_sym, ASR::abiType::Source);
+                LCOMPILERS_ASSERT(tdata_expr != nullptr);
+                fn_args.push_back(al, tdata_expr);
+            } else {
+                ASR::expr_t* data_expr = b.Variable(current_scope, current_scope->get_unique_name("__lcompilers_omp_data"),
+                    ASRUtils::TYPE(ASR::make_CPtr_t(al, loc, ASR::cptr_kindType::CPtrUnspecified)), ASR::intentType::InOut, nullptr, ASR::abiType::BindC, true);
+                // create tdata variable: `type(thread_data), pointer :: tdata`
+                tdata_expr = b.Variable(current_scope, current_scope->get_unique_name("__lcompilers_omp_tdata"), ASRUtils::TYPE(ASR::make_Pointer_t(al, loc, ASRUtils::make_StructType_t_util(al, loc, thread_data_sym, true))),
+                        ASR::intentType::Local, thread_data_sym, ASR::abiType::BindC);
+                LCOMPILERS_ASSERT(tdata_expr != nullptr);
+                fn_body.push_back(al, b.CPtrToPointer(data_expr, tdata_expr));
+                fn_args.push_back(al, data_expr);
+            }
             tdata_expr_copy = tdata_expr;
             thread_data_sym_copy = thread_data_sym;
-            
 
-            Vec<ASR::stmt_t*> fn_body; fn_body.reserve(al, x.n_body);
-            fn_body.push_back(al, b.CPtrToPointer(data_expr, tdata_expr));
-            
-            Vec<ASR::expr_t*> fn_args; fn_args.reserve(al, 1);
-            fn_args.push_back(al, data_expr);
-
-            
             // Declare involved variables with correct types
             for (auto it : involved_symbols) {
+                if (c->reference_allocatables.count(it.first)) {
+                    declare_host_associated_allocatable(loc, current_scope, thread_data_sym,
+                        tdata_expr, it.first, it.second.second);
+                    continue;
+                }
                 bool is_shared = c->variable_accessibility[it.first] == ASR::omp_clauseType::OMPShared
                     || c->passes_struct_address(it.first);
                 ASR::ttype_t* var_type = it.second.first;
@@ -3525,19 +3869,26 @@ class ParallelRegionVisitor :
                     sda_visitor.visit_stmt(*fn_body[i]);
                 }
             }
+            prepend_frame_bindings(current_scope, fn_body);
 
             // Create function
-            std::string fn_name = current_scope->parent->get_unique_name("lcompilers_parallel_func");
+            std::string fn_name = current_scope->parent->get_unique_name(
+                has_ref_allocatables ? "lcompilers_parallel_body" : "lcompilers_parallel_func");
             ASR::symbol_t* function = ASR::down_cast<ASR::symbol_t>(
                 ASRUtils::make_Function_t_util(al, loc, current_scope,
                 s2c(al, fn_name), nullptr, 0, fn_args.p, fn_args.n,
-                fn_body.p, fn_body.n, nullptr, ASR::abiType::BindC,
+                fn_body.p, fn_body.n, nullptr,
+                has_ref_allocatables ? ASR::abiType::Source : ASR::abiType::BindC,
                 ASR::accessType::Public, ASR::deftypeType::Implementation,
                 nullptr, false, false, false, false, false, nullptr, 0,
                 false, false, false, nullptr));
             
             clauses_heirarchial[nesting_lvl].clear();
             current_scope->parent->add_symbol(ASRUtils::symbol_name(function), function);
+            if (has_ref_allocatables) {
+                function = wrap_with_cptr_entry(loc, "lcompilers_parallel_func", function,
+                    thread_data_module_name, "thread_data", module_symbols);
+            }
             current_scope = current_scope_copy;
             thread_data_sym_copy = nullptr;
             tdata_expr_copy = nullptr;
@@ -3655,7 +4006,8 @@ class ParallelRegionVisitor :
                 ASR::symbol_t* actual_sym = current_scope->resolve_symbol(it.first);
                 ASR::Variable_t* local_var = ASR::down_cast<ASR::Variable_t>(
                     ASRUtils::symbol_get_past_external(actual_sym));
-                if ((local_var->m_intent == ASR::intentType::In && !ASRUtils::is_pointer(local_var->m_type))
+                if ((local_var->m_intent == ASR::intentType::In && !ASRUtils::is_pointer(local_var->m_type)
+                            && !ASRUtils::is_allocatable(local_var->m_type))
                         || local_var->m_storage == ASR::storage_typeType::Parameter) {
                     c.variable_accessibility[it.first] = ASR::omp_clauseType::OMPPrivate;
                 }
@@ -4690,6 +5042,7 @@ class ParallelRegionVisitor :
             visit_OMPBody(&x, fn_body);
             if (failed()) return nullptr;
             deallocate_private_arrays(loc, c, fn_body);
+            prepend_frame_bindings(current_scope, fn_body);
             
             // Create function
             std::string fn_name = current_scope->parent->get_unique_name("lcompilers_task_func");
@@ -5284,26 +5637,39 @@ class ParallelRegionVisitor :
             ASRUtils::ASRBuilder b(al, loc);
             ASR::symbol_t* thread_data_sym = current_scope->get_symbol("teams_thread_data" + thread_data_module_name.substr(24));
             
-            ASR::expr_t* data_expr = b.Variable(current_scope, current_scope->get_unique_name("__lcompilers_omp_data"), 
-                ASRUtils::TYPE(ASR::make_CPtr_t(al, loc, ASR::cptr_kindType::CPtrUnspecified)), ASR::intentType::InOut, nullptr, ASR::abiType::BindC, true);
-            
-            // Create tdata variable
-            ASR::expr_t* tdata_expr = b.Variable(current_scope, current_scope->get_unique_name("__lcompilers_omp_tdata"), 
-                ASRUtils::TYPE(ASR::make_Pointer_t(al, loc, 
-                    ASRUtils::make_StructType_t_util(al, loc, thread_data_sym, true))),
-                ASR::intentType::Local, thread_data_sym, ASR::abiType::BindC);
-            LCOMPILERS_ASSERT(tdata_expr != nullptr);
+            bool has_ref_allocatables = !c->reference_allocatables.empty();
+            ASR::expr_t* tdata_expr = nullptr;
+            Vec<ASR::stmt_t*> fn_body; fn_body.reserve(al, x.n_body);
+            Vec<ASR::expr_t*> fn_args; fn_args.reserve(al, 1);
+            if (has_ref_allocatables) {
+                tdata_expr = b.Variable(current_scope, current_scope->get_unique_name("__lcompilers_omp_tdata"),
+                    ASRUtils::make_StructType_t_util(al, loc, thread_data_sym, true),
+                    ASR::intentType::In, thread_data_sym, ASR::abiType::Source);
+                LCOMPILERS_ASSERT(tdata_expr != nullptr);
+                fn_args.push_back(al, tdata_expr);
+            } else {
+                ASR::expr_t* data_expr = b.Variable(current_scope, current_scope->get_unique_name("__lcompilers_omp_data"),
+                    ASRUtils::TYPE(ASR::make_CPtr_t(al, loc, ASR::cptr_kindType::CPtrUnspecified)), ASR::intentType::InOut, nullptr, ASR::abiType::BindC, true);
+
+                // Create tdata variable
+                tdata_expr = b.Variable(current_scope, current_scope->get_unique_name("__lcompilers_omp_tdata"),
+                    ASRUtils::TYPE(ASR::make_Pointer_t(al, loc,
+                        ASRUtils::make_StructType_t_util(al, loc, thread_data_sym, true))),
+                    ASR::intentType::Local, thread_data_sym, ASR::abiType::BindC);
+                LCOMPILERS_ASSERT(tdata_expr != nullptr);
+                fn_body.push_back(al, b.CPtrToPointer(data_expr, tdata_expr));
+                fn_args.push_back(al, data_expr);
+            }
             tdata_expr_copy = tdata_expr;
             thread_data_sym_copy = thread_data_sym;
             
-            Vec<ASR::stmt_t*> fn_body; fn_body.reserve(al, x.n_body);
-            fn_body.push_back(al, b.CPtrToPointer(data_expr, tdata_expr));
-            
-            Vec<ASR::expr_t*> fn_args; fn_args.reserve(al, 1);
-            fn_args.push_back(al, data_expr);
-            
             // Declare involved variables
             for (auto it : involved_symbols) {
+                if (c->reference_allocatables.count(it.first)) {
+                    declare_host_associated_allocatable(loc, current_scope, thread_data_sym,
+                        tdata_expr, it.first, it.second.second);
+                    continue;
+                }
                 bool is_shared = c->variable_accessibility[it.first] == ASR::omp_clauseType::OMPShared
                     || c->passes_struct_address(it.first);
                 ASR::ttype_t* var_type = it.second.first;
@@ -5384,17 +5750,24 @@ class ParallelRegionVisitor :
             nested_lowered_body = body_copy;
             reduction_variables=reduction_vars_copy;
             deallocate_private_arrays(x.base.base.loc, c, fn_body);
+            prepend_frame_bindings(current_scope, fn_body);
             // Create function
-            std::string fn_name = current_scope->parent->get_unique_name("lcompilers_teams_func");
+            std::string fn_name = current_scope->parent->get_unique_name(
+                has_ref_allocatables ? "lcompilers_teams_body" : "lcompilers_teams_func");
             ASR::symbol_t* function = ASR::down_cast<ASR::symbol_t>(
                 ASRUtils::make_Function_t_util(al, loc, current_scope,
                 s2c(al, fn_name), nullptr, 0, fn_args.p, fn_args.n,
-                fn_body.p, fn_body.n, nullptr, ASR::abiType::BindC,
+                fn_body.p, fn_body.n, nullptr,
+                has_ref_allocatables ? ASR::abiType::Source : ASR::abiType::BindC,
                 ASR::accessType::Public, ASR::deftypeType::Implementation,
                 nullptr, false, false, false, false, false, nullptr, 0,
                 false, false, false, nullptr));
             
             current_scope->parent->add_symbol(ASRUtils::symbol_name(function), function);
+            if (has_ref_allocatables) {
+                function = wrap_with_cptr_entry(loc, "lcompilers_teams_func", function,
+                    thread_data_module_name, "teams_thread_data", module_symbols);
+            }
             current_scope = current_scope_copy;
             thread_data_sym_copy = nullptr;
             tdata_expr_copy = nullptr;
@@ -5433,7 +5806,8 @@ class ParallelRegionVisitor :
                 ASR::symbol_t* actual_sym = current_scope->resolve_symbol(it.first);
                 ASR::Variable_t* local_var = ASR::down_cast<ASR::Variable_t>(
                     ASRUtils::symbol_get_past_external(actual_sym));
-                if ((local_var->m_intent == ASR::intentType::In && !ASRUtils::is_pointer(local_var->m_type))
+                if ((local_var->m_intent == ASR::intentType::In && !ASRUtils::is_pointer(local_var->m_type)
+                            && !ASRUtils::is_allocatable(local_var->m_type))
                         || local_var->m_storage == ASR::storage_typeType::Parameter) {
                     c.variable_accessibility[it.first] = ASR::omp_clauseType::OMPPrivate;
                 }
