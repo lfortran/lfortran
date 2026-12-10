@@ -9410,7 +9410,7 @@ public:
         if (type->m_len_kind != ASR::string_length_kindType::ExpressionLength ||
                 !type->m_len) return nullptr;
         ASR::expr_t* length = ASRUtils::expr_value(type->m_len);
-        return length && ASR::is_a<ASR::IntegerConstant_t>(*length) ? type->m_len : nullptr;
+        return length && ASR::is_a<ASR::IntegerConstant_t>(*length) ? length : nullptr;
     }
 
     // Declares a variable with type inferred from the RHS value expression.

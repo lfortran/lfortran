@@ -9,3 +9,9 @@ semantic error: Variable 'y' is already declared; use `=` for assignment to exis
   |
 6 |     y := 10
   |     ^ already declared
+
+semantic error: type inference requires a constant character length for an array; use an explicit declaration
+  --> tests/errors/continue_compilation_walrus.f90:12:10
+   |
+12 |     b := a
+   |          ^ 
