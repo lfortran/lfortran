@@ -1187,15 +1187,24 @@ class ParallelRegionVisitor :
         }
 
         // `target = value` for a variable passed to a region by value. A
-        // procedure pointer is copied by pointer association.
+        // pointer is copied by pointer association.
         ASR::stmt_t* copy_value(ASR::expr_t* target, ASR::expr_t* value) {
             ASR::ttype_t* target_type = ASRUtils::expr_type(target);
-            if (ASRUtils::is_pointer(target_type) && ASR::is_a<ASR::FunctionType_t>(
-                    *ASRUtils::type_get_past_pointer(target_type))) {
+            if (ASRUtils::is_pointer(target_type)) {
                 return ASRUtils::STMT(ASR::make_Associate_t(al, target->base.loc,
                     target, value, ASR::pointer_bounds_formType::NoPointerBounds));
             }
             return ASRUtils::ASRBuilder(al, target->base.loc).Assignment(target, value);
+        }
+
+        // A non-array, non-polymorphic derived-type pointer is passed in a
+        // CPtr member because the thread data module imports no derived types.
+        static bool is_non_polymorphic_struct_pointer(ASR::ttype_t* type) {
+            if (ASRUtils::is_array(type) || !ASRUtils::is_pointer(type)) {
+                return false;
+            }
+            ASR::ttype_t* base = ASRUtils::type_get_past_pointer(type);
+            return ASR::is_a<ASR::StructType_t>(*base) && !ASRUtils::is_class_type(base);
         }
 
         // Declares the named constants used in region `x` in `current_scope`,
@@ -2183,7 +2192,8 @@ class ParallelRegionVisitor :
                 if (shares_descriptor) {
                     sym_type = descriptor_pointer_type(var->m_type);
                     c->descriptor_arrays.insert(it.first);
-                } else if (is_array || is_shared || is_struct) {
+                } else if (is_array || is_shared || is_struct
+                        || is_non_polymorphic_struct_pointer(it.second.first)) {
                     sym_type = b.CPtr();
                 } else {
                     sym_type = it.second.first;
@@ -2295,7 +2305,7 @@ class ParallelRegionVisitor :
                     continue;
                 }
                 // Handle private non-array variables (direct value assignment)
-                if (!is_array && !is_shared) {
+                if (!is_array && !is_shared && !is_non_polymorphic_struct_pointer(sym_type)) {
                     body.push_back(al, copy_value(
                         b.Var(current_scope->get_symbol(it.first)),
                         ASRUtils::EXPR(ASR::make_StructInstanceMember_t(al, loc, tdata_expr,
@@ -2429,8 +2439,9 @@ class ParallelRegionVisitor :
                     ASR::expr_t* is_allocated = ASRUtils::EXPR(ASR::make_PointerAssociated_t(al, loc,
                         original_data, nullptr, ASRUtils::TYPE(ASR::make_Logical_t(al, loc, 4)), nullptr));
                     body.push_back(al, b.If(is_allocated, allocate_copy, {}));
-                } else if (is_shared) {
-                    // Handle shared non-array variables using CPtr approach
+                } else if (is_shared || is_non_polymorphic_struct_pointer(sym_type)) {
+                    // Handle shared non-array variables and derived-type scalar
+                    // pointers using CPtr approach
                     // call c_f_pointer(tdata%<sym>, temp_ptr)
                     body.push_back(al, b.CPtrToPointer(
                         ASRUtils::EXPR(ASR::make_StructInstanceMember_t(al, loc, tdata_expr,
@@ -2474,7 +2485,7 @@ class ParallelRegionVisitor :
                         involved_symbols[it.first].first = descriptor_pointer_type(sym_type);
                     }
                     continue;
-                } else if (ASR::is_a<ASR::Pointer_t>(*sym_type)) {
+                } else if (ASR::is_a<ASR::Pointer_t>(*sym_type) && ASRUtils::is_array(sym_type)) {
                     array_variables.push_back(it.first);
                     continue;
                 } else if (ASR::is_a<ASR::Array_t>(*ASRUtils::type_get_past_allocatable(sym_type))) {
@@ -2626,30 +2637,19 @@ class ParallelRegionVisitor :
                             sym, ASRUtils::symbol_type(sym), nullptr)),
                             descriptor_pointer_type(sym_type));
                     }
-                } else if (is_shared) {
-                    // Handle shared non-array variables using pointer approach
-
-                    // Handle if the Parent OMPRegion have the variable as shared, if yes then it's already a pointer
-                    InvolvedSymbolsCollector* parent = involved_symbols_collector_map[current_scope];
-                    if (parent && (parent->variable_accessibility[it.first] == ASR::omp_clauseType::OMPShared
-                            || parent->passes_struct_address(it.first))) {
-                        nested_lowered_body.push_back(b.Assignment(
-                            ASRUtils::EXPR(ASR::make_StructInstanceMember_t(al, loc, data_expr,
-                            sym, ASRUtils::symbol_type(sym), nullptr)),
-                            b.PointerToCPtr(
-                                    b.Var(current_scope->get_symbol(it.first)),
-                                ASRUtils::symbol_type(sym))
-                        ));
-                        continue;
+                } else if (is_shared || is_non_polymorphic_struct_pointer(sym_type)) {
+                    // Handle shared non-array variables using pointer approach.
+                    // The variable is already a pointer if it is a Fortran pointer
+                    // or was outlined as shared by an enclosing OpenMP region.
+                    ASR::expr_t* var = b.Var(current_scope->resolve_symbol(it.first));
+                    if (!ASRUtils::is_pointer(ASRUtils::expr_type(var))) {
+                        var = ASRUtils::EXPR(ASR::make_GetPointer_t(al, loc, var,
+                            ASRUtils::TYPE(ASR::make_Pointer_t(al, loc, sym_type)), nullptr));
                     }
                     nested_lowered_body.push_back(b.Assignment(
                         ASRUtils::EXPR(ASR::make_StructInstanceMember_t(al, loc, data_expr,
                         sym, ASRUtils::symbol_type(sym), nullptr)),
-                        b.PointerToCPtr(
-                            ASRUtils::EXPR(ASR::make_GetPointer_t(al, loc, 
-                                b.Var(current_scope->get_symbol(it.first)), 
-                                ASRUtils::TYPE(ASR::make_Pointer_t(al, loc, sym_type)), nullptr)),
-                            ASRUtils::symbol_type(sym))
+                        b.PointerToCPtr(var, ASRUtils::symbol_type(sym))
                     ));
                 } else {
                     // Handle private variables (direct value assignment)
@@ -2816,8 +2816,8 @@ class ParallelRegionVisitor :
                 bool is_shared = c->variable_accessibility[it.first] == ASR::omp_clauseType::OMPShared
                     || c->passes_struct_address(it.first);
                 ASR::ttype_t* var_type = it.second.first;
-                if (is_shared && !ASRUtils::is_array(var_type)) {
-                    // Declare as pointer for shared non-array variables
+                if (is_shared && !ASRUtils::is_array(var_type) && !ASRUtils::is_pointer(var_type)) {
+                    // Declare as pointer for shared non-array, non-pointer variables
                     var_type = ASRUtils::TYPE(ASR::make_Pointer_t(al, loc, var_type));
                 }
                 ASR::symbol_t* declaration = involved_type_declaration(it.second.second);
@@ -3018,7 +3018,8 @@ class ParallelRegionVisitor :
                 ASR::symbol_t* actual_sym = current_scope->resolve_symbol(it.first);
                 ASR::Variable_t* local_var = ASR::down_cast<ASR::Variable_t>(
                     ASRUtils::symbol_get_past_external(actual_sym));
-                if(local_var->m_intent == ASR::intentType::In || local_var->m_storage == ASR::storage_typeType::Parameter) {
+                if ((local_var->m_intent == ASR::intentType::In && !ASRUtils::is_pointer(local_var->m_type))
+                        || local_var->m_storage == ASR::storage_typeType::Parameter) {
                     c.variable_accessibility[it.first] = ASR::omp_clauseType::OMPPrivate;
                 }
             }
@@ -3775,8 +3776,8 @@ class ParallelRegionVisitor :
                 ASR::ttype_t* var_type = it.second.first;
                 
                 // For task constructs, shared variables should use pointer approach similar to parallel
-                if (is_shared && !ASRUtils::is_array(var_type)) {
-                    // Declare as pointer for shared non-array variables
+                if (is_shared && !ASRUtils::is_array(var_type) && !ASRUtils::is_pointer(var_type)) {
+                    // Declare as pointer for shared non-array, non-pointer variables
                     var_type = ASRUtils::TYPE(ASR::make_Pointer_t(al, loc, var_type));
                 }
                 ASR::symbol_t* declaration = involved_type_declaration(it.second.second);
@@ -4327,7 +4328,7 @@ class ParallelRegionVisitor :
                 bool is_shared = c->variable_accessibility[it.first] == ASR::omp_clauseType::OMPShared
                     || c->passes_struct_address(it.first);
                 ASR::ttype_t* var_type = it.second.first;
-                if (is_shared && !ASRUtils::is_array(var_type)) {
+                if (is_shared && !ASRUtils::is_array(var_type) && !ASRUtils::is_pointer(var_type)) {
                     var_type = ASRUtils::TYPE(ASR::make_Pointer_t(al, loc, var_type));
                 }
                 ASR::symbol_t* declaration = involved_type_declaration(it.second.second);
@@ -4445,8 +4446,8 @@ class ParallelRegionVisitor :
                 ASR::symbol_t* actual_sym = current_scope->resolve_symbol(it.first);
                 ASR::Variable_t* local_var = ASR::down_cast<ASR::Variable_t>(
                     ASRUtils::symbol_get_past_external(actual_sym));
-                if(local_var->m_intent == ASR::intentType::In || 
-                local_var->m_storage == ASR::storage_typeType::Parameter) {
+                if ((local_var->m_intent == ASR::intentType::In && !ASRUtils::is_pointer(local_var->m_type))
+                        || local_var->m_storage == ASR::storage_typeType::Parameter) {
                     c.variable_accessibility[it.first] = ASR::omp_clauseType::OMPPrivate;
                 }
             }
