@@ -1395,8 +1395,10 @@ bool set_allocation_size(
             // allocated by intrinsic assignment takes the bounds of the
             // expression).
             bool is_whole_array = true;
-            if( ASRUtils::is_array(ASRUtils::expr_type(struct_instance_member_t->m_v)) ) {
-                value = struct_instance_member_t->m_v;
+            while( ASR::is_a<ASR::StructInstanceMember_t>(*value) &&
+                   ASRUtils::is_array(ASRUtils::expr_type(
+                       ASR::down_cast<ASR::StructInstanceMember_t>(value)->m_v)) ) {
+                value = ASR::down_cast<ASR::StructInstanceMember_t>(value)->m_v;
                 is_whole_array = false;
             }
             ASRUtils::ExprStmtDuplicator expr_duplicator(al);
@@ -4659,7 +4661,9 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
                 designator->base.loc, base, member->m_m,
                 member->m_type, nullptr));
         }
-        if( !ASR::is_a<ASR::ArraySection_t>(*member->m_v) ) {
+        if( !ASR::is_a<ASR::ArraySection_t>(*member->m_v) ||
+            ASRUtils::is_array_indexed_with_array_indices(
+                ASR::down_cast<ASR::ArraySection_t>(member->m_v)) ) {
             return designator;
         }
         ASR::expr_t* section_pointer = bind_section_to_pointer(member->m_v, name_hint);
@@ -6219,7 +6223,16 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
     void visit_ArraySize(const ASR::ArraySize_t& x) {
         ASR::ArraySize_t& xx = const_cast<ASR::ArraySize_t&>(x);
         if( is_temporary_needed(xx.m_v) ) {
-            replace_expr_with_temporary_variable(xx.m_v, x.m_v, "_array_size_v");
+            if( ASR::is_a<ASR::ArraySection_t>(*xx.m_v) &&
+                !ASRUtils::is_array_indexed_with_array_indices(
+                    ASR::down_cast<ASR::ArraySection_t>(xx.m_v)) &&
+                !ASRUtils::is_class_type(
+                    ASRUtils::extract_type(ASRUtils::expr_type(xx.m_v))) ) {
+                visit_expr(*xx.m_v);
+                xx.m_v = bind_section_to_pointer(xx.m_v, "_array_size_v");
+            } else {
+                replace_expr_with_temporary_variable(xx.m_v, x.m_v, "_array_size_v");
+            }
         }
     }
 
@@ -7116,6 +7129,44 @@ class ReplaceExprWithTemporary: public ASR::BaseExprReplacer<ReplaceExprWithTemp
                 ASR::down_cast<ASR::ArrayItem_t>(x->m_v));
         if( !(is_section || is_vector_subscript) ||
             !ASRUtils::is_class_type(ASRUtils::extract_type(ASRUtils::expr_type(x->m_v))) ) {
+            // For a component of a non-polymorphic, non-vector-subscripted
+            // array section (e.g. `arr(:)%x`, `arr(1:n:2)%sub%x`), bind the
+            // section to a pointer temporary instead of deep-copying the
+            // entire derived-type array. If the section aliases the
+            // assignment target, materialize a temporary of only the
+            // extracted component type.
+            ASR::StructInstanceMember_t* innermost = x;
+            while( ASR::is_a<ASR::StructInstanceMember_t>(*innermost->m_v) ) {
+                innermost = ASR::down_cast<ASR::StructInstanceMember_t>(innermost->m_v);
+            }
+            if( ASR::is_a<ASR::ArraySection_t>(*innermost->m_v) &&
+                !ASRUtils::is_array_indexed_with_array_indices(
+                    ASR::down_cast<ASR::ArraySection_t>(innermost->m_v)) &&
+                !ASRUtils::is_class_type(
+                    ASRUtils::extract_type(ASRUtils::expr_type(innermost->m_v))) ) {
+                if( sections_read_in_place != nullptr &&
+                    sections_read_in_place->count(innermost->m_v) > 0 ) {
+                    return ;
+                }
+                ASR::expr_t** current_expr_copy = current_expr;
+                current_expr = &(innermost->m_v);
+                ASR::BaseExprReplacer<ReplaceExprWithTemporary>::replace_ArraySection(
+                    ASR::down_cast<ASR::ArraySection_t>(innermost->m_v));
+                bool aliases_lhs = is_common_symbol_present_in_lhs_and_rhs(
+                    al, lhs_var, innermost->m_v, dummies_sharing_actual);
+                generate_associate_for_array_section(current_expr, al,
+                    innermost->m_v->base.loc, current_scope, current_body);
+                current_expr = current_expr_copy;
+                if( aliases_lhs &&
+                    ASRUtils::is_array(x->m_type) &&
+                    !ASRUtils::is_array(ASRUtils::symbol_type(x->m_m)) ) {
+                    *current_expr = create_and_allocate_temporary_variable_for_array(
+                        *current_expr, "_struct_member_", al, current_body,
+                        current_scope, exprs_with_target,
+                        is_assignment_target_array_section_item);
+                }
+                return ;
+            }
             ASR::BaseExprReplacer<ReplaceExprWithTemporary>::replace_StructInstanceMember(x);
             return ;
         }
@@ -7344,8 +7395,11 @@ class ReplaceExprWithTemporary: public ASR::BaseExprReplacer<ReplaceExprWithTemp
             // section is replaced exactly as it is in `ps(1::2)%y`. What
             // still shares storage with the target afterwards is copied as a
             // whole, not as the scalar an element would be.
+            bool aliases_lhs = is_common_symbol_present_in_lhs_and_rhs(
+                al, lhs_var, x->m_v, dummies_sharing_actual);
             ASR::BaseExprReplacer<ReplaceExprWithTemporary>::replace_ArrayItem(x);
-            if( is_common_symbol_present_in_lhs_and_rhs(al, lhs_var, x->m_v, dummies_sharing_actual) ) {
+            if( aliases_lhs ||
+                is_common_symbol_present_in_lhs_and_rhs(al, lhs_var, x->m_v, dummies_sharing_actual) ) {
                 *current_expr = create_and_allocate_temporary_variable_for_array(
                     *current_expr, "_array_item_", al, current_body,
                     current_scope, exprs_with_target);
@@ -7518,8 +7572,19 @@ class ReplaceExprWithTemporary: public ASR::BaseExprReplacer<ReplaceExprWithTemp
         ASR::expr_t** current_expr_copy_149 = current_expr;
         current_expr = &(x->m_v);
         if( is_temporary_needed(x->m_v) ) {
-            force_replace_current_expr_for_array(current_expr, "_array_size_v", al, current_body, current_scope,
-                                                    exprs_with_target, is_assignment_target_array_section_item);
+            if( ASR::is_a<ASR::ArraySection_t>(*x->m_v) &&
+                !ASRUtils::is_array_indexed_with_array_indices(
+                    ASR::down_cast<ASR::ArraySection_t>(x->m_v)) &&
+                !ASRUtils::is_class_type(
+                    ASRUtils::extract_type(ASRUtils::expr_type(x->m_v))) ) {
+                ASR::BaseExprReplacer<ReplaceExprWithTemporary>::replace_ArraySection(
+                    ASR::down_cast<ASR::ArraySection_t>(x->m_v));
+                generate_associate_for_array_section(current_expr, al,
+                    x->m_v->base.loc, current_scope, current_body);
+            } else {
+                force_replace_current_expr_for_array(current_expr, "_array_size_v", al, current_body, current_scope,
+                                                        exprs_with_target, is_assignment_target_array_section_item);
+            }
         }
         current_expr = current_expr_copy_149;
     }
