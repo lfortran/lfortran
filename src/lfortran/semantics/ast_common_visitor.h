@@ -26966,16 +26966,22 @@ public:
     // procedure (null when the procedure has none).
     ASR::symbol_t* callsite_dummy_type_declaration(ASR::expr_t* actual,
             ASR::ttype_t* dummy_type) {
-        if (!ASR::is_a<ASR::FunctionType_t>(*ASRUtils::type_get_past_array(dummy_type))) {
-            return ASRUtils::get_struct_sym_from_struct_expr(actual);
-        }
-        if (ASR::is_a<ASR::Var_t>(*actual)) {
-            ASR::symbol_t* passed_sym = ASR::down_cast<ASR::Var_t>(actual)->m_v;
-            if (ASR::is_a<ASR::Function_t>(*ASRUtils::symbol_get_past_external(passed_sym))) {
-                return passed_sym;
-            } else if (ASR::is_a<ASR::Variable_t>(*passed_sym)) {
-                return ASR::down_cast<ASR::Variable_t>(passed_sym)->m_type_declaration;
+        ASR::ttype_t* base_type = ASRUtils::extract_type(dummy_type);
+        if (ASR::is_a<ASR::FunctionType_t>(*base_type)) {
+            if (ASR::is_a<ASR::Var_t>(*actual)) {
+                ASR::symbol_t* passed_sym = ASR::down_cast<ASR::Var_t>(actual)->m_v;
+                if (ASR::is_a<ASR::Function_t>(*ASRUtils::symbol_get_past_external(passed_sym))) {
+                    return passed_sym;
+                } else if (ASR::is_a<ASR::Variable_t>(*passed_sym)) {
+                    return ASR::down_cast<ASR::Variable_t>(passed_sym)->m_type_declaration;
+                }
             }
+            return nullptr;
+        }
+        if (ASR::is_a<ASR::StructType_t>(*base_type) ||
+                ASR::is_a<ASR::UnionType_t>(*base_type) ||
+                ASR::is_a<ASR::CPtr_t>(*base_type)) {
+            return ASRUtils::get_struct_sym_from_struct_expr(actual);
         }
         return nullptr;
     }

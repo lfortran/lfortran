@@ -372,7 +372,8 @@ ASR::symbol_t* get_struct_sym_from_struct_expr(ASR::expr_t* expression)
                 ASR::is_a<ASR::Real_t>(*base_t) ||
                 ASR::is_a<ASR::Complex_t>(*base_t) ||
                 ASR::is_a<ASR::Logical_t>(*base_t) ||
-                ASR::is_a<ASR::String_t>(*base_t)) {
+                ASR::is_a<ASR::String_t>(*base_t) ||
+                ASR::is_a<ASR::SymbolicExpression_t>(*base_t)) {
                 return nullptr;
             }
         }
