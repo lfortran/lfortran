@@ -1497,6 +1497,13 @@ class ParallelRegionVisitor :
             return module_sym;
         }
 
+        void import_omp_lib(const Location &loc) {
+            ASR::symbol_t* mod_sym = create_module(loc, "omp_lib");
+            LCOMPILERS_ASSERT(mod_sym != nullptr && ASR::is_a<ASR::Module_t>(*mod_sym));
+            std::string unsupported_sym_name = import_all(ASR::down_cast<ASR::Module_t>(mod_sym));
+            LCOMPILERS_ASSERT(unsupported_sym_name == "");
+        }
+
         std::vector<ASR::symbol_t*> create_modules_for_lcompilers_function(const Location &loc) {
             std::vector<ASR::symbol_t*> module_symbols;
             ASR::symbol_t* mod_sym = create_module(loc, "iso_c_binding");
@@ -3189,6 +3196,10 @@ class ParallelRegionVisitor :
             Location loc = x.base.base.loc;
             ASRUtils::ASRBuilder b(al, loc);
 
+            // An orphaned do construct is not in an outlined function, which
+            // imports omp_lib, so import it here.
+            import_omp_lib(loc);
+
             DoConcurrentStatementVisitor stmt_visitor(al, current_scope, program_procedure_copies);
             stmt_visitor.current_expr = nullptr;
             for (size_t i = 0; i < x.n_clauses; i++) {
@@ -3314,6 +3325,7 @@ class ParallelRegionVisitor :
             // Step 9: Add a barrier to synchronize threads
             // nested_lowered_body.push_back(ASRUtils::STMT(ASR::make_SubroutineCall_t(al, loc,
             //     current_scope->get_symbol("gomp_barrier"), nullptr, nullptr, 0, nullptr)));
+            remove_original_statement = true;
         }
 
         void handle_scheduled_loop(const std::vector<ASR::do_loop_head_t> &heads, ASR::schedule_typeType schedule_kind, ASR::expr_t* chunk_size,
@@ -3865,6 +3877,10 @@ class ParallelRegionVisitor :
             Location loc = x.base.base.loc;
             ASRUtils::ASRBuilder b(al, loc);
 
+            // An orphaned sections construct is not in an outlined function,
+            // which imports omp_lib, so import it here.
+            import_omp_lib(loc);
+
             DoConcurrentStatementVisitor stmt_visitor(al, current_scope, program_procedure_copies);
             stmt_visitor.current_expr = nullptr;
             
@@ -3950,6 +3966,7 @@ class ParallelRegionVisitor :
                 current_scope->get_symbol("gomp_sections_end"), nullptr, nullptr, 0, nullptr, false)));
             
             clauses_heirarchial[nesting_lvl].clear();
+            remove_original_statement = true;
         }
 
         void visit_OMPSection(/*const ASR::OMPRegion_t &x */) {
@@ -3969,10 +3986,7 @@ class ParallelRegionVisitor :
 
             // An orphaned single/master/workshare construct is not in an
             // outlined function, which imports omp_lib, so import it here.
-            ASR::symbol_t* mod_sym = create_module(loc, "omp_lib");
-            LCOMPILERS_ASSERT(mod_sym != nullptr && ASR::is_a<ASR::Module_t>(*mod_sym));
-            std::string unsupported_sym_name = import_all(ASR::down_cast<ASR::Module_t>(mod_sym));
-            LCOMPILERS_ASSERT(unsupported_sym_name == "");
+            import_omp_lib(loc);
 
             // Restrict execution to thread 0
             ASR::expr_t* condition = b.Eq(b.i32(0),
@@ -4142,10 +4156,7 @@ class ParallelRegionVisitor :
 
             // A critical construct outside any parallel region is not in an
             // outlined function, which imports omp_lib, so import it here
-            ASR::symbol_t* mod_sym = create_module(loc, "omp_lib");
-            LCOMPILERS_ASSERT(mod_sym != nullptr && ASR::is_a<ASR::Module_t>(*mod_sym));
-            std::string unsupported_sym_name = import_all(ASR::down_cast<ASR::Module_t>(mod_sym));
-            LCOMPILERS_ASSERT(unsupported_sym_name == "");
+            import_omp_lib(loc);
 
             // An unnamed critical construct uses the one global lock of the
             // runtime. A named one uses the lock of its name, which the
@@ -4202,10 +4213,7 @@ class ParallelRegionVisitor :
 
             // An atomic construct outside any parallel region is not in an
             // outlined function, which imports omp_lib, so import it here
-            ASR::symbol_t* mod_sym = create_module(loc, "omp_lib");
-            LCOMPILERS_ASSERT(mod_sym != nullptr && ASR::is_a<ASR::Module_t>(*mod_sym));
-            std::string unsupported_sym_name = import_all(ASR::down_cast<ASR::Module_t>(mod_sym));
-            LCOMPILERS_ASSERT(unsupported_sym_name == "");
+            import_omp_lib(loc);
 
             // Generate gomp_atomic_start call
             Vec<ASR::call_arg_t> start_args;
@@ -4243,10 +4251,7 @@ class ParallelRegionVisitor :
 
             // An orphaned barrier construct is not in an outlined function,
             // which imports omp_lib, so import it here.
-            ASR::symbol_t* mod_sym = create_module(loc, "omp_lib");
-            LCOMPILERS_ASSERT(mod_sym != nullptr && ASR::is_a<ASR::Module_t>(*mod_sym));
-            std::string unsupported_sym_name = import_all(ASR::down_cast<ASR::Module_t>(mod_sym));
-            LCOMPILERS_ASSERT(unsupported_sym_name == "");
+            import_omp_lib(loc);
 
             // Generate gomp_barrier call
             Vec<ASR::call_arg_t> barrier_args;
@@ -4265,10 +4270,7 @@ class ParallelRegionVisitor :
 
             // An orphaned taskwait construct is not in an outlined function,
             // which imports omp_lib, so import it here.
-            ASR::symbol_t* mod_sym = create_module(loc, "omp_lib");
-            LCOMPILERS_ASSERT(mod_sym != nullptr && ASR::is_a<ASR::Module_t>(*mod_sym));
-            std::string unsupported_sym_name = import_all(ASR::down_cast<ASR::Module_t>(mod_sym));
-            LCOMPILERS_ASSERT(unsupported_sym_name == "");
+            import_omp_lib(loc);
 
             // Generate gomp_taskwait call
             Vec<ASR::call_arg_t> taskwait_args;
@@ -4649,6 +4651,8 @@ class ParallelRegionVisitor :
                 ASR::stmt_t* &bounds_block) {
             Location loc = x.base.base.loc;
             ASRUtils::ASRBuilder b(al, loc);
+
+            import_omp_lib(loc);
             
             // Get team information
             ASR::expr_t* team_num = ASRUtils::EXPR(ASR::make_FunctionCall_t(al, loc, 
@@ -4820,6 +4824,7 @@ class ParallelRegionVisitor :
             if (failed()) return;
             nested_lowered_body.push_back(team_loop);
             end_result_bounds_scope(bounds_block);
+            remove_original_statement = true;
         }
 
         // Each team takes its part of the iterations, as with distribute, and
