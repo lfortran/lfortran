@@ -2378,6 +2378,36 @@ semantic error: The symbol 'no_such_exc' not found in the module 'ieee_exception
 5946 |     use, intrinsic :: ieee_exceptions, only: no_such_exc  ! {Error} The symbol 'no_such_exc' not found in the module 'ieee_exceptions'
      |                                              ^^^^^^^^^^^ 
 
+semantic error: derived type 'cc1_dt_var' conflicts with an existing declaration
+    --> tests/errors/continue_compilation_1.f90:6015:5 - 6017:13
+     |
+6015 |        type :: cc1_dt_var
+     |        ^^^^^^^^^^^^^^^^^^...
+...
+     |
+6017 |        end type
+     | ...^^^^^^^^^^^^^ derived type declared here
+     |
+6014 |     integer :: cc1_dt_var
+     |                ~~~~~~~~~~ previous declaration
+
+semantic error: derived type 'cc1_dt_dup' conflicts with an existing declaration
+    --> tests/errors/continue_compilation_1.f90:6021:5 - 6023:13
+     |
+6021 |        type :: cc1_dt_dup
+     |        ^^^^^^^^^^^^^^^^^^...
+...
+     |
+6023 |        end type
+     | ...^^^^^^^^^^^^^ derived type declared here
+     |
+6018 |        type :: cc1_dt_dup
+     |        ~~~~~~~~~~~~~~~~~~...
+...
+     |
+6020 |        end type
+     | ...~~~~~~~~~~~~~ previous declaration
+
 semantic error: Restriction type mismatch with provided function argument
     --> tests/errors/continue_compilation_1.f90:1832:33
      |

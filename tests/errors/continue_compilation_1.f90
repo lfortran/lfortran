@@ -6007,3 +6007,18 @@ subroutine cc1_private_parent_use()
     ch = cc1_pp_child_t(cc1_pp_hidden_var, 1)  ! {Error} parent component 'cc1_pp_hidden_t' of derived type 'cc1_pp_child_t' is private and cannot be accessed outside module 'cc1_private_parent_def'
     ch = cc1_pp_child_t(c=1)
 end subroutine
+
+! Derived type declaration conflicting with an existing declaration.
+module cc1_derived_type_conflict
+    implicit none
+    integer :: cc1_dt_var
+    type :: cc1_dt_var
+        integer :: a
+    end type
+    type :: cc1_dt_dup
+        integer :: a
+    end type
+    type :: cc1_dt_dup
+        integer :: b
+    end type
+end module cc1_derived_type_conflict
