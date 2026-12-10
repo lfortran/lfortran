@@ -15,7 +15,7 @@
                                 (ExternalSymbol
                                     2
                                     c_bool
-                                    68 c_bool
+                                    70 c_bool
                                     lfortran_intrinsic_iso_c_binding
                                     []
                                     c_bool
@@ -25,7 +25,7 @@
                                 (ExternalSymbol
                                     2
                                     c_funptr
-                                    68 c_funptr
+                                    70 c_funptr
                                     lfortran_intrinsic_iso_c_binding
                                     []
                                     c_funptr
@@ -35,7 +35,7 @@
                                 (ExternalSymbol
                                     2
                                     c_int
-                                    68 c_int
+                                    70 c_int
                                     lfortran_intrinsic_iso_c_binding
                                     []
                                     c_int
@@ -45,7 +45,7 @@
                                 (ExternalSymbol
                                     2
                                     c_intptr_t
-                                    68 c_intptr_t
+                                    70 c_intptr_t
                                     lfortran_intrinsic_iso_c_binding
                                     []
                                     c_intptr_t
@@ -55,7 +55,7 @@
                                 (ExternalSymbol
                                     2
                                     c_long
-                                    68 c_long
+                                    70 c_long
                                     lfortran_intrinsic_iso_c_binding
                                     []
                                     c_long
@@ -65,7 +65,7 @@
                                 (ExternalSymbol
                                     2
                                     c_ptr
-                                    68 c_ptr
+                                    70 c_ptr
                                     lfortran_intrinsic_iso_c_binding
                                     []
                                     c_ptr
@@ -547,6 +547,16 @@
                                     omp_get_level
                                     Public
                                 ),
+                            omp_get_max_active_levels:
+                                (ExternalSymbol
+                                    2
+                                    omp_get_max_active_levels
+                                    4 omp_get_max_active_levels
+                                    omp_lib
+                                    []
+                                    omp_get_max_active_levels
+                                    Public
+                                ),
                             omp_get_max_threads:
                                 (ExternalSymbol
                                     2
@@ -775,6 +785,16 @@
                                     omp_lib
                                     []
                                     omp_set_lock
+                                    Public
+                                ),
+                            omp_set_max_active_levels:
+                                (ExternalSymbol
+                                    2
+                                    omp_set_max_active_levels
+                                    4 omp_set_max_active_levels
+                                    omp_lib
+                                    []
+                                    omp_set_max_active_levels
                                     Public
                                 ),
                             omp_set_nest_lock:
