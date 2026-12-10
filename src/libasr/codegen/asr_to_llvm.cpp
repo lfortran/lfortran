@@ -29228,6 +29228,12 @@ public:
             ptr_loads = LLVM::is_llvm_pointer(*ASRUtils::expr_type(expr));
             this->visit_expr_wrapper(expr, false);
             ptr_loads = ptr_loads_copy;
+            if (ASR::is_a<ASR::StructInstanceMember_t>(*expr) &&
+                LLVM::is_llvm_pointer(*ASRUtils::expr_type(expr))) {
+                llvm::Type* member_ptr_type = llvm_utils->get_type_from_ttype_t_util(
+                    expr, ASRUtils::expr_type(expr), module.get());
+                tmp = llvm_utils->CreateLoad2(member_ptr_type, tmp);
+            }
             return tmp;
         };
 

@@ -19,10 +19,21 @@ program inquire_25
         character(len=16) :: action
     end type inquire_state
 
+    type :: inquire_ptr_state
+        logical, pointer :: p_exists => null()
+        logical, allocatable :: a_exists
+        integer, allocatable :: a_iostat
+        integer, pointer :: p_recl => null()
+        integer(8), allocatable :: a_sz
+    end type inquire_ptr_state
+
     type(inquire_state) :: st
+    type(inquire_ptr_state) :: pst
     logical :: larr(4)
+    logical, target :: lt
     integer :: iarr(3)
-    integer :: u, ios
+    integer, target :: it
+    integer :: u, ios, iol_val
     character(len=*), parameter :: missing_file = "inquire_25_nonexistent_xyz.txt"
     character(len=*), parameter :: test_file = "inquire_25_tmp.txt"
 
@@ -122,6 +133,35 @@ program inquire_25
     st%exists = .true.
     inquire(file=test_file, exist=st%exists)
     if (st%exists) error stop 33
+
+    ! 7. Inquire into pointer and allocatable derived-type components
+    lt = .true.
+    it = -1
+    pst%p_exists => lt
+    pst%p_recl => it
+    allocate(pst%a_exists, source=.true.)
+    allocate(pst%a_iostat, source=99)
+    allocate(pst%a_sz, source=123_8)
+    inquire(file=missing_file, exist=pst%p_exists, opened=pst%a_exists, &
+            iostat=pst%a_iostat, size=pst%a_sz)
+    if (pst%p_exists) error stop 34
+    if (pst%a_exists) error stop 35
+    if (pst%a_iostat /= 0) error stop 36
+    if (pst%a_sz /= -1_8) error stop 37
+
+    ! 8. Inquire iolength into plain, pointer, and allocatable derived-type components
+    iol_val = 42
+    st%recl = -1
+    pst%p_recl = -1
+    pst%a_iostat = -1
+    inquire(iolength=st%recl) iol_val
+    inquire(iolength=pst%p_recl) iol_val
+    inquire(iolength=pst%a_iostat) iol_val
+    if (st%recl <= 0) error stop 38
+    if (pst%p_recl /= st%recl) error stop 39
+    if (pst%a_iostat /= st%recl) error stop 40
+
+    deallocate(pst%a_exists, pst%a_iostat, pst%a_sz)
 
     print *, "ok"
 end program inquire_25
