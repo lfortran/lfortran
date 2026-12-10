@@ -342,7 +342,7 @@ class ImpliedDoLoopValuesVisitor : public ASR::BaseWalkVisitor<ImpliedDoLoopValu
         int kind = ASRUtils::extract_kind_from_ttype_t(x.m_type);
         if (kind == 16) {
             value = ASRUtils::make_RealConstant_r16(al, x.base.base.loc,
-                lf_f128_neg(ASRUtils::real_constant_get_r16(arg)), x.m_type);
+                _lfortran_f128_neg(ASRUtils::real_constant_get_r16(arg)), x.m_type);
         } else if (kind == 10) {
             value = ASRUtils::make_RealConstant_r10(al, x.base.base.loc,
                 -ASRUtils::real_constant_get_r10(arg), x.m_type);
@@ -626,9 +626,9 @@ static inline ASR::expr_t* compare_helper(Allocator &al, ASR::expr_t* left_value
         if ((asr_op == ASR::cmpopType::Eq || asr_op == ASR::cmpopType::NotEq) &&
                 ASRUtils::complex_constant_is_r16(left0) &&
                 ASRUtils::complex_constant_is_r16(right0)) {
-            bool equal = lf_f128_eq(ASRUtils::complex_constant_re_r16(left0),
+            bool equal = _lfortran_f128_eq(ASRUtils::complex_constant_re_r16(left0),
                     ASRUtils::complex_constant_re_r16(right0)) != 0 &&
-                lf_f128_eq(ASRUtils::complex_constant_im_r16(left0),
+                _lfortran_f128_eq(ASRUtils::complex_constant_im_r16(left0),
                     ASRUtils::complex_constant_im_r16(right0)) != 0;
             return ASRUtils::EXPR(ASR::make_LogicalConstant_t(al, loc,
                 equal == (asr_op == ASR::cmpopType::Eq), logical_type));
@@ -1335,8 +1335,8 @@ static ASR::expr_t* negate_extended_array_const(Allocator& al, const Location& l
         } else if (ASR::is_a<ASR::ComplexConstant_t>(*e)) {
             ASR::ComplexConstant_t* c = ASR::down_cast<ASR::ComplexConstant_t>(e);
             values.push_back(al, ASRUtils::make_ComplexConstant_r16(al, loc,
-                lf_f128_neg(ASRUtils::complex_constant_re_r16(c)),
-                lf_f128_neg(ASRUtils::complex_constant_im_r16(c)), elem_type));
+                _lfortran_f128_neg(ASRUtils::complex_constant_re_r16(c)),
+                _lfortran_f128_neg(ASRUtils::complex_constant_im_r16(c)), elem_type));
         } else {
             return nullptr;
         }
@@ -1483,7 +1483,7 @@ static ASR::expr_t* negate_extended_array_const(Allocator& al, const Location& l
                     lf_float128 op_value = ASRUtils::real_constant_get_r16(
                         ASR::down_cast<ASR::RealConstant_t>(ASRUtils::expr_value(operand)));
                     value = ASRUtils::make_RealConstant_r16(al, x.base.base.loc,
-                        lf_f128_neg(op_value), result_type);
+                        _lfortran_f128_neg(op_value), result_type);
                 } else if (ASR::is_a<ASR::RealConstant_t>(*ASRUtils::expr_value(operand))) {
                     double op_value = ASR::down_cast<ASR::RealConstant_t>(
                                             ASRUtils::expr_value(operand))->m_r;
@@ -1511,8 +1511,8 @@ static ASR::expr_t* negate_extended_array_const(Allocator& al, const Location& l
                                         ASRUtils::expr_value(operand));
                     if (ASRUtils::complex_constant_is_r16(c)) {
                         value = ASRUtils::make_ComplexConstant_r16(al, x.base.base.loc,
-                            lf_f128_neg(ASRUtils::complex_constant_re_r16(c)),
-                            lf_f128_neg(ASRUtils::complex_constant_im_r16(c)), result_type);
+                            _lfortran_f128_neg(ASRUtils::complex_constant_re_r16(c)),
+                            _lfortran_f128_neg(ASRUtils::complex_constant_im_r16(c)), result_type);
                     } else {
                         std::complex<double> op_value(c->m_re, c->m_im);
                         std::complex<double> result;
@@ -32007,7 +32007,7 @@ public:
             // through real_constant_get_r16_bytes() — interpreting m_r as a
             // double for kind=16 is undefined.
             uint8_t* bytes = (uint8_t*)al.alloc(16);
-            lf_float128 v = lf_float128_from_str(
+            lf_float128 v = _lfortran_float128_from_str(
                 ASRUtils::extract_real_16_str(x.m_n).c_str());
             std::memcpy(bytes, v.bytes, 16);
             r = ASRUtils::real_constant_pack_r16(bytes);

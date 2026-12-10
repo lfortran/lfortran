@@ -591,7 +591,7 @@ typedef struct Alloc_info {
     size_t size;
 } Alloc_info;
 
-unsigned long mem_debugger_HASH(void* const ptr) { // Thomas Wang hash
+static unsigned long mem_debugger_HASH(void* const ptr) { // Thomas Wang hash
     // Hash only; truncating the address where unsigned long is narrower is fine.
     unsigned long v = (unsigned long)(uintptr_t)ptr;
     v ^= v >> 16;
@@ -600,7 +600,7 @@ unsigned long mem_debugger_HASH(void* const ptr) { // Thomas Wang hash
     return v;
 }
 
-int mem_debugger_EQUAL(void *a, void *b){
+static int mem_debugger_EQUAL(void *a, void *b){
     return (a == b);
 }
 
@@ -618,7 +618,7 @@ static void register_ptr(void* const ptr, size_t size){
     mem_debugger_insert(&mem_dbg_hashTable, ptr, a);
 }
 
-void* dbg_malloc(void *context, int64_t size) {
+static void* dbg_malloc(void *context, int64_t size) {
     (void)context;
     size_t alloc_size = (size_t)size;
     void *ptr = malloc(alloc_size);
@@ -627,7 +627,7 @@ void* dbg_malloc(void *context, int64_t size) {
     return ptr;
 
 }
-void dbg_free(void *context, void *ptr) {
+static void dbg_free(void *context, void *ptr) {
     (void)context;
     if (!ptr) return;
     if(!mem_dbg_hashTable.buckets){
@@ -643,7 +643,7 @@ void dbg_free(void *context, void *ptr) {
     mem_debugger_remove(&mem_dbg_hashTable, ptr);
 }
 
-void* dbg_calloc(void *context, int64_t nmemb, int64_t size) {
+static void* dbg_calloc(void *context, int64_t nmemb, int64_t size) {
     (void)context;
     size_t count = (size_t)nmemb;
     size_t alloc_size = (size_t)size;
@@ -653,7 +653,7 @@ void* dbg_calloc(void *context, int64_t nmemb, int64_t size) {
     return ptr;
 }
 
-void  *dbg_realloc(void *context, void *ptr, int64_t size){
+static void  *dbg_realloc(void *context, void *ptr, int64_t size){
     if (!ptr) {
         return dbg_malloc(context, size);
     }
@@ -695,7 +695,7 @@ void  *dbg_realloc(void *context, void *ptr, int64_t size){
 
 
 // Called to report any leaks
-void dbg_report() {
+LFORTRAN_API void _lfortran_dbg_report(void) {
     size_t leaks = 0;
     size_t total_bytes = 0;
     fprintf(stdout, "\n---------------- Memory Leak Report ----------------\n");
@@ -720,6 +720,8 @@ void dbg_report() {
 /* ------------------------------------------------------------- */
 /* -------------- End memory debug implementation -------------- */
 /* ------------------------------------------------------------- */
+
+static void lfortran_error(const char *message);
 
 #if defined (WITH_LFORTRAN_ASSERT)
     #define lfortran_assert(cond, msg)\
@@ -788,8 +790,8 @@ extern uintptr_t _Unwind_GetIP(struct _Unwind_Context *context);
 
 // Runtime Stacktrace
 #define LCOMPILERS_MAX_STACKTRACE_LENGTH 200
-char *source_filename;
-char *binary_executable_path = "/proc/self/exe";
+static char *source_filename;
+static char *binary_executable_path = "/proc/self/exe";
 
 struct Stacktrace {
     uintptr_t pc[LCOMPILERS_MAX_STACKTRACE_LENGTH];
@@ -1050,7 +1052,7 @@ static uint64_t dtio_in_flight_alloc_serial(void);
 
 #endif /* LFORTRAN_INTERNAL_ALLOC_CHECK */
 
-const char *scratch_prefix = "_lfortran_generated_file";
+static const char *scratch_prefix = "_lfortran_generated_file";
 
 static void _lfortran_close_all_units(void);
 static void lfortran_arena_cleanup_current_thread(void);
@@ -1152,7 +1154,7 @@ static int64_t lfortran_getline(char **lineptr, size_t *n, FILE *stream) {
 }
 
 // This function performs case insensitive string comparison
-bool streql(const char *s1, const char* s2) {
+static bool streql(const char *s1, const char* s2) {
 #if defined(_MSC_VER)
     return _stricmp(s1, s2) == 0;
 #else
@@ -1356,7 +1358,7 @@ LFORTRAN_API void _lfortran_printf(const char* format, const fchar* str, uint32_
     internal_free(encoded);
 }
 
-char* substring(const char* str, int start, int end) {
+static char* substring(const char* str, int start, int end) {
     int len = end - start;
     char* substr = (char*)internal_malloc((len + 1) * sizeof(char));
     strncpy(substr, str + start, len);
@@ -1364,7 +1366,7 @@ char* substring(const char* str, int start, int end) {
     return substr;
 }
 
-char* append_to_string(char* str, const char* append) {
+static char* append_to_string(char* str, const char* append) {
     size_t len1 = strlen(str);
     size_t len2 = strlen(append);
     str = (char*)internal_realloc(str, (len1 + len2 + 1) * sizeof(char));
@@ -1372,24 +1374,7 @@ char* append_to_string(char* str, const char* append) {
     return str;
 }
 
-/*
-    -- Append String (Null-Termination Independent) --
-    * It returns null-terminated string.
-*/
-char* append_to_string_NTI(lfortran_allocator_t* al, char* dest, int64_t dest_len, const char* src, int64_t src_len) {
-    int64_t old_len = strlen(dest);
-    int64_t new_end = dest_len + src_len;
-    int64_t final_len = old_len > new_end ? old_len : new_end;
-    dest = (char*)ALLOCATOR_REALLOC(al, dest, (final_len + 1 /* \0 */) * sizeof(char));
-    if (dest_len > old_len) {
-        memset(dest + old_len, ' ', dest_len - old_len);
-    }
-    memcpy(dest + dest_len, src, src_len);
-    dest[final_len] = '\0';
-    return dest;
-}
-
-void handle_integer(char* format, int64_t val, char** result, bool is_signed_plus) {
+static void handle_integer(char* format, int64_t val, char** result, bool is_signed_plus) {
     int width = 0, min_width = 0;
     char* dot_pos = strchr(format, '.');
     int len;
@@ -1462,7 +1447,7 @@ void handle_integer(char* format, int64_t val, char** result, bool is_signed_plu
 }
 
 
-void handle_logical(char* format, bool val, char** result) {
+static void handle_logical(char* format, bool val, char** result) {
     int width = atoi(format + 1);
     for (int i = 0; i < width - 1; i++) {
         *result = append_to_string(*result, " ");
@@ -1685,7 +1670,7 @@ static void suppress_leading_zero(char* number) {
     }
 }
 
-void handle_float(FloatFormatType format_type, char* format, fmt_real val, bool extended, int scale, char** result, bool use_sign_plus, char rounding_mode, LeadingZeroMode leading_zero) {
+static void handle_float(FloatFormatType format_type, char* format, fmt_real val, bool extended, int scale, char** result, bool use_sign_plus, char rounding_mode, LeadingZeroMode leading_zero) {
     if (format_type == FLOAT_FORMAT_F64) {
         char* float_str = (char*)internal_malloc(64 * sizeof(char));
         format_double_fortran(float_str, (double)val * pow(10, scale));
@@ -1858,7 +1843,7 @@ void handle_float(FloatFormatType format_type, char* format, fmt_real val, bool 
     internal_free(int_str);
 }
 
-void parse_decimal_or_en_format(char* format, int* width_digits, int* decimal_digits, int* exp_digits) {
+static void parse_decimal_or_en_format(char* format, int* width_digits, int* decimal_digits, int* exp_digits) {
     *width_digits = -1;
     *decimal_digits = -1;
     *exp_digits = -1;
@@ -1889,7 +1874,7 @@ NOTE: The function allocates memory for the formatted result, which is returned 
 the `result` parameter. It is the responsibility of the caller to free this memory
 using `internal_free(*result)` after it is no longer needed.
 */
-void handle_en(char* format, fmt_real val, bool extended, int scale, char** result, char* c, bool is_signed_plus) {
+static void handle_en(char* format, fmt_real val, bool extended, int scale, char** result, char* c, bool is_signed_plus) {
     int width, decimal_digits, exp_digits;
     parse_decimal_or_en_format(format, &width, &decimal_digits, &exp_digits);
 
@@ -2184,7 +2169,7 @@ static void f128_load(const lf_float128 *v, f128_dec *o, int nkeep) {
     memset(o, 0, sizeof(*o));
     o->digits = digits;
     o->cap = nkeep;
-    o->negative = lf_f128_signbit(*v);
+    o->negative = _lfortran_f128_signbit(*v);
     if (vsign) {
         o->negative = 1;
     }
@@ -2884,7 +2869,7 @@ static void handle_f128_g(char *format, lf_float128 val, int scale, char **resul
     if (width == 0 && !has_dot) {
         char buf[80];
         f128_release(&o);
-        format_float128_fortran(buf, val);
+        _lfortran_format_float128_fortran(buf, val);
         if (plus && buf[0] != '-') {
             *result = append_to_string(*result, "+");
         }
@@ -2987,7 +2972,7 @@ static void handle_f128_g(char *format, lf_float128 val, int scale, char **resul
     f128_release(&o);
 }
 
-void handle_decimal(char* format, fmt_real val, bool extended, int scale, char** result, char* c,
+static void handle_decimal(char* format, fmt_real val, bool extended, int scale, char** result, char* c,
                     bool is_signed_plus, char rounding_mode, LeadingZeroMode leading_zero) {
     // Consider an example: write(*, "(es10.2)") 1.123e+10
     // format = "es10.2", val = 11230000128.00, scale = 0, c = "E"
@@ -3325,17 +3310,13 @@ void handle_decimal(char* format, fmt_real val, bool extended, int scale, char**
     return;
 }
 
-void handle_SP_specifier(char** result, bool is_positive_value){
-    char positive_sign_string[] = "+";
-    if(is_positive_value) append_to_string(*result, positive_sign_string);
-}
 /*
 Ignore blank space characters within format specification, except
 within character string edit descriptor
 
 E.g.; "('Number : ', I 2, 5 X, A)" becomes '('Number : ', I2, 5X, A)'
 */
-char* remove_spaces_except_quotes(const fchar* format, const int64_t len, int* cleaned_format_len) {
+static char* remove_spaces_except_quotes(const fchar* format, const int64_t len, int* cleaned_format_len) {
     char* cleaned_format = internal_malloc(len + 1);
 
     int j = 0;
@@ -3416,7 +3397,7 @@ static char* unescape_quoted_literal(const char* value, int64_t value_len, char 
     return result;
 }
 
-int find_matching_parentheses(const fchar* format, const int64_t format_len, int index, bool *unbalanced){
+static int find_matching_parentheses(const fchar* format, const int64_t format_len, int index, bool *unbalanced){
     int parenCount = 0;
     bool in_quotes = false;
     char current_quote = '\0';
@@ -3516,7 +3497,7 @@ static char* dup_format_error(const char* msg) {
     return copy;
 }
 
-char** parse_fortran_format(const fchar* format, const int64_t format_len, int64_t *count, int64_t *item_start, char **parse_error) {
+static char** parse_fortran_format(const fchar* format, const int64_t format_len, int64_t *count, int64_t *item_start, char **parse_error) {
     const char* cformat = (const char*)format;
     char** format_values_2 = (char**)internal_malloc((*count + 1) * sizeof(char*));
     int64_t format_values_count = *count;
@@ -3990,10 +3971,10 @@ typedef lf_float128 real10_storage_t;
 static inline long double load_real10(const void *p) {
     lf_float128 v;
     memcpy(&v, p, sizeof(v));
-    return lf_f128_to_double(v);
+    return _lfortran_f128_to_double(v);
 }
 static inline void store_real10_storage(void *p, long double v) {
-    lf_float128 q = lf_f128_from_double((double)v);
+    lf_float128 q = _lfortran_f128_from_double((double)v);
     memcpy(p, &q, sizeof(q));
 }
 #elif defined(__APPLE__)
@@ -4081,7 +4062,7 @@ static void store_x87_image(void *dst, double v) {
 // written, so the caller does not report a successful read.
 static inline int store_real10(void *dst, long double v) {
 #if defined(__APPLE__) && defined(__aarch64__)
-    lf_float128 q = lf_f128_from_double((double)v);
+    lf_float128 q = _lfortran_f128_from_double((double)v);
     memcpy(dst, &q, sizeof(q));
     return 1;
 #elif defined(__APPLE__)
@@ -4099,7 +4080,7 @@ static inline int store_real10(void *dst, long double v) {
 }
 
 
-char primitive_enum_to_format_specifier(Primitive_Types primitive_enum){
+static char primitive_enum_to_format_specifier(Primitive_Types primitive_enum){
     switch(primitive_enum){
         case INTEGER_8_TYPE:
         case INTEGER_16_TYPE:
@@ -4137,7 +4118,7 @@ char primitive_enum_to_format_specifier(Primitive_Types primitive_enum){
 
 }
 
-bool is_format_match(char format_value, Primitive_Types current_arg_type){
+static bool is_format_match(char format_value, Primitive_Types current_arg_type){
     char current_arg_correct_format = primitive_enum_to_format_specifier(current_arg_type);
 
     char lowered_format_value = tolower(format_value);
@@ -4165,7 +4146,7 @@ bool is_format_match(char format_value, Primitive_Types current_arg_type){
     }
 }
 
-void handle_hexadecimal(const char* format, Primitive_Types type,
+static void handle_hexadecimal(const char* format, Primitive_Types type,
         void* arg_ptr, char** result) {
     int width = 0;
     int min_digits = 1;
@@ -4300,7 +4281,7 @@ void handle_hexadecimal(const char* format, Primitive_Types type,
     internal_free(formatted);
 }
 
-void handle_octal(const char* format, Primitive_Types type,
+static void handle_octal(const char* format, Primitive_Types type,
         void* arg_ptr, char** result) {
     int width = 0;
     int min_digits = 1;
@@ -4411,7 +4392,7 @@ typedef struct stack {
     int32_t top_index;
 } Stack;  
 
-Stack* create_stack(){
+static Stack* create_stack(){
     Stack* s = (Stack*)internal_malloc(sizeof(Stack));
     s->stack_size = 10; // intial value
     s->p = (int64_t*)internal_malloc(s->stack_size * sizeof(int64_t));
@@ -4419,7 +4400,7 @@ Stack* create_stack(){
     return s;
 }
 
-void push_stack(Stack* x, int64_t val){
+static void push_stack(Stack* x, int64_t val){
     if(x->top_index == x->stack_size - 1){ // Check if extending is needed.
         x->stack_size *= 2;
         x->p = (int64_t*)internal_realloc(x->p, x->stack_size * sizeof(int64_t));
@@ -4427,7 +4408,7 @@ void push_stack(Stack* x, int64_t val){
     x->p[++x->top_index] = val;
 }
 
-void pop_stack(Stack* x){
+static void pop_stack(Stack* x){
     if(x->top_index == -1){
         fprintf(stderr,"Compiler Internal Error.\n");
         error_exit();
@@ -4442,7 +4423,7 @@ static inline int64_t get_stack_top(struct stack* s){
 static inline bool stack_empty(Stack* s){
     return s->top_index == -1;
 }
-void free_stack(Stack* x){
+static void free_stack(Stack* x){
     internal_free(x->p);
     internal_free(x);
 }
@@ -4486,7 +4467,7 @@ typedef struct serialization_info{
 
 
 // Transforms serialized size (array-size, string-size)
-int64_t transform_string_size_into_int(struct serialization_info* s_info){
+static int64_t transform_string_size_into_int(struct serialization_info* s_info){
     int64_t array_size = 0;
     while(isdigit(s_info->serialization_string[s_info->current_stop])){
         array_size = array_size * 10 + (s_info->serialization_string[s_info->current_stop++] - '0');
@@ -4497,7 +4478,7 @@ int64_t transform_string_size_into_int(struct serialization_info* s_info){
 // Reads the `-K<kind>` part that follows the string physical type. The kind is
 // the number of bytes one character occupies: 1 for ASCII/default, 4 for
 // ISO 10646 (UCS-4).
-void set_string_kind(Serialization_Info* s_info){
+static void set_string_kind(Serialization_Info* s_info){
     if(s_info->serialization_string[s_info->current_stop] != '-' ||
        s_info->serialization_string[s_info->current_stop + 1] != 'K') {
         fprintf(stderr, "RunTime - compiler internal error"
@@ -4511,7 +4492,7 @@ void set_string_kind(Serialization_Info* s_info){
 }
 
 // Sets `current_string_length` either from the serialization string or passed run-time length
-void set_string_length(Serialization_Info* s_info){
+static void set_string_length(Serialization_Info* s_info){
     if(s_info->serialization_string[s_info->current_stop] == '-'){
         s_info->current_stop++;
         s_info->current_arg_info.current_string_len = 
@@ -4529,7 +4510,7 @@ void set_string_length(Serialization_Info* s_info){
     }
 }
 // Deserialize to know the physical type of string
-Primitive_Types get_string_primitive_type(Serialization_Info* s_info){
+static Primitive_Types get_string_primitive_type(Serialization_Info* s_info){
     if(s_info->serialization_string[s_info->current_stop++] != '-') {
         fprintf(stderr, "RunTime - compiler internal error"
             " : Unidentified Print Types Serialization for strings --> %s\n",
@@ -4560,7 +4541,7 @@ Primitive_Types get_string_primitive_type(Serialization_Info* s_info){
     }  
 }
 // A Fortran Type (struct) has an array member of strings ==>`([s])`
-bool array_of_string_special_case(Serialization_Info* s_info){ // {string_descriptor*}
+static bool array_of_string_special_case(Serialization_Info* s_info){ // {string_descriptor*}
     bool in_struct;
     {   
         if(!stack_empty(s_info->array_sizes_stack)){
@@ -4583,7 +4564,7 @@ bool array_of_string_special_case(Serialization_Info* s_info){ // {string_descri
 
 
 // Moves a containing pointer (struct, array) to the next the element
-void move_containing_ptr_next(Serialization_Info* s_info){
+static void move_containing_ptr_next(Serialization_Info* s_info){
     // Ordering of types is crucial (Matched with enum `Primitive_Types`)
     // These sizes are what `SerializeType` in libasr/codegen/asr_to_llvm.cpp
     // models as a member's `walked_size` when it computes the `P<n>` padding
@@ -4618,7 +4599,7 @@ void move_containing_ptr_next(Serialization_Info* s_info){
 
 /* Sets primitive type for the current argument
  by parsing through the serialization string. */
-void set_current_PrimitiveType(Serialization_Info* s_info){
+static void set_current_PrimitiveType(Serialization_Info* s_info){
     Primitive_Types *PrimitiveType = &s_info->current_element_type;
     switch (s_info->serialization_string[s_info->current_stop++])
     {
@@ -4759,7 +4740,7 @@ void set_current_PrimitiveType(Serialization_Info* s_info){
     sets the `current_arg` to the desired pointer.
     Return `false` if no elements remaining.
 */
-bool move_to_next_element(struct serialization_info* s_info, bool peek){
+static bool move_to_next_element(struct serialization_info* s_info, bool peek){
     // Handle `peek` flag logic
     if(s_info->just_peeked && peek ||
         (s_info->just_peeked && !peek)){ // already `s_info` is set with current element.
@@ -5002,7 +4983,7 @@ static void apply_decimal_edit_mode(char* buf, int decimal_mode) {
 // padding, no leading whitespace. Items are separated by a single space in
 // `default_formatting`, which also writes the leading blank of the record
 // when asked to.
-int64_t print_into_string(Serialization_Info* s_info,  char* result, int decimal_mode){
+static int64_t print_into_string(Serialization_Info* s_info,  char* result, int decimal_mode){
     void* arg = s_info->current_arg_info.current_arg;
     switch (s_info->current_element_type){
         case INTEGER_64_TYPE:
@@ -5103,17 +5084,17 @@ int64_t print_into_string(Serialization_Info* s_info,  char* result, int decimal
             memcpy(&val128, arg, 16);
             if (s_info->current_arg_info.is_complex) {
                 char real_str[256], imag_str[256];
-                format_float128_fortran(real_str, val128);
+                _lfortran_format_float128_fortran(real_str, val128);
                 move_to_next_element(s_info, false);
                 lf_float128 imag128;
                 memcpy(&imag128, s_info->current_arg_info.current_arg, 16);
-                format_float128_fortran(imag_str, imag128);
+                _lfortran_format_float128_fortran(imag_str, imag128);
                 apply_decimal_edit_mode(real_str, decimal_mode);
                 apply_decimal_edit_mode(imag_str, decimal_mode);
                 sprintf(result, "(%s%c%s)", real_str,
                     decimal_mode == 1 ? ';' : ',', imag_str);
             } else {
-                format_float128_fortran(result, val128);
+                _lfortran_format_float128_fortran(result, val128);
                 apply_decimal_edit_mode(result, decimal_mode);
             }
             break;
@@ -5143,7 +5124,7 @@ int64_t print_into_string(Serialization_Info* s_info,  char* result, int decimal
     return strlen(result);
 }
 
-bool strip_outer_parenthesis(const char* str, int len, char* output) {
+static bool strip_outer_parenthesis(const char* str, int len, char* output) {
     if (len < 2 || str[0] != '(') {
         return false;
     }
@@ -5216,7 +5197,7 @@ static char* dtio_call(lfortran_allocator_t* al, char** result,
 // returns a nonzero iostat, the items after it are not written: the result
 // is the record so far, and the error is recorded for the statement that
 // writes it (see `dtio_take_error`).
-void default_formatting(lfortran_allocator_t* al, char** result, int64_t *result_size_ptr, struct serialization_info* s_info, int decimal_mode, bool leading_blank,
+static void default_formatting(lfortran_allocator_t* al, char** result, int64_t *result_size_ptr, struct serialization_info* s_info, int decimal_mode, bool leading_blank,
         int32_t dtio_unit, int32_t n_dtio, lfortran_dtio_write_fn *dtio_procs){
     int64_t result_capacity = 100;
     int64_t result_size = 0;
@@ -5325,7 +5306,7 @@ void default_formatting(lfortran_allocator_t* al, char** result, int64_t *result
 
     (*result_size_ptr) = result_size;
 }
-void free_serialization_info(Serialization_Info* s_info){
+static void free_serialization_info(Serialization_Info* s_info){
     internal_free(s_info->array_sizes.ptr);
     internal_free(s_info->string_lengths.ptr);
     free_stack(s_info->array_sizes_stack);
@@ -5683,7 +5664,7 @@ static inline void dtio_fill_before_field(char* result, int64_t extent,
     }
 }
 
-FILE* get_file_pointer_from_unit(int32_t unit_num, bool *unit_file_bin, int *access_id, bool *read_access, bool *write_access, int *delim, bool *blank_zero, int32_t *recl, int *sign_mode, int *decimal_mode, int *encoding_mode, int *round_mode, int *pad_mode);
+static FILE* get_file_pointer_from_unit(int32_t unit_num, bool *unit_file_bin, int *access_id, bool *read_access, bool *write_access, int *delim, bool *blank_zero, int32_t *recl, int *sign_mode, int *decimal_mode, int *encoding_mode, int *round_mode, int *pad_mode);
 
 LFORTRAN_API char* _lcompilers_string_format_fortran(lfortran_allocator_t* al, const char* format, int64_t format_len, const char* serialization_string,
     int64_t *result_size, int32_t array_sizes_cnt, int32_t string_lengths_cnt, int decimal_mode, int sign_mode, int round_mode, int32_t leading_blank,
@@ -6202,7 +6183,7 @@ LFORTRAN_API char* _lcompilers_string_format_fortran(lfortran_allocator_t* al, c
                         break;
                     case FLOAT_128_TYPE: {
                         memcpy(&real128_val, s_info.current_arg_info.current_arg, 16);
-                        real_val = lf_f128_to_double(real128_val);
+                        real_val = _lfortran_f128_to_double(real128_val);
                         break;
                     }
                     case FLOAT_80_TYPE:
@@ -7635,7 +7616,7 @@ LFORTRAN_API void _lfortran_c128_abs(struct _lfortran_complex_128 *x,
 LFORTRAN_API void _lfortran_c128_phase(struct _lfortran_complex_128 *x,
         lf_float128 *result)
 {
-    *result = lf_f128_atan2(x->im, x->re);
+    *result = _lfortran_f128_atan2(x->im, x->re);
 }
 
 LFORTRAN_API void _lfortran_c128_sqrt(struct _lfortran_complex_128 *x,
@@ -7871,9 +7852,9 @@ LFORTRAN_API void _lfortran_rrspacing_f128(const lf_float128 *x, lf_float128 *re
     int e;
     if (f128_is_finite_nonzero(*x)) {
         f128_frexp(*x, &f, &e);
-        *result = f128_scale(lf_f128_abs(f), 113);
+        *result = f128_scale(_lfortran_f128_abs(f), 113);
     } else {
-        *result = lf_f128_abs(*x);
+        *result = _lfortran_f128_abs(*x);
     }
 }
 
@@ -7898,10 +7879,10 @@ LFORTRAN_API void _lfortran_nearest_f128(const lf_float128 *x,
 {
     lf_float128 r = *x;
     int i;
-    int up = !lf_f128_signbit(*s);
+    int up = !_lfortran_f128_signbit(*s);
     int negative = (x->bytes[15] & 0x80) != 0;
-    if (lf_f128_isnan(*x) || f128_is_zero(*s) ||
-            (lf_f128_isinf(*x) && up != negative)) {
+    if (_lfortran_f128_isnan(*x) || f128_is_zero(*s) ||
+            (_lfortran_f128_isinf(*x) && up != negative)) {
         *result = *x;
         return;
     }
@@ -8116,8 +8097,8 @@ LFORTRAN_API int64_t _lfortran_dishftc(int64_t val, int64_t shift_signed, int64_
 // of an odd multiple of 45 are sqrt(1/2) correctly rounded, and large
 // arguments keep their accuracy. r*pi/180 is formed as a double-word
 // bh + bl, and the libm function of bh is corrected by bl. The signs of
-// zero and infinity follow the binary128 lf_f128_sind, lf_f128_cosd and
-// lf_f128_tand (and GFortran). The compiler folds constant expressions with
+// zero and infinity follow the binary128 _lfortran_f128_sind, _lfortran_f128_cosd and
+// _lfortran_f128_tand (and GFortran). The compiler folds constant expressions with
 // these same functions (lfortran_trig.h). real(4) evaluates in real(8), where
 // the reduction of every real(4) argument is equally exact, and rounds once.
 
@@ -8268,8 +8249,8 @@ LFORTRAN_API float _lfortran_stand(float x)
 // sinpi, cospi and tanpi reduce their argument exactly, |x| = n/2 + r with r
 // in [-1/4, 1/4], and evaluate as sind, cosd and tand with r*pi formed as a
 // double-word. The signs of zero and infinity follow IEEE 754 sinPi, cosPi
-// and tanPi, like the binary128 lf_f128_sinpi, lf_f128_cospi and
-// lf_f128_tanpi. The compiler folds constant expressions with these same
+// and tanPi, like the binary128 _lfortran_f128_sinpi, _lfortran_f128_cospi and
+// _lfortran_f128_tanpi. The compiler folds constant expressions with these same
 // functions (lfortran_trig.h).
 
 // pi = TRIG_PI_HI + TRIG_PI_LO to about 2^-107 relative
@@ -8946,7 +8927,7 @@ LFORTRAN_API char* _lfortran_str_convert_kind(
 
 
 
-LFORTRAN_API int str_compare(char *s1, int64_t s1_len, char *s2, int64_t s2_len){
+LFORTRAN_API int _lfortran_str_compare(char *s1, int64_t s1_len, char *s2, int64_t s2_len){
     /* If the operands are of different lengths, the shorter one is treated
        as if it were blank padded on the right to the length of the longer
        one before the comparison takes place. Characters are ordered by their
@@ -9006,7 +8987,7 @@ LFORTRAN_API int str_compare(char *s1, int64_t s1_len, char *s2, int64_t s2_len)
 LFORTRAN_API int _lfortran_str_compare_c(const char *s1, const char *s2) {
     int64_t s1_len = s1 ? (int64_t)strlen(s1) : 0;
     int64_t s2_len = s2 ? (int64_t)strlen(s2) : 0;
-    return str_compare((char *)s1, s1_len, (char *)s2, s2_len);
+    return _lfortran_str_compare((char *)s1, s1_len, (char *)s2, s2_len);
 }
 
 LFORTRAN_API char* _lfortran_float_to_str4_alloc(lfortran_allocator_t* al, float num)
@@ -9884,17 +9865,17 @@ LFORTRAN_API void _lfortran_qp_rand_num(lf_float128 *r) {
     int bits_per_draw = 0;
     for (double m = radix; m > 1.0; m /= 2.0) bits_per_draw++;
     const int draws = (113 + bits_per_draw - 1) / bits_per_draw;
-    const lf_float128 one = lf_f128_from_int64(1);
-    lf_float128 v = lf_f128_from_int64(0);
+    const lf_float128 one = _lfortran_f128_from_int64(1);
+    lf_float128 v = _lfortran_f128_from_int64(0);
     for (int i = 0; i < draws; i++) {
-        v = lf_f128_div(lf_f128_add(v, lf_f128_from_int64(rand())),
-            lf_f128_from_double(radix));
+        v = _lfortran_f128_div(_lfortran_f128_add(v, _lfortran_f128_from_int64(rand())),
+            _lfortran_f128_from_double(radix));
     }
-    if (lf_f128_cmp(v, one) < 0) {
+    if (_lfortran_f128_cmp(v, one) < 0) {
         *r = v;
     } else {
-        *r = lf_f128_sub(one, lf_f128_div(one,
-            lf_f128_from_double(ldexp(1.0, 113))));
+        *r = _lfortran_f128_sub(one, _lfortran_f128_div(one,
+            _lfortran_f128_from_double(ldexp(1.0, 113))));
     }
 }
 
@@ -10058,9 +10039,9 @@ struct UNIT_FILE {
     int64_t pos_nl_count;
 };
 
-int32_t last_index_used = -1;
+static int32_t last_index_used = -1;
 
-struct UNIT_FILE unit_to_file[MAXUNITS];
+static struct UNIT_FILE unit_to_file[MAXUNITS];
 
 // Locate the UNIT_FILE entry for a given unit number. Returns NULL if not
 // connected.
@@ -10373,7 +10354,7 @@ static int32_t count_newlines_up_to(struct UNIT_FILE *uf, FILE *fp, long end_pos
     return (int32_t)count;
 }
 
-void store_unit_file(int32_t unit_num, char* filename, FILE* filep, bool unit_file_bin, int access_id, bool read_access, bool write_access, int delim, bool blank_zero, int32_t record_length, int sign_mode, int decimal_mode, int encoding, int round_mode, int pad_mode) {
+static void store_unit_file(int32_t unit_num, char* filename, FILE* filep, bool unit_file_bin, int access_id, bool read_access, bool write_access, int delim, bool blank_zero, int32_t record_length, int sign_mode, int decimal_mode, int encoding, int round_mode, int pad_mode) {
     _lfortran_init_standard_units();
     for( int i = 0; i <= last_index_used; i++ ) {
         if( unit_to_file[i].unit == unit_num ) {
@@ -10469,7 +10450,7 @@ static void use_stdin_char_mode(void)
 #endif
 }
 
-FILE* get_file_pointer_from_unit(int32_t unit_num, bool *unit_file_bin, int *access_id, bool *read_access, bool *write_access, int *delim, bool *blank_zero, int32_t *recl, int *sign_mode, int *decimal_mode, int *encoding_mode, int *round_mode, int *pad_mode) {
+static FILE* get_file_pointer_from_unit(int32_t unit_num, bool *unit_file_bin, int *access_id, bool *read_access, bool *write_access, int *delim, bool *blank_zero, int32_t *recl, int *sign_mode, int *decimal_mode, int *encoding_mode, int *round_mode, int *pad_mode) {
     _lfortran_init_standard_units();
     // Initialize all output params to safe defaults for unconnected units
     if (unit_file_bin) *unit_file_bin = false;
@@ -10509,7 +10490,7 @@ FILE* get_file_pointer_from_unit(int32_t unit_num, bool *unit_file_bin, int *acc
     return NULL;
 }
 
-char* get_file_name_from_unit(int32_t unit_num, bool *unit_file_bin) {
+static char* get_file_name_from_unit(int32_t unit_num, bool *unit_file_bin) {
     _lfortran_init_standard_units();
     *unit_file_bin = false;
     for (int i = 0; i <= last_index_used; i++) {
@@ -10521,7 +10502,7 @@ char* get_file_name_from_unit(int32_t unit_num, bool *unit_file_bin) {
     return NULL;
 }
 
-void remove_from_unit_to_file(int32_t unit_num) {
+static void remove_from_unit_to_file(int32_t unit_num) {
     int index = -1;
     for( int i = 0; i <= last_index_used; i++ ) {
         if( unit_to_file[i].unit == unit_num ) {
@@ -10638,7 +10619,7 @@ static uint32_t mt_rand(void) {
 // Note: The length 25 was chosen to be at least as good as UUID
 //       which has 32 hex digits (36^24 < 16^32 < 36^25).
 #define ID_LEN 25
-void get_unique_ID(char buffer[ID_LEN + 1]) {
+static void get_unique_ID(char buffer[ID_LEN + 1]) {
     const char v[36] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
     for (int i = 0; i < ID_LEN; i++) {
         int index = mt_rand() % 36;
@@ -15590,7 +15571,7 @@ static const char *lf_scan_f128_special(const char *q)
     return NULL;
 }
 
-// Reading binary128 values: the token is parsed with lf_float128_from_str.
+// Reading binary128 values: the token is parsed with _lfortran_float128_from_str.
 // A numeric token has at most LF_F128_TOKEN_MAX characters (binary128 has 36
 // significant digits, so this leaves room for leading zeros and an exponent).
 // Longer tokens are rejected instead of being truncated. The buffers that
@@ -15633,7 +15614,7 @@ static bool lf_strtof128(const char *s, lf_float128 *val, char **endptr)
     memcpy(token, start, n);
     token[n] = '\0';
     if (endptr) *endptr = (char*)q;
-    *val = lf_float128_from_str(token);
+    *val = _lfortran_float128_from_str(token);
     return true;
 }
 
@@ -16776,14 +16757,14 @@ static bool parse_real_from_buffer(char* buffer, int field_len,
         total_scale += scale_factor;
     }
     if (type_code == 14) {
-        lf_float128 v128 = lf_f128_from_double(0.0);
+        lf_float128 v128 = _lfortran_f128_from_double(0.0);
         if (!lf_strtof128(buffer, &v128, NULL)) {
             const char *digits = buffer + strspn(buffer, " \t");
             if (strspn(digits, "+-.0123456789EeQq") > LF_F128_TOKEN_MAX) return false;
         }
         if (total_scale != 0) {
-            v128 = lf_f128_div(v128, lf_f128_pow(lf_f128_from_double(10.0),
-                lf_f128_from_double((double)total_scale)));
+            v128 = _lfortran_f128_div(v128, _lfortran_f128_pow(_lfortran_f128_from_double(10.0),
+                _lfortran_f128_from_double((double)total_scale)));
         }
         *((lf_float128*)real_ptr) = v128;
         return true;
@@ -18896,7 +18877,7 @@ LFORTRAN_API char* _lpython_read_alloc(lfortran_allocator_t* al, int64_t fd, int
  * OpenFile -> 'Formatted' + FileWrite -> Formatted Format (format provided) => Match
  * Otherwise => No Match
  */
-bool is_write_and_open_format_match(bool unit_file_bin, const char* format_data){
+static bool is_write_and_open_format_match(bool unit_file_bin, const char* format_data){
     ASSERT(format_data)
     const bool is_openFile_formatted =  unit_file_bin == false;
     const bool is_fileWrite_formatted =  format_data[0] != '\0';
@@ -19973,7 +19954,8 @@ LFORTRAN_API void _lfortran_string_read_f64(char *str, int64_t len, char *format
     if (iostat) *iostat = 0;
 }
 
-char* remove_whitespace(char* str, int64_t* len) {
+#ifdef HAVE_RUNTIME_STACKTRACE
+static char* remove_whitespace(char* str, int64_t* len) {
     if (!str || *len <= 0) return str;
     char* start = str;
     char* end = str + (*len - 1);
@@ -19995,6 +19977,7 @@ char* remove_whitespace(char* str, int64_t* len) {
     str[*len] = '\0';
     return str;
 }
+#endif
 
 LFORTRAN_API void _lfortran_string_read_str(char *src_data, int64_t src_len, char *dest_data, int64_t dest_len, int64_t *offset) {
     int64_t value_offset;
@@ -20196,7 +20179,7 @@ LFORTRAN_API void _lfortran_string_read_c64(char *str, int64_t len, char *format
     if (iostat) *iostat = 0;
 }
 
-void lfortran_error(const char *message) {
+static void lfortran_error(const char *message) {
     fprintf(stderr, "LFORTRAN ERROR: %s\n", message);
     error_exit();
 }
@@ -20872,13 +20855,13 @@ static bool unit_is_unformatted(int32_t unit_num) {
 }
 
 static struct _lfortran_complex_128 c80_to_c128(const struct _lfortran_complex_80 *c) {
-    return c128_make(lf_f128_from_long_double(load_real10(&c->re)),
-        lf_f128_from_long_double(load_real10(&c->im)));
+    return c128_make(_lfortran_f128_from_long_double(load_real10(&c->re)),
+        _lfortran_f128_from_long_double(load_real10(&c->im)));
 }
 
 static void c128_to_c80(struct _lfortran_complex_80 *c, struct _lfortran_complex_128 v) {
-    store_real10_storage(&c->re, lf_f128_to_long_double(v.re));
-    store_real10_storage(&c->im, lf_f128_to_long_double(v.im));
+    store_real10_storage(&c->re, _lfortran_f128_to_long_double(v.re));
+    store_real10_storage(&c->im, _lfortran_f128_to_long_double(v.im));
 }
 
 LFORTRAN_API void _lfortran_read_complex_float80(struct _lfortran_complex_80 *p, int32_t unit_num, int32_t *iostat)
@@ -21107,8 +21090,8 @@ LFORTRAN_API int32_t _lfortran_iachar(char *c) {
 enum { ARGV_MAX_ARGS = 256, ARGV_MAX_LEN = 4096 };
 static char _argv_buf[ARGV_MAX_ARGS][ARGV_MAX_LEN];
 static char *_argv_ptrs[ARGV_MAX_ARGS];
-int32_t _argc;
-char **_argv;
+static int32_t _argc;
+static char **_argv;
 
 LFORTRAN_API void _lpython_set_argv(int32_t argc_1, char *argv_1[]) {
     if (argc_1 > ARGV_MAX_ARGS) argc_1 = ARGV_MAX_ARGS;
@@ -21437,7 +21420,7 @@ static _Unwind_Reason_Code unwind_callback(struct _Unwind_Context *context,
 }
 #endif // HAVE_LFORTRAN_UNWIND
 
-struct Stacktrace get_stacktrace_addresses() {
+static struct Stacktrace get_stacktrace_addresses() {
     struct Stacktrace d;
     d.pc_size = 0;
 #ifdef HAVE_LFORTRAN_UNWIND
@@ -21446,7 +21429,8 @@ struct Stacktrace get_stacktrace_addresses() {
     return d;
 }
 
-char *get_base_name(char *filename) {
+#ifdef HAVE_LFORTRAN_MACHO
+static char *get_base_name(char *filename) {
     if (filename == NULL) {
         return NULL;
     }
@@ -21467,9 +21451,10 @@ char *get_base_name(char *filename) {
     base_name[base_len] = '\0';
     return base_name;
 }
+#endif // HAVE_LFORTRAN_MACHO
 
 #ifdef HAVE_LFORTRAN_LINK
-int shared_lib_callback(struct dl_phdr_info *info,
+static int shared_lib_callback(struct dl_phdr_info *info,
         size_t size, void *_data) {
     struct Stacktrace *d = (struct Stacktrace *) _data;
     for (int i = 0; i < info->dlpi_phnum; i++) {
@@ -21494,7 +21479,7 @@ int shared_lib_callback(struct dl_phdr_info *info,
 #endif // HAVE_LFORTRAN_LINK
 
 #ifdef HAVE_LFORTRAN_MACHO
-void get_local_address_mac(struct Stacktrace *d) {
+static void get_local_address_mac(struct Stacktrace *d) {
     // Use image 0 (always the main executable on macOS) instead of
     // source_filename, which can diverge from the binary name.
     char *main_base = NULL;
@@ -21556,7 +21541,7 @@ void get_local_address_mac(struct Stacktrace *d) {
 #endif // HAVE_LFORTRAN_MACHO
 
 // Fills in `local_pc` and `binary_filename`
-void get_local_address(struct Stacktrace *d) {
+static void get_local_address(struct Stacktrace *d) {
     d->local_pc_size = 0;
     for (int32_t i=0; i < d->pc_size; i++) {
         d->current_pc = d->pc[i];
@@ -21580,7 +21565,7 @@ void get_local_address(struct Stacktrace *d) {
     }
 }
 
-uint32_t get_file_size(int64_t fp) {
+static uint32_t get_file_size(int64_t fp) {
     FILE *fp_ = (FILE *)fp;
     int prev = ftell(fp_);
     fseek(fp_, 0, SEEK_END);
@@ -21596,7 +21581,7 @@ uint32_t get_file_size(int64_t fp) {
  * This function fills in the `addresses` and `line_numbers`
  * from the `lines_dat.txt` file.
  */
-void get_local_info_dwarfdump(struct Stacktrace *d) {
+static void get_local_info_dwarfdump(struct Stacktrace *d) {
     // TODO: Read the contents of lines.dat from here itself.
     d->stack_size = 0;
     d->filenames_path[0] = '\0';
@@ -21692,7 +21677,7 @@ void get_local_info_dwarfdump(struct Stacktrace *d) {
     internal_free(file_contents);
 }
 
-char *read_line_from_file(char *filename, uint32_t line_number, int64_t *out_len) {
+static char *read_line_from_file(char *filename, uint32_t line_number, int64_t *out_len) {
     if (line_number == 0) {
         *out_len = 0;
         return NULL;
@@ -21799,7 +21784,7 @@ static inline void print_stacktrace_raw_addresses(struct Stacktrace *d, bool use
 
 #endif // HAVE_RUNTIME_STACKTRACE
 
-LFORTRAN_API void print_stacktrace_addresses(char *filename, bool use_colors) {
+LFORTRAN_API void _lfortran_print_stacktrace_addresses(char *filename, bool use_colors) {
 #ifdef HAVE_RUNTIME_STACKTRACE
     // Color only a terminal, unless NO_COLOR is set (https://no-color.org).
     if (use_colors) {
@@ -22243,7 +22228,7 @@ static void write_nml_nested_item(nml_writer_t *w, const lfortran_nml_item_t *it
     }
 }
 
-void namelist_write_impl(nml_writer_t *w,
+static void namelist_write_impl(nml_writer_t *w,
                          const lfortran_nml_group_t *group)
 {
     write_str(w, " &");

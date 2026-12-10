@@ -5382,7 +5382,7 @@ namespace FindLoc {
             return false;
         }
         if (ASR::is_a<ASR::IntegerConstant_t>(*e)) {
-            value = lf_f128_from_int64(ASR::down_cast<ASR::IntegerConstant_t>(e)->m_n);
+            value = _lfortran_f128_from_int64(ASR::down_cast<ASR::IntegerConstant_t>(e)->m_n);
             return true;
         }
         if (!ASR::is_a<ASR::RealConstant_t>(*e)) {
@@ -5392,7 +5392,7 @@ namespace FindLoc {
         if (kind == 16) {
             value = ASRUtils::real_expr_get_r16(e);
         } else if (kind == 4 || kind == 8) {
-            value = lf_f128_from_double(ASR::down_cast<ASR::RealConstant_t>(e)->m_r);
+            value = _lfortran_f128_from_double(ASR::down_cast<ASR::RealConstant_t>(e)->m_r);
         } else {
             return false;
         }
@@ -5471,7 +5471,7 @@ namespace FindLoc {
                                 al, array_value_constant, i), ele2)) {
                             return nullptr;
                         }
-                        if (lf_f128_eq(ele, ele2)) {
+                        if (_lfortran_f128_eq(ele, ele2)) {
                             element_idx = i;
                             if (!(back_value_constant && back_value_constant->m_value)) break;
                         }
@@ -6159,9 +6159,9 @@ namespace MatMul {
             e = ASR::down_cast<ASR::ComplexConstructor_t>(e)->m_value;
         }
         if (!e) return false;
-        im = lf_f128_from_double(0.0);
+        im = _lfortran_f128_from_double(0.0);
         if (ASR::is_a<ASR::IntegerConstant_t>(*e)) {
-            re = lf_f128_from_int64(ASR::down_cast<ASR::IntegerConstant_t>(e)->m_n);
+            re = _lfortran_f128_from_int64(ASR::down_cast<ASR::IntegerConstant_t>(e)->m_n);
             return true;
         } else if (ASR::is_a<ASR::RealConstant_t>(*e)) {
             if (ASRUtils::extract_kind_from_ttype_t(expr_type(e)) != 16) return false;
@@ -6174,8 +6174,8 @@ namespace MatMul {
         } else {
             return false;
         }
-        return !lf_f128_isnan(re) && !lf_f128_isinf(re) &&
-            !lf_f128_isnan(im) && !lf_f128_isinf(im);
+        return !_lfortran_f128_isnan(re) && !_lfortran_f128_isinf(re) &&
+            !_lfortran_f128_isnan(im) && !_lfortran_f128_isinf(im);
     }
 
     // Folds `matrix_a` (n x k) times `matrix_b` (k x m) into a real(16) or
@@ -6202,23 +6202,23 @@ namespace MatMul {
         std::vector<ASR::expr_t*> values(n * m);
         for (int64_t j = 0; j < m; j++) {
             for (int64_t i = 0; i < n; i++) {
-                lf_float128 s_re = lf_f128_from_double(0.0);
-                lf_float128 s_im = lf_f128_from_double(0.0);
+                lf_float128 s_re = _lfortran_f128_from_double(0.0);
+                lf_float128 s_im = _lfortran_f128_from_double(0.0);
                 for (int64_t p = 0; p < k; p++) {
                     int64_t ia = i + p * n, ib = p + j * k;
                     if (is_complex) {
-                        lf_float128 ac = lf_f128_mul(a_re[ia], b_re[ib]);
-                        lf_float128 bd = lf_f128_mul(a_im[ia], b_im[ib]);
-                        lf_float128 ad = lf_f128_mul(a_re[ia], b_im[ib]);
-                        lf_float128 bc = lf_f128_mul(a_im[ia], b_re[ib]);
-                        s_re = lf_f128_add(s_re, lf_f128_sub(ac, bd));
-                        s_im = lf_f128_add(s_im, lf_f128_add(ad, bc));
+                        lf_float128 ac = _lfortran_f128_mul(a_re[ia], b_re[ib]);
+                        lf_float128 bd = _lfortran_f128_mul(a_im[ia], b_im[ib]);
+                        lf_float128 ad = _lfortran_f128_mul(a_re[ia], b_im[ib]);
+                        lf_float128 bc = _lfortran_f128_mul(a_im[ia], b_re[ib]);
+                        s_re = _lfortran_f128_add(s_re, _lfortran_f128_sub(ac, bd));
+                        s_im = _lfortran_f128_add(s_im, _lfortran_f128_add(ad, bc));
                     } else {
-                        s_re = lf_f128_add(s_re,
-                            lf_f128_mul(a_re[ia], b_re[ib]));
+                        s_re = _lfortran_f128_add(s_re,
+                            _lfortran_f128_mul(a_re[ia], b_re[ib]));
                     }
                 }
-                if (lf_f128_isnan(s_re) || lf_f128_isnan(s_im)) return nullptr;
+                if (_lfortran_f128_isnan(s_re) || _lfortran_f128_isnan(s_im)) return nullptr;
                 values[i + j * n] = is_complex
                     ? ASRUtils::make_ComplexConstant_r16(al, loc, s_re, s_im, elem_type)
                     : ASRUtils::make_RealConstant_r16(al, loc, s_re, elem_type);
@@ -7150,24 +7150,24 @@ namespace Norm2 {
     static inline lf_float128 scaled_norm2_r16(size_t n, Get x) {
         Scaling s = get_scaling(16);
         auto sum_squares = [&](lf_float128 factor) {
-            lf_float128 ssq = lf_f128_from_double(0.0);
+            lf_float128 ssq = _lfortran_f128_from_double(0.0);
             for (size_t i = 0; i < n; i++) {
-                lf_float128 y = lf_f128_mul(x(i), factor);
-                ssq = lf_f128_add(ssq, lf_f128_mul(y, y));
+                lf_float128 y = _lfortran_f128_mul(x(i), factor);
+                ssq = _lfortran_f128_add(ssq, _lfortran_f128_mul(y, y));
             }
             return ssq;
         };
         lf_float128 ssq = sum_squares(ASRUtils::real16_pow2(0));
-        if (lf_f128_isnan(ssq)) {
+        if (_lfortran_f128_isnan(ssq)) {
             return ssq;
-        } else if (lf_f128_cmp(ssq, ASRUtils::real16_pow2(s.big)) >= 0) {
-            return lf_f128_mul(lf_f128_sqrt(sum_squares(ASRUtils::real16_pow2(-s.e))),
+        } else if (_lfortran_f128_cmp(ssq, ASRUtils::real16_pow2(s.big)) >= 0) {
+            return _lfortran_f128_mul(_lfortran_f128_sqrt(sum_squares(ASRUtils::real16_pow2(-s.e))),
                 ASRUtils::real16_pow2(s.e));
-        } else if (lf_f128_cmp(ssq, ASRUtils::real16_pow2(s.small)) < 0) {
-            return lf_f128_mul(lf_f128_sqrt(sum_squares(ASRUtils::real16_pow2(s.e))),
+        } else if (_lfortran_f128_cmp(ssq, ASRUtils::real16_pow2(s.small)) < 0) {
+            return _lfortran_f128_mul(_lfortran_f128_sqrt(sum_squares(ASRUtils::real16_pow2(s.e))),
                 ASRUtils::real16_pow2(-s.e));
         }
-        return lf_f128_sqrt(ssq);
+        return _lfortran_f128_sqrt(ssq);
     }
 
     // The real constant 2**n of type `type`.
@@ -7245,7 +7245,7 @@ namespace Norm2 {
                 return ASRUtils::real_expr_get_r16(
                     ASRUtils::fetch_ArrayConstant_value(al, arr, i));
             });
-            if (lf_f128_isnan(norm) || lf_f128_isinf(norm)) return nullptr;
+            if (_lfortran_f128_isnan(norm) || _lfortran_f128_isinf(norm)) return nullptr;
             return ASRUtils::make_RealConstant_r16(al, loc, norm, return_type);
         } else if (ASRUtils::is_real10_array_constant(array)) {
             // The same, in long double

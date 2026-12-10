@@ -4904,7 +4904,7 @@ TEST_CASE("FortranEvaluator character comparison") {
     cu.interactive = true;
     cu.po.runtime_library_dir = LCompilers::LFortran::get_runtime_library_dir();
     FortranEvaluator e(cu);
-    // Comparing character dummy arguments calls the runtime's str_compare,
+    // Comparing character dummy arguments calls the runtime's _lfortran_str_compare,
     // which the JIT must resolve from the runtime library on every platform.
     LCompilers::Result<FortranEvaluator::EvalResult> r = e.evaluate2(
         "module str_order\n"
@@ -12042,7 +12042,7 @@ end module
 }
 #endif
 
-TEST_CASE("LLVM stack-allocates zero-length fixed strings and marks str_compare readonly") {
+TEST_CASE("LLVM stack-allocates zero-length fixed strings and marks _lfortran_str_compare readonly") {
     std::string source = R"(module string_zero_len_opt_m
 implicit none
 contains
@@ -12113,7 +12113,7 @@ end module
     CHECK(malloc_calls == 0);
     CHECK(free_calls == 0);
 
-    llvm::Function *strcmp_fn = mod.getFunction("str_compare");
+    llvm::Function *strcmp_fn = mod.getFunction("_lfortran_str_compare");
     REQUIRE(strcmp_fn != nullptr);
     CHECK(strcmp_fn->onlyReadsMemory());
     CHECK(strcmp_fn->doesNotThrow());

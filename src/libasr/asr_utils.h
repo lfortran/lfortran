@@ -641,7 +641,7 @@ static inline ASR::expr_t* make_RealConstant_util(Allocator& al,
         const Location& loc, double value, ASR::ttype_t* type) {
     int k = extract_kind_from_ttype_t(type);
     if (k == 16) {
-        return make_RealConstant_r16(al, loc, lf_f128_from_double(value), type);
+        return make_RealConstant_r16(al, loc, _lfortran_f128_from_double(value), type);
     } else if (k == 10) {
         return make_RealConstant_r10(al, loc, (long double)value, type);
     }
@@ -654,7 +654,7 @@ static inline ASR::expr_t* make_RealConstant_util(Allocator& al,
 static inline double real_constant_get_double(const ASR::RealConstant_t* c) {
     int k = extract_kind_from_ttype_t(c->m_type);
     if (k == 16) {
-        return lf_f128_to_double(real_constant_get_r16(c));
+        return _lfortran_f128_to_double(real_constant_get_r16(c));
     } else if (k == 10) {
         return static_cast<double>(real_constant_get_r10(c));
     }
@@ -703,7 +703,7 @@ static inline ASR::expr_t* make_RealConstant_from_r10(Allocator& al,
     if (kind == 10) {
         return make_RealConstant_r10(al, loc, v, type);
     } else if (kind == 16) {
-        return make_RealConstant_r16(al, loc, lf_f128_from_long_double(v), type);
+        return make_RealConstant_r16(al, loc, _lfortran_f128_from_long_double(v), type);
     }
     return make_RealConstant_util(al, loc, real10_to_kind_double(v, kind), type);
 }
@@ -717,9 +717,9 @@ static inline ASR::expr_t* make_RealConstant_from_r16(Allocator& al,
     if (kind == 16) {
         return make_RealConstant_r16(al, loc, v, type);
     } else if (kind == 10) {
-        return make_RealConstant_r10(al, loc, lf_f128_to_long_double(v), type);
+        return make_RealConstant_r10(al, loc, _lfortran_f128_to_long_double(v), type);
     }
-    return make_RealConstant_util(al, loc, lf_f128_to_double(v), type);
+    return make_RealConstant_util(al, loc, _lfortran_f128_to_double(v), type);
 }
 
 // 2**n as a binary128 value for n in [-16494, 16383] (down to the smallest
@@ -744,12 +744,12 @@ static inline void real16_frexp(lf_float128 v, lf_float128& f, int& e) {
     int biased = real16_biased_exponent(v);
     int extra = 0;
     if (biased == 0) {
-        v = lf_f128_mul(v, real16_pow2(112));
+        v = _lfortran_f128_mul(v, real16_pow2(112));
         biased = real16_biased_exponent(v);
         extra = 112;
     }
     e = biased - 16382 - extra;
-    f = lf_f128_mul(v, real16_pow2(-(e + extra)));
+    f = _lfortran_f128_mul(v, real16_pow2(-(e + extra)));
 }
 
 // The adjacent representable binary128 value of a finite `v` in the direction
@@ -781,12 +781,12 @@ static inline lf_float128 real16_round_half_away(lf_float128 v) {
     if (!real16_is_finite(v)) {
         return v;
     }
-    lf_float128 a = lf_f128_abs(v);
-    lf_float128 f = lf_f128_floor(a);
-    if (lf_f128_cmp(lf_f128_sub(a, f), lf_f128_from_double(0.5)) >= 0) {
-        f = lf_f128_add(f, lf_f128_from_int64(1));
+    lf_float128 a = _lfortran_f128_abs(v);
+    lf_float128 f = _lfortran_f128_floor(a);
+    if (_lfortran_f128_cmp(_lfortran_f128_sub(a, f), _lfortran_f128_from_double(0.5)) >= 0) {
+        f = _lfortran_f128_add(f, _lfortran_f128_from_int64(1));
     }
-    return lf_f128_signbit(v) ? lf_f128_neg(f) : f;
+    return _lfortran_f128_signbit(v) ? _lfortran_f128_neg(f) : f;
 }
 
 // Exact conversion of an integral real(10) value (host long double) to
@@ -814,20 +814,20 @@ static inline bool real16_integral_to_int64(lf_float128 v, int64_t& out) {
     if (!real16_is_finite(v)) {
         return false;
     }
-    lf_float128 a = lf_f128_abs(v);
-    if (lf_f128_cmp(a, real16_pow2(63)) >= 0) {
-        if (lf_f128_cmp(v, lf_f128_neg(real16_pow2(63))) == 0) {
+    lf_float128 a = _lfortran_f128_abs(v);
+    if (_lfortran_f128_cmp(a, real16_pow2(63)) >= 0) {
+        if (_lfortran_f128_cmp(v, _lfortran_f128_neg(real16_pow2(63))) == 0) {
             out = std::numeric_limits<int64_t>::min();
             return true;
         }
         return false;
     }
     lf_float128 two32 = real16_pow2(32);
-    lf_float128 hi = lf_f128_floor(lf_f128_div(a, two32));
-    lf_float128 lo = lf_f128_sub(a, lf_f128_mul(hi, two32));
-    uint64_t magnitude = (static_cast<uint64_t>(lf_f128_to_double(hi)) << 32)
-        | static_cast<uint64_t>(lf_f128_to_double(lo));
-    out = lf_f128_signbit(v) ? -static_cast<int64_t>(magnitude)
+    lf_float128 hi = _lfortran_f128_floor(_lfortran_f128_div(a, two32));
+    lf_float128 lo = _lfortran_f128_sub(a, _lfortran_f128_mul(hi, two32));
+    uint64_t magnitude = (static_cast<uint64_t>(_lfortran_f128_to_double(hi)) << 32)
+        | static_cast<uint64_t>(_lfortran_f128_to_double(lo));
+    out = _lfortran_f128_signbit(v) ? -static_cast<int64_t>(magnitude)
                              : static_cast<int64_t>(magnitude);
     return true;
 }
@@ -919,8 +919,8 @@ static inline lf_float128 real16_fmod(const lf_float128& a, const lf_float128& b
         result.bytes[14] = static_cast<uint8_t>(biased & 0xff);
         result.bytes[15] = static_cast<uint8_t>(biased >> 8);
     }
-    if (lf_f128_signbit(a)) {
-        result = lf_f128_neg(result);
+    if (_lfortran_f128_signbit(a)) {
+        result = _lfortran_f128_neg(result);
     }
     return result;
 }
@@ -948,14 +948,14 @@ static inline lf_float128 complex_constant_part_r16(double part) {
 // kind=16.
 static inline double complex_constant_re(const ASR::ComplexConstant_t* c) {
     return complex_constant_is_r16(c) ?
-        lf_f128_to_double(complex_constant_part_r16(c->m_re)) : c->m_re;
+        _lfortran_f128_to_double(complex_constant_part_r16(c->m_re)) : c->m_re;
 }
 
 // The imaginary part of a ComplexConstant of any kind, rounded to a double for
 // kind=16.
 static inline double complex_constant_im(const ASR::ComplexConstant_t* c) {
     return complex_constant_is_r16(c) ?
-        lf_f128_to_double(complex_constant_part_r16(c->m_im)) : c->m_im;
+        _lfortran_f128_to_double(complex_constant_part_r16(c->m_im)) : c->m_im;
 }
 
 // The binary128 real part of a kind=16 ComplexConstant.
@@ -1063,14 +1063,14 @@ template <> struct ExtendedReal<lf_float128> {
             lf_float128 re, lf_float128 im, ASR::ttype_t* type) {
         return make_ComplexConstant_r16(al, loc, re, im, type);
     }
-    static lf_float128 from_double(double d) { return lf_f128_from_double(d); }
-    static lf_float128 add(lf_float128 a, lf_float128 b) { return lf_f128_add(a, b); }
-    static lf_float128 sub(lf_float128 a, lf_float128 b) { return lf_f128_sub(a, b); }
-    static lf_float128 mul(lf_float128 a, lf_float128 b) { return lf_f128_mul(a, b); }
-    static lf_float128 neg(lf_float128 a) { return lf_f128_neg(a); }
-    static bool isnan(lf_float128 a) { return lf_f128_isnan(a); }
-    static bool eq(lf_float128 a, lf_float128 b) { return lf_f128_eq(a, b); }
-    static int cmp(lf_float128 a, lf_float128 b) { return lf_f128_cmp(a, b); }
+    static lf_float128 from_double(double d) { return _lfortran_f128_from_double(d); }
+    static lf_float128 add(lf_float128 a, lf_float128 b) { return _lfortran_f128_add(a, b); }
+    static lf_float128 sub(lf_float128 a, lf_float128 b) { return _lfortran_f128_sub(a, b); }
+    static lf_float128 mul(lf_float128 a, lf_float128 b) { return _lfortran_f128_mul(a, b); }
+    static lf_float128 neg(lf_float128 a) { return _lfortran_f128_neg(a); }
+    static bool isnan(lf_float128 a) { return _lfortran_f128_isnan(a); }
+    static bool eq(lf_float128 a, lf_float128 b) { return _lfortran_f128_eq(a, b); }
+    static int cmp(lf_float128 a, lf_float128 b) { return _lfortran_f128_cmp(a, b); }
 };
 
 // Whether `value` is a kind=16 ComplexConstant; if so, `c` is set to its
@@ -1137,8 +1137,8 @@ static inline ASR::expr_t* make_ComplexConstant_r10(Allocator& al,
 static inline ASR::asr_t* make_ComplexConstant_util(Allocator& al,
         const Location& loc, double re, double im, ASR::ttype_t* type) {
     if (extract_kind_from_ttype_t(type) == 16) {
-        return &make_ComplexConstant_r16(al, loc, lf_f128_from_double(re),
-            lf_f128_from_double(im), type)->base;
+        return &make_ComplexConstant_r16(al, loc, _lfortran_f128_from_double(re),
+            _lfortran_f128_from_double(im), type)->base;
     }
     return ASR::make_ComplexConstant_t(al, loc, re, im, type);
 }
@@ -5044,7 +5044,7 @@ inline long double load_long_double(const uint8_t* bytes) {
 
 inline std::string float128_to_string(const uint8_t* bytes) {
     char buf[64];
-    lf_f128_to_str(buf, load_float128(bytes));
+    _lfortran_f128_to_str(buf, load_float128(bytes));
     return buf;
 }
 

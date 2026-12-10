@@ -124,7 +124,7 @@ ifcont11:                                         ; preds = %else10, %then9
   %31 = getelementptr %string_descriptor, %string_descriptor* %a, i32 0, i32 0
   %32 = load i8*, i8** %31, align 8
   %33 = load i8*, i8** getelementptr inbounds (%string_descriptor, %string_descriptor* @string_const.6, i32 0, i32 0), align 8
-  %34 = call i32 @str_compare(i8* %32, i64 10, i8* %33, i64 10)
+  %34 = call i32 @_lfortran_str_compare(i8* %32, i64 10, i8* %33, i64 10)
   %35 = icmp ne i32 %34, 0
   br i1 %35, label %then12, label %else13
 
@@ -199,7 +199,7 @@ then1:                                            ; preds = %ifcont
   %14 = getelementptr %string_descriptor, %string_descriptor* %s_desc, i32 0, i32 1
   %15 = load i64, i64* %14, align 8
   %16 = load i8*, i8** getelementptr inbounds (%string_descriptor, %string_descriptor* @string_const, i32 0, i32 0), align 8
-  %17 = call i32 @str_compare(i8* %13, i64 %15, i8* %16, i64 1)
+  %17 = call i32 @_lfortran_str_compare(i8* %13, i64 %15, i8* %16, i64 1)
   %18 = icmp ne i32 %17, 0
   br i1 %18, label %then2, label %else3
 
@@ -273,7 +273,7 @@ declare void @_lfortran_internal_alloc_finalize()
 declare void @exit(i32)
 
 ; Function Attrs: nounwind readonly willreturn
-declare i32 @str_compare(i8*, i64, i8*, i64) #0
+declare i32 @_lfortran_str_compare(i8*, i64, i8*, i64) #0
 
 declare void @_lpython_call_initial_functions(i32, i8**)
 
