@@ -1173,6 +1173,9 @@ class ParallelRegionVisitor :
         // A type declared in the procedure that contains the region is not
         // visible from the outline, which lives in the translation unit, and
         // it cannot be imported from a program. Give the outline its own copy.
+        // Module-defined types can be imported as ExternalSymbols by
+        // `make_Variable_t_util`, so leave them alone instead of duplicating
+        // them into the outline.
         ASR::symbol_t* outline_type_declaration(ASR::symbol_t* declaration,
                 SymbolTable* scope) {
             if (declaration == nullptr ||
@@ -1182,6 +1185,10 @@ class ParallelRegionVisitor :
             ASR::symbol_t* definition =
                 ASRUtils::symbol_get_past_external(declaration);
             if (!ASR::is_a<ASR::Struct_t>(*definition)) {
+                return declaration;
+            }
+            ASR::symbol_t* owner = ASRUtils::get_asr_owner(definition);
+            if (owner != nullptr && ASR::is_a<ASR::Module_t>(*owner)) {
                 return declaration;
             }
             // Every variable of the type must name the same copy, or the

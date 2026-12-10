@@ -17049,9 +17049,31 @@ ASR::symbol_t* SymbolDuplicator::duplicate_Struct(ASR::Struct_t* struct_type_t,
     SymbolTable* destination_symtab) {
     SymbolTable* struct_type_symtab = al.make_new<SymbolTable>(destination_symtab);
     duplicate_SymbolTable(struct_type_t->m_symtab, struct_type_symtab);
+    // Component duplication may import type declarations under fresh
+    // `ExternalSymbol` names (e.g. `1_<type>`), so rebuild `m_dependencies`
+    // from the duplicated members rather than copying stale names.
+    SetChar deps;
+    deps.reserve(al, struct_type_t->n_dependencies);
+    for (auto &item : struct_type_symtab->get_scope()) {
+        if (ASR::is_a<ASR::Variable_t>(*item.second)) {
+            ASR::Variable_t *var = ASR::down_cast<ASR::Variable_t>(item.second);
+            if (var->m_type_declaration &&
+                    std::string(ASRUtils::symbol_name(var->m_type_declaration)) !=
+                    std::string(struct_type_t->m_name)) {
+                deps.push_back(al, ASRUtils::symbol_name(var->m_type_declaration));
+            }
+            ASR::ttype_t *var_type = ASRUtils::type_get_past_pointer(var->m_type);
+            if (ASR::is_a<ASR::EnumType_t>(*var_type)) {
+                ASR::symbol_t *sym = ASR::down_cast<ASR::EnumType_t>(var_type)->m_enum_type;
+                if (ASRUtils::symbol_parent_symtab(sym) != struct_type_symtab) {
+                    deps.push_back(al, ASRUtils::symbol_name(sym));
+                }
+            }
+        }
+    }
     return ASR::down_cast<ASR::symbol_t>(ASR::make_Struct_t(
         al, struct_type_t->base.base.loc, struct_type_symtab,
-        struct_type_t->m_name, struct_type_t->m_struct_signature, struct_type_t->m_dependencies, struct_type_t->n_dependencies,
+        struct_type_t->m_name, struct_type_t->m_struct_signature, deps.p, deps.size(),
         struct_type_t->m_members, struct_type_t->n_members,
         struct_type_t->m_member_functions, struct_type_t->n_member_functions, struct_type_t->m_abi,
         struct_type_t->m_access, struct_type_t->m_is_packed, struct_type_t->m_is_abstract,
