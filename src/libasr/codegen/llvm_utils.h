@@ -3333,6 +3333,33 @@ class ASRToLLVMVisitor;
             (void)in_struct;  // May be used in future for dimension descriptor handling
         }
 
+        /**
+         * Finalize (when `call_final_subroutines` is true) and free an
+         * allocatable derived-type or polymorphic component `ptr` (already
+         * loaded from its enclosing struct). Does nothing if `ptr` is null.
+         */
+        void finalize_allocatable_component(llvm::Value* const ptr,
+                ASR::ttype_t* const t, ASR::Struct_t* const struct_sym,
+                llvm::Value* const call_final_subroutines) {
+            LCOMPILERS_ASSERT(ASRUtils::is_allocatable(t))
+            if (!is_finalizable_type(t, struct_sym, true)) { return; }
+            if (llvm::ConstantInt* c = llvm::dyn_cast<llvm::ConstantInt>(call_final_subroutines)) {
+                with_final_subroutines(c->isOne(), [&]() {
+                    check_userDefinedFinalizer_then_finalize(ptr, t, struct_sym, true);
+                });
+                return;
+            }
+            llvm_utils_->create_if_else(call_final_subroutines, [&]() {
+                with_final_subroutines(true, [&]() {
+                    check_userDefinedFinalizer_then_finalize(ptr, t, struct_sym, true);
+                });
+            }, [&]() {
+                with_final_subroutines(false, [&]() {
+                    check_userDefinedFinalizer_then_finalize(ptr, t, struct_sym, true);
+                });
+            });
+        }
+
 
         /**
          * @param call_final_subroutines False when the program terminates:
