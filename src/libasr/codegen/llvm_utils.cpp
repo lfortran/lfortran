@@ -11635,46 +11635,52 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
                             ASR::is_a<ASR::StructType_t>(
                                 *ASRUtils::type_get_past_allocatable(member_type))) {
                         llvm::Value* dest_member_ptr = dest_member;
-                        // The member is finalized with `dest`, unless it is
-                        // an unallocated allocatable component, which the
-                        // copy allocates. An allocated `class` component is
-                        // an exception: the VTable allocate call below
-                        // replaces it with a new, zeroed object without
-                        // freeing or finalizing the old one, so the old
-                        // object leaks and the copy function finalizes the
-                        // new one instead (#15431).
+                        const bool is_allocatable_class =
+                            ASRUtils::is_allocatable(member_type) &&
+                            ASRUtils::is_class_type(ASRUtils::extract_type(member_type));
+                        // The member is finalized with `dest`, unless it is an
+                        // unallocated allocatable component (which the copy
+                        // allocates) or an allocatable `class` component (which
+                        // allocates a fresh replacement and finalizes/frees the
+                        // old object separately via its dynamic vtable).
                         llvm::Value* finalize_member = finalize_dest;
                         if (ASRUtils::is_allocatable(member_type)) {
                             dest_member = llvm_utils->CreateLoad2(mem_type, dest_member);
-                            llvm::ConstantInt* finalize_dest_constant =
-                                llvm::dyn_cast<llvm::ConstantInt>(finalize_dest);
-                            bool member_may_need_finalization =
-                                ASRUtils::is_class_type(ASRUtils::extract_type(member_type)) ||
-                                ASRUtils::struct_needs_finalization(
-                                    ASR::down_cast<ASR::Variable_t>(mem_sym)->m_type_declaration);
-                            if (member_may_need_finalization &&
-                                    !(finalize_dest_constant && finalize_dest_constant->isZero())) {
-                                finalize_member = builder->CreateAnd(
-                                    builder->CreateICmpNE(dest_member,
-                                        llvm::Constant::getNullValue(dest_member->getType())),
-                                    finalize_dest);
+                            if (is_allocatable_class) {
+                                finalize_member = llvm::ConstantInt::getFalse(context);
+                            } else {
+                                llvm::ConstantInt* finalize_dest_constant =
+                                    llvm::dyn_cast<llvm::ConstantInt>(finalize_dest);
+                                bool member_may_need_finalization =
+                                    ASRUtils::struct_needs_finalization(
+                                        ASR::down_cast<ASR::Variable_t>(mem_sym)->m_type_declaration);
+                                if (member_may_need_finalization &&
+                                        !(finalize_dest_constant && finalize_dest_constant->isZero())) {
+                                    finalize_member = builder->CreateAnd(
+                                        builder->CreateICmpNE(dest_member,
+                                            llvm::Constant::getNullValue(dest_member->getType())),
+                                        finalize_dest);
+                                }
                             }
                         }
                         llvm::Value* dest_member_copy = dest_member;
+                        ASR::symbol_t* mem_struct = ASRUtils::symbol_get_past_external(
+                            ASR::down_cast<ASR::Variable_t>(mem_sym)->m_type_declaration);
+                        ASR::Struct_t* mem_struct_t = ASR::down_cast<ASR::Struct_t>(mem_struct);
                         llvm_utils->create_if_else(is_allocated, [&]() {
                             // Call Struct Copy function for struct type members
-                            ASR::symbol_t* mem_struct = ASRUtils::symbol_get_past_external(
-                                ASR::down_cast<ASR::Variable_t>(mem_sym)->m_type_declaration);
                             llvm::Type *struct_type = llvm_utils->get_type_from_ttype_t_util(
                                 ASRUtils::extract_type(member_type), mem_struct, module);
 
                             // Reallocate LHS type/class scalar members
+                            llvm::Value* new_dest_member = nullptr;
                             if (ASRUtils::is_allocatable(member_type)) {
-                                // Use runtime allocate function for class to class deep copy
-                                if (ASRUtils::is_class_type(ASRUtils::extract_type(member_type))) {
-                                    // Deallocating target first
-                                    // TODO: Properly Deallocate all array members of class()
-                                    // llvm_utils->lfortran_free(dest_member);
+                                // Use runtime allocate function for class to class deep copy.
+                                // Allocate into a temporary slot so that `src_member` remains
+                                // valid on self-assignment (`x = x`) until the copy finishes,
+                                // then finalize and free the old destination component.
+                                if (is_allocatable_class) {
+                                    llvm::Value* new_dest_slot = llvm_utils->CreateAlloca(*builder, mem_type);
                                     llvm::FunctionType* fnTy = llvm::FunctionType::get(
                                         llvm::Type::getVoidTy(context), {llvm_utils->i8_ptr->getPointerTo()}, false);
                                     llvm::PointerType *fnPtrTy = llvm::PointerType::get(fnTy, 0);
@@ -11685,7 +11691,9 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
                                     llvm::Value* fn = llvm_utils->create_ptr_gep2(fnPtrTy, vtable_ptr, 1);
                                     fn = llvm_utils->CreateLoad2(fnPtrTy, fn);
                                     builder->CreateCall(fnTy, fn, {builder->CreateBitCast(
-                                        dest_member_orig, llvm_utils->i8_ptr->getPointerTo())});
+                                        new_dest_slot, llvm_utils->i8_ptr->getPointerTo())});
+                                    new_dest_member = llvm_utils->CreateLoad2(struct_type->getPointerTo(), new_dest_slot);
+                                    dest_member = new_dest_member;
                                 } else {
                                     llvm::Value* is_unallocated = builder->CreateICmpEQ(
                                         builder->CreatePtrToInt(dest_member, llvm::Type::getInt64Ty(context)),
@@ -11703,70 +11711,67 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
                                         malloc_ptr = builder->CreateBitCast(malloc_ptr, struct_type->getPointerTo());
                                         builder->CreateStore(malloc_ptr, dest_member_orig);
                                         // dest_member = malloc_ptr;
-                                        ASR::Struct_t* struct_t = ASR::down_cast<ASR::Struct_t>(mem_struct);
-                                        allocate_struct_array_members(struct_t, malloc_ptr, ASRUtils::symbol_type(mem_struct), false);
+                                        allocate_struct_array_members(mem_struct_t, malloc_ptr, ASRUtils::symbol_type(mem_struct), false);
                                     }, [=]() {});
+                                    // Reload target_struct after allocation
+                                    dest_member = llvm_utils->CreateLoad2(struct_type->getPointerTo(), dest_member_orig);
                                 }
-                                // Reload target_struct after allocation
-                                dest_member = llvm_utils->CreateLoad2(struct_type->getPointerTo(), dest_member_orig);
                             }
 
                             // F2023 10.2.1.3: use defined assignment for struct
                             // components that have a type-bound assignment(=).
-                            ASR::Struct_t* mem_struct_t = ASR::down_cast<ASR::Struct_t>(mem_struct);
-                            if (use_defined_assignment &&
+                            if (!(use_defined_assignment &&
                                     try_call_struct_defined_assignment(
                                         mem_struct_t, dest_member, src_member,
                                         module,
                                         ASRUtils::is_class_type(
-                                            ASRUtils::extract_type(member_type)))) {
-                                return;
+                                            ASRUtils::extract_type(member_type))))) {
+                                // Get Copy function pointer
+                                llvm::Value* fn;
+                                llvm::FunctionType* fnTy = llvm_utils->struct_copy_functype;
+                                llvm::PointerType *fnPtrTy = llvm::PointerType::get(fnTy, 0);
+                                llvm::PointerType *fnPtrPtrTy = llvm::PointerType::get(fnPtrTy, 0);
+                                llvm::PointerType *fnPtrPtrPtrTy = llvm::PointerType::get(fnPtrPtrTy, 0);
+                                llvm::Value* vtable_ptr;
+
+                                if (ASRUtils::is_class_type(ASRUtils::extract_type(member_type))) {
+                                    vtable_ptr = builder->CreateBitCast(src_member, fnPtrPtrPtrTy);
+                                    vtable_ptr = llvm_utils->CreateLoad2(fnPtrPtrTy, vtable_ptr);
+                                    // get struct actual pointers from class wrappers
+                                    src_member = llvm_utils->create_gep2(struct_type, src_member, 1);
+                                    src_member = llvm_utils->CreateLoad2(
+                                        llvm_utils->get_type_from_ttype_t_util(
+                                            ASRUtils::symbol_type(mem_struct), mem_struct, module)->getPointerTo(),
+                                        src_member);
+                                    dest_member = llvm_utils->create_gep2(struct_type, dest_member, 1);
+                                    dest_member = llvm_utils->CreateLoad2(
+                                        llvm_utils->get_type_from_ttype_t_util(
+                                            ASRUtils::symbol_type(mem_struct), mem_struct, module)->getPointerTo(),
+                                        dest_member);
+                                } else {
+                                    vtable_ptr = get_pointer_to_method(mem_struct, module);
+                                    vtable_ptr = builder->CreateBitCast(vtable_ptr, fnPtrPtrTy);
+                                }
+                                fn = llvm_utils->create_ptr_gep2(fnPtrTy, vtable_ptr, 0);
+                                fn = llvm_utils->CreateLoad2(fnPtrTy, fn);
+                                src_member = builder->CreateBitCast(src_member, llvm_utils->i8_ptr);
+                                dest_member = builder->CreateBitCast(dest_member, llvm_utils->i8_ptr);
+                                builder->CreateCall(fnTy, fn, {src_member, dest_member,
+                                    finalize_member});
                             }
 
-                            // Get Copy function pointer
-                            llvm::Value* fn;
-                            llvm::FunctionType* fnTy = llvm_utils->struct_copy_functype;
-                            llvm::PointerType *fnPtrTy = llvm::PointerType::get(fnTy, 0);
-                            llvm::PointerType *fnPtrPtrTy = llvm::PointerType::get(fnPtrTy, 0);
-                            llvm::PointerType *fnPtrPtrPtrTy = llvm::PointerType::get(fnPtrPtrTy, 0);
-                            llvm::Value* vtable_ptr;
-
-                            if (ASRUtils::is_class_type(ASRUtils::extract_type(member_type))) {
-                                vtable_ptr = builder->CreateBitCast(src_member, fnPtrPtrPtrTy);
-                                vtable_ptr = llvm_utils->CreateLoad2(fnPtrPtrTy, vtable_ptr);
-                                // get struct actual pointers from class wrappers
-                                src_member = llvm_utils->create_gep2(struct_type, src_member, 1);
-                                src_member = llvm_utils->CreateLoad2(
-                                    llvm_utils->get_type_from_ttype_t_util(
-                                        ASRUtils::symbol_type(mem_struct), mem_struct, module)->getPointerTo(),
-                                    src_member);
-                                dest_member = llvm_utils->create_gep2(struct_type, dest_member, 1);
-                                dest_member = llvm_utils->CreateLoad2(
-                                    llvm_utils->get_type_from_ttype_t_util(
-                                        ASRUtils::symbol_type(mem_struct), mem_struct, module)->getPointerTo(),
-                                    dest_member);
-                            } else {
-                                vtable_ptr = get_pointer_to_method(mem_struct, module);
-                                vtable_ptr = builder->CreateBitCast(vtable_ptr, fnPtrPtrTy);
-                                // Todo: make a runtime llvm function to copy struct members
-                                // llvm_utils->deepcopy(ASRUtils::EXPR(ASR::make_Var_t(al, mem_sym->base.loc, mem_sym)),
-                                //     src_member, dest_member, member_type, member_type, module);
+                            if (is_allocatable_class) {
+                                finalizer_instnace.finalize_allocatable_component(
+                                    dest_member_copy, member_type, mem_struct_t, finalize_dest);
+                                builder->CreateStore(new_dest_member, dest_member_orig);
                             }
-                            fn = llvm_utils->create_ptr_gep2(fnPtrTy, vtable_ptr, 0);
-                            fn = llvm_utils->CreateLoad2(fnPtrTy, fn);
-                            src_member = builder->CreateBitCast(src_member, llvm_utils->i8_ptr);
-                            dest_member = builder->CreateBitCast(dest_member, llvm_utils->i8_ptr);
-                            builder->CreateCall(fnTy, fn, {src_member, dest_member,
-                                finalize_member});
                         }, [&]() {
                             if (ASRUtils::is_allocatable(member_type)) {
-                                // If source allocatable struct is not allocated, then
-                                // deallocate the destination allocatable struct
-                                // TODO: Properly Deallocate all members of struct
-                                builder->CreateCall(llvm_utils->_Deallocate(),
-                                    {llvm_utils->get_allocator(module), builder->CreateBitCast(dest_member_copy, llvm_utils->i8_ptr)});
+                                // If source allocatable struct is not allocated, finalize
+                                // and deallocate the old destination allocatable struct.
+                                finalizer_instnace.finalize_allocatable_component(
+                                    dest_member_copy, member_type, mem_struct_t, finalize_dest);
                                 builder->CreateStore(llvm::ConstantPointerNull::getNullValue(mem_type), dest_member_ptr);
-                                // llvm_utils->lfortran_free(builder->CreateBitCast(dest_member_ptr, llvm_utils->i8_ptr));
                             }
                         });
                     } else {
