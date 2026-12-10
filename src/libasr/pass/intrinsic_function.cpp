@@ -312,6 +312,34 @@ class ReplaceIntrinsicFunctionsVisitor : public ASR::CallReplacerOnExpressionsVi
             in_ttype = in_ttype_copy;
         }
 
+        void visit_Assignment(const ASR::Assignment_t& x) {
+            // Fortran intrinsic character assignment truncates or pads the RHS
+            // with trailing blanks to match the LHS length (F2018 10.2.1.3),
+            // so trim() on the RHS is redundant unless the LHS is a
+            // deferred-length allocatable or pointer (where assignment sets
+            // the LHS length to len(rhs)). Stripping it avoids allocating
+            // temporary trimmed strings.
+            if (x.m_overloaded == nullptr
+                    && x.m_target != nullptr
+                    && x.m_value != nullptr) {
+                ASR::ttype_t* target_type = ASRUtils::expr_type(x.m_target);
+                if (target_type != nullptr
+                        && !ASRUtils::is_allocatable(target_type)
+                        && !ASRUtils::is_pointer(target_type)
+                        && ASRUtils::is_character(*target_type)) {
+                    ASR::String_t* target_str = ASRUtils::get_string_type(target_type);
+                    if (target_str != nullptr
+                            && target_str->m_len_kind != ASR::string_length_kindType::DeferredLength
+                            && target_str->m_kind == 1) {
+                        ASR::Assignment_t& xx = const_cast<ASR::Assignment_t&>(x);
+                        xx.m_value = ReplaceIntrinsicFunctions::strip_redundant_string_trim(xx.m_value);
+                    }
+                }
+            }
+            ASR::CallReplacerOnExpressionsVisitor<
+                ReplaceIntrinsicFunctionsVisitor>::visit_Assignment(x);
+        }
+
         void call_replacer() {
             replacer.current_expr = current_expr;
             replacer.caller_scope = current_scope;
