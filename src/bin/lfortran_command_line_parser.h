@@ -100,6 +100,7 @@ namespace LCompilers::CommandLineInterface {
         std::vector<std::string> linker_flags;
         std::vector<std::string> emscripten_settings;
         std::vector<std::string> f_flags;
+        std::vector<std::string> m_flags;
         std::vector<std::string> O_flags;
 
         CompilerOptions compiler_options;
