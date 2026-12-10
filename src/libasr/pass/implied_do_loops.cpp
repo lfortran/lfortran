@@ -134,47 +134,6 @@ class ReplaceArrayConstant: public ASR::BaseExprReplacer<ReplaceArrayConstant> {
         return expr;
     }
 
-    ASR::expr_t* get_string_source_len(ASR::expr_t* expr) {
-        // Derive a conservative element length without evaluating indices (e.g., trim(lines(iii)) uses declared length).
-        if (!expr) return nullptr;
-        if (ASR::is_a<ASR::IntrinsicElementalFunction_t>(*expr)) {
-            ASR::IntrinsicElementalFunction_t* f = ASR::down_cast<ASR::IntrinsicElementalFunction_t>(expr);
-            if (f->m_intrinsic_id == static_cast<int64_t>(ASRUtils::IntrinsicElementalFunctions::StringTrim) && f->n_args >= 1) {
-                return get_string_source_len(f->m_args[0]);
-            } else if (f->m_intrinsic_id == static_cast<int64_t>(ASRUtils::IntrinsicElementalFunctions::StringConcat) && f->n_args > 1) {
-                ASR::expr_t* total_len = nullptr;
-                for (size_t i = 0; i < f->n_args; i++) {
-                    ASR::expr_t* arg_len = get_string_source_len(f->m_args[i]);
-                    if (arg_len == nullptr) {
-                        return nullptr;
-                    }
-                    if (total_len == nullptr) {
-                        total_len = arg_len;
-                    } else {
-                        ASR::ttype_t* int_type = ASRUtils::TYPE(ASR::make_Integer_t(al, expr->base.loc, 4));
-                        total_len = ASRUtils::EXPR(ASR::make_IntegerBinOp_t(al, expr->base.loc,
-                            total_len, ASR::binopType::Add, arg_len,
-                            int_type, nullptr));
-                    }
-                }
-                return total_len;
-            }
-        }
-
-        ASR::ttype_t* t = ASRUtils::expr_type(expr);
-        t = ASRUtils::extract_type(t);
-        if (ASR::is_a<ASR::String_t>(*t)) {
-            ASR::String_t* st = ASR::down_cast<ASR::String_t>(t);
-            if (st->m_len && ASRUtils::is_value_constant(st->m_len)) {
-                return st->m_len;
-            } else {
-                return ASRUtils::EXPR(ASR::make_StringLen_t(al, expr->base.loc,
-                    expr, ASRUtils::TYPE(ASR::make_Integer_t(al, expr->base.loc, 4)), nullptr));
-            }
-        }
-        return nullptr;
-    }
-
     ReplaceArrayConstant(Allocator& al_, Vec<ASR::stmt_t*>& pass_result_,
         bool& remove_original_statement_,
         std::map<ASR::expr_t*, ASR::expr_t*>& resultvar2value_,
@@ -912,7 +871,7 @@ class ReplaceArrayConstant: public ASR::BaseExprReplacer<ReplaceArrayConstant> {
             elem_len_expr_for_alloc = declared_len_expr;
             if (!declared_len_expr && x->n_args > 0) {
                 ASR::expr_t* sample_expr_any = get_first_scalar_expr(x->m_args[0]);
-                ASR::expr_t* derived_len = get_string_source_len(sample_expr_any);
+                ASR::expr_t* derived_len = PassUtils::get_string_source_len(al, sample_expr_any);
                 if (derived_len) elem_len_expr_for_alloc = derived_len;
             }
         }

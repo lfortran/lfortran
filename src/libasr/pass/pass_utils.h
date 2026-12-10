@@ -433,6 +433,9 @@ namespace LCompilers {
             Allocator& al, SymbolTable*& current_scope, ASR::ttype_t* var_type,
             ASR::intentType var_intent=ASR::intentType::Local, ASR::symbol_t* var_decl=nullptr, ASR::expr_t* var=nullptr);
 
+        // The length of each element of the string expression `expr`, or nullptr
+        ASR::expr_t* get_string_source_len(Allocator& al, ASR::expr_t* expr);
+
         bool is_nameable_array_constant(ASR::ArrayConstant_t* x);
 
         bool is_reevaluable_integer_expr(ASR::expr_t* expr,

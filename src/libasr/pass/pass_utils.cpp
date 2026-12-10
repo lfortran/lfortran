@@ -1504,6 +1504,47 @@ namespace LCompilers {
             return ASRUtils::EXPR(ASR::make_Var_t(al, loc, ASR::down_cast<ASR::symbol_t>(expr_sym)));
         }
 
+        ASR::expr_t* get_string_source_len(Allocator& al, ASR::expr_t* expr) {
+            // Derive a conservative element length without evaluating indices (e.g., trim(lines(iii)) uses declared length).
+            if (!expr) return nullptr;
+            if (ASR::is_a<ASR::IntrinsicElementalFunction_t>(*expr)) {
+                ASR::IntrinsicElementalFunction_t* f = ASR::down_cast<ASR::IntrinsicElementalFunction_t>(expr);
+                if (f->m_intrinsic_id == static_cast<int64_t>(ASRUtils::IntrinsicElementalFunctions::StringTrim) && f->n_args >= 1) {
+                    return get_string_source_len(al, f->m_args[0]);
+                } else if (f->m_intrinsic_id == static_cast<int64_t>(ASRUtils::IntrinsicElementalFunctions::StringConcat) && f->n_args > 1) {
+                    ASR::expr_t* total_len = nullptr;
+                    for (size_t i = 0; i < f->n_args; i++) {
+                        ASR::expr_t* arg_len = get_string_source_len(al, f->m_args[i]);
+                        if (arg_len == nullptr) {
+                            return nullptr;
+                        }
+                        if (total_len == nullptr) {
+                            total_len = arg_len;
+                        } else {
+                            ASR::ttype_t* int_type = ASRUtils::TYPE(ASR::make_Integer_t(al, expr->base.loc, 4));
+                            total_len = ASRUtils::EXPR(ASR::make_IntegerBinOp_t(al, expr->base.loc,
+                                total_len, ASR::binopType::Add, arg_len,
+                                int_type, nullptr));
+                        }
+                    }
+                    return total_len;
+                }
+            }
+
+            ASR::ttype_t* t = ASRUtils::expr_type(expr);
+            t = ASRUtils::extract_type(t);
+            if (ASR::is_a<ASR::String_t>(*t)) {
+                ASR::String_t* st = ASR::down_cast<ASR::String_t>(t);
+                if (st->m_len && ASRUtils::is_value_constant(st->m_len)) {
+                    return st->m_len;
+                } else {
+                    return ASRUtils::EXPR(ASR::make_StringLen_t(al, expr->base.loc,
+                        expr, ASRUtils::TYPE(ASR::make_Integer_t(al, expr->base.loc, 4)), nullptr));
+                }
+            }
+            return nullptr;
+        }
+
         // Whether `x` is a variable, or a component of a scalar one, which
         // is read without side effects, e.g. an array whose bounds an
         // inquiry reads. With `through_components`, the scalar may also be
@@ -1823,8 +1864,28 @@ namespace LCompilers {
                 "__libasr__array_constructor_value_");
             ASR::expr_t* temp = PassUtils::create_auxiliary_variable(loc, temp_name,
                 al, current_scope, temp_type, ASR::intentType::Local, nullptr, value);
-            result_vec->push_back(al, ASRUtils::STMT(ASRUtils::make_Assignment_t_util(
-                al, loc, temp, value, nullptr, is_allocatable, false)));
+            ASRUtils::ASRBuilder builder(al, loc);
+            if( is_allocatable ) {
+                ASRUtils::ExprStmtDuplicator expr_duplicator(al);
+                size_t n_dims = ASRUtils::extract_n_dims_from_ttype(value_type);
+                Vec<ASR::dimension_t> dims; dims.reserve(al, n_dims);
+                for( size_t i = 1; i <= n_dims; i++ ) {
+                    ASR::dimension_t dim; dim.loc = loc;
+                    dim.m_start = builder.i32(1);
+                    dim.m_length = ASRUtils::get_size(
+                        expr_duplicator.duplicate_expr(value), i, al);
+                    dims.push_back(al, dim);
+                }
+                ASR::expr_t* len_expr = is_string_len_constant ? nullptr :
+                    get_string_source_len(al, expr_duplicator.duplicate_expr(value));
+                Vec<ASR::expr_t*> to_deallocate; to_deallocate.reserve(al, 1);
+                to_deallocate.push_back(al, temp);
+                result_vec->push_back(al, ASRUtils::STMT(ASR::make_ImplicitDeallocate_t(
+                    al, loc, to_deallocate.p, to_deallocate.size())));
+                result_vec->push_back(al, builder.Allocate(temp, dims.p, dims.size(),
+                    len_expr));
+            }
+            result_vec->push_back(al, builder.Assignment(temp, value));
             return temp;
         }
 
