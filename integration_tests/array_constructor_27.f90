@@ -26,6 +26,8 @@ contains
         if (any(w /= [-1, -2, -3, -4])) error stop
         v = [(-x * i, i = 1, 2)]
         if (any(v /= [-1, -2, -3, -4, -2, -4, -6, -8])) error stop
+        v = [(spread(x(:, 1), 1, 2), i = 1, 2)]
+        if (any(v /= [1, 1, 2, 2, 1, 1, 2, 2])) error stop
     end subroutine
     subroutine check_char(c)
         character(len=*), intent(in) :: c(:, :)
