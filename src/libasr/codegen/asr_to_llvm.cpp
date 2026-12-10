@@ -16691,6 +16691,38 @@ public:
         }
     }
 
+    // Disassociate a descriptor-array pointer target (e.g. `p => null()` or
+    // `p => unallocated_component` where the source descriptor pointer is null).
+    void disassociate_descriptor_array_pointer(
+            ASR::expr_t* target_expr, ASR::ttype_t* target_type,
+            llvm::Value* llvm_target) {
+        llvm::Type* const target_el_type = llvm_utils->get_el_type(
+            target_expr, ASRUtils::extract_type(target_type), module.get());
+        llvm::Type* const target_array_desc_type = llvm_utils->arr_api->get_array_type(
+            target_expr, ASRUtils::type_get_past_allocatable_pointer(target_type),
+            target_el_type, false);
+        llvm::Value* target_desc = llvm_utils->CreateLoad2(
+            target_array_desc_type->getPointerTo(), llvm_target);
+        llvm_utils->create_if_else(
+            builder->CreateIsNotNull(target_desc),
+            [&]() {
+                if (ASRUtils::is_character(*target_type)) {
+                    llvm_utils->disassociate_own_string_descriptor(
+                        target_array_desc_type, target_desc,
+                        llvm_utils->get_type_from_ttype_t_util(
+                            target_expr, ASRUtils::extract_type(target_type), module.get()));
+                } else {
+                    llvm::Value* target_data_ptr = arr_descr->get_pointer_to_data(
+                        target_array_desc_type, target_desc);
+                    free_owned_class_array_wrapper(target_expr, target_data_ptr);
+                    llvm::Value* null_data = llvm::ConstantPointerNull::get(
+                        target_el_type->getPointerTo());
+                    builder->CreateStore(null_data, target_data_ptr);
+                }
+            },
+            []() {});
+    }
+
     void visit_Associate(const ASR::Associate_t& x) {
         note_pointer_association(x);
         if (x.m_form != ASR::pointer_bounds_formType::NoPointerBounds) {
@@ -17323,6 +17355,7 @@ public:
                                     LCOMPILERS_ASSERT(value_array_desc_type->isStructTy());
                                     LCOMPILERS_ASSERT(target_array_desc_type->isStructTy());
                                     llvm::Type* const dim_desc_type = llvm_utils->arr_api->get_dimension_descriptor_type(false);
+                                    auto emit_copy_descriptor = [&]() {
                                     llvm::Value* const value_rank = arr_descr->get_rank(
                                         value_array_desc_type, llvm_value);
                                     // If the target descriptor pointer is NULL, allocate one, then re-load.
@@ -17451,6 +17484,26 @@ public:
                                     builder->CreateStore(arr_descr->get_folded_offset(value_array_desc_type, llvm_value),
                                         dest_folded_offset);
                                     // Other fields of the array descriptor should be already set.
+                                    };
+                                    // An unallocated allocatable or null pointer array component
+                                    // (e.g. inside a derived-type array element) can have a null
+                                    // descriptor pointer; pointer-assigning it must disassociate
+                                    // the target (F2008+ 10.2.2.3) without dereferencing null.
+                                    bool may_have_null_source_desc =
+                                        LLVM::is_llvm_pointer(*value_type) &&
+                                        !(ASRUtils::is_unlimited_polymorphic_type(value_type) &&
+                                          ASRUtils::is_character(*target_type));
+                                    if (may_have_null_source_desc) {
+                                        llvm_utils->create_if_else(
+                                            builder->CreateIsNull(llvm_value),
+                                            [&]() {
+                                                disassociate_descriptor_array_pointer(
+                                                    x.m_target, target_type, llvm_target);
+                                            },
+                                            emit_copy_descriptor);
+                                    } else {
+                                        emit_copy_descriptor();
+                                    }
                                     return;
                             } else if( ASRUtils::extract_physical_type(value_type) == ASR::array_physical_typeType::FixedSizeArray ) {
                                 llvm::Type* llvm_type = llvm_utils->get_type_from_ttype_t_util(x.m_value,
