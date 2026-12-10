@@ -14278,10 +14278,23 @@ public:
                     Level::Error, Stage::Semantic, {Label("", {loc})}));
                 throw SemanticAbort();
             } else if (clause_name == "hint" &&
-                    LCompilers::startswith(to_lower(x.m_construct_name), "critical")) {
+                    (LCompilers::startswith(to_lower(x.m_construct_name), "critical") ||
+                     to_lower(x.m_construct_name) == "atomic")) {
                 // A hint only suggests how to implement the mutual exclusion
                 // and does not change what the program means, so it is
                 // not needed to lower the construct.
+                continue;
+            } else if (to_lower(x.m_construct_name) == "atomic" &&
+                    clause == clause_name &&
+                    (clause_name == "read" || clause_name == "write" ||
+                     clause_name == "update" || clause_name == "capture" ||
+                     clause_name == "seq_cst" || clause_name == "acq_rel" ||
+                     clause_name == "acquire" || clause_name == "release" ||
+                     clause_name == "relaxed")) {
+                // The OpenMP pass lowers every atomic construct with
+                // GOMP_atomic_start/GOMP_atomic_end around its statement(s),
+                // providing sequentially consistent mutual exclusion for
+                // read, write, update, capture, and all memory-order clauses.
                 continue;
             } else {
                 diag.add(Diagnostic("The clause " + clause_name + " is not supported for parallel sections", Level::Error, Stage::Semantic, {Label("", {loc})}));
