@@ -2025,6 +2025,8 @@ public:
     std::set<ASR::symbol_t*> pending_implicit_dummy_procedures;
     ASRUtils::pending_implicit_dummy_fn pending_implicit_dummy_procedure;
     std::map<std::string, std::vector<ASR::Variable_t*>> vars_with_deferred_struct_declaration;
+    std::map<std::string, std::vector<ASR::PointerNullConstant_t*>> ptr_nulls_with_deferred_struct_declaration;
+    std::unordered_map<const ASR::PointerNullConstant_t*, std::string> deferred_struct_name_for_ptr_null;
     std::map<std::string, int> assumed_rank_arrays;
     bool is_interface = false;
     // The assumed-rank selectors (and associate names) of select rank in a
@@ -2923,21 +2925,26 @@ public:
     bool current_function_side_effect_free = true;
     ASR::ttype_t* current_variable_type_;
     ASR::expr_t* current_struct_type_var_expr = nullptr; // used for setting the struct symbol in `PointerNullConstant`
+    std::string current_deferred_struct_type_name;
     struct NullContextScope {
         CommonVisitor& visitor;
         ASR::ttype_t* prev_variable_type;
         ASR::expr_t* prev_struct_type_var_expr;
+        std::string prev_deferred_struct_type_name;
         NullContextScope(CommonVisitor& v, ASR::ttype_t* var_type,
                 ASR::expr_t* struct_var_expr)
             : visitor(v),
               prev_variable_type(v.current_variable_type_),
-              prev_struct_type_var_expr(v.current_struct_type_var_expr) {
+              prev_struct_type_var_expr(v.current_struct_type_var_expr),
+              prev_deferred_struct_type_name(v.current_deferred_struct_type_name) {
             visitor.current_variable_type_ = var_type;
             visitor.current_struct_type_var_expr = struct_var_expr;
+            visitor.current_deferred_struct_type_name.clear();
         }
         ~NullContextScope() {
             visitor.current_variable_type_ = prev_variable_type;
             visitor.current_struct_type_var_expr = prev_struct_type_var_expr;
+            visitor.current_deferred_struct_type_name = prev_deferred_struct_type_name;
         }
     };
     // The subscripts of the data pointer object of a pointer assignment,
@@ -15003,48 +15010,64 @@ public:
         // variables declared with deferred struct declarations. For an example, see
         // `integration_tests/modules_37.f90` for declaration of `ptr` inside struct
         // `build_target_ptr`.
-        if (vars_with_deferred_struct_declaration.find(to_lower(x.m_name))
-            != vars_with_deferred_struct_declaration.end()) {
-            for (ASR::Variable_t* var : vars_with_deferred_struct_declaration[to_lower(x.m_name)]) {
-                ASR::ttype_t* var_type = var->m_type;
-                std::function<ASR::ttype_t*(ASR::ttype_t*)> replace_deferred_struct_type =
-                    [&](ASR::ttype_t* t) -> ASR::ttype_t* {
-                        if (ASR::is_a<ASR::StructType_t>(*t)) {
-                            ASR::StructType_t* stype = ASR::down_cast<ASR::StructType_t>(t);
-                            return ASRUtils::make_StructType_t_util(al, x.base.base.loc,
-                                ASR::down_cast<ASR::symbol_t>(tmp), stype->m_is_cstruct);
-                        }
-                        if (ASR::is_a<ASR::Array_t>(*t)) {
-                            ASR::Array_t* array_t = ASR::down_cast<ASR::Array_t>(t);
-                            ASR::ttype_t* element_type = replace_deferred_struct_type(array_t->m_type);
-                            return ASRUtils::TYPE(ASR::make_Array_t(al, x.base.base.loc,
-                                element_type, array_t->m_dims, array_t->n_dims,
-                                array_t->m_physical_type, array_t->m_memory_space));
-                        }
-                        if (ASR::is_a<ASR::Pointer_t>(*t)) {
-                            ASR::Pointer_t* pointer_t = ASR::down_cast<ASR::Pointer_t>(t);
-                            ASR::ttype_t* base_type = replace_deferred_struct_type(pointer_t->m_type);
-                            return ASRUtils::make_Pointer_t_util(al, x.base.base.loc, base_type);
-                        }
-                        if (ASR::is_a<ASR::Allocatable_t>(*t)) {
-                            ASR::Allocatable_t* alloc_t = ASR::down_cast<ASR::Allocatable_t>(t);
-                            ASR::ttype_t* base_type = replace_deferred_struct_type(alloc_t->m_type);
-                            return ASRUtils::TYPE(ASRUtils::make_Allocatable_t_util(al,
-                                x.base.base.loc, base_type));
-                        }
-                        return t;
-                    };
+        std::string resolved_dt_name = to_lower(x.m_name);
+        bool has_deferred_vars = vars_with_deferred_struct_declaration.find(resolved_dt_name)
+            != vars_with_deferred_struct_declaration.end();
+        bool has_deferred_ptr_nulls = ptr_nulls_with_deferred_struct_declaration.find(resolved_dt_name)
+            != ptr_nulls_with_deferred_struct_declaration.end();
+        if (has_deferred_vars || has_deferred_ptr_nulls) {
+            std::function<ASR::ttype_t*(ASR::ttype_t*)> replace_deferred_struct_type =
+                [&](ASR::ttype_t* t) -> ASR::ttype_t* {
+                    if (ASR::is_a<ASR::StructType_t>(*t)) {
+                        ASR::StructType_t* stype = ASR::down_cast<ASR::StructType_t>(t);
+                        return ASRUtils::make_StructType_t_util(al, x.base.base.loc,
+                            ASR::down_cast<ASR::symbol_t>(tmp), stype->m_is_cstruct);
+                    }
+                    if (ASR::is_a<ASR::Array_t>(*t)) {
+                        ASR::Array_t* array_t = ASR::down_cast<ASR::Array_t>(t);
+                        ASR::ttype_t* element_type = replace_deferred_struct_type(array_t->m_type);
+                        return ASRUtils::TYPE(ASR::make_Array_t(al, x.base.base.loc,
+                            element_type, array_t->m_dims, array_t->n_dims,
+                            array_t->m_physical_type, array_t->m_memory_space));
+                    }
+                    if (ASR::is_a<ASR::Pointer_t>(*t)) {
+                        ASR::Pointer_t* pointer_t = ASR::down_cast<ASR::Pointer_t>(t);
+                        ASR::ttype_t* base_type = replace_deferred_struct_type(pointer_t->m_type);
+                        return ASRUtils::make_Pointer_t_util(al, x.base.base.loc, base_type);
+                    }
+                    if (ASR::is_a<ASR::Allocatable_t>(*t)) {
+                        ASR::Allocatable_t* alloc_t = ASR::down_cast<ASR::Allocatable_t>(t);
+                        ASR::ttype_t* base_type = replace_deferred_struct_type(alloc_t->m_type);
+                        return ASRUtils::TYPE(ASRUtils::make_Allocatable_t_util(al,
+                            x.base.base.loc, base_type));
+                    }
+                    return t;
+                };
 
-                var->m_type = replace_deferred_struct_type(var_type);
-                if (var->m_symbolic_value && ASR::is_a<ASR::PointerNullConstant_t>(*var->m_symbolic_value)) {
-                    ASR::PointerNullConstant_t* ptr_null = ASR::down_cast<ASR::PointerNullConstant_t>(var->m_symbolic_value);
-                    ptr_null->m_type = var->m_type;
+            if (has_deferred_vars) {
+                for (ASR::Variable_t* var : vars_with_deferred_struct_declaration[resolved_dt_name]) {
+                    var->m_type = replace_deferred_struct_type(var->m_type);
+                    if (var->m_symbolic_value && ASR::is_a<ASR::PointerNullConstant_t>(*var->m_symbolic_value)) {
+                        ASR::PointerNullConstant_t* ptr_null = ASR::down_cast<ASR::PointerNullConstant_t>(var->m_symbolic_value);
+                        ptr_null->m_type = var->m_type;
+                    }
+                    if (var->m_value && ASR::is_a<ASR::PointerNullConstant_t>(*var->m_value)) {
+                        ASR::PointerNullConstant_t* ptr_null = ASR::down_cast<ASR::PointerNullConstant_t>(var->m_value);
+                        ptr_null->m_type = var->m_type;
+                    }
+                    var->m_type_declaration = ASR::down_cast<ASR::symbol_t>(tmp);
                 }
-                var->m_type_declaration = ASR::down_cast<ASR::symbol_t>(tmp);
-                // If this variable is a struct member, refresh the owning struct
-                // signature so it stays in sync with the updated member type.
+                vars_with_deferred_struct_declaration.erase(resolved_dt_name);
             }
-            vars_with_deferred_struct_declaration.erase(to_lower(x.m_name));
+            if (has_deferred_ptr_nulls) {
+                for (ASR::PointerNullConstant_t* ptr_null : ptr_nulls_with_deferred_struct_declaration[resolved_dt_name]) {
+                    ptr_null->m_type = replace_deferred_struct_type(ptr_null->m_type);
+                    ptr_null->m_var_expr = ASRUtils::EXPR(ASR::make_Var_t(
+                        al, ptr_null->base.base.loc, ASR::down_cast<ASR::symbol_t>(tmp)));
+                    deferred_struct_name_for_ptr_null.erase(ptr_null);
+                }
+                ptr_nulls_with_deferred_struct_declaration.erase(resolved_dt_name);
+            }
         }
 
 
@@ -17362,6 +17385,7 @@ public:
             Vec<ASR::call_arg_t> val;
             ASR::ttype_t* prev_variable_type = current_variable_type_;
             ASR::expr_t* prev_struct_type_var_expr = current_struct_type_var_expr;
+            std::string prev_deferred_struct_type_name = current_deferred_struct_type_name;
             set_null_context_to_component(member, args[i].m_end->base.loc);
             declare_forward_procedure_target(member, args[i].m_end);
             if (ASR::expr_t* null_value = reject_internal_initial_component_target(
@@ -17376,6 +17400,7 @@ public:
             }
             current_variable_type_ = prev_variable_type;
             current_struct_type_var_expr = prev_struct_type_var_expr;
+            current_deferred_struct_type_name = prev_deferred_struct_type_name;
             vals.push_back(al, val[0]);
             null_args.push_back(get_null_reference(args[i].m_end, val[0].m_value));
         }
@@ -17830,9 +17855,95 @@ public:
         return false;
     }
 
+    static std::string get_deferred_struct_name(ASR::symbol_t* type_decl) {
+        if (type_decl != nullptr
+                && ASR::is_a<ASR::ExternalSymbol_t>(*type_decl)
+                && ASR::down_cast<ASR::ExternalSymbol_t>(type_decl)->m_external == nullptr) {
+            return to_lower(std::string(ASRUtils::symbol_name(type_decl)));
+        }
+        return "";
+    }
+
+    void register_deferred_ptr_null(const std::string& struct_name,
+            ASR::PointerNullConstant_t* pnc) {
+        if (struct_name.empty() || pnc == nullptr) {
+            return;
+        }
+        ptr_nulls_with_deferred_struct_declaration[struct_name].push_back(pnc);
+        deferred_struct_name_for_ptr_null[pnc] = struct_name;
+    }
+
+    std::string get_deferred_struct_name_from_ptr_null(
+            const ASR::PointerNullConstant_t* pnc) const {
+        if (pnc == nullptr) {
+            return "";
+        }
+        auto it = deferred_struct_name_for_ptr_null.find(pnc);
+        if (it != deferred_struct_name_for_ptr_null.end()) {
+            return it->second;
+        }
+        if (pnc->m_var_expr != nullptr && ASR::is_a<ASR::Var_t>(*pnc->m_var_expr)) {
+            ASR::symbol_t* sym = ASRUtils::symbol_get_past_external(
+                ASR::down_cast<ASR::Var_t>(pnc->m_var_expr)->m_v);
+            if (sym != nullptr && ASR::is_a<ASR::Variable_t>(*sym)) {
+                return get_deferred_struct_name(
+                    ASR::down_cast<ASR::Variable_t>(sym)->m_type_declaration);
+            }
+        }
+        return "";
+    }
+
+    void track_deferred_ptr_nulls(ASR::expr_t* orig_expr, ASR::expr_t* new_expr) {
+        if (orig_expr == nullptr || new_expr == nullptr) {
+            return;
+        }
+        if (ASR::is_a<ASR::PointerNullConstant_t>(*orig_expr)
+                && ASR::is_a<ASR::PointerNullConstant_t>(*new_expr)) {
+            ASR::PointerNullConstant_t* orig_pnc = ASR::down_cast<ASR::PointerNullConstant_t>(orig_expr);
+            ASR::PointerNullConstant_t* new_pnc = ASR::down_cast<ASR::PointerNullConstant_t>(new_expr);
+            if (new_pnc->m_var_expr == nullptr) {
+                register_deferred_ptr_null(
+                    get_deferred_struct_name_from_ptr_null(orig_pnc), new_pnc);
+            }
+        } else if (ASR::is_a<ASR::StructConstant_t>(*orig_expr)
+                && ASR::is_a<ASR::StructConstant_t>(*new_expr)) {
+            ASR::StructConstant_t* orig_sc = ASR::down_cast<ASR::StructConstant_t>(orig_expr);
+            ASR::StructConstant_t* new_sc = ASR::down_cast<ASR::StructConstant_t>(new_expr);
+            size_t n = std::min(orig_sc->n_args, new_sc->n_args);
+            for (size_t i = 0; i < n; i++) {
+                track_deferred_ptr_nulls(orig_sc->m_args[i].m_value, new_sc->m_args[i].m_value);
+            }
+        } else if (ASR::is_a<ASR::StructConstructor_t>(*orig_expr)
+                && ASR::is_a<ASR::StructConstructor_t>(*new_expr)) {
+            ASR::StructConstructor_t* orig_sc = ASR::down_cast<ASR::StructConstructor_t>(orig_expr);
+            ASR::StructConstructor_t* new_sc = ASR::down_cast<ASR::StructConstructor_t>(new_expr);
+            size_t n = std::min(orig_sc->n_args, new_sc->n_args);
+            for (size_t i = 0; i < n; i++) {
+                track_deferred_ptr_nulls(orig_sc->m_args[i].m_value, new_sc->m_args[i].m_value);
+            }
+            track_deferred_ptr_nulls(orig_sc->m_value, new_sc->m_value);
+        } else if (ASR::is_a<ASR::ArrayBroadcast_t>(*orig_expr)
+                && ASR::is_a<ASR::ArrayBroadcast_t>(*new_expr)) {
+            ASR::ArrayBroadcast_t* orig_ab = ASR::down_cast<ASR::ArrayBroadcast_t>(orig_expr);
+            ASR::ArrayBroadcast_t* new_ab = ASR::down_cast<ASR::ArrayBroadcast_t>(new_expr);
+            track_deferred_ptr_nulls(orig_ab->m_array, new_ab->m_array);
+            track_deferred_ptr_nulls(orig_ab->m_value, new_ab->m_value);
+        } else if (ASR::is_a<ASR::ArrayConstructor_t>(*orig_expr)
+                && ASR::is_a<ASR::ArrayConstructor_t>(*new_expr)) {
+            ASR::ArrayConstructor_t* orig_ac = ASR::down_cast<ASR::ArrayConstructor_t>(orig_expr);
+            ASR::ArrayConstructor_t* new_ac = ASR::down_cast<ASR::ArrayConstructor_t>(new_expr);
+            size_t n = std::min(orig_ac->n_args, new_ac->n_args);
+            for (size_t i = 0; i < n; i++) {
+                track_deferred_ptr_nulls(orig_ac->m_args[i], new_ac->m_args[i]);
+            }
+            track_deferred_ptr_nulls(orig_ac->m_value, new_ac->m_value);
+        }
+    }
+
     void set_null_context_to_component(ASR::symbol_t* member, const Location& loc) {
         current_variable_type_ = nullptr;
         current_struct_type_var_expr = nullptr;
+        current_deferred_struct_type_name.clear();
         if (member == nullptr || !ASR::is_a<ASR::Variable_t>(*member)) {
             return;
         }
@@ -17852,6 +17963,10 @@ public:
                 ASR::down_cast<ASR::PointerNullConstant_t>(member_null);
             current_variable_type_ = null_context->m_type;
             current_struct_type_var_expr = null_context->m_var_expr;
+            if (current_struct_type_var_expr == nullptr) {
+                current_deferred_struct_type_name =
+                    get_deferred_struct_name(member_var->m_type_declaration);
+            }
         }
     }
 
@@ -24971,7 +25086,12 @@ public:
             null_ptr_type_ = current_variable_type_;
             null_var_expr_ = current_struct_type_var_expr;
         }
-        return ASR::make_PointerNullConstant_t(al, x.base.base.loc, null_ptr_type_, null_var_expr_);
+        ASR::asr_t* res = ASR::make_PointerNullConstant_t(al, x.base.base.loc, null_ptr_type_, null_var_expr_);
+        if (mold_ == nullptr && null_var_expr_ == nullptr && !current_deferred_struct_type_name.empty()) {
+            register_deferred_ptr_null(current_deferred_struct_type_name,
+                ASR::down_cast<ASR::PointerNullConstant_t>(ASRUtils::EXPR(res)));
+        }
+        return res;
     }
 
     ASR::asr_t* create_Associated(const AST::FuncCallOrArray_t& x) {
@@ -33310,6 +33430,7 @@ public:
             size_t idx = std::distance(constructor_args.begin(), search);
             ASR::ttype_t* prev_variable_type = current_variable_type_;
             ASR::expr_t* prev_struct_type_var_expr = current_struct_type_var_expr;
+            std::string prev_deferred_struct_type_name = current_deferred_struct_type_name;
             set_null_context_to_component(constructor_arg_syms[idx],
                 kwargs[i].m_value->base.loc);
             declare_forward_procedure_target(constructor_arg_syms[idx],
@@ -33322,6 +33443,7 @@ public:
             }
             current_variable_type_ = prev_variable_type;
             current_struct_type_var_expr = prev_struct_type_var_expr;
+            current_deferred_struct_type_name = prev_deferred_struct_type_name;
             ASR::expr_t *expr = ASRUtils::EXPR(tmp);
             if (args[idx].m_value != nullptr) {
                 if (!parent_component_filler[idx].empty()) {
@@ -33408,7 +33530,11 @@ public:
                 // This handles nested StructConstant/StructConstructor expressions that may
                 // reference Struct symbols from external modules not explicitly imported
                 if (default_init) {
-                    default_init = ASRUtils::externalize_struct_refs_in_init(al, default_init, current_scope);
+                    ASR::expr_t* orig_init = default_init;
+                    default_init = ASRUtils::externalize_struct_refs_in_init(al, orig_init, current_scope);
+                    if (!vars_with_deferred_struct_declaration.empty()) {
+                        track_deferred_ptr_nulls(orig_init, default_init);
+                    }
                 }
                 args.p[i].m_value = default_init;
                 args.p[i].loc = arg_sym->base.loc;
