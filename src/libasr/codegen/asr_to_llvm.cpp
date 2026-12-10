@@ -15720,32 +15720,27 @@ public:
                     } else if( tgt_ptype == ASR::array_physical_typeType::DescriptorArray ) {
                         llvm::Type *array_inner_type = llvm_utils->get_type_from_ttype_t_util(x.m_tgt,
                             ASRUtils::extract_type(tgt_type), module.get());
-                        if (ASRUtils::is_unlimited_polymorphic_type(x.m_tgt)) {
-                            // For class(*) targets, visit_expr_wrapper already
-                            // loaded the descriptor pointer, so nptr is at
-                            // descriptor level — use same pattern as ptr path.
-                            nptr = arr_descr->get_pointer_to_data(x.m_tgt,
-                                ASRUtils::type_get_past_allocatable_pointer(tgt_type), nptr, module.get());
-                            nptr = llvm_utils->CreateLoad2(array_inner_type->getPointerTo(), nptr);
+                        // Only a pointer or allocatable array Var (other than class(*))
+                        // is held through a pointer to its descriptor that was not
+                        // already loaded by visit_expr_wrapper(x.m_tgt, true).
+                        // StructInstanceMember, ArrayItem, ArraySection, Cast, and
+                        // class(*) targets are already at descriptor level, as are
+                        // non-pointer/allocatable descriptor arrays (e.g. assumed-shape
+                        // dummies).
+                        if (LLVM::is_llvm_pointer(*tgt_type) &&
+                                ASR::is_a<ASR::Var_t>(*x.m_tgt) &&
+                                !ASRUtils::is_unlimited_polymorphic_type(x.m_tgt)) {
+                            llvm::Type* array_type_desc = llvm_utils->get_type_from_ttype_t_util(x.m_tgt,
+                                tgt_type, module.get());
+                            nptr = llvm_utils->CreateLoad2(array_type_desc, nptr);
+                        }
+                        nptr = llvm_utils->CreateLoad2(array_inner_type->getPointerTo(),
+                            arr_descr->get_pointer_to_data(x.m_tgt,
+                                ASRUtils::type_get_past_allocatable_pointer(tgt_type), nptr, module.get()));
+                        if (ASRUtils::is_class_type(ASRUtils::extract_type(tgt_type))) {
                             nptr = load_class_wrapper_data(array_inner_type, nptr);
-                        } else {
-                            // Only a pointer or allocatable array is held through
-                            // a pointer to its descriptor, which is loaded here.
-                            // Any other descriptor array, such as an assumed-shape
-                            // dummy, is visited as the descriptor itself.
-                            if (LLVM::is_llvm_pointer(*tgt_type)) {
-                                llvm::Type* array_type_desc = llvm_utils->get_type_from_ttype_t_util(x.m_tgt,
-                                    ASRUtils::expr_type(x.m_tgt), module.get());
-                                nptr = builder->CreateLoad(array_type_desc, nptr);
-                            }
-                            nptr = llvm_utils->CreateLoad2(array_inner_type->getPointerTo(),
-                                arr_descr->get_pointer_to_data(x.m_tgt,
-                                    ASRUtils::expr_type(x.m_tgt), nptr, module.get()));
-                            if (ASRUtils::is_class_type(ASRUtils::extract_type(tgt_type))) {
-                                nptr = load_class_wrapper_data(array_inner_type, nptr);
-                            } else if (ptr_is_char_desc_array) {
-                                nptr = string_data(nptr);
-                            }
+                        } else if (ptr_is_char_desc_array) {
+                            nptr = string_data(nptr);
                         }
                     }
                 }
