@@ -11793,21 +11793,25 @@ public:
                     std::string original_sym_owner_name = ASRUtils::symbol_name(original_sym_owner);
                     if( current_scope->resolve_symbol(original_sym_owner_name) == nullptr ) {
                         std::string original_sym_owner_name_ = "1_" + original_sym_owner_name;
-                        if( current_scope->resolve_symbol(original_sym_owner_name) == nullptr ) {
+                        if( current_scope->resolve_symbol(original_sym_owner_name_) == nullptr ) {
                             ASR::symbol_t* module_ = ASRUtils::get_asr_owner(original_sym_owner);
-                            LCOMPILERS_ASSERT(ASR::is_a<ASR::Module_t>(*module_));
-                            original_sym_owner = ASR::down_cast<ASR::symbol_t>(ASR::make_ExternalSymbol_t(al,
-                                                    x.base.base.loc, current_scope, s2c(al, original_sym_owner_name_),
-                                                    original_sym_owner, ASRUtils::symbol_name(module_), nullptr, 0,
-                                                    s2c(al, original_sym_owner_name), ASR::accessType::Private));
-                            current_scope->add_or_overwrite_symbol(original_sym_owner_name_, original_sym_owner);
+                            if (module_ != nullptr && ASR::is_a<ASR::Module_t>(*module_)) {
+                                original_sym_owner = ASR::down_cast<ASR::symbol_t>(ASR::make_ExternalSymbol_t(al,
+                                                        x.base.base.loc, current_scope, s2c(al, original_sym_owner_name_),
+                                                        original_sym_owner, ASRUtils::symbol_name(module_), nullptr, 0,
+                                                        s2c(al, original_sym_owner_name), ASR::accessType::Private));
+                                current_scope->add_or_overwrite_symbol(original_sym_owner_name_, original_sym_owner);
+                                original_sym_owner_name = original_sym_owner_name_;
+                            }
+                        } else {
                             original_sym_owner_name = original_sym_owner_name_;
                         }
                     }
-                    original_sym = ASR::down_cast<ASR::symbol_t>(ASR::make_ExternalSymbol_t(al,
-                        p->base.base.loc, current_scope, s2c(al, s_name), original_sym,
-                        s2c(al, original_sym_owner_name), nullptr, 0, p->m_name, ASR::accessType::Private));
+                    original_sym = ASRUtils::make_struct_member_external_symbol(al,
+                        p->base.base.loc, current_scope, s_name, original_sym,
+                        original_sym_owner_name, ASR::accessType::Private);
                     current_scope->add_or_overwrite_symbol(s_name, original_sym);
+                    ASRUtils::insert_module_dependency(original_sym, al, current_module_dependencies);
                 }
 
                 // If GenericProcedure resolves to a parent struct symbol, resolve the procedure names again with the original struct symbol
