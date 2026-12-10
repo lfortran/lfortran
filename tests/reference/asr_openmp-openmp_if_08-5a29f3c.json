@@ -1,0 +1,13 @@
+{
+    "basename": "asr_openmp-openmp_if_08-5a29f3c",
+    "cmd": "lfortran --show-asr --no-color --openmp {infile} -o {outfile}",
+    "infile": "tests/errors/openmp_if_08.f90",
+    "infile_hash": "5dfe54497bfde2ccc903fd269c362a7fa79b78f7e285c8838ebd6519",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "asr_openmp-openmp_if_08-5a29f3c.stderr",
+    "stderr_hash": "e35566f809b86e048a01b9612ef1b923e48ca5895c6ea0b77f88d7e2",
+    "returncode": 2
+}

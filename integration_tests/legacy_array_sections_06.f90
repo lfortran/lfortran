@@ -3,6 +3,7 @@ module legacy_array_sections_06_module
     subroutine dbtpcf(work)
       real(4),dimension(*), intent(out)     :: work 
       integer(4) :: iq
+      iq = 1
       call dbintk(work(iq))
     end subroutine dbtpcf
     subroutine dbintk(q)

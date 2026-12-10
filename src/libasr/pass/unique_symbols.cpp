@@ -80,7 +80,22 @@ class SymbolRenameVisitor: public ASR::BaseWalkVisitor<SymbolRenameVisitor> {
     // on the module or the procedures that declare its interface. A specific
     // procedure that shares the name of its generic interface is stored
     // under a disambiguated name, from which its own name is recovered.
-    std::string update_name(std::string curr_name, bool global = false) {
+    //
+    // With separate compilation, the ID of the unit is appended only to the
+    // name of an entity that is compiled into every unit that uses it: a
+    // compiler-generated procedure or an entity of an intrinsic module named
+    // by `--intrinsic-module-mangling` alone (`per_unit`). Any other entity,
+    // such as a global procedure or a module, its procedures and variables,
+    // can be referenced from other units, so its name must be the same in
+    // every unit: it does not depend on the unit, as with
+    // `--mangle-underscore`. With `--all-mangling`, the procedures of an
+    // intrinsic module are renamed again like any other procedure, without
+    // the ID; their definitions are weak, so the copies of different units
+    // are merged by the linker.
+    std::string update_name(std::string curr_name, bool global = false,
+            bool per_unit = false) {
+        std::string unit_id = per_unit
+            ? lcompilers_unique_ID_separate_compilation : "";
         if (startswith(curr_name, "_lpython") || startswith(curr_name, "_lfortran") ) {
             return curr_name;
         } else if (startswith(curr_name, "_lcompilers_") && current_scope) {
@@ -88,17 +103,16 @@ class SymbolRenameVisitor: public ASR::BaseWalkVisitor<SymbolRenameVisitor> {
             uint64_t hash = get_hash(current_scope->asr_owner);
             return module_name + curr_name + "_" + std::to_string(hash) + "_" + lcompilers_unique_ID_separate_compilation;
         } else if (global) {
-            return ASRUtils::strip_genericprocedure_suffix(curr_name) + "_"
-                + lcompilers_unique_ID_separate_compilation;
+            return ASRUtils::strip_genericprocedure_suffix(curr_name) + "_";
         } else if (parent_function_name.size() > 0) {
             // add parent function name to suffix
             std::string name = module_name + curr_name + "_";
             for (auto &a: parent_function_name) {
                 name += a + "_";
             }
-            return name + lcompilers_unique_ID_separate_compilation;
+            return name + unit_id;
         }
-        return module_name + curr_name + "_" + lcompilers_unique_ID_separate_compilation;
+        return module_name + curr_name + "_" + unit_id;
     }
 
     // The global name of an external procedure can be the name of another
@@ -178,7 +192,7 @@ class SymbolRenameVisitor: public ASR::BaseWalkVisitor<SymbolRenameVisitor> {
         if (all_symbols_mangling || module_name_mangling || should_mangle) {
             sym_to_renamed[sym] = update_name(x.m_name);
         } else if ( intrinsic_module_name_mangling && x.m_intrinsic ) {
-            sym_to_renamed[sym] = update_name(x.m_name);
+            sym_to_renamed[sym] = update_name(x.m_name, false, true);
         }
         if ((global_symbols_mangling && startswith(x.m_name, "_global_symbols"))) {
             should_mangle = true;
@@ -188,7 +202,8 @@ class SymbolRenameVisitor: public ASR::BaseWalkVisitor<SymbolRenameVisitor> {
                 // mangle functions / variables declared inside intrinsic modules
                 ASR::symbol_t *sym = a.second;
                 if (sym_to_renamed.find(sym) == sym_to_renamed.end()) {
-                    sym_to_renamed[sym] = update_name(ASRUtils::symbol_name(sym));
+                    sym_to_renamed[sym] = update_name(
+                        ASRUtils::symbol_name(sym), false, true);
                 }
             }
             visit_symbol(*a.second);
@@ -262,10 +277,10 @@ class SymbolRenameVisitor: public ASR::BaseWalkVisitor<SymbolRenameVisitor> {
                     // `_lcompilers_*` helpers are defined under `module_name + x.m_name`.
                     sym_to_renamed[sym] = module_name + x.m_name;
                 } else if (intrinsic_symbols_mangling) {
-                    sym_to_renamed[sym] = update_name(x.m_name);
+                    sym_to_renamed[sym] = update_name(x.m_name, false, true);
                 }
             } else if (intrinsic_symbols_mangling) {
-                sym_to_renamed[sym] = update_name(x.m_name);
+                sym_to_renamed[sym] = update_name(x.m_name, false, true);
             }
         }
         if (mangle_underscore_external) {
@@ -331,7 +346,14 @@ class SymbolRenameVisitor: public ASR::BaseWalkVisitor<SymbolRenameVisitor> {
     template <typename T>
     void visit_symbols_1(T &x) {
         ASR::symbol_t *sym = ASR::down_cast<ASR::symbol_t>((ASR::asr_t*)&x);
-        if (all_symbols_mangling || should_mangle) {
+        // Direct non-type members of a Struct (components, generic bindings,
+        // operator bindings) are scoped to Struct::m_symtab and are not linker
+        // symbols. Keep them unprefixed like StructMethodDeclaration so
+        // renamed members cannot collide with unrenamed bindings in the same
+        // Struct::m_symtab.
+        ASR::symbol_t *owner = ASRUtils::get_asr_owner(sym);
+        bool in_struct = owner && ASR::is_a<ASR::Struct_t>(*owner);
+        if (!in_struct && (all_symbols_mangling || should_mangle)) {
             sym_to_renamed[sym] = update_name(x.m_name);
         }
         if ( fortran_mangling ) {
@@ -390,10 +412,13 @@ class SymbolRenameVisitor: public ASR::BaseWalkVisitor<SymbolRenameVisitor> {
             ASR::symbol_t *sym = ASR::down_cast<ASR::symbol_t>((ASR::asr_t*)&x);
             mangle_c(sym , std::string(x.m_name));
         }
+        SymbolTable *current_scope_copy = current_scope;
+        current_scope = x.m_symtab;
         for (auto &a : x.m_symtab->get_scope()) {
             this->visit_symbol(*a.second);
         }
         keep_names_of_other_symbols(x.m_symtab);
+        current_scope = current_scope_copy;
     }
 
     void visit_Struct(const ASR::Struct_t &x) {
@@ -408,13 +433,11 @@ class SymbolRenameVisitor: public ASR::BaseWalkVisitor<SymbolRenameVisitor> {
         visit_symbols_2(x);
     }
 
+    // A binding name is not a linker symbol: a binding of an extension type
+    // overrides the binding of the same name of its parent type, which can
+    // be declared in another module. So it does not get the module prefix of
+    // `update_name`, only the procedure that it is bound to is renamed.
     void visit_StructMethodDeclaration(const ASR::StructMethodDeclaration_t &x) {
-        if (bindc_mangling || x.m_abi != ASR::abiType::BindC) {
-            if (all_symbols_mangling || should_mangle) {
-                ASR::symbol_t *sym = ASR::down_cast<ASR::symbol_t>((ASR::asr_t*)&x);
-                sym_to_renamed[sym] = update_name(x.m_name);
-            }
-        }
         if (c_mangling ) {
             ASR::symbol_t *sym = ASR::down_cast<ASR::symbol_t>((ASR::asr_t*)&x);
             mangle_c(sym , std::string(x.m_name));
@@ -431,10 +454,13 @@ class SymbolRenameVisitor: public ASR::BaseWalkVisitor<SymbolRenameVisitor> {
             ASR::symbol_t *sym = ASR::down_cast<ASR::symbol_t>((ASR::asr_t*)&x);
             mangle_c(sym , std::string(x.m_name));
         }
+        SymbolTable *current_scope_copy = current_scope;
+        current_scope = x.m_symtab;
         for (auto &a : x.m_symtab->get_scope()) {
             this->visit_symbol(*a.second);
         }
         keep_names_of_other_symbols(x.m_symtab);
+        current_scope = current_scope_copy;
     }
 
     void visit_AssociateBlock(const ASR::AssociateBlock_t &x) {

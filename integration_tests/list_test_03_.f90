@@ -55,7 +55,7 @@ contains
    subroutine test_list_02_string()
       type(_lfortran_list(character(len=:))) :: x, y
       character(len=:), allocatable :: string
-      character(len=:), allocatable :: buffer
+      character(len=16) :: buffer
       integer :: i, imod
 
       do i = 0, 49

@@ -160,6 +160,11 @@ class ArrayVarAddressReplacer: public ASR::BaseExprReplacer<ArrayVarAddressRepla
         // and their array arguments must not be replaced with element accesses.
     }
 
+    void replace_IntrinsicImpureFunction(ASR::IntrinsicImpureFunction_t* /*x*/) {
+        // Do not descend into impure intrinsic functions (e.g. etime) because
+        // their whole-array arguments must not be replaced with element accesses.
+    }
+
 };
 
 class ArrayVarAddressCollector: public ASR::CallReplacerOnExpressionsVisitor<ArrayVarAddressCollector> {
@@ -997,125 +1002,6 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
 
     void visit_Variable(const ASR::Variable_t& /*x*/) {
         // Do nothing
-    }
-
-    void visit_FileWrite(const ASR::FileWrite_t& x) {
-        /* 
-        Handle FileWrite with character-array arguments, where x and a are arrays:
-            write(x,"format") (a)
-        Expand as following in ASR:
-            do i=1,n:
-                write(x(i),"format") (a(i))
-            end do
-        Also handles array sections on RHS, eg:
-            write(x,"format") (a(k:m))
-        And do-loops in write statements, eg:
-            write(x,"format") (a(i),i=k,m)
-        TODO: Generalize for N-Dimensional arrays, currently handles only 1-D access
-        */
-        if (!x.m_unit || !ASRUtils::is_character(*ASRUtils::expr_type(x.m_unit)) ||
-            !ASRUtils::is_array(ASRUtils::expr_type(x.m_unit))) return;
-        if (x.n_values == 0 || !ASR::is_a<ASR::StringFormat_t>(*x.m_values[0])) return;
-
-        ASR::StringFormat_t* fmt = ASR::down_cast<ASR::StringFormat_t>(x.m_values[0]);
-        if (fmt->n_args == 0) return;
-        ASR::expr_t* val_arg = fmt->m_args[0];
-        bool is_do_loop = ASR::is_a<ASR::ImpliedDoLoop_t>(*val_arg);
-
-        if (!is_do_loop && !ASRUtils::is_array(ASRUtils::expr_type(val_arg))) return;
-
-        // For formatted writes with plain array values whose format contains
-        // a slash (/), skip the per-element loop transformation. The slash
-        // means "advance to next record" (next array element in internal
-        // write). Splitting into per-element writes breaks this because each
-        // call only has one value, so the slash is never reached. The LLVM
-        // codegen handles this correctly via is_string_array_unit and
-        // _lfortran_string_write's newline-based record splitting.
-        if (x.m_is_formatted && !is_do_loop && fmt->m_fmt &&
-            ASR::is_a<ASR::StringConstant_t>(*fmt->m_fmt)) {
-            ASR::StringConstant_t* fmt_str =
-                ASR::down_cast<ASR::StringConstant_t>(fmt->m_fmt);
-            if (strchr(fmt_str->m_s, '/') != nullptr) return;
-        }
-
-        const Location& loc = x.base.base.loc;
-        int ikind = get_index_kind();
-        ASR::ttype_t* int_type = get_index_type(loc);
-
-        // Extract unit base and bounds
-        ASR::expr_t* unit = x.m_unit;
-        ASR::expr_t* lb_lhs = PassUtils::get_bound(x.m_unit, 1, "lbound", al, ikind);
-        ASR::expr_t* ub_lhs = PassUtils::get_bound(x.m_unit, 1, "ubound", al, ikind);
-
-        ASR::expr_t* lb_rhs = nullptr;
-        if (is_do_loop){
-            lb_rhs = ASR::down_cast<ASR::ImpliedDoLoop_t>(val_arg)->m_start;
-        } else {
-            lb_rhs = PassUtils::get_bound(val_arg, 1, "lbound", al, ikind);
-        }
-        // Loop variable: offset = 0 .. ub_lhs - lb_lhs
-        Vec<ASR::expr_t*> idx_vars;
-        idx_vars.reserve(al, 1);
-        PassUtils::create_idx_vars(idx_vars, 1, loc, al, current_scope, "_fw", ikind);
-        ASR::expr_t* offset = idx_vars[0];
-        ASR::expr_t* zero = make_ConstantWithKind(make_IntegerConstant_t, make_Integer_t, 0, ikind, loc);
-        ASR::expr_t* loop_end = ASRUtils::EXPR(ASR::make_IntegerBinOp_t(
-            al, loc, ub_lhs, ASR::binopType::Sub, lb_lhs, int_type, nullptr));
-
-        // unit(lb_lhs + offset)
-        ASR::expr_t* unit_i = PassUtils::create_array_ref(unit,
-            ASRUtils::EXPR(ASR::make_IntegerBinOp_t(al, loc, lb_lhs, ASR::binopType::Add, offset, int_type, nullptr)),
-            al, current_scope);
-
-        // Replace inline do-loop logic (since they are handled outside)
-        ASR::expr_t* rhs_idx = ASRUtils::EXPR(ASR::make_IntegerBinOp_t(
-            al, loc, lb_rhs, ASR::binopType::Add, offset, int_type, nullptr));
-        ASR::expr_t* val_i = nullptr;  
-        if (!is_do_loop) {
-            val_i = PassUtils::create_array_ref(val_arg, rhs_idx, al, current_scope);
-        } else { 
-            ASR::ImpliedDoLoop_t* idl = ASR::down_cast<ASR::ImpliedDoLoop_t>(val_arg);
-            ASRUtils::ExprStmtDuplicator dup(al);
-            ASR::expr_t* body_copy = dup.duplicate_expr(idl->m_values[0]);
-            struct ReplaceIDLVar : public ASR::BaseExprReplacer<ReplaceIDLVar> {
-                ASR::symbol_t* idl_sym;
-                ASR::expr_t* replacement;
-                ReplaceIDLVar(ASR::symbol_t* s, ASR::expr_t* r) : idl_sym(s), replacement(r) {}
-                void replace_Var(ASR::Var_t* v) {
-                    if (v->m_v == idl_sym) *current_expr = replacement;
-                }
-            };
-            ReplaceIDLVar replacer(ASR::down_cast<ASR::Var_t>(idl->m_var)->m_v, rhs_idx);
-            replacer.current_expr = &body_copy;
-            replacer.replace_expr(body_copy);
-            val_i = body_copy;
-        }
-
-        // Rewrite StringFormat with scalar val_i, then inner FileWrite
-        Vec<ASR::expr_t*> fmt_args; fmt_args.reserve(al, 1);
-        fmt_args.push_back(al, val_i);
-        ASR::expr_t* fmt_i = ASRUtils::EXPR(ASRUtils::make_StringFormat_t_util(
-            al, loc, fmt->m_fmt, fmt_args.p, 1, fmt->m_kind,
-            fmt->m_dtio_bindings, fmt->n_dtio_bindings, fmt->m_dtio_unit,
-            fmt->m_type, fmt->m_value));
-        Vec<ASR::expr_t*> inner_vals; inner_vals.reserve(al, 1);
-        inner_vals.push_back(al, fmt_i);
-        ASR::stmt_t* inner_write = ASRUtils::STMT(ASR::make_FileWrite_t(
-            al, loc, x.m_label, unit_i,
-            x.m_iomsg, x.m_iostat, x.m_id,
-            inner_vals.p, 1,
-            x.m_separator, x.m_end, x.m_overloaded,
-            x.m_is_formatted, x.m_nml, x.m_rec, x.m_pos, x.m_asynchronous, x.m_decimal, x.m_delim));
-
-        // Wrap Scalar FileWrites in DoLoop
-        Vec<ASR::stmt_t*> loop_body; loop_body.reserve(al, 1);
-        loop_body.push_back(al, inner_write);
-        ASR::do_loop_head_t head;
-        head.m_v = offset; head.m_start = zero; head.m_end = loop_end;
-        head.m_increment = nullptr; head.loc = loc;
-        pass_result.push_back(al, ASRUtils::STMT(ASRUtils::make_DoLoop_t_util(
-            al, loc, nullptr, head, loop_body.p, 1, nullptr, 0)));
-        remove_original_stmt = true;
     }
 
     void transform_stmts(ASR::stmt_t **&m_body, size_t &n_body) {
@@ -3326,8 +3212,9 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
         ASR::stmt_t* assign = ASRUtils::STMT(ASRUtils::make_Assignment_t_util(
             al, loc, target_item, value, nullptr, false, false));
         // The standard leaves the trailing part of the result undefined when
-        // the source is shorter than the result. Skip those elements instead
-        // of slicing past the end of the buffer.
+        // the source is shorter than the result. Copy the remaining source
+        // bytes into a space-padded element when the last element is partial,
+        // and skip elements completely past the end of the buffer.
         int64_t buffer_len = -1;
         ASR::String_t* buffer_str_type = ASR::down_cast<ASR::String_t>(
             ASRUtils::type_get_past_allocatable_pointer(
@@ -3344,9 +3231,69 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
             if_body.push_back(al, assign);
             ASR::expr_t* buffer_len_expr = ASRUtils::EXPR(ASR::make_StringLen_t(
                 al, loc, duplicator.duplicate_expr(buffer), index_type, nullptr));
+            Vec<ASR::stmt_t*> orelse;
+            orelse.reserve(al, 1);
+            if( elem_bytes > 1 ) {
+                std::string pad_name = current_scope->get_unique_name(
+                    "__libasr_bitcast_pad_");
+                ASR::symbol_t* pad_sym = ASR::down_cast<ASR::symbol_t>(
+                    ASRUtils::make_Variable_t_util(
+                        al, loc, current_scope, s2c(al, pad_name), nullptr, 0,
+                        ASR::intentType::Local, nullptr, nullptr,
+                        ASR::storage_typeType::Default, section_type, nullptr,
+                        ASR::abiType::Source, ASR::accessType::Public,
+                        ASR::presenceType::Required, false));
+                current_scope->add_symbol(pad_name, pad_sym);
+                ASR::expr_t* pad = ASRUtils::EXPR(ASR::make_Var_t(al, loc, pad_sym));
+
+                ASR::expr_t* blank_pad = b.StringBlank(1);
+
+                ASR::expr_t* rem = b.Add(
+                    b.Sub(duplicator.duplicate_expr(buffer_len_expr),
+                          duplicator.duplicate_expr(start)),
+                    b.i_t(1, index_type));
+                ASR::ttype_t* partial_type = b.String(
+                    duplicator.duplicate_expr(rem),
+                    ASR::string_length_kindType::ExpressionLength,
+                    ASR::string_physical_typeType::DescriptorString, 1);
+                ASR::expr_t* pad_slice = ASRUtils::EXPR(ASR::make_StringSection_t(
+                    al, loc, duplicator.duplicate_expr(pad),
+                    b.i_t(1, index_type), duplicator.duplicate_expr(rem),
+                    b.i_t(1, index_type), partial_type, nullptr));
+                ASR::expr_t* src_slice = ASRUtils::EXPR(ASR::make_StringSection_t(
+                    al, loc, duplicator.duplicate_expr(buffer),
+                    duplicator.duplicate_expr(start),
+                    duplicator.duplicate_expr(buffer_len_expr),
+                    b.i_t(1, index_type), partial_type, nullptr));
+
+                ASR::expr_t* pad_val = duplicator.duplicate_expr(pad);
+                if( !target_is_string ) {
+                    pad_val = ASRUtils::EXPR(ASR::make_BitCast_t(al, loc, pad_val,
+                        duplicator.duplicate_expr(target_item), nullptr, elem_type,
+                        nullptr));
+                }
+
+                Vec<ASR::stmt_t*> partial_body;
+                partial_body.reserve(al, 3);
+                partial_body.push_back(al, ASRUtils::STMT(
+                    ASRUtils::make_Assignment_t_util(al, loc, pad, blank_pad,
+                        nullptr, false, false)));
+                partial_body.push_back(al, ASRUtils::STMT(
+                    ASRUtils::make_Assignment_t_util(al, loc, pad_slice, src_slice,
+                        nullptr, false, false)));
+                partial_body.push_back(al, ASRUtils::STMT(
+                    ASRUtils::make_Assignment_t_util(al, loc,
+                        duplicator.duplicate_expr(target_item), pad_val,
+                        nullptr, false, false)));
+
+                orelse.push_back(al, ASRUtils::STMT(ASR::make_If_t(al, loc, nullptr,
+                    b.LtE(duplicator.duplicate_expr(start),
+                          duplicator.duplicate_expr(buffer_len_expr)),
+                    partial_body.p, partial_body.size(), nullptr, 0)));
+            }
             assign = ASRUtils::STMT(ASR::make_If_t(al, loc, nullptr,
                 b.LtE(duplicator.duplicate_expr(end), buffer_len_expr),
-                if_body.p, if_body.size(), nullptr, 0));
+                if_body.p, if_body.size(), orelse.p, orelse.size()));
         }
         body.push_back(al, assign);
 
@@ -3925,11 +3872,12 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
             }
 
             // Don't generate an element-wise loop for transfer() (BitCast) when
-            // source and result are arrays with different element byte sizes.
-            // The element counts differ so the loop indices would go out
-            // of bounds on the source array. Leave the whole-array BitCast for
-            // the LLVM backend to lower as a memcpy.
-            if (ASRUtils::is_array(src_type) && ASRUtils::is_array(bc->m_type)) {
+            // source and result have different element byte sizes (whether
+            // source is an array or a scalar). The element counts differ so
+            // element-wise loop indices would be wrong. Leave the whole-array
+            // BitCast for the LLVM backend to lower as a memcpy.
+            if (ASRUtils::is_array(bc->m_type) &&
+                !ASRUtils::is_string_only(src_type)) {
                 int64_t src_size = ASRUtils::get_type_byte_size(
                     ASRUtils::extract_type(src_type));
                 int64_t res_size = ASRUtils::get_type_byte_size(

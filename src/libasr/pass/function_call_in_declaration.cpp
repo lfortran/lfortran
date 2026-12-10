@@ -1309,6 +1309,43 @@ public:
         return any_captured;
     }
 
+    // Clamp explicit character length expressions to max(0, len) per
+    // Fortran 2018 7.4.4.2 without mutating interned type nodes.
+    static ASR::ttype_t* clamp_string_length_in_type(Allocator &al, ASR::ttype_t *type) {
+        if (!type) return type;
+        if (ASR::is_a<ASR::Allocatable_t>(*type)) {
+            ASR::Allocatable_t *alloc = ASR::down_cast<ASR::Allocatable_t>(type);
+            ASR::ttype_t *inner = clamp_string_length_in_type(al, alloc->m_type);
+            if (inner == alloc->m_type) return type;
+            return ASRUtils::TYPE(ASR::make_Allocatable_t(al, type->base.loc, inner));
+        }
+        if (ASR::is_a<ASR::Pointer_t>(*type)) {
+            ASR::Pointer_t *ptr = ASR::down_cast<ASR::Pointer_t>(type);
+            ASR::ttype_t *inner = clamp_string_length_in_type(al, ptr->m_type);
+            if (inner == ptr->m_type) return type;
+            return ASRUtils::TYPE(ASR::make_Pointer_t(al, type->base.loc, inner));
+        }
+        if (ASR::is_a<ASR::Array_t>(*type)) {
+            ASR::Array_t *arr = ASR::down_cast<ASR::Array_t>(type);
+            ASR::ttype_t *inner = clamp_string_length_in_type(al, arr->m_type);
+            if (inner == arr->m_type) return type;
+            return ASRUtils::TYPE(ASR::make_Array_t(al, type->base.loc, inner,
+                arr->m_dims, arr->n_dims, arr->m_physical_type, arr->m_memory_space));
+        }
+        if (ASR::is_a<ASR::String_t>(*type)) {
+            ASR::String_t *str = ASR::down_cast<ASR::String_t>(type);
+            if (str->m_len_kind != ASR::string_length_kindType::ExpressionLength
+                    || str->m_len == nullptr) {
+                return type;
+            }
+            ASR::expr_t *clamped = ASRUtils::Max::create_extent(al, str->m_len);
+            if (clamped == str->m_len) return type;
+            return ASRUtils::TYPE(ASR::make_String_t(al, type->base.loc,
+                str->m_kind, clamped, str->m_len_kind, str->m_physical_type));
+        }
+        return type;
+    }
+
     void visit_Variable(const ASR::Variable_t &x){
         replace_nonscalar_calls_in_array_bounds(x);
         if (ASRUtils::is_entry_initialized_local(x)) {
@@ -1327,6 +1364,10 @@ public:
             return;
         }
         visit_ttype(*x.m_type);
+        ASR::ttype_t *clamped_type = clamp_string_length_in_type(al, x.m_type);
+        if (clamped_type != x.m_type) {
+            const_cast<ASR::Variable_t&>(x).m_type = clamped_type;
+        }
     }
 
 /* --------------------> CONSTRUCTS VISITORS <--------------------*/

@@ -1234,15 +1234,8 @@
                                                     __libasr_extent_e_1
                                                     [text]
                                                     Local
-                                                    (IntrinsicElementalFunction
-                                                        Max
-                                                        [(IntegerConstant 0 (Integer 4) Decimal)
-                                                        (StringLen
-                                                            (Var 4 text)
-                                                            (Integer 4)
-                                                            ()
-                                                        )]
-                                                        0
+                                                    (StringLen
+                                                        (Var 4 text)
                                                         (Integer 4)
                                                         ()
                                                     )

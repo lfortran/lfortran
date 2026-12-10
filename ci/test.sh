@@ -63,14 +63,8 @@ if [[ $WIN != "1" ]]; then
     set -x
     echo "NPROC: ${NPROC}"
 
-    if [[ $LFORTRAN_LLVM_VERSION == "11" ]]; then
-        if [[ $MACOS != "1" ]]; then
-            ./run_tests.py
-        else
-            if [[ $LFORTRAN_TEST_SUITE != "smoke" ]]; then
-                ./run_tests.py
-            fi
-        fi
+    if [[ $LFORTRAN_LLVM_VERSION == "11" && $LFORTRAN_TEST_SUITE != "smoke" ]]; then
+        ./run_tests.py
     fi
 
     cd integration_tests

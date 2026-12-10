@@ -31,7 +31,7 @@ jobs:
         # Quick owns the full regression modes on LLVM 11/21. Exhaustive is
         # identical on main and manual runs.
         # An unknown scope has no matrix, rather than silently selecting one.
-        llvm-version: ${{ fromJSON('{"quick":["7","11","23"],"exhaustive":["7","8","10","11","15","17","18","19","21","22","23"]}')[inputs.scope] }}
+        llvm-version: ${{ fromJSON('{"quick":["11"],"exhaustive":["7","8","10","11","15","17","18","19","21","22","23"]}')[inputs.scope] }}
         include: ${{ inputs.scope == 'quick' && fromJSON('[]') || fromJSON('[{"os":"macos-latest","llvm-version":"22"}]') }}
     steps:
       - uses: actions/checkout@v7
@@ -198,3 +198,15 @@ jobs:
           LFORTRAN_COARRAY_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
           LFORTRAN_COARRAY_HEAD: ${{ github.sha }}
         run: ci/test_caffeine.sh --verify-all-passes
+
+      # The Pixi tasks for local coarray runs (ci/caffeine_build.sh and
+      # ci/caffeine_run.sh), once with basic arguments.
+      - name: Test Pixi coarray tasks
+        if: ${{ inputs.scope == 'exhaustive' && matrix.llvm-version == '11' && !contains(matrix.os, 'macos') }}
+        shell: bash -e {0}
+        run: |
+            pixi run -e llvm11 caffeine --verbose
+            # Already installed: skips the build.
+            pixi run -e llvm11 caffeine
+            pixi run -e llvm11 caf_run -n 4 integration_tests/coarrays_27.f90 --coarray=true
+            pixi run -e llvm11 caf_run integration_tests/coarrays_02.f90 --coarray=false

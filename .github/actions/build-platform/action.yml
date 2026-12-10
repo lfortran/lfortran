@@ -9,7 +9,7 @@ inputs:
     description: LLVM version to build against.
     required: true
   save-cache:
-    description: Save the compiler cache on main. Quick and Exhaustive build the same compilers, so only Quick saves.
+    description: Save the compiler cache on main. Quick saves the Linux caches; Exhaustive saves macOS and Windows.
     required: false
     default: 'true'
 

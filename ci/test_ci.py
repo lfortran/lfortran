@@ -606,25 +606,21 @@ class WorkflowPolicyTests(unittest.TestCase):
         self.assertNotIn("--quick", step)
         self.assertIn('LAPACK_MODE="full"', step)
 
-    def test_capability_checks_remain_in_quick(self):
+    def test_capability_checks_are_wired_in_quick_and_exhaustive(self):
         workflows = ROOT / ".github/workflows"
         quick = (workflows / "Quick-Checks-CI.yml").read_text()
         shared = (workflows / "Compiler-Compatibility-CI.yml").read_text()
-        metal = quick.split("      - name: Test Metal GPU backend (macOS)\n", 1)[1]
-        metal = metal.split("\n      - ", 1)[0]
-        self.assertIn("if: contains(matrix.os, 'macos')", metal)
-        self.assertIn("integration_tests -b metal --smoke -j3", metal)
-        self.assertNotIn("integration_tests -b metal -j3\n", metal)
-        cuda = quick.split("      - name: Test CUDA GPU backend on the CPU (Linux / macOS)\n", 1)[1]
-        cuda = cuda.split("\n      - ", 1)[0]
-        self.assertIn("integration_tests -b cuda_cpu -j3", cuda)
-        self.assertIn("integration_tests -b cuda_cpu --smoke -j3", cuda)
         exhaustive = (workflows / "Exhaustive-Checks-CI.yml").read_text()
         full_metal = exhaustive.split("      - name: Test full Metal GPU backend (macOS)\n", 1)[1]
-        full_metal = re.split(r"\n  [A-Za-z0-9_-]+:\n", full_metal, maxsplit=1)[0]
+        full_metal = full_metal.split("\n      - ", 1)[0]
         self.assertIn("if: contains(matrix.os, 'macos')", full_metal)
         self.assertIn("integration_tests -b metal -j3", full_metal)
         self.assertNotIn("--smoke", full_metal)
+        full_cuda = exhaustive.split("      - name: Test full CUDA GPU backend on the CPU (Linux)\n", 1)[1]
+        full_cuda = full_cuda.split("\n      - ", 1)[0]
+        self.assertIn("if: matrix.os == 'ubuntu-latest' && matrix.llvm-version == '21'", full_cuda)
+        self.assertIn("integration_tests -b cuda_cpu -j3", full_cuda)
+        self.assertNotIn("--smoke", full_cuda)
         self.assertIn("scope: quick", quick)
         caffeine = shared.split("      - name: Test coarray runtime with Caffeine\n", 1)[1]
         caffeine = caffeine.split("\n  test_llvm_wasm:", 1)[0]
@@ -680,10 +676,8 @@ class WorkflowPolicyTests(unittest.TestCase):
         expression = re.search(r"^\s*LFORTRAN_TEST_SUITE: (.+)$", quick, re.MULTILINE).group(1)
         self.assertEqual(expression, "smoke")
         event_conditions = re.findall(r"^\s*if: (.*github\.event_name.*)$", quick, re.MULTILINE)
-        self.assertEqual(event_conditions, ["github.event_name == 'push'"])
-        upload = quick.split("      - name: Upload to wasm_builds\n", 1)[1]
-        self.assertIn("if: github.event_name == 'push'", upload)
-        compatibility = quick.split("\n  compatibility:\n", 1)[1].split("\n  test_llvm_wasm:\n", 1)[0]
+        self.assertEqual(event_conditions, [])
+        compatibility = quick.split("\n  compatibility:\n", 1)[1]
         self.assertNotIn("if:", compatibility)
         self.assertIn("scope: quick", compatibility)
         self.assertNotIn("full_quick:", extra)
@@ -698,15 +692,16 @@ class WorkflowPolicyTests(unittest.TestCase):
         self.assertIsNotNone(matrix)
         roles = json.loads(matrix.group(1))
         self.assertEqual(roles, {
-            "quick": ["7", "11", "23"],
+            "quick": ["11"],
             "exhaustive": ["7", "8", "10", "11", "15", "17", "18", "19", "21", "22", "23"],
         })
         self.assertIn('"os":"macos-latest","llvm-version":"22"', source)
         self.assertIn("inputs.scope == 'quick' && fromJSON('[]')", source)
 
-    def test_backend_jobs_belong_only_to_quick_with_stable_names(self):
+    def test_backend_jobs_belong_to_exhaustive_with_stable_names(self):
         workflows = ROOT / ".github/workflows"
         quick = (workflows / "Quick-Checks-CI.yml").read_text()
+        extra = (workflows / "Exhaustive-Checks-CI.yml").read_text()
         shared = (workflows / "Compiler-Compatibility-CI.yml").read_text()
         jobs = (
             ("test_llvm_wasm", "Test LLVM 19 WASM${{ matrix.suffix }} (ubuntu-latest)"),
@@ -715,17 +710,18 @@ class WorkflowPolicyTests(unittest.TestCase):
         )
         for job, name in jobs:
             self.assertNotIn(f"\n  {job}:\n", shared)
-            body = quick.split(f"\n  {job}:\n", 1)[1]
+            self.assertNotIn(f"\n  {job}:\n", quick)
+            body = extra.split(f"\n  {job}:\n", 1)[1]
             body = re.split(r"\n  [\w-]+:\n", body, maxsplit=1)[0]
-            self.assertIn(f"name: Compiler compatibility / {name}\n", body)
+            self.assertIn(f"name: Extended compiler checks / {name}\n", body)
             self.assertNotIn("\n    if:", body)
-        wasm = quick.split("\n  test_llvm_wasm:\n", 1)[1].split("\n  test_without_llvm:", 1)[0]
+        wasm = extra.split("\n  test_llvm_wasm:\n", 1)[1].split("\n  test_without_llvm:", 1)[0]
         self.assertIn("pixi run -e llvm19-wasm integration_tests -b ${{ matrix.backend }}\n", wasm)
         self.assertNotIn("--smoke", wasm)
 
     def test_llvm_wasm_backends_run_in_parallel_jobs(self):
-        quick = (ROOT / ".github/workflows/Quick-Checks-CI.yml").read_text()
-        wasm = quick.split("\n  test_llvm_wasm:\n", 1)[1].split("\n  test_without_llvm:", 1)[0]
+        extra = (ROOT / ".github/workflows/Exhaustive-Checks-CI.yml").read_text()
+        wasm = extra.split("\n  test_llvm_wasm:\n", 1)[1].split("\n  test_without_llvm:", 1)[0]
         matrix = re.findall(r'- backend: (\w+)\n\s+suffix: "([^"]*)"', wasm)
         self.assertEqual(matrix, [("llvm_wasm", ""), ("llvm_wasm_emcc", " Emscripten")])
         self.assertIn("fail-fast: false", wasm)
@@ -735,8 +731,8 @@ class WorkflowPolicyTests(unittest.TestCase):
         self.assertIn("if: matrix.backend == 'llvm_wasm'", unit)
 
     def test_llvm_wasm_compiler_is_an_optimized_debug_build(self):
-        quick = (ROOT / ".github/workflows/Quick-Checks-CI.yml").read_text()
-        wasm = quick.split("\n  test_llvm_wasm:\n", 1)[1].split("\n  test_without_llvm:", 1)[0]
+        extra = (ROOT / ".github/workflows/Exhaustive-Checks-CI.yml").read_text()
+        wasm = extra.split("\n  test_llvm_wasm:\n", 1)[1].split("\n  test_without_llvm:", 1)[0]
         build = wasm.split("      - name: Build Linux ( WASM )\n", 1)[1].split("\n      - ", 1)[0]
         self.assertIn('export CXXFLAGS="-Werror -D_GLIBCXX_ASSERTIONS"', build)
         self.assertIn("-DCMAKE_BUILD_TYPE=Debug", build)
@@ -752,15 +748,13 @@ class WorkflowPolicyTests(unittest.TestCase):
         quick = (workflows / "Quick-Checks-CI.yml").read_text()
         extra = (workflows / "Exhaustive-Checks-CI.yml").read_text()
         quick_build = quick.split("\n  Build:\n", 1)[1].split("\n  compatibility:\n", 1)[0]
-        platform = extra.split("\n  platform:\n", 1)[1].split("\n  debug_outOfSource:\n", 1)[0]
+        platform = extra.split("\n  platform:\n", 1)[1].split("\n  test_llvm_wasm:\n", 1)[0]
         self.assertEqual(
             re.findall(r'- os: ([\w-]+)\n\s+llvm-version: "(\d+)"', platform),
-            [("macos-latest", "11"), ("ubuntu-latest", "11"), ("ubuntu-latest", "21")],
+            [("macos-latest", "11"), ("ubuntu-latest", "11"),
+             ("ubuntu-latest", "21"), ("windows-2025", "11")],
         )
-        deployment_target = re.search(
-            r"^  MACOSX_DEPLOYMENT_TARGET: (.+)$", quick, re.MULTILINE
-        ).group(1)
-        self.assertIn(f"MACOSX_DEPLOYMENT_TARGET: {deployment_target}", platform)
+        self.assertIn("MACOSX_DEPLOYMENT_TARGET: 26.0", platform)
         for job in (quick_build, platform):
             self.assertIn("uses: ./.github/actions/build-platform", job)
             self.assertIn("os: ${{ matrix.os }}", job)
@@ -772,7 +766,14 @@ class WorkflowPolicyTests(unittest.TestCase):
         self.assertEqual(action.count("pixi run -e llvm${{ inputs.llvm-version }} build"), 2)
         self.assertEqual(action.count("shell ci/check_build.sh"), 2)
         self.assertIn("bash ci/test_llvm_integration.sh --platform", platform)
-        self.assertNotIn("shell ci/test.sh", platform)
+        self.assertIn("      - name: Test CMake Fortran compiler detection (macOS)\n", platform)
+        self.assertIn("      - name: Test LFortran's Command Line Interface (macOS)\n", platform)
+        self.assertIn("      - name: LSP Test (macOS)\n", platform)
+        self.assertIn("      - name: Test Fortran Backend (Linux)\n", platform)
+        self.assertIn("pixi run -e llvm11 integration_tests -b fortran -j1", platform)
+        self.assertIn("pixi run -e llvm11 integration_tests -b fortran -f -j1", platform)
+        self.assertIn("      - name: Test (Windows)\n", platform)
+        self.assertIn("shell ci\\test.sh", platform)
         self.assertNotIn("github.event_name", platform)
 
     def test_quick_owns_full_cpu_regressions(self):
@@ -794,28 +795,18 @@ class WorkflowPolicyTests(unittest.TestCase):
 
     def test_required_checks_have_stable_names(self):
         source = (ROOT / ".github/workflows/Quick-Checks-CI.yml").read_text()
-        wasm = source.split("\n  build_to_wasm_and_upload:\n", 1)[1]
-        self.assertIn("name: Build LFortran to WASM\n", wasm)
         platform = source.split("\n  Build:\n", 1)[1].split("\n  compatibility:\n", 1)[0]
         self.assertIn("name: LFortran CI (OS=${{ matrix.os }}, LLVM=${{ matrix.llvm-version }})", platform)
         platforms = re.findall(r'- os: ([\w-]+)\n\s+llvm-version: "(\d+)"', platform)
         self.assertEqual(platforms, [
-            ("macos-latest", "11"), ("ubuntu-latest", "11"),
-            ("ubuntu-latest", "21"), ("windows-2025", "11"),
+            ("ubuntu-latest", "11"), ("ubuntu-latest", "21"),
         ])
         documentation = (ROOT / "doc/src/installation.md").read_text()
         required = documentation.split("```text\n", 1)[1].split("```", 1)[0].splitlines()
         self.assertEqual(required, [
             f"LFortran CI (OS={platform}, LLVM={llvm})" for platform, llvm in platforms
         ] + [
-            "Build LFortran to WASM",
-            "Compiler compatibility / Test LLVM 7 (ubuntu-latest)",
             "Compiler compatibility / Test LLVM 11 (ubuntu-latest)",
-            "Compiler compatibility / Test LLVM 23 (ubuntu-latest)",
-            "Compiler compatibility / Test LLVM 19 WASM (ubuntu-latest)",
-            "Compiler compatibility / Test LLVM 19 WASM Emscripten (ubuntu-latest)",
-            "Compiler compatibility / Test without LLVM Backend",
-            "Compiler compatibility / Test MLIR backend",
         ])
 
     def test_exhaustive_never_runs_on_prs(self):
@@ -959,21 +950,28 @@ class WorkflowPolicyTests(unittest.TestCase):
         step = action.split(CCACHE_ACTION, 1)[1].split("\n\n", 1)[0]
         self.assertIn("max-size: 1500M", step)
 
-    def test_only_quick_saves_platform_caches(self):
-        # Quick and Exhaustive build the same platform compilers with the same
-        # keys; two ~1.5 GB copies per platform overflow the 10 GB cache limit.
+    def test_only_one_workflow_saves_each_platform_cache(self):
+        # Quick and Exhaustive build the same Linux platform compilers with the
+        # same keys, so only Quick saves Linux caches. Exhaustive is the only
+        # workflow that builds macOS and Windows, so it saves those caches.
         workflows = ROOT / ".github/workflows"
         action = (ROOT / ".github/actions/build-platform/action.yml").read_text()
         step = action.split(CCACHE_ACTION, 1)[1].split("\n\n", 1)[0]
         self.assertIn("save: ${{ github.ref == 'refs/heads/main' && inputs.save-cache == 'true' }}", step)
         self.assertIn("    default: 'true'\n", action.split("  save-cache:\n", 1)[1].split("\nruns:", 1)[0])
-        for name, saves in (("Quick-Checks-CI.yml", True), ("Exhaustive-Checks-CI.yml", False)):
-            source = (workflows / name).read_text()
-            uses = source.split("uses: ./.github/actions/build-platform\n")[1:]
-            self.assertTrue(uses, name)
-            for use in uses:
-                inputs = use.split("\n\n", 1)[0]
-                self.assertEqual("save-cache: 'false'" not in inputs, saves, name)
+        quick = (workflows / "Quick-Checks-CI.yml").read_text()
+        quick_uses = quick.split("uses: ./.github/actions/build-platform\n")[1:]
+        self.assertTrue(quick_uses)
+        for use in quick_uses:
+            self.assertNotIn("save-cache:", use.split("\n\n", 1)[0])
+        extra = (workflows / "Exhaustive-Checks-CI.yml").read_text()
+        extra_uses = extra.split("uses: ./.github/actions/build-platform\n")[1:]
+        self.assertTrue(extra_uses)
+        for use in extra_uses:
+            self.assertIn(
+                "save-cache: ${{ !contains(matrix.os, 'ubuntu') && 'true' || 'false' }}",
+                use.split("\n\n", 1)[0],
+            )
 
     def test_superseded_main_caches_are_pruned(self):
         spec = importlib.util.spec_from_file_location(
@@ -1009,8 +1007,11 @@ class WorkflowPolicyTests(unittest.TestCase):
         self.assertIn("run: python3 ci/prune_main_caches.py", workflow)
 
     def test_wasm_build_uses_the_compiler_cache(self):
-        quick = (ROOT / ".github/workflows/Quick-Checks-CI.yml").read_text()
-        wasm = quick.split("\n  build_to_wasm_and_upload:\n", 1)[1]
+        extra = (ROOT / ".github/workflows/Exhaustive-Checks-CI.yml").read_text()
+        wasm = extra.split("\n  build_to_wasm_and_upload:\n", 1)[1].split("\n  debug_outOfSource:\n", 1)[0]
+        self.assertIn("name: Build LFortran to WASM\n", wasm)
+        upload = wasm.split("      - name: Upload to wasm_builds\n", 1)[1]
+        self.assertIn("if: github.event_name == 'push'", upload)
         cache = wasm.split(CCACHE_ACTION, 1)[1].split("\n\n", 1)[0]
         self.assertNotIn("variant: sccache", cache)
         self.assertIn("key: ${{ github.job }}-pixi-ubuntu-latest\n", cache)
@@ -1172,7 +1173,7 @@ class QuickScriptTests(unittest.TestCase):
         cases = (
             ("linux-default", "0", "0", "11", None, True, 4),
             ("linux-full", "0", "0", "11", "full", True, 4),
-            ("linux-smoke", "0", "0", "11", "smoke", True, 4),
+            ("linux-smoke", "0", "0", "11", "smoke", False, 4),
             ("mac-full", "0", "1", "11", "full", True, 2),
             ("mac-smoke", "0", "1", "11", "smoke", False, 2),
             ("recent-llvm", "0", "0", "21", "smoke", False, 4),
@@ -1552,31 +1553,17 @@ class QuickScriptTests(unittest.TestCase):
                 self.assertEqual(env_file.read_text(), "LFORTRAN_CI_OPTIMIZE=yes\n" if optimized else "")
                 self.assertEqual(output_file.read_text(), "key-suffix=-o2\n" if optimized else "")
 
-    def test_cuda_cpu_full_suite_runs_on_linux_llvm_21_only(self):
+    def test_cuda_cpu_full_suite_runs_in_exhaustive_linux_llvm_21(self):
         quick = (ROOT / ".github/workflows/Quick-Checks-CI.yml").read_text()
-        build = quick.split("\n  Build:\n", 1)[1].split("\n  compatibility:\n", 1)[0]
-        script = build.split(
-            "      - name: Test CUDA GPU backend on the CPU (Linux / macOS)\n", 1)[1]
-        script = script.split("        run: |\n", 1)[1].split("\n      - ", 1)[0]
-        for platform, llvm, full in (
-                ("ubuntu-latest", "21", True),
-                ("ubuntu-latest", "11", False),
-                ("macos-latest", "11", False)):
-            with self.subTest(platform=platform, llvm=llvm):
-                self.calls.write_text("")
-                rendered = script.replace("${{ matrix.os }}", platform)
-                rendered = rendered.replace("${{ matrix.llvm-version }}", llvm)
-                result = subprocess.run(
-                    ["bash", "-e"], input=rendered, cwd=self.directory,
-                    env=self.env, capture_output=True, text=True)
-                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                calls = [json.loads(line)[1] for line in self.calls.read_text().splitlines()]
-                expected = ["run", "-e", f"llvm{llvm}", "integration_tests",
-                            "-b", "cuda_cpu", "-j3"]
-                if not full:
-                    expected = ["run", "-e", f"llvm{llvm}", "integration_tests",
-                                "-b", "cuda_cpu", "--smoke", "-j3"]
-                self.assertEqual(calls, [expected])
+        self.assertNotIn("cuda_cpu", quick)
+        extra = (ROOT / ".github/workflows/Exhaustive-Checks-CI.yml").read_text()
+        platform = extra.split("\n  platform:\n", 1)[1].split("\n  test_llvm_wasm:\n", 1)[0]
+        step = platform.split(
+            "      - name: Test full CUDA GPU backend on the CPU (Linux)\n", 1)[1]
+        step = step.split("\n      - ", 1)[0]
+        self.assertIn("if: matrix.os == 'ubuntu-latest' && matrix.llvm-version == '21'", step)
+        self.assertIn("integration_tests -b cuda_cpu -j3", step)
+        self.assertNotIn("--smoke", step)
 
     def test_build_types_preserve_existing_platform_configuration(self):
         # LLVM is a Release build on Windows: mixing build modes fails to link.

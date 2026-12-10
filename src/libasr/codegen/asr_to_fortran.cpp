@@ -2425,27 +2425,36 @@ public:
         inc_indent();
         if (x.n_body > 0) {
             for(size_t i=0; i < x.n_body; i++) {
+                ASR::stmt_t** rank_body = nullptr;
+                size_t n_rank_body = 0;
+                r += indent;
                 if (ASR::is_a<ASR::RankExpr_t>(*x.m_body[i])) {
                     ASR::RankExpr_t* rank_expr = ASR::down_cast<ASR::RankExpr_t>(x.m_body[i]);
-                    r += indent;
                     r += "rank(";
                     visit_expr(*rank_expr->m_rank);
                     r += src;
                     r += ")\n";
-                    inc_indent();
-                    for(size_t j=0; j < rank_expr->n_body; j++) {
-                        if (ASR::is_a<ASR::BlockCall_t>(*rank_expr->m_body[j])) {
-                            ASR::BlockCall_t* block_call = ASR::down_cast<ASR::BlockCall_t>(rank_expr->m_body[j]);
-                            LCOMPILERS_ASSERT(ASR::is_a<ASR::Block_t>(*block_call->m_m));
-                            ASR::Block_t* block = ASR::down_cast<ASR::Block_t>(block_call->m_m);
-                            for(size_t k=0; k < block->n_body; k++) {
-                                visit_stmt(*block->m_body[k]);
-                                r += src;
-                            }
+                    rank_body = rank_expr->m_body;
+                    n_rank_body = rank_expr->n_body;
+                } else {
+                    ASR::RankStar_t* rank_star = ASR::down_cast<ASR::RankStar_t>(x.m_body[i]);
+                    r += "rank(*)\n";
+                    rank_body = rank_star->m_body;
+                    n_rank_body = rank_star->n_body;
+                }
+                inc_indent();
+                for(size_t j=0; j < n_rank_body; j++) {
+                    if (ASR::is_a<ASR::BlockCall_t>(*rank_body[j])) {
+                        ASR::BlockCall_t* block_call = ASR::down_cast<ASR::BlockCall_t>(rank_body[j]);
+                        LCOMPILERS_ASSERT(ASR::is_a<ASR::Block_t>(*block_call->m_m));
+                        ASR::Block_t* block = ASR::down_cast<ASR::Block_t>(block_call->m_m);
+                        for(size_t k=0; k < block->n_body; k++) {
+                            visit_stmt(*block->m_body[k]);
+                            r += src;
                         }
                     }
-                    dec_indent();
                 }
+                dec_indent();
             }
         }
         // Rank Default
@@ -3030,6 +3039,7 @@ public:
             SET_INTRINSIC_SUBROUTINE_NAME(System, "system")
             SET_INTRINSIC_SUBROUTINE_NAME(Sleep, "sleep")
             SET_INTRINSIC_SUBROUTINE_NAME(Chdir, "chdir")
+            SET_INTRINSIC_SUBROUTINE_NAME(Etime, "etime")
             SET_INTRINSIC_SUBROUTINE_NAME(CoSum, "co_sum")
             SET_INTRINSIC_SUBROUTINE_NAME(CoBroadcast, "co_broadcast")
             SET_INTRINSIC_SUBROUTINE_NAME(CoMax, "co_max")

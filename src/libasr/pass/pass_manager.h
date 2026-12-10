@@ -113,7 +113,13 @@ namespace LCompilers {
         RunAlways = 0,
         // Only with --fast: an optimization, which nothing the program
         // needs to run depends on.
-        RunFast = 1,
+        RunFast = 1 << 0,
+        // Only when GPU offloading (--gpu=metal or --gpu=cuda/--gpu=hip) is enabled.
+        RunGpu = 1 << 1,
+        // Only when OpenMP (--openmp) is enabled.
+        RunOpenMP = 1 << 2,
+        // Only when coarrays (--coarray) are enabled.
+        RunCoarray = 1 << 3,
     };
 
     struct PipelinePass {
@@ -229,6 +235,8 @@ namespace LCompilers {
             // The verifier options for the ASR after each pass
             ASRVerifyOptions verify_options;
             verify_options.check_external = true;
+            verify_options.skip_bodies_defined_elsewhere =
+                pass_options.skip_bodies_defined_elsewhere;
             for (size_t i = 0; i < passes.size(); i++) {
                 // TODO: rework the whole pass manager: construct the passes
                 // ahead of time (not at the last minute), and remove this much
@@ -310,7 +318,13 @@ namespace LCompilers {
         // Whether a pass of the default pipeline runs with these options.
         static bool pipeline_pass_runs(const PipelinePass &pass,
                 const PassOptions &pass_options) {
-            return !(pass.when & RunFast) || pass_options.fast;
+            if ((pass.when & RunFast) && !pass_options.fast) return false;
+            if ((pass.when & RunGpu) &&
+                    !pass_options.gpu_offload_metal &&
+                    !pass_options.gpu_offload_cuda) return false;
+            if ((pass.when & RunOpenMP) && !pass_options.openmp) return false;
+            if ((pass.when & RunCoarray) && !pass_options.coarray) return false;
+            return true;
         }
 
         // The passes of the default pipeline that run with these options,
@@ -381,15 +395,15 @@ namespace LCompilers {
                 // A call its subroutine returns from at once on a condition
                 // tests that condition itself, so that the host need not
                 // wait for the device before evaluating its arguments.
-                {"gpu_call_guards"},
+                {"gpu_call_guards", RunGpu},
                 // Parallel loops assigned to the device are fused, skewed
                 // and split while they are still loops of the source
                 // (gpu_loop_fusion.cpp, gpu_time_skew.cpp,
                 // gpu_index_set_split.cpp).
-                {"gpu_loop_transforms"},
+                {"gpu_loop_transforms", RunGpu},
                 // A whole-array assignment in a host loop that launches
                 // kernels, on the data they use, runs on the device too.
-                {"gpu_array_statements"},
+                {"gpu_array_statements", RunGpu},
                 // Each statement that references a function whose result is
                 // finalized after the statement becomes a BLOCK here, before
                 // the passes below split it into several statements.
@@ -398,26 +412,26 @@ namespace LCompilers {
                 // Every loop the dispatch assigned to the device becomes a
                 // kernel and its launch. Nothing is kept to run it on the
                 // host instead: a loop this cannot lower is an error.
-                {"gpu_offload"},
-                {"openmp"},
+                {"gpu_offload", RunGpu},
+                {"openmp", RunOpenMP},
                 // Whatever OpenMP construct no lowering claimed is unwrapped
                 // here, so it runs serially instead of reaching a code
                 // generator that cannot lower it.
                 {"omp_region_flatten"},
                 // Everything a kernel reaches is device code, and the
                 // passes below have to know which routines those are.
-                {"device_partition"},
+                {"device_partition", RunGpu},
                 // A derived-type component holding device buffers becomes
                 // an argument of its own wherever device code uses it.
-                {"gpu_struct_component_args"},
-                {"gpu_device_allocatable"},
+                {"gpu_struct_component_args", RunGpu},
+                {"gpu_device_allocatable", RunGpu},
                 {"conditional_expr"},
                 // A FORALL becomes a DO CONCURRENT loop before temporaries
                 // are created, so that temporaries depending on its indices
                 // are evaluated inside each iteration.
                 {"forall"},
                 {"array_struct_temporary"},
-                {"coarray"},
+                {"coarray", RunCoarray},
                 // Every pass that can create a startup initializer has run,
                 // so the calls that make them run can be put in now.
                 {"global_init_wire"},
@@ -434,13 +448,13 @@ namespace LCompilers {
                 // procedure of this file whose dummy only calls it becomes a
                 // direct call of a copy of that procedure in the host, so
                 // nested_vars below needs no procedure value for it.
-                {"specialize_procedure_arguments"},
+                {"specialize_procedure_arguments", RunFast},
                 // With --fast, a procedure of this file whose dummy
                 // procedures are only called or passed on gets a copy that
                 // takes each as a code pointer and the address of a frame,
                 // so that nested_vars below passes an internal procedure to
                 // it with the frame of its host instead of a thunk.
-                {"specialize_frame_arguments"},
+                {"specialize_frame_arguments", RunFast},
                 {"nested_vars"},
                 {"class_constructor"},
                 {"pass_list_expr"},
@@ -448,30 +462,30 @@ namespace LCompilers {
                 {"array_op"},
                 // A block-private map read element by element after it
                 // is written needs no per-thread device storage at all.
-                {"gpu_private_map_forwarding"},
+                {"gpu_private_map_forwarding", RunGpu},
                 // A block-private map read once by an ordered scalar fold,
                 // or by `sum`, needs only a scalar, not a per-thread device
                 // workspace.
-                {"gpu_private_reduction_fusion"},
+                {"gpu_private_reduction_fusion", RunGpu},
                 // A device loop over packed data, reading `(d + r)/K` and
                 // `modulo(d + r, K)` of its index, is unrolled by K so that
                 // each copy has constant residues, while `modulo` is still
                 // an intrinsic and the checks of small functions are still
                 // IF and STOP statements.
-                {"gpu_residue_unroll"},
+                {"gpu_residue_unroll", RunGpu},
                 // A test of device code that the ranges of the integers it
                 // compares decide goes, with its `stop`, while `modulo` and
                 // the other intrinsics it reads are still intrinsics, and
                 // before gpu_device_heap lowers the `stop`s that are left.
-                {"gpu_device_guard_fold"},
+                {"gpu_device_guard_fold", RunGpu},
                 // A kernel's call of a small pure function that runs a
                 // loop is inlined, so that gpu_vector_lanes sees the loop
                 // and can share it between the lanes of an iteration.
-                {"gpu_inline_loop_calls"},
+                {"gpu_inline_loop_calls", RunGpu},
                 // The portable sum of four byte products becomes the dp4a
                 // instruction of an NVIDIA GPU, while shifta and shiftl are
                 // still intrinsics and no call is inlined or lowered.
-                {"gpu_dp4a"},
+                {"gpu_dp4a", RunGpu},
                 {"symbolic"},
                 {"intrinsic_function"},
                 {"intrinsic_subroutine"},
@@ -479,10 +493,10 @@ namespace LCompilers {
                 // A pass above can add a routine of its own, such as the
                 // shared lowering of an intrinsic, so the partition is
                 // taken again before the device passes below read it.
-                {"device_partition"},
+                {"device_partition", RunGpu},
                 // A routine's array result becomes an argument here, so a
                 // device routine's result needs the shape of that argument.
-                {"gpu_device_allocatable"},
+                {"gpu_device_allocatable", RunGpu},
                 {"array_op"},
                 // An intrinsic assignment allocates its unallocated
                 // allocatable variable, explicitly from here on.
@@ -497,40 +511,40 @@ namespace LCompilers {
                 // A real power of device code with a small constant integer
                 // exponent is the product the host computes, once the
                 // passes above have written every one of them.
-                {"gpu_integer_powers"},
+                {"gpu_integer_powers", RunGpu},
                 // What the host cannot size before the launch is allocated
                 // on the device heap, and every `stop` of device code is
                 // lowered, once nothing else can add one.
-                {"gpu_device_heap"},
+                {"gpu_device_heap", RunGpu},
                 // Heap images own their whole-value copies. Locals still
                 // backed by separate component storage copy only values,
                 // never the opaque host descriptors in the struct layout.
-                {"gpu_struct_component_copies"},
+                {"gpu_struct_component_copies", RunGpu},
                 // A run-time sized local of a device routine becomes an
                 // argument its callers give it, up to the kernel, where the
                 // host sizes it before the launch.
-                {"gpu_device_workspace"},
+                {"gpu_device_workspace", RunGpu},
                 // Place the actual lowered arrays before specializing device
                 // calls by the address spaces of their storage.
-                {"gpu_kernel_storage"},
+                {"gpu_kernel_storage", RunGpu},
                 // A device routine's address spaces are settled here, once
                 // every array of device code has the type it is emitted
                 // with. Decomposed component buffers needing specialization
                 // become explicit array arguments with their storage's space.
-                {"gpu_memory_space"},
+                {"gpu_memory_space", RunGpu},
                 // Lay out each kernel, now that shared lowering has given it
                 // the shape the device code generators see.
-                {"gpu_kernel_finalize"},
+                {"gpu_kernel_finalize", RunGpu},
                 // An iteration of a kernel with few runs on the lanes of a
                 // SIMD-group, which share the loops inside it.
-                {"gpu_vector_lanes"},
+                {"gpu_vector_lanes", RunGpu},
                 // Elements an iteration reads next to each other are read
                 // as one vector, once every loop is in its final form.
-                {"gpu_wide_loads"},
+                {"gpu_wide_loads", RunGpu},
                 // A launch does not wait for its kernel: the host waits
                 // where it next needs what a kernel wrote.
-                {"gpu_launch_sync"},
-                {"device_launch_expand"},
+                {"gpu_launch_sync", RunGpu},
+                {"device_launch_expand", RunGpu},
                 // Every array a StringFormat formats or a WRITE statement
                 // transfers, and every internal file, is passed to the
                 // runtime as its contiguous data. An array item of a READ is
@@ -541,7 +555,7 @@ namespace LCompilers {
                 // loops are lowered.
                 {"string_format_array_args"},
                 // The short loops of Metal device code are unrolled.
-                {"gpu_sequential_unroll"},
+                {"gpu_sequential_unroll", RunGpu},
                 {"while_else"},
                 // Every call the passes above can create is in place, so each
                 // character dummy gets its hidden length argument here, and
@@ -639,6 +653,8 @@ namespace LCompilers {
             // The verifier options for the ASR after each pass
             ASRVerifyOptions verify_options;
             verify_options.check_external = true;
+            verify_options.skip_bodies_defined_elsewhere =
+                pass_options.skip_bodies_defined_elsewhere;
             for (size_t i = 0; i < passes.size(); i++) {
                 // TODO: rework the whole pass manager: construct the passes
                 // ahead of time (not at the last minute), and remove this much

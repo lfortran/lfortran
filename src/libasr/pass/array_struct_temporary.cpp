@@ -766,6 +766,15 @@ static ASR::expr_t* intrinsic_array_result_len(Allocator& al,
     }
 }
 
+// The array whose shape an elemental operand has. An operand such as an
+// elemental intrinsic is scalarized later, so the temporary is sized from
+// the array it is applied to rather than from the operand itself.
+static ASR::expr_t* elemental_shape_source(ASR::expr_t* arg) {
+    ASR::expr_t* shape_arg = ASRUtils::get_expr_size_expr(
+        ASRUtils::get_past_array_physical_cast(arg));
+    return shape_arg != nullptr ? shape_arg : arg;
+}
+
 bool set_allocation_size(
     Allocator& al, ASR::expr_t* value,
     ASR::expr_t* temporary_var,
@@ -899,7 +908,7 @@ bool set_allocation_size(
             if ( ASRUtils::is_array(ASRUtils::expr_type(logical_not->m_arg)) ) {
                 size_t rank = ASRUtils::extract_n_dims_from_ttype(
                     ASRUtils::expr_type(logical_not->m_arg));
-                ASR::expr_t* selected_array = logical_not->m_arg;
+                ASR::expr_t* selected_array = elemental_shape_source(logical_not->m_arg);
                 allocate_dims.reserve(al, rank);
                 for( size_t i = 0; i < rank; i++ ) {
                     ASR::dimension_t allocate_dim;
@@ -922,7 +931,7 @@ bool set_allocation_size(
             if ( ASRUtils::is_array(ASRUtils::expr_type(cast->m_arg)) ) {
                 size_t rank = ASRUtils::extract_n_dims_from_ttype(
                     ASRUtils::expr_type(cast->m_arg));
-                ASR::expr_t* selected_array = cast->m_arg;
+                ASR::expr_t* selected_array = elemental_shape_source(cast->m_arg);
                 allocate_dims.reserve(al, rank);
                 for( size_t i = 0; i < rank; i++ ) {
                     ASR::dimension_t allocate_dim;
@@ -1386,8 +1395,10 @@ bool set_allocation_size(
             // allocated by intrinsic assignment takes the bounds of the
             // expression).
             bool is_whole_array = true;
-            if( ASRUtils::is_array(ASRUtils::expr_type(struct_instance_member_t->m_v)) ) {
-                value = struct_instance_member_t->m_v;
+            while( ASR::is_a<ASR::StructInstanceMember_t>(*value) &&
+                   ASRUtils::is_array(ASRUtils::expr_type(
+                       ASR::down_cast<ASR::StructInstanceMember_t>(value)->m_v)) ) {
+                value = ASR::down_cast<ASR::StructInstanceMember_t>(value)->m_v;
                 is_whole_array = false;
             }
             ASRUtils::ExprStmtDuplicator expr_duplicator(al);
@@ -1691,7 +1702,8 @@ void insert_allocate_stmt_for_array(Allocator& al, ASR::expr_t* temporary_var,
     alloc_arg.m_a = temporary_var;
     alloc_arg.m_dims = allocate_dims.p;
     alloc_arg.n_dims = allocate_dims.size();
-    alloc_arg.m_len_expr = len_allocate_expr;
+    alloc_arg.m_len_expr = len_allocate_expr
+        ? ASRUtils::Max::create_extent(al, len_allocate_expr) : nullptr;
     alloc_arg.m_type = nullptr;
     alloc_arg.m_sym_subclass = nullptr;
     alloc_arg.m_codims = nullptr;
@@ -4517,7 +4529,8 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
     }
 
     void traverse_args(Vec<ASR::expr_t*>& x_m_args_vec, ASR::expr_t** x_m_args,
-        size_t x_n_args, const std::string& name_hint) {
+        size_t x_n_args, const std::string& name_hint,
+        bool is_defined_by_callee=false) {
         /* For other frontends, we might need to traverse the arguments
            in reverse order. */
         for( size_t i = 0; i < x_n_args; i++ ) {
@@ -4533,7 +4546,7 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
             }
             visit_expr(*x_m_args[i]);
             if( is_temporary_needed(x_m_args[i]) ) {
-                ASR::expr_t* array_var_temporary = call_create_and_allocate_temporary_variable(x_m_args[i], al, current_body, name_hint, current_scope, exprs_with_target);
+                ASR::expr_t* array_var_temporary = call_create_and_allocate_temporary_variable(x_m_args[i], al, current_body, name_hint, current_scope, exprs_with_target, is_defined_by_callee);
                 if( ASR::is_a<ASR::ArrayPhysicalCast_t>(*x_m_args[i]) ) {
                     ASR::ArrayPhysicalCast_t* x_m_args_i = ASR::down_cast<ASR::ArrayPhysicalCast_t>(x_m_args[i]);
                     array_var_temporary = rebuild_array_physical_cast(
@@ -4649,7 +4662,9 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
                 designator->base.loc, base, member->m_m,
                 member->m_type, nullptr));
         }
-        if( !ASR::is_a<ASR::ArraySection_t>(*member->m_v) ) {
+        if( !ASR::is_a<ASR::ArraySection_t>(*member->m_v) ||
+            ASRUtils::is_array_indexed_with_array_indices(
+                ASR::down_cast<ASR::ArraySection_t>(member->m_v)) ) {
             return designator;
         }
         ASR::expr_t* section_pointer = bind_section_to_pointer(member->m_v, name_hint);
@@ -5681,6 +5696,28 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
             original_args, xx.m_args);
     }
 
+    void visit_IntrinsicImpureFunction(const ASR::IntrinsicImpureFunction_t& x) {
+        if (ASRUtils::IntrinsicImpureFunctionRegistry::has_side_effects(
+                x.m_impure_intrinsic_id)) {
+            std::string name_hint = "_intrinsic_impure_function_" +
+                ASRUtils::get_impure_intrinsic_name(x.m_impure_intrinsic_id);
+            Vec<ASR::expr_t*> x_m_args; x_m_args.reserve(al, x.n_args);
+            for (size_t i = 0; i < x.n_args; i++) {
+                if (body_after_curr_stmt != nullptr && !inside_where &&
+                    is_strided_struct_designator(x.m_args[i])) {
+                    x_m_args.push_back(al, copy_in_copy_out_expr(x.m_args[i], true, name_hint));
+                    continue;
+                }
+                traverse_args(x_m_args, x.m_args + i, 1, name_hint, true);
+            }
+            ASR::IntrinsicImpureFunction_t& xx = const_cast<ASR::IntrinsicImpureFunction_t&>(x);
+            xx.m_args = x_m_args.p;
+            xx.n_args = x_m_args.size();
+            return;
+        }
+        ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>::visit_IntrinsicImpureFunction(x);
+    }
+
     void visit_IntrinsicImpureSubroutine(const ASR::IntrinsicImpureSubroutine_t& x) {
         // Argument `to` in `move_alloc` can be an unallocated struct type variable, so creating a
         // temporary and assigning `to` to it will lead to a segfault during deepcopying the values.
@@ -5726,14 +5763,19 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
                 (ASR::is_a<ASR::Var_t>(*lhs_var) && is_unaliased_variable(
                     ASR::down_cast<ASR::Var_t>(lhs_var)->m_v));
             // Mutating list intrinsics have no result type to inspect.
-            if (!inside_where && unaliased_target && x.m_type != nullptr &&
+            // Inside WHERE, unaliased elementwise operands stay in place so they
+            // are not hoisted before the WHERE construct (which would read
+            // stale values from earlier statements in the WHERE block and
+            // evaluate masked-out elements).
+            if (unaliased_target && x.m_type != nullptr &&
                     ASRUtils::ElementwiseReduction::is_elementwise_operation(
                     const_cast<ASR::expr_t*>(&x.base))) {
                 for (size_t i = 0; i < x.n_args; i++) {
                     if (x.m_args[i] != nullptr &&
                             ASRUtils::ElementwiseReduction::is_elementwise_operation(x.m_args[i]) &&
-                            ASRUtils::get_expr_size_expr(
-                                ASRUtils::get_past_array_physical_cast(x.m_args[i])) != nullptr) {
+                            (inside_where ||
+                             ASRUtils::get_expr_size_expr(
+                                ASRUtils::get_past_array_physical_cast(x.m_args[i])) != nullptr)) {
                         operations_read_in_place.insert(
                             ASRUtils::get_past_array_physical_cast(x.m_args[i]));
                     }
@@ -5809,6 +5851,173 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
     }
 
     template <typename T>
+    void rebind_and_simplify_call_arg_cast_dims(T& xx) {
+        if (!current_scope || !current_body || inside_where) {
+            return;
+        }
+        ASR::symbol_t* callee = ASRUtils::symbol_get_past_external(xx.m_name);
+        ASR::FunctionType_t* func_type = nullptr;
+        if (ASR::is_a<ASR::Function_t>(*callee) ||
+            ASR::is_a<ASR::StructMethodDeclaration_t>(*callee) ||
+            ASR::is_a<ASR::Variable_t>(*callee)) {
+            if (ASR::Function_t* func = ASRUtils::get_function(callee)) {
+                func_type = ASRUtils::get_FunctionType(*func);
+            }
+        }
+
+        for (size_t i = 0; i < xx.n_args; i++) {
+            if (!xx.m_args[i].m_value ||
+                !ASR::is_a<ASR::ArrayPhysicalCast_t>(*xx.m_args[i].m_value)) {
+                continue;
+            }
+            ASR::ArrayPhysicalCast_t* cast =
+                ASR::down_cast<ASR::ArrayPhysicalCast_t>(xx.m_args[i].m_value);
+            if (!ASRUtils::is_array(cast->m_type)) {
+                continue;
+            }
+
+            // Re-instantiate dependent dummy dimensions in cast->m_type from
+            // the callee's FunctionType using the prepared actuals so that
+            // cast->m_type does not keep stale copies of pre-simplification
+            // sections or array expressions.
+            if (func_type && i < func_type->n_arg_types &&
+                ASRUtils::is_array(func_type->m_arg_types[i]) &&
+                !ASRUtils::is_pointer(ASRUtils::type_get_past_allocatable(
+                    ASRUtils::expr_type(cast->m_arg)))) {
+                ASR::ttype_t* orig_t = ASRUtils::type_get_past_allocatable_pointer(
+                    func_type->m_arg_types[i]);
+                ASR::ttype_t* cast_t = ASRUtils::type_get_past_allocatable_pointer(
+                    cast->m_type);
+                ASR::Array_t* orig_arg_array_t = ASR::is_a<ASR::Array_t>(*orig_t)
+                    ? ASR::down_cast<ASR::Array_t>(orig_t) : nullptr;
+                ASR::Array_t* cast_array_t = ASR::is_a<ASR::Array_t>(*cast_t)
+                    ? ASR::down_cast<ASR::Array_t>(cast_t) : nullptr;
+                if (orig_arg_array_t && cast_array_t &&
+                    orig_arg_array_t->n_dims == cast_array_t->n_dims &&
+                    orig_arg_array_t->m_physical_type != ASR::array_physical_typeType::AssumedRankArray &&
+                    !ASRUtils::is_fixed_size_array(orig_arg_array_t->m_dims, orig_arg_array_t->n_dims)) {
+                    class CheckFunctionParams: public ASR::BaseWalkVisitor<CheckFunctionParams> {
+                    public:
+                        ASR::call_arg_t* args;
+                        size_t n_args;
+                        bool found = false;
+                        bool missing_arg = false;
+                        CheckFunctionParams(ASR::call_arg_t* args_, size_t n_args_)
+                            : args(args_), n_args(n_args_) {}
+                        void visit_FunctionParam(const ASR::FunctionParam_t& fp) {
+                            found = true;
+                            if (fp.m_param_number < 0 ||
+                                static_cast<size_t>(fp.m_param_number) >= n_args ||
+                                !args[fp.m_param_number].m_value) {
+                                missing_arg = true;
+                            }
+                        }
+                    } check_fp(xx.m_args, xx.n_args);
+                    for (size_t d = 0; d < orig_arg_array_t->n_dims; d++) {
+                        if (orig_arg_array_t->m_dims[d].m_start) {
+                            check_fp.visit_expr(*orig_arg_array_t->m_dims[d].m_start);
+                        }
+                        if (orig_arg_array_t->m_dims[d].m_length) {
+                            check_fp.visit_expr(*orig_arg_array_t->m_dims[d].m_length);
+                        }
+                    }
+                    if (check_fp.found && !check_fp.missing_arg) {
+                        Vec<ASR::dimension_t> dims;
+                        dims.from_pointer_n_copy(al, orig_arg_array_t->m_dims, orig_arg_array_t->n_dims);
+                        ASRUtils::ReplaceFunctionParamWithArg r(al, xx.m_args, xx.n_args);
+                        SetChar temp_deps;
+                        temp_deps.reserve(al, 1);
+                        ASRUtils::CheckSymbolReplacer c(al, current_scope, temp_deps);
+                        ASRUtils::ExprStmtDuplicator dup(al);
+                        dup.allow_procedure_calls = true;
+                        dup.success = true;
+                        class NormalizeCastDims: public ASR::BaseExprReplacer<NormalizeCastDims> {
+                            Allocator& al;
+                        public:
+                            NormalizeCastDims(Allocator& al_): al(al_) {}
+                            void replace_ArrayPhysicalCast(ASR::ArrayPhysicalCast_t* c_node) {
+                                ASR::BaseExprReplacer<NormalizeCastDims>::replace_ArrayPhysicalCast(c_node);
+                                *this->current_expr = rebuild_array_physical_cast(al, c_node);
+                            }
+                        } norm(al);
+                        bool valid = true;
+                        for (size_t d = 0; d < dims.size(); d++) {
+                            dims.p[d].loc = cast->base.base.loc;
+                            if (dims[d].m_length == nullptr && dims[d].m_start == nullptr) {
+                                if (cast->m_new == ASR::array_physical_typeType::DescriptorArray) {
+                                    valid = false;
+                                    break;
+                                }
+                                continue;
+                            }
+                            if (dims[d].m_length) {
+                                ASR::expr_t* repl = r.replace_FunctionParam_with_arg(dims[d].m_length);
+                                dims.p[d].m_length = (repl == dims[d].m_length)
+                                    ? dup.duplicate_expr(repl) : repl;
+                                norm.current_expr = &dims.p[d].m_length;
+                                norm.replace_expr(dims.p[d].m_length);
+                            }
+                            if (dims[d].m_start) {
+                                ASR::expr_t* repl = r.replace_FunctionParam_with_arg(dims[d].m_start);
+                                dims.p[d].m_start = (repl == dims[d].m_start)
+                                    ? dup.duplicate_expr(repl) : repl;
+                                norm.current_expr = &dims.p[d].m_start;
+                                norm.replace_expr(dims.p[d].m_start);
+                            }
+                            valid = c.check_and_update_symbols(dims[d].m_length) &&
+                                    c.check_and_update_symbols(dims[d].m_start);
+                            if (!valid) break;
+                        }
+                        if (valid) {
+                            ASR::ttype_t* new_type = ASRUtils::duplicate_type_mutable(
+                                al, cast->m_type, &dims, cast->m_new, true);
+                            cast->m_type = ASR::intern_ttype_tree(al, new_type);
+                        }
+                    }
+                }
+            }
+
+            // Simplify any non-constant expressions (e.g. array sections or
+            // reductions) remaining in cast->m_type dimensions, since
+            // visit_ttype is intentionally a no-op in ArgSimplifier.
+            ASR::dimension_t* cast_dims = nullptr;
+            size_t n_cast_dims = ASRUtils::extract_dimensions_from_ttype(cast->m_type, cast_dims);
+            auto is_complex_dim = [](ASR::expr_t* e) {
+                return e != nullptr &&
+                       !ASR::is_a<ASR::Var_t>(*e) &&
+                       !ASRUtils::is_value_constant(ASRUtils::expr_value(e));
+            };
+            bool has_complex_dim = false;
+            for (size_t d = 0; d < n_cast_dims; d++) {
+                if (is_complex_dim(cast_dims[d].m_start) ||
+                    is_complex_dim(cast_dims[d].m_length)) {
+                    has_complex_dim = true;
+                    break;
+                }
+            }
+            if (has_complex_dim) {
+                ASR::ttype_t* new_type = ASRUtils::duplicate_type_mutable(al, cast->m_type);
+                ASR::dimension_t* new_dims = nullptr;
+                size_t n_new_dims = ASRUtils::extract_dimensions_from_ttype(new_type, new_dims);
+                ASR::expr_t* lhs_var_copy = lhs_var;
+                lhs_var = nullptr;
+                for (size_t d = 0; d < n_new_dims; d++) {
+                    if (is_complex_dim(new_dims[d].m_start)) {
+                        hoist_reductions_lowered_to_loop(&new_dims[d].m_start);
+                        visit_expr(*new_dims[d].m_start);
+                    }
+                    if (is_complex_dim(new_dims[d].m_length)) {
+                        hoist_reductions_lowered_to_loop(&new_dims[d].m_length);
+                        visit_expr(*new_dims[d].m_length);
+                    }
+                }
+                lhs_var = lhs_var_copy;
+                cast->m_type = ASR::intern_ttype_tree(al, new_type);
+            }
+        }
+    }
+
+    template <typename T>
     void visit_Call(const T& x, const std::string& name_hint) {
         // LCOMPILERS_ASSERT(!x.m_dt || !ASRUtils::is_array(ASRUtils::expr_type(x.m_dt)));
         Vec<ASR::call_arg_t> x_m_args; x_m_args.reserve(al, x.n_args);
@@ -5852,6 +6061,7 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
         if (replaced_call_arg) {
             ASRUtils::rematch_call_args(al, xx);
         }
+        rebind_and_simplify_call_arg_cast_dims(xx);
         replaced_call_arg = replaced_call_arg_copy;
     }
 
@@ -6036,7 +6246,16 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
     void visit_ArraySize(const ASR::ArraySize_t& x) {
         ASR::ArraySize_t& xx = const_cast<ASR::ArraySize_t&>(x);
         if( is_temporary_needed(xx.m_v) ) {
-            replace_expr_with_temporary_variable(xx.m_v, x.m_v, "_array_size_v");
+            if( ASR::is_a<ASR::ArraySection_t>(*xx.m_v) &&
+                !ASRUtils::is_array_indexed_with_array_indices(
+                    ASR::down_cast<ASR::ArraySection_t>(xx.m_v)) &&
+                !ASRUtils::is_class_type(
+                    ASRUtils::extract_type(ASRUtils::expr_type(xx.m_v))) ) {
+                visit_expr(*xx.m_v);
+                xx.m_v = bind_section_to_pointer(xx.m_v, "_array_size_v");
+            } else {
+                replace_expr_with_temporary_variable(xx.m_v, x.m_v, "_array_size_v");
+            }
         }
     }
 
@@ -6933,6 +7152,44 @@ class ReplaceExprWithTemporary: public ASR::BaseExprReplacer<ReplaceExprWithTemp
                 ASR::down_cast<ASR::ArrayItem_t>(x->m_v));
         if( !(is_section || is_vector_subscript) ||
             !ASRUtils::is_class_type(ASRUtils::extract_type(ASRUtils::expr_type(x->m_v))) ) {
+            // For a component of a non-polymorphic, non-vector-subscripted
+            // array section (e.g. `arr(:)%x`, `arr(1:n:2)%sub%x`), bind the
+            // section to a pointer temporary instead of deep-copying the
+            // entire derived-type array. If the section aliases the
+            // assignment target, materialize a temporary of only the
+            // extracted component type.
+            ASR::StructInstanceMember_t* innermost = x;
+            while( ASR::is_a<ASR::StructInstanceMember_t>(*innermost->m_v) ) {
+                innermost = ASR::down_cast<ASR::StructInstanceMember_t>(innermost->m_v);
+            }
+            if( ASR::is_a<ASR::ArraySection_t>(*innermost->m_v) &&
+                !ASRUtils::is_array_indexed_with_array_indices(
+                    ASR::down_cast<ASR::ArraySection_t>(innermost->m_v)) &&
+                !ASRUtils::is_class_type(
+                    ASRUtils::extract_type(ASRUtils::expr_type(innermost->m_v))) ) {
+                if( sections_read_in_place != nullptr &&
+                    sections_read_in_place->count(innermost->m_v) > 0 ) {
+                    return ;
+                }
+                ASR::expr_t** current_expr_copy = current_expr;
+                current_expr = &(innermost->m_v);
+                ASR::BaseExprReplacer<ReplaceExprWithTemporary>::replace_ArraySection(
+                    ASR::down_cast<ASR::ArraySection_t>(innermost->m_v));
+                bool aliases_lhs = is_common_symbol_present_in_lhs_and_rhs(
+                    al, lhs_var, innermost->m_v, dummies_sharing_actual);
+                generate_associate_for_array_section(current_expr, al,
+                    innermost->m_v->base.loc, current_scope, current_body);
+                current_expr = current_expr_copy;
+                if( aliases_lhs &&
+                    ASRUtils::is_array(x->m_type) &&
+                    !ASRUtils::is_array(ASRUtils::symbol_type(x->m_m)) ) {
+                    *current_expr = create_and_allocate_temporary_variable_for_array(
+                        *current_expr, "_struct_member_", al, current_body,
+                        current_scope, exprs_with_target,
+                        is_assignment_target_array_section_item);
+                }
+                return ;
+            }
             ASR::BaseExprReplacer<ReplaceExprWithTemporary>::replace_StructInstanceMember(x);
             return ;
         }
@@ -7161,8 +7418,11 @@ class ReplaceExprWithTemporary: public ASR::BaseExprReplacer<ReplaceExprWithTemp
             // section is replaced exactly as it is in `ps(1::2)%y`. What
             // still shares storage with the target afterwards is copied as a
             // whole, not as the scalar an element would be.
+            bool aliases_lhs = is_common_symbol_present_in_lhs_and_rhs(
+                al, lhs_var, x->m_v, dummies_sharing_actual);
             ASR::BaseExprReplacer<ReplaceExprWithTemporary>::replace_ArrayItem(x);
-            if( is_common_symbol_present_in_lhs_and_rhs(al, lhs_var, x->m_v, dummies_sharing_actual) ) {
+            if( aliases_lhs ||
+                is_common_symbol_present_in_lhs_and_rhs(al, lhs_var, x->m_v, dummies_sharing_actual) ) {
                 *current_expr = create_and_allocate_temporary_variable_for_array(
                     *current_expr, "_array_item_", al, current_body,
                     current_scope, exprs_with_target);
@@ -7335,8 +7595,19 @@ class ReplaceExprWithTemporary: public ASR::BaseExprReplacer<ReplaceExprWithTemp
         ASR::expr_t** current_expr_copy_149 = current_expr;
         current_expr = &(x->m_v);
         if( is_temporary_needed(x->m_v) ) {
-            force_replace_current_expr_for_array(current_expr, "_array_size_v", al, current_body, current_scope,
-                                                    exprs_with_target, is_assignment_target_array_section_item);
+            if( ASR::is_a<ASR::ArraySection_t>(*x->m_v) &&
+                !ASRUtils::is_array_indexed_with_array_indices(
+                    ASR::down_cast<ASR::ArraySection_t>(x->m_v)) &&
+                !ASRUtils::is_class_type(
+                    ASRUtils::extract_type(ASRUtils::expr_type(x->m_v))) ) {
+                ASR::BaseExprReplacer<ReplaceExprWithTemporary>::replace_ArraySection(
+                    ASR::down_cast<ASR::ArraySection_t>(x->m_v));
+                generate_associate_for_array_section(current_expr, al,
+                    x->m_v->base.loc, current_scope, current_body);
+            } else {
+                force_replace_current_expr_for_array(current_expr, "_array_size_v", al, current_body, current_scope,
+                                                        exprs_with_target, is_assignment_target_array_section_item);
+            }
         }
         current_expr = current_expr_copy_149;
     }
@@ -7826,6 +8097,38 @@ class ReplaceExprWithTemporaryVisitor:
         bool reads_target_in_place = assignments_reading_target_in_place &&
             assignments_reading_target_in_place->count(
                 const_cast<ASR::stmt_t*>(&x.base)) > 0;
+        bool unaliased_target = lhs_array_var != nullptr &&
+            ASR::is_a<ASR::Var_t>(*lhs_array_var) &&
+            is_unaliased_variable(ASR::down_cast<ASR::Var_t>(lhs_array_var)->m_v);
+        if (!reads_target_in_place && inside_where && unaliased_target &&
+                x.m_overloaded == nullptr && !x.m_move_allocation &&
+                !ASR::is_a<ASR::ArraySection_t>(*x.m_target) &&
+                !ASR::is_a<ASR::ArrayItem_t>(*x.m_target) &&
+                ASRUtils::ElementwiseReduction::is_elementwise_operation(x.m_value)) {
+            // Inside WHERE, a purely elementwise whole-array assignment to an
+            // unaliased target (e.g. `a = min(max(a, lo), hi)`) whose array
+            // operands are only whole-array variables and nested elementwise
+            // operations reads each element `a(i)` in place, so it must not
+            // hoist a temporary before the WHERE construct.
+            std::function<bool(ASR::expr_t*)> is_pure_elementwise_in_place =
+                [&](ASR::expr_t* expr) -> bool {
+                    expr = ASRUtils::get_past_array_physical_cast(expr);
+                    if (!ASRUtils::is_array(ASRUtils::expr_type(expr))) {
+                        return true;
+                    }
+                    if (ASR::is_a<ASR::Var_t>(*expr)) {
+                        return true;
+                    }
+                    if (ASRUtils::ElementwiseReduction::is_elementwise_operation(expr)) {
+                        return ASRUtils::ElementwiseReduction::is_elementwise_operation_of(
+                            expr, is_pure_elementwise_in_place, true, false);
+                    }
+                    return false;
+                };
+            if (is_pure_elementwise_in_place(x.m_value)) {
+                reads_target_in_place = true;
+            }
+        }
         current_expr = const_cast<ASR::expr_t**>(&(x.m_value));
         // A scalar value is assigned to each element of an array target.
         replacer.in_array_context = ASRUtils::is_array(
@@ -7993,8 +8296,10 @@ class ReplaceExprWithTemporaryVisitor:
     }
 
     void visit_FileWrite(const ASR::FileWrite_t& x) {
-        // Skip temporary creation inside FileWrite Nodes
-        // for char array units as array_op pass handles element-wise looping.
+        // Skip temporary creation for character array internal file units:
+        // m_unit is an output target (array-section units are copied back
+        // earlier in this pass, and other non-contiguous array units are
+        // handled with copy-back in string_format_array_args).
         ASR::FileWrite_t& xx = const_cast<ASR::FileWrite_t&>(x);
         ASR::expr_t* saved = xx.m_unit;
         if (saved && ASRUtils::is_character(*ASRUtils::expr_type(saved))

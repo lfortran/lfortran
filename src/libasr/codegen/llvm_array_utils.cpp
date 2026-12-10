@@ -4,6 +4,7 @@
 #include <libasr/asr_utils.h>
 #include "llvm_array_utils.h"
 #include <libasr/codegen/llvm_compat.h>
+#include <libasr/runtime/ISO_Fortran_binding.h>
 
 namespace LCompilers {
 
@@ -18,6 +19,11 @@ namespace LCompilers {
             llvm::Function *fn = LLVM::get_or_declare_function(module, func_name,
                 i8_ptr_type, {});
             return builder.CreateCall(fn, {});
+        }
+
+        llvm::ConstantInt* cfi_version(llvm::LLVMContext &context) {
+            constexpr int32_t version = CFI_VERSION;
+            return llvm::ConstantInt::get(llvm::Type::getInt32Ty(context), version);
         }
 
         llvm::Value* lfortran_malloc(llvm::LLVMContext &context, llvm::Module &module,
@@ -594,6 +600,7 @@ namespace LCompilers {
                     ptr_as_char_ptr = lfortran_malloc(context, *module,
                         *builder, arg_size);
                 }
+                llvm_utils->check_allocation(ptr_as_char_ptr, arg_size);
                 llvm::Value* first_ptr = builder->CreateBitCast(ptr_as_char_ptr, ptr_type);
                 builder->CreateStore(first_ptr, ptr2firstptr);
             }
@@ -1138,11 +1145,30 @@ namespace LCompilers {
                     r1 += 1;
                 } else {
                     llvm::Value* dim_size = llvm_diminfo[r1 + 1];
+                    r1 += 2;
+                    if (dim_size == nullptr) {
+                        // The extent of the last dimension of an assumed-size
+                        // array is not known, but its lower bound is.
+                        LCOMPILERS_ASSERT(r == n_args - 1);
+                        if (check_for_bounds) {
+                            llvm::Value* dimension = llvm::ConstantInt::get(llvm::Type::getInt32Ty(context), llvm::APInt(32, r + 1));
+                            llvm_utils->generate_runtime_error(
+                                builder->CreateICmpSLT(req_idx, lval),
+                                "Array '%s' index out of bounds. Tried to access index %lld of dimension %d, but the lower bound is %lld.",
+                                {LLVMUtils::RuntimeLabel("", {loc})},
+                                infile,
+                                lm,
+                                llvm_utils->get_runtime_error_string(array_name),
+                                req_idx,
+                                dimension,
+                                lval);
+                        }
+                        break;
+                    }
                     if (dim_size->getType()->isPointerTy()) {
                         dim_size = llvm_utils->CreateLoad2(index_type, dim_size);
                     }
                     dim_size = builder->CreateSExtOrTrunc(dim_size, index_type);
-                    r1 += 2;
                     if( check_for_bounds ) {
                         llvm::Value* dimension = llvm::ConstantInt::get(llvm::Type::getInt32Ty(context), llvm::APInt(32, r + 1));
                         llvm::Value* ubound = builder->CreateSub(builder->CreateAdd(lval, dim_size),
@@ -2233,8 +2259,7 @@ namespace LCompilers {
                 llvm_utils->create_gep2(cfi_type, cfi, CFI_FIELD_ELEM_LEN));
 
             // version
-            builder->CreateStore(
-                llvm::ConstantInt::get(llvm::Type::getInt32Ty(context), 20180515),
+            builder->CreateStore(cfi_version(context),
                 llvm_utils->create_gep2(cfi_type, cfi, CFI_FIELD_VERSION));
 
             // Copy rank from internal descriptor

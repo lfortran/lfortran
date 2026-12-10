@@ -54,6 +54,9 @@ typedef enum {
 #  include <sys/wait.h>
 #  include <spawn.h>
 #  include <signal.h>
+#if !defined(__EMSCRIPTEN__)
+#  include <sys/resource.h>
+#endif
 #endif
 #endif
 
@@ -3413,10 +3416,11 @@ static char* unescape_quoted_literal(const char* value, int64_t value_len, char 
     return result;
 }
 
-int find_matching_parentheses(const fchar* format, const int64_t format_len, int index){
+int find_matching_parentheses(const fchar* format, const int64_t format_len, int index, bool *unbalanced){
     int parenCount = 0;
     bool in_quotes = false;
     char current_quote = '\0';
+    *unbalanced = false;
     while (index < format_len) {
         if (format[index] == '"' || format[index] == '\'') {
             if (in_quotes && current_quote == format[index] && (index + 1) < format_len
@@ -3446,8 +3450,8 @@ int find_matching_parentheses(const fchar* format, const int64_t format_len, int
             break;
     }
     if (parenCount != 0) {
-        fprintf(stderr, "Error: Unbalanced parenthesis in format string\n");
-        error_exit();
+        *unbalanced = true;
+        return -1;
     }
     return index;
 }
@@ -3505,13 +3509,21 @@ static int dt_descriptor_end(const char* cformat, int64_t format_len, int index)
  * e.g. "(I5, F5.2, T10)" is split separately into "I5", "F5.2", "T10" as
  * format specifiers
 */
-char** parse_fortran_format(const fchar* format, const int64_t format_len, int64_t *count, int64_t *item_start) {
+static char* dup_format_error(const char* msg) {
+    size_t n = strlen(msg);
+    char* copy = (char*)internal_malloc(n + 1);
+    memcpy(copy, msg, n + 1);
+    return copy;
+}
+
+char** parse_fortran_format(const fchar* format, const int64_t format_len, int64_t *count, int64_t *item_start, char **parse_error) {
     const char* cformat = (const char*)format;
     char** format_values_2 = (char**)internal_malloc((*count + 1) * sizeof(char*));
     int64_t format_values_count = *count;
     int index = 0 , start = 0;
     bool last_was_descriptor = false;
     bool comma_seen = false;
+    if (parse_error) *parse_error = NULL;
 
     while (index < format_len) {
         char** ptr = (char**)internal_realloc(format_values_2, (format_values_count + 1) * sizeof(char*));
@@ -3571,8 +3583,8 @@ char** parse_fortran_format(const fchar* format, const int64_t format_len, int64
                 break;
             case 'a' :
                 if (last_was_descriptor && !comma_seen) {
-                    fprintf(stderr, "Error: Missing comma between descriptors in format string\n");
-                    error_exit();
+                    if (parse_error) *parse_error = dup_format_error("Error: Missing comma between descriptors in format string");
+                    goto parse_fail;
                 }
                 start = index++;
                 while (isdigit(cformat[index])) {
@@ -3585,8 +3597,8 @@ char** parse_fortran_format(const fchar* format, const int64_t format_len, int64
                 break;
             case 'e' :
                 if (last_was_descriptor && !comma_seen) {
-                    fprintf(stderr, "Error: Missing comma between descriptors in format string\n");
-                    error_exit();
+                    if (parse_error) *parse_error = dup_format_error("Error: Missing comma between descriptors in format string");
+                    goto parse_fail;
                 }
                 start = index++;
                 bool edot = false;
@@ -3597,8 +3609,8 @@ char** parse_fortran_format(const fchar* format, const int64_t format_len, int64
                     edot = true;
                     index++;
                 } else {
-                    printf("Error: Period required in format specifier\n");
-                    error_exit();
+                    if (parse_error) *parse_error = dup_format_error("Error: Period required in format specifier");
+                    goto parse_fail;
                 }
                 while (isdigit(cformat[index])) index++;
                 if (edot && (tolower(cformat[index]) == 'e' || tolower(cformat[index]) == 'n')) {
@@ -3614,16 +3626,16 @@ char** parse_fortran_format(const fchar* format, const int64_t format_len, int64
                 start = index++;
                 if (tolower(cformat[index]) == 'n' || tolower(cformat[index]) == 'z') {
                     if (last_was_descriptor && !comma_seen) {
-                        fprintf(stderr, "Error: Missing comma between descriptors in format string\n");
-                        error_exit();
+                        if (parse_error) *parse_error = dup_format_error("Error: Missing comma between descriptors in format string");
+                        goto parse_fail;
                     }
                     format_values_2[format_values_count++] = substring(cformat, start, index+1);
                     last_was_descriptor = true;
                     comma_seen = false;
                 } else {
                     if (last_was_descriptor && !comma_seen) {
-                        fprintf(stderr, "Error: Missing comma between descriptors in format string\n");
-                        error_exit();
+                        if (parse_error) *parse_error = dup_format_error("Error: Missing comma between descriptors in format string");
+                        goto parse_fail;
                     }
                     bool dot = false;
                     while (isdigit(cformat[index])) index++;
@@ -3649,8 +3661,8 @@ char** parse_fortran_format(const fchar* format, const int64_t format_len, int64
                 // descriptors; everything else is 'D[w[.d]]'.
                 if (tolower(cformat[index]) == 't') {
                     if (last_was_descriptor && !comma_seen) {
-                        fprintf(stderr, "Error: Missing comma between descriptors in format string\n");
-                        error_exit();
+                        if (parse_error) *parse_error = dup_format_error("Error: Missing comma between descriptors in format string");
+                        goto parse_fail;
                     }
                     index = dt_descriptor_end(cformat, format_len, start);
                     format_values_2[format_values_count++] = substring(cformat, start, index);
@@ -3660,16 +3672,16 @@ char** parse_fortran_format(const fchar* format, const int64_t format_len, int64
                 } else if (tolower(cformat[index]) == 'c' ||
                     tolower(cformat[index]) == 'p') {
                     if (last_was_descriptor && !comma_seen) {
-                        fprintf(stderr, "Error: Missing comma between descriptors in format string\n");
-                        error_exit();
+                        if (parse_error) *parse_error = dup_format_error("Error: Missing comma between descriptors in format string");
+                        goto parse_fail;
                     }
                     format_values_2[format_values_count++] = substring(cformat, start, index+1);
                     last_was_descriptor = true;
                     comma_seen = false;
                 } else {
                     if (last_was_descriptor && !comma_seen) {
-                        fprintf(stderr, "Error: Missing comma between descriptors in format string\n");
-                        error_exit();
+                        if (parse_error) *parse_error = dup_format_error("Error: Missing comma between descriptors in format string");
+                        goto parse_fail;
                     }
                     bool dot = false;
                     if(tolower(cformat[index]) == 's') index++;
@@ -3692,8 +3704,8 @@ char** parse_fortran_format(const fchar* format, const int64_t format_len, int64
             case 'l' :
                 if (tolower(cformat[index + 1]) == 'z') {
                     if (last_was_descriptor && !comma_seen) {
-                        fprintf(stderr, "Error: Missing comma between descriptors in format string\n");
-                        error_exit();
+                        if (parse_error) *parse_error = dup_format_error("Error: Missing comma between descriptors in format string");
+                        goto parse_fail;
                     }
                     start = index;
                     index += 2;
@@ -3712,8 +3724,8 @@ char** parse_fortran_format(const fchar* format, const int64_t format_len, int64
             case 'o' :
             case 'z' :
                 if (last_was_descriptor && !comma_seen) {
-                    fprintf(stderr, "Error: Missing comma between descriptors in format string\n");
-                    error_exit();
+                    if (parse_error) *parse_error = dup_format_error("Error: Missing comma between descriptors in format string");
+                    goto parse_fail;
                 }
                 start = index++;
                 bool dot = false;
@@ -3735,8 +3747,8 @@ char** parse_fortran_format(const fchar* format, const int64_t format_len, int64
                 break;
             case 's': 
                 if (last_was_descriptor && !comma_seen) {
-                    fprintf(stderr, "Error: Missing comma between descriptors in format string\n");
-                    error_exit();
+                    if (parse_error) *parse_error = dup_format_error("Error: Missing comma between descriptors in format string");
+                    goto parse_fail;
                 }
                 start = index++;
                 if( cformat[index] == ','          || // 'S'  (default sign)
@@ -3746,24 +3758,30 @@ char** parse_fortran_format(const fchar* format, const int64_t format_len, int64
                     if(cformat[index] == ',') --index; // Don't consume
                     format_values_2[format_values_count++] = substring(cformat, start, index+1);
                 } else {
-                    fprintf(stderr, "Error: Invalid format specifier. After 's' specifier\n");
-                    error_exit();
+                    if (parse_error) *parse_error = dup_format_error("Error: Invalid format specifier. After 's' specifier");
+                    goto parse_fail;
                 }
                 last_was_descriptor = true;
                 comma_seen = false;
                 break;
-            case '(' :
+            case '(' : {
+                bool unbalanced = false;
                 start = index;
-                index = find_matching_parentheses(format, format_len, index);
+                index = find_matching_parentheses(format, format_len, index, &unbalanced);
+                if (unbalanced) {
+                    if (parse_error) *parse_error = dup_format_error("Error: Unbalanced parenthesis in format string");
+                    goto parse_fail;
+                }
                 *item_start = format_values_count;
                 format_values_2[format_values_count++] = substring(cformat, start, index);
                 index--;
                 break;
+            }
             case 't' :
                 // handle 'T', 'TL' & 'TR' editing see section 13.8.1.2 in 24-007.pdf
                 if (last_was_descriptor && !comma_seen) {
-                    fprintf(stderr, "Error: Missing comma between descriptors in format string\n");
-                    error_exit();
+                    if (parse_error) *parse_error = dup_format_error("Error: Missing comma between descriptors in format string");
+                    goto parse_fail;
                 }
                 start = index++;
                 if (tolower(cformat[index]) == 'l' || tolower(cformat[index]) == 'r') {
@@ -3772,10 +3790,13 @@ char** parse_fortran_format(const fchar* format, const int64_t format_len, int64
                 // raise error when "T/TL/TR" is specified itself or with
                 // non-positive width
                 if (!isdigit(cformat[index])) {
-                    // TODO: if just 'T' is specified the error message will print 'T,', fix it
-                    printf("Error: Positive width required with '%c%c' descriptor in format string\n",
-                        cformat[start], cformat[start + 1]);
-                    error_exit();
+                    if (parse_error) {
+                        char *msg = (char*)internal_malloc(128);
+                        snprintf(msg, 128, "Error: Positive width required with '%c%c' descriptor in format string",
+                            cformat[start], cformat[start + 1]);
+                        *parse_error = msg;
+                    }
+                    goto parse_fail;
                 }
                 while (isdigit(cformat[index])) {
                     index++;
@@ -3787,8 +3808,8 @@ char** parse_fortran_format(const fchar* format, const int64_t format_len, int64
                 break;
             case 'x' :
                 if (last_was_descriptor && !comma_seen) {
-                    fprintf(stderr, "Error: Missing comma between descriptors in format string\n");
-                    error_exit();
+                    if (parse_error) *parse_error = dup_format_error("Error: Missing comma between descriptors in format string");
+                    goto parse_fail;
                 }
                 format_values_2[format_values_count++] = substring(cformat, index, index+1);
                 last_was_descriptor = true;
@@ -3796,8 +3817,8 @@ char** parse_fortran_format(const fchar* format, const int64_t format_len, int64
                 break;
             case 'r':  // Rounding mode: RU, RD, RN, RZ
                 if (last_was_descriptor && !comma_seen) {
-                    fprintf(stderr, "Error: Missing comma between descriptors in format string\n");
-                    error_exit();
+                    if (parse_error) *parse_error = dup_format_error("Error: Missing comma between descriptors in format string");
+                    goto parse_fail;
                 }
                 start = index++;
                 if (tolower(cformat[index]) == 'u' || tolower(cformat[index]) == 'd' ||
@@ -3807,8 +3828,8 @@ char** parse_fortran_format(const fchar* format, const int64_t format_len, int64
                     last_was_descriptor = true;
                     comma_seen = false;
                 } else {
-                    fprintf(stderr, "Error: Invalid rounding mode after 'R'\n");
-                    error_exit();
+                    if (parse_error) *parse_error = dup_format_error("Error: Invalid rounding mode after 'R'");
+                    goto parse_fail;
                 }
                 break;
             default :
@@ -3819,43 +3840,53 @@ char** parse_fortran_format(const fchar* format, const int64_t format_len, int64
                     index = index + 1 + (cformat[index] == '-' || cformat[index] == '+');
                     format_values_2[format_values_count++] = substring(cformat, start, index + 1);
                 } else if (isdigit(cformat[index])) {
-                    start = index;
+                    int num_start = index;
                     while (isdigit(cformat[index])) index++;
-                    char* repeat_str = substring(cformat, start, index);
-                    int repeat = atoi(repeat_str);
+                    char* repeat_str = substring(cformat, num_start, index);
+                    int64_t repeat = strtoll(repeat_str, NULL, 10);
                     internal_free(repeat_str);
-                    format_values_2 = (char**)internal_realloc(format_values_2, (format_values_count + repeat + 1) * sizeof(char*));
                     if (tolower(cformat[index]) == 'h') {
                         index++;
                         if ((index + repeat) > format_len) {
-                            fprintf(stderr, "Error: Hollerith descriptor exceeds format string length\n");
-                            error_exit();
+                            if (parse_error) *parse_error = dup_format_error("Error: Hollerith descriptor exceeds format string length");
+                            goto parse_fail;
                         }
-                        format_values_2[format_values_count++] = substring(cformat, start, index + repeat);
-                        index += repeat - 1;
+                        format_values_2[format_values_count++] = substring(cformat, num_start, (int)(index + repeat));
+                        index += (int)repeat - 1;
                     } else if (cformat[index] == '/') {
-                        for (int i = 0; i < repeat; i++) {
+                        if (repeat == 1) {
                             format_values_2[format_values_count++] = substring(cformat, index, index + 1);
+                        } else if (repeat > 1) {
+                            format_values_2[format_values_count++] = substring(cformat, num_start, index + 1);
                         }
                     } else if (cformat[index] == '(') {
-                        start = index;
-                        index = find_matching_parentheses(format, format_len, index);
+                        bool unbalanced = false;
+                        int paren_start = index;
+                        index = find_matching_parentheses(format, format_len, index, &unbalanced);
+                        if (unbalanced) {
+                            if (parse_error) *parse_error = dup_format_error("Error: Unbalanced parenthesis in format string");
+                            goto parse_fail;
+                        }
                         *item_start = format_values_count;
-                        for (int i = 0; i < repeat; i++) {
-                            format_values_2[format_values_count++] = substring(cformat, start, index);
+                        if (repeat == 1) {
+                            format_values_2[format_values_count++] = substring(cformat, paren_start, index);
+                        } else if (repeat > 1) {
+                            format_values_2[format_values_count++] = substring(cformat, num_start, index);
                         }
                         index--;
                     } else if (tolower(cformat[index]) == 'd' &&
                                tolower(cformat[index + 1]) == 't') {
-                        start = index;
-                        index = dt_descriptor_end(cformat, format_len, start);
-                        for (int i = 0; i < repeat; i++) {
-                            format_values_2[format_values_count++] = substring(cformat, start, index);
+                        int dt_start = index;
+                        index = dt_descriptor_end(cformat, format_len, dt_start);
+                        if (repeat == 1) {
+                            format_values_2[format_values_count++] = substring(cformat, dt_start, index);
+                        } else if (repeat > 1) {
+                            format_values_2[format_values_count++] = substring(cformat, num_start, index);
                         }
                         index--;
                     } else {
-                        start = index;
-                        while (isalpha(cformat[index])) index++; 
+                        int desc_start = index;
+                        while (isalpha(cformat[index])) index++;
                         if (isdigit(cformat[index])) {
                             while (isdigit(cformat[index])) index++;
                             if (cformat[index] == '.') index++;
@@ -3863,20 +3894,34 @@ char** parse_fortran_format(const fchar* format, const int64_t format_len, int64
                             if (cformat[index] == 'e' || cformat[index] == 'E') index++;
                             while (isdigit(cformat[index])) index++;
                         }
-                        for (int i = 0; i < repeat; i++) {
-                            format_values_2[format_values_count++] = substring(cformat, start, index);
+                        if (repeat == 1) {
+                            format_values_2[format_values_count++] = substring(cformat, desc_start, index);
+                        } else if (repeat > 1) {
+                            format_values_2[format_values_count++] = substring(cformat, num_start, index);
                         }
                         index--;
                     }
                 } else if (cformat[index] != ' ') {
-                    fprintf(stderr, "Unsupported or unrecognized `%c` in format string\n", cformat[index]);
-                    break;
+                    if (parse_error) {
+                        char *msg = (char*)internal_malloc(128);
+                        snprintf(msg, 128, "Unsupported or unrecognized `%c` in format string", cformat[index]);
+                        *parse_error = msg;
+                    }
+                    goto parse_fail;
                 }
         }
         index++;
     }
     *count = format_values_count;
     return format_values_2;
+
+parse_fail:
+    for (int64_t i = 0; i < format_values_count; i++) {
+        internal_free(format_values_2[i]);
+    }
+    internal_free(format_values_2);
+    *count = 0;
+    return NULL;
 }
 
 typedef enum primitive_types{
@@ -5098,8 +5143,11 @@ int64_t print_into_string(Serialization_Info* s_info,  char* result, int decimal
     return strlen(result);
 }
 
-void strip_outer_parenthesis(const char* str, int len, char* output) {
-    if (len >= 2 && str[0] == '(') {
+bool strip_outer_parenthesis(const char* str, int len, char* output) {
+    if (len < 2 || str[0] != '(') {
+        return false;
+    }
+    {
         int nest = 0;
         int i;
         // Locate the ')' matching the outermost '('. Any characters past that
@@ -5149,10 +5197,9 @@ void strip_outer_parenthesis(const char* str, int len, char* output) {
             // characters beyond the matching ')').
             memmove(output, output + 1, len);
             output[i - 1] = '\0';
-        } else {
-            memmove(output, output + 1, len);
-            output[len - 2] = '\0';
+            return true;
         }
+        return false;
     }
 }
 
@@ -5711,9 +5758,36 @@ LFORTRAN_API char* _lcompilers_string_format_fortran(lfortran_allocator_t* al, c
     modified_input_string = (char*)internal_malloc((len+1) * sizeof(char));
     strncpy(modified_input_string, cleaned_format, len);
     modified_input_string[len] = '\0';
-    strip_outer_parenthesis(cleaned_format, len, modified_input_string);
+    bool has_outer_parens = strip_outer_parenthesis(cleaned_format, len, modified_input_string);
     internal_free(cleaned_format);
-    format_values = parse_fortran_format((const fchar*)modified_input_string, strlen(modified_input_string), &format_values_count, &item_start_idx);
+    if (!has_outer_parens) {
+        ALLOCATOR_DEALLOC(al, result);
+        const char *msg = "Error: Invalid or unbalanced parentheses in format string\n";
+        int64_t err_len = (int64_t)strlen(msg) + 2;
+        result = (char*)ALLOCATOR_ALLOC(al, err_len * sizeof(char));
+        snprintf(result, err_len, " %s", msg);
+        result[0] = '\b';
+        (*result_size) = (int64_t)strlen(result);
+        internal_free(modified_input_string);
+        va_end(args);
+        free_serialization_info(&s_info);
+        return result;
+    }
+    char *parse_error = NULL;
+    format_values = parse_fortran_format((const fchar*)modified_input_string, strlen(modified_input_string), &format_values_count, &item_start_idx, &parse_error);
+    if (parse_error != NULL) {
+        ALLOCATOR_DEALLOC(al, result);
+        int64_t err_len = (int64_t)strlen(parse_error) + 4;
+        result = (char*)ALLOCATOR_ALLOC(al, err_len * sizeof(char));
+        snprintf(result, err_len, " %s\n", parse_error);
+        internal_free(parse_error);
+        result[0] = '\b';
+        (*result_size) = (int64_t)strlen(result);
+        internal_free(modified_input_string);
+        va_end(args);
+        free_serialization_info(&s_info);
+        return result;
+    }
     /*
     is_SP_specifier = false  --> 'S' OR 'SS'
     is_SP_specifier = true  --> 'SP'
@@ -5766,6 +5840,57 @@ LFORTRAN_API char* _lcompilers_string_format_fortran(lfortran_allocator_t* al, c
             value = format_values[i];
             int64_t value_len = strlen(value);
             if (value_len == 0) continue;
+            if (isdigit((unsigned char)value[0])) {
+                char* p = value;
+                while (isdigit((unsigned char)*p)) p++;
+                if (tolower((unsigned char)*p) != 'p' &&
+                    tolower((unsigned char)*p) != 'h' &&
+                    *p != '\0') {
+                    int64_t rep = strtoll(value, NULL, 10);
+                    if (rep <= 0) {
+                        internal_free(format_values[i]);
+                        format_values[i] = NULL;
+                        continue;
+                    }
+                    int64_t insert_count = (rep > 1) ? 2 : 1;
+                    char** ptr = (char**)internal_realloc(format_values,
+                        (format_values_count + insert_count + 1) * sizeof(char*));
+                    if (ptr == NULL) {
+                        perror("Memory allocation failed.\n");
+                        internal_free(format_values);
+                    } else {
+                        format_values = ptr;
+                    }
+                    for (int64_t k = format_values_count - 1; k >= i + 1; k--) {
+                        format_values[k + insert_count] = format_values[k];
+                    }
+                    size_t item_len = strlen(p);
+                    char* one_copy = (char*)internal_malloc(item_len + 1);
+                    memcpy(one_copy, p, item_len + 1);
+                    format_values[i + 1] = one_copy;
+                    if (rep > 1) {
+                        if (rep - 1 == 1) {
+                            char* rem_copy = (char*)internal_malloc(item_len + 1);
+                            memcpy(rem_copy, p, item_len + 1);
+                            format_values[i + 2] = rem_copy;
+                        } else {
+                            char rep_buf[32];
+                            int rep_len = snprintf(rep_buf, sizeof(rep_buf), "%lld", (long long)(rep - 1));
+                            char* rem_copy = (char*)internal_malloc((size_t)rep_len + item_len + 1);
+                            memcpy(rem_copy, rep_buf, (size_t)rep_len);
+                            memcpy(rem_copy + rep_len, p, item_len + 1);
+                            format_values[i + 2] = rem_copy;
+                        }
+                    }
+                    format_values_count += insert_count;
+                    internal_free(format_values[i]);
+                    format_values[i] = NULL;
+                    if (i < item_start_idx) {
+                        item_start_idx += insert_count;
+                    }
+                    continue;
+                }
+            }
             if (value_len >= 2 && value[0] == '(' && value[value_len - 1] == ')') {
                 value[value_len - 1] = '\0';
                 int64_t new_fmt_val_count = 0;
@@ -5773,7 +5898,21 @@ LFORTRAN_API char* _lcompilers_string_format_fortran(lfortran_allocator_t* al, c
                 // The reversion point of the nested group is relative to the
                 // nested list and must not overwrite the outer one.
                 int64_t nested_item_start = 0;
-                char** new_fmt_val = parse_fortran_format((const fchar*)value, value_len - 2, &new_fmt_val_count, &nested_item_start);
+                char *nested_parse_error = NULL;
+                char** new_fmt_val = parse_fortran_format((const fchar*)value, value_len - 2, &new_fmt_val_count, &nested_item_start, &nested_parse_error);
+                if (nested_parse_error != NULL) {
+                    ALLOCATOR_DEALLOC(al, result);
+                    int64_t err_len = (int64_t)strlen(nested_parse_error) + 4;
+                    result = (char*)ALLOCATOR_ALLOC(al, err_len * sizeof(char));
+                    snprintf(result, err_len, " %s\n", nested_parse_error);
+                    internal_free(nested_parse_error);
+                    result[0] = '\b';
+                    result_len = (int64_t)strlen(result);
+                    result_extent = result_len;
+                    content_end = result_len;
+                    BreakWhileLoop = true;
+                    break;
+                }
                 char** ptr = (char**)internal_realloc(format_values, (format_values_count + new_fmt_val_count + 1) * sizeof(char*));
                 if (ptr == NULL) {
                     perror("Memory allocation failed.\n");
@@ -6402,8 +6541,8 @@ LFORTRAN_API char* _lcompilers_string_format_fortran(lfortran_allocator_t* al, c
                         if (isnan(real_val)) {
                             snprintf(formatted, sizeof(formatted), "NaN");
                         } else if (isinf(real_val)) {
-                            const char* inf_long = (real_val < 0) ? "-Infinity" : "Infinity";
-                            const char* inf_short = (real_val < 0) ? "-Inf" : "Inf";
+                            const char* inf_long = (real_val < 0) ? "-Infinity" : (is_SP_specifier ? "+Infinity" : "Infinity");
+                            const char* inf_short = (real_val < 0) ? "-Inf" : (is_SP_specifier ? "+Inf" : "Inf");
                             if (width > 0 && (int)strlen(inf_long) > width) {
                                 snprintf(formatted, sizeof(formatted), "%s", inf_short);
                             } else {
@@ -6418,8 +6557,8 @@ LFORTRAN_API char* _lcompilers_string_format_fortran(lfortran_allocator_t* al, c
                                 format_long_double_fortran(formatted, real_val);
                             }
                             if (leading_zero == LEADING_ZERO_SUPPRESS) suppress_leading_zero(formatted);
-                            if (leading_zero != LEADING_ZERO_PROCESSOR_DEFINED &&
-                                    is_SP_specifier && !signbit(real_val) && isfinite(real_val)) {
+                            if (is_SP_specifier && !signbit(real_val) && isfinite(real_val) &&
+                                    strlen(formatted) + 1 < sizeof(formatted)) {
                                 memmove(formatted + 1, formatted, strlen(formatted) + 1);
                                 formatted[0] = '+';
                             }
@@ -6439,6 +6578,11 @@ LFORTRAN_API char* _lcompilers_string_format_fortran(lfortran_allocator_t* al, c
                             // Fortran F format always includes a decimal point
                             if (dec_places == 0 && strchr(formatted, '.') == NULL) {
                                 strcat(formatted, ".");
+                            }
+                            if (is_SP_specifier && !signbit(real_val) &&
+                                    strlen(formatted) + 1 < sizeof(formatted)) {
+                                memmove(formatted + 1, formatted, strlen(formatted) + 1);
+                                formatted[0] = '+';
                             }
                         } else {
                             int exp = 0;
@@ -6477,8 +6621,8 @@ LFORTRAN_API char* _lcompilers_string_format_fortran(lfortran_allocator_t* al, c
                             }
                             snprintf(formatted, sizeof(formatted), "%s%s", mantissa, exponent);
                             if (leading_zero == LEADING_ZERO_SUPPRESS) suppress_leading_zero(formatted);
-                            if (leading_zero != LEADING_ZERO_PROCESSOR_DEFINED &&
-                                    is_SP_specifier && !signbit(real_val)) {
+                            if (is_SP_specifier && !signbit(real_val) &&
+                                    strlen(formatted) + 1 < sizeof(formatted)) {
                                 memmove(formatted + 1, formatted, strlen(formatted) + 1);
                                 formatted[0] = '+';
                             }
@@ -6495,7 +6639,7 @@ LFORTRAN_API char* _lcompilers_string_format_fortran(lfortran_allocator_t* al, c
                                     width > 0 && (int)strlen(formatted) > width) {
                                 if (formatted[0] == '0' && formatted[1] == '.') {
                                     memmove(formatted, formatted + 1, strlen(formatted));
-                                } else if (formatted[0] == '-' && formatted[1] == '0' && formatted[2] == '.') {
+                                } else if ((formatted[0] == '-' || formatted[0] == '+') && formatted[1] == '0' && formatted[2] == '.') {
                                     memmove(formatted + 1, formatted + 2, strlen(formatted) - 1);
                                 }
                             }
@@ -6561,10 +6705,14 @@ LFORTRAN_API char* _lcompilers_string_format_fortran(lfortran_allocator_t* al, c
                                s_info.current_element_type == INTEGER_16_TYPE ||
                                s_info.current_element_type == INTEGER_32_TYPE ||
                                s_info.current_element_type == INTEGER_64_TYPE) {
-                        snprintf(buffer, sizeof(buffer), "%"PRId64, integer_val);
-                        int64_t buf_len = strlen(buffer);
-                        result = write_to_result_at_pos(al, result, &result_extent, result_len, buffer, buf_len);
-                        result_len += buf_len;
+                        char int_fmt[32];
+                        snprintf(int_fmt, sizeof(int_fmt), "I%d", width);
+                        char* temp_buf = (char*)internal_malloc(1); temp_buf[0] = '\0';
+                        handle_integer(int_fmt, integer_val, &temp_buf, is_SP_specifier);
+                        int64_t temp_len = strlen(temp_buf);
+                        result = write_to_result_at_pos(al, result, &result_extent, result_len, temp_buf, temp_len);
+                        result_len += temp_len;
+                        internal_free(temp_buf);
                     } else if (s_info.current_element_type == CHAR_PTR_TYPE ||
                         s_info.current_element_type == STRING_DESCRIPTOR_TYPE) {
                         result = write_to_result_at_pos(al, result, &result_extent, result_len, char_val, s_info.current_arg_info.current_string_len);
@@ -7752,7 +7900,8 @@ LFORTRAN_API void _lfortran_nearest_f128(const lf_float128 *x,
     int i;
     int up = !lf_f128_signbit(*s);
     int negative = (x->bytes[15] & 0x80) != 0;
-    if (f128_biased_exponent(*x) == 0x7fff || f128_is_zero(*s)) {
+    if (lf_f128_isnan(*x) || f128_is_zero(*s) ||
+            (lf_f128_isinf(*x) && up != negative)) {
         *result = *x;
         return;
     }
@@ -9412,6 +9561,48 @@ LFORTRAN_API double _lfortran_d_cpu_time() {
 
 LFORTRAN_API float _lfortran_s_cpu_time() {
     return ((float) clock()) / CLOCKS_PER_SEC;
+}
+
+// etime (GNU extension) -------------------------------------------------------
+
+LFORTRAN_API float _lfortran_etime(float *user_time, float *sys_time) {
+#if defined(_WIN32)
+    FILETIME creation_time, exit_time, kernel_time, user_time_ft;
+    if (!GetProcessTimes(GetCurrentProcess(), &creation_time, &exit_time,
+            &kernel_time, &user_time_ft)) {
+        *user_time = -1.0f;
+        *sys_time = -1.0f;
+        return -1.0f;
+    }
+    ULARGE_INTEGER u, k;
+    u.LowPart = user_time_ft.dwLowDateTime;
+    u.HighPart = user_time_ft.dwHighDateTime;
+    k.LowPart = kernel_time.dwLowDateTime;
+    k.HighPart = kernel_time.dwHighDateTime;
+    *user_time = (float)(u.QuadPart * 1e-7);
+    *sys_time = (float)(k.QuadPart * 1e-7);
+    return *user_time + *sys_time;
+#elif !defined(COMPILE_TO_WASM) && !defined(__EMSCRIPTEN__)
+    struct rusage ru;
+    if (getrusage(RUSAGE_SELF, &ru) != 0) {
+        *user_time = -1.0f;
+        *sys_time = -1.0f;
+        return -1.0f;
+    }
+    *user_time = (float)ru.ru_utime.tv_sec + (float)ru.ru_utime.tv_usec * 1e-6f;
+    *sys_time = (float)ru.ru_stime.tv_sec + (float)ru.ru_stime.tv_usec * 1e-6f;
+    return *user_time + *sys_time;
+#else
+    clock_t c = clock();
+    if (c == (clock_t)-1) {
+        *user_time = -1.0f;
+        *sys_time = -1.0f;
+        return -1.0f;
+    }
+    *user_time = (float)c / (float)CLOCKS_PER_SEC;
+    *sys_time = 0.0f;
+    return *user_time + *sys_time;
+#endif
 }
 
 // system_time -----------------------------------------------------------------
@@ -12614,10 +12805,10 @@ LFORTRAN_API void _lfortran_backspace(int32_t unit_num, int32_t *iostat, char *i
         fprintf(stderr, "Specified UNIT %d in BACKSPACE is not created or connected.\n", unit_num);
         error_exit();
     }
-    pos_nl_reset(find_unit(unit_num));
+    struct UNIT_FILE *uf = find_unit(unit_num);
+    pos_nl_reset(uf);
 
     if (unit_file_bin && access_id == 0) {
-        struct UNIT_FILE *uf = find_unit(unit_num);
         bool after_endfile = uf->after_endfile;
         seq_unf_state_reset(uf);
         // Only step back over the end-of-file record
@@ -12643,8 +12834,15 @@ LFORTRAN_API void _lfortran_backspace(int32_t unit_num, int32_t *iostat, char *i
         return;
     }
 
-    terminate_pending_record(find_unit(unit_num), fd);
+    list_dir_state_reset(uf);
+    terminate_pending_record(uf, fd);
     unf_write_pending_discard(unit_num);
+    if (uf && uf->after_endfile) {
+        uf->after_endfile = false;
+        clearerr(fd);
+        fseek(fd, 0, SEEK_CUR);
+        return;
+    }
     fflush(fd);
     long pos = ftell(fd);
     if (pos <= 0) {
@@ -12867,6 +13065,9 @@ static bool list_directed_item_end(const list_directed_input *in,
         int32_t *iostat) {
     if (iostat && *iostat != 0) {
         list_dir_state_reset(in->state);
+        if (*iostat == -1 && in->unit_num != -1 && in->state && in->state->access_id == 0) {
+            in->state->after_endfile = true;
+        }
         return false;
     }
     return true;
@@ -18022,6 +18223,11 @@ LFORTRAN_API void _lfortran_formatted_read(
     common_formatted_read(&inputSource, iostat, chunk,
         advance, advance_length, fmt, fmt_len,
         no_of_args, &args, blank_zero, pad_no, decimal_mode);
+
+    if (unit_num != -1 && inputSource.access_id == 0 && iostat && *iostat == -1) {
+        struct UNIT_FILE *uf = find_unit(unit_num);
+        if (uf) uf->after_endfile = true;
+    }
     
     va_end(args);
 }
@@ -18479,7 +18685,8 @@ LFORTRAN_API void _lfortran_empty_read(int32_t unit_num, int32_t* iostat, int32_
     if (!unit_file_bin) {
         // The values of a repeat that the statement did not take are not
         // transferred to the next one.
-        list_dir_state_reset(find_unit(unit_num));
+        struct UNIT_FILE *uf = find_unit(unit_num);
+        list_dir_state_reset(uf);
         int c = input_getc(fp);
         bool read_any = (c != EOF);
         while (c != '\n' && c != EOF) {
@@ -18489,6 +18696,7 @@ LFORTRAN_API void _lfortran_empty_read(int32_t unit_num, int32_t* iostat, int32_
         if (input_error(fp)) {
             if (iostat) *iostat = 1;
         } else if (c == EOF && !read_any && no_values) {
+            if (access_id == 0 && uf) uf->after_endfile = true;
             if (iostat) *iostat = -1;
         }
     } else if (access_id == 0) {
@@ -19050,6 +19258,16 @@ LFORTRAN_API void _lfortran_file_write(int32_t unit_num, int32_t* iostat, const 
     }
 }
 
+static int64_t utf8_codepoint_count(const char *s, int64_t byte_len) {
+    int64_t count = 0;
+    for (int64_t i = 0; i < byte_len; ) {
+        int seq = utf8_sequence_length((unsigned char)s[i]);
+        i += (seq == 0 || i + seq > byte_len) ? 1 : seq;
+        count++;
+    }
+    return count;
+}
+
 LFORTRAN_API void _lfortran_string_write(lfortran_allocator_t* al, char **str_holder, bool is_allocatable, bool is_deferred,
     bool is_array_unit, int32_t char_kind, int64_t array_size, int64_t* len, int32_t* iostat, const char* format,
     int64_t format_len, ...) {
@@ -19077,9 +19295,9 @@ LFORTRAN_API void _lfortran_string_write(lfortran_allocator_t* al, char **str_ho
 
     // Detect "\b" to raise error
     if(str_len > 0 && str[0] == '\b'){
+        va_end(args);
         if(iostat == NULL){
-            str = str + 1;
-            fprintf(stderr, "%.*s", (int)str_len, str);
+            fprintf(stderr, "%.*s", (int)(str_len - 1), str + 1);
             error_exit();
         } else { // Delegate error handling to the user.
             *iostat = 11;
@@ -19087,41 +19305,46 @@ LFORTRAN_API void _lfortran_string_write(lfortran_allocator_t* al, char **str_ho
         }
     }
 
-    char *s = (char *) internal_malloc(str_len * sizeof(char) + end_len * sizeof(char) + 1);
-
-    // If format changed, we need to change the hardcoded format passed to sprintf
-    if (strcmp(format, "%s"))
-        sprintf(s, "%.*s", (int)str_len, str);
-    else
-        sprintf(s, "%.*s%.*s", (int)str_len, str, (int)end_len, end_data);
+    int32_t write_iostat = 0;
 
     // Internal WRITE must not reallocate an already-allocated target string.
     // For character array internal files, each '\n' in formatted text denotes
     // the next record (array element).
-    if (*str_holder != NULL) {
+    if (*str_holder != NULL || (!is_allocatable && !is_deferred)) {
         if (is_array_unit && array_size <= 0) {
-            if (iostat != NULL) *iostat = -1;
-            internal_free(s);
-            va_end(args);
-            return;
+            write_iostat = -1;
         } else if (is_array_unit) {
             int64_t rec = 0;
             int64_t start = 0;
-            while (rec < array_size && start <= str_len) {
+            while (start <= str_len) {
                 int64_t end = start;
                 while (end < str_len && str[end] != '\n') {
                     end++;
                 }
-                if (char_kind > 1) {
-                    // The record is UTF-8; the target holds code units.
-                    _lfortran_utf8_to_unicode(str + start, end - start,
-                        (*str_holder) + rec * (*len) * char_kind, *len, char_kind);
-                } else {
-                    _lfortran_copy_str_and_pad(
-                        (*str_holder) + rec * (*len),
-                        *len,
-                        str + start,
-                        end - start, 1);
+                if (rec >= array_size) {
+                    write_iostat = -1;
+                    break;
+                }
+                int64_t rec_byte_len = end - start;
+                int64_t rec_char_len = (char_kind > 1)
+                    ? utf8_codepoint_count(str + start, rec_byte_len)
+                    : rec_byte_len;
+                if (rec_char_len > *len) {
+                    write_iostat = -2;
+                    break;
+                }
+                if (*str_holder != NULL && *len > 0) {
+                    if (char_kind > 1) {
+                        // The record is UTF-8; the target holds code units.
+                        _lfortran_utf8_to_unicode(str + start, rec_byte_len,
+                            (*str_holder) + rec * (*len) * char_kind, *len, char_kind);
+                    } else {
+                        _lfortran_copy_str_and_pad(
+                            (*str_holder) + rec * (*len),
+                            *len,
+                            str + start,
+                            rec_byte_len, 1);
+                    }
                 }
                 rec++;
                 if (end >= str_len) {
@@ -19132,20 +19355,24 @@ LFORTRAN_API void _lfortran_string_write(lfortran_allocator_t* al, char **str_ho
 
             // Remaining records (beyond the output list) are left
             // unchanged, per the Fortran standard.
-        } else if (char_kind > 1) {
-            _lfortran_utf8_to_unicode(str, str_len, *str_holder, *len, char_kind);
         } else {
-            _lfortran_copy_str_and_pad(*str_holder, *len, str, str_len, 1);
+            int64_t str_char_len = (char_kind > 1)
+                ? utf8_codepoint_count(str, str_len)
+                : str_len;
+            if (str_char_len > *len) {
+                write_iostat = -2;
+            } else if (*str_holder != NULL && *len > 0) {
+                if (char_kind > 1) {
+                    _lfortran_utf8_to_unicode(str, str_len, *str_holder, *len, char_kind);
+                } else {
+                    _lfortran_copy_str_and_pad(*str_holder, *len, str, str_len, 1);
+                }
+            }
         }
     } else if (char_kind > 1) {
         // A deferred length kind 4 target takes one character per code point
         // of the record.
-        int64_t char_count = 0;
-        for (int64_t i = 0; i < str_len; ) {
-            int seq = utf8_sequence_length((unsigned char)str[i]);
-            i += (seq == 0 || i + seq > str_len) ? 1 : seq;
-            char_count++;
-        }
+        int64_t char_count = utf8_codepoint_count(str, str_len);
         char* decoded = (char*)internal_malloc((size_t)(char_count * char_kind + 1));
         _lfortran_utf8_to_unicode(str, str_len, decoded, char_count, char_kind);
         _lfortran_strcpy_alloc(al, str_holder, len, is_allocatable, is_deferred,
@@ -19155,10 +19382,16 @@ LFORTRAN_API void _lfortran_string_write(lfortran_allocator_t* al, char **str_ho
         _lfortran_strcpy_alloc(al, str_holder, len, is_allocatable, is_deferred, str, str_len, 1);
     }
 
-    internal_free(s);
-
     va_end(args);
-    if(iostat != NULL) *iostat = dtio_iostat;
+    int32_t final_iostat = (dtio_iostat != 0) ? dtio_iostat : write_iostat;
+    if (iostat != NULL) {
+        *iostat = final_iostat;
+    } else if (write_iostat != 0) {
+        fprintf(stderr, "Runtime Error: %s\n",
+            write_iostat == -1 ? "End of file in internal write"
+                               : "End of record in internal write");
+        error_exit();
+    }
 }
 
 // A separator was already consumed before the position the per-record
@@ -19428,6 +19661,13 @@ LFORTRAN_API void _lfortran_string_array_next_record(
     *offset = pos;
 }
 
+static int _lfortran_buf_is_blank(const char *s) {
+    while (*s == ' ' || *s == '\t' || *s == '\n' || *s == '\r') {
+        s++;
+    }
+    return *s == '\0';
+}
+
 // Helper function to skip whitespace, and handle commas in list-directed I/O
 static int _lfortran_skip_comma(char *buf, int *skip, int64_t off, int64_t *offset, int32_t *iostat) {
     while (buf[*skip] && (buf[*skip] == ' ' || buf[*skip] == '\t')) {
@@ -19473,8 +19713,8 @@ LFORTRAN_API void _lfortran_string_read_i8(char *str, int64_t len, char *format,
     char *buf = to_c_string((const fchar*)(str + off), len - off);
     int rc;
     int32_t tmp;
+    int skip = 0;
     if (offset) {
-        int skip = 0;
         if (_lfortran_skip_comma(buf, &skip, off, offset, iostat)) {
             internal_free(buf);
             return;
@@ -19485,9 +19725,10 @@ LFORTRAN_API void _lfortran_string_read_i8(char *str, int64_t len, char *format,
     } else {
         rc = sscanf(buf, format, &tmp);
     }
+    int is_eof = _lfortran_buf_is_blank(buf + skip);
     internal_free(buf);
     if (rc != 1) {
-        if (iostat) { *iostat = 5010; return; }
+        if (iostat) { *iostat = is_eof ? -1 : 5010; return; }
         fprintf(stderr, "Error: Bad integer for item in list input\n");
         error_exit();
     }
@@ -19505,8 +19746,8 @@ LFORTRAN_API void _lfortran_string_read_i16(char *str, int64_t len, char *format
     char *buf = to_c_string((const fchar*)(str + off), len - off);
     int rc;
     int32_t tmp;
+    int skip = 0;
     if (offset) {
-        int skip = 0;
         if (_lfortran_skip_comma(buf, &skip, off, offset, iostat)) {
             internal_free(buf);
             return;
@@ -19517,9 +19758,10 @@ LFORTRAN_API void _lfortran_string_read_i16(char *str, int64_t len, char *format
     } else {
         rc = sscanf(buf, format, &tmp);
     }
+    int is_eof = _lfortran_buf_is_blank(buf + skip);
     internal_free(buf);
     if (rc != 1) {
-        if (iostat) { *iostat = 5010; return; }
+        if (iostat) { *iostat = is_eof ? -1 : 5010; return; }
         fprintf(stderr, "Error: Bad integer for item in list input\n");
         error_exit();
     }
@@ -19563,9 +19805,10 @@ LFORTRAN_API void _lfortran_string_read_i32(char *str, int64_t len, char *format
             if (offset) *offset = off + skip + n;
         }
     }
+    int is_eof = _lfortran_buf_is_blank(buf + skip);
     internal_free(buf);
     if (rc != 1) {
-        if (iostat) { *iostat = 5010; return; }
+        if (iostat) { *iostat = is_eof ? -1 : 5010; return; }
         fprintf(stderr, "Error: Bad integer for item in list input\n");
         error_exit();
     }
@@ -19608,9 +19851,10 @@ LFORTRAN_API void _lfortran_string_read_i64(char *str, int64_t len, char *format
             if (offset) *offset = off + skip + n;
         }
     }
+    int is_eof = _lfortran_buf_is_blank(buf + skip);
     internal_free(buf);
     if (rc != 1) {
-        if (iostat) { *iostat = 5010; return; }
+        if (iostat) { *iostat = is_eof ? -1 : 5010; return; }
         fprintf(stderr, "Error: Bad integer for item in list input\n");
         error_exit();
     }
@@ -19629,8 +19873,8 @@ LFORTRAN_API void _lfortran_string_read_f32(char *str, int64_t len, char *format
     // statement can select the COMMA decimal edit mode here.
     normalize_numeric_input(buf, _lfortran_get_decimal_mode(-1));
     int rc;
+    int skip = 0;
     if (offset) {
-        int skip = 0;
 
         /* Handle empty fields like: 1.5, , 2.5 */
         if (_lfortran_skip_comma(buf, &skip, off, offset, iostat)) {
@@ -19663,9 +19907,10 @@ LFORTRAN_API void _lfortran_string_read_f32(char *str, int64_t len, char *format
             rc = lf_c_sscanf(buf, format, f);
         }
     }
+    int is_eof = _lfortran_buf_is_blank(buf + skip);
     internal_free(buf);
     if (rc != 1) {
-        if (iostat) { *iostat = 5010; return; }
+        if (iostat) { *iostat = is_eof ? -1 : 5010; return; }
         fprintf(stderr, "Error: Bad real for item in list input\n");
         error_exit();
     }
@@ -19684,8 +19929,8 @@ LFORTRAN_API void _lfortran_string_read_f64(char *str, int64_t len, char *format
     // statement can select the COMMA decimal edit mode here.
     normalize_numeric_input(buf, _lfortran_get_decimal_mode(-1));
     int rc;
+    int skip = 0;
     if (offset) {
-        int skip = 0;
 
         /* Handle empty fields like: 1.5, , 2.5 */
         if (_lfortran_skip_comma(buf, &skip, off, offset, iostat)) {
@@ -19718,9 +19963,10 @@ LFORTRAN_API void _lfortran_string_read_f64(char *str, int64_t len, char *format
             rc = lf_c_sscanf(buf, format, f);
         }
     }
+    int is_eof = _lfortran_buf_is_blank(buf + skip);
     internal_free(buf);
     if (rc != 1) {
-        if (iostat) { *iostat = 5010; return; }
+        if (iostat) { *iostat = is_eof ? -1 : 5010; return; }
         fprintf(stderr, "Error: Bad real for item in list input\n");
         error_exit();
     }
@@ -19866,9 +20112,10 @@ LFORTRAN_API void _lfortran_string_read_bool(char *str, int64_t len, char *forma
         *offset = off + skip + token_len;
     }
     (void)format;
+    int is_eof = _lfortran_buf_is_blank(buf + skip);
     internal_free(buf);
     if (rc != 1) {
-        if (iostat) { *iostat = 5010; return; }
+        if (iostat) { *iostat = is_eof ? -1 : 5010; return; }
         fprintf(stderr, "Error: Bad logical for item in list input\n");
         error_exit();
     }
@@ -19898,8 +20145,8 @@ LFORTRAN_API void _lfortran_string_read_c32(char *str, int64_t len, char *format
     normalize_numeric_input(buf, _lfortran_get_decimal_mode(-1));
     _lfortran_replace_d_exponent(buf);
     int rc;
+    int skip = 0;
     if (offset) {
-        int skip = 0;
         while (buf[skip] && (buf[skip] == ' ' || buf[skip] == '\t' || buf[skip] == ',')) skip++;
         int n = 0;
         rc = lf_c_sscanf(buf + skip, " (%f,%f)%n", &c->re, &c->im, &n);
@@ -19907,9 +20154,10 @@ LFORTRAN_API void _lfortran_string_read_c32(char *str, int64_t len, char *format
     } else {
         rc = lf_c_sscanf(buf, format, &c->re, &c->im);
     }
+    int is_eof = _lfortran_buf_is_blank(buf + skip);
     internal_free(buf);
     if (rc != 2) {
-        if (iostat) { *iostat = 5010; return; }
+        if (iostat) { *iostat = is_eof ? -1 : 5010; return; }
         fprintf(stderr, "Error: Bad complex for item in list input\n");
         error_exit();
     }
@@ -19929,8 +20177,8 @@ LFORTRAN_API void _lfortran_string_read_c64(char *str, int64_t len, char *format
     normalize_numeric_input(buf, _lfortran_get_decimal_mode(-1));
     _lfortran_replace_d_exponent(buf);
     int rc;
+    int skip = 0;
     if (offset) {
-        int skip = 0;
         while (buf[skip] && (buf[skip] == ' ' || buf[skip] == '\t' || buf[skip] == ',')) skip++;
         int n = 0;
         rc = lf_c_sscanf(buf + skip, " (%lf,%lf)%n", &c->re, &c->im, &n);
@@ -19938,9 +20186,10 @@ LFORTRAN_API void _lfortran_string_read_c64(char *str, int64_t len, char *format
     } else {
         rc = lf_c_sscanf(buf, format, &c->re, &c->im);
     }
+    int is_eof = _lfortran_buf_is_blank(buf + skip);
     internal_free(buf);
     if (rc != 2) {
-        if (iostat) { *iostat = 5010; return; }
+        if (iostat) { *iostat = is_eof ? -1 : 5010; return; }
         fprintf(stderr, "Error: Bad complex for item in list input\n");
         error_exit();
     }
@@ -20983,6 +21232,27 @@ LFORTRAN_API int32_t _lfortran_chdir(char* name, int64_t length) {
     internal_free(path);
     return err;
 #endif
+}
+
+// getpid (GNU extension function).
+LFORTRAN_API int32_t _lfortran_getpid(void) {
+#if defined(COMPILE_TO_WASM) && !defined(__EMSCRIPTEN__)
+    return 0;
+#elif defined(_WIN32)
+    return (int32_t)GetCurrentProcessId();
+#else
+    return (int32_t)getpid();
+#endif
+}
+
+// External symbol alias for Fortran code declaring `integer, external :: getpid`
+// under `--mangle-underscore-external`. Marked weak where supported so a
+// user-defined external `getpid` procedure still takes precedence.
+#if (defined(__GNUC__) || defined(__clang__)) && !defined(_WIN32)
+__attribute__((weak))
+#endif
+LFORTRAN_API int32_t getpid_(void) {
+    return _lfortran_getpid();
 }
 
 // get_command_argument
@@ -22833,8 +23103,8 @@ static void namelist_read_impl(nml_reader_t *reader, int32_t *iostat, char *ioms
 
     if (!found_group) {
         internal_free(line_buf);
-        nml_read_error(iostat, iomsg, iomsg_len, 5010,
-            "Namelist group '%s' not found", group->group_name);
+        nml_read_error(iostat, iomsg, iomsg_len, -1,
+            "End of file: namelist group '%s' not found", group->group_name);
         return;
     }
 
@@ -22992,6 +23262,10 @@ LFORTRAN_API void _lfortran_namelist_read(
     namelist_read_impl(&reader, iostat, iomsg, iomsg_len, group);
     if (iostat && provided_stdin(filep) && stdin_status) {
         *iostat = input_end_status(filep);
+    }
+    if (unit_num != -1 && iostat && *iostat == -1) {
+        struct UNIT_FILE *uf = find_unit(unit_num);
+        if (uf && uf->access_id == 0) uf->after_endfile = true;
     }
 }
 

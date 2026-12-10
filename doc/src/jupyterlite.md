@@ -25,7 +25,7 @@ The site is built and deployed by the `build_xlfortran_jupyterlite` and
 The build runs on every push to `main`, release tags, and explicitly requested
 Exhaustive checks (a manual dispatch, for example on a PR branch in a fork).
 Deployment runs only on pushes to `main`. Ordinary PRs
-run Quick checks instead; they still build and test the standalone WASM compiler.
+run Quick checks instead; the standalone WASM compiler build (`Build LFortran to WASM`) also runs in Exhaustive checks.
 The full jobs run the same scripts the pixi tasks below wrap:
 
 | CI step | Local equivalent |

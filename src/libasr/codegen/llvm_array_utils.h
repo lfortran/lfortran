@@ -32,6 +32,13 @@ namespace LCompilers {
         */
         constexpr uint64_t MAX_STACK_ARRAY_SIZE = 32 * 1024;
 
+        /*
+        * The value of the version member of every C descriptor LFortran
+        * creates: CFI_VERSION of LFortran's ISO_Fortran_binding.h, which
+        * defines the descriptor layout (F2023 18.5.3 p2).
+        */
+        llvm::ConstantInt* cfi_version(llvm::LLVMContext &context);
+
         llvm::Value* lfortran_malloc(llvm::LLVMContext &context, llvm::Module &module,
                 llvm::IRBuilder<> &builder, llvm::Value* arg_size);
         llvm::Value* lfortran_arena_alloc(llvm::LLVMContext &context, llvm::Module &module,
@@ -334,6 +341,11 @@ namespace LCompilers {
                 * Returns the indexed element
                 * in the input dimension descriptor array according
                 * to the rules implemented by current class.
+                * When data_only or is_fixed_size is true and
+                * is_unbounded_pointer_to_data is false, llvm_diminfo holds
+                * (start, size) pairs for each dimension; a null size is only
+                * permitted on the last dimension (assumed-size array), where
+                * only the lower bound is checked.
                 */
                 virtual
                 llvm::Value* get_single_element(llvm::Type *type, llvm::Value* array,
@@ -488,6 +500,9 @@ namespace LCompilers {
                     bool unit_first_stride = false,
                     llvm::Value** invariant_part = nullptr);
 
+                // When is_unbounded_pointer_to_data is false, llvm_diminfo holds
+                // (start, size) pairs; a null size is only permitted on the
+                // last dimension (assumed-size array) and checks only its lower bound.
                 llvm::Value* cmo_convertor_single_element_data_only(
                     llvm::Value** llvm_diminfo, std::vector<llvm::Value*>& m_args,
                     int n_args, bool check_for_bounds, LocationManager& lm, bool is_unbounded_pointer_to_data = false, std::string array_name = "", std::string infile = "", Location loc = {0, 0});

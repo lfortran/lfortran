@@ -579,6 +579,13 @@ LineType determine_line_type(const unsigned char *pos)
         } else if (is_digit(*pos)) {
             // A continuation line after a tab
             return LineType::ContinuationTab;
+        } else if (str_compare_ci(p, "include")) {
+            const unsigned char *q = p + 7;
+            while (*q == ' ' || *q == '\t') q++;
+            if (*q == '"' || *q == '\'') {
+                return LineType::Include;
+            }
+            return LineType::StatementTab;
         } else {
             // A statement line after a tab
             return LineType::StatementTab;
@@ -601,14 +608,16 @@ LineType determine_line_type(const unsigned char *pos)
         }
         if (col <= 6) {
             return LineType::LabeledStatement;
-        } else if (str_compare_ci((const unsigned char*)pos, "include")) {
-            const unsigned char *p = pos + 7;
-            while (*p == ' ' || *p == '\t') p++;
-            if (*p == '"' || *p == '\'') {
-                return LineType::Include;
-            }
-            return LineType::Statement;
         } else {
+            const unsigned char *p = pos;
+            while (*p == ' ' || *p == '\t') p++;
+            if (str_compare_ci(p, "include")) {
+                p += 7;
+                while (*p == ' ' || *p == '\t') p++;
+                if (*p == '"' || *p == '\'') {
+                    return LineType::Include;
+                }
+            }
             return LineType::Statement;
         }
     }
@@ -1132,11 +1141,11 @@ bool process_include(std::string& out, const std::string& s,
 }
 
 bool is_include(const std::string &s, size_t pos) {
-    while (pos < s.size() && s[pos] == ' ') pos++;
+    while (pos < s.size() && (s[pos] == ' ' || s[pos] == '\t')) pos++;
     if (pos + 6 < s.size() && str_compare_ci(
             (const unsigned char*)&s[pos], "include")) {
         pos += 7;
-        while (pos < s.size() && s[pos] == ' ') pos++;
+        while (pos < s.size() && (s[pos] == ' ' || s[pos] == '\t')) pos++;
         if (pos < s.size() && ((s[pos] == '"') || (s[pos] == '\''))) {
             return true;
         } else {
@@ -1264,7 +1273,7 @@ bool prescan_impl(std::string &out, const std::string &s, LocationManager &lm,
                     break;
                 }
                 case LineType::Include: {
-                    while (pos < s.size() && s[pos] == ' ') pos++;
+                    while (pos < s.size() && (s[pos] == ' ' || s[pos] == '\t')) pos++;
                     LCOMPILERS_ASSERT(str_compare_ci(
                         (const unsigned char*)&s[pos], "include"));
                     pos += 7;
@@ -1322,11 +1331,11 @@ bool prescan_impl(std::string &out, const std::string &s, LocationManager &lm,
             is_within_string(s, pos, quote, in_comment, in_string);
             if (newline && is_include(s, pos)) {
                 int col = 0; // doesn't matter
-                while (pos < s.size() && s[pos] == ' ') pos++;
+                while (pos < s.size() && (s[pos] == ' ' || s[pos] == '\t')) pos++;
                 LCOMPILERS_ASSERT(pos + 6 < s.size() && str_compare_ci(
                     (const unsigned char*)&s[pos], "include"))
                 pos += 7;
-                while (pos < s.size() && s[pos] == ' ') pos++;
+                while (pos < s.size() && (s[pos] == ' ' || s[pos] == '\t')) pos++;
                 LCOMPILERS_ASSERT(pos < s.size() && ((s[pos] == '"') || (s[pos] == '\'')));
                 if (!process_include(out, s, lm, pos, fixed_form, openmp,
                         c_preprocessor, include_dirs, col, diagnostics)) {

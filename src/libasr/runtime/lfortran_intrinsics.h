@@ -261,6 +261,7 @@ LFORTRAN_API void _lfortran_str_slice_assign_c_alloc(lfortran_allocator_t* al, c
 LFORTRAN_API char* _lfortran_str_convert_kind(lfortran_allocator_t* al, const char* src, int64_t src_len, int32_t src_kind, int32_t dest_kind);
 LFORTRAN_API int32_t _lfortran_getcwd(char* buffer, int64_t length);
 LFORTRAN_API int32_t _lfortran_chdir(char* name, int64_t length);
+LFORTRAN_API int32_t _lfortran_getpid(void);
 LFORTRAN_API void _lfortran_copy_str_and_pad(char* lhs, int64_t lhs_len, char* rhs, int64_t rhs_len, int32_t char_kind);
 LFORTRAN_API int64_t _lfortran_str_len(char* s);
 static inline int64_t _lfortran_str_len_clamp(int64_t len) {
@@ -296,6 +297,7 @@ LFORTRAN_API int32_t _lfortran_ibits32(int32_t i, int32_t pos, int32_t len);
 LFORTRAN_API int64_t _lfortran_ibits64(int64_t i, int32_t pos, int32_t len);
 LFORTRAN_API double _lfortran_d_cpu_time();
 LFORTRAN_API float _lfortran_s_cpu_time();
+LFORTRAN_API float _lfortran_etime(float *user_time, float *sys_time);
 LFORTRAN_API void _lfortran_i32sys_clock(
         int32_t *count, int32_t *rate, int32_t *max);
 LFORTRAN_API void _lfortran_i64sys_clock(

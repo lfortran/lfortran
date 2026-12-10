@@ -2329,6 +2329,11 @@ R"(    // Initialise Numpy
                 clauses += " num_teams(";
                 visit_expr(*c->m_num_teams);
                 clauses += src + ")";
+            } else if (ASR::is_a<ASR::OMPNumThreads_t>(*clause)) {
+                ASR::OMPNumThreads_t* c = ASR::down_cast<ASR::OMPNumThreads_t>(clause);
+                clauses += " num_threads(";
+                visit_expr(*c->m_num_threads);
+                clauses += src + ")";
             } else if (ASR::is_a<ASR::OMPThreadLimit_t>(*clause)) {
                 ASR::OMPThreadLimit_t* c = ASR::down_cast<ASR::OMPThreadLimit_t>(clause);
                 clauses += " thread_limit(";
@@ -2391,6 +2396,8 @@ R"(    // Initialise Numpy
                 ASR::OMPMap_t* m = ASR::down_cast<ASR::OMPMap_t>(clause);
                 std::string map_clauses = generate_map_clauses(m);
                 clauses += map_clauses;
+            } else if (ASR::is_a<ASR::OMPNowait_t>(*clause)) {
+                clauses += " nowait";
             }
         }
         
