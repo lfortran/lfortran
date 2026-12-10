@@ -5946,3 +5946,64 @@ module cc1_ieee_use_only
     use, intrinsic :: ieee_exceptions, only: no_such_exc  ! {Error} The symbol 'no_such_exc' not found in the module 'ieee_exceptions'
     implicit none
 end module cc1_ieee_use_only
+
+! The parent component of an extended type has the accessibility of the parent
+! type (F2018 7.5.7.2), so a structure constructor outside the module that
+! defines the extended type must not give a value to a private parent
+! component, by keyword or positionally (F2018 C7107).
+module cc1_private_parent_def
+    implicit none
+    private
+    public :: cc1_pp_child_t, cc1_pp_hidden_var, cc1_pp_sub_ok
+    type :: cc1_pp_hidden_t
+        integer :: h = 0
+    end type
+    type, extends(cc1_pp_hidden_t) :: cc1_pp_child_t
+        integer :: c = 0
+    end type
+    type(cc1_pp_hidden_t) :: cc1_pp_hidden_var
+    interface
+        module subroutine cc1_pp_sub_ok(ch)
+            type(cc1_pp_child_t), intent(out) :: ch
+        end subroutine
+    end interface
+contains
+    subroutine cc1_pp_in_module(ch)
+        type(cc1_pp_child_t), intent(out) :: ch
+        ch = cc1_pp_child_t(cc1_pp_hidden_t=cc1_pp_hidden_var, c=1)
+        ch = cc1_pp_child_t(cc1_pp_hidden_var, 1)
+    end subroutine
+end module
+
+submodule (cc1_private_parent_def) cc1_private_parent_sub
+    implicit none
+contains
+    module subroutine cc1_pp_sub_ok(ch)
+        type(cc1_pp_child_t), intent(out) :: ch
+        ch = cc1_pp_child_t(cc1_pp_hidden_t=cc1_pp_hidden_var, c=2)
+    end subroutine
+end submodule
+
+module cc1_private_parent_ext
+    use cc1_private_parent_def
+    implicit none
+    type, extends(cc1_pp_child_t) :: cc1_pp_grandchild_t
+        integer :: g = 0
+    end type
+contains
+    subroutine cc1_pp_ext_use()
+        type(cc1_pp_grandchild_t) :: gc
+        gc = cc1_pp_grandchild_t(cc1_pp_hidden_t=cc1_pp_hidden_var, c=1, g=2)  ! {Error} parent component 'cc1_pp_hidden_t' of derived type 'cc1_pp_child_t' is private and cannot be accessed outside module 'cc1_private_parent_def'
+        gc = cc1_pp_grandchild_t(cc1_pp_hidden_var, 1, 2)  ! {Error} parent component 'cc1_pp_hidden_t' of derived type 'cc1_pp_child_t' is private and cannot be accessed outside module 'cc1_private_parent_def'
+        gc = cc1_pp_grandchild_t(c=1, g=2)
+    end subroutine
+end module
+
+subroutine cc1_private_parent_use()
+    use cc1_private_parent_def
+    implicit none
+    type(cc1_pp_child_t) :: ch
+    ch = cc1_pp_child_t(cc1_pp_hidden_t=cc1_pp_hidden_var, c=1)  ! {Error} parent component 'cc1_pp_hidden_t' of derived type 'cc1_pp_child_t' is private and cannot be accessed outside module 'cc1_private_parent_def'
+    ch = cc1_pp_child_t(cc1_pp_hidden_var, 1)  ! {Error} parent component 'cc1_pp_hidden_t' of derived type 'cc1_pp_child_t' is private and cannot be accessed outside module 'cc1_private_parent_def'
+    ch = cc1_pp_child_t(c=1)
+end subroutine
