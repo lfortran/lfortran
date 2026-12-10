@@ -1149,8 +1149,16 @@ class ParallelRegionVisitor :
         PassOptions pass_options;
         int current_stmt_index = -1;
         int nesting_lvl = 0;
+        // How many outlined OpenMP functions (parallel/task/teams) enclose the
+        // statements being lowered; only outlined scopes need symbol rewriting.
+        int outline_depth = 0;
         // How many teams regions enclose the statements being lowered
         int teams_depth = 0;
+        struct OutlineScope {
+            int &depth;
+            explicit OutlineScope(int &d) : depth(d) { ++depth; }
+            ~OutlineScope() { --depth; }
+        };
         ASR::stmt_t** current_m_body = nullptr;
         size_t current_n_body = 0;
         std::vector<ASR::stmt_t*> nested_lowered_body={};
@@ -1857,7 +1865,7 @@ class ParallelRegionVisitor :
             if(nesting_lvl) {
                 nested_lowered_body = {};
                 ASR::If_t& xx = const_cast<ASR::If_t&>(x);
-                if (xx.m_test) {
+                if (outline_depth > 0 && xx.m_test) {
                     DoConcurrentStatementVisitor stmt_visitor(al, current_scope, program_procedure_copies);
                     stmt_visitor.current_expr = &xx.m_test;
                     stmt_visitor.call_replacer();
@@ -1904,10 +1912,12 @@ class ParallelRegionVisitor :
             stmt_visitor.current_expr = nullptr;
 
             for (size_t j = 0; j < n_body; j++) {
-                if (!ASR::is_a<ASR::OMPRegion_t>(*body[j]) && !ASR::is_a<ASR::DoLoop_t>(*body[j]) && !ASR::is_a<ASR::If_t>(*body[j])) {
-                    stmt_visitor.visit_stmt(*body[j]);
+                if (outline_depth > 0) {
+                    if (!ASR::is_a<ASR::OMPRegion_t>(*body[j]) && !ASR::is_a<ASR::DoLoop_t>(*body[j]) && !ASR::is_a<ASR::If_t>(*body[j])) {
+                        stmt_visitor.visit_stmt(*body[j]);
+                    }
+                    if (failed()) return;
                 }
-                if (failed()) return;
                 std::vector<ASR::stmt_t*> body_copy = nested_lowered_body;
                 nested_lowered_body = {};
                 this->visit_stmt(*body[j]);
@@ -1941,8 +1951,10 @@ class ParallelRegionVisitor :
                 DoConcurrentStatementVisitor stmt_visitor(al, current_scope, program_procedure_copies);
                 stmt_visitor.current_expr = nullptr;
                 nested_lowered_body = {};
-                stmt_visitor.visit_do_loop_head(x.m_head);
-                if (failed()) return;
+                if (outline_depth > 0) {
+                    stmt_visitor.visit_do_loop_head(x.m_head);
+                    if (failed()) return;
+                }
                 Vec<ASR::stmt_t*> loop_body, loop_orelse;
                 loop_body.reserve(al, x.n_body);
                 loop_orelse.reserve(al, x.n_orelse);
@@ -2875,6 +2887,7 @@ class ParallelRegionVisitor :
             unpack_data_from_thread_data_omp(x.base.base.loc, thread_data_module_name, tdata_expr, fn_body, c);
             if (failed()) return nullptr;
 
+            OutlineScope outline_scope(outline_depth);
             DoConcurrentStatementVisitor stmt_visitor(al, current_scope, program_procedure_copies);
             stmt_visitor.current_expr = nullptr;
             // stmt_visitor.visit_OMPRegion(x);
@@ -3125,7 +3138,7 @@ class ParallelRegionVisitor :
 
             ASR::expr_t* num_threads_expr = nullptr;
             if (num_threads_clause != nullptr) {
-                if (nesting_lvl > 1 && if_cond == nullptr) {
+                if (outline_depth > 0 && if_cond == nullptr) {
                     // With an if clause, the If statement built below
                     // contains this expression and is visited instead.
                     DoConcurrentStatementVisitor num_threads_visitor(al, current_scope, program_procedure_copies);
@@ -3157,7 +3170,7 @@ class ParallelRegionVisitor :
                 ASR::stmt_t *if_stmt = ASRUtils::STMT(
                     ASR::make_If_t(al, x.base.base.loc, nullptr, if_cond,
                         if_body.p, if_body.n, else_body.p, else_body.n));
-                if (nesting_lvl > 1) {
+                if (outline_depth > 0) {
                     DoConcurrentStatementVisitor stmt_visitor(al, current_scope, program_procedure_copies);
                     stmt_visitor.current_expr = nullptr;
                     stmt_visitor.visit_stmt(*if_stmt);
@@ -3214,17 +3227,19 @@ class ParallelRegionVisitor :
             // imports omp_lib, so import it here.
             import_omp_lib(loc);
 
-            DoConcurrentStatementVisitor stmt_visitor(al, current_scope, program_procedure_copies);
-            stmt_visitor.current_expr = nullptr;
-            for (size_t i = 0; i < x.n_clauses; i++) {
-                if (x.m_clauses[i]->type == ASR::omp_clauseType::OMPIf) continue;
-                if (x.m_clauses[i]->type == ASR::omp_clauseType::OMPNumThreads) continue;
-                stmt_visitor.visit_omp_clause(*x.m_clauses[i]);
-                if (failed()) return;
-            }
-            for (size_t i = 0; i < x.n_body; i++) {
-                stmt_visitor.visit_stmt(*x.m_body[i]);
-                if (failed()) return;
+            if (outline_depth > 0) {
+                DoConcurrentStatementVisitor stmt_visitor(al, current_scope, program_procedure_copies);
+                stmt_visitor.current_expr = nullptr;
+                for (size_t i = 0; i < x.n_clauses; i++) {
+                    if (x.m_clauses[i]->type == ASR::omp_clauseType::OMPIf) continue;
+                    if (x.m_clauses[i]->type == ASR::omp_clauseType::OMPNumThreads) continue;
+                    stmt_visitor.visit_omp_clause(*x.m_clauses[i]);
+                    if (failed()) return;
+                }
+                for (size_t i = 0; i < x.n_body; i++) {
+                    stmt_visitor.visit_stmt(*x.m_body[i]);
+                    if (failed()) return;
+                }
             }
 
             int collapse_levels=1;
@@ -3329,16 +3344,26 @@ class ParallelRegionVisitor :
                     current_scope->get_symbol("gomp_atomic_end"), nullptr, nullptr, 0, nullptr, false)));
             }
 
+            bool has_nowait = false;
+            for (size_t i = 0; i < x.n_clauses; i++) {
+                if (ASR::is_a<ASR::OMPNowait_t>(*x.m_clauses[i])) {
+                    has_nowait = true;
+                    break;
+                }
+            }
+
             if (is_scheduled_loop) {
-                // GOMP_loop_end is the implicit barrier of the scheduled loop
+                // GOMP_loop_end is the implicit barrier of the scheduled loop;
+                // GOMP_loop_end_nowait cleans up without synchronizing.
                 nested_lowered_body.push_back(ASRUtils::STMT(ASR::make_SubroutineCall_t(al, loc,
-                    current_scope->get_symbol("gomp_loop_end"), nullptr, nullptr, 0, nullptr, false)));
+                    current_scope->get_symbol(has_nowait ? "gomp_loop_end_nowait" : "gomp_loop_end"),
+                    nullptr, nullptr, 0, nullptr, false)));
+            } else if (x.m_region == ASR::omp_region_typeType::Do && !has_nowait) {
+                nested_lowered_body.push_back(ASRUtils::STMT(ASR::make_SubroutineCall_t(al, loc,
+                    current_scope->get_symbol("gomp_barrier"), nullptr, nullptr, 0, nullptr, false)));
             }
 
             clauses_heirarchial[nesting_lvl].clear();
-            // Step 9: Add a barrier to synchronize threads
-            // nested_lowered_body.push_back(ASRUtils::STMT(ASR::make_SubroutineCall_t(al, loc,
-            //     current_scope->get_symbol("gomp_barrier"), nullptr, nullptr, 0, nullptr)));
             remove_original_statement = true;
         }
 
@@ -3866,6 +3891,7 @@ class ParallelRegionVisitor :
             unpack_data_from_thread_data_omp(loc, thread_data_module_name, tdata_expr, fn_body, c, "task_data_struct");
             if (failed()) return nullptr;
 
+            OutlineScope outline_scope(outline_depth);
             visit_OMPBody(&x, fn_body);
             if (failed()) return nullptr;
             deallocate_private_arrays(loc, c, fn_body);
@@ -4442,6 +4468,7 @@ class ParallelRegionVisitor :
             Vec<ASR::OMPReduction_t*> reduction_clauses;
             reduction_clauses.reserve(al,0);
 
+            OutlineScope outline_scope(outline_depth);
             DoConcurrentStatementVisitor stmt_visitor(al, current_scope, program_procedure_copies);
             stmt_visitor.current_expr = nullptr;
             for(size_t i=0; i<x.n_clauses; i++){

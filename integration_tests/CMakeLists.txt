@@ -7391,6 +7391,7 @@ RUN(NAME openmp_separate_compilation_01 LABELS gfortran llvm_omp
     EXTRA_ARGS --separate-compilation GFORTRAN_ARGS -fopenmp)
 RUN(NAME openmp_crlf_01 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp)
 RUN(NAME openmp_while_01 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp)
+RUN(NAME openmp_orphaned_do_01 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp)
 
 RUN(NAME nullify_01 LABELS gfortran fortran llvm)
 RUN(NAME nullify_02 LABELS gfortran fortran llvm)
