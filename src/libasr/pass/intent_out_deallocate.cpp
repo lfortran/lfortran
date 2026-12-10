@@ -14,10 +14,6 @@
 namespace LCompilers {
 namespace {
 
-// The name of the binding through which a polymorphic intent(out) dummy is
-// reset (add_reset_bindings). No Fortran name starts with an underscore.
-constexpr const char* reset_binding_name = "__libasr_intent_out_reset";
-
 // The derived types of a translation unit, outside of templates.
 class ResetTypeCollector : public ASR::BaseWalkVisitor<ResetTypeCollector> {
 public:
@@ -1065,10 +1061,11 @@ public:
     IntentOutDeallocateVisitor(Allocator& al_) : al(al_) {}
 
     // Give every derived type of `unit` a binding to a procedure that
-    // deallocates the allocatable components of an object of that type and
-    // applies its default initialization. Each type's binding overrides its
-    // parent's, so a call through a polymorphic object reaches the one of its
-    // dynamic type.
+    // finalizes an object of that type (its own final subroutines, its
+    // finalizable components and its parent component), deallocates its
+    // allocatable components and applies its default initialization. Each
+    // type's binding overrides its parent's, so a call through a polymorphic
+    // object reaches the one of its dynamic type.
     //
     // A type gets the binding in every unit that sees it, whether or not the
     // unit has a polymorphic entity or an intent(out) dummy: any unit can
@@ -1101,7 +1098,7 @@ public:
             // A type of an earlier unit of an interactive session may have
             // its binding already.
             ASR::symbol_t* existing = st->m_symtab->get_symbol(
-                reset_binding_name);
+                intent_out_reset_binding_name);
             if (existing != nullptr) {
                 LCOMPILERS_ASSERT(
                     ASR::is_a<ASR::StructMethodDeclaration_t>(*existing));
@@ -1113,7 +1110,8 @@ public:
                 ? unit.m_symtab : st->m_symtab->parent;
             const Location &loc = st->base.base.loc;
             std::string proc_name = proc_scope->get_unique_name(
-                std::string(reset_binding_name) + "_" + st->m_name, false);
+                std::string(intent_out_reset_binding_name) + "_" + st->m_name,
+                false);
             SymbolTable* fn_scope = al.make_new<SymbolTable>(proc_scope);
             ASR::symbol_t* type_decl = ASRUtils::import_type_declaration(al,
                 &st->base, fn_scope);
@@ -1130,6 +1128,13 @@ public:
                 ASR::make_Var_t(al, loc, self));
             Vec<ASR::stmt_t*> body;
             body.reserve(al, 1);
+            if (!st->m_is_abstract) {
+                if (struct_hierarchy_has_finalizer(st)) {
+                    emit_final_calls(self_expr, st, fn_scope, loc, body);
+                }
+                emit_struct_component_finalize_stmts(self_expr, st, fn_scope,
+                    loc, body, true);
+            }
             emit_struct_cleanup_stmts(self_expr, st, fn_scope, loc,
                 ASRUtils::TYPE(ASR::make_Logical_t(al, loc, 4)), body);
             emit_struct_default_init_stmts(self_expr, st, fn_scope, loc,
@@ -1149,10 +1154,10 @@ public:
             // another module overrides it.
             ASR::symbol_t* binding = ASR::down_cast<ASR::symbol_t>(
                 ASR::make_StructMethodDeclaration_t(al, loc, st->m_symtab,
-                    s2c(al, reset_binding_name), nullptr,
+                    s2c(al, intent_out_reset_binding_name), nullptr,
                     s2c(al, proc_name), proc, ASR::abiType::Source, false,
                     false, ASR::accessType::Public));
-            st->m_symtab->add_symbol(reset_binding_name, binding);
+            st->m_symtab->add_symbol(intent_out_reset_binding_name, binding);
             reset_bindings[st] = binding;
         }
     }
@@ -1315,27 +1320,17 @@ public:
             // that as calling the type's own final subroutines and then
             // finalizing its finalizable components, so a type without a
             // final subroutine of its own still has work to do here.
-            bool has_finalizer =
-                struct_hierarchy_has_finalizer(struct_type);
             bool is_polymorphic = ASRUtils::is_class_type(
                 arg_var->m_type);
             ASR::expr_t* var_expr = ASRUtils::EXPR(
                 ASR::make_Var_t(al, loc, arg_sym));
-            Vec<ASR::stmt_t*> entry_stmts;
-            entry_stmts.reserve(al, 1);
-            if (has_finalizer) {
-                emit_final_calls(var_expr, struct_type, xx.m_symtab, loc,
-                    entry_stmts);
-            }
-            if (!is_polymorphic) {
-                emit_struct_component_finalize_stmts(var_expr,
-                    struct_type, xx.m_symtab, loc, entry_stmts, true);
-            }
-            // The components that the dynamic type of a polymorphic dummy
-            // adds are known only to the binding that resets it, which
-            // also cleans up and initializes the declared type's ones.
+            // For a polymorphic dummy whose declared type has a reset binding,
+            // dispatching through that binding finalizes, cleans up and
+            // default-initializes the object by its dynamic type.
             auto reset_binding = is_polymorphic
                 ? reset_bindings.find(struct_type) : reset_bindings.end();
+            Vec<ASR::stmt_t*> entry_stmts;
+            entry_stmts.reserve(al, 1);
             Vec<ASR::stmt_t*> cleanup;
             cleanup.reserve(al, 1);
             if (reset_binding != reset_bindings.end()) {
@@ -1353,6 +1348,16 @@ public:
                         local_binding, call_args.p, call_args.n, var_expr,
                         false)));
             } else {
+                bool has_finalizer =
+                    struct_hierarchy_has_finalizer(struct_type);
+                if (has_finalizer) {
+                    emit_final_calls(var_expr, struct_type, xx.m_symtab, loc,
+                        entry_stmts);
+                }
+                if (!is_polymorphic) {
+                    emit_struct_component_finalize_stmts(var_expr,
+                        struct_type, xx.m_symtab, loc, entry_stmts, true);
+                }
                 bool default_init = has_finalizer || entry_stmts.size() > 0;
                 if (default_init) {
                     // Finalization leaves the dummy with whatever its final

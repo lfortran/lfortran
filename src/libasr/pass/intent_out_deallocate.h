@@ -6,6 +6,12 @@
 
 namespace LCompilers {
 
+    // The name of the type-bound procedure through which a scalar polymorphic
+    // intent(out) dummy is finalized, cleaned up and default-initialized by
+    // its dynamic type. No Fortran name starts with an underscore.
+    inline constexpr const char* intent_out_reset_binding_name =
+        "__libasr_intent_out_reset";
+
     // Select step 1 of finalization (F2018 7.5.6.2): an exact-rank FINAL,
     // otherwise an elemental FINAL. A nonelemental scalar never handles arrays.
     ASR::Function_t *select_final_procedure(ASR::Struct_t *st, int rank);
