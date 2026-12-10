@@ -6022,3 +6022,30 @@ module cc1_derived_type_conflict
         integer :: b
     end type
 end module cc1_derived_type_conflict
+
+! Subroutine calls through procedure pointer components must be checked against
+! the component's explicit interface, honoring PASS and NOPASS.
+module cc1_proc_ptr_comp_call
+implicit none
+type :: cc1_ppc_t
+    integer :: n = 0
+    procedure(cc1_ppc_pass_iface), pointer, pass :: sp => null()
+    procedure(cc1_ppc_nopass_iface), pointer, nopass :: np => null()
+end type
+abstract interface
+    subroutine cc1_ppc_pass_iface(self, x)
+        import :: cc1_ppc_t
+        class(cc1_ppc_t), intent(inout) :: self
+        integer, intent(in) :: x
+    end subroutine
+    subroutine cc1_ppc_nopass_iface(x)
+        integer, intent(in) :: x
+    end subroutine
+end interface
+contains
+    subroutine cc1_ppc_test()
+        type(cc1_ppc_t) :: obj
+        call obj%sp(1.5)  ! {Error} Type mismatch in argument `x`: expected `integer(4)` but got `real(4)`
+        call obj%np(1.5)  ! {Error} Type mismatch in argument `x`: expected `integer(4)` but got `real(4)`
+    end subroutine
+end module cc1_proc_ptr_comp_call
