@@ -255,13 +255,9 @@ public:
         LoopScope &operator=(const LoopScope &) = delete;
     };
     int all_loops_blocks_nesting = 0;
-    int all_blocks_nesting = 0;
     int pragma_nesting_level = 0;
     int pragma_nesting_level_2 = 0;
     bool openmp_collapse = false;
-    bool pragma_in_block=false;
-    bool do_in_pragma=false;
-    int nesting_lvl_inside_pragma=0;
     int collapse_value=0;
     Vec<ASR::do_loop_head_t> do_loop_heads_for_collapse;
     Vec<ASR::stmt_t*> do_loop_bodies_for_collapse;
@@ -276,9 +272,13 @@ public:
     // The regions of omp_region_body whose end directive was reached: they
     // are statements of the enclosing region now, not regions still open
     std::set<ASR::OMPRegion_t*> closed_omp_regions;
-    // For each region still open, innermost last, the all_blocks_nesting
-    // at its directive
-    std::vector<int> open_omp_region_block_levels;
+    // For each region still open, innermost last, the statement list
+    // (`current_body`) in which its directive appeared.
+    std::vector<Vec<ASR::stmt_t*>*> open_omp_region_bodies;
+    bool in_current_omp_region() const {
+        return !open_omp_region_bodies.empty() &&
+            open_omp_region_bodies.back() == current_body;
+    }
     bool is_first_section=false;
     int program_count = 0;
 
@@ -689,7 +689,7 @@ public:
                     tmp_vec.clear();
                 }
             }
-            if((all_blocks_nesting ==0 || pragma_in_block) && !do_in_pragma && !omp_region_body.empty() && !is_omp_pragma) {
+            if (in_current_omp_region() && !omp_region_body.empty() && !is_omp_pragma) {
                 if (tmp && ASR::is_a<ASR::stmt_t>(*tmp)) {
                     ASR::stmt_t* tmp_stmt = ASRUtils::STMT(tmp);
                     omp_region_body.push_back(tmp_stmt);
@@ -12463,7 +12463,6 @@ public:
     }
 
     void visit_If(const AST::If_t &x) {
-        all_blocks_nesting++;
         all_loops_blocks_nesting++;
         visit_expr(*x.m_test);
         ASR::expr_t *test = cast_assumed_rank_selector(ASRUtils::EXPR(tmp));
@@ -12473,29 +12472,17 @@ public:
                 ASRUtils::type_to_str_with_kind(test_type, test) + " instead",
                 diag::Level::Error, diag::Stage::Semantic, {
                 diag::Label(ASRUtils::type_to_str_with_kind(test_type, test) + " expression, expected logical", {test->base.loc})}));
-            all_blocks_nesting--;
             all_loops_blocks_nesting--;
             throw SemanticAbort();
         }
         Vec<ASR::stmt_t*> body;
         body.reserve(al, x.n_body);
-        if(pragma_in_block) {
-            nesting_lvl_inside_pragma++;
-            do_in_pragma=true;
-        }
         transform_stmts(body, x.n_body, x.m_body);
-        if(pragma_in_block) {
-            nesting_lvl_inside_pragma--;
-        }
-        if(nesting_lvl_inside_pragma==0) {
-            do_in_pragma=false;
-        }
         Vec<ASR::stmt_t*> orelse;
         orelse.reserve(al, x.n_orelse);
         transform_stmts(orelse, x.n_orelse, x.m_orelse);
         tmp = ASR::make_If_t(al, x.base.base.loc, x.m_stmt_name, test, body.p,
                 body.size(), orelse.p, orelse.size());
-        all_blocks_nesting--;
         all_loops_blocks_nesting--;
     }
 
@@ -12725,7 +12712,6 @@ public:
         }
         LoopScope loop_scope(in_loop, in_do_concurrent, false);
         all_loops_blocks_nesting += 1;
-        all_blocks_nesting++;
         if (x.m_var) {
             const Location &var_loc = x.m_var_loc ? *x.m_var_loc : x.base.base.loc;
             var = ASRUtils::EXPR(resolve_variable(var_loc, to_lower(x.m_var)));
@@ -12741,7 +12727,6 @@ public:
                         + ASRUtils::type_to_str_fortran_expr(e_type, e),
                     {e->base.loc}, "");
                 all_loops_blocks_nesting -= 1;
-                all_blocks_nesting--;
                 throw SemanticAbort();
             }
         };
@@ -12823,10 +12808,6 @@ public:
         }
         Vec<ASR::stmt_t*> body;
         body.reserve(al, x.n_body);
-        if(pragma_in_block) {
-            nesting_lvl_inside_pragma++;
-            do_in_pragma=true;
-        }
         transform_stmts(body, x.n_body, x.m_body);
         if (x.m_do_label != 0) {
             // Legacy `DO <label> ... <label> CONTINUE` (and the equivalent
@@ -12871,12 +12852,6 @@ public:
             }
         }
         
-        if(pragma_in_block) {
-            nesting_lvl_inside_pragma--;
-        }
-        if(nesting_lvl_inside_pragma==0) {
-            do_in_pragma=false;
-        }
         ASR::do_loop_head_t head;
         head.m_v = var;
         head.m_start = start;
@@ -12898,7 +12873,6 @@ public:
             tmp = ASR::make_WhileLoop_t(al, x.base.base.loc, x.m_stmt_name, cond, body.p, body.size(), nullptr, 0);
         }
         all_loops_blocks_nesting -= 1;
-        all_blocks_nesting--;
     }
 
     // Lower the optional scalar mask of a FORALL / DO CONCURRENT header into an
@@ -13850,17 +13824,13 @@ public:
     // `open_regions` is the number of open regions before it ended.
     void finish_omp_region(int open_regions) {
         for (int i = pragma_nesting_level_2; i < open_regions &&
-                !open_omp_region_block_levels.empty(); i++) {
-            open_omp_region_block_levels.pop_back();
+                !open_omp_region_bodies.empty(); i++) {
+            open_omp_region_bodies.pop_back();
         }
-        // A region that ends inside a region opened in the same block
-        // is a statement of that region, not of the block
-        bool in_open_region_of_block = all_blocks_nesting > 0 &&
-            !open_omp_region_block_levels.empty() &&
-            open_omp_region_block_levels.back() == all_blocks_nesting;
-        pragma_in_block = in_open_region_of_block;
-        if(!in_open_region_of_block && ((pragma_nesting_level_2 == 0 && omp_region_body.size()==1) || all_blocks_nesting>0)) {
-            tmp=(ASR::asr_t*)(ASR::down_cast<ASR::OMPRegion_t>(omp_region_body.back()));
+        // A region that ends inside a region opened in the same statement list
+        // is a statement of that region, not of the enclosing statement list.
+        if (!in_current_omp_region() && !omp_region_body.empty()) {
+            tmp = (ASR::asr_t*)(ASR::down_cast<ASR::OMPRegion_t>(omp_region_body.back()));
             omp_region_body.pop_back();
         }
     }
@@ -13960,9 +13930,8 @@ public:
         }
         omp_region_body.clear();
         closed_omp_regions.clear();
-        open_omp_region_block_levels.clear();
+        open_omp_region_bodies.clear();
         pragma_nesting_level_2 = 0;
-        pragma_in_block = false;
     }
 
     static std::string trim_omp_ws(std::string s) {
@@ -14512,8 +14481,7 @@ public:
                 // attach directly to the active OpenMP region body only when
                 // statements at this point belong to it; otherwise emit into
                 // the current statement list via `tmp`.
-                if ((all_blocks_nesting == 0 || pragma_in_block)
-                        && !do_in_pragma && !omp_region_body.empty()) {
+                if (in_current_omp_region() && !omp_region_body.empty()) {
                     omp_region_body.push_back(ASRUtils::STMT(region));
                 } else {
                     tmp = region;
@@ -14521,7 +14489,6 @@ public:
                 return;
             }
 
-            if(all_blocks_nesting>0) pragma_in_block=true;
             if (to_lower(x.m_construct_name) == "parallel") {
                 pragma_nesting_level_2++;
                 Vec<ASR::omp_clause_t*> clauses;
@@ -14794,7 +14761,7 @@ public:
                 throw SemanticAbort();
             }
             if (pragma_nesting_level_2 > open_regions) {
-                open_omp_region_block_levels.push_back(all_blocks_nesting);
+                open_omp_region_bodies.push_back(current_body);
             }
         } else {
             diag.add(Diagnostic(
