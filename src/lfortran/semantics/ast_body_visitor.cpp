@@ -8609,108 +8609,194 @@ public:
             } else {
                 ASR::expr_t* master_function_arg = master_function->m_args[i];
                 ASR::ttype_t* type = ASRUtils::expr_type(master_function_arg);
-                ASR::ttype_t* raw_type = ASRUtils::type_get_past_array(type);
-
-                if (ASR::is_a<ASR::Real_t>(*raw_type)) {
-                    arg = ASRUtils::EXPR(ASR::make_RealConstant_t(al, loc, 0.0, raw_type));
-                } else if (ASR::is_a<ASR::Integer_t>(*raw_type)) {
-                    arg = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, 0, raw_type));
-                } else if (ASR::is_a<ASR::Logical_t>(*raw_type)) {
-                    arg = ASRUtils::EXPR(ASR::make_LogicalConstant_t(al, loc, false, raw_type));
-                } else if (ASR::is_a<ASR::String_t>(*raw_type)) {
-                    ASR::ttype_t* character_type = ASRUtils::TYPE(ASR::make_String_t(al, loc, 1,
-                        ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, 0,
-                            ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4)))),
-                        ASR::string_length_kindType::ExpressionLength,
-                        ASR::string_physical_typeType::DescriptorString));
-                    arg = ASRUtils::EXPR(ASR::make_StringConstant_t(al, loc, s2c(al, ""), character_type));
-                } else if (ASR::is_a<ASR::FunctionType_t>(*raw_type)) {
-                    // For function pointer args not present in this entry/subroutine,
-                    // pass the variable from the scope (create if needed)
-                    ASR::Var_t* mvar = ASR::down_cast<ASR::Var_t>(master_function_arg);
-                    std::string sym_name = ASRUtils::symbol_name(mvar->m_v);
-                    ASR::symbol_t* sym = entry_function->m_symtab->resolve_symbol(sym_name);
-                    if (ASR::is_a<ASR::Function_t>(*mvar->m_v)) {
-                        // Pass an unset procedure variable, not the global procedure that has the dummy's name.
-                        std::string var_name = entry_function->m_symtab->get_unique_name(sym_name + "~absent");
-                        ASR::asr_t* var_asr = ASRUtils::make_Variable_t_util(al, loc,
-                            entry_function->m_symtab, s2c(al, var_name), nullptr, 0,
-                            ASR::intentType::Local, nullptr, nullptr,
-                            ASR::storage_typeType::Default, type,
-                            entry_function->m_symtab->get_symbol(sym_name),
-                            ASR::abiType::Source, ASR::accessType::Public,
-                            ASR::presenceType::Required, false);
-                        sym = ASR::down_cast<ASR::symbol_t>(var_asr);
-                        entry_function->m_symtab->add_symbol(var_name, sym);
-                    } else if (sym == nullptr) {
-                        // Create a variable of the correct FunctionType in the entry function scope
-                        ASR::Variable_t* master_var = ASR::down_cast<ASR::Variable_t>(mvar->m_v);
-                        // The interface lives in the master procedure's scope,
-                        // which this entry function is a sibling of, so give
-                        // the entry its own copy and declare the variable with
-                        // that one rather than reaching across.
-                        ASR::symbol_t* iface = master_var->m_type_declaration;
-                        if (iface) {
-                            std::string iface_name = ASRUtils::symbol_name(iface);
-                            if (!entry_function->m_symtab->get_symbol(iface_name)) {
-                                ASRUtils::SymbolDuplicator sd(al);
-                                sd.duplicate_symbol(iface, entry_function->m_symtab);
-                            }
-                            if (entry_function->m_symtab->get_symbol(iface_name)) {
-                                iface = entry_function->m_symtab->get_symbol(iface_name);
-                            }
-                        }
-                        ASR::asr_t* var_asr = ASRUtils::make_Variable_t_util(al, loc,
-                            entry_function->m_symtab, s2c(al, sym_name), nullptr, 0,
-                            ASR::intentType::Local, nullptr, nullptr,
-                            ASR::storage_typeType::Default, type,
-                            iface,
-                            ASR::abiType::Source, ASR::accessType::Public,
-                            ASR::presenceType::Required, false);
-                        sym = ASR::down_cast<ASR::symbol_t>(var_asr);
-                        entry_function->m_symtab->add_or_overwrite_symbol(sym_name, sym);
-                    }
-                    arg = ASRUtils::EXPR(ASR::make_Var_t(al, loc, sym));
-                } else {
-                    diag.add(Diagnostic(
-                        "Argument type not supported yet",
-                        Level::Error, Stage::Semantic, {
-                            Label("",{loc})
-                        }));
-                    throw SemanticAbort();
-                }
                 if (ASRUtils::is_array(type)) {
                     std::string sym_name = "";
+                    ASR::symbol_t* type_decl = ASRUtils::get_struct_sym_from_struct_expr(master_function_arg);
                     if (ASR::is_a<ASR::Var_t>(*master_function_arg)) {
                         ASR::Var_t* var = ASR::down_cast<ASR::Var_t>(master_function_arg);
                         sym_name = ASRUtils::symbol_name(var->m_v);
+                        if (ASR::is_a<ASR::Variable_t>(*var->m_v)) {
+                            type_decl = ASR::down_cast<ASR::Variable_t>(var->m_v)->m_type_declaration;
+                        }
+                    }
+                    if (type_decl && !ASRUtils::is_visible_from(type_decl, entry_function->m_symtab)) {
+                        if (ASR::symbol_t* local_td = entry_function->m_symtab->resolve_symbol(
+                                ASRUtils::symbol_name(type_decl))) {
+                            type_decl = local_td;
+                        }
                     }
                     ASR::Array_t* master_arr = ASR::down_cast<ASR::Array_t>(
                         ASRUtils::type_get_past_allocatable_pointer(type));
-                    if (master_arr->m_physical_type == ASR::array_physical_typeType::FixedSizeArray) {
+                    ASR::ttype_t* elem_type = master_arr->m_type;
+                    bool is_alloc = ASRUtils::is_allocatable(type);
+                    bool is_ptr = ASRUtils::is_pointer(type);
+                    auto make_local_char_elem_type = [&](ASR::ttype_t* t) -> ASR::ttype_t* {
+                        ASR::String_t* str_t = ASR::down_cast<ASR::String_t>(t);
+                        ASR::ttype_t* int_t = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
+                        ASR::expr_t* zero = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, 0, int_t));
+                        return ASRUtils::TYPE(ASR::make_String_t(
+                            al, t->base.loc, str_t->m_kind, zero,
+                            ASR::string_length_kindType::ExpressionLength,
+                            str_t->m_physical_type));
+                    };
+                    ASR::ttype_t* placeholder_type = nullptr;
+                    if (!is_alloc && !is_ptr &&
+                            master_arr->m_physical_type == ASR::array_physical_typeType::FixedSizeArray) {
                         // Use the same FixedSizeArray type as the master function
                         // to avoid ArrayPhysicalCast and spurious allocation checks
-                        ASR::asr_t* var_asr = ASRUtils::make_Variable_t_util(al, master_function_arg->base.loc,
-                                                entry_function->m_symtab, s2c(al, sym_name), nullptr, 0, ASR::intentType::Local,
-                                                nullptr, nullptr, ASR::storage_typeType::Default, type, ASRUtils::get_struct_sym_from_struct_expr(master_function_arg), ASR::abiType::Source,
-                                                ASR::accessType::Public, ASR::presenceType::Required, false);
-                        ASR::symbol_t* var_sym = ASR::down_cast<ASR::symbol_t>(var_asr);
-                        entry_function->m_symtab->add_or_overwrite_symbol(sym_name, var_sym);
-                        arg = ASRUtils::EXPR(ASR::make_Var_t(al, loc, var_sym));
+                        placeholder_type = type;
+                    } else if (!is_alloc && !is_ptr &&
+                            (master_arr->m_physical_type == ASR::array_physical_typeType::UnboundedPointerArray ||
+                             master_arr->m_physical_type == ASR::array_physical_typeType::PointerArray ||
+                             master_arr->m_physical_type == ASR::array_physical_typeType::StringArraySinglePointer)) {
+                        if (ASRUtils::is_character(*elem_type)) {
+                            // Local character arrays cannot use AssumedLength and
+                            // are not pointer slots; use a 1-element zero-length
+                            // data-only array of matching rank.
+                            ASR::ttype_t* int_t = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
+                            ASR::expr_t* one = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, 1, int_t));
+                            ASR::ttype_t* char_type = make_local_char_elem_type(elem_type);
+                            Vec<ASR::dimension_t> dims;
+                            dims.reserve(al, master_arr->n_dims);
+                            for (size_t d = 0; d < master_arr->n_dims; d++) {
+                                ASR::dimension_t dim;
+                                dim.loc = loc;
+                                dim.m_start = one;
+                                dim.m_length = one;
+                                dims.push_back(al, dim);
+                            }
+                            ASR::array_physical_typeType phys =
+                                master_arr->m_physical_type == ASR::array_physical_typeType::StringArraySinglePointer
+                                    ? ASR::array_physical_typeType::StringArraySinglePointer
+                                    : ASR::array_physical_typeType::PointerArray;
+                            placeholder_type = ASRUtils::TYPE(ASR::make_Array_t(
+                                al, type->base.loc, char_type, dims.p, dims.n,
+                                phys, master_arr->m_memory_space));
+                        } else {
+                            // Data-only dummy array (assumed-size or explicit-shape):
+                            // use a local UnboundedPointerArray slot of matching rank
+                            // so no descriptor dereference or runtime allocation occurs.
+                            Vec<ASR::dimension_t> dims;
+                            dims.reserve(al, master_arr->n_dims);
+                            for (size_t d = 0; d < master_arr->n_dims; d++) {
+                                ASR::dimension_t dim;
+                                dim.loc = loc;
+                                dim.m_start = nullptr;
+                                dim.m_length = nullptr;
+                                dims.push_back(al, dim);
+                            }
+                            placeholder_type = ASRUtils::TYPE(ASR::make_Array_t(
+                                al, type->base.loc, elem_type, dims.p, dims.n,
+                                ASR::array_physical_typeType::UnboundedPointerArray,
+                                master_arr->m_memory_space));
+                        }
                     } else {
-                        Vec<ASR::dimension_t> dims; dims.reserve(al, 1);
-                        ASR::dimension_t dim; dim.loc = loc; dim.m_start = nullptr; dim.m_length = nullptr;
-                        dims.push_back(al, dim);
-                        ASR::ttype_t* arr_type = ASRUtils::TYPE(ASR::make_Array_t(al, type->base.loc,
-                                                raw_type, dims.p, dims.n, ASR::array_physical_typeType::DescriptorArray, ASR::memory_spaceType::Global));
-                        type = ASRUtils::TYPE(ASR::make_Pointer_t(al, type->base.loc, arr_type));
-                        ASR::asr_t* var_asr = ASRUtils::make_Variable_t_util(al, master_function_arg->base.loc,
-                                                entry_function->m_symtab, s2c(al, sym_name), nullptr, 0, ASR::intentType::Local,
-                                                nullptr, nullptr, ASR::storage_typeType::Default, type, ASRUtils::get_struct_sym_from_struct_expr(master_function_arg), ASR::abiType::Source,
-                                                ASR::accessType::Public, ASR::presenceType::Required, false);
-                        ASR::symbol_t* var_sym = ASR::down_cast<ASR::symbol_t>(var_asr);
-                        entry_function->m_symtab->add_or_overwrite_symbol(sym_name, var_sym);
-                        arg = ASRUtils::EXPR(ASR::make_Var_t(al, loc, var_sym));
+                        ASR::ttype_t* desc_elem_type = elem_type;
+                        if (ASRUtils::is_character(*elem_type)) {
+                            ASR::String_t* str_t = ASR::down_cast<ASR::String_t>(elem_type);
+                            if (!((is_alloc || is_ptr) &&
+                                    str_t->m_len_kind == ASR::string_length_kindType::DeferredLength)) {
+                                // Local descriptor placeholders cannot keep AssumedLength
+                                // (left null by codegen) or length expressions referencing
+                                // master_function's symbol table.
+                                desc_elem_type = make_local_char_elem_type(elem_type);
+                            }
+                        }
+                        size_t n_dims = master_arr->n_dims > 0 ? master_arr->n_dims : 1;
+                        Vec<ASR::dimension_t> dims;
+                        dims.reserve(al, n_dims);
+                        for (size_t d = 0; d < n_dims; d++) {
+                            ASR::dimension_t dim;
+                            dim.loc = loc;
+                            dim.m_start = nullptr;
+                            dim.m_length = nullptr;
+                            dims.push_back(al, dim);
+                        }
+                        ASR::ttype_t* arr_type = ASRUtils::TYPE(ASR::make_Array_t(
+                            al, type->base.loc, desc_elem_type, dims.p, dims.n,
+                            ASR::array_physical_typeType::DescriptorArray,
+                            master_arr->m_memory_space));
+                        placeholder_type = is_alloc
+                            ? ASRUtils::TYPE(ASR::make_Allocatable_t(al, type->base.loc, arr_type))
+                            : ASRUtils::TYPE(ASR::make_Pointer_t(al, type->base.loc, arr_type));
+                    }
+                    ASR::asr_t* var_asr = ASRUtils::make_Variable_t_util(al, master_function_arg->base.loc,
+                                            entry_function->m_symtab, s2c(al, sym_name), nullptr, 0, ASR::intentType::Local,
+                                            nullptr, nullptr, ASR::storage_typeType::Default, placeholder_type, type_decl, ASR::abiType::Source,
+                                            ASR::accessType::Public, ASR::presenceType::Required, false);
+                    ASR::symbol_t* var_sym = ASR::down_cast<ASR::symbol_t>(var_asr);
+                    entry_function->m_symtab->add_or_overwrite_symbol(sym_name, var_sym);
+                    arg = ASRUtils::EXPR(ASR::make_Var_t(al, loc, var_sym));
+                } else {
+                    ASR::ttype_t* raw_type = ASRUtils::type_get_past_array(type);
+
+                    if (ASR::is_a<ASR::Real_t>(*raw_type)) {
+                        arg = ASRUtils::EXPR(ASR::make_RealConstant_t(al, loc, 0.0, raw_type));
+                    } else if (ASR::is_a<ASR::Integer_t>(*raw_type)) {
+                        arg = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, 0, raw_type));
+                    } else if (ASR::is_a<ASR::Logical_t>(*raw_type)) {
+                        arg = ASRUtils::EXPR(ASR::make_LogicalConstant_t(al, loc, false, raw_type));
+                    } else if (ASR::is_a<ASR::String_t>(*raw_type)) {
+                        ASR::ttype_t* character_type = ASRUtils::TYPE(ASR::make_String_t(al, loc, 1,
+                            ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, 0,
+                                ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4)))),
+                            ASR::string_length_kindType::ExpressionLength,
+                            ASR::string_physical_typeType::DescriptorString));
+                        arg = ASRUtils::EXPR(ASR::make_StringConstant_t(al, loc, s2c(al, ""), character_type));
+                    } else if (ASR::is_a<ASR::FunctionType_t>(*raw_type)) {
+                        // For function pointer args not present in this entry/subroutine,
+                        // pass the variable from the scope (create if needed)
+                        ASR::Var_t* mvar = ASR::down_cast<ASR::Var_t>(master_function_arg);
+                        std::string sym_name = ASRUtils::symbol_name(mvar->m_v);
+                        ASR::symbol_t* sym = entry_function->m_symtab->resolve_symbol(sym_name);
+                        if (ASR::is_a<ASR::Function_t>(*mvar->m_v)) {
+                            // Pass an unset procedure variable, not the global procedure that has the dummy's name.
+                            std::string var_name = entry_function->m_symtab->get_unique_name(sym_name + "~absent");
+                            ASR::asr_t* var_asr = ASRUtils::make_Variable_t_util(al, loc,
+                                entry_function->m_symtab, s2c(al, var_name), nullptr, 0,
+                                ASR::intentType::Local, nullptr, nullptr,
+                                ASR::storage_typeType::Default, type,
+                                entry_function->m_symtab->get_symbol(sym_name),
+                                ASR::abiType::Source, ASR::accessType::Public,
+                                ASR::presenceType::Required, false);
+                            sym = ASR::down_cast<ASR::symbol_t>(var_asr);
+                            entry_function->m_symtab->add_symbol(var_name, sym);
+                        } else if (sym == nullptr) {
+                            // Create a variable of the correct FunctionType in the entry function scope
+                            ASR::Variable_t* master_var = ASR::down_cast<ASR::Variable_t>(mvar->m_v);
+                            // The interface lives in the master procedure's scope,
+                            // which this entry function is a sibling of, so give
+                            // the entry its own copy and declare the variable with
+                            // that one rather than reaching across.
+                            ASR::symbol_t* iface = master_var->m_type_declaration;
+                            if (iface) {
+                                std::string iface_name = ASRUtils::symbol_name(iface);
+                                if (!entry_function->m_symtab->get_symbol(iface_name)) {
+                                    ASRUtils::SymbolDuplicator sd(al);
+                                    sd.duplicate_symbol(iface, entry_function->m_symtab);
+                                }
+                                if (entry_function->m_symtab->get_symbol(iface_name)) {
+                                    iface = entry_function->m_symtab->get_symbol(iface_name);
+                                }
+                            }
+                            ASR::asr_t* var_asr = ASRUtils::make_Variable_t_util(al, loc,
+                                entry_function->m_symtab, s2c(al, sym_name), nullptr, 0,
+                                ASR::intentType::Local, nullptr, nullptr,
+                                ASR::storage_typeType::Default, type,
+                                iface,
+                                ASR::abiType::Source, ASR::accessType::Public,
+                                ASR::presenceType::Required, false);
+                            sym = ASR::down_cast<ASR::symbol_t>(var_asr);
+                            entry_function->m_symtab->add_or_overwrite_symbol(sym_name, sym);
+                        }
+                        arg = ASRUtils::EXPR(ASR::make_Var_t(al, loc, sym));
+                    } else {
+                        diag.add(Diagnostic(
+                            "Argument type not supported yet",
+                            Level::Error, Stage::Semantic, {
+                                Label("",{loc})
+                            }));
+                        throw SemanticAbort();
                     }
                 }
             }
@@ -8718,7 +8804,7 @@ public:
         }
 
         ASR::stmt_t* stmt = ASRUtils::STMT(ASRUtils::make_SubroutineCall_t_util(al,loc, master_function_sym,
-                                    master_function_sym, args.p, args.n, nullptr, nullptr, compiler_options.implicit_argument_casting, current_scope, current_function_dependencies));
+                                    master_function_sym, args.p, args.n, nullptr, nullptr, compiler_options.implicit_argument_casting, entry_function->m_symtab, current_function_dependencies));
 
         Vec<ASR::stmt_t*> body; body.reserve(al, entry_function->n_body + 1);
         for (size_t i = 0; i < entry_function->n_body; i++) {
