@@ -5670,3 +5670,193 @@ subroutine cc1_private_one_use()
     x = cc1_po_kid_t(k=3)
     print *, x%k
 end subroutine
+
+! The passed object of a type-bound call whose passed-object dummy has
+! INTENT(OUT) or INTENT(INOUT) must be definable.
+module cc1_tbp_definable_m
+    implicit none
+    type :: cc1_tbp_def_t
+        integer :: k = 0
+    contains
+        procedure :: bump => cc1_tbp_def_bump
+        procedure :: bump_fn => cc1_tbp_def_bump_fn
+        procedure, nopass :: np => cc1_tbp_def_nopass
+    end type
+    type :: cc1_tbp_ptr_holder_t
+        type(cc1_tbp_def_t), pointer :: p => null()
+    end type
+contains
+    subroutine cc1_tbp_def_bump(self)
+        class(cc1_tbp_def_t), intent(inout) :: self
+        self%k = self%k + 1
+    end subroutine
+    integer function cc1_tbp_def_bump_fn(self) result(r)
+        class(cc1_tbp_def_t), intent(inout) :: self
+        self%k = self%k + 1
+        r = self%k
+    end function
+    subroutine cc1_tbp_def_nopass()
+    end subroutine
+    subroutine cc1_tbp_def_use_in(x, h)
+        type(cc1_tbp_def_t), intent(in) :: x
+        type(cc1_tbp_ptr_holder_t), intent(in) :: h
+        integer :: r
+        call x%bump()  ! {Error} Argument `x` with intent(in) passed to a dummy argument with modifying intent
+        r = x%bump_fn()  ! {Error} Argument `x` with intent(in) passed to a dummy argument with modifying intent
+        call h%p%bump()
+        call x%np()
+    end subroutine
+    subroutine cc1_tbp_def_const()
+        type(cc1_tbp_def_t), parameter :: c = cc1_tbp_def_t(1)
+        integer :: r
+        call c%bump()  ! {Error} Non-variable expression in variable definition context (actual argument to INTENT = OUT/INOUT)
+        r = c%bump_fn()  ! {Error} Non-variable expression in variable definition context (actual argument to INTENT = OUT/INOUT)
+        call c%np()
+        associate (a => cc1_tbp_def_t(2))
+            call a%bump()  ! {Error} Non-variable expression in variable definition context (actual argument to INTENT = OUT/INOUT)
+        end associate
+    end subroutine
+end module
+
+! The actual argument of a nonpointer, nonallocatable INTENT(OUT) or
+! INTENT(INOUT) array dummy must be definable, and an array section with a
+! vector subscript is not definable (#14439).
+subroutine cc1_array_actual_definable(x, p)
+    implicit none
+    integer, intent(in) :: x(5)
+    integer, intent(in), pointer :: p(:)
+    integer :: a(5), idx(3), r
+    integer, parameter :: c(3) = [10, 20, 30]
+    a = [1, 2, 3, 4, 5]
+    idx = [5, 3, 1]
+    call cc1_arr_inout(a(1:3))
+    call cc1_arr_inout(p(1:2))
+    call cc1_arr_inout(a(idx))  ! {Error} an array section with a vector subscript is not definable, so it cannot be the actual argument of the intent(inout) dummy argument 'v'
+    call cc1_arr_size(a([2, 4]))  ! {Error} an array section with a vector subscript is not definable, so it cannot be the actual argument of the intent(inout) dummy argument 'v'
+    call cc1_arr_explicit(2, a([1, 3]))  ! {Error} an array section with a vector subscript is not definable, so it cannot be the actual argument of the intent(inout) dummy argument 'v'
+    call cc1_arr_out(a(idx))  ! {Error} an array section with a vector subscript is not definable, so it cannot be the actual argument of the intent(out) dummy argument 'v'
+    r = cc1_arr_fn(a(idx))  ! {Error} an array section with a vector subscript is not definable, so it cannot be the actual argument of the intent(inout) dummy argument 'v'
+    call cc1_arr_inout(x(1:2))  ! {Error} Argument `x` with intent(in) passed to a dummy argument with modifying intent
+    call cc1_arr_out_explicit(2, c(1:2))  ! {Error} Non-variable expression in variable definition context (actual argument to INTENT = OUT/INOUT)
+contains
+    subroutine cc1_arr_inout(v)
+        integer, intent(inout) :: v(:)
+        v = v + 1
+    end subroutine
+    subroutine cc1_arr_size(v)
+        integer, intent(inout) :: v(*)
+        v(1) = v(1) + 1
+    end subroutine
+    subroutine cc1_arr_explicit(n, v)
+        integer, intent(in) :: n
+        integer, intent(inout) :: v(n)
+        v = v + 1
+    end subroutine
+    subroutine cc1_arr_out(v)
+        integer, intent(out) :: v(:)
+        v = 0
+    end subroutine
+    subroutine cc1_arr_out_explicit(n, v)
+        integer, intent(in) :: n
+        integer, intent(out) :: v(n)
+        v = 0
+    end subroutine
+    integer function cc1_arr_fn(v) result(res)
+        integer, intent(inout) :: v(:)
+        v = v + 1
+        res = v(1)
+    end function
+end subroutine
+
+! An associate name whose selector is an expression rather than a variable is
+! not definable (F2018 11.1.3.3) and cannot be associated with a defining
+! array dummy argument or passed-object dummy argument.
+module cc1_expr_assoc_definable_m
+    implicit none
+    type :: cc1_ea_t
+        integer :: k = 0
+    contains
+        procedure :: bump => cc1_ea_t_bump
+    end type
+contains
+    subroutine cc1_ea_t_bump(self)
+        class(cc1_ea_t), intent(inout) :: self
+        self%k = self%k + 1
+    end subroutine
+    function cc1_ea_make_t() result(r)
+        type(cc1_ea_t) :: r
+        r = cc1_ea_t(1)
+    end function
+    subroutine cc1_ea_bump(v)
+        integer, intent(inout) :: v(:)
+        v = v + 1
+    end subroutine
+    function cc1_ea_make_arr() result(r)
+        integer :: r(3)
+        r = [1, 2, 3]
+    end function
+    subroutine cc1_expr_assoc_definable()
+        integer :: b(3)
+        type(cc1_ea_t) :: obj, arr(2)
+        b = [1, 2, 3]
+        obj = cc1_ea_t(1)
+        arr = [cc1_ea_t(1), cc1_ea_t(2)]
+        associate (v => b)
+            call cc1_ea_bump(v)
+        end associate
+        associate (s => arr(:)%k)
+            call cc1_ea_bump(s)
+        end associate
+        associate (x => b + 1)
+            call cc1_ea_bump(x)  ! {Error} the associate name 'x' is associated with an expression, not a variable, so it cannot be the actual argument of the intent(inout) dummy argument 'v'
+            call cc1_ea_bump(x(1:2))  ! {Error} the associate name 'x' is associated with an expression, not a variable, so it cannot be the actual argument of the intent(inout) dummy argument 'v'
+        end associate
+        associate (y => (b))
+            call cc1_ea_bump(y)  ! {Error} the associate name 'y' is associated with an expression, not a variable, so it cannot be the actual argument of the intent(inout) dummy argument 'v'
+            associate (z => y)
+                call cc1_ea_bump(z)  ! {Error} the associate name 'z' is associated with an expression, not a variable, so it cannot be the actual argument of the intent(inout) dummy argument 'v'
+            end associate
+        end associate
+        associate (w => cc1_ea_make_arr())
+            call cc1_ea_bump(w)  ! {Error} the associate name 'w' is associated with an expression, not a variable, so it cannot be the actual argument of the intent(inout) dummy argument 'v'
+        end associate
+        associate (o => (obj))
+            call o%bump()  ! {Error} the associate name 'o' is associated with an expression, not a variable, so it cannot be the passed object of a type-bound call with an intent(inout) passed-object dummy argument
+        end associate
+        associate (o2 => cc1_ea_make_t())
+            call o2%bump()  ! {Error} the associate name 'o2' is associated with an expression, not a variable, so it cannot be the passed object of a type-bound call with an intent(inout) passed-object dummy argument
+        end associate
+    end subroutine
+    subroutine cc1_definable_pointer_and_complex_parts(hp)
+        type :: cc1_dpc_holder_t
+            integer, pointer :: ip(:) => null()
+            complex, pointer :: zp(:) => null()
+        end type
+        type(cc1_dpc_holder_t), intent(in) :: hp
+        type(cc1_dpc_holder_t) :: h
+        integer, target :: a(3)
+        complex, target :: z(3)
+        integer :: idx(2)
+        a = [1, 2, 3]
+        z = [(1.0, 2.0), (3.0, 4.0), (5.0, 6.0)]
+        idx = [1, 3]
+        h%ip => a
+        h%zp => z
+        ! A pointer component target is definable even through an intent(in)
+        ! base or an expression associate name, including complex parts.
+        call cc1_dpc_real_inout(hp%zp%re)
+        associate (eh => (h))
+            associate (q => eh%ip)
+                call cc1_ea_bump(q)
+            end associate
+            call cc1_dpc_real_inout(eh%zp%re)
+        end associate
+        ! A complex part of a vector-subscripted array section is not definable.
+        call cc1_dpc_real_inout(z(idx)%re)  ! {Error} an array section with a vector subscript is not definable, so it cannot be the actual argument of the intent(inout) dummy argument 'v'
+    contains
+        subroutine cc1_dpc_real_inout(v)
+            real, intent(inout) :: v(:)
+            v = v + 1.0
+        end subroutine
+    end subroutine
+end module
