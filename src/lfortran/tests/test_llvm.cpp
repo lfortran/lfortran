@@ -13088,3 +13088,54 @@ end subroutine
         CHECK(r.result.i32 == 4);
     }
 }
+
+TEST_CASE("pass_array_by_data specializes calls with required contiguous pointers") {
+    const std::string source = R"(
+module m_contig_ptr_by_data
+    implicit none
+contains
+    integer function sum_a(a)
+        integer, intent(in) :: a(:)
+        integer :: i
+        sum_a = 0
+        do i = 1, size(a)
+            sum_a = sum_a + a(i)
+        end do
+    end function
+
+    integer function call_contig(x)
+        integer, target, intent(in) :: x(4)
+        integer, pointer, contiguous :: p(:)
+        p => x
+        call_contig = sum_a(p)
+    end function
+
+    integer function call_noncontig(x)
+        integer, target, intent(in) :: x(4)
+        integer, pointer :: p(:)
+        p => x(1:4:2)
+        call_noncontig = sum_a(p)
+    end function
+end module
+)";
+    CompilerOptions cu;
+    cu.po.runtime_library_dir = LCompilers::LFortran::get_runtime_library_dir();
+    FortranEvaluator e(cu);
+    LCompilers::LocationManager lm;
+    LCompilers::LocationManager::FileLocations fl;
+    fl.in_filename = "contig_ptr_by_data.f90";
+    lm.files.push_back(fl);
+    lm.file_ends.push_back(source.size());
+    LCompilers::PassManager lpm;
+    lpm.use_default_passes();
+    LCompilers::diag::Diagnostics diagnostics;
+    auto llvm_res = e.get_llvm(source, lm, lpm, diagnostics);
+    REQUIRE(llvm_res.ok);
+    const std::string &ir = llvm_res.result;
+    // The contiguous pointer call dispatches to the raw-pointer clone.
+    CHECK(ir.find("call i32 @__module_m_contig_ptr_by_data_sum_a_integer____0(")
+        != std::string::npos);
+    // The non-contiguous pointer call keeps the descriptor entry point.
+    CHECK(ir.find("call i32 @__module_m_contig_ptr_by_data_sum_a(")
+        != std::string::npos);
+}
