@@ -3752,6 +3752,13 @@ class ASRToLLVMVisitor;
             // call_struct_finalize_fn if the i1 `cond` is true.
             void call_struct_finalize_fn_if(llvm::Value* cond, llvm::Value* ptr,
                 ASR::ttype_t* ty, ASR::Struct_t* struct_sym);
+
+            // Finalize an allocated derived-type array descriptor's elements
+            // (calling FINAL procedures when `finalize_dest` is true), free
+            // nested allocatable members, and free `data`.
+            void destroy_allocated_struct_array_data(llvm::Value* desc,
+                llvm::Value* data, ASR::ttype_t* arr_ty,
+                ASR::Struct_t* struct_sym, llvm::Value* finalize_dest);
     };
 
     class LLVMTuple {

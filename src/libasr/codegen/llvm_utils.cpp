@@ -4355,7 +4355,7 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
                     } else {
                         dest = ensure_array_descriptor_on_heap(src_expr, alloc_type->m_type, llvm_type, dest);
                         deepcopy(src_expr, src, dest,
-                                alloc_type->m_type, ASRUtils::type_get_past_allocatable(asr_dest_type),
+                                ASRUtils::type_get_past_allocatable(asr_dest_type), alloc_type->m_type,
                                 module, false, finalize_dest);
                     }
                 } else if(ASRUtils::is_string_only(alloc_type->m_type)){ //non-primitive type (vector)
@@ -11263,8 +11263,9 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
 
             bool is_upoly = ASRUtils::is_unlimited_polymorphic_type(struct_sym);
 
-            if (ASRUtils::is_allocatable(src_expr) && !is_upoly
-                    && !(is_src_class || is_dest_class)) {
+            bool reallocates_elements = ASRUtils::is_allocatable(src_expr) && !is_upoly
+                && !(is_src_class || is_dest_class);
+            if (reallocates_elements) {
                 // Check if src_data is not null before realloc operations
                 // (For upoly and class arrays, reallocation is handled in
                 // their dedicated deepcopy blocks below)
@@ -11274,11 +11275,13 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
                     uint64_t data_type_size = data_layout.getTypeAllocSize(llvm_data_type);
                     llvm::Value* total_memory = builder->CreateMul(num_elements,
                         llvm::ConstantInt::get(context, llvm::APInt(index_bit_width, data_type_size)));
-                    // Finalize nested allocatable members of old dest elements
-                    // before freeing the data buffer, to avoid leaking them.
-                    finalizer_instnace.finalize_before_deallocate(
-                        dest, src_ty, struct_sym, false);
-                    llvm_utils->lfortran_free(dest_data);
+                    // Finalize the old array and its nested allocatable members
+                    // before freeing the data buffer, not its freshly allocated replacement.
+                    ASR::ttype_t* arr_ty = ASRUtils::type_get_past_allocatable_pointer(src_ty);
+                    llvm_utils->create_if_else(builder->CreateIsNotNull(dest_data), [&]() {
+                        destroy_allocated_struct_array_data(
+                            dest, dest_data, arr_ty, struct_sym, finalize_dest);
+                    }, [](){});
                     llvm_utils->arr_api->reset_is_allocated_flag(llvm_array_type, dest, llvm_data_type);
                     llvm::Value* reloaded_dest_data = llvm_utils->CreateLoad2(llvm_data_type->getPointerTo(),
                                             llvm_utils->arr_api->get_pointer_to_data(llvm_array_type, dest));
@@ -11462,6 +11465,9 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
                         allocate_struct_array_members(
                             struct_sym, dest_elem_ptr, elem_type, false);
                     }
+                    llvm::Value* elem_finalize_dest = reallocates_elements
+                        ? llvm::ConstantInt::getFalse(context)
+                        : finalize_dest;
                     if (!is_src_class && !is_dest_class) {
                         // Call the type's copy function instead of expanding
                         // the element copy inline: inline expansion follows
@@ -11471,15 +11477,15 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
                         builder->CreateCall(fnTy, copy_fn, {
                             builder->CreateBitCast(src_elem_ptr, llvm_utils->i8_ptr),
                             builder->CreateBitCast(dest_elem_ptr, llvm_utils->i8_ptr),
-                            finalize_dest});
+                            elem_finalize_dest});
                     } else {
                         // Mixed class/type copy: expand inline. This
                         // terminates, because nested array components are
                         // copied by calling a copy function (the branch
                         // above, or through the vtable for class elements).
                         llvm_utils->deepcopy(src_expr, src_elem_ptr, dest_elem_ptr,
-                            elem_type, ASRUtils::extract_type(dest_ty), module,
-                            false, finalize_dest);
+                            ASRUtils::extract_type(dest_ty), elem_type, module,
+                            false, elem_finalize_dest);
                     }
                 }
 
@@ -11889,7 +11895,19 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
                                         llvm::Value* data_not_null = builder->CreateICmpNE(
                                             dest_data, llvm::ConstantPointerNull::get(llvm_data_type->getPointerTo()));
                                         llvm_utils->create_if_else(data_not_null, [&]() {
-                                            llvm_utils->lfortran_free(dest_data);
+                                            if (ASR::is_a<ASR::StructType_t>(
+                                                    *ASRUtils::extract_type(member_type))) {
+                                                auto* member_struct = ASR::down_cast<ASR::Struct_t>(
+                                                    ASRUtils::symbol_get_past_external(
+                                                        ASR::down_cast<ASR::Variable_t>(mem_sym)->m_type_declaration));
+                                                ASR::ttype_t* member_arr_ty =
+                                                    ASRUtils::type_get_past_allocatable_pointer(member_type);
+                                                destroy_allocated_struct_array_data(
+                                                    dest_descr, dest_data, member_arr_ty,
+                                                    member_struct, finalize_dest);
+                                            } else {
+                                                llvm_utils->lfortran_free(dest_data);
+                                            }
                                         }, [](){});
                                         llvm_utils->arr_api->reset_is_allocated_flag(llvm_array_type, dest_descr, llvm_data_type);
                                     }
@@ -11928,6 +11946,40 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
         }
 
     }
+    void LLVMStruct::destroy_allocated_struct_array_data(llvm::Value* desc,
+            llvm::Value* data, ASR::ttype_t* arr_ty, ASR::Struct_t* struct_sym,
+            llvm::Value* finalize_dest) {
+        ASR::ttype_t* elem_ty = ASRUtils::extract_type(arr_ty);
+        auto finalize_components = [&]() {
+            finalizer_instnace.finalize_before_deallocate(
+                desc, arr_ty, struct_sym, false);
+        };
+        llvm::ConstantInt* finalize_dest_constant =
+            llvm::dyn_cast<llvm::ConstantInt>(finalize_dest);
+        if (ASRUtils::is_class_type(elem_ty) ||
+                !LLVMFinalize::chain_has_final_procedure(struct_sym) ||
+                (finalize_dest_constant && finalize_dest_constant->isZero())) {
+            finalize_components();
+        } else {
+            auto finalize_array = [&]() {
+                finalizer_instnace.finalize_array_before_deallocate(
+                    desc, arr_ty, struct_sym);
+            };
+            if (finalize_dest_constant && finalize_dest_constant->isOne()) {
+                finalize_array();
+            } else {
+                llvm_utils->create_if_else(finalize_dest, finalize_array,
+                    finalize_components);
+            }
+        }
+        if (!ASRUtils::non_unlimited_polymorphic_class(elem_ty)) {
+            // For non-unlimited polymorphic class arrays, finalize_before_deallocate
+            // already frees the per-element payloads, consecutive struct block, and
+            // wrapper itself; freeing `data` again would double-free.
+            llvm_utils->lfortran_free(data);
+        }
+    }
+
     void LLVMStruct::call_struct_finalize_fn_if(llvm::Value* cond, llvm::Value* ptr,
             ASR::ttype_t* ty, ASR::Struct_t* struct_sym) {
         if (ASRUtils::is_pointer(ty) ||
