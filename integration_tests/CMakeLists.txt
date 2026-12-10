@@ -2638,6 +2638,7 @@ RUN(NAME intrinsics_atan_03 LABELS gfortran llvm) # atan(y, x) parameters of rea
 RUN(NAME intrinsics_len_01 LABELS gfortran llvm)
 RUN(NAME intrinsics_len_02 LABELS gfortran llvm)
 RUN(NAME intrinsics_conjg_01 LABELS gfortran llvm)
+RUN(NAME intrinsics_tokenize_01 LABELS llvm llvm_wasm llvm_wasm_emcc) # Fortran 2023 tokenize intrinsic subroutine (#19471); gfortran does not support tokenize yet
 RUN(NAME storage_size_01 LABELS gfortran llvm) # storage_size of allocatable character
 RUN(NAME storage_size_02 LABELS gfortran llvm) # storage_size of run-time length characters
 RUN(NAME storage_size_03 LABELS gfortran llvm) # storage_size of real(10) (#17030)

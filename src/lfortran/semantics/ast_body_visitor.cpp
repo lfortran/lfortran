@@ -10790,6 +10790,76 @@ public:
     ASR::asr_t* intrinsic_subroutine_as_node(const AST::SubroutineCall_t &x, std::string var_name) {
         if (is_intrinsic_registry_subroutine(var_name)) {
             if ( ASRUtils::IntrinsicImpureSubroutineRegistry::is_intrinsic_subroutine(var_name)) {
+                if (var_name == "tokenize") {
+                    size_t total_args = x.n_args + x.n_keywords;
+                    check_intrinsic_arg_count(x.base.base.loc, total_args, 3, 4, var_name);
+                    bool has_form1_kw = false;
+                    bool has_form2_kw = false;
+                    for (size_t i = 0; i < x.n_keywords; i++) {
+                        std::string kw = to_lower(x.m_keywords[i].m_arg);
+                        if (kw == "tokens" || kw == "separator") {
+                            has_form1_kw = true;
+                        } else if (kw == "first" || kw == "last") {
+                            has_form2_kw = true;
+                        } else if (kw != "string" && kw != "set") {
+                            diag.add(Diagnostic(
+                                "unrecognized keyword argument '" + kw +
+                                "' passed to 'tokenize' intrinsic",
+                                Level::Error, Stage::Semantic, {
+                                    Label("", {x.base.base.loc})
+                                }));
+                            throw SemanticAbort();
+                        }
+                    }
+                    if (has_form1_kw && has_form2_kw) {
+                        diag.add(Diagnostic(
+                            "cannot mix 'tokens'/'separator' with 'first'/'last' "
+                            "arguments in call to 'tokenize'",
+                            Level::Error, Stage::Semantic, {
+                                Label("", {x.base.base.loc})
+                            }));
+                        throw SemanticAbort();
+                    }
+                    Vec<ASR::expr_t*> form_args;
+                    Vec<ASR::expr_t*> args;
+                    args.reserve(al, 6);
+                    for (size_t i = 0; i < 6; i++) args.push_back(al, nullptr);
+                    if (has_form2_kw) {
+                        std::vector<std::string> kw2 = {"string", "set", "first", "last"};
+                        handle_intrinsic_node_args(x, form_args, kw2, 4, 4, var_name, true);
+                        args.p[0] = form_args[0];
+                        args.p[1] = form_args[1];
+                        args.p[4] = form_args[2];
+                        args.p[5] = form_args[3];
+                    } else if (has_form1_kw || total_args == 3) {
+                        std::vector<std::string> kw1 = {"string", "set", "tokens", "separator"};
+                        handle_intrinsic_node_args(x, form_args, kw1, 3, 4, var_name, true);
+                        args.p[0] = form_args[0];
+                        args.p[1] = form_args[1];
+                        args.p[2] = form_args[2];
+                        args.p[3] = form_args[3];
+                    } else {
+                        // 4 arguments with no form-specific keywords: disambiguate by 3rd argument type.
+                        std::vector<std::string> kw1 = {"string", "set", "tokens", "separator"};
+                        handle_intrinsic_node_args(x, form_args, kw1, 4, 4, var_name, true);
+                        args.p[0] = form_args[0];
+                        args.p[1] = form_args[1];
+                        if (ASRUtils::is_integer(*ASRUtils::expr_type(form_args[2]))) {
+                            args.p[4] = form_args[2];
+                            args.p[5] = form_args[3];
+                        } else {
+                            args.p[2] = form_args[2];
+                            args.p[3] = form_args[3];
+                        }
+                    }
+                    ASRUtils::create_intrinsic_subroutine create_func =
+                        ASRUtils::IntrinsicImpureSubroutineRegistry::get_create_subroutine(var_name);
+                    tmp = create_func(al, x.base.base.loc, args, diag);
+                    if (tmp == nullptr) {
+                        throw SemanticAbort();
+                    }
+                    return tmp;
+                }
                 IntrinsicSignature signature = get_intrinsic_signature(var_name);
                 Vec<ASR::expr_t*> args;
                 bool signature_matched = false;
