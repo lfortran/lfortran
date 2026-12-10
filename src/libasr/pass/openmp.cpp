@@ -1082,6 +1082,11 @@ class InvolvedSymbolsCollector:
         std::map<std::string, ASR::omp_clauseType> private_arrays;
         // Original shared array pointers inside the outlined procedure for array reductions
         std::map<std::string, ASR::expr_t*> reduction_original_arrays;
+        // Scalar descriptor strings passed through a deferred-length pointer
+        // member of the data struct so that both data pointer and length are kept
+        std::set<std::string> descriptor_strings;
+        // Scalar descriptor strings listed in a private or firstprivate clause
+        std::map<std::string, ASR::omp_clauseType> private_strings;
         // Derived-type variables that the region receives by address and refers
         // to (shared), or copies (private or firstprivate clause), see
         // create_thread_data_module_omp
@@ -2308,6 +2313,10 @@ class ParallelRegionVisitor :
                     if (sym != c.symbols.end() && ASRUtils::is_array(sym->second.first)
                             && !is_program_pointer_array(current_scope, var_name)) {
                         c.private_arrays[var_name] = x.m_clauses[i]->type;
+                    } else if (sym != c.symbols.end()
+                            && is_descriptor_string_scalar(sym->second.first)
+                            && has_nonconstant_string_length(sym->second.first)) {
+                        c.private_strings[var_name] = x.m_clauses[i]->type;
                     }
                 }
             }
@@ -2323,6 +2332,35 @@ class ParallelRegionVisitor :
                     private_array, nullptr, ASRUtils::TYPE(ASR::make_Logical_t(al, loc, 4)), nullptr));
                 body.push_back(al, b.If(is_associated, {b.Deallocate(private_array)}, {}));
             }
+            for (auto& it: c->private_strings) {
+                ASR::expr_t* private_str = b.Var(current_scope->get_symbol(it.first));
+                ASR::expr_t* is_associated = ASRUtils::EXPR(ASR::make_PointerAssociated_t(al, loc,
+                    private_str, nullptr, ASRUtils::TYPE(ASR::make_Logical_t(al, loc, 4)), nullptr));
+                body.push_back(al, b.If(is_associated, {b.Deallocate(private_str)}, {}));
+            }
+        }
+
+        static bool is_descriptor_string_scalar(ASR::ttype_t* type) {
+            if (ASRUtils::is_array(type) || !ASRUtils::is_string_only(type)) {
+                return false;
+            }
+            ASR::String_t* str_type = ASRUtils::get_string_type(type);
+            return str_type->m_physical_type == ASR::string_physical_typeType::DescriptorString;
+        }
+
+        static bool has_nonconstant_string_length(ASR::ttype_t* type) {
+            ASR::String_t* str_type = ASRUtils::get_string_type(type);
+            return str_type->m_len_kind != ASR::string_length_kindType::ExpressionLength
+                || str_type->m_len == nullptr
+                || ASRUtils::expr_value(str_type->m_len) == nullptr;
+        }
+
+        ASR::ttype_t* descriptor_string_pointer_type(ASR::ttype_t* type) {
+            ASR::String_t* str_type = ASRUtils::get_string_type(type);
+            return ASRUtils::TYPE(ASR::make_Pointer_t(al, str_type->base.base.loc,
+                ASRUtils::TYPE(ASR::make_String_t(al, str_type->base.base.loc,
+                    str_type->m_kind, nullptr, ASR::string_length_kindType::DeferredLength,
+                    ASR::string_physical_typeType::DescriptorString))));
         }
 
         ASR::ttype_t* descriptor_pointer_type(ASR::ttype_t* type) {
@@ -2503,11 +2541,18 @@ class ParallelRegionVisitor :
                         : c->struct_references).insert(it.first);
                 }
                 // Arrays that may be non-contiguous keep their descriptor in a pointer member.
+                // Shared or non-constant-length scalar strings keep their descriptor in a
+                // deferred-length string pointer member so that both data and length are kept.
                 // Other arrays and shared/default variables use CPtr.
                 // For private variables, use original type
+                bool is_descriptor_string = is_descriptor_string_scalar(it.second.first)
+                    && (is_shared || has_nonconstant_string_length(it.second.first));
                 if (shares_descriptor) {
                     sym_type = descriptor_pointer_type(var->m_type);
                     c->descriptor_arrays.insert(it.first);
+                } else if (is_descriptor_string) {
+                    sym_type = descriptor_string_pointer_type(it.second.first);
+                    c->descriptor_strings.insert(it.first);
                 } else if (is_array || is_shared || is_struct
                         || is_non_polymorphic_struct_pointer(it.second.first)) {
                     sym_type = b.CPtr();
@@ -2621,7 +2666,8 @@ class ParallelRegionVisitor :
                     continue;
                 }
                 // Handle private non-array variables (direct value assignment)
-                if (!is_array && !is_shared && !is_non_polymorphic_struct_pointer(sym_type)) {
+                if (!is_array && !is_shared && !c->descriptor_strings.count(it.first)
+                        && !is_non_polymorphic_struct_pointer(sym_type)) {
                     body.push_back(al, copy_value(
                         b.Var(current_scope->get_symbol(it.first)),
                         ASRUtils::EXPR(ASR::make_StructInstanceMember_t(al, loc, tdata_expr,
@@ -2762,6 +2808,26 @@ class ParallelRegionVisitor :
                     ASR::expr_t* is_allocated = ASRUtils::EXPR(ASR::make_PointerAssociated_t(al, loc,
                         original_data, nullptr, ASRUtils::TYPE(ASR::make_Logical_t(al, loc, 4)), nullptr));
                     body.push_back(al, b.If(is_allocated, allocate_copy, {}));
+                } else if (c->descriptor_strings.count(it.first)) {
+                    ASR::expr_t* descriptor = ASRUtils::EXPR(ASR::make_StructInstanceMember_t(al, loc, tdata_expr,
+                        sym, ASRUtils::symbol_type(sym), nullptr));
+                    auto private_str = c->private_strings.find(it.first);
+                    if (private_str == c->private_strings.end()) {
+                        body.push_back(al, ASRUtils::STMT(ASR::make_Associate_t(al, loc,
+                            b.Var(current_scope->get_symbol(it.first)), descriptor,
+                            ASR::pointer_bounds_formType::NoPointerBounds)));
+                    } else {
+                        ASR::expr_t* copy = b.Var(current_scope->get_symbol(it.first));
+                        ASR::expr_t* str_len = ASRUtils::EXPR(ASR::make_StringLen_t(
+                            al, loc, descriptor, ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4)), nullptr));
+                        std::vector<ASR::stmt_t*> allocate_copy = {b.Allocate(copy, nullptr, 0, str_len)};
+                        if (private_str->second == ASR::omp_clauseType::OMPFirstPrivate) {
+                            allocate_copy.push_back(b.Assignment(copy, descriptor));
+                        }
+                        ASR::expr_t* is_associated = ASRUtils::EXPR(ASR::make_PointerAssociated_t(al, loc,
+                            descriptor, nullptr, ASRUtils::TYPE(ASR::make_Logical_t(al, loc, 4)), nullptr));
+                        body.push_back(al, b.If(is_associated, allocate_copy, {}));
+                    }
                 } else if (is_shared || is_non_polymorphic_struct_pointer(sym_type)) {
                     // Handle shared non-array variables and derived-type scalar
                     // pointers using CPtr approach
@@ -2908,6 +2974,12 @@ class ParallelRegionVisitor :
                         ASRUtils::EXPR(ASR::make_StructInstanceMember_t(al, loc, data_expr,
                         sym, ASRUtils::symbol_type(sym), nullptr)),
                         b.PointerToCPtr(var, ASRUtils::symbol_type(sym))));
+                } else if (c->descriptor_strings.count(it.first)) {
+                    ASR::expr_t* str_ref = b.Var(current_scope->resolve_symbol(it.first));
+                    nested_lowered_body.push_back(ASRUtils::STMT(ASR::make_Associate_t(al, loc,
+                        ASRUtils::EXPR(ASR::make_StructInstanceMember_t(al, loc, data_expr,
+                        sym, ASRUtils::symbol_type(sym), nullptr)), str_ref,
+                        ASR::pointer_bounds_formType::NoPointerBounds)));
                 } else if (is_array) {
                     // Handle arrays (existing logic)
                     ASR::expr_t* array_ref = b.Var(current_scope->resolve_symbol(it.first));
@@ -3212,7 +3284,9 @@ class ParallelRegionVisitor :
                 bool is_shared = c->variable_accessibility[it.first] == ASR::omp_clauseType::OMPShared
                     || c->passes_struct_address(it.first);
                 ASR::ttype_t* var_type = it.second.first;
-                if (is_shared && !ASRUtils::is_array(var_type) && !ASRUtils::is_pointer(var_type)) {
+                if (c->descriptor_strings.count(it.first)) {
+                    var_type = descriptor_string_pointer_type(var_type);
+                } else if (is_shared && !ASRUtils::is_array(var_type) && !ASRUtils::is_pointer(var_type)) {
                     // Declare as pointer for shared non-array, non-pointer variables
                     var_type = ASRUtils::TYPE(ASR::make_Pointer_t(al, loc, var_type));
                 }
@@ -4320,7 +4394,9 @@ class ParallelRegionVisitor :
                 ASR::ttype_t* var_type = it.second.first;
                 
                 // For task constructs, shared variables should use pointer approach similar to parallel
-                if (is_shared && !ASRUtils::is_array(var_type) && !ASRUtils::is_pointer(var_type)) {
+                if (c->descriptor_strings.count(it.first)) {
+                    var_type = descriptor_string_pointer_type(var_type);
+                } else if (is_shared && !ASRUtils::is_array(var_type) && !ASRUtils::is_pointer(var_type)) {
                     // Declare as pointer for shared non-array, non-pointer variables
                     var_type = ASRUtils::TYPE(ASR::make_Pointer_t(al, loc, var_type));
                 }
@@ -4891,7 +4967,9 @@ class ParallelRegionVisitor :
                 bool is_shared = c->variable_accessibility[it.first] == ASR::omp_clauseType::OMPShared
                     || c->passes_struct_address(it.first);
                 ASR::ttype_t* var_type = it.second.first;
-                if (is_shared && !ASRUtils::is_array(var_type) && !ASRUtils::is_pointer(var_type)) {
+                if (c->descriptor_strings.count(it.first)) {
+                    var_type = descriptor_string_pointer_type(var_type);
+                } else if (is_shared && !ASRUtils::is_array(var_type) && !ASRUtils::is_pointer(var_type)) {
                     var_type = ASRUtils::TYPE(ASR::make_Pointer_t(al, loc, var_type));
                 }
                 ASR::symbol_t* declaration = involved_type_declaration(it.second.second);
