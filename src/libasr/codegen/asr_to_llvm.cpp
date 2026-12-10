@@ -30968,59 +30968,59 @@ public:
     // `stop_code_value` is the already-evaluated integer stop code (if the
     // caller evaluated it); it is used for both the message and the exit code
     // so that a stop code with side effects (e.g. a function call) runs once.
-    void construct_stop(llvm::Value* exit_code, std::string stop_msg, ASR::expr_t* stop_code, Location /*loc*/, llvm::Value* stop_code_value=nullptr) {
-        std::string fmt {};
-        std::vector<llvm::Value*> args;
-        args.push_back(nullptr); // reserve space for fmt_str
+    void construct_stop(llvm::Value* exit_code, std::string stop_msg, ASR::expr_t* stop_code, Location /*loc*/, llvm::Value* stop_code_value=nullptr, bool print_without_code=true) {
+        if (stop_code || print_without_code) {
+            std::string fmt {};
+            std::vector<llvm::Value*> args;
+            args.push_back(nullptr); // reserve space for fmt_str
 
-        /* STOP MSG ("ERROR STOP") */
-        {
-            llvm::Value* STOP_MSG {};
-            STOP_MSG = module->getNamedGlobal(stop_msg);
-            if(!STOP_MSG) {STOP_MSG = builder->CreateGlobalString(stop_msg, stop_msg);} 
-            STOP_MSG = builder->CreateBitCast(STOP_MSG, llvm::Type::getInt8Ty(context)->getPointerTo());
-            fmt += "%s";
-            args.push_back(STOP_MSG); // Null-Terminated String
-        }
-
-        /* SPACE + STOP CODE */
-        if (stop_code && ASR::is_a<ASR::Integer_t>(*expr_type(stop_code))) {
-            if(ASRUtils::extract_kind_from_ttype_t(expr_type(stop_code)) != 4) throw LCompilersException("Kind in Stop code should be = 4");
-            fmt += " %d";
-            if (!stop_code_value) {
-                visit_expr_wrapper(stop_code, true);
-                stop_code_value = tmp; tmp = nullptr;
+            /* STOP MSG ("STOP" or "ERROR STOP") */
+            {
+                llvm::Value* STOP_MSG {};
+                STOP_MSG = module->getNamedGlobal(stop_msg);
+                if(!STOP_MSG) {STOP_MSG = builder->CreateGlobalString(stop_msg, stop_msg);}
+                STOP_MSG = builder->CreateBitCast(STOP_MSG, llvm::Type::getInt8Ty(context)->getPointerTo());
+                fmt += "%s";
+                args.push_back(STOP_MSG); // Null-Terminated String
             }
-            args.push_back(stop_code_value);
-        } else if(stop_code && ASRUtils::is_string_only(expr_type(stop_code))){
-            fmt += " %.*s";
-            visit_expr_load_wrapper(stop_code, 0);
-            llvm::Value* stop_code_str = tmp; tmp = nullptr;
-            args.push_back(llvm_utils->get_string_length(ASRUtils::get_string_type(stop_code), stop_code_str));
-            args.push_back(llvm_utils->get_string_data  (ASRUtils::get_string_type(stop_code), stop_code_str));
-        } else if (stop_code){
-            throw LCompilersException(
-                "Stop Code should be of type [String, Integer].\n"
-                "CurrentType : "+ASRUtils::type_to_str_fortran_expr(expr_type(stop_code), stop_code));
-        } else if(!stop_code){
-            // Do Nothing. Stop With No Error Message.
-        }
-        
-        /* NEWLINE */
-        {
-            llvm::Value* NEWLINE = LCompilers::create_global_string_ptr(context, *module, *builder, "\n");
-            fmt += "%s";
-            args.push_back(NEWLINE); // Null-Terminated
-        }
 
-        /* PRINT ERROR */
-        llvm::Value *fmt_ptr {};
-        fmt_ptr = module->getNamedGlobal(fmt);
-        if(!fmt_ptr) {fmt_ptr = builder->CreateGlobalString(fmt);}
-        fmt_ptr = builder->CreateBitCast(fmt_ptr, llvm::Type::getInt8Ty(context)->getPointerTo());
+            /* SPACE + STOP CODE */
+            if (stop_code && ASR::is_a<ASR::Integer_t>(*expr_type(stop_code))) {
+                if(ASRUtils::extract_kind_from_ttype_t(expr_type(stop_code)) != 4) throw LCompilersException("Kind in Stop code should be = 4");
+                fmt += " %d";
+                if (!stop_code_value) {
+                    visit_expr_wrapper(stop_code, true);
+                    stop_code_value = tmp; tmp = nullptr;
+                }
+                args.push_back(stop_code_value);
+            } else if(stop_code && ASRUtils::is_string_only(expr_type(stop_code))){
+                fmt += " %.*s";
+                visit_expr_load_wrapper(stop_code, 0);
+                llvm::Value* stop_code_str = tmp; tmp = nullptr;
+                args.push_back(llvm_utils->get_string_length(ASRUtils::get_string_type(stop_code), stop_code_str));
+                args.push_back(llvm_utils->get_string_data  (ASRUtils::get_string_type(stop_code), stop_code_str));
+            } else if (stop_code){
+                throw LCompilersException(
+                    "Stop Code should be of type [String, Integer].\n"
+                    "CurrentType : "+ASRUtils::type_to_str_fortran_expr(expr_type(stop_code), stop_code));
+            }
 
-        args[0] = fmt_ptr;
-        print_error(context, *module, *builder, args);
+            /* NEWLINE */
+            {
+                llvm::Value* NEWLINE = LCompilers::create_global_string_ptr(context, *module, *builder, "\n");
+                fmt += "%s";
+                args.push_back(NEWLINE); // Null-Terminated
+            }
+
+            /* PRINT ERROR */
+            llvm::Value *fmt_ptr {};
+            fmt_ptr = module->getNamedGlobal(fmt);
+            if(!fmt_ptr) {fmt_ptr = builder->CreateGlobalString(fmt);}
+            fmt_ptr = builder->CreateBitCast(fmt_ptr, llvm::Type::getInt8Ty(context)->getPointerTo());
+
+            args[0] = fmt_ptr;
+            print_error(context, *module, *builder, args);
+        }
 
         /* EXIT WITH CODE */
         {
@@ -31057,7 +31057,7 @@ public:
         int exit_code_int = 0;
         llvm::Value *exit_code = llvm::ConstantInt::get(context,
                 llvm::APInt(32, exit_code_int));
-        construct_stop(exit_code, "STOP", x.m_code, x.base.base.loc, stop_code_value);
+        construct_stop(exit_code, "STOP", x.m_code, x.base.base.loc, stop_code_value, false);
     }
 
     void visit_ErrorStop(const ASR::ErrorStop_t &x) {
