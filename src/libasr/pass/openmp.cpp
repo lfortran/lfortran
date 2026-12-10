@@ -2656,7 +2656,7 @@ class ParallelRegionVisitor :
                     nested_lowered_body.push_back(copy_value(
                         ASRUtils::EXPR(ASR::make_StructInstanceMember_t(al, loc, data_expr,
                         sym, ASRUtils::symbol_type(sym), nullptr)),
-                        b.Var(current_scope->get_symbol(it.first))
+                        b.Var(current_scope->resolve_symbol(it.first))
                     ));
                 }
             }
@@ -3214,7 +3214,7 @@ class ParallelRegionVisitor :
             for (size_t j = 0; j < reduction_clauses.size(); j++) {
                 for (size_t i = 0; i < reduction_clauses[j]->n_vars; i++) {
                     std::string red_var_name = ASRUtils::symbol_name(ASR::down_cast<ASR::Var_t>(reduction_clauses[j]->m_vars[i])->m_v);
-                    ASR::symbol_t* original_sym = current_scope->get_symbol(red_var_name);
+                    ASR::symbol_t* original_sym = current_scope->resolve_symbol(red_var_name);
                     LCOMPILERS_ASSERT(original_sym != nullptr);
                     ASR::expr_t* private_copy = b.Variable(current_scope, current_scope->get_unique_name(red_var_name + "_reduction"),
                         ASRUtils::type_get_past_pointer(ASRUtils::symbol_type(original_sym)), ASR::intentType::Local, nullptr, ASR::abiType::BindC);
@@ -4002,8 +4002,10 @@ class ParallelRegionVisitor :
                     std::string name = ASRUtils::symbol_name(
                         ASR::down_cast<ASR::Var_t>(c->m_vars[j])->m_v);
                     ASR::symbol_t* sym = current_scope->resolve_symbol(name);
-                    if (sym == nullptr || !ASR::is_a<ASR::Variable_t>(*sym)) continue;
-                    ASR::ttype_t* type = ASRUtils::symbol_type(sym);
+                    if (sym == nullptr) continue;
+                    ASR::symbol_t* target = ASRUtils::symbol_get_past_external(sym);
+                    if (!ASR::is_a<ASR::Variable_t>(*target)) continue;
+                    ASR::ttype_t* type = ASRUtils::symbol_type(target);
                     // Whether the variable is the original shared by the
                     // threads of an enclosing region. The region was outlined
                     // into a function, whose scope may enclose the current
@@ -4040,12 +4042,12 @@ class ParallelRegionVisitor :
                     // procedure. A variable of the main program is not: the
                     // main program runs on one thread, except in a parallel
                     // region, which was outlined into a function.
-                    ASR::symbol_t* owner = ASRUtils::get_asr_owner(sym);
+                    ASR::symbol_t* owner = ASRUtils::get_asr_owner(target);
                     while (owner != nullptr && ASR::is_a<ASR::Block_t>(*owner)) {
                         owner = ASRUtils::get_asr_owner(owner);
                     }
                     ASR::storage_typeType storage
-                        = ASR::down_cast<ASR::Variable_t>(sym)->m_storage;
+                        = ASR::down_cast<ASR::Variable_t>(target)->m_storage;
                     bool module_variable = owner != nullptr
                         && ASR::is_a<ASR::Module_t>(*owner);
                     bool saved_variable = owner != nullptr
