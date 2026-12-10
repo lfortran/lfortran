@@ -69,4 +69,7 @@ program continue_compilation_coarrays; use iso_c_binding, only: c_ptr, c_funptr;
     type(c_funptr) :: cfunptr_coarr[*]
     type(team_type) :: cteam_coarr[*]
 
+    ! the `team` argument of `team_number` must be of type team_type -> ERROR
+    print *, team_number(1)
+
 end program continue_compilation_coarrays

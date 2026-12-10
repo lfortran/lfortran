@@ -147,3 +147,9 @@ semantic error: The last upper cobound of a coarray must be `*`
    |
 34 |     allocate(acoarr2[2, 2])
    |                         ^ 
+
+semantic error: The `team` argument of `team_number` must be of type team_type
+  --> tests/errors/continue_compilation_coarrays.f90:73:26
+   |
+73 |     print *, team_number(1)
+   |                          ^ 

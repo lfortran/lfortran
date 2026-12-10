@@ -160,6 +160,7 @@ enum class IntrinsicElementalFunctions : int64_t {
     ThisImage,
     NumImages,
     GetTeam,
+    TeamNumber,
     LCoBound,
     UCoBound,
     SignFromValue,
@@ -2926,6 +2927,57 @@ namespace GetTeam {
             args.p, args.n, 0, return_type, nullptr);
     }
 } // namespace GetTeam
+
+namespace TeamNumber {
+
+    // Overloads: 0 = team_number(), 1 = team_number(team)
+    static inline void verify_args(const ASR::IntrinsicElementalFunction_t& x, diag::Diagnostics& diagnostics) {
+        ASRUtils::require_impl(x.n_args <= 1,
+            "team_number() takes at most one argument",
+            x.base.base.loc, diagnostics);
+        ASRUtils::require_impl(x.m_overload_id == static_cast<int64_t>(x.n_args),
+            "team_number() overload must match its number of arguments",
+            x.base.base.loc, diagnostics);
+        if (x.n_args == 1) {
+            ASRUtils::require_impl(is_intrinsic_team_expr(x.m_args[0]),
+                "The argument of team_number() must be of type team_type",
+                x.base.base.loc, diagnostics);
+        }
+    }
+
+    static ASR::expr_t *eval_TeamNumber(Allocator &/*al*/, const Location &/*loc*/,
+            ASR::ttype_t */*t1*/, Vec<ASR::expr_t*> &/*args*/, diag::Diagnostics& /*diag*/) {
+        // Return nullptr so that the value is not constant-folded.
+        // For coarray builds, the coarray pass replaces this with a PRIF runtime call.
+        // For non-coarray builds, the LLVM backend emits -1 (the initial team).
+        return nullptr;
+    }
+
+    static inline ASR::asr_t* create_TeamNumber(Allocator& al, const Location& loc, Vec<ASR::expr_t*>& args, diag::Diagnostics& diag) {
+        ASR::ttype_t *return_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
+        ASR::expr_t *team = nullptr;
+        for (size_t i = 0; i < args.size(); i++) {
+            if (args[i] == nullptr) continue;
+            if (!is_intrinsic_team_expr(args[i])) {
+                append_error(diag, "The `team` argument of `team_number` "
+                    "must be of type team_type", args[i]->base.loc);
+                return nullptr;
+            }
+            team = args[i];
+        }
+        ASR::expr_t *m_value = eval_TeamNumber(al, loc, return_type, args, diag);
+        if (diag.has_error()) {
+            return nullptr;
+        }
+        Vec<ASR::expr_t*> m_args; m_args.reserve(al, 1);
+        if (team != nullptr) {
+            m_args.push_back(al, team);
+        }
+        return ASR::make_IntrinsicElementalFunction_t(al, loc, static_cast<int64_t>(IntrinsicElementalFunctions::TeamNumber),
+                m_args.p, m_args.n, m_args.n, return_type, m_value);
+    }
+
+} // namespace TeamNumber
 
 namespace Sign {
 
