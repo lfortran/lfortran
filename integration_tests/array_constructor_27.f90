@@ -14,11 +14,23 @@ program array_constructor_27
     y = [(-b * i, i = 1, 2)]
     if (any(y /= [-1, -2, -3, -4, -2, -4, -6, -8])) error stop
     call check(b)
+    call check_char(reshape(['ab', 'cd', 'ef', 'gh'], [2, 2]))
 contains
     subroutine check(x)
         integer, intent(in) :: x(:, :)
-        integer :: w(4)
+        integer :: w(4), v(8), u(1, 4)
         w = [-x]
         if (any(w /= [-1, -2, -3, -4])) error stop
+        u = reshape(x, [1, 4])
+        w = [-u]
+        if (any(w /= [-1, -2, -3, -4])) error stop
+        v = [(-x * i, i = 1, 2)]
+        if (any(v /= [-1, -2, -3, -4, -2, -4, -6, -8])) error stop
+    end subroutine
+    subroutine check_char(c)
+        character(len=*), intent(in) :: c(:, :)
+        character(len=3) :: s(8)
+        s = [(c // 'x', i = 1, 2)]
+        if (any(s /= ['abx', 'cdx', 'efx', 'ghx', 'abx', 'cdx', 'efx', 'ghx'])) error stop
     end subroutine
 end program
