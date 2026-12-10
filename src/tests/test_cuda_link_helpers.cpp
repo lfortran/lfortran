@@ -142,6 +142,49 @@ TEST_CASE("CUDA toolkit headers are found next to the device compiler")
     CHECK(cuda_toolkit_include_dir("") == "");
 }
 
+TEST_CASE("CUDA toolkit library directory is found next to the device compiler")
+{
+    OwnedDirectory workdir(fs::path(cuda_link_helpers_fixture::plain_archive).parent_path(),
+        "cuda_link_helper_lib_dir");
+
+    const fs::path x64 = workdir.path / "x64_layout";
+    fs::create_directories(x64 / "bin");
+    fs::create_directories(x64 / "lib" / "x64");
+    write_file(x64 / "bin" / "nvcc", "");
+    write_file(x64 / "lib" / "x64" / "cudart_static.lib", "");
+    const std::string x64_nvcc = (x64 / "bin" / "nvcc").string();
+    CHECK(fs::equivalent(cuda_toolkit_lib_dir(x64_nvcc), x64 / "lib" / "x64"));
+    CHECK(fs::equivalent(cuda_toolkit_lib_dir(x64_nvcc + " -ccbin=cl"),
+        x64 / "lib" / "x64"));
+
+    const fs::path flat = workdir.path / "flat_layout";
+    fs::create_directories(flat / "bin");
+    fs::create_directories(flat / "lib");
+    write_file(flat / "bin" / "nvcc", "");
+    write_file(flat / "lib" / "cudart_static.lib", "");
+    CHECK(fs::equivalent(cuda_toolkit_lib_dir((flat / "bin" / "nvcc").string()),
+        flat / "lib"));
+
+    const fs::path spaced = workdir.path / "CUDA Toolkit";
+    fs::create_directories(spaced / "bin");
+    fs::create_directories(spaced / "include");
+    fs::create_directories(spaced / "lib" / "x64");
+    write_file(spaced / "bin" / "nvcc", "");
+    write_file(spaced / "include" / "cuda_runtime.h", "");
+    write_file(spaced / "lib" / "x64" / "cudart_static.lib", "");
+    const std::string quoted_nvcc = "\"" + (spaced / "bin" / "nvcc").string() + "\"";
+    CHECK(fs::equivalent(cuda_toolkit_include_dir(quoted_nvcc + " -ccbin=cl"),
+        spaced / "include"));
+    CHECK(fs::equivalent(cuda_toolkit_lib_dir(quoted_nvcc + " -ccbin=cl"),
+        spaced / "lib" / "x64"));
+
+    const fs::path missing = workdir.path / "missing";
+    fs::create_directories(missing / "bin");
+    write_file(missing / "bin" / "nvcc", "");
+    CHECK(cuda_toolkit_lib_dir((missing / "bin" / "nvcc").string()) == "");
+    CHECK(cuda_toolkit_lib_dir("") == "");
+}
+
 TEST_CASE("CUDA library resolution prefers shared libraries unless static is effective")
 {
     OwnedDirectory workdir(fs::path(cuda_link_helpers_fixture::plain_archive).parent_path(),
