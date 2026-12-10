@@ -445,6 +445,90 @@ static bool is_dummy_procedure(ASR::symbol_t* proc) {
         ASR::down_cast<ASR::symbol_t>(owner)), proc);
 }
 
+// The symbol in `scope` for `sym`, a module-scope variable referenced by code
+// moved into `scope` (for example, a copied internal procedure accessing a
+// variable of its enclosing module). Imports it through an ExternalSymbol so
+// the moved code stays self-contained at translation-unit scope. Returns
+// nullptr for any symbol that is not a module-scope variable.
+static ASR::symbol_t* import_module_variable(Allocator &al,
+        SymbolTable* scope, ASR::symbol_t* sym) {
+    if (sym == nullptr) return nullptr;
+    ASR::symbol_t* target = ASRUtils::symbol_get_past_external(sym);
+    if (!ASR::is_a<ASR::Variable_t>(*target)) {
+        return nullptr;
+    }
+    ASR::symbol_t* owner = ASRUtils::get_asr_owner(target);
+    if (owner == nullptr || !ASR::is_a<ASR::Module_t>(*owner)) {
+        return nullptr;
+    }
+    std::string name = ASRUtils::symbol_name(sym);
+    if (ASR::symbol_t* existing = scope->get_symbol(name)) {
+        if (ASRUtils::symbol_get_past_external(existing) == target) {
+            return existing;
+        }
+        name = scope->get_unique_name(name, false);
+    }
+    if (scope->resolve_symbol(name) == target) {
+        return target;
+    }
+    ASR::symbol_t* imported = nullptr;
+    if (ASR::is_a<ASR::ExternalSymbol_t>(*sym)) {
+        ASR::ExternalSymbol_t* ext = ASR::down_cast<ASR::ExternalSymbol_t>(sym);
+        imported = ASR::down_cast<ASR::symbol_t>(ASR::make_ExternalSymbol_t(
+            al, sym->base.loc, scope, s2c(al, name), ext->m_external,
+            ext->m_module_name, ext->m_scope_names, ext->n_scope_names,
+            ext->m_original_name, ext->m_access));
+    } else {
+        ASR::Module_t* mod = ASR::down_cast<ASR::Module_t>(owner);
+        imported = ASR::down_cast<ASR::symbol_t>(ASR::make_ExternalSymbol_t(
+            al, sym->base.loc, scope, s2c(al, name), target,
+            mod->m_name, nullptr, 0, ASRUtils::symbol_name(target),
+            ASR::accessType::Public));
+    }
+    scope->add_symbol(name, imported);
+    return imported;
+}
+
+static void collect_external_module_deps_from_scope(Allocator &al,
+        SymbolTable* symtab, const ASR::Module_t* self_mod, SetChar &deps) {
+    for (auto &item : symtab->get_scope()) {
+        ASR::symbol_t* sym = item.second;
+        if (ASR::is_a<ASR::ExternalSymbol_t>(*sym)) {
+            ASR::ExternalSymbol_t* ext = ASR::down_cast<ASR::ExternalSymbol_t>(sym);
+            if (ext->m_external != nullptr) {
+                ASR::Module_t* dep_mod = ASRUtils::get_sym_module(ext->m_external);
+                if (dep_mod != nullptr && dep_mod != self_mod &&
+                        std::string(dep_mod->m_name) != std::string(self_mod->m_name)) {
+                    deps.push_back(al, dep_mod->m_name);
+                }
+            }
+        } else if (ASR::is_a<ASR::Function_t>(*sym)) {
+            collect_external_module_deps_from_scope(al,
+                ASR::down_cast<ASR::Function_t>(sym)->m_symtab, self_mod, deps);
+        } else if (ASR::is_a<ASR::Block_t>(*sym)) {
+            collect_external_module_deps_from_scope(al,
+                ASR::down_cast<ASR::Block_t>(sym)->m_symtab, self_mod, deps);
+        } else if (ASR::is_a<ASR::Struct_t>(*sym)) {
+            collect_external_module_deps_from_scope(al,
+                ASR::down_cast<ASR::Struct_t>(sym)->m_symtab, self_mod, deps);
+        }
+    }
+}
+
+// Records every module referenced by ExternalSymbols inside synthetic module
+// `mod` into `mod->m_dependencies` so module codegen ordering emits those
+// modules (and their global variables/types/procedures) before `mod`.
+static void populate_external_module_dependencies(Allocator &al, ASR::Module_t* mod) {
+    SetChar deps;
+    deps.reserve(al, mod->n_dependencies + 1);
+    for (size_t i = 0; i < mod->n_dependencies; i++) {
+        deps.push_back(al, mod->m_dependencies[i]);
+    }
+    collect_external_module_deps_from_scope(al, mod->m_symtab, mod, deps);
+    mod->m_dependencies = deps.p;
+    mod->n_dependencies = deps.size();
+}
+
 // The symbol in `scope` for `proc`, a procedure referenced by code moved into
 // `scope`, e.g. a procedure actual, the source or the interface of a procedure
 // cast, or the interface of a procedure variable. A procedure without a body
@@ -548,6 +632,9 @@ class ReplaceExpression: public ASR::BaseExprReplacer<ReplaceExpression> {
             if (copies.failed) return;
             ASR::symbol_t* sym = resolve_symbol_within(current_scope, outermost_scope,
                 ASRUtils::symbol_name(x->m_v));
+            if (sym == nullptr) {
+                sym = import_module_variable(al, current_scope, x->m_v);
+            }
             if (sym == nullptr) {
                 sym = import_procedure_declaration(al, copies, current_scope, x->m_v);
                 if (copies.failed) return;
@@ -698,10 +785,13 @@ class DoConcurrentStatementVisitor : public ASR::CallReplacerOnExpressionsVisito
         T* x_copy = const_cast<T*>(&x);
         ASR::symbol_t* target = ASRUtils::symbol_get_past_external(x.m_name);
         if (ASR::is_a<ASR::Variable_t>(*target)) {
-            // A call through a procedure variable, which is declared in
-            // the visited scopes like every other variable of the region.
+            // A call through a procedure variable, which is either declared in
+            // the visited scopes or is a module-scope procedure pointer.
             ASR::symbol_t* var_sym = resolve_symbol_within(current_scope, outermost_scope,
                 ASRUtils::symbol_name(x.m_name));
+            if (var_sym == nullptr) {
+                var_sym = import_module_variable(al, current_scope, x.m_name);
+            }
             LCOMPILERS_ASSERT(var_sym != nullptr);
             x_copy->m_name = var_sym;
             if (x_copy->m_original_name) {
@@ -896,6 +986,7 @@ static ASR::symbol_t* import_struct_declaration(Allocator &al,
             }
             moved_st->m_dependencies = deps.p;
             moved_st->n_dependencies = deps.n;
+            populate_external_module_dependencies(al, ASR::down_cast<ASR::Module_t>(module));
         }
         target = copy;
         owner = ASRUtils::get_asr_owner(target);
@@ -1006,6 +1097,7 @@ static ASR::symbol_t* import_procedure_implementation(Allocator &al,
             DoConcurrentStatementVisitor moved_visitor(al, moved_fn->m_symtab, copies);
             moved_visitor.visit_Function(*moved_fn);
             if (copies.failed) return nullptr;
+            populate_external_module_dependencies(al, ASR::down_cast<ASR::Module_t>(module));
         }
         target = copy;
         owner = ASRUtils::get_asr_owner(target);
