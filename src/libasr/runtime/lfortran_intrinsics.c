@@ -1480,14 +1480,10 @@ static void format_double_fortran(char* result, double val);
 typedef long double fmt_real;
 static const bool fmt_have_extended = true;
 static inline fmt_real fmt_floor(fmt_real x) { return floorl(x); }
-static inline fmt_real fmt_ceil(fmt_real x) { return ceill(x); }
-static inline fmt_real fmt_round(fmt_real x) { return roundl(x); }
 static inline fmt_real fmt_fabs(fmt_real x) { return fabsl(x); }
+static inline fmt_real fmt_frexp(fmt_real x, int* e) { return frexpl(x, e); }
 static inline fmt_real fmt_ext_pow10(int n) { return powl(10, n); }
 static inline fmt_real fmt_ext_log10(fmt_real x) { return log10l(x); }
-static inline fmt_real fmt_ext_fma(fmt_real x, fmt_real y, fmt_real z) {
-    return fmal(x, y, z);
-}
 static inline int fmt_ext_snprintf_f(char* buf, size_t size, bool alt,
                                      int prec, fmt_real val) {
     return alt ? lf_c_snprintf(buf, size, "%#.*Lf", prec, val)
@@ -1501,14 +1497,10 @@ static inline int fmt_ext_snprintf_e(char* buf, size_t size, int prec,
 typedef double fmt_real;
 static const bool fmt_have_extended = false;
 static inline fmt_real fmt_floor(fmt_real x) { return floor(x); }
-static inline fmt_real fmt_ceil(fmt_real x) { return ceil(x); }
-static inline fmt_real fmt_round(fmt_real x) { return round(x); }
 static inline fmt_real fmt_fabs(fmt_real x) { return fabs(x); }
+static inline fmt_real fmt_frexp(fmt_real x, int* e) { return frexp(x, e); }
 static inline fmt_real fmt_ext_pow10(int n) { return pow(10, n); }
 static inline fmt_real fmt_ext_log10(fmt_real x) { return log10(x); }
-static inline fmt_real fmt_ext_fma(fmt_real x, fmt_real y, fmt_real z) {
-    return fma(x, y, z);
-}
 static inline int fmt_ext_snprintf_f(char* buf, size_t size, bool alt,
                                      int prec, fmt_real val) {
     return alt ? lf_c_snprintf(buf, size, "%#.*f", prec, val)
@@ -1526,44 +1518,15 @@ static inline fmt_real fmt_pow10(int n, bool extended) {
 
 // 10^k is exact in long double for 0 <= k <= 27 (5^27 < 2^64), but 10^-k is
 // not. For a real(10) value, scaling by 10^-k with such a k therefore divides
-// by 10^k, and dividing by 10^-k multiplies by 10^k: 0.5 divided by the
-// inexact 10^-3 is just below 500, and directed rounding then gives a wrong
-// digit.
+// by 10^k.
 static inline fmt_real fmt_mul_pow10(fmt_real val, int n, bool extended) {
     if (!extended) return (double)val * pow(10, n);
     if (n < 0 && n >= -27) return val / fmt_ext_pow10(-n);
     return val * fmt_ext_pow10(n);
 }
 
-static inline fmt_real fmt_div_pow10(fmt_real val, int n, bool extended) {
-    if (!extended) return (double)val / pow(10, n);
-    if (n < 0 && n >= -27) return val * fmt_ext_pow10(-n);
-    return val / fmt_ext_pow10(n);
-}
-
 static inline int fmt_floor_log10(fmt_real x, bool extended) {
     return extended ? (int)fmt_floor(fmt_ext_log10(x)) : (int)floor(log10((double)x));
-}
-
-// Round `hi` + `lo` to an integer, where `hi` is a rounded product and `lo`
-// its rounding error. A product that is just below or above an integer can
-// round to that integer, and only `lo` then tells which way to round it.
-static inline fmt_real fmt_floor_exact(fmt_real hi, fmt_real lo) {
-    fmt_real f = fmt_floor(hi);
-    return (f == hi && lo < 0) ? f - 1 : f;
-}
-
-static inline fmt_real fmt_ceil_exact(fmt_real hi, fmt_real lo) {
-    fmt_real c = fmt_ceil(hi);
-    return (c == hi && lo > 0) ? c + 1 : c;
-}
-
-static inline fmt_real fmt_round_exact(fmt_real hi, fmt_real lo) {
-    fmt_real f = fmt_floor(hi);
-    if (hi - f == 0.5 && lo != 0) {
-        return lo < 0 ? f : f + 1;
-    }
-    return fmt_round(hi);
 }
 
 // snprintf(buf, size, "%.*f", prec, val), or "%#.*f" if `alt`
@@ -1586,73 +1549,173 @@ static int fmt_snprintf_e(char* buf, size_t size, int prec, fmt_real val,
 static bool should_round_up_digits(const char *digits, int round_pos,
                                    char rounding_mode, bool is_negative);
 
+// The exact decimal expansion of the finite `x`: its significant digits,
+// without trailing zeros, in a string that the caller frees, and the exponent
+// `*sci_exp` with |x| = d.ddd... * 10^sci_exp. Zero gives "0" and 0.
+// A binary floating-point value m * 2^-k, m an integer, has at most k digits
+// after the decimal point, and printf, which converts exactly, prints all of
+// them when asked for as many. The edit descriptors round these digits as
+// the rounding mode requires, never an inexact scaled value or digits that
+// printf already rounded.
+static char* fmt_exact_digits(fmt_real x, bool extended, int* sci_exp) {
+    fmt_real a = fmt_fabs(x);
+    *sci_exp = 0;
+    if (a == 0) {
+        char* zero = (char*)internal_malloc(2);
+        zero[0] = '0';
+        zero[1] = '\0';
+        return zero;
+    }
+    int e;
+    // a = m * 2^e with 0.5 <= m < 1, and m * 2^bits is an integer
+    fmt_real m = fmt_frexp(a, &e);
+    int bits = 0;
+    while (m != fmt_floor(m)) {
+        m *= 2;
+        bits++;
+    }
+    int fraction_digits = bits > e ? bits - e : 0;
+    // a < 2^e has at most e * log10(2) + 1 integer digits
+    int integer_digits = e > 0 ? (int)(e * 0.30103) + 1 : 0;
+    int prec = fraction_digits + integer_digits + 1;
+    size_t size = (size_t)prec + 32;
+    char* buf = (char*)internal_malloc(size);
+    fmt_snprintf_e(buf, size, prec, a, extended);
+    char* e_pos = strchr(buf, 'e');
+    *sci_exp = atoi(e_pos + 1);
+    int n = 0;
+    for (const char* p = buf; p < e_pos; p++) {
+        if (isdigit((unsigned char)*p)) buf[n++] = *p;
+    }
+    while (n > 1 && buf[n - 1] == '0') n--;
+    buf[n] = '\0';
+    return buf;
+}
+
+// The finite `x` rounded to `sig` >= 1 significant digits under
+// `rounding_mode`: exactly `sig` digits, in a string that the caller frees,
+// and the exponent of the rounded value in `*sci_exp`. A carry moves into
+// the exponent: 9.96 rounded to two digits is "10" with the exponent 1.
+// Zero gives `sig` zeros and the exponent 0.
+static char* fmt_significant_digits(fmt_real x, bool extended, int sig,
+                                    char rounding_mode, int* sci_exp) {
+    int exponent;
+    char* exact = fmt_exact_digits(x, extended, &exponent);
+    int n = (int)strlen(exact);
+    bool round_up = should_round_up_digits(exact, sig, rounding_mode, signbit(x));
+    char* digits = (char*)internal_malloc((size_t)sig + 1);
+    for (int i = 0; i < sig; i++) digits[i] = i < n ? exact[i] : '0';
+    digits[sig] = '\0';
+    internal_free(exact);
+    if (round_up) {
+        int i = sig - 1;
+        while (i >= 0 && digits[i] == '9') digits[i--] = '0';
+        if (i >= 0) {
+            digits[i]++;
+        } else {
+            digits[0] = '1';
+            exponent++;
+        }
+    }
+    *sci_exp = exponent;
+    return digits;
+}
+
+// |x| * 10^scale rounded to `decimals` digits after the decimal point under
+// `rounding_mode` (applied to the signed `x`), as "i.f" with at least one
+// integer digit and exactly `decimals` fraction digits, in a string that the
+// caller frees.
+static char* fmt_fixed_digits(fmt_real x, bool extended, int scale,
+                              int decimals, char rounding_mode) {
+    int exponent;
+    char* exact = fmt_exact_digits(x, extended, &exponent);
+    int n = (int)strlen(exact);
+    bool zero = exact[0] == '0';
+    bool round_up = false;
+    if (!zero) {
+        exponent += scale;
+        // Digit i has the place value 10^(exponent - i), and the last digit
+        // shown that of 10^-decimals, so digit `keep` is the rounding digit.
+        int keep = exponent + 1 + decimals;
+        if (keep >= 0) {
+            round_up = should_round_up_digits(exact, keep, rounding_mode, signbit(x));
+        } else {
+            // |x| is below a tenth of the last place shown
+            round_up = (rounding_mode == 'u' && !signbit(x)) ||
+                (rounding_mode == 'd' && signbit(x));
+        }
+    }
+    int int_digits = (!zero && exponent >= 0) ? exponent + 1 : 1;
+    // buf[0] takes a carry out of the integer digits buf[1..int_digits], and
+    // buf[1 + (int_digits - 1) - p] is the digit of the place value 10^p.
+    int len = 1 + int_digits + decimals;
+    char* buf = (char*)internal_malloc((size_t)len + 1);
+    memset(buf, '0', (size_t)len);
+    for (int i = 0; i < n && !zero; i++) {
+        int pos = int_digits - (exponent - i);
+        if (pos >= len) break;
+        buf[pos] = exact[i];
+    }
+    internal_free(exact);
+    if (round_up) {
+        int i = len - 1;
+        while (buf[i] == '9') buf[i--] = '0';
+        buf[i]++;
+    }
+    char* out = (char*)internal_malloc((size_t)len + 2);
+    int k = 0;
+    for (int i = buf[0] == '0' ? 1 : 0; i <= int_digits; i++) out[k++] = buf[i];
+    out[k++] = '.';
+    for (int i = int_digits + 1; i < len; i++) out[k++] = buf[i];
+    out[k] = '\0';
+    internal_free(buf);
+    return out;
+}
+
 // The mantissa of the E editing of G editing for the nonzero `x`, with the
 // scale factor `scale` and `decimals` digits after the decimal point, and
-// its exponent in `*exp`. The digits come from a single conversion of `x`
-// rounded to the significant digits shown, so a rounding carry moves into
-// the exponent (0.99999 is 0.1000E+01, not 1.0000E+00). Returns false,
-// leaving `buf` and `*exp` unchanged, when no significant digit is shown.
+// its exponent in `*exp`. The digits are those of `x` rounded to the
+// significant digits shown, so a rounding carry moves into the exponent
+// (0.99999 is 0.1000E+01, not 1.0000E+00). Returns false, leaving `buf` and
+// `*exp` unchanged, when no significant digit is shown.
 static bool fmt_g_e_mantissa(char* buf, size_t size, fmt_real x, int scale,
                              int decimals, bool extended, int* exp,
                              char rounding_mode) {
     int sig = scale > 0 ? scale + decimals : decimals + scale;
     int needed = scale > 0 ? sig + 3 : decimals + 4;
-    if (sig < 1 || sig > 40 || (size_t)needed > size) {
+    if (sig < 1 || (size_t)needed > size) {
         return false;
     }
-    char e[64];
-    bool round_digits = rounding_mode == 'u' || rounding_mode == 'd' ||
-        rounding_mode == 'z' || rounding_mode == 'c';
-    fmt_snprintf_e(e, sizeof(e), round_digits ? 40 : sig - 1, fmt_fabs(x), extended);
-    char digits[48];
-    int n = 0;
-    const char* p = e;
-    for (; *p != '\0' && *p != 'e'; p++) {
-        if (isdigit((unsigned char)*p)) digits[n++] = *p;
-    }
-    if (*p != 'e' || (!round_digits && n != sig)) return false;
-    int exponent = atoi(p + 1) + 1 - scale;
-    if (round_digits) {
-        digits[n] = '\0';
-        if (should_round_up_digits(digits, sig, rounding_mode, signbit(x))) {
-            int i = sig - 1;
-            while (i >= 0 && digits[i] == '9') digits[i--] = '0';
-            if (i >= 0) {
-                digits[i]++;
-            } else {
-                digits[0] = '1';
-                exponent++;
-            }
-        }
-        n = sig;
-    }
+    int exponent;
+    char* digits = fmt_significant_digits(x, extended, sig, rounding_mode, &exponent);
+    exponent = exponent + 1 - scale;
     int pos = 0;
     if (x < 0) buf[pos++] = '-';
     if (scale > 0) {
         for (int i = 0; i < scale; i++) buf[pos++] = digits[i];
         buf[pos++] = '.';
-        for (int i = scale; i < n; i++) buf[pos++] = digits[i];
+        for (int i = scale; i < sig; i++) buf[pos++] = digits[i];
     } else {
         buf[pos++] = '0';
         buf[pos++] = '.';
         for (int i = 0; i < -scale; i++) buf[pos++] = '0';
-        for (int i = 0; i < n; i++) buf[pos++] = digits[i];
+        for (int i = 0; i < sig; i++) buf[pos++] = digits[i];
     }
     buf[pos] = '\0';
+    internal_free(digits);
     *exp = exponent;
     return true;
 }
 
 // The exponent s with 10^(s-1) <= r < 10^s, where r is the nonzero `x`
-// rounded to `digits` significant digits. Rounding can carry into the next
-// power of ten: 0.9999999 rounded to 5 digits is 1.0000, so s is 1, not 0.
-// No real kind has 40 significant digits, so more digits cannot carry.
-static int fmt_rounded_decimal_exponent(fmt_real x, int digits, bool extended) {
-    char buf[64];
-    if (digits > 40) digits = 40;
-    fmt_snprintf_e(buf, sizeof(buf), digits - 1, fmt_fabs(x), extended);
-    const char* e = strchr(buf, 'e');
-    return (e != NULL ? atoi(e + 1) : 0) + 1;
+// rounded to `digits` significant digits under `rounding_mode`. Rounding can
+// carry into the next power of ten: 0.9999999 rounded to 5 digits is 1.0000,
+// so s is 1, not 0.
+static int fmt_rounded_decimal_exponent(fmt_real x, int digits, bool extended,
+                                        char rounding_mode) {
+    int exponent;
+    internal_free(fmt_significant_digits(x, extended, digits, rounding_mode, &exponent));
+    return exponent + 1;
 }
 
 typedef enum {
@@ -1726,13 +1789,9 @@ static void handle_float(FloatFormatType format_type, char* format, fmt_real val
         return;
     }
 
-    val = fmt_mul_pow10(val, scale, extended);
-
     int width = 0, decimal_digits = 0;
     // signbit() keeps the minus sign of a negative zero
     bool is_negative = signbit(val);
-    fmt_real integer_part = fmt_floor(fmt_fabs(val));
-    fmt_real decimal_part = fmt_fabs(val) - integer_part;
 
     int sign_width = is_negative ? 1 : 0; // Negative sign
     bool sign_plus_exist = (use_sign_plus && !is_negative); // Positive sign
@@ -1744,45 +1803,15 @@ static void handle_float(FloatFormatType format_type, char* format, fmt_real val
         width = atoi(format + 1);
     }
 
-    fmt_real scaled = fmt_div_pow10(decimal_part, -decimal_digits, extended);
-    // For a real(10) value, `scaled` + `scaled_error` is exactly
-    // decimal_part * 10^d, so that the rounding below is that of the exact
-    // product; a real(4) or real(8) value is rounded as with double arithmetic.
-    fmt_real scaled_error = 0;
-    if (extended && decimal_digits <= 27) {
-        scaled_error = fmt_ext_fma(decimal_part, fmt_ext_pow10(decimal_digits), -scaled);
-    }
-
-    if (rounding_mode == 'u') {
-        scaled = is_negative ? fmt_floor_exact(scaled, scaled_error)
-                             : fmt_ceil_exact(scaled, scaled_error);
-    } else if (rounding_mode == 'd') {
-        scaled = is_negative ? fmt_ceil_exact(scaled, scaled_error)
-                             : fmt_floor_exact(scaled, scaled_error);
-    } else if (rounding_mode == 'z') {
-        // decimal_part is not negative
-        scaled = fmt_floor_exact(scaled, scaled_error);
-    } else {
-        // Default: round to nearest
-        scaled = fmt_round_exact(scaled, scaled_error);
-    }
-    decimal_part = fmt_mul_pow10(scaled, -decimal_digits, extended);
-
-    if (decimal_part >= 1.0) {
-        integer_part += 1.0;
-        decimal_part -= 1.0;
-    }
-
-    // The integer part of a real(10) value can have thousands of digits.
-    int integer_length = fmt_snprintf_f(NULL, 0, false, 0, integer_part, extended);
-    char* int_str = (char*)internal_malloc(integer_length + 1);
-    fmt_snprintf_f(int_str, integer_length + 1, false, 0, integer_part, extended);
-
-    int dec_length = fmt_snprintf_f(NULL, 0, false, decimal_digits, decimal_part, extended);
-    char* dec_str = (char*)internal_malloc(dec_length + 1);
-    fmt_snprintf_f(dec_str, dec_length + 1, false, decimal_digits, decimal_part, extended);
-    // removing the leading "0." from the formatted decimal part
-    memmove(dec_str, dec_str + 2, strlen(dec_str)-1);
+    // |val| * 10^scale rounded to the digits shown, as "i.f"
+    char* number = fmt_fixed_digits(val, extended, scale, decimal_digits, rounding_mode);
+    char* point = strchr(number, '.');
+    *point = '\0';
+    char* int_str = number;
+    char* dec_str = point + 1;
+    int integer_length = (int)strlen(int_str);
+    bool integer_part_zero = strcmp(int_str, "0") == 0;
+    bool decimal_part_zero = strspn(dec_str, "0") == strlen(dec_str);
 
     // Determine total length needed
     int total_length =  sign_width      + 
@@ -1792,7 +1821,7 @@ static void handle_float(FloatFormatType format_type, char* format, fmt_real val
                         sign_plus_exist ;
 
     bool drop_leading_zero = false;
-    if (integer_part == 0.0 &&
+    if (integer_part_zero &&
             ((leading_zero == LEADING_ZERO_SUPPRESS && decimal_digits > 0) ||
              (leading_zero == LEADING_ZERO_PROCESSOR_DEFINED &&
               width > 0 && total_length > width))) {
@@ -1818,9 +1847,9 @@ static void handle_float(FloatFormatType format_type, char* format, fmt_real val
     if (is_negative) {
         strcat(formatted_value, "-");
     }
-    if (integer_part == 0.0 && (drop_leading_zero ||
+    if (integer_part_zero && (drop_leading_zero ||
             (leading_zero == LEADING_ZERO_PROCESSOR_DEFINED &&
-             decimal_part != 0 && format[1] == '0'))) {
+             !decimal_part_zero && format[1] == '0'))) {
         // Omit the leading zero
     } else {
         strcat(formatted_value, int_str);
@@ -1839,8 +1868,7 @@ static void handle_float(FloatFormatType format_type, char* format, fmt_real val
         *result = append_to_string(*result, formatted_value);
     }
     internal_free(formatted_value);
-    internal_free(dec_str);
-    internal_free(int_str);
+    internal_free(number);
 }
 
 static void parse_decimal_or_en_format(char* format, int* width_digits, int* decimal_digits, int* exp_digits) {
@@ -1874,13 +1902,13 @@ NOTE: The function allocates memory for the formatted result, which is returned 
 the `result` parameter. It is the responsibility of the caller to free this memory
 using `internal_free(*result)` after it is no longer needed.
 */
-static void handle_en(char* format, fmt_real val, bool extended, int scale, char** result, char* c, bool is_signed_plus) {
+static void handle_en(char* format, fmt_real val, bool extended, int scale, char** result, char* c, bool is_signed_plus, char rounding_mode) {
     int width, decimal_digits, exp_digits;
     parse_decimal_or_en_format(format, &width, &decimal_digits, &exp_digits);
 
     // Default fallback if 0
     bool is_g0_like = (width == 0 && decimal_digits == 0 && exp_digits == 0);
-    if (decimal_digits <= 0) decimal_digits = 9;
+    if (!is_g0_like && decimal_digits <= 0) decimal_digits = 9;
     
     // Store original exp_digits to know if Ee was explicitly specified
     int original_exp_digits = exp_digits;
@@ -1929,47 +1957,44 @@ static void handle_en(char* format, fmt_real val, bool extended, int scale, char
             }
         }
         return;
-    } else if (is_g0_like) {
-        // For EN0.0E0, always use engineering notation: scale exponent to multiple of 3
-        int exponent = 0;
-        fmt_real scaled_val = val;
-        if (abs_val != 0.0) {
-            exponent = fmt_floor_log10(abs_val, extended);
-            int remainder = exponent % 3;
-            if (remainder < 0) remainder += 3;
-            exponent -= remainder;
-            scaled_val = fmt_div_pow10(val, exponent, extended);
-        }
+    }
 
-        // For EN0.0E0, format with 0 decimal digits but keep the decimal point
-        char val_str[128];
-        fmt_snprintf_f(val_str, sizeof(val_str), true, 0, scaled_val, extended);
-        if (fabs(lf_c_atof(val_str)) >= 1000.0) {
-            exponent += 3;
-            scaled_val = fmt_div_pow10(val, exponent, extended);
-            fmt_snprintf_f(val_str, sizeof(val_str), true, 0, scaled_val, extended);
-        }
+    // The exponent is a multiple of three, and one to three digits come
+    // before the decimal point. A rounding carry can reach the next power
+    // of ten, whose digits are all zeros: 999.96 is 1.00E+03 in EN8.2,
+    // and 999.5 under RC/RU is 1.E+3 in EN0.0E0.
+    int exponent = 0;
+    int before = 1;
+    char* digits = NULL;
+    if (abs_val != 0.0) {
+        int sci_exp;
+        internal_free(fmt_exact_digits(val, extended, &sci_exp));
+        int remainder = sci_exp % 3;
+        if (remainder < 0) remainder += 3;
+        digits = fmt_significant_digits(val, extended, remainder + 1 + decimal_digits,
+            rounding_mode, &sci_exp);
+        remainder = sci_exp % 3;
+        if (remainder < 0) remainder += 3;
+        exponent = sci_exp - remainder;
+        before = remainder + 1;
+    }
+
+    char val_str[128];
+    int n = 0;
+    int n_digits = digits != NULL ? (int)strlen(digits) : 0;
+    if (signbit(val)) val_str[n++] = '-';
+    for (int i = 0; i < before + decimal_digits && n < (int)sizeof(val_str) - 2; i++) {
+        if (i == before) val_str[n++] = '.';
+        val_str[n++] = i < n_digits ? digits[i] : '0';
+    }
+    if (decimal_digits == 0) val_str[n++] = '.';
+    val_str[n] = '\0';
+    internal_free(digits);
+
+    if (is_g0_like) {
         snprintf(formatted_value, sizeof(formatted_value),
                 "%s%s%+d", val_str, c, exponent);  // no padding, plain exponent
     } else {
-        int exponent = 0;
-        fmt_real scaled_val = val;
-        if (abs_val != 0.0) {
-            exponent = fmt_floor_log10(abs_val, extended);
-            int remainder = exponent % 3;
-            if (remainder < 0) remainder += 3;
-            exponent -= remainder;
-            scaled_val = fmt_div_pow10(val, exponent, extended);
-        }
-        
-        char val_str[128];
-        fmt_snprintf_f(val_str, sizeof(val_str), false, decimal_digits, scaled_val, extended);
-        if (fabs(lf_c_atof(val_str)) >= 1000.0) {
-            exponent += 3;
-            scaled_val = fmt_div_pow10(val, exponent, extended);
-            fmt_snprintf_f(val_str, sizeof(val_str), false, decimal_digits, scaled_val, extended);
-        }
-
         // Adjust exp_digits dynamically if no explicit Ee was given
         if (original_exp_digits <= 0) {
             int abs_exp = (exponent < 0 ? -exponent : exponent);
@@ -2033,6 +2058,11 @@ static void handle_en(char* format, fmt_real val, bool extended, int scale, char
     internal_free(final_result);
 }
 
+// Whether the value whose exact digits are `digits` (any '.' is skipped)
+// rounds away from zero when the digits from `round_pos` on are dropped:
+// RU and RD by the sign, RZ never, RC ('c') to the nearest value with ties
+// away from zero, and RN, RP and the default mode ('n') to the nearest value
+// with ties to the even digit, as with gfortran.
 static bool should_round_up_digits(const char *digits, int round_pos,
                                    char rounding_mode, bool is_negative) {
     int len = (int)strlen(digits);
@@ -2041,7 +2071,7 @@ static bool should_round_up_digits(const char *digits, int round_pos,
     }
     bool has_nonzero = false;
     for (int i = round_pos; i < len; i++) {
-        if (digits[i] != '0') {
+        if (digits[i] != '0' && digits[i] != '.') {
             has_nonzero = true;
             break;
         }
@@ -2058,63 +2088,20 @@ static bool should_round_up_digits(const char *digits, int round_pos,
     if (rounding_mode == 'z') {
         return false;
     }
-    return digits[round_pos] >= '5';
-}
-
-static char* fmt_g_fixed(fmt_real x, int decimals, bool extended,
-                         char rounding_mode) {
-    bool round_digits = rounding_mode == 'u' || rounding_mode == 'd' ||
-        rounding_mode == 'z' || rounding_mode == 'c';
-    int conversion_decimals = decimals;
-    if (round_digits) {
-        // A nonzero value selected for G's fixed form is at least 0.05 in
-        // magnitude. At most mantissa_bits + 4 fractional decimal digits
-        // therefore give its exact binary value, retaining every sticky digit.
-        int exact_decimals = (extended ? LDBL_MANT_DIG : DBL_MANT_DIG) + 4;
-        if (conversion_decimals < exact_decimals) conversion_decimals = exact_decimals;
+    if (digits[round_pos] != '5') {
+        return digits[round_pos] > '5';
     }
-    int len = fmt_snprintf_f(NULL, 0, true, conversion_decimals, fmt_fabs(x), extended);
-    char* number = (char*)internal_malloc(len + 2);
-    fmt_snprintf_f(number, len + 1, true, conversion_decimals, fmt_fabs(x), extended);
-    if (round_digits && conversion_decimals > decimals) {
-        int end = (int)(strchr(number, '.') - number) + 1 + decimals;
-        bool round_up = should_round_up_digits(number, end, rounding_mode, signbit(x));
-        number[end] = '\0';
-        if (round_up) {
-            int i = end - 1;
-            while (i >= 0) {
-                if (number[i] == '.') {
-                    i--;
-                } else if (number[i] == '9') {
-                    number[i--] = '0';
-                } else {
-                    number[i]++;
-                    break;
-                }
-            }
-            if (i < 0) {
-                memmove(number + 1, number, strlen(number) + 1);
-                number[0] = '1';
-            }
+    for (int i = round_pos + 1; i < len; i++) {
+        if (digits[i] != '0' && digits[i] != '.') {
+            return true;
         }
     }
-    return number;
-}
-
-static int fmt_directed_decimal_exponent(fmt_real x, int digits, bool extended,
-                                         char rounding_mode) {
-    char buf[64];
-    fmt_snprintf_e(buf, sizeof(buf), 40, fmt_fabs(x), extended);
-    char* e = strchr(buf, 'e');
-    int exponent = atoi(e + 1) + 1;
-    *e = '\0';
-    memmove(buf + 1, buf + 2, strlen(buf + 2) + 1);
-    if (should_round_up_digits(buf, digits, rounding_mode, signbit(x))) {
-        int i = 0;
-        while (i < digits && buf[i] == '9') i++;
-        if (i == digits) exponent++;
+    if (rounding_mode == 'c') {
+        return true;
     }
-    return exponent;
+    int i = round_pos - 1;
+    while (i >= 0 && digits[i] == '.') i--;
+    return i >= 0 && (digits[i] - '0') % 2 == 1;
 }
 
 /* Fortran E/ES/EN/D/F/G editing of a binary128 value.
@@ -2219,6 +2206,11 @@ static void f128_load(const lf_float128 *v, f128_dec *o, int nkeep) {
  * digits are a short exact prefix that would otherwise be padded with zeros. */
 static bool f128_remainder_rounds(const f128_dec *o, int keep, char rounding_mode) {
     if (keep < o->nd) {
+        /* A remainder past the stored digits breaks a tie. */
+        if (o->sticky && keep == o->nd - 1 && o->digits[keep] == '5' &&
+                (rounding_mode == 'n' || rounding_mode == 'c')) {
+            return true;
+        }
         return should_round_up_digits(o->digits, keep, rounding_mode, o->negative);
     }
     if (!o->sticky) {
@@ -2558,7 +2550,7 @@ static void handle_f128_decimal(char *format, lf_float128 val, int scale, char *
 }
 
 static void handle_f128_en(char *format, lf_float128 val, char **result,
-                           const char *letter, int plus) {
+                           const char *letter, int plus, char rounding_mode) {
     f128_dec o = {0};
     int width = 0;
     int d = 0;
@@ -2608,7 +2600,7 @@ static void handle_f128_en(char *format, lf_float128 val, char **result,
         }
         expv = o.sci_exp - rem;
         before = o.sci_exp - expv + 1;
-        f128_round_sig(&o, before + d, 'n');
+        f128_round_sig(&o, before + d, rounding_mode);
         if (!o.zero) {
             rem = o.sci_exp % 3;
             if (rem < 0) {
@@ -2617,13 +2609,13 @@ static void handle_f128_en(char *format, lf_float128 val, char **result,
             expv = o.sci_exp - rem;
             before = o.sci_exp - expv + 1;
             if (o.nd < before + d) {
-                f128_round_sig(&o, before + d, 'n');
+                f128_round_sig(&o, before + d, rounding_mode);
             }
         }
     } else {
         before = 1;
         expv = 0;
-        f128_round_sig(&o, before + d, 'n');
+        f128_round_sig(&o, before + d, rounding_mode);
     }
     if (exp_digits > 0) {
         expw = exp_digits;
@@ -3026,62 +3018,34 @@ static void handle_decimal(char* format, fmt_real val, bool extended, int scale,
     // width = 10, digits = 2
 
     #define MAX_SIZE 512
-    // The significant digits of |val| and its decimal exponent are taken from
-    // the scientific notation. The exponent is then that of the printed
-    // digits: log10 of a value just below a power of ten, such as
-    // 999999999999999.0, rounds up to that power and gives one too many.
-    char val_str[MAX_SIZE] = "";
-    int decimal_exponent = 0;
-    if (val != 0.0) {
-        char sci_str[MAX_SIZE + 16];
-        fmt_snprintf_e(sci_str, sizeof(sci_str), MAX_SIZE - 4, fmt_fabs(val), extended);
-        // sci_str = "1.12300001280000000000...e+10"
-        char* e_pos = strchr(sci_str, 'e');
-        decimal_exponent = atoi(e_pos + 1);
-        *e_pos = '\0';
-        val_str[0] = sci_str[0];
-        strcpy(val_str + 1, sci_str + 2);
-        int i = (int)strlen(val_str) - 1;
-        while (i > 0 && val_str[i] == '0') {
-            val_str[i] = '\0';
-            i--;
-        }
-    }
-    // val_str = "1123000128", decimal_exponent = 10
-    int integer_length = (fmt_fabs(val) >= 1.0) ? decimal_exponent + 1 : 1;
-    // integer_length = 11
     bool is_s_format = false;
     if (tolower(format[1]) == 's') {
         is_s_format = true;
         scale = 1;
     }
+    // The significant digits shown, rounded from the exact value of |val|
+    // under the rounding mode, and their decimal exponent. A rounding carry
+    // moves into the exponent before it is formatted: 9.96E+99 in ES8.1 is
+    // 1.0+100.
+    char val_str[MAX_SIZE] = "";
+    int decimal_exponent = 0;
+    int integer_length = 1;
     int exponent_value = 0;
     if (val == 0.0) {
-        exponent_value = 0;
         memset(val_str, '0', digits + scale + 1); // +1 in case scale=0
         val_str[digits + scale] = '\0';
-        integer_length = 1;
     } else {
+        int sig = scale > 0 ? digits + 1 : digits + scale;
+        if (sig < 1) sig = 1;
+        if (sig > MAX_SIZE - 8) sig = MAX_SIZE - 8;
+        char* rounded = fmt_significant_digits(val, extended, sig, rounding_mode,
+            &decimal_exponent);
+        memcpy(val_str, rounded, (size_t)sig + 1);
+        internal_free(rounded);
+        if (decimal_exponent >= 0) integer_length = decimal_exponent + 1;
         exponent_value = decimal_exponent + 1 - scale;
     }
-
-    // For ES format with 0 decimal places, we need to round properly
-    // and adjust the exponent if rounding causes overflow
-    if (is_s_format && digits == 0 && val != 0.0) {
-        // Calculate the mantissa for ES format (scale = 1)
-        fmt_real abs_val = fmt_fabs(val);
-        fmt_real mantissa = fmt_div_pow10(abs_val, exponent_value, extended);
-        // Round to nearest integer
-        fmt_real rounded_mantissa = fmt_round(mantissa);
-        // If rounding causes mantissa >= 10, adjust exponent
-        if (rounded_mantissa >= 10.0) {
-            exponent_value++;
-            rounded_mantissa = 1.0;
-        }
-        // Reconstruct val_str with the rounded mantissa (unsigned)
-        sprintf(val_str, "%d", (int)rounded_mantissa);
-        integer_length = (int)strlen(val_str);
-    }
+    // val_str = "112", decimal_exponent = 10, exponent_value = 11
 
     int exp = 2;
     if (exp_digits > 0) {
@@ -3131,7 +3095,6 @@ static void handle_decimal(char* format, fmt_real val, bool extended, int scale,
     int val_str_len = (int)strlen(val_str);
     int zeroes_needed = digits - (val_str_len - integer_length);
     if (zeroes_needed < 0) zeroes_needed = 0;
-    // Keep one byte free for a carry digit inserted by rounding.
     if (zeroes_needed > MAX_SIZE - val_str_len - 2) zeroes_needed = MAX_SIZE - val_str_len - 2;
 
     for(int i = 0; i < zeroes_needed && val_str_len + i < MAX_SIZE - 1; i++) {
@@ -3157,51 +3120,15 @@ static void handle_decimal(char* format, fmt_real val, bool extended, int scale,
         strcat(formatted_value, "+");
     }
 
-    bool rounding_carry = false;
     if (scale <= 0) {
         strcat(formatted_value, "0.");
         for (int k = 0; k < (scale < 0 ? -scale : scale); k++) {
             strcat(formatted_value, "0");
         }
-        // val_str holds every significant digit of the exact value, so the
-        // rounding mode sees all of them, not only the first 15.
-        if (digits + scale < strlen(val_str) && val != 0) {
-            int round_pos = digits + scale;
-            if (should_round_up_digits(val_str, round_pos, rounding_mode, is_negative)) {
-                int carry = 1;
-                for (int k = round_pos - 1; k >= 0 && carry; k--) {
-                    int d = (val_str[k] - '0') + carry;
-                    val_str[k] = (d % 10) + '0';
-                    carry = d / 10;
-                }
-                if (carry) {
-                    rounding_carry = true;
-                    memmove(val_str + 1, val_str, strlen(val_str)+1);
-                    val_str[0] = '1';
-                }
-            }
-            val_str[digits + scale] = '\0';
+        if (digits + scale > 0) {
+            strncat(formatted_value, val_str, digits + scale);
         }
-        strncat(formatted_value, val_str, digits);
     } else {
-        if (digits + scale < strlen(val_str)) {
-            int round_pos = digits + scale;
-            if (should_round_up_digits(val_str, round_pos, rounding_mode, is_negative)) {
-                int carry = 1;
-                for (int k = round_pos - 1; k >= 0 && carry; k--) {
-                    int d = (val_str[k] - '0') + carry;
-                    val_str[k] = (d % 10) + '0';
-                    carry = d / 10;
-                }
-                if (carry) {
-                    rounding_carry = true;
-                    memmove(val_str + 1, val_str, strlen(val_str)+1);
-                    val_str[0] = '1';
-                }
-            }
-            val_str[round_pos] = '\0';
-        }
-        
         char* temp = substring(val_str, 0, scale);
         strcat(formatted_value, temp);
         strcat(formatted_value, ".");
@@ -3212,43 +3139,6 @@ static void handle_decimal(char* format, fmt_real val, bool extended, int scale,
         internal_free(temp);
     }
 
-    // Adjust exponent when rounding caused a carry in the mantissa
-    if (rounding_carry) {
-        exponent_value++;
-        if (width_digits == 0) {
-            sprintf(exponent, "%+02d", exponent_value);
-        } else {
-            int exp_width = exp + 1;
-            if (exp_width > 10) exp_width = 10;
-            if (exp_width < 1) exp_width = 1;
-            int len = snprintf(exponent, sizeof(exponent), "%+0*d", exp_width, exponent_value);
-            if (len < 0 || len >= (int)sizeof(exponent)) {
-                goto overflow;
-            }
-        }
-        // Recalculate spaces if exponent length changed
-        int new_exp_length = (int)strlen(exponent);
-        if (new_exp_length != exp_length) {
-            int space_diff = exp_length - new_exp_length;
-            // Rebuild formatted_value with adjusted spacing
-            formatted_value[0] = '\0';
-            int new_spaces = spaces + space_diff;
-            for (int i = 0; i < new_spaces; i++) {
-                strcat(formatted_value, " ");
-            }
-            if (sign_width == 1) {
-                strcat(formatted_value, "-");
-            } else if (sign_plus_exist) {
-                strcat(formatted_value, "+");
-            }
-            strcat(formatted_value, "0.");
-            for (int k = 0; k < (scale < 0 ? -scale : scale); k++) {
-                strcat(formatted_value, "0");
-            }
-            strncat(formatted_value, val_str, digits);
-            exp_length = new_exp_length;
-        }
-    }
     // Without Ee the exponent has at most three digits; only a real(10)
     // value can need more, and then it does not fit the field. A rounding
     // carry can bring the exponent back to three digits, as in 0.1000-999,
@@ -6472,13 +6362,8 @@ LFORTRAN_API char* _lcompilers_string_format_fortran(lfortran_allocator_t* al, c
                         int rounded_exp = 0;
                         if (real_val != 0.0 && isfinite(real_val)) {
                             rounded_exp = precision > 0
-                                ? fmt_rounded_decimal_exponent(real_val, precision, extended)
+                                ? fmt_rounded_decimal_exponent(real_val, precision, extended, rounding_mode)
                                 : fmt_floor_log10(fmt_fabs(real_val), extended) + 1;
-                            if (leading_zero != LEADING_ZERO_PROCESSOR_DEFINED &&
-                                    precision > 0 && rounding_mode != 'n') {
-                                rounded_exp = fmt_directed_decimal_exponent(
-                                    real_val, precision, extended, rounding_mode);
-                            }
                         }
                         if (leading_zero != LEADING_ZERO_PROCESSOR_DEFINED && has_dot &&
                                 isfinite(real_val) && (real_val == 0.0 ||
@@ -6494,7 +6379,7 @@ LFORTRAN_API char* _lcompilers_string_format_fortran(lfortran_allocator_t* al, c
                             } else {
                                 int k = real_val == 0.0 ? 1 : rounded_exp;
                                 int decimals = precision > k ? precision - k : 0;
-                                char* number = fmt_g_fixed(real_val, decimals, extended, rounding_mode);
+                                char* number = fmt_fixed_digits(real_val, extended, 0, decimals, rounding_mode);
                                 if (leading_zero == LEADING_ZERO_SUPPRESS) suppress_leading_zero(number);
                                 const char* sign = signbit(real_val) ? "-" : (is_SP_specifier ? "+" : "");
                                 int len = (int)strlen(number) + (int)strlen(sign);
@@ -6555,16 +6440,10 @@ LFORTRAN_API char* _lcompilers_string_format_fortran(lfortran_allocator_t* al, c
                             }
                             int dec_places = precision - k;
                             if (dec_places < 0) dec_places = 0;
-                            fmt_snprintf_f(formatted, sizeof(formatted), false, dec_places, real_val, extended);
-                            // Fortran F format always includes a decimal point
-                            if (dec_places == 0 && strchr(formatted, '.') == NULL) {
-                                strcat(formatted, ".");
-                            }
-                            if (is_SP_specifier && !signbit(real_val) &&
-                                    strlen(formatted) + 1 < sizeof(formatted)) {
-                                memmove(formatted + 1, formatted, strlen(formatted) + 1);
-                                formatted[0] = '+';
-                            }
+                            char* number = fmt_fixed_digits(real_val, extended, 0, dec_places, rounding_mode);
+                            snprintf(formatted, sizeof(formatted), "%s%s",
+                                signbit(real_val) ? "-" : (is_SP_specifier ? "+" : ""), number);
+                            internal_free(number);
                         } else {
                             int exp = 0;
                             fmt_real abs_val = fmt_fabs(real_val);
@@ -6581,8 +6460,7 @@ LFORTRAN_API char* _lcompilers_string_format_fortran(lfortran_allocator_t* al, c
                             if (adjusted_precision < 0) adjusted_precision = 0;
                             char mantissa[64], exponent[16];
                             if (!fmt_g_e_mantissa(mantissa, sizeof(mantissa), real_val,
-                                    scale, adjusted_precision, extended, &exp,
-                                    leading_zero == LEADING_ZERO_PROCESSOR_DEFINED ? 'n' : rounding_mode)) {
+                                    scale, adjusted_precision, extended, &exp, rounding_mode)) {
                                 fmt_real final_val = fmt_mul_pow10(real_val, -exp, extended);
                                 fmt_snprintf_f(mantissa, sizeof(mantissa), false, adjusted_precision, final_val, extended);
                             }
@@ -6732,7 +6610,8 @@ LFORTRAN_API char* _lcompilers_string_format_fortran(lfortran_allocator_t* al, c
                     char* temp_buf = (char*)internal_malloc(1); temp_buf[0] = '\0';
                     if (s_info.current_element_type == FLOAT_128_TYPE) {
                         if (format_type == 'n') {
-                            handle_f128_en(value, real128_val, &temp_buf, "E", is_SP_specifier);
+                            handle_f128_en(value, real128_val, &temp_buf, "E", is_SP_specifier,
+                                rounding_mode);
                         } else {
                             handle_f128_decimal(value, real128_val, scale, &temp_buf, "E",
                                 is_SP_specifier, rounding_mode,
@@ -6740,7 +6619,7 @@ LFORTRAN_API char* _lcompilers_string_format_fortran(lfortran_allocator_t* al, c
                                     LEADING_ZERO_PROCESSOR_DEFINED : leading_zero);
                         }
                     } else if (format_type == 'n') {
-                        handle_en(value, real_val, extended, scale, &temp_buf, "E", is_SP_specifier);
+                        handle_en(value, real_val, extended, scale, &temp_buf, "E", is_SP_specifier, rounding_mode);
                     } else {
                         handle_decimal(value, real_val, extended, scale, &temp_buf, "E", is_SP_specifier, rounding_mode,
                             (format_type == 's' || format_type == 'x') ?
