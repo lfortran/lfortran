@@ -24215,8 +24215,14 @@ public:
                 field_idx < (int)struct_llvm_type->getNumElements()) {
                 llvm::Type* field_ty = struct_llvm_type->getElementType(field_idx);
                 if (auto* ptr_ty = llvm::dyn_cast<llvm::PointerType>(field_ty)) {
-                    if (auto* wrapper_ty = llvm::dyn_cast<llvm::StructType>(
-                            ptr_ty->getElementType())) {
+                    ASR::ttype_t* pointee =
+                        ASR::down_cast<ASR::Pointer_t>(mem_var->m_type)->m_type;
+                    llvm::Type* wrapper_llvm_ty =
+                        llvm_utils->get_type_from_ttype_t_util(
+                            pointee, mem_var->m_type_declaration,
+                            module.get(), mem_var->m_abi);
+                    if (auto* wrapper_ty =
+                            llvm::dyn_cast<llvm::StructType>(wrapper_llvm_ty)) {
                         if (data_idx < (int)wrapper_ty->getNumElements() &&
                             wrapper_ty->getElementType(data_idx)->isPointerTy()) {
                             llvm::Value* field_ptr = llvm_utils->create_gep2(
@@ -24240,9 +24246,15 @@ public:
                                     if (auto* inner_ptr_ty =
                                             llvm::dyn_cast<llvm::PointerType>(
                                                 data_ptr_ty)) {
+                                        ASR::ttype_t* elem_t =
+                                            ASR::down_cast<ASR::Array_t>(pointee)->m_type;
+                                        llvm::Type* elem_llvm_ty =
+                                            llvm_utils->get_el_type(
+                                                nullptr, elem_t, module.get(),
+                                                mem_var->m_type_declaration);
                                         if (auto* class_ty =
                                                 llvm::dyn_cast<llvm::StructType>(
-                                                    inner_ptr_ty->getElementType())) {
+                                                    elem_llvm_ty)) {
                                             if (class_ty->getNumElements() > 1 &&
                                                 class_ty->getElementType(1)->isPointerTy()) {
                                                 llvm::Value* inner_not_null =
@@ -24308,7 +24320,8 @@ public:
         ASR::ttype_t* src_t = ASRUtils::type_get_past_allocatable_pointer(
             ASRUtils::expr_type(source_expr));
         if (!ASR::is_a<ASR::StructType_t>(*src_t) ||
-            ASRUtils::is_class_type(src_t)) {
+            ASRUtils::is_class_type(src_t) ||
+            ASRUtils::is_unlimited_polymorphic_type(src_t)) {
             return source_ptr;
         }
         ASR::symbol_t* sym = ASRUtils::get_struct_sym_from_struct_expr(
@@ -24324,7 +24337,7 @@ public:
             return source_ptr;
         }
         auto* struct_llvm_type = llvm::dyn_cast<llvm::StructType>(
-            source_ptr->getType()->getPointerElementType());
+            llvm_utils->getStructType(struct_t, module.get(), false));
         if (!struct_llvm_type) {
             return source_ptr;
         }
