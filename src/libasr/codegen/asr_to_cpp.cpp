@@ -632,8 +632,22 @@ R"(// Fortran character comparison: the shorter operand is blank-padded
 static inline int _lfortran_cpp_str_compare(const std::string &a,
                                             const std::string &b)
 {
-    return str_compare(const_cast<char*>(a.data()), a.length(),
-                       const_cast<char*>(b.data()), b.length());
+    const std::string::size_type n = a.size() < b.size() ? a.size() : b.size();
+    int cmp = a.compare(0, n, b, 0, n);
+    if (cmp != 0) {
+        return cmp;
+    }
+    for (std::string::size_type i = n; i < a.size(); i++) {
+        if (a[i] != ' ') {
+            return static_cast<unsigned char>(a[i]) - static_cast<unsigned char>(' ');
+        }
+    }
+    for (std::string::size_type i = n; i < b.size(); i++) {
+        if (b[i] != ' ') {
+            return static_cast<unsigned char>(' ') - static_cast<unsigned char>(b[i]);
+        }
+    }
+    return 0;
 }
 
 )";
