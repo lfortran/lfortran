@@ -2248,7 +2248,7 @@ static inline void repeat_list_add(Vec<ast_t*> &v, Allocator &al,
 static inline bool split_omp_directive_word(const std::string &word,
         bool allow_end, std::vector<std::string> &words) {
     // `taskloop` comes before its prefix `task`
-    static const std::string keywords[] = {"distribute", "critical",
+    static const std::string keywords[] = {"distribute", "workshare", "critical",
         "parallel", "sections", "taskloop", "atomic", "master", "single",
         "target", "teams", "task", "do"};
     std::string name = word.substr(0, word.find('('));

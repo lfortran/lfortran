@@ -14119,6 +14119,31 @@ public:
         return clauses;
     }
 
+    void append_omp_end_nowait(const AST::Pragma_t &x, const Location &loc) {
+        if (omp_region_body.empty() || !ASR::is_a<ASR::OMPRegion_t>(*omp_region_body.back())) {
+            return;
+        }
+        bool has_nowait = false;
+        for (size_t i = 0; i < x.n_clauses; i++) {
+            std::string clause = to_lower(AST::down_cast<AST::String_t>(x.m_clauses[i])->m_s);
+            if (clause == "nowait") {
+                has_nowait = true;
+                break;
+            }
+        }
+        if (!has_nowait) return;
+        ASR::OMPRegion_t* omp_region = ASR::down_cast<ASR::OMPRegion_t>(omp_region_body.back());
+        Vec<ASR::omp_clause_t*> new_clauses;
+        new_clauses.reserve(al, omp_region->n_clauses + 1);
+        for (size_t i = 0; i < omp_region->n_clauses; i++) {
+            new_clauses.push_back(al, omp_region->m_clauses[i]);
+        }
+        new_clauses.push_back(al, ASR::down_cast<ASR::omp_clause_t>(
+            ASR::make_OMPNowait_t(al, loc)));
+        omp_region->m_clauses = new_clauses.p;
+        omp_region->n_clauses = new_clauses.size();
+    }
+
     void visit_Pragma(const AST::Pragma_t &x) {
         if ( !compiler_options.openmp ) {
             return;
@@ -14140,8 +14165,10 @@ public:
                     collect_omp_body(ASR::omp_region_typeType::Section);
                     // Now collect stmts of all Sections inside the parallel sections and add it in body of ParallelSections OMPRegion_t
                     collect_omp_body(ASR::omp_region_typeType::Sections);
-                } else if (LCompilers::startswith(x.m_construct_name, "single")) {
+                } else if (LCompilers::startswith(x.m_construct_name, "single") ||
+                           LCompilers::startswith(x.m_construct_name, "workshare")) {
                     collect_omp_body(ASR::omp_region_typeType::Single);
+                    append_omp_end_nowait(x, loc);
                 } else if (LCompilers::startswith(x.m_construct_name, "master")) {
                     collect_omp_body(ASR::omp_region_typeType::Master);
                 } else if (LCompilers::startswith(x.m_construct_name, "taskloop")) {
@@ -14150,6 +14177,25 @@ public:
                     collect_omp_body(ASR::omp_region_typeType::Task);
                 } else if (LCompilers::startswith(x.m_construct_name, "parallel do")) {
                     collect_omp_body(ASR::omp_region_typeType::ParallelDo);
+                } else if (LCompilers::startswith(x.m_construct_name, "parallel workshare")) {
+                    collect_omp_body(ASR::omp_region_typeType::Parallel);
+                    if (!omp_region_body.empty() && ASR::is_a<ASR::OMPRegion_t>(*omp_region_body.back())) {
+                        ASR::OMPRegion_t* parallel_region = ASR::down_cast<ASR::OMPRegion_t>(omp_region_body.back());
+                        Vec<ASR::omp_clause_t*> single_clauses;
+                        single_clauses.reserve(al, 1);
+                        single_clauses.push_back(al, ASR::down_cast<ASR::omp_clause_t>(
+                            ASR::make_OMPNowait_t(al, loc)));
+                        ASR::stmt_t* single_region = ASRUtils::STMT(ASR::make_OMPRegion_t(
+                            al, parallel_region->base.base.loc, ASR::omp_region_typeType::Single,
+                            single_clauses.p, single_clauses.n,
+                            parallel_region->m_body, parallel_region->n_body,
+                            ASR::exec_targetType::ExecAuto));
+                        Vec<ASR::stmt_t*> wrapped_body;
+                        wrapped_body.reserve(al, 1);
+                        wrapped_body.push_back(al, single_region);
+                        parallel_region->m_body = wrapped_body.p;
+                        parallel_region->n_body = wrapped_body.size();
+                    }
                 } else if (LCompilers::startswith(x.m_construct_name, "parallel")) {
                     collect_omp_body(ASR::omp_region_typeType::Parallel);
                 } else if(LCompilers::startswith(x.m_construct_name, "do")) {
@@ -14285,7 +14331,8 @@ public:
                     al, x.base.base.loc, ASR::omp_region_typeType::Section,
                     nullptr, 0, nullptr, 0, ASR::exec_targetType::ExecAuto);
                 omp_region_body.push_back(ASRUtils::STMT(section));
-            } else if(to_lower(x.m_construct_name) == "single") {
+            } else if(to_lower(x.m_construct_name) == "single" ||
+                      to_lower(x.m_construct_name) == "workshare") {
                 pragma_nesting_level_2++;
                 Vec<ASR::omp_clause_t*> clauses;
                 clauses = get_clauses(x);
@@ -14293,6 +14340,14 @@ public:
                 body.reserve(al, 0);
                 omp_region_body.push_back(ASRUtils::STMT(
                     ASR::make_OMPRegion_t(al, loc, ASR::omp_region_typeType::Single, clauses.p, clauses.n, body.p, body.n, ASR::exec_targetType::ExecAuto)));
+            } else if (to_lower(x.m_construct_name) == "parallel workshare") {
+                pragma_nesting_level_2++;
+                Vec<ASR::omp_clause_t*> clauses;
+                clauses = get_clauses(x);
+                Vec<ASR::stmt_t*> body;
+                body.reserve(al, 0);
+                omp_region_body.push_back(ASRUtils::STMT(
+                    ASR::make_OMPRegion_t(al, loc, ASR::omp_region_typeType::Parallel, clauses.p, clauses.n, body.p, body.n, ASR::exec_targetType::ExecAuto)));
             
             } else if(to_lower(x.m_construct_name) == "master") {
                 pragma_nesting_level_2++;
