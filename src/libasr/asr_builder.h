@@ -1229,7 +1229,8 @@ class ASRBuilder {
     }
 
     ASR::stmt_t *DoLoop(ASR::expr_t *m_v, ASR::expr_t *start, ASR::expr_t *end,
-            std::vector<ASR::stmt_t*> loop_body, ASR::expr_t *step=nullptr) {
+            std::vector<ASR::stmt_t*> loop_body, ASR::expr_t *step=nullptr,
+            char *name=nullptr) {
         ASR::do_loop_head_t head;
         head.loc = m_v->base.loc;
         head.m_v = m_v;
@@ -1238,7 +1239,7 @@ class ASRBuilder {
         head.m_increment = step;
         Vec<ASR::stmt_t *> body;
         body.from_pointer_n_copy(al, &loop_body[0], loop_body.size());
-        return STMT(ASRUtils::make_DoLoop_t_util(al, loc, nullptr, head, body.p, body.n, nullptr, 0));
+        return STMT(ASRUtils::make_DoLoop_t_util(al, loc, name, head, body.p, body.n, nullptr, 0));
     }
 
     /*
