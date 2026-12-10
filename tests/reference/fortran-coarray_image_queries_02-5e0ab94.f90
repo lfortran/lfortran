@@ -20,15 +20,13 @@ integer(4) :: stat
 type(__module_prif_prif_team_type) :: t
 call __module_prif_prif_init(stat)
 call __module_prif_prif_sync_all()
-c = [lcompilers_prif_this_image_with_dim_k4(__cac_a__coarray_handle, 1)]
-d = [lcompilers_prif_this_image_with_dim_k4(__cac_b__coarray_handle, 1),&
-         lcompilers_prif_this_image_with_dim_k4(__cac_b__coarray_handle, 2)]
+c = lcompilers_prif_this_image_coarray_corank1_k4(__cac_a__coarray_handle)
+d = lcompilers_prif_this_image_coarray_corank2_k4(__cac_b__coarray_handle)
 print *, lcompilers_prif_this_image_with_dim_k4(__cac_a__coarray_handle, 1),&
          lcompilers_prif_this_image_with_dim_k4(__cac_b__coarray_handle, 2)
 t = lcompilers_prif_get_team()
-c = [lcompilers_prif_this_image_with_dim_with_team_k4(__cac_a__coarray_handle, 1, t)]
-d = [lcompilers_prif_this_image_with_dim_with_team_k4(__cac_b__coarray_handle, 1, t),&
-         lcompilers_prif_this_image_with_dim_with_team_k4(__cac_b__coarray_handle, 2, t)]
+c = lcompilers_prif_this_image_coarray_with_team_corank1_k4(__cac_a__coarray_handle, t)
+d = lcompilers_prif_this_image_coarray_with_team_corank2_k4(__cac_b__coarray_handle, t)
 print *, lcompilers_prif_this_image_with_dim_with_team_k4(__cac_b__coarray_handle, 1, t)
 call __module_prif_prif_stop(.false.)
 
@@ -94,6 +92,14 @@ interface
 end interface
 
 interface
+    subroutine __module_prif_prif_this_image_with_coarray(coarray_handle, team, cosubscripts)
+        type(prif_coarray_handle), intent(in) :: coarray_handle
+        integer(8), dimension(:), intent(out) :: cosubscripts
+        type(__module_prif_prif_team_type), intent(in), optional :: team
+    end subroutine __module_prif_prif_this_image_with_coarray
+end interface
+
+interface
     subroutine __module_prif_prif_this_image_with_dim(coarray_handle, dim, team, cosubscript)
         type(prif_coarray_handle), intent(in) :: coarray_handle
         integer(8), intent(out) :: cosubscript
@@ -105,6 +111,40 @@ end interface
 type(__module_prif_prif_team_type) function lcompilers_prif_get_team()
     call __module_prif_prif_get_team(lcompilers_prif_get_team)
 end function lcompilers_prif_get_team
+
+function lcompilers_prif_this_image_coarray_corank1_k4(coarray_handle) result(result)
+    type(prif_coarray_handle), intent(in) :: coarray_handle
+    integer(8), dimension(int(1, kind=8):(int(1, kind=8))+(int(1, kind=8))-1) :: cosubscripts
+    integer(4), dimension(1), value :: result
+    call __module_prif_prif_this_image_with_coarray(coarray_handle, cosubscripts)
+    result = int(cosubscripts, kind=4)
+end function lcompilers_prif_this_image_coarray_corank1_k4
+
+function lcompilers_prif_this_image_coarray_corank2_k4(coarray_handle) result(result)
+    type(prif_coarray_handle), intent(in) :: coarray_handle
+    integer(8), dimension(int(1, kind=8):(int(1, kind=8))+(int(2, kind=8))-1) :: cosubscripts
+    integer(4), dimension(2), value :: result
+    call __module_prif_prif_this_image_with_coarray(coarray_handle, cosubscripts)
+    result = int(cosubscripts, kind=4)
+end function lcompilers_prif_this_image_coarray_corank2_k4
+
+function lcompilers_prif_this_image_coarray_with_team_corank1_k4(coarray_handle, team) result(result)
+    type(prif_coarray_handle), intent(in) :: coarray_handle
+    integer(8), dimension(int(1, kind=8):(int(1, kind=8))+(int(1, kind=8))-1) :: cosubscripts
+    integer(4), dimension(1), value :: result
+    type(__module_prif_prif_team_type), intent(in) :: team
+    call __module_prif_prif_this_image_with_coarray(coarray_handle, team, cosubscripts)
+    result = int(cosubscripts, kind=4)
+end function lcompilers_prif_this_image_coarray_with_team_corank1_k4
+
+function lcompilers_prif_this_image_coarray_with_team_corank2_k4(coarray_handle, team) result(result)
+    type(prif_coarray_handle), intent(in) :: coarray_handle
+    integer(8), dimension(int(1, kind=8):(int(1, kind=8))+(int(2, kind=8))-1) :: cosubscripts
+    integer(4), dimension(2), value :: result
+    type(__module_prif_prif_team_type), intent(in) :: team
+    call __module_prif_prif_this_image_with_coarray(coarray_handle, team, cosubscripts)
+    result = int(cosubscripts, kind=4)
+end function lcompilers_prif_this_image_coarray_with_team_corank2_k4
 
 integer(4) function lcompilers_prif_this_image_with_dim_k4(coarray_ptr, dim_val)
     type(prif_coarray_handle), intent(in) :: coarray_ptr

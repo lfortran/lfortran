@@ -2632,8 +2632,7 @@ namespace ThisImage {
     // Overloads (the overload id is the number of arguments):
     // 0 = this_image(), 1 = this_image(team),
     // 2 = this_image(coarray, dim), 3 = this_image(coarray, dim, team).
-    // this_image(coarray [, team]) is built from the last two, with one
-    // element per codimension.
+    // this_image(coarray [, team]) is the ThisImageCoarray array function.
     static inline void verify_args(const ASR::IntrinsicElementalFunction_t& x, diag::Diagnostics& diagnostics) {
         ASRUtils::require_impl(x.n_args <= 3,
             "this_image() takes at most three arguments",
@@ -2743,23 +2742,20 @@ namespace ThisImage {
             }
         }
         if (coarray != nullptr && dim == nullptr) {
-            Vec<ASR::expr_t*> arr_args;
-            arr_args.reserve(al, corank);
             ASR::ttype_t *int_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
-            for (int64_t i = 1; i <= corank; i++) {
-                Vec<ASR::expr_t*> elem_args;
-                elem_args.reserve(al, 3);
-                elem_args.push_back(al, coarray);
-                elem_args.push_back(al, ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, i, int_type)));
-                if (team != nullptr) {
-                    elem_args.push_back(al, team);
-                }
-                arr_args.push_back(al, ASRUtils::EXPR(ASR::make_IntrinsicElementalFunction_t(
-                    al, loc, static_cast<int64_t>(IntrinsicElementalFunctions::ThisImage),
-                    elem_args.p, elem_args.n, elem_args.n, return_type, nullptr)));
+            Vec<ASR::expr_t*> arr_args;
+            arr_args.reserve(al, 2);
+            arr_args.push_back(al, coarray);
+            if (team != nullptr) {
+                arr_args.push_back(al, team);
             }
-            return ASRUtils::make_ArrayConstructor_t_util(al, loc, arr_args.p,
-                arr_args.size(), return_type, ASR::arraystorageType::ColMajor);
+            ASR::dimension_t d; d.loc = loc;
+            d.m_start = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, 1, int_type));
+            d.m_length = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, corank, int_type));
+            Vec<ASR::dimension_t> dims; dims.reserve(al, 1);
+            dims.push_back(al, d);
+            ASR::ttype_t *arr_type = ASRUtils::make_Array_t_util(al, loc, return_type, dims.p, dims.n);
+            return ASRUtils::make_ThisImageCoarray_t_util(al, loc, arr_args.p, arr_args.size(), arr_type);
         }
         ASR::expr_t *m_value = eval_ThisImage(al, loc, return_type, args, diag);
         if (diag.has_error()) {

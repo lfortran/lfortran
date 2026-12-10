@@ -15394,6 +15394,14 @@ ASR::asr_t* make_IntrinsicArrayFunction_t_util(
         a_args, n_args, a_overload_id, a_type, a_value);
 }
 
+ASR::asr_t* make_ThisImageCoarray_t_util(
+    Allocator &al, const Location &a_loc, ASR::expr_t** a_args,
+    size_t n_args, ASR::ttype_t* a_type) {
+    return make_IntrinsicArrayFunction_t_util(al, a_loc,
+        static_cast<int64_t>(IntrinsicArrayFunctions::ThisImageCoarray),
+        a_args, n_args, 0, a_type, nullptr);
+}
+
 ASR::Variable_t* rightmost_part_variable(ASR::expr_t* x) {
     while (ASR::is_a<ASR::ArrayPhysicalCast_t>(*x)) {
         x = ASR::down_cast<ASR::ArrayPhysicalCast_t>(x)->m_arg;
