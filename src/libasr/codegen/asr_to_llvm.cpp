@@ -32927,7 +32927,17 @@ public:
                                                     unlimited_polymorphic_struct, module.get());
                     }
 
-                    if (LLVM::is_llvm_pointer(*ASRUtils::expr_type(arg_expr))) {
+                    // Pointer-returning expressions (e.g. FunctionCall, GetPointer)
+                    // already evaluate to the target address T* when convert_call_args
+                    // skips the pointer-slot alloca for a non-pointer dummy, whereas
+                    // Var and StructInstanceMember evaluate to the pointer slot T**.
+                    bool dt_is_pointer_slot =
+                        ASR::is_a<ASR::Var_t>(*arg_expr) ||
+                        ASR::is_a<ASR::StructInstanceMember_t>(*arg_expr) ||
+                        (LLVM::is_llvm_pointer(*dummy->m_type) &&
+                         !ASR::is_a<ASR::GetPointer_t>(*arg_expr));
+                    if (LLVM::is_llvm_pointer(*ASRUtils::expr_type(arg_expr)) &&
+                            dt_is_pointer_slot) {
                         // Allocatable or pointer actual: wrap its target, not the
                         // address of the allocatable/pointer slot.
                         llvm::Type* arg_el_type = llvm_utils->get_el_type(
