@@ -12682,10 +12682,10 @@ LFORTRAN_API void _lfortran_backspace(int32_t unit_num, int32_t *iostat, char *i
         fprintf(stderr, "Specified UNIT %d in BACKSPACE is not created or connected.\n", unit_num);
         error_exit();
     }
-    pos_nl_reset(find_unit(unit_num));
+    struct UNIT_FILE *uf = find_unit(unit_num);
+    pos_nl_reset(uf);
 
     if (unit_file_bin && access_id == 0) {
-        struct UNIT_FILE *uf = find_unit(unit_num);
         bool after_endfile = uf->after_endfile;
         seq_unf_state_reset(uf);
         // Only step back over the end-of-file record
@@ -12711,8 +12711,15 @@ LFORTRAN_API void _lfortran_backspace(int32_t unit_num, int32_t *iostat, char *i
         return;
     }
 
-    terminate_pending_record(find_unit(unit_num), fd);
+    list_dir_state_reset(uf);
+    terminate_pending_record(uf, fd);
     unf_write_pending_discard(unit_num);
+    if (uf && uf->after_endfile) {
+        uf->after_endfile = false;
+        clearerr(fd);
+        fseek(fd, 0, SEEK_CUR);
+        return;
+    }
     fflush(fd);
     long pos = ftell(fd);
     if (pos <= 0) {
@@ -12935,6 +12942,9 @@ static bool list_directed_item_end(const list_directed_input *in,
         int32_t *iostat) {
     if (iostat && *iostat != 0) {
         list_dir_state_reset(in->state);
+        if (*iostat == -1 && in->unit_num != -1 && in->state && in->state->access_id == 0) {
+            in->state->after_endfile = true;
+        }
         return false;
     }
     return true;
@@ -18090,6 +18100,11 @@ LFORTRAN_API void _lfortran_formatted_read(
     common_formatted_read(&inputSource, iostat, chunk,
         advance, advance_length, fmt, fmt_len,
         no_of_args, &args, blank_zero, pad_no, decimal_mode);
+
+    if (unit_num != -1 && inputSource.access_id == 0 && iostat && *iostat == -1) {
+        struct UNIT_FILE *uf = find_unit(unit_num);
+        if (uf) uf->after_endfile = true;
+    }
     
     va_end(args);
 }
@@ -18547,7 +18562,8 @@ LFORTRAN_API void _lfortran_empty_read(int32_t unit_num, int32_t* iostat, int32_
     if (!unit_file_bin) {
         // The values of a repeat that the statement did not take are not
         // transferred to the next one.
-        list_dir_state_reset(find_unit(unit_num));
+        struct UNIT_FILE *uf = find_unit(unit_num);
+        list_dir_state_reset(uf);
         int c = input_getc(fp);
         bool read_any = (c != EOF);
         while (c != '\n' && c != EOF) {
@@ -18557,6 +18573,7 @@ LFORTRAN_API void _lfortran_empty_read(int32_t unit_num, int32_t* iostat, int32_
         if (input_error(fp)) {
             if (iostat) *iostat = 1;
         } else if (c == EOF && !read_any && no_values) {
+            if (access_id == 0 && uf) uf->after_endfile = true;
             if (iostat) *iostat = -1;
         }
     } else if (access_id == 0) {
@@ -23097,6 +23114,10 @@ LFORTRAN_API void _lfortran_namelist_read(
     namelist_read_impl(&reader, iostat, iomsg, iomsg_len, group);
     if (iostat && provided_stdin(filep) && stdin_status) {
         *iostat = input_end_status(filep);
+    }
+    if (unit_num != -1 && iostat && *iostat == -1) {
+        struct UNIT_FILE *uf = find_unit(unit_num);
+        if (uf && uf->access_id == 0) uf->after_endfile = true;
     }
 }
 
