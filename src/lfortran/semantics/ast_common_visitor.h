@@ -2743,13 +2743,25 @@ public:
                     "'implicit none (external)'", {loc})}));
         throw SemanticAbort();
     }
-    // Tracks (scope, module name) pairs for which the module's symbols were
-    // brought into `scope` via a wildcard/all import (`use mod` or
-    // `use mod, x => y`), as opposed to an explicit `use mod, only: name`.
-    // Used to decide whether a bare name left over from such a wildcard
-    // import may be safely erased when a later `use ..., only: new => name`
-    // renames it (see import_use_symbols).
-    std::set<std::pair<SymbolTable*, std::string>> modules_imported_all;
+    // Per (scope, module name), remote symbol names that appeared as a
+    // use-name in a rename (`local => remote` with `local != remote`) in any
+    // USE statement for that module in `scope`. Per F2018 14.2.2, these
+    // entities are not imported under their original names by any non-ONLY
+    // USE statement for the same module in `scope`.
+    std::map<std::pair<SymbolTable*, std::string>, std::set<std::string>>
+        use_renamed_symbols;
+    // Per (scope, module name), symbol names that were brought into `scope`
+    // solely by a wildcard `import_all` for that module (not already present
+    // in `scope`). If a later USE statement for the same module renames one
+    // of these symbols (and it was not explicitly requested by name), it is
+    // removed from `scope`.
+    std::map<std::pair<SymbolTable*, std::string>, std::set<std::string>>
+        use_wildcard_imported_symbols;
+    // Per scope, local symbol names explicitly requested by a USE statement
+    // (as an `only-use-name` or a `local-name` in a rename). These must not
+    // be erased when another USE statement renames the same entity to a
+    // different local name.
+    std::map<SymbolTable*, std::set<std::string>> use_explicit_local_symbols;
     // Current procedure arguments. Only non-empty for SymbolTableVisitor,
     // empty for BodyVisitor.
     std::vector<std::string> current_procedure_args;
@@ -34516,18 +34528,17 @@ public:
     }
 
     std::string import_all(const ASR::Module_t* m, bool to_submodule=false,
-                           std::vector<std::string> symbols_already_imported_with_renaming = {},
-                           std::set<std::string> submodule_proc_names = {}) {
+                           const std::set<std::string> &excluded_symbols = {},
+                           std::set<std::string> submodule_proc_names = {},
+                           std::set<std::string> *imported_symbols = nullptr) {
         // Import all symbols from the module, e.g.:
         //     use a
         for (auto &item : m->m_symtab->get_scope()) {
-            if ( symbols_already_imported_with_renaming.size() > 0 &&
-                 std::find(symbols_already_imported_with_renaming.begin(),
-                           symbols_already_imported_with_renaming.end(),
-                           item.first) != symbols_already_imported_with_renaming.end() ) {
+            if ( excluded_symbols.count(item.first) > 0 ) {
                 continue;
             }
-            if( current_scope->get_symbol(item.first) != nullptr) {
+            bool already_in_scope = (current_scope->get_symbol(item.first) != nullptr);
+            if( already_in_scope ) {
                 // If the existing symbol and the incoming symbol are both
                 // generic interfaces (GenericProcedure) or user-defined
                 // operators (CustomOperator), merge their specific procedures
@@ -34725,6 +34736,10 @@ public:
                 // not in scopes that use its variables.
             } else {
                 return item.first;
+            }
+            if (imported_symbols != nullptr && !already_in_scope &&
+                current_scope->get_symbol(item.first) != nullptr) {
+                imported_symbols->insert(item.first);
             }
         }
         return "";
@@ -34978,6 +34993,23 @@ public:
             ASR::is_a<ASR::GenericProcedure_t>(*existing);
     }
 
+    void record_use_rename_or_explicit(const std::string &msym,
+            const std::string &remote_sym, const std::string &local_sym,
+            bool is_rename) {
+        use_explicit_local_symbols[current_scope].insert(local_sym);
+        if (is_rename && remote_sym != local_sym) {
+            auto key = std::make_pair(current_scope, msym);
+            use_renamed_symbols[key].insert(remote_sym);
+            auto wc_it = use_wildcard_imported_symbols.find(key);
+            if (wc_it != use_wildcard_imported_symbols.end() &&
+                wc_it->second.count(remote_sym) > 0 &&
+                use_explicit_local_symbols[current_scope].count(remote_sym) == 0) {
+                current_scope->erase_symbol(remote_sym);
+                wc_it->second.erase(remote_sym);
+            }
+        }
+    }
+
     void import_use_symbols(ASR::Module_t *m, const AST::Use_t &x) {
         // Diagnostics name the module as written in the USE statement.
         std::string written = to_lower(x.m_module);
@@ -34985,9 +35017,11 @@ public:
         if (msym == "ieee_arithmetic" || msym == "ieee_exceptions") {
             msym = "lfortran_intrinsic_" + msym;
         }
+        auto scope_mod_key = std::make_pair(current_scope, msym);
         if (x.n_symbols == 0) {
-            modules_imported_all.insert({current_scope, msym});
-            std::string unsupported_sym_name = import_all(m);
+            std::string unsupported_sym_name = import_all(
+                m, false, use_renamed_symbols[scope_mod_key], {},
+                &use_wildcard_imported_symbols[scope_mod_key]);
             if( !unsupported_sym_name.empty() ) {
                 throw LCompilersException("'" + unsupported_sym_name + "' is not supported yet for declaring with use.");
             }
@@ -34995,8 +35029,6 @@ public:
             // Import all symbols, but there exists some
             // symbols which need to be imported with renaming e.g.:
             // use a, x => y
-            modules_imported_all.insert({current_scope, msym});
-            std::vector<std::string> symbols_already_imported_with_renaming;
             std::queue<std::pair<std::string, std::string>> to_be_imported_with_renaming;
             for (size_t i = 0; i < x.n_symbols; i++) {
                 std::string remote_sym;
@@ -35056,16 +35088,19 @@ public:
                                 diag::Label("", {x.base.base.loc})}));
                         throw SemanticAbort();
                 }
+                remote_sym = to_lower(remote_sym);
                 std::string local_sym;
+                bool is_rename = false;
                 if (AST::is_a<AST::UseSymbol_t>(*x.m_symbols[i]) &&
                     AST::down_cast<AST::UseSymbol_t>(x.m_symbols[i])->m_local_rename) {
                     local_sym = to_lower(AST::down_cast<AST::UseSymbol_t>(x.m_symbols[i])->m_local_rename);
+                    is_rename = true;
                 } else {
                     local_sym = remote_sym;
                 }
+                record_use_rename_or_explicit(msym, remote_sym, local_sym, is_rename);
                 import_symbols_util(m, written, remote_sym, local_sym,
                                     to_be_imported_with_renaming, x.m_symbols[i]->base.loc);
-                symbols_already_imported_with_renaming.push_back(remote_sym);
             }
             // Importing procedures defined for overloaded operators like assignment
             // after all the user imports are complete. This avoids
@@ -35073,16 +35108,19 @@ public:
             // the required procedures manually then importing later avoids polluting the
             // symbol table.
             while( !to_be_imported_with_renaming.empty() ) {
-                std::string remote_sym = to_be_imported_with_renaming.front().first;
-                std::string local_sym = to_be_imported_with_renaming.front().second;
+                std::string remote_sym = to_lower(to_be_imported_with_renaming.front().first);
+                std::string local_sym = to_lower(to_be_imported_with_renaming.front().second);
                 to_be_imported_with_renaming.pop();
+                record_use_rename_or_explicit(msym, remote_sym, local_sym,
+                                              remote_sym != local_sym);
                 if( deferred_use_symbol_importable(local_sym) ) {
                     import_symbols_util(m, written, remote_sym, local_sym,
                                         to_be_imported_with_renaming, x.base.base.loc);
-                    symbols_already_imported_with_renaming.push_back(remote_sym);
                 }
             }
-            std::string unsupported_sym_name = import_all(m, false, symbols_already_imported_with_renaming);
+            std::string unsupported_sym_name = import_all(
+                m, false, use_renamed_symbols[scope_mod_key], {},
+                &use_wildcard_imported_symbols[scope_mod_key]);
             if( !unsupported_sym_name.empty() ) {
                 throw LCompilersException("'" + unsupported_sym_name + "' is not supported yet for declaring with use.");
             }
@@ -35148,32 +35186,17 @@ public:
                                 diag::Label("", {x.base.base.loc})}));
                         throw SemanticAbort();
                 }
+                remote_sym = to_lower(remote_sym);
                 std::string local_sym;
+                bool is_rename = false;
                 if (AST::is_a<AST::UseSymbol_t>(*x.m_symbols[i]) &&
                     AST::down_cast<AST::UseSymbol_t>(x.m_symbols[i])->m_local_rename) {
                     local_sym = to_lower(AST::down_cast<AST::UseSymbol_t>(x.m_symbols[i])->m_local_rename);
-                    remote_sym = to_lower(remote_sym);
-                    if (remote_sym != local_sym) {
-                        ASR::symbol_t* existing = current_scope->resolve_symbol(remote_sym);
-                        if (existing && ASR::is_a<ASR::ExternalSymbol_t>(*existing)) {
-                            ASR::ExternalSymbol_t* ext_sym = ASR::down_cast<ASR::ExternalSymbol_t>(existing);
-                            // Only erase the bare name if it was brought into
-                            // scope by an earlier *wildcard* `use` of this
-                            // module (e.g. a plain `use mod`). If it was
-                            // instead explicitly imported by name via a
-                            // previous `use mod, only: <name>`, it was
-                            // requested on purpose and must stay accessible.
-                            if (std::string(ext_sym->m_module_name) == msym &&
-                                modules_imported_all.find({current_scope, msym}) !=
-                                    modules_imported_all.end()) {
-                                current_scope->erase_symbol(remote_sym);
-                            }
-                        }
-                    }
+                    is_rename = true;
                 } else {
-                    remote_sym = to_lower(remote_sym);
                     local_sym = remote_sym;
                 }
+                record_use_rename_or_explicit(msym, remote_sym, local_sym, is_rename);
                 import_symbols_util(m, written, remote_sym, local_sym,
                                     to_be_imported_later, x.m_symbols[i]->base.loc);
             }
@@ -35184,9 +35207,11 @@ public:
             // the required procedures manually then importing later avoids polluting the
             // symbol table.
             while( !to_be_imported_later.empty() ) {
-                std::string remote_sym = to_be_imported_later.front().first;
-                std::string local_sym = to_be_imported_later.front().second;
+                std::string remote_sym = to_lower(to_be_imported_later.front().first);
+                std::string local_sym = to_lower(to_be_imported_later.front().second);
                 to_be_imported_later.pop();
+                record_use_rename_or_explicit(msym, remote_sym, local_sym,
+                                              remote_sym != local_sym);
                 if( deferred_use_symbol_importable(local_sym) ) {
                     import_symbols_util(m, written, remote_sym, local_sym,
                                         to_be_imported_later, x.base.base.loc);

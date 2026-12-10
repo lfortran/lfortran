@@ -5,10 +5,14 @@ semantic error: no specific procedure of the generic 'gen' matches the arguments
    |                  ^^^^^^^^^ 
 
 semantic error: Subroutine already defined defined_twice
-  --> tests/errors/continue_compilation_external_procedure.f90:45:18
+  --> tests/errors/continue_compilation_external_procedure.f90:37:1 - 47:14
    |
-45 |     integer :: a(gen(n))
-   |                  ^^^^^^ 
+37 |    subroutine defined_twice(n)  ! {Error} already defined: its bound is dropped
+   |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^...
+...
+   |
+47 |    end subroutine
+   | ...^^^^^^^^^^^^^^ 
 
 semantic error: Type mismatch in assignment, the types must be compatible
   --> tests/errors/continue_compilation_external_procedure.f90:22:5
