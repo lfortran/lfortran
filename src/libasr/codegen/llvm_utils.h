@@ -1486,15 +1486,14 @@ class ASRToLLVMVisitor;
 
         /**
          * Calls the final subroutines that finalize the array `ptr` of type
-         * `struct_sym` (F2018 7.5.6.2): step 1 calls the
+         * `struct_sym` (F2018 7.5.6.2 steps 1 and 3): step 1 calls the
          * one of `struct_sym` whose dummy argument has rank `rank` (with the
          * whole array), or else an elemental one (for every element). By
          * step 3 the parent component, an array of the parent type of the
          * same shape, is then finalized in the same way with the final
          * subroutines of the parent type, and so on up to the root type.
-         * The other components (step 2) are finalized element by element by
-         * finalize_struct(), which therefore calls no final subroutine of a
-         * parent type for an array element.
+         * Currently used only by call_array_final_of_intent_out(), paired
+         * with the intent_out_deallocate pass for component cleanup.
          *
          * @param rank 0 when the elements of the array are finalized as
          *        scalar entities of their own, otherwise the array's rank.
@@ -1544,8 +1543,10 @@ class ASRToLLVMVisitor;
                         call_final_procedure(select_final_procedure(level, rank),
                             ptr, arr_type, struct_sym, level);
                     }
-                    free_array_structs(data, ASR::down_cast<ASR::StructType_t>(arr->m_type),
-                        struct_sym, size, level);
+                    if (has_finalizable_own_components(level)) {
+                        free_array_structs(data, ASR::down_cast<ASR::StructType_t>(arr->m_type),
+                            struct_sym, size, level);
+                    }
                 }
             }, [](){});
         }
@@ -2050,6 +2051,23 @@ class ASRToLLVMVisitor;
                 /// Parent is inlined -- Not allocated separately.
             }
             END_CACHE(checkPoint_BB);
+        }
+
+        bool has_finalizable_own_components(ASR::Struct_t* const struct_sym) {
+            bool is_bindc = (struct_sym->m_abi == ASR::abiType::BindC) || struct_sym->m_is_sequence;
+            for (int i = 0; i < (int)struct_sym->n_members; i++) {
+                auto const member_variable = ASR::down_cast<ASR::Variable_t>(
+                    struct_sym->m_symtab->get_symbol(struct_sym->m_members[i]));
+                if (is_bindc &&
+                    !ASR::is_a<ASR::Allocatable_t>(*member_variable->m_type) &&
+                    ASR::is_a<ASR::String_t>(*ASRUtils::type_get_past_array(member_variable->m_type))) {
+                    continue;
+                }
+                if (is_finalizable_type(member_variable->m_type, struct_sym, true)) {
+                    return true;
+                }
+            }
+            return false;
         }
 
         void finalize_struct_components(llvm::Value* const ptr, ASR::Struct_t* const struct_sym) {
@@ -3221,6 +3239,16 @@ class ASRToLLVMVisitor;
         }
 
         /**
+         * F2018 7.5.6.2 steps 1-3 for a nonpolymorphic derived-type array
+         * `ptr` being explicitly deallocated: see finalize_array_entity().
+         */
+        void finalize_array_before_deallocate(llvm::Value* const ptr,
+                ASR::ttype_t* const arr_type, ASR::Struct_t* const struct_sym) {
+            finalize_array_entity(ptr, arr_type, struct_sym,
+                ASRUtils::extract_n_dims_from_ttype(arr_type));
+        }
+
+        /**
          * F2018 7.5.6.3 p7: a nonpointer, nonallocatable INTENT(OUT) array
          * dummy argument `ptr` is finalized when the procedure is invoked.
          * Steps 1 and 3 of 7.5.6.2, see call_array_final_procedures(). The
@@ -3244,10 +3272,6 @@ class ASRToLLVMVisitor;
                 case ASR::Array: {
                     ASR::Array_t* const arr_t = ASR::down_cast<ASR::Array_t>(t_past);
                     if (arr_t->m_type->type != ASR::StructType) { return; }
-                    if (!ASRUtils::is_class_type(arr_t->m_type)) {
-                        finalize_array_entity(ptr, t_past, struct_sym, arr_t->n_dims);
-                        return;
-                    }
 
                     if (ASRUtils::is_class_type(arr_t->m_type)
                         && ASRUtils::is_unlimited_polymorphic_type(arr_t->m_type)) {
