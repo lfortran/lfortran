@@ -72,7 +72,7 @@ declared: every translation unit applies it to the procedures it reads from
 them. When the passes are verified, the pass manager verifies the result of
 this pass and of every later one with ASRVerifyOptions::string_length_arguments
 set, which requires every such dummy to have its hidden length and every call
-to pass it, and tells the verifier which arguments are hidden lengths.
+to pass it.
 
 The LLVM and C code generators pass character dummies as this pass lays them
 out, so it is required for them, like the other lowering passes.

@@ -14,8 +14,7 @@ namespace LCompilers {
         // manager does for the verification after it and every later pass:
         // every character dummy that ASRUtils::is_string_dummy_with_hidden_length()
         // selects must then have its hidden length dummy, and every call must
-        // pass it. Only then are those trailing dummies hidden lengths rather
-        // than explicit arguments.
+        // pass it.
         bool string_length_arguments = false;
         // Set once the string_format_array_args pass has run: every array
         // argument (and an array format) of a StringFormat, every array item
