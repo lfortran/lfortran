@@ -1762,7 +1762,13 @@ static inline ASR::expr_t* instantiate_ArrIntrinsic(Allocator &al,
             bool same_mask_rank = mask_arg_idx == -1 ||
                 ASRUtils::extract_n_dims_from_ttype(ASRUtils::expr_type(f->m_args[mask_arg_idx])) ==
                 ASRUtils::extract_n_dims_from_ttype(arg_types[mask_arg_idx]);
-            if (same_allocatable_type && same_mask_rank && ASRUtils::types_equal(ASRUtils::expr_type(f->m_args[0]),
+            // The mask parameter follows the kind of the actual argument, so a
+            // mask of another logical kind needs its own instantiation
+            bool same_mask_kind = mask_arg_idx == -1 ||
+                ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(f->m_args[mask_arg_idx])) ==
+                ASRUtils::extract_kind_from_ttype_t(arg_types[mask_arg_idx]);
+            if (same_allocatable_type && same_mask_rank && same_mask_kind &&
+                    ASRUtils::types_equal(ASRUtils::expr_type(f->m_args[0]),
                     arg_type, f->m_args[0], new_args[0].m_value) && orig_array_rank == rank) {
                 return builder.Call(s, new_args, return_type, nullptr);
             } else {
@@ -1788,8 +1794,9 @@ static inline ASR::expr_t* instantiate_ArrIntrinsic(Allocator &al,
     }
     if( overload_id == id_array_mask || overload_id == id_array_dim_mask ) {
         // `mask` may also be a scalar (conformable with any array)
-        int mask_rank = ASRUtils::extract_n_dims_from_ttype(
-            arg_types[overload_id == id_array_dim_mask ? 2 : 1]);
+        ASR::ttype_t* mask_arg_type = arg_types[
+            overload_id == id_array_dim_mask ? 2 : 1];
+        int mask_rank = ASRUtils::extract_n_dims_from_ttype(mask_arg_type);
         Vec<ASR::dimension_t> mask_dims;
         mask_dims.reserve(al, rank);
         for( int i = 0; i < mask_rank; i++ ) {
@@ -1799,8 +1806,11 @@ static inline ASR::expr_t* instantiate_ArrIntrinsic(Allocator &al,
             mask_dim.m_length = nullptr;
             mask_dims.push_back(al, mask_dim);
         }
+        // A mask of any logical kind is allowed, so the parameter takes the
+        // kind of the actual argument instead of the default one.
         ASR::ttype_t* mask_type = ASRUtils::TYPE(ASR::make_Logical_t(
-            al, arg_type->base.loc, 4));
+            al, arg_type->base.loc,
+            ASRUtils::extract_kind_from_ttype_t(mask_arg_type)));
         if( mask_dims.size() > 0 ) {
             mask_type = ASRUtils::make_Array_t_util(al, arg_type->base.loc,
                 mask_type, mask_dims.p, mask_dims.size());
