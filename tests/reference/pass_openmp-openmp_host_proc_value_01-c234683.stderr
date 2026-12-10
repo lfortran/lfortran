@@ -1,0 +1,5 @@
+ASR pass error: internal procedure 'add_base' accessing host variables cannot be used as a procedure value inside an openmp region yet
+  --> tests/errors/openmp_host_proc_value_01.f90:21:22
+   |
+21 |         a(i) = apply(add_base, i)
+   |                      ^^^^^^^^ procedure value of host-associated internal procedure is not supported in openmp regions

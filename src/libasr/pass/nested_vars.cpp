@@ -2877,8 +2877,9 @@ static void collect_program_units(SymbolTable *scope,
 
 } // namespace HostFrames
 
-void pass_nested_vars(Allocator &al, ASR::TranslationUnit_t &unit,
-    const LCompilers::PassOptions& pass_options) {
+static void run_nested_vars(Allocator &al, ASR::TranslationUnit_t &unit,
+    const LCompilers::PassOptions& pass_options,
+    const std::set<ASR::symbol_t*> *selected_hosts) {
     std::vector<ASR::symbol_t*> units;
     HostFrames::collect_program_units(unit.m_symtab, units);
     HostFrames::HostFrameBuilder builder(al, pass_options.diagnostics,
@@ -2886,6 +2887,9 @@ void pass_nested_vars(Allocator &al, ASR::TranslationUnit_t &unit,
     HostFrames::FrameEntryCollector entries(builder.frame_entries);
     entries.visit_TranslationUnit(unit);
     for (ASR::symbol_t *u: units) {
+        if (selected_hosts != nullptr && selected_hosts->count(u) == 0) {
+            continue;
+        }
         // A procedure defined in another translation unit (loaded from a
         // module file) is lowered there.
         if (ASR::is_a<ASR::Function_t>(*u) && ASRUtils::get_FunctionType(
@@ -2901,9 +2905,23 @@ void pass_nested_vars(Allocator &al, ASR::TranslationUnit_t &unit,
     PassUtils::UpdateDependenciesVisitor x(al);
     x.visit_TranslationUnit(unit);
     ASRVerifyOptions verify_options;
-    verify_options.nested_vars = true;
+    verify_options.nested_vars = (selected_hosts == nullptr);
     PassUtils::verify_pass_invariant(unit, pass_options, verify_options,
         "nested_vars");
+}
+
+void pass_nested_vars(Allocator &al, ASR::TranslationUnit_t &unit,
+    const LCompilers::PassOptions& pass_options) {
+    run_nested_vars(al, unit, pass_options, nullptr);
+}
+
+void pass_nested_vars_for_hosts(Allocator &al, ASR::TranslationUnit_t &unit,
+    const LCompilers::PassOptions& pass_options,
+    const std::set<ASR::symbol_t*> &hosts) {
+    if (hosts.empty()) {
+        return;
+    }
+    run_nested_vars(al, unit, pass_options, &hosts);
 }
 
 } // namespace LCompilers
