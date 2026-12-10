@@ -28,11 +28,11 @@ jobs:
       fail-fast: false
       matrix:
         os: ["ubuntu-latest"]
-        # Quick owns the full regression modes on LLVM 11/21. Exhaustive is
-        # identical on main and manual runs.
         # An unknown scope has no matrix, rather than silently selecting one.
-        llvm-version: ${{ fromJSON('{"quick":["11"],"exhaustive":["7","8","10","11","15","17","18","19","21","22","23"]}')[inputs.scope] }}
-        include: ${{ inputs.scope == 'quick' && fromJSON('[]') || fromJSON('[{"os":"macos-latest","llvm-version":"22"}]') }}
+        # Exhaustive is the sole caller; Quick runs LLVM 11 directly in its
+        # platform job to avoid building Linux LLVM 11 Debug twice.
+        llvm-version: ${{ fromJSON('{"exhaustive":["7","8","10","11","15","17","18","19","21","22","23"]}')[inputs.scope] }}
+        include: ${{ inputs.scope == 'exhaustive' && fromJSON('[{"os":"macos-latest","llvm-version":"22"}]') || fromJSON('[]') }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -49,15 +49,13 @@ jobs:
           activate-environment: llvm${{ matrix.llvm-version }}
           cache: false
 
-      # Quick's LLVM 11 compiler is a Debug build with extra checks, while
-      # Exhaustive builds LLVM 11 in Release; separate keys keep them from
-      # overwriting each other's cache. `install: "no"`: use the
-      # environment's sccache rather than downloading one with a plain curl.
+      # `install: "no"`: use the environment's sccache rather than
+      # downloading one with a plain curl.
       - uses: hendrikmuhs/ccache-action@f09c25b45002a07be2955cbe52e8cee55643f89d # v1.2.24
         with:
           install: "no"
           variant: sccache
-          key: ${{ github.job }}-${{ matrix.os }}-${{ matrix.llvm-version }}${{ (inputs.scope == 'quick' && matrix.llvm-version == '11') && '-debug' || '' }}
+          key: ${{ github.job }}-${{ matrix.os }}-${{ matrix.llvm-version }}
           max-size: 1500M
           save: ${{ github.ref == 'refs/heads/main' }}
 
@@ -69,33 +67,13 @@ jobs:
       - name: Build
         shell: bash -e {0}
         run: |
-            # Quick's full normal/fast compiler needs the same diagnostic,
-            # allocation and assertion checks as the platform Debug builds.
-            # It stays a Debug build (WITH_LFORTRAN_ASSERT, per-pass ASR
-            # verification, no NDEBUG anywhere) but is compiled with -O2:
-            # this compiler runs four full integration passes, and an
-            # optimized compiler makes each pass ~1.6x faster.
-            BUILD_TYPE=Release
-            CHECK_FLAGS=(-DWITH_INTERNAL_ALLOC_CHECK=no)
-            if [[ "$LFORTRAN_CI_SCOPE" == "quick" && "${{ matrix.llvm-version }}" == "11" ]]; then
-                BUILD_TYPE=Debug
-                # GCC's -Wmismatched-new-delete is a false positive at -O2
-                # for LLVM's `new llvm::GlobalVariable(...)`: GlobalVariable's
-                # operator new forwards to User::operator new(size_t, unsigned),
-                # which GCC cannot match with the cleanup delete.
-                CHECK_FLAGS=(-DWITH_INTERNAL_ALLOC_CHECK=yes
-                    "-DCMAKE_CXX_FLAGS_DEBUG=-Wall -Wextra -O2 -Wno-mismatched-new-delete"
-                    "-DCMAKE_C_FLAGS_DEBUG=-O2")
-                export CFLAGS="-Werror -D_GLIBCXX_ASSERTIONS -D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_DEBUG"
-                export CXXFLAGS="$CFLAGS"
-            fi
             pixi run -e llvm${{ matrix.llvm-version }} build \
-              -DCMAKE_BUILD_TYPE=${BUILD_TYPE} \
+              -DCMAKE_BUILD_TYPE=Release \
               -DCMAKE_CXX_FLAGS_RELEASE="-Wall -Wextra -O3 -funroll-loops -DNDEBUG" \
               -DWITH_LSP=yes \
               -DWITH_STACKTRACE=no \
               -DWITH_RUNTIME_STACKTRACE=yes \
-              "${CHECK_FLAGS[@]}" \
+              -DWITH_INTERNAL_ALLOC_CHECK=no \
               -DCMAKE_INSTALL_PREFIX=`pwd`/inst \
               -DCMAKE_C_COMPILER_LAUNCHER=sccache \
               -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
@@ -160,22 +138,12 @@ jobs:
         shell: bash -e {0}
         run: pixi run -e llvm${{ matrix.llvm-version }} ctest
 
-      - name: Test Debug reference coverage
-        if: inputs.scope == 'quick' && matrix.llvm-version == '11'
-        shell: bash -e {0}
-        run: |
-            export PATH="$(pwd)/src/bin:$PATH"
-            ./run_tests.py
-            ./run_tests.py -vh
-            cd integration_tests
-            ./run_tests.py -m
-
       - name: Test LLVM integration tests
         shell: bash -e {0}
-        # Quick runs the core suite on LLVM 11. Exhaustive runs the full
-        # suite for the other Linux versions except LLVM 19, and for the
-        # macOS LLVM 22 compiler, which is the one that links with LLD.
-        if: ${{ (inputs.scope == 'quick' && matrix.llvm-version == '11') || (inputs.scope == 'exhaustive' && contains(matrix.os, 'macos')) || (matrix.llvm-version != '11' && matrix.llvm-version != '19' && !contains(matrix.os, 'macos')) }}
+        # Exhaustive runs the full suite for the Linux versions except LLVM 11
+        # and LLVM 19 (which run the application catalog), and for the macOS
+        # LLVM 22 compiler, which is the one that links with LLD.
+        if: ${{ contains(matrix.os, 'macos') || (matrix.llvm-version != '11' && matrix.llvm-version != '19') }}
         run: |
             export PATH="$(pwd)/src/bin:$PATH"
             export LFORTRAN_LLVM_VERSION="${{ matrix.llvm-version }}"
@@ -183,18 +151,13 @@ jobs:
                 # macOS ARM runners have 3 cores; higher parallelism overwhelms them.
                 export MACOS=1 NPROC=3
             fi
-            if [[ "$LFORTRAN_CI_SCOPE" == "quick" && "$LFORTRAN_LLVM_VERSION" == "11" ]]; then
-                bash ci/test_llvm_integration.sh --core
-            else
-                bash ci/test_llvm_integration.sh
-            fi
+            bash ci/test_llvm_integration.sh
 
       - name: Test coarray runtime with Caffeine
-        if: ${{ inputs.scope != 'quick' || matrix.llvm-version == '11' }}
         shell: bash -e {0}
         env:
-          # Compare actual checkout inputs on PRs and pushes alike. Missing
-          # history (including manual/tag runs) requests conservative validation.
+          # Compare actual checkout inputs on pushes alike. Missing history
+          # (including manual/tag runs) requests conservative validation.
           LFORTRAN_COARRAY_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
           LFORTRAN_COARRAY_HEAD: ${{ github.sha }}
         run: ci/test_caffeine.sh --verify-all-passes
