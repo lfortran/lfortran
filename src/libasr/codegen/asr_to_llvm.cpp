@@ -14383,7 +14383,7 @@ public:
                         builder->SetInsertPoint(convert_bb);
                         llvm::Value* internal_desc = arr_descr->cfi_to_internal(
                             desc_type, elem_llvm_type, sym_val, n_dims, elem_size,
-                            nullptr, box_cfi_data);
+                            nullptr, box_cfi_data, true);
                         if (box_cfi_data) {
                             box_assumed_type_cfi_data(desc_type, internal_desc,
                                 elem_llvm_type);
@@ -14400,7 +14400,7 @@ public:
                     } else {
                         llvm::Value* internal_desc = arr_descr->cfi_to_internal(
                             desc_type, elem_llvm_type, sym_val, n_dims, elem_size,
-                            nullptr, box_cfi_data);
+                            nullptr, box_cfi_data, true);
                         if (box_cfi_data) {
                             box_assumed_type_cfi_data(desc_type, internal_desc,
                                 elem_llvm_type);
