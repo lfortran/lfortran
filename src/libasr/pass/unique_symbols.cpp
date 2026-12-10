@@ -12,8 +12,6 @@
 #include<unordered_set>
 
 
-extern std::string lcompilers_unique_ID_separate_compilation;
-
 /*
 ASR pass for replacing symbol names with some new name, mostly because
 we want to generate unique symbols for each generated ASR output
@@ -34,11 +32,6 @@ This is done using two classes:
 namespace LCompilers {
 
 using ASR::down_cast;
-
-uint64_t static inline get_hash(ASR::asr_t *node)
-{
-    return (uint64_t)node;
-}
 
 class SymbolRenameVisitor: public ASR::BaseWalkVisitor<SymbolRenameVisitor> {
     public:
@@ -85,8 +78,7 @@ class SymbolRenameVisitor: public ASR::BaseWalkVisitor<SymbolRenameVisitor> {
             return curr_name;
         } else if (startswith(curr_name, "_lcompilers_") && current_scope) {
             // mangle intrinsic functions
-            uint64_t hash = get_hash(current_scope->asr_owner);
-            return module_name + curr_name + "_" + std::to_string(hash) + "_" + lcompilers_unique_ID_separate_compilation;
+            return module_name + curr_name + "_" + current_scope->get_counter() + "_" + lcompilers_unique_ID_separate_compilation;
         } else if (global) {
             return ASRUtils::strip_genericprocedure_suffix(curr_name) + "_"
                 + lcompilers_unique_ID_separate_compilation;

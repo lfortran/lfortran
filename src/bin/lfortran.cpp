@@ -97,7 +97,6 @@
 #define MAGENTA "\033[35m"   // Magenta for 'File reading' and 'Src -> ASR'
 #define RED        "\033[31m"   // Red for 'Time taken by pass' and 'ASR -> ASR passes'
 
-extern std::string lcompilers_unique_ID_separate_compilation;   // Used in naming unique symbols during separate compilation
 extern std::string lcompilers_commandline_options;
 
 namespace {
@@ -128,10 +127,6 @@ LCompilers::TempDir temp_dir(TEMP_DIR_PREFIX);
 // the source files (`<name>.o`, `<name>.o.c`, ...): no source file can then
 // replace one of them
 constexpr const char *TEMP_LINK_DIR = "link";
-
-// The unique compilation ID for this invocation of the compiler.
-// Used in naming unique symbols during separate compilation.
-const std::string LCOMPILERS_UNIQUE_ID = LCompilers::get_unique_ID();
 
 void print_one_component(std::string component) {
     std::istringstream ss(component);
@@ -1356,7 +1351,6 @@ int compile_src_to_object_file(const std::string &infile,
             asr_text_allocator, fe, lm, diagnostics,
             from_asr && found_main != nullptr);
     t2 = std::chrono::high_resolution_clock::now();
-    lcompilers_unique_ID_separate_compilation = compiler_options.separate_compilation ? LCOMPILERS_UNIQUE_ID : "";
 
     time_src_to_asr = std::chrono::duration_cast<std::chrono::microseconds>(t2 - t1).count();
     std::cerr << diagnostics.render(lm, compiler_options);
@@ -3028,7 +3022,6 @@ int main_app(int argc, char *argv[]) {
         }
     }
 
-    lcompilers_unique_ID_separate_compilation = ( parser.opts.compiler_options.separate_compilation || compiler_options.generate_code_for_global_procedures ) ? LCOMPILERS_UNIQUE_ID : "";
     if (parser.opts.compiler_options.separate_compilation) {
         compiler_options.po.intrinsic_symbols_mangling = true;
         compiler_options.po.intrinsic_module_name_mangling = true;
