@@ -1715,6 +1715,13 @@ class ParallelRegionVisitor :
 
         void visit_Function(const ASR::Function_t &x) {
             if (failed()) return;
+            // The body of a procedure defined elsewhere is lowered where it
+            // is defined; outlining its OpenMP regions here would emit dead
+            // outlined helpers into this translation unit.
+            if (pass_options.skip_bodies_defined_elsewhere
+                    && ASRUtils::is_defined_elsewhere(x)) {
+                return;
+            }
             // FIXME: this is a hack, we need to pass in a non-const `x`,
             // which requires to generate a TransformVisitor.
             ASR::Function_t& xx = const_cast<ASR::Function_t&>(x);
@@ -2498,10 +2505,9 @@ class ParallelRegionVisitor :
                     ASR::symbol_t* declared_here = current_scope->get_symbol(it.first);
                     bool is_host_associated = declared_here == nullptr
                             || ASR::is_a<ASR::ExternalSymbol_t>(*declared_here);
-                    if ((is_argument && array_type->m_physical_type == ASR::array_physical_typeType::PointerArray)
-                            || is_host_associated) {
+                    if (is_argument || is_host_associated) {
                         /*
-                            Changing the type of an explicit-shape dummy argument would
+                            Changing the type of a dummy array argument would
                             change the interface of the procedure, which callers compiled
                             separately rely on. An array declared in an enclosing scope,
                             or use-associated from a module, must not be replaced by a
@@ -4821,10 +4827,24 @@ class ParallelRegionVisitor :
 // only says in ASR what the call already does.
 class RepointCallArguments: public PassUtils::PassVisitor<RepointCallArguments> {
 
+    private:
+        bool skip_bodies_defined_elsewhere;
+
     public:
 
-        RepointCallArguments(Allocator& al_) : PassVisitor(al_, nullptr) {
+        RepointCallArguments(Allocator& al_,
+                bool skip_bodies_defined_elsewhere_) :
+            PassVisitor(al_, nullptr),
+            skip_bodies_defined_elsewhere(skip_bodies_defined_elsewhere_) {
             pass_result.reserve(al, 1);
+        }
+
+        void visit_Function(const ASR::Function_t &x) {
+            if (skip_bodies_defined_elsewhere
+                    && ASRUtils::is_defined_elsewhere(x)) {
+                return;
+            }
+            PassUtils::PassVisitor<RepointCallArguments>::visit_Function(x);
         }
 
         void repoint(ASR::symbol_t* name, ASR::call_arg_t* args, size_t n_args,
@@ -4889,7 +4909,7 @@ void pass_replace_openmp(Allocator &al, ASR::TranslationUnit_t &unit,
             v.visit_TranslationUnit(unit);
         });
         if (v.failed()) return;
-        RepointCallArguments r(al);
+        RepointCallArguments r(al, pass_options.skip_bodies_defined_elsewhere);
         r.visit_TranslationUnit(unit);
         // The outlined procedures call omp_lib (GOMP) functions and call and
         // reference procedures of the code they were moved from.
