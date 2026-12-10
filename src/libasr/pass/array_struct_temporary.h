@@ -32,6 +32,9 @@ namespace LCompilers {
         ASR::expr_t* rank_source = nullptr, bool is_target = false,
         ASR::expr_t* mold = nullptr);
 
+    // `allocate(struct_expr)` with the declared type of `struct_expr`.
+    ASR::stmt_t* allocate_struct_expr(Allocator& al, ASR::expr_t* struct_expr);
+
     // The dispatch expression of a type-bound call after its passed-object
     // actual `original`, which is the same expression as `dt`, has been
     // replaced by `prepared`, so that the operand is evaluated only once.

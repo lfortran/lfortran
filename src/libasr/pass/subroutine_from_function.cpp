@@ -1772,7 +1772,28 @@ class ReplaceFunctionCallWithSubroutineCallVisitor:
                         variable_args.reserve(al, 1);
                         variable_args.push_back(al, variable);
                         ASRUtils::ASRBuilder b(al, loc);
-                        pass_result.push_back(al, b.If(is_allocated, {&xx},
+                        std::vector<ASR::stmt_t*> copy_stmts;
+                        ASR::ttype_t* variable_type = ASRUtils::expr_type(variable);
+                        if (new_target && !ASRUtils::is_array(variable_type) &&
+                                !ASRUtils::is_class_type(
+                                    ASRUtils::extract_type(variable_type))) {
+                            // The assignment of a new target does not
+                            // allocate it, and array_struct_temporary leaves
+                            // it to be allocated for the copy.
+                            Vec<ASR::expr_t*> target_args;
+                            target_args.reserve(al, 1);
+                            target_args.push_back(al, variable);
+                            ASR::expr_t* is_target_allocated = ASRUtils::EXPR(
+                                ASR::make_IntrinsicImpureFunction_t(al, variable->base.loc,
+                                static_cast<int64_t>(ASRUtils::IntrinsicImpureFunctions::Allocated),
+                                target_args.p, target_args.n, 0,
+                                ASRUtils::TYPE(ASR::make_Logical_t(al, variable->base.loc, 4)),
+                                nullptr));
+                            copy_stmts.push_back(b.If(b.Not(is_target_allocated),
+                                {allocate_struct_expr(al, variable)}, {}));
+                        }
+                        copy_stmts.push_back(&xx);
+                        pass_result.push_back(al, b.If(is_allocated, copy_stmts,
                             {ASRUtils::STMT(ASR::make_ImplicitDeallocate_t(al,
                                 variable->base.loc, variable_args.p, variable_args.n))}));
                     } else {

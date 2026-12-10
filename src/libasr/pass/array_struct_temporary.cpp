@@ -357,13 +357,14 @@ const std::vector<ASR::exprType>& exprs_with_no_type = {
 static inline ASR::asr_t* make_Assignment_t_util(
     Allocator &al, const Location &a_loc, ASR::expr_t* a_target,
     ASR::expr_t* a_value, ASR::stmt_t* a_overloaded,
-    ExprsWithTargetType& exprs_with_target) {
+    ExprsWithTargetType& exprs_with_target, bool a_new_target=false) {
     ASRUtils::ExprStmtDuplicator expr_duplicator(al);
     a_target = expr_duplicator.duplicate_expr(a_target);
     a_value = expr_duplicator.duplicate_expr(a_value);
 
     exprs_with_target[a_value] = std::make_pair(a_target, targetType::GeneratedTarget);
-    return ASRUtils::make_Assignment_t_util(al, a_loc, a_target, a_value, a_overloaded, false, false);
+    return ASRUtils::make_Assignment_t_util(al, a_loc, a_target, a_value, a_overloaded, false, false,
+        a_new_target);
 }
 
 /*
@@ -2111,9 +2112,25 @@ ASR::expr_t* create_and_allocate_temporary_variable_for_struct(
         current_body->push_back(al, ASRUtils::STMT(ASR::make_Associate_t(
             al, loc, struct_var_temporary, struct_expr, ASR::pointer_bounds_formType::NoPointerBounds)));
     } else {
-        bool is_allocatable_temporary = ASRUtils::is_allocatable(
-            ASRUtils::expr_type(struct_var_temporary));
-        if ((realloc_lhs || copy_only_if_allocated) && is_allocatable_temporary) {
+        ASR::ttype_t* temporary_type = ASRUtils::expr_type(struct_var_temporary);
+        bool is_allocatable_temporary = ASRUtils::is_allocatable(temporary_type);
+        // The temporary is a new object that the assignment only defines
+        // with the value: it is not finalized first, and its components,
+        // the parent component included, are not assigned by defined
+        // assignment (F2018 10.2.1.3, 7.5.6.3), e.g. by an assignment(=)
+        // that an extended type inherits. A finalizable result is returned
+        // into a variable that is finalized after the statement
+        // (subroutine_from_function). A polymorphic or array allocatable
+        // temporary, and a constructor component source, keep the
+        // intrinsic assignment, which allocates them with the dynamic type
+        // or shape of the value, or leaves them unallocated.
+        bool new_target =
+            !ASRUtils::is_finalizable_function_reference(struct_expr) &&
+            (!is_allocatable_temporary ||
+             (!copy_only_if_allocated && !ASRUtils::is_array(temporary_type) &&
+              !ASRUtils::is_class_type(ASRUtils::extract_type(temporary_type))));
+        if ((realloc_lhs || copy_only_if_allocated) && is_allocatable_temporary &&
+                !new_target) {
             ASRUtils::ASRBuilder builder(al, loc);
             Vec<ASR::expr_t*> allocated_args; allocated_args.reserve(al, 1);
             std::vector<ASR::stmt_t*> allocate_stmts;
@@ -2138,8 +2155,29 @@ ASR::expr_t* create_and_allocate_temporary_variable_for_struct(
             allocate_stmts, unallocated_stmts);
             current_body->push_back(al, assign_stmt);
         } else {
+            // A new target is not allocated by the assignment. A function
+            // result (including a defined operation) is returned into the
+            // temporary itself, or allocates it only when it is copied
+            // (subroutine_from_function); allocated here, it would be a
+            // default-initialised object that is deallocated, and finalized,
+            // before the call.
+            if (is_allocatable_temporary && new_target &&
+                    !ASR::is_a<ASR::FunctionCall_t>(
+                        *get_past_defined_operation(struct_expr))) {
+                ASRUtils::ASRBuilder builder(al, loc);
+                Vec<ASR::expr_t*> allocated_args; allocated_args.reserve(al, 1);
+                allocated_args.push_back(al, struct_var_temporary);
+                ASR::expr_t* is_allocated = ASRUtils::EXPR(
+                    ASR::make_IntrinsicImpureFunction_t(al, loc,
+                    static_cast<int64_t>(ASRUtils::IntrinsicImpureFunctions::Allocated),
+                    allocated_args.p, allocated_args.n, 0,
+                    ASRUtils::TYPE(ASR::make_Logical_t(al, loc, 4)), nullptr));
+                current_body->push_back(al, builder.If(builder.Not(is_allocated),
+                    {allocate_struct_expr(al, struct_var_temporary)}, {}));
+            }
             current_body->push_back(al, ASRUtils::STMT(make_Assignment_t_util(
-                al, loc, struct_var_temporary, struct_expr, nullptr, exprs_with_target)));
+                al, loc, struct_var_temporary, struct_expr, nullptr, exprs_with_target,
+                new_target)));
         }
     } 
     return struct_var_temporary;
