@@ -13908,6 +13908,58 @@ public:
         return s;
     }
 
+    ASR::expr_t* parse_omp_integer_expr(const std::string &raw_expr,
+            const std::string &clause_name, const Location &loc) {
+        std::string expr_str = raw_expr;
+        size_t first = expr_str.find_first_not_of(" \t\r\n");
+        if (first == std::string::npos) {
+            diag.add(Diagnostic("missing integer expression in OpenMP `" + clause_name + "` clause",
+                Level::Error, Stage::Semantic, {Label("", {loc})}));
+            throw SemanticAbort();
+        }
+        expr_str.erase(0, first);
+        LCompilers::rtrim(expr_str);
+
+        CompilerOptions expr_co = compiler_options;
+        expr_co.interactive = true;
+        expr_co.fixed_form = false;
+        expr_co.continue_compilation = false;
+        expr_co.openmp = false;
+        diag::Diagnostics expr_diag;
+        Result<AST::TranslationUnit_t*> res = parse(al, "(" + expr_str + ")\n",
+            expr_diag, expr_co, loc.first);
+        if (!res.ok || expr_diag.has_error() || res.result->n_items != 1
+                || res.result->m_items[0]->type != AST::astType::expr) {
+            diag.add(Diagnostic("invalid integer expression `" + expr_str
+                + "` in OpenMP `" + clause_name + "` clause",
+                Level::Error, Stage::Semantic, {Label("", {loc})}));
+            throw SemanticAbort();
+        }
+
+        ASR::asr_t* saved_tmp = tmp;
+        tmp = nullptr;
+        visit_expr(*AST::down_cast<AST::expr_t>(res.result->m_items[0]));
+        ASR::asr_t* result = tmp;
+        tmp = saved_tmp;
+        if (!result || !ASR::is_a<ASR::expr_t>(*result)) {
+            diag.add(Diagnostic("invalid integer expression `" + expr_str
+                + "` in OpenMP `" + clause_name + "` clause",
+                Level::Error, Stage::Semantic, {Label("", {loc})}));
+            throw SemanticAbort();
+        }
+
+        ASR::expr_t* expr = ASRUtils::EXPR(result);
+        ASR::ttype_t* expr_type = ASRUtils::type_get_past_allocatable_pointer(
+            ASRUtils::expr_type(expr));
+        if (!ASR::is_a<ASR::Integer_t>(*expr_type) || ASRUtils::is_array(expr_type)) {
+            diag.add(Diagnostic("the `" + clause_name
+                + "` clause expression must be a scalar integer",
+                Level::Error, Stage::Semantic, {Label("", {loc})}));
+            throw SemanticAbort();
+        }
+        return expr;
+    }
+
     Vec<ASR::omp_clause_t*> get_clauses(const AST::Pragma_t &x) {
         Location loc = x.base.base.loc;
         Vec<ASR::omp_clause_t*> clauses;
@@ -13920,10 +13972,13 @@ public:
             size_t rparen = clause.rfind(')');
             std::string clause_name = trim_omp_ws(clause.substr(0, lparen));
             if (clause_name == "private" || clause_name == "reduction" || clause_name == "shared" || clause_name == "firstprivate" || clause_name == "collapse" || clause_name == "num_teams" || clause_name == "thread_limit" || clause_name == "schedule" || clause_name == "num_threads" || clause_name == "map" || clause_name == "device") {
-                std::string list;
-                if (lparen != std::string::npos && rparen != std::string::npos && rparen > lparen) {
-                    list = trim_omp_ws(clause.substr(lparen + 1, rparen - lparen - 1));
+                if (lparen == std::string::npos || rparen == std::string::npos
+                        || rparen < lparen || !trim_omp_ws(clause.substr(rparen + 1)).empty()) {
+                    diag.add(Diagnostic("missing parenthesized argument in OpenMP `" + clause_name + "` clause",
+                        Level::Error, Stage::Semantic, {Label("", {loc})}));
+                    throw SemanticAbort();
                 }
+                std::string list = trim_omp_ws(clause.substr(lparen + 1, rparen - lparen - 1));
                 Vec<ASR::expr_t*> vars;
                 vars.reserve(al, 1);
                 ASR::reduction_opType op = ASR::reduction_opType::ReduceAdd;
@@ -13972,8 +14027,14 @@ public:
                     clauses.push_back(al, ASR::down_cast<ASR::omp_clause_t>(ASR::make_OMPCollapse_t(al, loc, ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, collapse_value, ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4)))))));
                     continue;
                 } else if (clause_name == "num_threads") {
-                    int num_threads = std::stoi(list); // Get the value of N
-                    clauses.push_back(al, ASR::down_cast<ASR::omp_clause_t>(ASR::make_OMPNumThreads_t(al, loc, ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, num_threads, ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4)))))));
+                    ASR::expr_t* nt_expr = parse_omp_integer_expr(list, "num_threads", loc);
+                    ASR::ttype_t* nt_type = ASRUtils::type_get_past_allocatable_pointer(ASRUtils::expr_type(nt_expr));
+                    if (ASRUtils::extract_kind_from_ttype_t(nt_type) != 4) {
+                        ASRUtils::ASRBuilder b(al, loc);
+                        nt_expr = b.i2i_t(nt_expr, ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4)));
+                    }
+                    clauses.push_back(al, ASR::down_cast<ASR::omp_clause_t>(
+                        ASR::make_OMPNumThreads_t(al, loc, nt_expr)));
                     continue;
                 } else if (clause_name == "thread_limit") {
                     int thread_limit = std::stoi(list); // Get the value of N
@@ -14006,18 +14067,12 @@ public:
                         diag.add(Diagnostic("The schedule type `" + schedule_kind + "` is not supported", Level::Error, Stage::Semantic, {Label("", {loc})}));
                         throw SemanticAbort();
                     }
-                    int chunk_size = 0;
+                    ASR::expr_t* chunk_expr = nullptr;
                     if (comma != std::string::npos) {
-                        std::string chunk_str = trim_omp_ws(list.substr(comma + 1));
-                        chunk_size = std::stoi(chunk_str);
+                        chunk_expr = parse_omp_integer_expr(list.substr(comma + 1), "schedule", loc);
                     }
-                    if(chunk_size == 0) {
-                        clauses.push_back(al, ASR::down_cast<ASR::omp_clause_t>(
-                        ASR::make_OMPSchedule_t(al, loc, schedule_type, nullptr)));
-                    } else {
-                        clauses.push_back(al, ASR::down_cast<ASR::omp_clause_t>(
-                            ASR::make_OMPSchedule_t(al, loc, schedule_type, ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, chunk_size, ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4)))))));
-                    }
+                    clauses.push_back(al, ASR::down_cast<ASR::omp_clause_t>(
+                        ASR::make_OMPSchedule_t(al, loc, schedule_type, chunk_expr)));
                     continue;
                 }
                 for (auto &s : LCompilers::string_split(list, ",", false)) {
