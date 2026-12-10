@@ -131,8 +131,7 @@ verified by that PR, never for a partially fixed report.
 ## Limit concurrent Quick runs
 
 At most **four** of the batch's PRs may have Quick checks running at once:
-each run has about twelve jobs and competes with human PRs for the
-organization's runners. Verified branches wait in a FIFO publication queue;
+each run competes with human PRs for the organization's runners. Verified branches wait in a FIFO publication queue;
 when a running Quick run finishes, grant the next branch its slot and let it
 publish the draft. Later pushes to an already published PR do not wait: a
 CI-fix push replaces that PR's own run, and the push rules already batch the
