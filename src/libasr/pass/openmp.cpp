@@ -894,7 +894,7 @@ class InvolvedSymbolsCollector:
                     || ASRUtils::is_struct(*ASRUtils::extract_type(v->m_type))) {
                 return false;
             }
-            named_constants[to_lower(ASRUtils::symbol_name(sym))] = sym;
+            named_constants[ASRUtils::symbol_name(sym)] = sym;
             return true;
         }
 
@@ -921,7 +921,7 @@ class InvolvedSymbolsCollector:
             if (add_named_constant(x.m_v)) {
                 return;
             }
-            std::string key = to_lower(ASRUtils::symbol_name(x.m_v));
+            std::string key = ASRUtils::symbol_name(x.m_v);
             if (symbols.find(key) == symbols.end()) {
                 ASR::ttype_t* type = ASRUtils::symbol_type(x.m_v);
                 if (ASR::is_a<ASR::FunctionType_t>(*type)) {
@@ -941,7 +941,8 @@ class InvolvedSymbolsCollector:
                 record_loop_bound_var(x);
                 return;
             }
-            if(symbols.find(to_lower(ASRUtils::symbol_name(x.m_v))) != symbols.end()) {
+            std::string key = ASRUtils::symbol_name(x.m_v);
+            if(symbols.find(key) != symbols.end()) {
                 return; // Already added
             }
             if (!ASR::is_a<ASR::Variable_t>(*ASRUtils::symbol_get_past_external(x.m_v))) {
@@ -960,10 +961,10 @@ class InvolvedSymbolsCollector:
                 // pointer associated with it.
                 type = ASRUtils::TYPE(ASR::make_Pointer_t(al, x.base.base.loc, type));
             }
-            symbols[to_lower(ASRUtils::symbol_name(x.m_v))].first = type;
-            symbols[to_lower(ASRUtils::symbol_name(x.m_v))].second = ASRUtils::EXPR(ASR::make_Var_t(al, x.base.base.loc, x.m_v));
+            symbols[key].first = type;
+            symbols[key].second = ASRUtils::EXPR(ASR::make_Var_t(al, x.base.base.loc, x.m_v));
             // A procedure variable is passed to the region by value.
-            variable_accessibility[ASRUtils::symbol_name(x.m_v)] =
+            variable_accessibility[key] =
                 ASR::is_a<ASR::FunctionType_t>(*ASRUtils::type_get_past_pointer(
                     ASRUtils::symbol_type(x.m_v)))
                 ? ASR::omp_clauseType::OMPPrivate : ASR::omp_clauseType::OMPShared;
@@ -994,18 +995,19 @@ class InvolvedSymbolsCollector:
             if (ASR::is_a<ASR::Var_t>(*x.m_v) &&
                     !is_block_local(ASR::down_cast<ASR::Var_t>(x.m_v)->m_v)) {
                 var = ASR::down_cast<ASR::Var_t>(x.m_v);
-                if(symbols.find(to_lower(ASRUtils::symbol_name(var->m_v))) != symbols.end()) {
+                std::string key = ASRUtils::symbol_name(var->m_v);
+                if(symbols.find(key) != symbols.end()) {
                     // Make the bool false in that pair
-                    auto it = symbols.find((to_lower(ASRUtils::symbol_name(var->m_v))));
+                    auto it = symbols.find(key);
                     if (it != symbols.end()) {
                         ASR::ttype_t* type_val = it->second.first;
                         symbols.erase(it);
-                        symbols[(to_lower(ASRUtils::symbol_name(var->m_v)))].first = type_val;
+                        symbols[key].first = type_val;
                     }
                 }
-                variable_accessibility[ASRUtils::symbol_name(var->m_v)] = ASR::omp_clauseType::OMPPrivate;
-                symbols[(to_lower(ASRUtils::symbol_name(var->m_v)))].first = ASRUtils::symbol_type(var->m_v);
-                symbols[(to_lower(ASRUtils::symbol_name(var->m_v)))].second = &var->base;
+                variable_accessibility[key] = ASR::omp_clauseType::OMPPrivate;
+                symbols[key].first = ASRUtils::symbol_type(var->m_v);
+                symbols[key].second = &var->base;
             }
             // Walk start, end, and step even when they are not Vars (`n-1`,
             // `2*n`). A bare bound is handled by the same recording.
