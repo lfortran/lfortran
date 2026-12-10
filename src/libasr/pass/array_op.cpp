@@ -2468,33 +2468,13 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
 
     // The variable whose dynamic type a polymorphic array `value` has, for
     // a polymorphic `target`, or nullptr when the value is not polymorphic
-    // or that variable is not known. A section of an array has the dynamic
-    // type of the array.
+    // or that variable is not known.
     ASR::expr_t* get_polymorphic_mold(ASR::expr_t* target, ASR::expr_t* value) {
         if (!ASRUtils::is_class_type(ASRUtils::extract_type(
-                    ASRUtils::expr_type(target))) ||
-                !ASRUtils::is_class_type(ASRUtils::extract_type(
-                    ASRUtils::expr_type(value)))) {
+                    ASRUtils::expr_type(target)))) {
             return nullptr;
         }
-        ASR::expr_t* mold = ASRUtils::get_past_array_physical_cast(value);
-        if (ASR::is_a<ASR::ArraySection_t>(*mold)) {
-            mold = ASRUtils::get_past_array_physical_cast(
-                ASR::down_cast<ASR::ArraySection_t>(mold)->m_v);
-        } else if (ASR::is_a<ASR::ArrayItem_t>(*mold)) {
-            mold = ASRUtils::get_past_array_physical_cast(
-                ASR::down_cast<ASR::ArrayItem_t>(mold)->m_v);
-        }
-        ASR::ttype_t* mold_type = ASRUtils::expr_type(mold);
-        if (!(ASR::is_a<ASR::Var_t>(*mold) ||
-                ASR::is_a<ASR::StructInstanceMember_t>(*mold)) ||
-                !ASRUtils::is_array(mold_type) ||
-                ASRUtils::extract_physical_type(mold_type) !=
-                    ASR::array_physical_typeType::DescriptorArray) {
-            return nullptr;
-        }
-        ASRUtils::ExprStmtDuplicator d(al);
-        return d.duplicate_expr(mold);
+        return PassUtils::get_polymorphic_array_mold(al, value);
     }
 
     ASR::expr_t* make_allocated(ASR::expr_t* target, const Location& loc) {

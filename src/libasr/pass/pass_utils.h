@@ -487,6 +487,11 @@ namespace LCompilers {
         ASR::expr_t* make_shape_differs(Allocator &al, const Location &loc,
             const ASR::alloc_arg_t& alloc_arg, ASR::ttype_t* idx_type);
 
+        // The variable whose dynamic type a polymorphic array `value` has,
+        // or nullptr when the value is not polymorphic or that variable is
+        // not known. A section of an array has the dynamic type of the array.
+        ASR::expr_t* get_polymorphic_array_mold(Allocator &al, ASR::expr_t* value);
+
         ASR::stmt_t* create_do_loop_helper_unpack(Allocator &al, const Location &loc,
             std::vector<ASR::expr_t*> do_loop_variables, ASR::expr_t* vector, ASR::expr_t* mask,
             ASR::expr_t* res, ASR::expr_t* idx, int curr_idx);
