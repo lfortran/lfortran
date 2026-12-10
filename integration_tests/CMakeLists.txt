@@ -593,6 +593,12 @@ RUN(NAME ilp64_complex_literal_01 LABELS gfortran llvm EXTRA_ARGS -fdefault-inte
 RUN(NAME ilp64_logical_compare_01 LABELS gfortran llvm EXTRA_ARGS -fdefault-integer-8 GFORTRAN_ARGS -fdefault-integer-8)
 RUN(NAME ilp64_logical_compare_02 LABELS gfortran llvm EXTRA_ARGS -fdefault-integer-8 GFORTRAN_ARGS -fdefault-integer-8)
 RUN(NAME fpie_flag_01 LABELS lean gfortran llvm EXTRA_ARGS -fPIE GFORTRAN_ARGS -fPIE)
+# Windows uses MSVC link.exe and Linux LLVM 7/8 uses GCC, neither of which
+# links LLVM bitcode objects.
+if (NOT WIN32 AND NOT "$ENV{LFORTRAN_LINKER}" STREQUAL "gcc")
+    RUN(NAME flto_01 LABELS gfortran llvm EXTRA_ARGS -flto GFORTRAN_ARGS -flto
+        EXTRAFILES flto_01_mod.f90)
+endif()
 RUN(NAME default_real_8_01 LABELS gfortran llvm
     EXTRA_ARGS --implicit-typing -fdefault-real-8 -fdefault-double-8
     GFORTRAN_ARGS -fdefault-real-8 -fdefault-double-8)

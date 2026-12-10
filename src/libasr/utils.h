@@ -189,6 +189,12 @@ struct CPreprocessorMacroOption {
     std::string text;
 };
 
+enum class LtoMode {
+    None,
+    Full,
+    Thin,
+};
+
 struct CompilerOptions {
     std::vector<std::string> runtime_linker_paths;
 
@@ -301,6 +307,7 @@ struct CompilerOptions {
     std::vector<std::string> import_paths;
     Platform platform;
     bool detect_leaks = false;
+    LtoMode lto = LtoMode::None;
 
     CompilerOptions () : platform{get_platform()} {};
 };

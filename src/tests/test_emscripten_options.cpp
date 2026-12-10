@@ -171,3 +171,83 @@ TEST_CASE("Emscripten settings reach the link command in order without shell spl
     CHECK(options.find(" '-sEXPORT_NAME=\"my module\"'") != std::string::npos);
 #endif
 }
+
+TEST_CASE("-flto options parse in order and require LLVM backend")
+{
+    using LCompilers::LtoMode;
+
+    const char *none_argv[] = {"lfortran", "input.f90"};
+    LFortranCommandLineParser none_parser(2, none_argv);
+    REQUIRE_NOTHROW(none_parser.parse());
+    CHECK(none_parser.opts.compiler_options.lto == LtoMode::None);
+
+    const char *full_argv[] = {"lfortran", "-flto", "input.f90"};
+    LFortranCommandLineParser full_parser(3, full_argv);
+    REQUIRE_NOTHROW(full_parser.parse());
+    CHECK(full_parser.opts.compiler_options.lto == LtoMode::Full);
+
+    const char *explicit_full_argv[] = {"lfortran", "-flto=full", "input.f90"};
+    LFortranCommandLineParser explicit_full_parser(3, explicit_full_argv);
+    REQUIRE_NOTHROW(explicit_full_parser.parse());
+    CHECK(explicit_full_parser.opts.compiler_options.lto == LtoMode::Full);
+
+    const char *thin_argv[] = {"lfortran", "-flto=thin", "input.f90"};
+    LFortranCommandLineParser thin_parser(3, thin_argv);
+    REQUIRE_NOTHROW(thin_parser.parse());
+    CHECK(thin_parser.opts.compiler_options.lto == LtoMode::Thin);
+
+    const char *nolto_argv[] = {"lfortran", "-fno-lto", "input.f90"};
+    LFortranCommandLineParser nolto_parser(3, nolto_argv);
+    REQUIRE_NOTHROW(nolto_parser.parse());
+    CHECK(nolto_parser.opts.compiler_options.lto == LtoMode::None);
+
+    const char *last_thin[] = {"lfortran", "-flto", "-flto=thin", "input.f90"};
+    LFortranCommandLineParser last_thin_parser(4, last_thin);
+    REQUIRE_NOTHROW(last_thin_parser.parse());
+    CHECK(last_thin_parser.opts.compiler_options.lto == LtoMode::Thin);
+
+    const char *last_full[] = {"lfortran", "-flto=thin", "-flto=full", "input.f90"};
+    LFortranCommandLineParser last_full_parser(4, last_full);
+    REQUIRE_NOTHROW(last_full_parser.parse());
+    CHECK(last_full_parser.opts.compiler_options.lto == LtoMode::Full);
+
+    const char *last_off[] = {"lfortran", "-flto=thin", "-fno-lto", "input.f90"};
+    LFortranCommandLineParser last_off_parser(4, last_off);
+    REQUIRE_NOTHROW(last_off_parser.parse());
+    CHECK(last_off_parser.opts.compiler_options.lto == LtoMode::None);
+
+    const char *re_enabled[] = {"lfortran", "-fno-lto", "-flto", "input.f90"};
+    LFortranCommandLineParser re_enabled_parser(4, re_enabled);
+    REQUIRE_NOTHROW(re_enabled_parser.parse());
+    CHECK(re_enabled_parser.opts.compiler_options.lto == LtoMode::Full);
+
+    const char *disabled_non_llvm[] = {"lfortran", "-flto", "-fno-lto", "--backend=c", "input.f90"};
+    LFortranCommandLineParser disabled_non_llvm_parser(5, disabled_non_llvm);
+    REQUIRE_NOTHROW(disabled_non_llvm_parser.parse());
+    CHECK(disabled_non_llvm_parser.opts.compiler_options.lto == LtoMode::None);
+
+    const char *bad_auto[] = {"lfortran", "-flto=auto", "input.f90"};
+    LFortranCommandLineParser bad_auto_parser(3, bad_auto);
+    CHECK_THROWS_WITH_AS(bad_auto_parser.parse(),
+        "The flag `-flto=auto` is not supported; supported values for `-flto` are: full, thin",
+        LCompilers::LCompilersException);
+
+    const char *bad_empty[] = {"lfortran", "-flto=", "input.f90"};
+    LFortranCommandLineParser bad_empty_parser(3, bad_empty);
+    CHECK_THROWS_WITH_AS(bad_empty_parser.parse(),
+        "The flag `-flto=` is not supported; supported values for `-flto` are: full, thin",
+        LCompilers::LCompilersException);
+
+    const char *non_llvm[][4] = {
+        {"lfortran", "-flto", "--backend=c", "input.f90"},
+        {"lfortran", "-flto=thin", "--backend=cpp", "input.f90"},
+        {"lfortran", "-flto=full", "--backend=wasm", "input.f90"},
+        {"lfortran", "-flto", "--backend=x86", "input.f90"},
+    };
+    for (const auto &argv : non_llvm) {
+        LFortranCommandLineParser parser(4, argv);
+        CHECK_THROWS_WITH_AS(parser.parse(),
+            "The `-flto` flag is only supported with the LLVM backend",
+            LCompilers::LCompilersException);
+    }
+}

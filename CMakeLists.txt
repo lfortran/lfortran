@@ -273,7 +273,7 @@ if (WITH_LLVM)
         find_package(LFortranZSTD REQUIRED)
     endif()
 
-    set(LFORTRAN_LLVM_COMPONENTS core support mcjit orcjit native asmparser asmprinter)
+    set(LFORTRAN_LLVM_COMPONENTS core support mcjit orcjit native asmparser asmprinter bitwriter analysis)
     if (WITH_LLVM_STACKTRACE)
         list(APPEND LFORTRAN_LLVM_COMPONENTS symbolize object)
     endif()

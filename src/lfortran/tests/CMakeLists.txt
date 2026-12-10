@@ -357,6 +357,18 @@ if (WITH_LLVM AND (NOT EMSCRIPTEN OR LFORTRAN_BUILD_TO_WASM))
                 --lfortran $<TARGET_FILE:lfortran>
                 --workdir ${PROJECT_BINARY_DIR}/color-output
         )
+        set(FLTO_TEST_ARGS)
+        if (HAVE_LFORTRAN_LLD)
+            set(FLTO_TEST_ARGS --has-lld)
+        endif()
+        add_test(
+            NAME test_flto
+            COMMAND ${LFORTRAN_TEST_PYTHON}
+                ${CMAKE_CURRENT_SOURCE_DIR}/test_flto.py
+                --lfortran $<TARGET_FILE:lfortran>
+                --workdir ${PROJECT_BINARY_DIR}/flto-test
+                ${FLTO_TEST_ARGS}
+        )
         add_test(
             NAME test_asr_llvm_constructor_coverage
             COMMAND ${LFORTRAN_TEST_PYTHON}

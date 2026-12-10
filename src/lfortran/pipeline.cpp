@@ -91,8 +91,13 @@ ASRObjectResult compile_asr_to_object(
             *(llvm_result.result->m_m), outfile);
     } else {
         auto start = std::chrono::high_resolution_clock::now();
-        llvm_evaluator.save_object_file(
-            *(llvm_result.result->m_m), outfile);
+        if (compiler_options.lto != LtoMode::None) {
+            llvm_evaluator.save_bitcode_file(
+                *(llvm_result.result->m_m), outfile);
+        } else {
+            llvm_evaluator.save_object_file(
+                *(llvm_result.result->m_m), outfile);
+        }
         auto end = std::chrono::high_resolution_clock::now();
         result.object_time_us =
             std::chrono::duration_cast<std::chrono::microseconds>(

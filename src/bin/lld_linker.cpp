@@ -16,6 +16,7 @@
 #include <llvm/Config/llvm-config.h>
 #include <llvm/Support/FileSystem.h>
 #include <llvm/Support/Path.h>
+#include <llvm/Support/TargetSelect.h>
 #include <llvm/Support/raw_ostream.h>
 
 // Included at global scope so LLD_HAS_DRIVER declares ::lld::elf::link outside
@@ -458,7 +459,7 @@ int link_elf(
         const std::vector<std::string> &linker_flags,
         const std::vector<std::string> &extra_libs,
         const std::string &openmp_lib_dir, bool openmp,
-        const std::string &triple) {
+        const std::string &triple, bool lto_o3) {
     std::string error;
     ElfToolchain toolchain = discover_elf_toolchain(triple, error);
     if (!error.empty()) {
@@ -584,6 +585,9 @@ int link_elf(
             args.add("-rpath-link");
             args.add(conda_lib);
         }
+    }
+    if (lto_o3) {
+        args.add("--lto-O3");
     }
     add_forwarded_linker_flags(args, linker_flags);
     args.add("-l" + runtime_lib);
@@ -732,7 +736,7 @@ int link_macho(
         const std::vector<std::string> &linker_flags,
         const std::vector<std::string> &extra_libs,
         const std::string &openmp_lib_dir, bool openmp,
-        const std::string &triple) {
+        const std::string &triple, bool lto_o3) {
     std::string sdk = find_macos_sdk();
     if (sdk.empty()) {
         std::cerr << "could not find the macOS SDK. Set SDKROOT or install "
@@ -790,6 +794,9 @@ int link_macho(
     }
     args.add("-rpath");
     args.add(runtime_library_dir);
+    if (lto_o3) {
+        args.add("--lto-O3");
+    }
     add_forwarded_linker_flags(args, linker_flags);
     args.add("-l" + runtime_lib);
     args.add("-lm");
@@ -854,18 +861,24 @@ int link_with_lld(
         const std::vector<std::string> &linker_flags,
         const std::vector<std::string> &extra_libs,
         const std::string &openmp_lib_dir, bool openmp,
-        const std::string &triple) {
+        const std::string &triple, bool lto_o3) {
+    // Link-only invocations (e.g. `lfortran -flto a.o b.o -o prog`) do not
+    // construct an LLVMEvaluator, so initialize the native target before LLD
+    // runs LTO code generation on LLVM bitcode inputs.
+    llvm::InitializeNativeTarget();
+    llvm::InitializeNativeTargetAsmPrinter();
+    llvm::InitializeNativeTargetAsmParser();
 #ifdef __APPLE__
     (void)static_executable;
     return link_macho(object_files, extra_objects, outfile,
         runtime_library_dir, runtime_lib, shared_executable, verbose,
         lib_dirs, libraries, linker_flags, extra_libs, openmp_lib_dir,
-        openmp, triple);
+        openmp, triple, lto_o3);
 #else
     return link_elf(object_files, extra_objects, outfile,
         runtime_library_dir, runtime_lib, static_executable,
         shared_executable, verbose, lib_dirs, libraries, linker_flags,
-        extra_libs, openmp_lib_dir, openmp, triple);
+        extra_libs, openmp_lib_dir, openmp, triple, lto_o3);
 #endif
 }
 
