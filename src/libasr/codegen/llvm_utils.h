@@ -526,6 +526,26 @@ class ASRToLLVMVisitor;
 
             void start_new_block(llvm::BasicBlock *bb);
 
+            /*
+             * Set while an ALLOCATE statement is lowered: the block that
+             * handles a failed allocation of the storage of one of its
+             * allocate-objects (it assigns STAT= or initiates error
+             * termination), and the variable that holds the requested
+             * number of bytes. `allocate_failure_bb` is nullptr elsewhere.
+             */
+            llvm::BasicBlock* allocate_failure_bb = nullptr;
+            llvm::Value* allocate_failure_size = nullptr;
+
+            /*
+             * Branches to `allocate_failure_bb` when `ptr`, the result of
+             * an allocation of `size` bytes, is null although `size` is not
+             * zero. Does nothing outside an ALLOCATE statement.
+             * `on_failure`, if given, is emitted on the failure path before
+             * that branch, to undo what was stored before the allocation.
+             */
+            void check_allocation(llvm::Value* ptr, llvm::Value* size,
+                const std::function<void()>& on_failure = nullptr);
+
             llvm::Value* lfortran_str_cmp(llvm::Value* left_arg, llvm::Value* right_arg,
                                           std::string runtime_func_name, llvm::Module& module);
 
@@ -798,7 +818,8 @@ class ASRToLLVMVisitor;
             */
             llvm::Value* declare_global_string(ASR::String_t* str, std::string initial_data, bool is_const, std::string name = "",
                 llvm::GlobalValue::LinkageTypes linkage = llvm::GlobalValue::PrivateLinkage,
-                std::string data_name = "");
+                std::string data_name = "",
+                bool is_allocatable_or_pointer = false);
             
             /*
                 * Sets up the global array of strings that's not allocatable.
@@ -872,7 +893,8 @@ class ASRToLLVMVisitor;
             void init_mold_upoly_array_data(
                 llvm::Value* wrapper, llvm::Value* mold_vptr_or_wrapper,
                 llvm::Type* class_type, llvm::Value* num_elements,
-                bool mold_is_static_vptr = false);
+                bool mold_is_static_vptr = false,
+                const std::function<void()>& on_allocation_failure = nullptr);
 
             // Initialize string descriptors in a pre-allocated data buffer.
             // Allocates contiguous char data (filled with spaces) and sets
@@ -944,8 +966,8 @@ class ASRToLLVMVisitor;
             // parameters, returning the explicit result type or void. The
             // result is lowered as `get_function_type` lowers it, so that a
             // procedure declared with the opaque type has this type; a
-            // result returned through a pointer (complex(8) on Windows)
-            // becomes the only parameter.
+            // result returned through a pointer (complex(8) on Windows, a
+            // derived type) becomes the only parameter.
             llvm::PointerType* get_opaque_procedure_ptr_type(const ASR::FunctionType_t &x,
                 llvm::Module* module);
 
@@ -2798,11 +2820,7 @@ class ASRToLLVMVisitor;
                     }
                 } else if (ASR::is_a<ASR::Program_t>(*owner)) {
                     if (ASRUtils::is_allocatable(v->m_type)) {
-                        if (!(ASRUtils::is_string_only(v->m_type) &&
-                                ASRUtils::get_string_type(v->m_type)->m_len_kind !=
-                                    ASR::DeferredLength)) {
-                            return false;
-                        }
+                        return false;
                     }
                     ASR::ttype_t* t = ASRUtils::type_get_past_array(v->m_type);
                     if (ASR::is_a<ASR::StructType_t>(*t)) {

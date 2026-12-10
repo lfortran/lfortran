@@ -397,7 +397,7 @@ only once, redirect to a log file and then examine the log file.
   mode), and reference suites locally once for every compiler change. When
   you are reasonably confident in the change, push first so Quick runs while
   the local suites do, and push fixes for anything they find; for complex or
-  risky changes, run them before pushing. Quick checks covers `--fast`, `--std=f23`, other backends, and platforms,
+  risky changes, run them before pushing. Quick checks covers `--fast`, `--std=f23`, separate compilation, leak detection, and core Linux backends,
   and is the merge gate.
 
 ### CI policy

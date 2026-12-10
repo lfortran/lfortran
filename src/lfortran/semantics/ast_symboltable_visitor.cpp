@@ -367,7 +367,6 @@ public:
     std::set<std::string> loaded_submodules;
     std::string dt_name;
     bool in_submodule = false;
-    bool is_interface = false;
     bool in_program = false;
     int program_count = 0; // To track number of program units in a single file
     Location first_program_loc; // Location of the first program unit
@@ -1282,6 +1281,29 @@ public:
                 } else {
                     st->m_access = dflt_access;
                 }
+            } else if (ASR::is_a<ASR::Variable_t>(*item.second)) {
+                // A variable or parameter may precede a `public :: v` or
+                // default `private` statement in the specification part.
+                ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(item.second);
+                if (assgnd_access.count(item.first)) {
+                    v->m_access = assgnd_access[item.first];
+                } else if (v->m_access != ASR::accessType::Private) {
+                    v->m_access = dflt_access;
+                }
+            } else if (ASR::is_a<ASR::Function_t>(*item.second)) {
+                ASR::Function_t *f = ASR::down_cast<ASR::Function_t>(item.second);
+                if (assgnd_access.count(item.first)) {
+                    f->m_access = assgnd_access[item.first];
+                } else if (f->m_access != ASR::accessType::Private) {
+                    f->m_access = dflt_access;
+                }
+            } else if (ASR::is_a<ASR::Enum_t>(*item.second)) {
+                ASR::Enum_t *en = ASR::down_cast<ASR::Enum_t>(item.second);
+                if (assgnd_access.count(item.first)) {
+                    en->m_access = assgnd_access[item.first];
+                } else if (en->m_access != ASR::accessType::Private) {
+                    en->m_access = dflt_access;
+                }
             }
         }
         for (auto &name : module_instantiated_symbols) {
@@ -1964,6 +1986,10 @@ public:
             }
         }
 
+        if (!is_master) {
+            remove_unused_assumed_length_locals(current_scope);
+        }
+
         // populate the external_procedures_mapping and implicit_mapping
         uint64_t hash = get_hash(tmp_);
         external_procedures_mapping[hash] = external_procedures;
@@ -1975,6 +2001,27 @@ public:
         current_function_dependencies = current_function_dependencies_copy;
         external_procedures = copy_external_procedure;
         current_procedure_args.clear();
+    }
+
+    static void remove_unused_assumed_length_locals(SymbolTable *scope) {
+        std::vector<std::string> to_erase;
+        for (auto &item : scope->get_scope()) {
+            if (!ASR::is_a<ASR::Variable_t>(*item.second)) continue;
+            ASR::Variable_t *var = ASR::down_cast<ASR::Variable_t>(item.second);
+            if (var->m_intent == ASR::intentType::Local &&
+                    var->m_storage != ASR::storage_typeType::Parameter &&
+                    !ASRUtils::is_pointer(var->m_type) &&
+                    ASRUtils::is_character(*var->m_type)) {
+                ASR::String_t *str = ASR::down_cast<ASR::String_t>(
+                    ASRUtils::extract_type(var->m_type));
+                if (str->m_len_kind == ASR::AssumedLength) {
+                    to_erase.push_back(item.first);
+                }
+            }
+        }
+        for (const auto &name : to_erase) {
+            scope->erase_symbol(name);
+        }
     }
 
     template <typename T>
@@ -2953,6 +3000,7 @@ public:
             std::vector<AST::arg_t> master_args = perform_argument_mapping(x, sym_name);
 
             create_template_entry_function(x.base.base.loc, sym_name+"_main__lcompilers", master_args, true);
+            remove_unused_assumed_length_locals(current_scope);
         }
         entry_function_args.clear();
         try {
@@ -3987,6 +4035,7 @@ public:
             std::vector<AST::arg_t> master_args = perform_argument_mapping(x, sym_name, result_names);
 
             create_template_entry_function(x.base.base.loc, sym_name+"_main__lcompilers", master_args, true, result_names);
+            remove_unused_assumed_length_locals(current_scope);
         }
         try {
             add_class_procedures();
@@ -4207,7 +4256,10 @@ public:
         current_scope = al.make_new<SymbolTable>(parent_scope);
         data_member_names.reserve(al, 0);
         is_derived_type = true;
-        ASR::accessType dflt_access_copy = dflt_access;
+        // The components of a union are public, whatever the default
+        // accessibility of the enclosing module (see visit_DerivedTypeUtil).
+        ASR::accessType union_access = dflt_access;
+        DefaultAccessScope component_dflt_access(dflt_access);
         for (size_t i=0; i<x.n_items; i++) {
             try {
                 this->visit_decl_stmt(*x.m_items[i]);
@@ -4269,7 +4321,7 @@ public:
         tmp = ASR::make_Union_t(al, x.base.base.loc, current_scope, 
                                 s2c(al, to_lower(x.m_name)), union_dependencies.p, union_dependencies.n,
                                 data_member_names.p, data_member_names.n, ASR::abiType::Source,
-                                dflt_access,  nullptr, 0, parent_sym);
+                                union_access,  nullptr, 0, parent_sym);
 
         ASR::symbol_t* union_type_sym = ASR::down_cast<ASR::symbol_t>(tmp);
         if (compiler_options.implicit_typing) {
@@ -4280,7 +4332,6 @@ public:
 
         current_scope = parent_scope;
         is_derived_type = false;
-        dflt_access = dflt_access_copy;
     }
 
     void visit_InterfaceProc(const AST::InterfaceProc_t &x) {
@@ -4895,7 +4946,75 @@ public:
         }
         ASR::asr_t *v = ASR::make_CustomOperator_t(al, op_loc, current_scope,
                             generic_name, symbols.p, symbols.size(), access);
-        current_scope->add_or_overwrite_symbol(new_operator_name, ASR::down_cast<ASR::symbol_t>(v));
+        ASR::symbol_t *v_sym = ASR::down_cast<ASR::symbol_t>(v);
+        current_scope->add_or_overwrite_symbol(new_operator_name, v_sym);
+        propagate_host_generic_to_children(current_scope, new_operator_name, v_sym);
+    }
+
+    // When a host scope installs a GenericProcedure or CustomOperator after
+    // its contained procedures have already been visited (e.g. from an
+    // interface block in the host), extend any child procedure's local
+    // generic of the same name (e.g. from a procedure-local USE) with the
+    // host's specifics (F2018 19.5.1.4).
+    void propagate_host_generic_to_children(SymbolTable *host_scope,
+            const std::string &name, ASR::symbol_t *host_generic) {
+        bool is_gp = ASR::is_a<ASR::GenericProcedure_t>(*host_generic);
+        ASR::symbol_t **host_procs = is_gp
+            ? ASR::down_cast<ASR::GenericProcedure_t>(host_generic)->m_procs
+            : ASR::down_cast<ASR::CustomOperator_t>(host_generic)->m_procs;
+        size_t n_host_procs = is_gp
+            ? ASR::down_cast<ASR::GenericProcedure_t>(host_generic)->n_procs
+            : ASR::down_cast<ASR::CustomOperator_t>(host_generic)->n_procs;
+        for (auto &item : host_scope->get_scope()) {
+            if (!ASR::is_a<ASR::Function_t>(*item.second)) continue;
+            ASR::Function_t *fn = ASR::down_cast<ASR::Function_t>(item.second);
+            if (ASRUtils::get_FunctionType(fn)->m_deftype
+                    == ASR::deftypeType::Interface) {
+                continue;
+            }
+            SymbolTable *child_scope = fn->m_symtab;
+            ASR::symbol_t *child_sym = child_scope->get_symbol(name);
+            if (child_sym == nullptr) {
+                propagate_host_generic_to_children(child_scope, name, host_generic);
+                continue;
+            }
+            if (child_sym->type != host_generic->type) {
+                continue;
+            }
+            ASR::symbol_t **child_procs = is_gp
+                ? ASR::down_cast<ASR::GenericProcedure_t>(child_sym)->m_procs
+                : ASR::down_cast<ASR::CustomOperator_t>(child_sym)->m_procs;
+            size_t n_child_procs = is_gp
+                ? ASR::down_cast<ASR::GenericProcedure_t>(child_sym)->n_procs
+                : ASR::down_cast<ASR::CustomOperator_t>(child_sym)->n_procs;
+            Vec<ASR::symbol_t*> merged;
+            merged.reserve(al, n_child_procs + n_host_procs);
+            for (size_t i = 0; i < n_child_procs; i++) {
+                merged.push_back(al, child_procs[i]);
+            }
+            for (size_t i = 0; i < n_host_procs; i++) {
+                ASR::symbol_t *target = ASRUtils::symbol_get_past_external(host_procs[i]);
+                bool present = false;
+                for (size_t j = 0; j < merged.size() && !present; j++) {
+                    present = ASRUtils::symbol_get_past_external(merged[j]) == target;
+                }
+                if (!present) {
+                    merged.push_back(al, host_procs[i]);
+                }
+            }
+            if (merged.size() > n_child_procs) {
+                if (is_gp) {
+                    ASR::GenericProcedure_t *gp = ASR::down_cast<ASR::GenericProcedure_t>(child_sym);
+                    gp->m_procs = merged.p;
+                    gp->n_procs = merged.size();
+                } else {
+                    ASR::CustomOperator_t *op = ASR::down_cast<ASR::CustomOperator_t>(child_sym);
+                    op->m_procs = merged.p;
+                    op->n_procs = merged.size();
+                }
+            }
+            propagate_host_generic_to_children(child_scope, name, child_sym);
+        }
     }
 
     // If the operator `existing` is already accessible in the scope, include its procedures
@@ -5420,7 +5539,9 @@ public:
             ASR::asr_t *v = ASR::make_GenericProcedure_t(al, loc,
                 current_scope, generic_name,
                 symbols.p, symbols.size(), ASR::Public);
-            current_scope->add_or_overwrite_symbol(sym_name_str, ASR::down_cast<ASR::symbol_t>(v));
+            ASR::symbol_t *v_sym = ASR::down_cast<ASR::symbol_t>(v);
+            current_scope->add_or_overwrite_symbol(sym_name_str, v_sym);
+            propagate_host_generic_to_children(current_scope, sym_name_str, v_sym);
         }
         current_scope = current_scope_copy;
         generic_procedures.clear();

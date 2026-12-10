@@ -199,14 +199,14 @@ The shared native compiler workflow has two explicit coverage roles:
 
 | Role | Caller | Native LLVM matrix |
 | --- | --- | --- |
-| `quick` | Quick on every event | Linux 7/11/23 |
+| `quick` | Quick on every event | Linux 11 |
 | `exhaustive` | Exhaustive on every event | Linux 7/8/10/11/15/17/18/19/21/22/23 and macOS 22 |
 
-Full LLVM-WASM, no-LLVM and MLIR suites belong directly to Quick on every event.
-They are not declared in Exhaustive or its shared compiler workflow, so there
-are no duplicate or skipped Exhaustive copies of these jobs.
+Full LLVM-WASM, no-LLVM, MLIR, and `Build LFortran to WASM` suites belong to
+Exhaustive so PR queues stay fast while `main` and release tags retain full
+coverage.
 
-To build and test the MLIR backend locally with the MLIR release that Quick
+To build and test the MLIR backend locally with the MLIR release that Exhaustive
 uses:
 
 ```sh
@@ -252,30 +252,23 @@ diagnostic and standard-library hardening flags, including `-Werror`, and
 jobs reduces the critical path without sampling those suites or adding
 another dependent job/queue.
 
-The Linux/LLVM 11 platform build retains full reference coverage, platform smoke tests,
-and the full GFortran, C/C++, Fortran, direct-WASM and OpenMP
-backend suites, plus the CUDA-on-CPU smoke check. Linux/LLVM 21 Debug runs the
-full CUDA-on-CPU suite once, along with normal/fast smoke coverage, and
-Linux/LLVM 7/23 Release provide additional smoke coverage. macOS/LLVM 11 keeps
-platform smoke coverage and
-the Metal and CUDA-on-CPU smoke checks. The full Metal suite runs in
-Exhaustive's macOS platform job. Windows keeps its native Release
-build and supported compile/link/run checks. Caffeine/coarrays run on the
-LLVM 11 Debug compatibility compiler. The standalone compiler-to-WASM build is also retained;
-its native phase is Quick's Linux GCC Release build, so it uses `-Werror`
-with the LSP and runtime-stacktrace options of Exhaustive's `Check Release
-build`. This catches warnings that only appear with `NDEBUG`, such as a
-variable used only in an assertion, before they break main.
+The Linux/LLVM 11 platform build retains platform smoke tests and the full
+GFortran, C/C++, direct-WASM, OpenMP, Lean, and LSP checks (reference tests
+run once in `Compiler compatibility / Test LLVM 11`). Linux/LLVM 21 Debug
+runs full separate-compilation and leak-detection modes, normal/fast smoke
+coverage, and the CI policy/grammar/history checks. Caffeine/coarrays run on
+the LLVM 11 Debug compatibility compiler.
 
 Exhaustive runs the full compatibility suites on every LLVM version except
 11 and 19, which run the application catalog instead, as does macOS LLVM 22;
-every compatibility job runs Caffeine/coarrays. Three supplemental platform builds also run full normal/fast suites on Linux
-LLVM 11/21 Debug and full normal/reference suites on macOS LLVM 11 Debug.
-These retain the full platform coverage that used to run only in main's Quick.
+every compatibility job runs Caffeine/coarrays. Four platform builds in
+Exhaustive run full normal/fast suites on Linux LLVM 11/21 Debug (plus the
+Fortran backend on LLVM 11 and full CUDA-on-CPU on LLVM 21), full
+normal/reference/CLI/LSP/Metal coverage on macOS LLVM 11 Debug, and the
+Windows LLVM 11 Release build and compile/link/run checks.
 Quick and Exhaustive share `.github/actions/build-platform` so these compiler
-configurations cannot drift. The macOS supplemental job runs the full Metal
-suite; the supplemental jobs do not rerun Quick's CUDA-on-CPU,
-alternate-backend or descriptor-mode suites. Linux references stay in Quick.
+configurations cannot drift. Exhaustive also runs the LLVM-WASM (WASI and
+Emscripten), no-LLVM, MLIR, and `Build LFortran to WASM` jobs.
 
 All native compatibility profiles enable runtime-stacktrace support, including
 the LLVM 11/19 and macOS application compilers. Caffeine removes LFortran
@@ -354,31 +347,22 @@ a new copy. After every Quick or Exhaustive run on `main`,
 newest copy of each key, keeping the total under the limit. This leaves room
 for a 1.5 GB ccache per platform build (`max-size: 1500M` in
 `.github/actions/build-platform`); the action's 500 MB default is smaller than
-one Debug build, so ccache evicted objects it still needed. Quick's `Build`
-and Exhaustive's `platform` jobs build the same platform compilers with the
-same cache keys, so only Quick saves them (`save-cache: 'false'` in
-Exhaustive). When both saved, each `main` push added a second copy of every
-platform cache before the prune ran, which pushed the total over 10 GB and
-evicted other jobs' caches.
+one Debug build, so ccache evicted objects it still needed. Quick's `Build` and Exhaustive's `platform` jobs build the same Linux platform
+compilers with the same cache keys, so only Quick saves the Linux caches
+(`save-cache: 'false'` on Ubuntu in Exhaustive). Exhaustive is the only
+workflow that builds macOS and Windows, so it saves those caches. When both
+saved the Linux caches, each `main` push added a second copy before the prune
+ran, which pushed the total over 10 GB and evicted other jobs' caches.
 
 ##### Required checks
 
-The `main` ruleset requires these twelve Quick checks directly, bound to the
+The `main` ruleset requires these three Quick checks directly, bound to the
 GitHub Actions app (app ID `15368`). There is no aggregate status job.
 
 ```text
-LFortran CI (OS=macos-latest, LLVM=11)
 LFortran CI (OS=ubuntu-latest, LLVM=11)
 LFortran CI (OS=ubuntu-latest, LLVM=21)
-LFortran CI (OS=windows-2025, LLVM=11)
-Build LFortran to WASM
-Compiler compatibility / Test LLVM 7 (ubuntu-latest)
 Compiler compatibility / Test LLVM 11 (ubuntu-latest)
-Compiler compatibility / Test LLVM 23 (ubuntu-latest)
-Compiler compatibility / Test LLVM 19 WASM (ubuntu-latest)
-Compiler compatibility / Test LLVM 19 WASM Emscripten (ubuntu-latest)
-Compiler compatibility / Test without LLVM Backend
-Compiler compatibility / Test MLIR backend
 ```
 
 Keep these job names stable. When a required Quick job is renamed or added,

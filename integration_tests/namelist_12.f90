@@ -110,7 +110,7 @@ program test_iostat
 
     print *, "Test 4 passed: Unknown variable detected with iostat=5012, got", iostat_val
 
-    ! Test 5: Group not found (iostat = 5010)
+    ! Test 5: Group not found (EOF, iostat < 0 / -1)
     arr = -999
 
     open(unit=50, file='namelist_iostat_notfound.dat', status='replace', form='formatted')
@@ -125,15 +125,15 @@ program test_iostat
     close(50)
 
 #ifdef __LFORTRAN__
-    if (iostat_val /= 5010) then
+    if (iostat_val /= -1) then
 #else
-    if (iostat_val == 0) then
+    if (iostat_val >= 0) then
 #endif
-        print *, "Error: Expected iostat=5010 for group not found, got", iostat_val
+        print *, "Error: Expected EOF (iostat=-1) for group not found, got", iostat_val
         error stop "Test 5 failed"
     end if
 
-    print *, "Test 5 passed: Group not found detected with iostat=5010, got", iostat_val
+    print *, "Test 5 passed: Group not found detected with iostat=-1, got", iostat_val
 
     print *, "All IOSTAT error handling tests passed!"
 

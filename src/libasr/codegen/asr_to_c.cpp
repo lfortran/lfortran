@@ -2391,6 +2391,8 @@ R"(    // Initialise Numpy
                 ASR::OMPMap_t* m = ASR::down_cast<ASR::OMPMap_t>(clause);
                 std::string map_clauses = generate_map_clauses(m);
                 clauses += map_clauses;
+            } else if (ASR::is_a<ASR::OMPNowait_t>(*clause)) {
+                clauses += " nowait";
             }
         }
         

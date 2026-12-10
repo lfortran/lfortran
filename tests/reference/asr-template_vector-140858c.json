@@ -2,11 +2,11 @@
     "basename": "asr-template_vector-140858c",
     "cmd": "lfortran --show-asr --no-color {infile} -o {outfile}",
     "infile": "tests/../integration_tests/template_vector.f90",
-    "infile_hash": "5f5edacbb5d4c8323ff27079a0f35625a9ead45ef8a2510bc6a8c7f1",
+    "infile_hash": "3624e3b26638b57ac9b591b33de94a85443d9038f9d7f085f23d6d1e",
     "outfile": null,
     "outfile_hash": null,
     "stdout": "asr-template_vector-140858c.stdout",
-    "stdout_hash": "7f3dc7b941fb4fd3f7a878a70b3531eca23ef46f00bedda914147511",
+    "stdout_hash": "ffa14444318224371ac2c61b5c39d24e0f8f4242765ecc1c2d459de5",
     "stderr": null,
     "stderr_hash": null,
     "returncode": 0

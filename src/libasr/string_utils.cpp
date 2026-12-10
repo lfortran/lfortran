@@ -56,25 +56,32 @@ std::vector<std::string> string_split(const std::string &s,
     return result;
 }
 
-// Splits the string `str` at blanks outside parentheses. Blanks before an
-// opening parenthesis do not split, so `name (args)` is the word `name(args)`.
-// A letter directly after a closing parenthesis outside parentheses starts a
-// new word, so `a(x)b(y)` gives the words `a(x)` and `b(y)`.
+// Splits the string `str` at blanks outside parentheses, emitting top-level
+// commas as separate `","` tokens. Blanks before an opening parenthesis do not
+// split, so `name (args)` is the word `name(args)`. A letter directly after a
+// closing parenthesis outside parentheses starts a new word, so `a(x)b(y)`
+// gives the words `a(x)` and `b(y)`.
 std::vector<std::string> string_split_avoid_parentheses(const std::string &str, bool strs_to_lower) {
     std::vector<std::string> result;
     std::string word;
     size_t depth = 0;
     for (char ch : str) {
+        bool is_blank = (ch == ' ' || ch == '\t');
         bool letter = (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z');
-        if ((ch == ' ' || (letter && !word.empty() && word.back() == ')'))
-                && depth == 0) {
+        if (depth == 0 && (is_blank || ch == ',' ||
+                (letter && !word.empty() && word.back() == ')'))) {
             if (!word.empty()) {
                 result.push_back(strs_to_lower ? LCompilers::to_lower(word) : word);
                 word.clear();
             }
+            if (ch == ',') {
+                result.push_back(",");
+                continue;
+            }
         }
-        if (ch != ' ' || depth > 0) {
-            if (ch == '(' && depth == 0 && word.empty() && !result.empty()) {
+        if (!is_blank || depth > 0) {
+            if (ch == '(' && depth == 0 && word.empty() && !result.empty() &&
+                    result.back() != ",") {
                 word = result.back();
                 result.pop_back();
             }

@@ -371,6 +371,16 @@ class ArrayDimIntrinsicCallsVisitor : public ASR::CallReplacerOnExpressionsVisit
             replacer.replace_expr(*current_expr);
         }
 
+        void visit_Variable(const ASR::Variable_t& x) {
+            bool entry_initialized = ASRUtils::is_entry_initialized_local(x);
+            ASR::CallReplacerOnExpressionsVisitor<ArrayDimIntrinsicCallsVisitor>::visit_Variable(x);
+            if (entry_initialized && ASRUtils::is_value_constant(x.m_symbolic_value)) {
+                ASR::Variable_t& xx = const_cast<ASR::Variable_t&>(x);
+                xx.m_value = ASRUtils::expr_value(xx.m_symbolic_value);
+                xx.m_storage = ASR::storage_typeType::Parameter;
+            }
+        }
+
         void visit_Function(const ASR::Function_t& x) {
             bool zero_extent_bounds = replacer.zero_extent_bounds;
             replacer.zero_extent_bounds = !ASRUtils::is_device_only_function(x);

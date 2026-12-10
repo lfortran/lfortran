@@ -2248,7 +2248,7 @@ static inline void repeat_list_add(Vec<ast_t*> &v, Allocator &al,
 static inline bool split_omp_directive_word(const std::string &word,
         bool allow_end, std::vector<std::string> &words) {
     // `taskloop` comes before its prefix `task`
-    static const std::string keywords[] = {"distribute", "critical",
+    static const std::string keywords[] = {"distribute", "workshare", "critical",
         "parallel", "sections", "taskloop", "atomic", "master", "single",
         "target", "teams", "task", "do"};
     std::string name = word.substr(0, word.find('('));
@@ -2309,15 +2309,21 @@ static inline ast_t* OMP_PRAGMA2(Allocator &al,
         m_end = true;
         construct_name = omp_stmt[i++];
     }
+    auto is_construct_keyword = [](const std::string &w) {
+        return w == "do" || w == "sections" || w == "workshare" ||
+               w == "section" || w == "parallel" || w == "distribute";
+    };
     Vec<expr_t *> m_clauses; m_clauses.reserve(al, 1);
     for (; i < omp_stmt.size(); i++) {
-        if (omp_stmt[i] == "do" ||
-            omp_stmt[i] == "sections" ||
-            omp_stmt[i] == "workshare" ||
-            omp_stmt[i] == "section" ||
-                omp_stmt[i] == "parallel" ||
-                omp_stmt[i] == "distribute") {
+        if (m_clauses.size() == 0 && is_construct_keyword(omp_stmt[i])) {
             construct_name += " " + omp_stmt[i];
+        } else if (omp_stmt[i] == "," &&
+                (m_clauses.size() > 0 ||
+                    LCompilers::startswith(construct_name, "critical(")) &&
+                i + 1 < omp_stmt.size() && omp_stmt[i + 1] != "," &&
+                !is_construct_keyword(omp_stmt[i + 1])) {
+            // Optional comma separating OpenMP clauses (or after critical(name))
+            continue;
         } else {
             m_clauses.push_back(al, EXPR(make_String_t(al, loc,
                 LCompilers::s2c(al, omp_stmt[i]), nullptr)));

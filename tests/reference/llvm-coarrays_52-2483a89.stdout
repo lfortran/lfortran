@@ -7,8 +7,8 @@ target datalayout = "..."
 %dimension_descriptor = type { i64, i64, i64 }
 %string_descriptor = type { i8*, i64 }
 %array.1.0 = type { i64*, i64, i32, i8, i8, i8, i8, i64, i64, [1 x %dimension_descriptor] }
-%__module_prif_prif_team_type.22 = type { %__module_prif_prif_dummy_team_descriptor.23* }
-%__module_prif_prif_dummy_team_descriptor.23 = type {}
+%__module_prif_prif_team_type.21 = type { %__module_prif_prif_dummy_team_descriptor.22* }
+%__module_prif_prif_dummy_team_descriptor.22 = type {}
 %__lcompilers_frame_coarrays_52.24 = type { i32** }
 
 @__cac_m__coarray_data = internal global void* null
@@ -189,7 +189,7 @@ declare void @__module_prif_prif_stop(i8*, i32*, i32*, i8*, i32*, i64)
 
 declare void @__module_prif_prif_sync_all(i32*, i32*, i8*, i32*, %string_descriptor*, i32*, i64)
 
-declare void @__module_prif_prif_this_image_no_coarray(%__module_prif_prif_team_type.22*, i32*, i32*)
+declare void @__module_prif_prif_this_image_no_coarray(%__module_prif_prif_team_type.21*, i32*, i32*)
 
 define void @coarrays_52_sub(i32* %v) {
 .entry:
@@ -301,12 +301,12 @@ Finalize_Variable___libasr_created_variable_3:    ; preds = %"FINALIZE_SYMTABLE_
 define internal i32 @lcompilers_prif_this_image() {
 .entry:
   %call_arg_value = alloca i32, align 4
-  %__libasr_created_variable_ = alloca %__module_prif_prif_team_type.22, align 8
-  %0 = getelementptr %__module_prif_prif_team_type.22, %__module_prif_prif_team_type.22* %__libasr_created_variable_, i32 0, i32 0
-  store %__module_prif_prif_dummy_team_descriptor.23* null, %__module_prif_prif_dummy_team_descriptor.23** %0, align 8
+  %__libasr_created_variable_ = alloca %__module_prif_prif_team_type.21, align 8
+  %0 = getelementptr %__module_prif_prif_team_type.21, %__module_prif_prif_team_type.21* %__libasr_created_variable_, i32 0, i32 0
+  store %__module_prif_prif_dummy_team_descriptor.22* null, %__module_prif_prif_dummy_team_descriptor.22** %0, align 8
   %lcompilers_prif_this_image = alloca i32, align 4
   store i32 0, i32* %call_arg_value, align 4
-  call void @__module_prif_prif_this_image_no_coarray(%__module_prif_prif_team_type.22* %__libasr_created_variable_, i32* %call_arg_value, i32* %lcompilers_prif_this_image)
+  call void @__module_prif_prif_this_image_no_coarray(%__module_prif_prif_team_type.21* %__libasr_created_variable_, i32* %call_arg_value, i32* %lcompilers_prif_this_image)
   br label %return
 
 return:                                           ; preds = %.entry

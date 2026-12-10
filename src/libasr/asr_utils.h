@@ -187,9 +187,10 @@ ASR::symbol_t* resolve_struct_defined_assignment_proc(ASR::Struct_t* s);
 // into the variable, so this reports whether assigning to `struct_sym` does
 // either, in which case the value has to exist before the variable is
 // written: built straight into the variable it would skip them.
-// Only a component declared by the type itself is looked at. A component the
-// type inherits is written through the parent component, which is a component
-// of derived type in its own right (F2018 7.5.7.2) and is copied as one.
+// A component the type inherits is written through the parent component,
+// which is a component of derived type in its own right (F2018 7.5.7.2): the
+// parent type's defined assignment applies to it, and when it has none, the
+// parent component is assigned component by component in the same way.
 bool struct_assignment_is_more_than_a_copy(ASR::symbol_t* struct_sym);
 
 // Whether finalizing an entity of the derived type `struct_sym` does anything
@@ -3651,6 +3652,24 @@ inline int extract_kind(ASR::expr_t* kind_expr, const Location& loc, diag::Diagn
                 throw SemanticAbort();
             }
             break;
+        }
+        // allow an element of a named constant array (e.g. 'real_kinds(3)')
+        case ASR::exprType::ArrayItem: {
+            ASR::expr_t* kind_value = ASR::down_cast<ASR::ArrayItem_t>(
+                kind_expr)->m_value;
+            if (kind_value &&
+                    ASR::is_a<ASR::IntegerConstant_t>(*kind_value)) {
+                return constant_value_to_int<SemanticAbort>(
+                    ASR::down_cast<ASR::IntegerConstant_t>(kind_value)->m_n,
+                    "kind value", loc, diag);
+            } else {
+                diag.add(diag::Diagnostic(
+                    "Only Integer literals or expressions which "
+                    "reduce to constant Integer are accepted as kind parameters",
+                    diag::Level::Error, diag::Stage::Semantic, {
+                        diag::Label("", {loc})}));
+                throw SemanticAbort();
+            }
         }
         case ASR::exprType::BitCast: {
             ASR::BitCast_t* kind_bc = ASR::down_cast<ASR::BitCast_t>(kind_expr);

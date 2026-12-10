@@ -1,7 +1,7 @@
 #!/usr/bin/env shell
 # This is a cross-platform `shell` script.
 #
-# Build LFortran without LLVM and test it, as Quick's "Test without LLVM
+# Build LFortran without LLVM and test it, as Exhaustive's "Test without LLVM
 # Backend" job does:
 #
 #     pixi run -e nollvm shell ci/test_without_llvm_backend.sh
