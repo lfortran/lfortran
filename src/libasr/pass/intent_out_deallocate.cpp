@@ -900,7 +900,7 @@ class IntentOutDeallocateVisitor : public ASR::BaseWalkVisitor<IntentOutDealloca
                 emit_final_calls(member_expr, m_struct, current_scope, loc,
                     out_stmts);
                 emit_struct_component_finalize_stmts(member_expr, m_struct,
-                    current_scope, loc, out_stmts, parent_component);
+                    current_scope, loc, out_stmts, true);
             }
             ASR::Struct_t* parent = st->m_parent == nullptr ? nullptr
                 : ASR::down_cast<ASR::Struct_t>(

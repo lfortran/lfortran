@@ -65,6 +65,10 @@ contains
         type(holder), intent(out) :: h
     end subroutine
 
+    subroutine reset_holder_arr(h)
+        type(holder), intent(out) :: h(:)
+    end subroutine
+
     subroutine reset_opt(x)
         type(ext_no_fin), intent(out), optional :: x
     end subroutine
@@ -80,6 +84,7 @@ contains
         type(ext_no_fin) :: e
         type(child) :: c
         type(holder) :: h
+        type(holder) :: ha(2)
 
         ! 1. Extended type without its own finalizer: parent finalizer runs
         !    with the old value, then defaults are restored.
@@ -125,6 +130,17 @@ contains
         call reset_opt(e)
         if (log_order /= 1 .or. seen_base_v /= 55) error stop 11
         if (e%v /= 1 .or. e%e /= 2) error stop 12
+
+        ! 5. Array dummy whose element type has a scalar component of an
+        !    extended type with a finalizable parent.
+        ha(1)%inner%v = 61
+        ha(2)%inner%v = 62
+        log_order = 0
+        seen_base_v = -1
+        call reset_holder_arr(ha)
+        if (log_order /= 11) error stop 13
+        if (seen_base_v /= 62) error stop 14
+        if (ha(1)%inner%v /= 1 .or. ha(2)%inner%v /= 1) error stop 15
 
         print '(a)', 'intent_out_finalize_05 ok'
     end subroutine
