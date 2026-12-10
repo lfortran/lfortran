@@ -1797,36 +1797,34 @@ namespace LCompilers {
                 return value;
             }
             const Location& loc = value->base.loc;
-            ASRUtils::ASRBuilder builder(al, loc);
             ASR::ttype_t* value_type = ASRUtils::type_get_past_allocatable_pointer(
                 ASRUtils::expr_type(value));
-            bool is_fixed_size = ASRUtils::is_fixed_size_array(value_type);
+            ASR::ttype_t* element_type = ASRUtils::extract_type(value_type);
+            bool is_string_len_constant = !ASR::is_a<ASR::String_t>(*element_type) ||
+                ASRUtils::is_value_constant(ASR::down_cast<ASR::String_t>(element_type)->m_len);
+            bool is_allocatable = !ASRUtils::is_fixed_size_array(value_type) ||
+                !is_string_len_constant;
             ASR::ttype_t* temp_type = nullptr;
-            if( is_fixed_size ) {
-                temp_type = ASRUtils::duplicate_type(al, value_type, nullptr,
-                    ASR::array_physical_typeType::FixedSizeArray, true);
-            } else {
+            if( is_allocatable ) {
                 temp_type = ASRUtils::TYPE(ASRUtils::make_Allocatable_t_util(
                     al, loc, value_type));
-            }
-            ASR::expr_t* temp = PassUtils::create_var(0, "_array_constructor_value_",
-                loc, temp_type, al, current_scope, value);
-            if( !is_fixed_size ) {
-                size_t n_dims = ASRUtils::extract_n_dims_from_ttype(value_type);
-                Vec<ASR::dimension_t> dims; dims.reserve(al, n_dims);
-                for( size_t i = 1; i <= n_dims; i++ ) {
-                    ASR::dimension_t dim; dim.loc = loc;
-                    dim.m_start = builder.i32(1);
-                    dim.m_length = ASRUtils::get_size(value, i, al);
-                    dims.push_back(al, dim);
+                if( !is_string_len_constant ) {
+                    temp_type = ASRUtils::with_changed<ASR::String_t>(al, temp_type,
+                        [](ASR::String_t &s) {
+                            s.m_len = nullptr;
+                            s.m_len_kind = ASR::string_length_kindType::DeferredLength;
+                        });
                 }
-                Vec<ASR::expr_t*> to_deallocate; to_deallocate.reserve(al, 1);
-                to_deallocate.push_back(al, temp);
-                result_vec->push_back(al, ASRUtils::STMT(ASR::make_ImplicitDeallocate_t(
-                    al, loc, to_deallocate.p, to_deallocate.size())));
-                result_vec->push_back(al, builder.Allocate(temp, dims));
+            } else {
+                temp_type = ASRUtils::duplicate_type(al, value_type, nullptr,
+                    ASR::array_physical_typeType::FixedSizeArray, true);
             }
-            result_vec->push_back(al, builder.Assignment(temp, value));
+            std::string temp_name = current_scope->get_unique_name(
+                "__libasr__array_constructor_value_");
+            ASR::expr_t* temp = PassUtils::create_auxiliary_variable(loc, temp_name,
+                al, current_scope, temp_type, ASR::intentType::Local, nullptr, value);
+            result_vec->push_back(al, ASRUtils::STMT(ASRUtils::make_Assignment_t_util(
+                al, loc, temp, value, nullptr, is_allocatable, false)));
             return temp;
         }
 
