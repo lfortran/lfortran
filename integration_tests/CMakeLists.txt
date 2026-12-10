@@ -5657,6 +5657,7 @@ RUN(NAME finalization_18 LABELS gfortran llvm)
 RUN(NAME finalization_19 LABELS gfortran llvm)
 RUN(NAME finalization_60 LABELS gfortran llvm)
 RUN(NAME finalization_61 LABELS gfortran llvm)
+RUN(NAME finalization_65 LABELS gfortran llvm)
 
 RUN(NAME read_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME read_02 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc COPY_TO_BIN read_02_data.txt)
