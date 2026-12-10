@@ -2930,6 +2930,53 @@ ASR::asr_t* getStructInstanceMember_t(Allocator& al, const Location& loc,
     }
 }
 
+ASR::symbol_t* host_generic(ASR::symbol_t* generic, const std::string &name,
+        bool is_function) {
+    SymbolTable* scope = ASRUtils::symbol_parent_symtab(generic);
+    if (scope->get_symbol(name) != generic) {
+        return nullptr;
+    }
+    if (scope->asr_owner && ASR::is_a<ASR::symbol_t>(*scope->asr_owner)
+            && ASR::is_a<ASR::Struct_t>(
+                *ASR::down_cast<ASR::symbol_t>(scope->asr_owner))) {
+        return nullptr;
+    }
+    SymbolTable* host = scope->parent;
+    if (!host) {
+        return nullptr;
+    }
+    ASR::symbol_t* host_sym = host->resolve_symbol(name);
+    if (!host_sym) {
+        return nullptr;
+    }
+    ASR::symbol_t* host_orig = ASRUtils::symbol_get_past_external(host_sym);
+    if (host_orig->type != ASRUtils::symbol_get_past_external(generic)->type) {
+        return nullptr;
+    }
+    ASR::symbol_t** procs = nullptr;
+    size_t n_procs = 0;
+    if (ASR::is_a<ASR::GenericProcedure_t>(*host_orig)) {
+        ASR::GenericProcedure_t* gp = ASR::down_cast<ASR::GenericProcedure_t>(host_orig);
+        procs = gp->m_procs;
+        n_procs = gp->n_procs;
+    } else if (ASR::is_a<ASR::CustomOperator_t>(*host_orig)) {
+        ASR::CustomOperator_t* op = ASR::down_cast<ASR::CustomOperator_t>(host_orig);
+        procs = op->m_procs;
+        n_procs = op->n_procs;
+    }
+    if (n_procs == 0) {
+        return nullptr;
+    }
+    for (size_t i = 0; i < n_procs; i++) {
+        ASR::Function_t* specific = ASRUtils::get_function(procs[i]);
+        if (specific == nullptr ||
+                (specific->m_return_var != nullptr) != is_function) {
+            return nullptr;
+        }
+    }
+    return host_sym;
+}
+
 // Whether an operand of a defined binary operator can be passed to the
 // matching dummy argument of one specific function of that operator.
 static bool operand_matches_dummy(ASR::expr_t* operand, ASR::expr_t* dummy,
@@ -2980,7 +3027,8 @@ bool use_overloaded(ASR::expr_t* left, ASR::expr_t* right,
     Allocator &al, const Location& loc,
     SetChar& current_function_dependencies,
     SetChar& current_module_dependencies,
-    const std::function<void (const std::string &, const Location &)> err) {
+    const std::function<void (const std::string &, const Location &)> err,
+    ASR::symbol_t* generic) {
     ASR::ttype_t *left_type = ASRUtils::expr_type(left);
     ASR::ttype_t *right_type = ASRUtils::expr_type(right);
     ASR::Struct_t *left_struct = nullptr, *right_struct = nullptr;
@@ -3002,7 +3050,8 @@ bool use_overloaded(ASR::expr_t* left, ASR::expr_t* right,
     ASR::Struct_t* op_struct = found_on_right ? right_struct : left_struct;
     (void)op_struct;
     if (left_has_op || right_has_op) {
-        ASR::symbol_t* sym = curr_scope->resolve_symbol(intrinsic_op_name);
+        ASR::symbol_t* sym = generic != nullptr ? generic
+            : curr_scope->resolve_symbol(intrinsic_op_name);
         ASR::symbol_t* orig_sym = ASRUtils::symbol_get_past_external(sym);
         auto find_struct_op_sym = [&](ASR::Struct_t* s) -> ASR::symbol_t* {
             ASR::symbol_t* result = nullptr;
@@ -3196,6 +3245,15 @@ bool use_overloaded(ASR::expr_t* left, ASR::expr_t* right,
                 }
             }
         }
+        // F2023 15.5.5.2p4: an operation that matches no specific of the
+        // operator is resolved with the host's operator of the same name.
+        ASR::symbol_t* host_sym = (!found && sym != nullptr)
+            ? host_generic(sym, intrinsic_op_name, true) : nullptr;
+        if (host_sym != nullptr) {
+            return use_overloaded(left, right, op, intrinsic_op_name, curr_scope,
+                asr, al, loc, current_function_dependencies,
+                current_module_dependencies, err, host_sym);
+        }
     }
     return found;
 }
@@ -3315,11 +3373,13 @@ bool use_overloaded_unary_op(ASR::expr_t* operand, const std::string& op_name,
     SymbolTable* curr_scope, ASR::asr_t*& asr,
     Allocator &al, const Location& loc, SetChar& current_function_dependencies,
     SetChar& current_module_dependencies,
-    const std::function<void (const std::string &, const Location &)> err) {
+    const std::function<void (const std::string &, const Location &)> err,
+    ASR::symbol_t* generic) {
     ASR::ttype_t *operand_type = ASRUtils::type_get_past_allocatable_pointer(
         ASRUtils::expr_type(operand));
     ASR::ttype_t *element_type = ASRUtils::type_get_past_array(operand_type);
-    ASR::symbol_t* sym = curr_scope->resolve_symbol(op_name);
+    ASR::symbol_t* sym = generic != nullptr ? generic
+        : curr_scope->resolve_symbol(op_name);
 
     if (!sym) {
         if (ASR::is_a<ASR::StructType_t>(*element_type)) {
@@ -3430,6 +3490,14 @@ bool use_overloaded_unary_op(ASR::expr_t* operand, const std::string& op_name,
         if (found) {
             break;
         }
+    }
+    // F2023 15.5.5.2p4: an operation that matches no specific of the
+    // operator is resolved with the host's operator of the same name.
+    ASR::symbol_t* host_sym = !found ? host_generic(sym, op_name, true) : nullptr;
+    if (host_sym != nullptr) {
+        return use_overloaded_unary_op(operand, op_name, curr_scope, asr, al,
+            loc, current_function_dependencies, current_module_dependencies,
+            err, host_sym);
     }
     return found;
 }
@@ -3945,7 +4013,8 @@ bool use_overloaded_assignment(ASR::expr_t* target, ASR::expr_t* value,
                                Allocator &al, const Location& loc,
                                SetChar& current_function_dependencies,
                                SetChar& current_module_dependencies,
-                               const std::function<void (const std::string &, const Location &)> err) {
+                               const std::function<void (const std::string &, const Location &)> err,
+                               ASR::symbol_t* generic) {
     ASR::ttype_t *target_type = ASRUtils::type_get_past_allocatable(ASRUtils::expr_type(target));
     ASR::ttype_t *value_type = ASRUtils::type_get_past_allocatable(ASRUtils::expr_type(value));
     bool found = false;
@@ -3957,7 +4026,8 @@ bool use_overloaded_assignment(ASR::expr_t* target, ASR::expr_t* value,
     if (is_intrinsic_assignment(target_type, value_type)) {
         return false;
     }
-    ASR::symbol_t* sym = curr_scope->resolve_symbol("~assign");
+    ASR::symbol_t* sym = generic != nullptr ? generic
+        : curr_scope->resolve_symbol("~assign");
     ASR::expr_t* expr_dt = nullptr;
     if (!sym) {
         // extract_type peels array/pointer/allocatable so both scalar and
@@ -4040,6 +4110,15 @@ bool use_overloaded_assignment(ASR::expr_t* target, ASR::expr_t* value,
                     err("Only functions and class procedures can be used for generic assignment statement, found " + std::to_string(proc->type), loc);
                 }
             }
+        }
+        // F2023 15.5.5.2p4: an assignment that matches no specific of the
+        // defined assignment is resolved with the host's defined assignment.
+        ASR::symbol_t* host_sym = !found ? host_generic(sym, "~assign", false)
+            : nullptr;
+        if (host_sym != nullptr) {
+            return use_overloaded_assignment(target, value, curr_scope, asr, al,
+                loc, current_function_dependencies, current_module_dependencies,
+                err, host_sym);
         }
     }
     return found;
@@ -4218,7 +4297,8 @@ bool use_overloaded(ASR::expr_t* left, ASR::expr_t* right,
                     Allocator &al, const Location& loc,
                     SetChar& current_function_dependencies,
                     SetChar& current_module_dependencies,
-                    const std::function<void (const std::string &, const Location &)> err) {
+                    const std::function<void (const std::string &, const Location &)> err,
+                    ASR::symbol_t* generic) {
     ASR::ttype_t *left_type = ASRUtils::expr_type(left);
     ASR::ttype_t *right_type = ASRUtils::expr_type(right);
     ASR::Struct_t *left_struct = nullptr, *right_struct = nullptr;
@@ -4242,7 +4322,8 @@ bool use_overloaded(ASR::expr_t* left, ASR::expr_t* right,
         }
     }
     if (op_overloaded_found) {
-        ASR::symbol_t* sym = curr_scope->resolve_symbol(intrinsic_op_name);
+        ASR::symbol_t* sym = generic != nullptr ? generic
+            : curr_scope->resolve_symbol(intrinsic_op_name);
         ASR::symbol_t* orig_sym = ASRUtils::symbol_get_past_external(sym);
         ASR::symbol_t* orig_sym2 = nullptr;
         if ( active_struct != nullptr) {
@@ -4420,6 +4501,15 @@ bool use_overloaded(ASR::expr_t* left, ASR::expr_t* right,
                 }
             }
         }
+        // F2023 15.5.5.2p4: an operation that matches no specific of the
+        // operator is resolved with the host's operator of the same name.
+        ASR::symbol_t* host_sym = (!found && sym != nullptr)
+            ? host_generic(sym, intrinsic_op_name, true) : nullptr;
+        if (host_sym != nullptr) {
+            return use_overloaded(left, right, op, intrinsic_op_name, curr_scope,
+                asr, al, loc, current_function_dependencies,
+                current_module_dependencies, err, host_sym);
+        }
     }
     return found;
 }
@@ -4430,7 +4520,8 @@ bool use_overloaded(ASR::expr_t* left, ASR::expr_t* right,
                             Allocator& al, const Location& loc,
                             SetChar& current_function_dependencies,
                             SetChar& current_module_dependencies,
-                            const std::function<void(const std::string&, const Location&)> err) {
+                            const std::function<void(const std::string&, const Location&)> err,
+                            ASR::symbol_t* generic) {
     ASR::ttype_t* left_type = ASRUtils::expr_type(left);
     ASR::Struct_t* left_struct = nullptr;
     if (ASR::is_a<ASR::StructType_t>(*ASRUtils::extract_type(left_type))) {
@@ -4438,7 +4529,8 @@ bool use_overloaded(ASR::expr_t* left, ASR::expr_t* right,
     }
     bool found = false;
     if (is_op_overloaded(op, intrinsic_op_name, curr_scope, left_struct)) {
-        ASR::symbol_t* sym = curr_scope->resolve_symbol(intrinsic_op_name);
+        ASR::symbol_t* sym = generic != nullptr ? generic
+            : curr_scope->resolve_symbol(intrinsic_op_name);
         ASR::symbol_t* orig_sym = ASRUtils::symbol_get_past_external(sym);
         if (left_struct != nullptr && orig_sym == nullptr) {
             orig_sym = left_struct->m_symtab->resolve_symbol(intrinsic_op_name);
@@ -4547,6 +4639,15 @@ bool use_overloaded(ASR::expr_t* left, ASR::expr_t* right,
                         proc->base.loc);
                 }
             }
+        }
+        // F2023 15.5.5.2p4: an operation that matches no specific of the
+        // operator is resolved with the host's operator of the same name.
+        ASR::symbol_t* host_sym = (!found && sym != nullptr)
+            ? host_generic(sym, intrinsic_op_name, true) : nullptr;
+        if (host_sym != nullptr) {
+            return use_overloaded(left, right, op, intrinsic_op_name, curr_scope,
+                asr, al, loc, current_function_dependencies,
+                current_module_dependencies, err, host_sym);
         }
     }
     return found;

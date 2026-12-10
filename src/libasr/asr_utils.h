@@ -2402,19 +2402,35 @@ ASR::asr_t* getStructInstanceMember_t(Allocator& al, const Location& loc,
                             ASR::asr_t* v_var, ASR::symbol_t *v,
                             ASR::symbol_t* member, SymbolTable* current_scope);
 
+// F2023 15.5.5.2p4: a reference to a generic identifier that matches none of
+// the specifics of `generic`, the entity `name` of the scoping unit that
+// declares it, is resolved with the generic `name` of the host of that
+// scoping unit, if the host's generic is of the same kind (a generic
+// procedure or an operator) and agrees with the reference on being a
+// function (`is_function`) or a subroutine. Returns that generic of the
+// host, or nullptr. A generic bound to a type has no host.
+ASR::symbol_t* host_generic(ASR::symbol_t* generic, const std::string &name,
+    bool is_function);
+
+// The intrinsic operator `intrinsic_op_name` is looked up in `curr_scope`,
+// or is `generic` if given.
 bool use_overloaded(ASR::expr_t* left, ASR::expr_t* right,
                     ASR::binopType op, std::string& intrinsic_op_name,
                     SymbolTable* curr_scope, ASR::asr_t*& asr,
                     Allocator &al, const Location& loc,
                     SetChar& current_function_dependencies,
                     SetChar& current_module_dependencies,
-                    const std::function<void (const std::string &, const Location &)> err);
+                    const std::function<void (const std::string &, const Location &)> err,
+                    ASR::symbol_t* generic=nullptr);
 
+// The operator `op_name` is looked up in `curr_scope` (or the type of
+// `operand`), or is `generic` if given.
 bool use_overloaded_unary_op(ASR::expr_t* operand, const std::string& op_name,
     SymbolTable* curr_scope, ASR::asr_t*& asr, Allocator &al,
     const Location& loc, SetChar& current_function_dependencies,
     SetChar& current_module_dependencies,
-    const std::function<void (const std::string &, const Location &)> err);
+    const std::function<void (const std::string &, const Location &)> err,
+    ASR::symbol_t* generic=nullptr);
 
 bool is_op_overloaded(ASR::binopType op, std::string& intrinsic_op_name,
                       SymbolTable* curr_scope, ASR::Struct_t* left_struct=nullptr);
@@ -2425,7 +2441,8 @@ bool use_overloaded(ASR::expr_t* left, ASR::expr_t* right,
                     Allocator &al, const Location& loc,
                     SetChar& current_function_dependencies,
                     SetChar& current_module_dependencies,
-                    const std::function<void (const std::string &, const Location &)> err);
+                    const std::function<void (const std::string &, const Location &)> err,
+                    ASR::symbol_t* generic=nullptr);
 
 bool is_op_overloaded(ASR::cmpopType op, std::string& intrinsic_op_name,
                       SymbolTable* curr_scope, ASR::Struct_t *left_struct);
@@ -2436,17 +2453,21 @@ bool use_overloaded(ASR::expr_t* left, ASR::expr_t* right,
                     Allocator &al, const Location& loc,
                     SetChar& current_function_dependencies,
                     SetChar& current_module_dependencies,
-                    const std::function<void (const std::string &, const Location &)> err);
+                    const std::function<void (const std::string &, const Location &)> err,
+                    ASR::symbol_t* generic=nullptr);
 
 bool is_op_overloaded(ASR::logicalbinopType op, std::string& intrinsic_op_name,
                       SymbolTable* curr_scope, ASR::Struct_t* left_struct=nullptr);
 
+// The defined assignment is looked up in `curr_scope`, or is `generic` if
+// given.
 bool use_overloaded_assignment(ASR::expr_t* target, ASR::expr_t* value,
                                SymbolTable* curr_scope, ASR::asr_t*& asr,
                                Allocator &al, const Location& loc,
                                SetChar& current_function_dependencies,
                                SetChar& /*current_module_dependencies*/,
-                               const std::function<void (const std::string &, const Location &)> err);
+                               const std::function<void (const std::string &, const Location &)> err,
+                               ASR::symbol_t* generic=nullptr);
 
 bool use_overloaded_file_read_write(std::string &read_write, Vec<ASR::expr_t*> args,
                                SymbolTable* curr_scope, ASR::asr_t*& asr,
