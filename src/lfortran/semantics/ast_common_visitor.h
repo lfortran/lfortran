@@ -7571,7 +7571,15 @@ public:
         }
 
         LCOMPILERS_ASSERT(current_body != nullptr);
-        if (!ASRUtils::is_pointer(obj_type)) {
+        // Only emit pointer association (Associate) when initializing a Fortran
+        // pointer with null() or a target designator. EQUIVALENCE aliases are
+        // also represented with ASR Pointer_t, so a constant DATA value must
+        // assign through the pointer into the shared storage instead of
+        // re-associating the pointer away from its equivalenced storage.
+        bool is_pointer_init = ASRUtils::is_pointer(obj_type) &&
+            (ASR::is_a<ASR::PointerNullConstant_t>(*expression_value) ||
+             is_symbolic_value);
+        if (!is_pointer_init) {
             ASRUtils::make_ArrayBroadcast_t_util(al, x.base.base.loc, object, expression_value);
             ASR::stmt_t* assign_stmt = ASRUtils::STMT(ASRUtils::make_Assignment_t_util(al,
                         object->base.loc, object, expression_value, nullptr, compiler_options.po.realloc_lhs_arrays, false));
