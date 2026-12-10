@@ -3375,7 +3375,10 @@ public:
     // address is already what the copy expects.
     llvm::Value* visit_allocatable_or_pointer_source(ASR::expr_t* source) {
         visit_expr_load_wrapper(source, 1);
-        if (ASR::is_a<ASR::StructInstanceMember_t>(*source)
+        if ((ASR::is_a<ASR::StructInstanceMember_t>(*source) ||
+             (ASR::is_a<ASR::Cast_t>(*source) &&
+              ASR::down_cast<ASR::Cast_t>(source)->m_kind ==
+                  ASR::cast_kindType::ClassToStruct))
                 && LLVM::is_llvm_pointer(*ASRUtils::expr_type(source))) {
             llvm::Type* source_llvm_type = llvm_utils->get_type_from_ttype_t_util(
                 source, ASRUtils::expr_type(source), module.get());
@@ -33503,10 +33506,14 @@ public:
                     // Pointer-returning expressions (e.g. FunctionCall, GetPointer)
                     // already evaluate to the target address T* when convert_call_args
                     // skips the pointer-slot alloca for a non-pointer dummy, whereas
-                    // Var and StructInstanceMember evaluate to the pointer slot T**.
+                    // Var, StructInstanceMember, and ClassToStruct Cast evaluate to
+                    // the pointer slot T**.
                     bool dt_is_pointer_slot =
                         ASR::is_a<ASR::Var_t>(*arg_expr) ||
                         ASR::is_a<ASR::StructInstanceMember_t>(*arg_expr) ||
+                        (ASR::is_a<ASR::Cast_t>(*arg_expr) &&
+                         ASR::down_cast<ASR::Cast_t>(arg_expr)->m_kind ==
+                             ASR::cast_kindType::ClassToStruct) ||
                         (LLVM::is_llvm_pointer(*dummy->m_type) &&
                          !ASR::is_a<ASR::GetPointer_t>(*arg_expr));
                     if (LLVM::is_llvm_pointer(*ASRUtils::expr_type(arg_expr)) &&
