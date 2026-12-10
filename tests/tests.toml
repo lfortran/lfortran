@@ -4474,6 +4474,12 @@ filename = "errors/assign_01.f90"
 asr = true
 semantics_only_cc = true
 
+# An assumed-type (type(*)) variable shall not have a subobject reference
+# (F2018 C709 / C710, #20478).
+[[test]]
+filename = "errors/assumed_type_subobject_01.f90"
+semantics_only_cc = true
+
 [[test]]
 filename = "fixed_form_if_variations.f"
 ast = true

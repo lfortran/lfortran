@@ -18896,9 +18896,27 @@ public:
             s2c(al, substring), substring_type));
     }
 
+    void check_not_assumed_type_subobject(const ASR::Variable_t* var,
+            const std::string& var_name, const Location& loc) {
+        if (ASRUtils::is_assumed_type_dummy(var)) {
+            diag.add(Diagnostic(
+                "assumed-type variable '" + var_name +
+                "' shall not have a subobject reference",
+                Level::Error, Stage::Semantic, {
+                    Label("", {loc})
+                }));
+            throw SemanticAbort();
+        }
+    }
+
     ASR::asr_t* create_ArrayRef(const Location &loc, AST::fnarg_t* m_args,
         size_t n_args, AST::fnarg_t* m_subargs, size_t n_subargs,
         ASR::expr_t* v_expr, ASR::symbol_t *v, ASR::symbol_t *f2) {
+        if (ASR::is_a<ASR::Variable_t>(*f2)) {
+            check_not_assumed_type_subobject(
+                ASR::down_cast<ASR::Variable_t>(f2),
+                ASRUtils::symbol_name(v), loc);
+        }
         ASR::ttype_t* root_v_type = ASRUtils::type_get_past_pointer(
             ASRUtils::symbol_type(v));
         size_t n_dims = ASRUtils::extract_n_dims_from_ttype(root_v_type);
@@ -22252,6 +22270,7 @@ public:
             }
         }
         ASR::Variable_t* v_variable = ASR::down_cast<ASR::Variable_t>(ASRUtils::symbol_get_past_external(v));
+        check_not_assumed_type_subobject(v_variable, dt_name, loc);
         ASR::ttype_t* v_variable_m_type = ASRUtils::duplicate_type(al, ASRUtils::extract_type(v_variable->m_type));
 
         // Check if this variable needs casting due to select type block
@@ -22734,6 +22753,13 @@ public:
                 ASRUtils::type_get_past_allocatable(dt_type));
         }
         if( parent == nullptr ) {
+            if (dt_expr != nullptr && ASRUtils::is_assumed_type_dummy(dt_expr)) {
+                ASR::expr_t* base = ASRUtils::get_past_array_physical_cast(dt_expr);
+                ASR::symbol_t* sym = ASRUtils::symbol_get_past_external(
+                    ASR::down_cast<ASR::Var_t>(base)->m_v);
+                check_not_assumed_type_subobject(
+                    ASR::down_cast<ASR::Variable_t>(sym), dt_name, loc);
+            }
             if ( ASR::is_a<ASR::StructType_t>(*dt_type) ) {
                 der_type = ASR::down_cast<ASR::Struct_t>(ASRUtils::symbol_get_past_external(
                     ASRUtils::symbol_get_past_external(ASRUtils::get_struct_sym_from_struct_expr(dt_expr))));
