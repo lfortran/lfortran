@@ -18208,10 +18208,15 @@ public:
             ASR::Cast_t* target_cast = ASR::down_cast<ASR::Cast_t>(x.m_target);
             ASR::ttype_t* target_type = target_cast->m_type;   // e.g., integer(4)
             ASR::ttype_t* poly_type = ASRUtils::expr_type(target_cast->m_arg); // class(*)
+            ASR::ttype_t* value_type = ASRUtils::expr_type(x.m_value);
 
             // 1. Evaluate RHS
             int64_t ptr_loads_copy = ptr_loads;
-            ptr_loads = 2;  // load to value
+            if (ASRUtils::is_string_only(value_type)) {
+                ptr_loads = 0;  // strings are handled through descriptor pointers
+            } else {
+                ptr_loads = 2;  // load to value
+            }
             this->visit_expr_wrapper(x.m_value, true);
             llvm::Value* rhs_value = tmp;
 
@@ -18238,8 +18243,12 @@ public:
 
             if (ASRUtils::is_character(*target_type)) {
                 // String assignment needs lfortran_str_copy
-                llvm_utils->deepcopy(x.m_value, rhs_value, data_ptr,
-                    target_type, target_type, module.get());
+                rhs_value = inline_char_member_as_string_descriptor(
+                    x.m_value, rhs_value, "inline_char_member_value");
+                llvm_utils->lfortran_str_copy(data_ptr, rhs_value,
+                    ASR::down_cast<ASR::String_t>(ASRUtils::extract_type(target_type)),
+                    ASR::down_cast<ASR::String_t>(ASRUtils::extract_type(value_type)),
+                    /*is_dest_allocatable=*/true);
             } else {
                 LLVM::CreateStore(*builder, rhs_value, data_ptr);
             }
