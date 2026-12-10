@@ -191,13 +191,19 @@ class CheckIfAlreadyAllocatedVisitor: public ASR::BaseWalkVisitor<CheckIfAlready
         }
 
         void visit_FunctionCall(const ASR::FunctionCall_t &x) {
-            if (ASRUtils::symbol_name(x.m_name) == function_name) {
+            if (ASRUtils::symbol_name(x.m_name) == function_name &&
+                    static_cast<size_t>(array_variable_index) < x.n_args) {
                 ASR::expr_t* arg = x.m_args[array_variable_index].m_value;
-                if (ASR::is_a<ASR::ArrayPhysicalCast_t>(*arg)) {
+                if (arg != nullptr && ASR::is_a<ASR::ArrayPhysicalCast_t>(*arg)) {
                     arg = ASR::down_cast<ASR::ArrayPhysicalCast_t>(arg)->m_arg;
                 }
-                if (ASR::is_a<ASR::Var_t>(*arg)) {
-                    ASR::ttype_t* sym_type = ASRUtils::symbol_type(current_scope->get_symbol(ASRUtils::symbol_name(ASR::down_cast<ASR::Var_t>(arg)->m_v)));
+                if (arg != nullptr && ASR::is_a<ASR::Var_t>(*arg)) {
+                    ASR::Var_t* var = ASR::down_cast<ASR::Var_t>(arg);
+                    ASR::symbol_t* sym = current_scope->resolve_symbol(ASRUtils::symbol_name(var->m_v));
+                    if (sym == nullptr) {
+                        sym = var->m_v;
+                    }
+                    ASR::ttype_t* sym_type = ASRUtils::symbol_type(sym);
                     already_allocated &= (ASRUtils::is_pointer(sym_type) || ASRUtils::is_allocatable(sym_type));
                 }
             }
@@ -205,13 +211,19 @@ class CheckIfAlreadyAllocatedVisitor: public ASR::BaseWalkVisitor<CheckIfAlready
         }
 
         void visit_SubroutineCall(const ASR::SubroutineCall_t &x) {
-            if (ASRUtils::symbol_name(x.m_name) == function_name) {
+            if (ASRUtils::symbol_name(x.m_name) == function_name &&
+                    static_cast<size_t>(array_variable_index) < x.n_args) {
                 ASR::expr_t* arg = x.m_args[array_variable_index].m_value;
-                if (ASR::is_a<ASR::ArrayPhysicalCast_t>(*arg)) {
+                if (arg != nullptr && ASR::is_a<ASR::ArrayPhysicalCast_t>(*arg)) {
                     arg = ASR::down_cast<ASR::ArrayPhysicalCast_t>(arg)->m_arg;
                 }
-                if (ASR::is_a<ASR::Var_t>(*arg)) {
-                    ASR::ttype_t* sym_type = ASRUtils::symbol_type(current_scope->get_symbol(ASRUtils::symbol_name(ASR::down_cast<ASR::Var_t>(arg)->m_v)));
+                if (arg != nullptr && ASR::is_a<ASR::Var_t>(*arg)) {
+                    ASR::Var_t* var = ASR::down_cast<ASR::Var_t>(arg);
+                    ASR::symbol_t* sym = current_scope->resolve_symbol(ASRUtils::symbol_name(var->m_v));
+                    if (sym == nullptr) {
+                        sym = var->m_v;
+                    }
+                    ASR::ttype_t* sym_type = ASRUtils::symbol_type(sym);
                     already_allocated &= (ASRUtils::is_pointer(sym_type) || ASRUtils::is_allocatable(sym_type));
                 }
             }
@@ -260,8 +272,14 @@ class FunctionSubroutineCallVisitor: public ASR::BaseWalkVisitor<FunctionSubrout
 
                     for (size_t i = 0; i < array_variable_indices.size(); i++) {
                         ASR::symbol_t* sym = current_scope->get_symbol(array_variables[i]);
-                        LCOMPILERS_ASSERT(sym != nullptr);
-                        scoped_array_variable_map[current_scope->counter][array_variables[i]].push_back(sym);
+                        if (sym == nullptr &&
+                                static_cast<size_t>(array_variable_indices[i]) < x.n_args &&
+                                ASR::is_a<ASR::Var_t>(*x.m_args[array_variable_indices[i]])) {
+                            sym = ASR::down_cast<ASR::Var_t>(x.m_args[array_variable_indices[i]])->m_v;
+                        }
+                        if (sym != nullptr) {
+                            scoped_array_variable_map[current_scope->counter][array_variables[i]].push_back(sym);
+                        }
                     }
                 }
             }
@@ -275,15 +293,22 @@ class FunctionSubroutineCallVisitor: public ASR::BaseWalkVisitor<FunctionSubrout
             if (ASRUtils::symbol_name(x.m_name) == function_name) {
                 scopes.push_back(current_scope);
                 for (size_t i = 0; i < array_variable_indices.size(); i++) {
+                    if (static_cast<size_t>(array_variable_indices[i]) >= x.n_args) {
+                        continue;
+                    }
                     ASR::expr_t* arg = x.m_args[array_variable_indices[i]].m_value;
+                    if (arg == nullptr) {
+                        continue;
+                    }
                     if (ASR::is_a<ASR::ArrayPhysicalCast_t>(*arg)) {
                         arg = ASR::down_cast<ASR::ArrayPhysicalCast_t>(arg)->m_arg;
                     }
                     if (ASR::is_a<ASR::Var_t>(*arg)) {
                         ASR::Var_t* var = ASR::down_cast<ASR::Var_t>(arg);
-                        ASR::symbol_t* sym = current_scope->get_symbol(ASRUtils::symbol_name(var->m_v));
-                        LCOMPILERS_ASSERT(sym != nullptr);
-                        scoped_array_variable_map[current_scope->counter][array_variables[i]].push_back(sym);
+                        ASR::symbol_t* sym = current_scope->resolve_symbol(ASRUtils::symbol_name(var->m_v));
+                        if (sym != nullptr) {
+                            scoped_array_variable_map[current_scope->counter][array_variables[i]].push_back(sym);
+                        }
                     }
                 }
             }
@@ -295,15 +320,22 @@ class FunctionSubroutineCallVisitor: public ASR::BaseWalkVisitor<FunctionSubrout
             if (ASRUtils::symbol_name(x.m_name) == function_name) {
                 scopes.push_back(current_scope);
                 for (size_t i = 0; i < array_variable_indices.size(); i++) {
+                    if (static_cast<size_t>(array_variable_indices[i]) >= x.n_args) {
+                        continue;
+                    }
                     ASR::expr_t* arg = x.m_args[array_variable_indices[i]].m_value;
+                    if (arg == nullptr) {
+                        continue;
+                    }
                     if (ASR::is_a<ASR::ArrayPhysicalCast_t>(*arg)) {
                         arg = ASR::down_cast<ASR::ArrayPhysicalCast_t>(arg)->m_arg;
                     }
                     if (ASR::is_a<ASR::Var_t>(*arg)) {
                         ASR::Var_t* var = ASR::down_cast<ASR::Var_t>(arg);
-                        ASR::symbol_t* sym = current_scope->get_symbol(ASRUtils::symbol_name(var->m_v));
-                        LCOMPILERS_ASSERT(sym != nullptr);
-                        scoped_array_variable_map[current_scope->counter][array_variables[i]].push_back(sym);
+                        ASR::symbol_t* sym = current_scope->resolve_symbol(ASRUtils::symbol_name(var->m_v));
+                        if (sym != nullptr) {
+                            scoped_array_variable_map[current_scope->counter][array_variables[i]].push_back(sym);
+                        }
                     }
                 }
             }
@@ -1567,9 +1599,16 @@ class ParallelRegionVisitor :
                         Vec<ASR::stmt_t*> new_body; new_body.reserve(al, func->n_body);
                         for (size_t i = 0; i < array_variables.size(); i++) {
                             ASR::symbol_t* sym = current_scope->resolve_symbol(array_variables[i]);
+                            if (sym == nullptr) {
+                                continue;
+                            }
                             ASR::ttype_t* sym_type = ASRUtils::symbol_type(sym);
                             // look at comment in Program_t case
                             if (ASR::is_a<ASR::Array_t>(*sym_type)) {
+                                ASR::symbol_t* local_sym = current_scope->get_symbol(array_variables[i]);
+                                if (local_sym == nullptr || ASR::is_a<ASR::ExternalSymbol_t>(*local_sym)) {
+                                    continue;
+                                }
                                 ASR::Array_t* array_type = ASR::down_cast<ASR::Array_t>(sym_type);
                                 bool dimension_empty = ASRUtils::is_dimension_empty(*array_type->m_dims);
                                 bool is_arg = check_is_argument(current_scope, ASRUtils::symbol_name(sym));
@@ -1672,7 +1711,10 @@ class ParallelRegionVisitor :
                     if (!first_call) {
                         Vec<ASR::stmt_t*> new_body; new_body.reserve(al, prog->n_body);
                         for (size_t i = 0; i < array_variables.size(); i++) {
-                            ASR::symbol_t* sym = current_scope->get_symbol(array_variables[i]);
+                            ASR::symbol_t* sym = current_scope->resolve_symbol(array_variables[i]);
+                            if (sym == nullptr) {
+                                continue;
+                            }
                             ASR::ttype_t* sym_type = ASRUtils::symbol_type(sym);
                             /*
                                 For pointer and allocatable arrays, we already have the symbol with the correct type
@@ -1681,6 +1723,10 @@ class ParallelRegionVisitor :
                                 So special handling is required only for non-pointer and non-allocatable arrays.
                             */
                             if (ASR::is_a<ASR::Array_t>(*sym_type)) {
+                                ASR::symbol_t* local_sym = current_scope->get_symbol(array_variables[i]);
+                                if (local_sym == nullptr || ASR::is_a<ASR::ExternalSymbol_t>(*local_sym)) {
+                                    continue;
+                                }
                                 ASR::Array_t* array_type = ASR::down_cast<ASR::Array_t>(sym_type);
                                 /*
                                     More precisely dimension cannot be empty for arrays in program, so
