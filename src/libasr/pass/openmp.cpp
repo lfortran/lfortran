@@ -1532,7 +1532,7 @@ class ParallelRegionVisitor :
             ASRUtils::ASRBuilder b(al, func->base.base.loc);
             SymbolTable* current_scope_copy = current_scope;
             current_scope = al.make_new<SymbolTable>(current_scope);
-            ASR::expr_t* data_expr = b.Variable(current_scope, "data", ASRUtils::TYPE(ASR::make_CPtr_t(al, func->base.base.loc, ASR::cptr_kindType::CPtrUnspecified)), ASR::intentType::Unspecified, nullptr, ASR::abiType::BindC, true);
+            ASR::expr_t* data_expr = b.Variable(current_scope, "__lcompilers_omp_data", ASRUtils::TYPE(ASR::make_CPtr_t(al, func->base.base.loc, ASR::cptr_kindType::CPtrUnspecified)), ASR::intentType::Unspecified, nullptr, ASR::abiType::BindC, true);
             Vec<ASR::expr_t*> args; args.reserve(al, 1);
             args.push_back(al, data_expr);
             ASR::symbol_t* interface_function = ASR::down_cast<ASR::symbol_t>(ASRUtils::make_Function_t_util(al, func->base.base.loc,
@@ -2826,11 +2826,11 @@ class ParallelRegionVisitor :
             ASRUtils::ASRBuilder b(al, loc);
             ASR::symbol_t* thread_data_sym = current_scope->get_symbol("thread_data" + thread_data_module_name.substr(18));
 
-            ASR::expr_t* data_expr = b.Variable(current_scope, "data", 
+            ASR::expr_t* data_expr = b.Variable(current_scope, current_scope->get_unique_name("__lcompilers_omp_data"), 
                 ASRUtils::TYPE(ASR::make_CPtr_t(al, loc, ASR::cptr_kindType::CPtrUnspecified)), ASR::intentType::InOut, nullptr, ASR::abiType::BindC, true);
             
             // create tdata variable: `type(thread_data), pointer :: tdata`
-            ASR::expr_t* tdata_expr = b.Variable(current_scope, "tdata", ASRUtils::TYPE(ASR::make_Pointer_t(al, loc, ASRUtils::make_StructType_t_util(al, loc, thread_data_sym, true))),
+            ASR::expr_t* tdata_expr = b.Variable(current_scope, current_scope->get_unique_name("__lcompilers_omp_tdata"), ASRUtils::TYPE(ASR::make_Pointer_t(al, loc, ASRUtils::make_StructType_t_util(al, loc, thread_data_sym, true))),
                     ASR::intentType::Local, thread_data_sym, ASR::abiType::BindC);
             LCOMPILERS_ASSERT(tdata_expr != nullptr);
             tdata_expr_copy = tdata_expr;
@@ -3818,11 +3818,11 @@ class ParallelRegionVisitor :
             ASR::symbol_t* thread_data_sym = current_scope->get_symbol("task_data_struct" + thread_data_module_name.substr(23));
             
             // Create data parameter
-            ASR::expr_t* data_expr = b.Variable(current_scope, "task_data", 
+            ASR::expr_t* data_expr = b.Variable(current_scope, current_scope->get_unique_name("__lcompilers_omp_task_data"), 
                 ASRUtils::TYPE(ASR::make_CPtr_t(al, loc, ASR::cptr_kindType::CPtrUnspecified)), ASR::intentType::Unspecified, nullptr, ASR::abiType::BindC, true);
             
             // Create tdata variable: `type(thread_data), pointer :: tdata`
-            ASR::expr_t* tdata_expr = b.Variable(current_scope, "task_data_ptr", 
+            ASR::expr_t* tdata_expr = b.Variable(current_scope, current_scope->get_unique_name("__lcompilers_omp_task_data_ptr"), 
                 ASRUtils::TYPE(ASR::make_Pointer_t(al, loc, ASRUtils::make_StructType_t_util(al, loc, thread_data_sym, true))),
                 ASR::intentType::Local, thread_data_sym, ASR::abiType::BindC);
                         
@@ -4389,11 +4389,11 @@ class ParallelRegionVisitor :
             ASRUtils::ASRBuilder b(al, loc);
             ASR::symbol_t* thread_data_sym = current_scope->get_symbol("teams_thread_data" + thread_data_module_name.substr(24));
             
-            ASR::expr_t* data_expr = b.Variable(current_scope, "data", 
+            ASR::expr_t* data_expr = b.Variable(current_scope, current_scope->get_unique_name("__lcompilers_omp_data"), 
                 ASRUtils::TYPE(ASR::make_CPtr_t(al, loc, ASR::cptr_kindType::CPtrUnspecified)), ASR::intentType::InOut, nullptr, ASR::abiType::BindC, true);
             
             // Create tdata variable
-            ASR::expr_t* tdata_expr = b.Variable(current_scope, "tdata", 
+            ASR::expr_t* tdata_expr = b.Variable(current_scope, current_scope->get_unique_name("__lcompilers_omp_tdata"), 
                 ASRUtils::TYPE(ASR::make_Pointer_t(al, loc, 
                     ASRUtils::make_StructType_t_util(al, loc, thread_data_sym, true))),
                 ASR::intentType::Local, thread_data_sym, ASR::abiType::BindC);
