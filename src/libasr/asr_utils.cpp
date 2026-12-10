@@ -15226,12 +15226,12 @@ void Call_t_body(Allocator& al, ASR::symbol_t* a_name,
                     dimensions = &dimension_;
                     cast_physical_type = ASR::array_physical_typeType::DescriptorArray;
                 } else if (ASRUtils::is_pointer(physical_cast_type) &&
-                           orig_arg_array_t->m_physical_type != ASR::array_physical_typeType::FixedSizeArray &&
-                           orig_arg_array_t->m_physical_type != ASR::array_physical_typeType::PointerArray) {
-                    // A pointer actual passed to a descriptor/pointer dummy keeps
-                    // its own extents (and Pointer wrapper). For FixedSizeArray
-                    // and PointerArray dummies, fall through so the cast target
-                    // carries the dummy's declared shape instead of empty dims.
+                           orig_arg_array_t->m_physical_type != ASR::array_physical_typeType::FixedSizeArray) {
+                    // A pointer actual keeps its own extents: leaving the
+                    // dimensions empty keeps the actual argument's dimensions
+                    // in the cast target, so the target is not the dummy's
+                    // declared shape. A deferred-shape pointer stays deferred,
+                    // for which the size gate emits no check (pre-existing).
                     dimensions = nullptr;
                 } else if (ASRUtils::is_fixed_size_array(orig_arg_array_t->m_dims, orig_arg_array_t->n_dims)) {
                     dimensions = &dimension_;
@@ -15290,7 +15290,10 @@ void Call_t_body(Allocator& al, ASR::symbol_t* a_name,
                           // 3. Caller takes responsibility for duplication to prevent the DAG crash
                           dimension_.p[i].m_length = (replaced_length == dimension_.p[i].m_length) ? caller_dup.duplicate_expr(replaced_length) : replaced_length;
                           dimension_.p[i].m_start = (replaced_start == dimension_.p[i].m_start) ? caller_dup.duplicate_expr(replaced_start) : replaced_start;
-                          valid_symbols = c.check_and_update_symbols(dimension_[i].m_length) && c.check_and_update_symbols(dimension_[i].m_start);
+                          valid_symbols = c.check_and_update_symbols(dimension_[i].m_length) &&
+                                          c.check_and_update_symbols(dimension_[i].m_start) &&
+                                          !ASRUtils::has_unbounded_pointer_array_item(dimension_[i].m_length) &&
+                                          !ASRUtils::has_unbounded_pointer_array_item(dimension_[i].m_start);
 
                           if (!valid_symbols) {
                             break;
@@ -16504,6 +16507,46 @@ ASR::ttype_t* ReplaceFunctionParamWithArg::replace_type(ASR::ttype_t* t) {
         default:
             return t;
     }
+}
+
+bool has_unbounded_pointer_array_item(ASR::expr_t* expr) {
+    if (!expr) return false;
+    class Visitor : public ASR::BaseWalkVisitor<Visitor> {
+    public:
+        bool found = false;
+        void visit_ArrayItem(const ASR::ArrayItem_t& x) {
+            if (found) return;
+            ASR::ttype_t* v_type = ASRUtils::type_get_past_allocatable_pointer(
+                ASRUtils::expr_type(x.m_v));
+            if (ASR::is_a<ASR::Array_t>(*v_type)) {
+                ASR::Array_t* arr_t = ASR::down_cast<ASR::Array_t>(v_type);
+                if (arr_t->m_physical_type == ASR::array_physical_typeType::PointerArray ||
+                    arr_t->m_physical_type == ASR::array_physical_typeType::UnboundedPointerArray) {
+                    if (arr_t->n_dims < x.n_args) {
+                        found = true;
+                        return;
+                    }
+                    for (size_t r = 0; r + 1 < x.n_args; r++) {
+                        if (arr_t->m_dims[r].m_length == nullptr) {
+                            found = true;
+                            return;
+                        }
+                    }
+                    if (ASR::is_a<ASR::ArrayPhysicalCast_t>(*x.m_v) &&
+                        x.n_args > 0 &&
+                        arr_t->m_dims[x.n_args - 1].m_start == nullptr &&
+                        arr_t->m_dims[x.n_args - 1].m_length == nullptr) {
+                        found = true;
+                        return;
+                    }
+                }
+            }
+            ASR::BaseWalkVisitor<Visitor>::visit_ArrayItem(x);
+        }
+    };
+    Visitor v;
+    v.visit_expr(*expr);
+    return v.found;
 }
 
 void ReplaceArgVisitor::replace_FunctionCall(ASR::FunctionCall_t* x) {

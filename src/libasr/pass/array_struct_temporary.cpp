@@ -6241,9 +6241,8 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
             // sections or array expressions.
             if (func_type && i < func_type->n_arg_types &&
                 ASRUtils::is_array(func_type->m_arg_types[i]) &&
-                (!ASRUtils::is_pointer(ASRUtils::type_get_past_allocatable(
-                    ASRUtils::expr_type(cast->m_arg))) ||
-                 cast->m_new == ASR::array_physical_typeType::PointerArray)) {
+                !ASRUtils::is_pointer(ASRUtils::type_get_past_allocatable(
+                    ASRUtils::expr_type(cast->m_arg)))) {
                 ASR::ttype_t* orig_t = ASRUtils::type_get_past_allocatable_pointer(
                     func_type->m_arg_types[i]);
                 ASR::ttype_t* cast_t = ASRUtils::type_get_past_allocatable_pointer(
@@ -6325,13 +6324,33 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
                                 norm.replace_expr(dims.p[d].m_start);
                             }
                             valid = c.check_and_update_symbols(dims[d].m_length) &&
-                                    c.check_and_update_symbols(dims[d].m_start);
+                                    c.check_and_update_symbols(dims[d].m_start) &&
+                                    !ASRUtils::has_unbounded_pointer_array_item(dims[d].m_length) &&
+                                    !ASRUtils::has_unbounded_pointer_array_item(dims[d].m_start);
                             if (!valid) break;
                         }
                         if (valid) {
                             ASR::ttype_t* new_type = ASRUtils::duplicate_type_mutable(
                                 al, cast->m_type, &dims, cast->m_new, true);
                             cast->m_type = ASR::intern_ttype_tree(al, new_type);
+                        } else {
+                            ASR::dimension_t* existing_dims = nullptr;
+                            size_t n_existing_dims = ASRUtils::extract_dimensions_from_ttype(
+                                cast->m_type, existing_dims);
+                            bool existing_invalid = false;
+                            for (size_t d = 0; d < n_existing_dims; d++) {
+                                if (ASRUtils::has_unbounded_pointer_array_item(existing_dims[d].m_start) ||
+                                    ASRUtils::has_unbounded_pointer_array_item(existing_dims[d].m_length)) {
+                                    existing_invalid = true;
+                                    break;
+                                }
+                            }
+                            if (existing_invalid) {
+                                ASR::ttype_t* arg_t = ASRUtils::type_get_past_allocatable(
+                                    ASRUtils::expr_type(cast->m_arg));
+                                cast->m_type = ASRUtils::duplicate_type(
+                                    al, arg_t, nullptr, cast->m_new, true);
+                            }
                         }
                     }
                 }
