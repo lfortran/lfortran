@@ -29223,6 +29223,14 @@ public:
         llvm::Value *action_val{}, *action_len{};
         llvm::Value *position_val{}, *position_len{};
 
+        auto visit_output_ptr = [&](ASR::expr_t* expr) -> llvm::Value* {
+            int64_t ptr_loads_copy = ptr_loads;
+            ptr_loads = LLVM::is_llvm_pointer(*ASRUtils::expr_type(expr));
+            this->visit_expr_wrapper(expr, false);
+            ptr_loads = ptr_loads_copy;
+            return tmp;
+        };
+
         if (x.m_file) {
             std::tie(f_name_data, f_name_len) = get_string_data_and_length(x.m_file);
         } else {
@@ -29231,11 +29239,7 @@ public:
         }
         llvm::Value *exist_actual = nullptr;
         if (x.m_exist) {
-            int64_t ptr_loads_copy = ptr_loads;
-            ptr_loads = 0;
-            this->visit_expr_wrapper(x.m_exist, true);
-            exist_actual = tmp;
-            ptr_loads = ptr_loads_copy;
+            exist_actual = visit_output_ptr(x.m_exist);
         }
         exist_val = llvm_utils->CreateAlloca(
                         llvm::Type::getInt1Ty(context));
@@ -29249,31 +29253,19 @@ public:
         }
         llvm::Value *opened_actual = nullptr;
         if (x.m_opened) {
-            int64_t ptr_loads_copy = ptr_loads;
-            ptr_loads = LLVM::is_llvm_pointer(*ASRUtils::expr_type(x.m_opened));
-            this->visit_expr_wrapper(x.m_opened, true);
-            opened_actual = tmp;
-            ptr_loads = ptr_loads_copy;
+            opened_actual = visit_output_ptr(x.m_opened);
         }
         opened_val = llvm_utils->CreateAlloca(
                         llvm::Type::getInt1Ty(context));
 
         if (x.m_size) {
-            int64_t ptr_loads_copy = ptr_loads;
-            ptr_loads = LLVM::is_llvm_pointer(*ASRUtils::expr_type(x.m_size));
-            this->visit_expr_wrapper(x.m_size, false);
-            ptr_loads = ptr_loads_copy;
-            size_val = tmp;
+            size_val = visit_output_ptr(x.m_size);
         } else {
             size_val = llvm::Constant::getNullValue(llvm_utils->i64->getPointerTo());
         }
 
         if (x.m_pos) {
-            int64_t ptr_loads_copy = ptr_loads;
-            ptr_loads = LLVM::is_llvm_pointer(*ASRUtils::expr_type(x.m_pos));
-            this->visit_expr_wrapper(x.m_pos, false);
-            ptr_loads = ptr_loads_copy;
-            pos_val = tmp;
+            pos_val = visit_output_ptr(x.m_pos);
         } else {
             // Without `pos=` the runtime must not compute the position,
             // which rescans formatted sequential files from the start.
@@ -29358,15 +29350,12 @@ public:
         llvm::Value *recl_orig_ptr = nullptr;
         int recl_kind = 4;
         if (x.m_recl) {
-            int64_t ptr_loads_copy = ptr_loads;
-            ptr_loads = 0;
-            this->visit_expr_wrapper(x.m_recl, false);
-            ptr_loads = ptr_loads_copy;
+            llvm::Value *recl_ptr = visit_output_ptr(x.m_recl);
             recl_kind = ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(x.m_recl));
             if (recl_kind == 4) {
-                recl = tmp;
+                recl = recl_ptr;
             } else {
-                recl_orig_ptr = tmp;
+                recl_orig_ptr = recl_ptr;
                 recl = llvm_utils->CreateAlloca(llvm::Type::getInt32Ty(context));
             }
         } else {
@@ -29492,11 +29481,7 @@ public:
             }
             
             // Store the result in the iolength variable
-            int64_t ptr_loads_copy = ptr_loads;
-            ptr_loads = 0;
-            this->visit_expr_wrapper(x.m_iolength, false);
-            ptr_loads = ptr_loads_copy;
-            llvm::Value* iolength_ptr = tmp;
+            llvm::Value* iolength_ptr = visit_output_ptr(x.m_iolength);
             ASR::ttype_t* iolength_type = ASRUtils::expr_type(x.m_iolength);
             int iolength_kind = ASRUtils::extract_kind_from_ttype_t(iolength_type);
             llvm::Type* iolength_llvm_type = llvm::Type::getIntNTy(
@@ -29507,11 +29492,7 @@ public:
         }
 
         if (x.m_number) {
-            int64_t ptr_loads_copy = ptr_loads;
-            ptr_loads = 0;
-            this->visit_expr_wrapper(x.m_number, true);
-            number = tmp;
-            ptr_loads = ptr_loads_copy;
+            number = visit_output_ptr(x.m_number);
         } else {
             number = llvm::ConstantPointerNull::get(
                 llvm::Type::getInt32Ty(context)->getPointerTo());
@@ -29519,11 +29500,7 @@ public:
 
         llvm::Value *named_actual = nullptr;
         if (x.m_named) {
-            int64_t ptr_loads_copy = ptr_loads;
-            ptr_loads = 0;
-            this->visit_expr_wrapper(x.m_named, true);
-            named_actual = tmp;
-            ptr_loads = ptr_loads_copy;
+            named_actual = visit_output_ptr(x.m_named);
         }
         named = llvm_utils->CreateAlloca(
                     llvm::Type::getInt1Ty(context));
@@ -29584,22 +29561,14 @@ public:
         }
 
         if (x.m_iostat) {
-            int64_t ptr_loads_copy = ptr_loads;
-            ptr_loads = 0;
-            this->visit_expr_wrapper(x.m_iostat, true);
-            iostat = tmp;
-            ptr_loads = ptr_loads_copy;
+            iostat = visit_output_ptr(x.m_iostat);
         } else {
             iostat = llvm::ConstantPointerNull::get(
                 llvm::Type::getInt32Ty(context)->getPointerTo());
         }
 
         if (x.m_nextrec) {
-            int64_t ptr_loads_copy = ptr_loads;
-            ptr_loads = 0;
-            this->visit_expr_wrapper(x.m_nextrec, true);
-            nextrec = tmp;
-            ptr_loads = ptr_loads_copy;
+            nextrec = visit_output_ptr(x.m_nextrec);
         } else {
             nextrec = llvm::ConstantPointerNull::get(
                 llvm::Type::getInt32Ty(context)->getPointerTo());
@@ -29693,11 +29662,7 @@ public:
 
         llvm::Value *pending_actual = nullptr;
         if (x.m_pending) {
-            int64_t ptr_loads_copy = ptr_loads;
-            ptr_loads = 0;
-            this->visit_expr_wrapper(x.m_pending, true);
-            pending_actual = tmp;
-            ptr_loads = ptr_loads_copy;
+            pending_actual = visit_output_ptr(x.m_pending);
         }
         pending_val = llvm_utils->CreateAlloca(
                         llvm::Type::getInt1Ty(context));
