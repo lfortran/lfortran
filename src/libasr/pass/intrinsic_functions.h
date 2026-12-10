@@ -6022,7 +6022,10 @@ namespace Trailz {
     static ASR::expr_t *eval_Trailz(Allocator &al, const Location &loc,
             ASR::ttype_t* t1, Vec<ASR::expr_t*> &args, diag::Diagnostics& /*diag*/) {
         int64_t a = ASR::down_cast<ASR::IntegerConstant_t>(args[0])->m_n;
-        int64_t kind = ASRUtils::extract_kind_from_ttype_t(t1);
+        // The count depends on the kind of the argument; the result is a
+        // default integer and no longer carries that kind.
+        int64_t kind = ASRUtils::extract_kind_from_ttype_t(
+            ASRUtils::expr_type(args[0]));
         int64_t trailing_zeros = ASRUtils::compute_trailing_zeros(a, kind);
         t1 = type_with_kind(al, t1, 4);
         return make_ConstantWithType(make_IntegerConstant_t, trailing_zeros, t1, loc);
@@ -6035,7 +6038,7 @@ namespace Trailz {
         fill_func_arg("n", arg_types[0]);
         ASR::expr_t* n_val = declare("n_val", arg_types[0], Local);
         body.push_back(al, b.Assignment(n_val, args[0]));
-        auto result = declare(fn_name, arg_types[0], ReturnVar);
+        auto result = declare(fn_name, int32, ReturnVar);
         // This is not the most efficient way to do this, but it works for now.
         /*
         function trailz(n) result(result)
@@ -6058,16 +6061,16 @@ namespace Trailz {
             end if
         end function
         */
-        body.push_back(al, b.Assignment(result, b.i_t(0, arg_types[0])));
+        body.push_back(al, b.Assignment(result, b.i32(0)));
         body.push_back(al, b.If(b.Eq(n_val, b.i_t(0, arg_types[0])), {
-            b.Assignment(result, b.i_t(8*ASRUtils::extract_kind_from_ttype_t(arg_types[0]), arg_types[0]))
+            b.Assignment(result, b.i32(8*ASRUtils::extract_kind_from_ttype_t(arg_types[0])))
         }, {
             b.While(b.Eq(b.CallIntrinsic(scope, {arg_types[0], arg_types[0]
             }, {
-            n_val, b.i_t(2, arg_types[0])}, return_type, 0, Mod::instantiate_Mod), b.i_t(0, arg_types[0])),
+            n_val, b.i_t(2, arg_types[0])}, arg_types[0], 0, Mod::instantiate_Mod), b.i_t(0, arg_types[0])),
             {
                 b.Assignment(n_val, b.Div(n_val, b.i_t(2, arg_types[0]))),
-                b.Assignment(result, b.Add(result, b.i_t(1, arg_types[0])))
+                b.Assignment(result, b.Add(result, b.i32(1)))
             })
         }));
 
@@ -7030,7 +7033,10 @@ namespace Leadz {
     static ASR::expr_t *eval_Leadz(Allocator &al, const Location &loc,
             ASR::ttype_t* t1, Vec<ASR::expr_t*> &args, diag::Diagnostics& /*diag*/) {
         int64_t a = ASR::down_cast<ASR::IntegerConstant_t>(args[0])->m_n;
-        int64_t kind = ASRUtils::extract_kind_from_ttype_t(t1);
+        // The count depends on the kind of the argument; the result is a
+        // default integer and no longer carries that kind.
+        int64_t kind = ASRUtils::extract_kind_from_ttype_t(
+            ASRUtils::expr_type(args[0]));
         int64_t leading_zeros = ASRUtils::compute_leading_zeros(a, kind);
         t1 = type_with_kind(al, t1, 4);
         return make_ConstantWithType(make_IntegerConstant_t, leading_zeros, t1, loc);
@@ -7041,7 +7047,7 @@ namespace Leadz {
             Vec<ASR::call_arg_t>& new_args, int64_t /*overload_id*/, int /*index_kind*/) {
         declare_basic_variables("_lcompilers_leadz_" + type_to_str_python_expr(arg_types[0], new_args[0].m_value));
         fill_func_arg("n", arg_types[0]);
-        auto result = declare(fn_name, arg_types[0], ReturnVar);
+        auto result = declare(fn_name, int32, ReturnVar);
         auto total_bits = declare("r", arg_types[0], Local);
         auto number = declare("num", arg_types[0], Local);
         /*
@@ -7066,18 +7072,18 @@ namespace Leadz {
             end if
         end function
         */
-        body.push_back(al, b.Assignment(result, b.i_t(0, arg_types[0])));
+        body.push_back(al, b.Assignment(result, b.i32(0)));
         body.push_back(al, b.Assignment(number, args[0]));
         body.push_back(al, b.Assignment(total_bits, b.i_t(8*ASRUtils::extract_kind_from_ttype_t(arg_types[0]), arg_types[0])));
         body.push_back(al, b.If(b.Lt(number, b.i_t(0, arg_types[0])), {
-            b.Assignment(result, b.i_t(0, arg_types[0]))
+            b.Assignment(result, b.i32(0))
         }, {
             b.While(b.Gt(total_bits, b.i_t(0, arg_types[0])), {
                 b.If(b.Eq(b.CallIntrinsic(scope, {arg_types[0], arg_types[0]},
-                    {number, b.i_t(2, arg_types[0])}, return_type, 0, Mod::instantiate_Mod), b.i_t(0, arg_types[0])), {
-                    b.Assignment(result, b.Add(result, b.i_t(1, arg_types[0])))
+                    {number, b.i_t(2, arg_types[0])}, arg_types[0], 0, Mod::instantiate_Mod), b.i_t(0, arg_types[0])), {
+                    b.Assignment(result, b.Add(result, b.i32(1)))
                 }, {
-                    b.Assignment(result, b.i_t(0, arg_types[0]))
+                    b.Assignment(result, b.i32(0))
                 }),
                 b.Assignment(number, b.Div(number, b.i_t(2, arg_types[0]))),
                 b.Assignment(total_bits, b.Sub(total_bits, b.i_t(1, arg_types[0]))),
