@@ -25232,6 +25232,72 @@ public:
             associated_type_, associated_value);
     }
 
+    // F2023 18.2.3.2: C_ASSOCIATED(C_PTR_1 [, C_PTR_2]). Unlike the TARGET
+    // of ASSOCIATED, C_PTR_2 is any value of the type of C_PTR_1, including
+    // C_NULL_PTR or C_NULL_FUNPTR.
+    ASR::asr_t* create_CAssociated(const AST::FuncCallOrArray_t& x) {
+        const Location& loc = x.base.base.loc;
+        AST::expr_t* c_ptr_2_ast = nullptr;
+        if (x.n_args >= 2 && x.m_args[1].m_end != nullptr) {
+            c_ptr_2_ast = x.m_args[1].m_end;
+        } else {
+            for (size_t i = 0; i < x.n_keywords; i++) {
+                if (to_lower(x.m_keywords[i].m_arg) == "c_ptr_2") {
+                    c_ptr_2_ast = x.m_keywords[i].m_value;
+                    break;
+                }
+            }
+        }
+        if (c_ptr_2_ast != nullptr && is_bare_null_intrinsic(c_ptr_2_ast)) {
+            diag.add(diag::Diagnostic(
+                "NULL() is not permitted as the C_PTR_2= argument to 'c_associated'",
+                diag::Level::Error, diag::Stage::Semantic, {
+                    diag::Label("", {loc})}));
+            throw SemanticAbort();
+        }
+        Vec<ASR::expr_t*> args;
+        std::vector<std::string> kwarg_names = {"c_ptr_1", "c_ptr_2"};
+        handle_intrinsic_node_args(x, args, kwarg_names, 1, 2, "c_associated");
+        ASR::expr_t *ptr_ = args[0], *tgt_ = args[1];
+        ASR::ttype_t* ptr_type = ASRUtils::expr_type(ptr_);
+        ASR::ttype_t* ptr_cptr_type = ASRUtils::type_get_past_allocatable_pointer(ptr_type);
+        if (ASRUtils::is_array(ptr_type) || !ASR::is_a<ASR::CPtr_t>(*ptr_cptr_type)) {
+            diag.add(diag::Diagnostic(
+                "the 'c_ptr_1' argument of 'c_associated' must be a scalar of "
+                "type(c_ptr) or type(c_funptr), found " +
+                ASRUtils::type_to_str_with_kind(ptr_type, ptr_),
+                diag::Level::Error, diag::Stage::Semantic, {
+                    diag::Label("", {ptr_->base.loc})}));
+            throw SemanticAbort();
+        }
+        if (tgt_ != nullptr) {
+            ASR::ttype_t* tgt_type = ASRUtils::expr_type(tgt_);
+            ASR::ttype_t* tgt_cptr_type = ASRUtils::type_get_past_allocatable_pointer(tgt_type);
+            if (ASRUtils::is_array(tgt_type) || !ASR::is_a<ASR::CPtr_t>(*tgt_cptr_type) ||
+                    !ASRUtils::cptr_type_declarations_match(ptr_type, tgt_type, ptr_, tgt_)) {
+                diag.add(diag::Diagnostic(
+                    "the 'c_ptr_2' argument of 'c_associated' must be a scalar of "
+                    "the type of 'c_ptr_1', " +
+                    ASRUtils::type_to_str_with_kind(ptr_type, ptr_) + ", found " +
+                    ASRUtils::type_to_str_with_kind(tgt_type, tgt_),
+                    diag::Level::Error, diag::Stage::Semantic, {
+                        diag::Label("", {tgt_->base.loc})}));
+                throw SemanticAbort();
+            }
+        }
+        ASR::ttype_t* associated_type_ = ASRUtils::TYPE(ASR::make_Logical_t(
+                                            al, loc, compiler_options.po.default_integer_kind));
+        ASR::expr_t* associated_value = nullptr;
+        if (ASR::expr_t* ptr_value = ASRUtils::expr_value(ptr_)) {
+            if (ASR::is_a<ASR::PointerNullConstant_t>(*ptr_value)) {
+                associated_value = ASRUtils::EXPR(ASR::make_LogicalConstant_t(
+                    al, loc, false, associated_type_));
+            }
+        }
+        return ASR::make_PointerAssociated_t(al, loc, ptr_, tgt_,
+            associated_type_, associated_value);
+    }
+
     // A real part supplies its own kind, so (1.0_4, 2) stays kind 4.
     // Two integers use the default real kind.
     int complex_kind_from_parts(ASR::ttype_t *re_type, ASR::ttype_t *im_type) {
@@ -29718,7 +29784,7 @@ public:
                     if (orig_name == "c_loc") {
                         tmp = create_PointerToCptr(x, orig_name);
                     } else if (orig_name == "c_associated") {
-                        tmp = create_Associated(x);
+                        tmp = create_CAssociated(x);
                     } else if (orig_name == "c_funloc") {
                         tmp = create_PointerToCptr(x, orig_name);
                     } else if (orig_name == "c_sizeof") {

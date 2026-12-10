@@ -6150,3 +6150,17 @@ contains
         call tokenize("a,b", cc1_tok_impure_set(), first, last)  ! {Error} Call to impure procedure 'cc1_tok_impure_set' is not allowed inside a PURE procedure
     end subroutine
 end module cc1_tokenize_pure_mod
+
+! The arguments of `c_associated` are scalars of type(c_ptr) or
+! type(c_funptr), both of the same type; `null()` is not one of them.
+subroutine cc1_c_associated_invalid_arguments()
+    use iso_c_binding, only: c_ptr, c_funptr, c_associated
+    implicit none
+    real, target :: cc1_ca_x
+    type(c_ptr) :: cc1_ca_p
+    type(c_funptr) :: cc1_ca_f
+    print *, c_associated(cc1_ca_x)  ! {Error} the 'c_ptr_1' argument of 'c_associated' must be a scalar of type(c_ptr) or type(c_funptr), found real(4)
+    print *, c_associated(cc1_ca_p, cc1_ca_f)  ! {Error} the 'c_ptr_2' argument of 'c_associated' must be a scalar of the type of 'c_ptr_1', type(c_ptr), found type(c_funptr)
+    print *, c_associated(cc1_ca_p, cc1_ca_x)  ! {Error} the 'c_ptr_2' argument of 'c_associated' must be a scalar of the type of 'c_ptr_1', type(c_ptr), found real(4)
+    print *, c_associated(cc1_ca_p, null())  ! {Error} NULL() is not permitted as the C_PTR_2= argument to 'c_associated'
+end subroutine
