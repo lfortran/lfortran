@@ -191,6 +191,9 @@ decl_stmt
             decl_stmt* orelse, trivia? t_inside, trivia? trivia)
     | WhileLoop(int label, identifier? stmt_name, expr test,
             decl_stmt* body, trivia? t_inside, trivia? trivia)
+    | InferDoLoop(int label, identifier? stmt_name, int do_label, identifier var,
+            expr start, expr end, expr? increment, decl_stmt* body,
+            trivia? t_inside, trivia? trivia, location var_loc)
 
 expr
     = BoolOp(expr left, boolop op, expr right)
@@ -225,6 +228,8 @@ expr
     | Parenthesis(expr operand)
     | ConditionalExpr(expr test, expr body, expr orelse)
     | Nil()
+    | InferImpliedDoLoop(expr* values, identifier var, expr start, expr end,
+        expr? increment)
 
 
 -- All statement nodes have an optional trivia?, here is the meaning:

@@ -15,3 +15,63 @@ semantic error: type inference requires a constant character length for an array
    |
 12 |     b := a
    |          ^ 
+
+semantic error: Variable 'i' is already declared; use `=` for assignment to existing variables
+  --> tests/errors/continue_compilation_walrus.f90:18:8
+   |
+18 |     do i := 1, 2
+   |        ^ already declared
+
+semantic error: inferred loop control must start with a scalar integer, not real(4)
+  --> tests/errors/continue_compilation_walrus.f90:24:13
+   |
+24 |     do i := 1.0, 2
+   |             ^^^ 
+
+semantic error: inferred loop control must start with a scalar integer, not integer(4)[:]
+  --> tests/errors/continue_compilation_walrus.f90:30:13
+   |
+30 |     do i := [1,2], 2
+   |             ^^^^^ 
+
+semantic error: Step expression (Increment) in DO loop cannot be zero
+  --> tests/errors/continue_compilation_walrus.f90:36:19
+   |
+36 |     do i := 1, 2, 0
+   |                   ^ 
+
+semantic error: Assignment to loop variable `i` is not allowed
+  --> tests/errors/continue_compilation_walrus.f90:43:9
+   |
+43 |         i = 1
+   |         ^ 
+
+semantic error: Variable 'i' is not declared
+  --> tests/errors/continue_compilation_walrus.f90:50:14
+   |
+50 |     print *, i
+   |              ^ 'i' is undeclared
+
+semantic error: inferred loop control must start with a scalar integer, not real(4)
+  --> tests/errors/continue_compilation_walrus.f90:55:22
+   |
+55 |     arr := [(i, i := 1.0, 2)]
+   |                      ^^^ 
+
+semantic error: nested implied do loops cannot use the same index 'i'
+  --> tests/errors/continue_compilation_walrus.f90:60:14
+   |
+60 |     arr := [((i, i := 1, 2), i := 1, 2)]
+   |              ^^^^^^^^^^^^^^ 
+
+semantic error: nested implied do loops cannot use the same index 'i'
+  --> tests/errors/continue_compilation_walrus.f90:66:14
+   |
+66 |     arr := [((i, i := 1, 2), i = 1, 2)]
+   |              ^^^^^^^^^^^^^^ 
+
+semantic error: type inference requires a known array shape; use an explicit declaration
+  --> tests/errors/continue_compilation_walrus.f90:72:12
+   |
+72 |     arr := [(i, i := 1, n)]
+   |            ^^^^^^^^^^^^^^^^ 
