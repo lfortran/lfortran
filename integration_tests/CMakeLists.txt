@@ -3316,6 +3316,7 @@ RUN(NAME implicit_typing_23 LABELS gfortran llvm EXTRA_ARGS --implicit-typing) #
 RUN(NAME implicit_typing_24 LABELS gfortran llvm NO_STD_F23 EXTRA_ARGS --implicit-typing) # dummy array bound declared on a later line under implicit none
 RUN(NAME implicit_typing_25 LABELS gfortran llvm EXTRA_ARGS --implicit-typing --implicit-interface) # undeclared dummy subroutine called under implicit none (#19857)
 RUN(NAME implicit_typing_26 LABELS gfortran llvm EXTRA_ARGS --implicit-typing) # DIMENSION with IMPLICIT NONE and --implicit-typing (#19858)
+RUN(NAME implicit_typing_27 LABELS gfortran llvm EXTRA_ARGS --implicit-typing) # forward-referenced CLASS(T) pointer after PUBLIC :: T under --implicit-typing (#20485)
 
 RUN(NAME generic_name_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME generic_name_02 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
