@@ -12937,30 +12937,12 @@ ASR::symbol_t* import_struct_type(Allocator& al, ASR::symbol_t* struct_sym,
         return struct_sym;  // Local symbol, no need to externalize
     }
 
-    // Check if ExternalSymbol already exists
-    std::string ext_sym_name = struct_name;
-    ASR::symbol_t* existing = target_module_scope->resolve_symbol(ext_sym_name);
-    if (existing && ASRUtils::symbol_get_past_external(existing) == struct_sym) {
-        return existing;
-    }
-    if (existing) {
-        if (ASR::symbol_t* found = find_or_name_external_symbol(
-                target_module_scope, struct_sym, "1_" + struct_name, false,
-                ext_sym_name)) {
-            return found;
-        }
-    }
-
-    // Create ExternalSymbol if not exists
-    if (target_module_scope->get_symbol(ext_sym_name) == nullptr) {
-        ASR::symbol_t* ext_sym = ASR::down_cast<ASR::symbol_t>(
-            ASR::make_ExternalSymbol_t(al, struct_sym->base.loc, target_module_scope,
-                s2c(al, ext_sym_name), struct_sym, ASRUtils::symbol_name(struct_module),
-                nullptr, 0, s2c(al, struct_name), ASR::accessType::Public));
-        target_module_scope->add_symbol(ext_sym_name, ext_sym);
-    }
-
-    return target_module_scope->get_symbol(ext_sym_name);
+    // Import under a `1_`-prefixed Private name no user code can spell (reusing
+    // any existing import of `struct_sym` in `target_module_scope`, including
+    // renamed imports), so the synthetic import never collides with a user
+    // declaration of the same name or leaks into downstream modules.
+    return import_symbol(al, struct_sym, target_module_scope,
+        ASR::accessType::Private, "1_");
 }
 
 ASR::expr_t* externalize_struct_refs_in_init(Allocator& al,

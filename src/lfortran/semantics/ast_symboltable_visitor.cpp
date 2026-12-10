@@ -2190,19 +2190,8 @@ public:
                             ASR::symbol_t *orig_sym = resolved
                                 ? ASRUtils::symbol_get_past_external(resolved) : nullptr;
                             if (orig_sym) {
-                                SymbolTable *orig_symtab = ASRUtils::symbol_parent_symtab(orig_sym);
-                                ASR::asr_t *owner_asr = orig_symtab ? orig_symtab->asr_owner : nullptr;
-                                if (owner_asr && ASR::is_a<ASR::symbol_t>(*owner_asr)) {
-                                    ASR::symbol_t *owner = ASR::down_cast<ASR::symbol_t>(owner_asr);
-                                    if (ASR::is_a<ASR::Module_t>(*owner)) {
-                                        ASR::symbol_t *external_sym = (ASR::symbol_t*)(ASR::make_ExternalSymbol_t(
-                                            al, var->base.base.loc, current_scope, s2c(al, type_decl_name),
-                                            orig_sym, ASR::down_cast<ASR::Module_t>(owner)->m_name, nullptr, 0,
-                                            s2c(al, type_decl_name), dflt_access));
-                                        current_scope->add_symbol(type_decl_name, external_sym);
-                                        local_sym = external_sym;
-                                    }
-                                }
+                                local_sym = ASRUtils::import_symbol(al, orig_sym,
+                                    current_scope, dflt_access, "1_");
                             }
                         }
                         if (local_sym != nullptr && local_sym != var->m_type_declaration) {
