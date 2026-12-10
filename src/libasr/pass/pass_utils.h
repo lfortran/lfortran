@@ -1274,6 +1274,10 @@ namespace LCompilers {
             bool perform_cast, ASR::cast_kindType cast_kind,
             ASR::ttype_t* casted_type);
 
+        // `value` if it is a variable or a component, else a temporary assigned `value`
+        ASR::expr_t* get_indexable_array(ASR::expr_t* value, Allocator& al,
+            Vec<ASR::stmt_t*>* result_vec, SymbolTable* current_scope);
+
         static inline void create_do_loop(Allocator& al, ASR::ImpliedDoLoop_t* idoloop,
         ASR::expr_t* arr_var, Vec<ASR::stmt_t*>* result_vec, SymbolTable*& current_scope,
         ASR::expr_t* arr_idx=nullptr, bool perform_cast=false,
@@ -1343,6 +1347,7 @@ namespace LCompilers {
                     ASR::ttype_t* curr_init_type = ASRUtils::expr_type(curr_init);
                     int n_dims = ASRUtils::extract_n_dims_from_ttype(curr_init_type);
                     if (n_dims > 1) {
+                        curr_init = get_indexable_array(curr_init, al, &doloop_body, current_scope);
                         Vec<ASR::expr_t*> idx_vars_local;
                         PassUtils::create_idx_vars(idx_vars_local, n_dims, loc, al, current_scope, "_t");
                         Vec<ASR::stmt_t*> inner_body;

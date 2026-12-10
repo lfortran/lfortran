@@ -1789,6 +1789,47 @@ namespace LCompilers {
         body->push_back(al, assign_inc); \
 
     namespace ReplacerUtils {
+        ASR::expr_t* get_indexable_array(ASR::expr_t* value, Allocator& al,
+                Vec<ASR::stmt_t*>* result_vec, SymbolTable* current_scope) {
+            ASR::expr_t* value_past_cast = ASRUtils::get_past_array_physical_cast(value);
+            if( ASR::is_a<ASR::Var_t>(*value_past_cast) ||
+                ASR::is_a<ASR::StructInstanceMember_t>(*value_past_cast) ) {
+                return value;
+            }
+            const Location& loc = value->base.loc;
+            ASRUtils::ASRBuilder builder(al, loc);
+            ASR::ttype_t* value_type = ASRUtils::type_get_past_allocatable_pointer(
+                ASRUtils::expr_type(value));
+            bool is_fixed_size = ASRUtils::is_fixed_size_array(value_type);
+            ASR::ttype_t* temp_type = nullptr;
+            if( is_fixed_size ) {
+                temp_type = ASRUtils::duplicate_type(al, value_type, nullptr,
+                    ASR::array_physical_typeType::FixedSizeArray, true);
+            } else {
+                temp_type = ASRUtils::TYPE(ASRUtils::make_Allocatable_t_util(
+                    al, loc, value_type));
+            }
+            ASR::expr_t* temp = PassUtils::create_var(0, "_array_constructor_value_",
+                loc, temp_type, al, current_scope, value);
+            if( !is_fixed_size ) {
+                size_t n_dims = ASRUtils::extract_n_dims_from_ttype(value_type);
+                Vec<ASR::dimension_t> dims; dims.reserve(al, n_dims);
+                for( size_t i = 1; i <= n_dims; i++ ) {
+                    ASR::dimension_t dim; dim.loc = loc;
+                    dim.m_start = builder.i32(1);
+                    dim.m_length = ASRUtils::get_size(value, i, al);
+                    dims.push_back(al, dim);
+                }
+                Vec<ASR::expr_t*> to_deallocate; to_deallocate.reserve(al, 1);
+                to_deallocate.push_back(al, temp);
+                result_vec->push_back(al, ASRUtils::STMT(ASR::make_ImplicitDeallocate_t(
+                    al, loc, to_deallocate.p, to_deallocate.size())));
+                result_vec->push_back(al, builder.Allocate(temp, dims));
+            }
+            result_vec->push_back(al, builder.Assignment(temp, value));
+            return temp;
+        }
+
         void visit_ArrayConstant(ASR::ArrayConstant_t* x, Allocator& al,
             ASR::expr_t* arr_var, Vec<ASR::stmt_t*>* result_vec,
             ASR::expr_t* idx_var, SymbolTable* current_scope,
@@ -2006,6 +2047,7 @@ namespace LCompilers {
                         if( n_dims > 1 || ASR::is_a<ASR::StructInstanceMember_t>(*curr_init) ) {
                             // For multi-dimensional arrays or StructInstanceMember expressions,
                             // use element-by-element do-loops to flatten into the 1D result
+                            curr_init = get_indexable_array(curr_init, al, result_vec, current_scope);
                             Vec<ASR::expr_t*> idx_vars_local;
                             Vec<ASR::stmt_t*> doloop_body;
                             // `pts%x` counts from 1, but the body indexes `pts`: loop over the bounds of `pts`.
