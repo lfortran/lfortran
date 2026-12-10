@@ -13929,6 +13929,27 @@ public:
                 ASRUtils::get_past_physical_casts(actual)));
     }
 
+    // Inside Fortran, the descriptor of a `type(*)` array holds a polymorphic
+    // box with the address of the data (see convert_to_polymorphic_arg), but
+    // `desc`, made by cfi_to_internal from a C descriptor, holds the data
+    // address itself; box it.
+    void box_assumed_type_cfi_data(llvm::Type* desc_type, llvm::Value* desc,
+            llvm::Type* box_type) {
+        llvm::Value* data_ptr = arr_descr->get_pointer_to_data(desc_type, desc);
+        llvm::Value* data = llvm_utils->CreateLoad2(box_type->getPointerTo(),
+            data_ptr);
+        llvm::StructType* box_struct = llvm::cast<llvm::StructType>(box_type);
+        llvm::Value* box = llvm_utils->CreateAlloca(box_type, nullptr,
+            "cfi_type_star_box");
+        builder->CreateStore(llvm::Constant::getNullValue(
+                box_struct->getElementType(0)),
+            llvm_utils->create_gep2(box_type, box, 0));
+        builder->CreateStore(builder->CreateBitCast(data,
+                box_struct->getElementType(POLYMORPHIC_BOX_DATA_FIELD)),
+            llvm_utils->create_gep2(box_type, box, POLYMORPHIC_BOX_DATA_FIELD));
+        builder->CreateStore(box, data_ptr);
+    }
+
     // The CFI attribute of a C descriptor of an entity of type `t`.
     static int8_t cfi_attribute(ASR::ttype_t* t) {
         if (ASRUtils::is_allocatable(t)) return 2; // CFI_attribute_allocatable
@@ -14295,6 +14316,11 @@ public:
                             type_code, cfi_attr});
                     }
                 } else {
+                    // An assumed-shape or assumed-rank `type(*)` dummy holds
+                    // its data address in a polymorphic box, with strides
+                    // counted in elements of its run-time elem_len; its C
+                    // descriptor holds the address and byte strides
+                    bool box_cfi_data = ASRUtils::is_assumed_type_dummy(arg);
                     // sym_val is the CFI descriptor pointer directly.
                     // For optional parameters, the pointer may be NULL
                     // (not present). Skip conversion if NULL — the body
@@ -14313,7 +14339,12 @@ public:
                         builder->CreateCondBr(is_null, merge_bb, convert_bb);
                         builder->SetInsertPoint(convert_bb);
                         llvm::Value* internal_desc = arr_descr->cfi_to_internal(
-                            desc_type, elem_llvm_type, sym_val, n_dims, elem_size);
+                            desc_type, elem_llvm_type, sym_val, n_dims, elem_size,
+                            nullptr, box_cfi_data);
+                        if (box_cfi_data) {
+                            box_assumed_type_cfi_data(desc_type, internal_desc,
+                                elem_llvm_type);
+                        }
                         // The conversion may end in a later block (assumed rank)
                         llvm::BasicBlock* convert_end_bb = builder->GetInsertBlock();
                         builder->CreateBr(merge_bb);
@@ -14325,7 +14356,12 @@ public:
                         llvm_symtab[h] = phi;
                     } else {
                         llvm::Value* internal_desc = arr_descr->cfi_to_internal(
-                            desc_type, elem_llvm_type, sym_val, n_dims, elem_size);
+                            desc_type, elem_llvm_type, sym_val, n_dims, elem_size,
+                            nullptr, box_cfi_data);
+                        if (box_cfi_data) {
+                            box_assumed_type_cfi_data(desc_type, internal_desc,
+                                elem_llvm_type);
+                        }
                         llvm_symtab[h] = internal_desc;
                     }
                 }
@@ -32088,10 +32124,15 @@ public:
                 ASRUtils::is_assumed_rank_array(orig_arg->m_type) &&
                 !ASRUtils::is_array(ASRUtils::expr_type(x.m_args[i].m_value)) &&
                 ASRUtils::is_unlimited_polymorphic_type(orig_arg->m_type);
-            // For bind(C) with type(*) dimension(..) args, skip polymorphic conversion
-            // because C expects raw data pointers in descriptors, not Fortran polymorphic wrappers
+            // For bind(C) with type(*) dimension(..) or dimension(:) args, skip
+            // polymorphic conversion because C expects raw data pointers in
+            // descriptors, not Fortran polymorphic wrappers
             if (x_abi == ASR::abiType::BindC && orig_arg &&
-                ASRUtils::is_assumed_rank_array(orig_arg->m_type)) {
+                (ASRUtils::is_assumed_rank_array(orig_arg->m_type) ||
+                 (ASRUtils::is_assumed_type_dummy(orig_arg) &&
+                  ASRUtils::is_array(orig_arg->m_type) &&
+                  ASRUtils::extract_physical_type(orig_arg->m_type) ==
+                    ASR::array_physical_typeType::DescriptorArray))) {
                 skip_polymorphic_conversion = true;
             }
             // A `type(*) buf(*)` dummy is a plain data address: it carries no

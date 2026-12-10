@@ -436,7 +436,8 @@ namespace LCompilers {
                     llvm::Type* internal_type,
                     llvm::Type* el_type, llvm::Value* cfi_desc,
                     int n_dims, uint64_t elem_size,
-                    llvm::Value* internal_desc = nullptr) = 0;
+                    llvm::Value* internal_desc = nullptr,
+                    bool runtime_elem_len = false) = 0;
 
                 virtual
                 void cfi_to_internal_string(
@@ -761,11 +762,15 @@ namespace LCompilers {
                 // internal_type: the cached internal struct type to use for the alloca.
                 // internal_desc: an existing internal descriptor to write into;
                 // when null, a new one is allocated.
+                // runtime_elem_len: divide the byte strides by the C
+                // descriptor's elem_len (0 counts as 1) instead of elem_size,
+                // for an element type whose size is known only at run time.
                 llvm::Value* cfi_to_internal(
                     llvm::Type* internal_type,
                     llvm::Type* el_type, llvm::Value* cfi_desc,
                     int n_dims, uint64_t elem_size,
-                    llvm::Value* internal_desc = nullptr);
+                    llvm::Value* internal_desc = nullptr,
+                    bool runtime_elem_len = false);
 
                 // Write a CFI character array descriptor back into an
                 // existing internal one: its string_descriptor takes the
