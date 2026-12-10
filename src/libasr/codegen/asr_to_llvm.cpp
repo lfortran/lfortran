@@ -6347,12 +6347,10 @@ public:
                             load_array_size_deep_copy(m_dims[idim].m_length);
                         }
                         dim_size = tmp;
-                    } else {
-                        llvm::Type* idx_type = arr_descr->get_index_type();
-                        unsigned idx_bits = idx_type->getIntegerBitWidth();
-                        dim_size = llvm::ConstantInt::get(context, llvm::APInt(idx_bits, 0));
-                        check_for_bounds = false;
                     }
+                    // A dimension without a length (the last one of an
+                    // assumed-size array) has no upper bound to check, which
+                    // get_single_element is told by a null size.
                     llvm_diminfo.push_back(al, dim_start);
                     llvm_diminfo.push_back(al, dim_size);
                 }
@@ -6370,7 +6368,7 @@ public:
                                                     true,
                                                     false,
                                                     llvm_diminfo.p, is_polymorphic, nullptr,
-                                                    false, false, array_name, infile);
+                                                    false, check_for_bounds, array_name, infile);
             } else {
                 llvm::Type* type;
                 bool is_array_const_ptr = ASR::is_a<ASR::ArrayConstant_t>(*x.m_v) &&

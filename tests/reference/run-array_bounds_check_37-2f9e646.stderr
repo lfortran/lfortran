@@ -1,0 +1,5 @@
+runtime error: Array 'c' index out of bounds. Tried to access index 0 of dimension 1, but the lower bound is 1.
+ --> tests/errors/array_bounds_check_37.f90:8:18
+  |
+8 |         print *, c(i)
+  |                  ^^^^
