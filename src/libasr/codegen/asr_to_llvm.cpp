@@ -35866,7 +35866,7 @@ public:
                         {
                             if( x.m_bound == ASR::arrayboundType::LBound ) {
                                 this->visit_expr_wrapper(m_dims[i].m_start, true);
-                                builder->CreateStore(tmp, target);
+                                builder->CreateStore(builder->CreateSExtOrTrunc(tmp, target_type), target);
                             } else if( x.m_bound == ASR::arrayboundType::UBound ) {
                                 llvm::Value *lbound = nullptr, *length = nullptr;
                                 this->visit_expr_wrapper(m_dims[i].m_start, true);
