@@ -6140,18 +6140,113 @@ public:
                 AST::down_cast<AST::FuncCallOrArray_t>(type_spec);
             std::string type_name = to_lower(std::string(func_call_t->m_func));
             if( type_name == "character" ) {
-                if (func_call_t->n_args > 0 && func_call_t->n_args <= 2
-                    && func_call_t->m_args[0].m_end) {
-                    visit_expr(*func_call_t->m_args[0].m_end);
-                    alloc_arg.m_len_expr = ASRUtils::EXPR(tmp);
-                } else {
-                    LCOMPILERS_ASSERT(func_call_t->n_keywords <= 2);
-                    for( size_t i = 0; i < func_call_t->n_keywords; i++ ) {
-                        if( to_lower(std::string(func_call_t->m_keywords[i].m_arg)) == "len" ) {
-                            visit_expr(*func_call_t->m_keywords[i].m_value);
-                            alloc_arg.m_len_expr = ASRUtils::EXPR(tmp);
+                int64_t kind = 1;
+                bool has_len = false;
+                bool has_kind = false;
+                if (func_call_t->n_member > 0 || func_call_t->n_subargs > 0
+                        || func_call_t->n_temp_args > 0) {
+                    diag.add(Diagnostic(
+                        "invalid character type-spec in ALLOCATE statement",
+                        Level::Error, Stage::Semantic, {
+                            Label("", {type_spec->base.loc})
+                        }));
+                    throw SemanticAbort();
+                }
+                if (func_call_t->n_args == 0 && func_call_t->n_keywords == 0) {
+                    diag.add(Diagnostic(
+                        "character type-spec requires at least one type parameter (`len` or `kind`)",
+                        Level::Error, Stage::Semantic, {
+                            Label("", {type_spec->base.loc})
+                        }));
+                    throw SemanticAbort();
+                }
+                if (func_call_t->n_args + func_call_t->n_keywords > 2) {
+                    diag.add(Diagnostic(
+                        "character type-spec accepts at most two type parameters (`len` and `kind`)",
+                        Level::Error, Stage::Semantic, {
+                            Label("", {type_spec->base.loc})
+                        }));
+                    throw SemanticAbort();
+                }
+                if (func_call_t->n_args > 0 && func_call_t->n_keywords > 0) {
+                    for (size_t i = 0; i < func_call_t->n_args; i++) {
+                        if (func_call_t->m_args[i].loc.first > func_call_t->m_keywords[0].loc.first) {
+                            diag.add(Diagnostic(
+                                "positional type parameter cannot follow a keyword type parameter in character type-spec",
+                                Level::Error, Stage::Semantic, {
+                                    Label("", {func_call_t->m_args[i].loc})
+                                }));
+                            throw SemanticAbort();
                         }
                     }
+                }
+                for (size_t i = 0; i < func_call_t->n_args; i++) {
+                    const AST::fnarg_t& arg = func_call_t->m_args[i];
+                    if (arg.m_start || !arg.m_end || arg.m_step) {
+                        diag.add(Diagnostic(
+                            "invalid type parameter value in character type-spec",
+                            Level::Error, Stage::Semantic, {
+                                Label("", {arg.loc})
+                            }));
+                        throw SemanticAbort();
+                    }
+                }
+                if (func_call_t->n_args >= 1) {
+                    visit_expr(*func_call_t->m_args[0].m_end);
+                    alloc_arg.m_len_expr = ASRUtils::EXPR(tmp);
+                    has_len = true;
+                }
+                if (func_call_t->n_args == 2) {
+                    kind = evaluate_type_spec_kind(func_call_t->m_args[1].m_end);
+                    has_kind = true;
+                }
+                for( size_t i = 0; i < func_call_t->n_keywords; i++ ) {
+                    std::string kw = to_lower(std::string(func_call_t->m_keywords[i].m_arg));
+                    if( kw == "len" ) {
+                        if (has_len) {
+                            diag.add(Diagnostic(
+                                "duplicate `len` type parameter in character type-spec",
+                                Level::Error, Stage::Semantic, {
+                                    Label("", {func_call_t->m_keywords[i].loc})
+                                }));
+                            throw SemanticAbort();
+                        }
+                        visit_expr(*func_call_t->m_keywords[i].m_value);
+                        alloc_arg.m_len_expr = ASRUtils::EXPR(tmp);
+                        has_len = true;
+                    } else if( kw == "kind" ) {
+                        if (has_kind) {
+                            diag.add(Diagnostic(
+                                "duplicate `kind` type parameter in character type-spec",
+                                Level::Error, Stage::Semantic, {
+                                    Label("", {func_call_t->m_keywords[i].loc})
+                                }));
+                            throw SemanticAbort();
+                        }
+                        kind = evaluate_type_spec_kind(func_call_t->m_keywords[i].m_value);
+                        has_kind = true;
+                    } else {
+                        diag.add(Diagnostic(
+                            "only `len` and `kind` are allowed as type parameters in character type-spec",
+                            Level::Error, Stage::Semantic, {
+                                Label("", {func_call_t->m_keywords[i].loc})
+                            }));
+                        throw SemanticAbort();
+                    }
+                }
+                if (!ASRUtils::is_supported_character_kind(kind)) {
+                    diag.add(Diagnostic(
+                        "kind " + std::to_string(kind) +
+                        " is not supported for character, only 1 and 4 are",
+                        Level::Error, Stage::Semantic, {
+                            Label("", {type_spec->base.loc})
+                        }));
+                    throw SemanticAbort();
+                }
+                if (!alloc_arg.m_len_expr) {
+                    // Per Fortran 2023 7.4.4.2 p4, an omitted character length defaults to 1.
+                    alloc_arg.m_len_expr = ASRUtils::EXPR(ASR::make_IntegerConstant_t(
+                        al, loc, 1, ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4))));
                 }
                 alloc_arg.m_len_expr = clamp_character_length_non_negative(
                     alloc_arg.m_len_expr, loc);
@@ -6161,7 +6256,7 @@ public:
                     type_len_expr = duplicator.duplicate_expr(type_len_expr);
                 }
                 alloc_arg.m_type = ASRUtils::TYPE(ASR::make_String_t(al,
-                    loc, 1, type_len_expr,
+                    loc, kind, type_len_expr,
                     ASR::string_length_kindType::ExpressionLength,
                     ASR::string_physical_typeType::DescriptorString));
             } else if( type_name == "integer" || type_name == "real"
