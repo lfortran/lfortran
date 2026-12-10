@@ -389,7 +389,13 @@ cptr_kind = CPointer | CFunPointer | CPtrUnspecified
 -- of its host in a thunk, see nested_vars), bound on entry before
 -- any other declaration of the procedure is evaluated, like a dummy argument
 -- associated by reference. Its type is that of the designated variable.
-storage_type = Default | Save | Parameter | Threadprivate | ResultArgument | HostAssociated
+-- A Variable of TemporaryValue storage is a local compiler temporary that
+-- holds a copy of a value rather than a Fortran variable of its own, such as
+-- the parenthesized value `(x2)` of a defined assignment (F2023 15.4.3.4.3).
+-- Its storage lasts as long as its scope like Default storage, and its owned
+-- memory is freed on deallocation and at scope exit, without invoking user
+-- FINAL subroutines (F2018 7.5.6.3).
+storage_type = Default | Save | Parameter | Threadprivate | ResultArgument | HostAssociated | TemporaryValue
 -- How a CommonBlock view provides the block's storage: a Tentative view
 -- gives no initial value, an Initialized one gives initial values (even all
 -- zero ones) through its variables, and an External one (in a module read

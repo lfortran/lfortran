@@ -3919,6 +3919,10 @@ RUN(NAME defined_assignment_05 LABELS gfortran llvm)
 RUN(NAME defined_assignment_06 LABELS gfortran llvm)
 RUN(NAME defined_assignment_07 LABELS gfortran llvm)
 RUN(NAME defined_assignment_08 LABELS gfortran llvm)
+RUN(NAME defined_assignment_09 LABELS llvm) # `b = b` passes a copy of `b` (#16095); GFortran does not
+RUN(NAME defined_assignment_10 LABELS gfortran llvm)
+RUN(NAME defined_assignment_11 LABELS llvm) # GFortran 16.2 has an internal compiler error
+RUN(NAME defined_assignment_12 LABELS gfortran llvm)
 RUN(NAME defined_assignment_elemental_01 LABELS gfortran llvm)
 RUN(NAME defined_assignment_elemental_02 LABELS gfortran llvm)
 RUN(NAME defined_assignment_override_01 LABELS gfortran llvm)

@@ -2877,6 +2877,13 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
         pass_result.push_back(al, curr_stmt);
     }
 
+    static bool is_array_indexed_with_array_indices_check(const ASR::expr_t* expr) {
+        return ASR::is_a<ASR::ArraySection_t>(*expr) || (
+            ASR::is_a<ASR::ArrayItem_t>(*expr) &&
+            ASRUtils::is_array_indexed_with_array_indices(
+                ASR::down_cast<ASR::ArrayItem_t>(expr)));
+    }
+
     void visit_Allocate(const ASR::Allocate_t& x) {
         ASR::Allocate_t& xx = const_cast<ASR::Allocate_t&>(x);
         if (xx.m_source) {
@@ -2909,40 +2916,57 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
                 }
                 ASRUtils::ExprStmtDuplicator duplicator(al);
                 ASR::expr_t* source_copy = duplicator.duplicate_expr(xx.m_source);
+                ASR::expr_t* source_unwrapped =
+                    ASRUtils::get_past_array_physical_cast(source_copy);
+                bool source_is_indexed =
+                    is_array_indexed_with_array_indices_check(source_unwrapped);
+                if (source_is_indexed) {
+                    source_copy = source_unwrapped;
+                }
                 // The source is copied into the new elements, which are
                 // defined by the copy and not finalized (F2018 7.5.6.3).
                 ASR::stmt_t* assign = ASRUtils::STMT(ASRUtils::make_Assignment_t_util(
                     al, xx.m_args[i].m_a->base.loc, xx.m_args[i].m_a, source_copy, nullptr, realloc_lhs, false, true));
                 ASR::Assignment_t* assignment_t = ASR::down_cast<ASR::Assignment_t>(assign);
-                Vec<ASR::expr_t**> fix_type_args;
-                fix_type_args.reserve(al, 2);
-                fix_type_args.push_back(al, const_cast<ASR::expr_t**>(&(assignment_t->m_target)));
-                fix_type_args.push_back(al, const_cast<ASR::expr_t**>(&(assignment_t->m_value)));
+                if (source_is_indexed) {
+                    if (xx.m_args[i].n_dims == 0) {
+                        insert_realloc_for_indexed_value(
+                            xx.m_args[i].m_a, source_copy, x.base.base.loc);
+                    }
+                    generate_loop_for_array_indexed_with_array_indices(
+                        *assignment_t, &(assignment_t->m_target),
+                        &(assignment_t->m_value), x.base.base.loc);
+                } else {
+                    Vec<ASR::expr_t**> fix_type_args;
+                    fix_type_args.reserve(al, 2);
+                    fix_type_args.push_back(al, const_cast<ASR::expr_t**>(&(assignment_t->m_target)));
+                    fix_type_args.push_back(al, const_cast<ASR::expr_t**>(&(assignment_t->m_value)));
 
-                Vec<ASR::expr_t**> vars1;
-                vars1.reserve(al, 1);
-                ArrayVarAddressCollector var_collector_target(al, vars1);
-                var_collector_target.current_expr = const_cast<ASR::expr_t**>(&(assignment_t->m_target));
-                var_collector_target.call_replacer();
-                ArrayVarAddressCollector var_collector_value(al, vars1);
-                var_collector_value.current_expr = const_cast<ASR::expr_t**>(&(assignment_t->m_value));
-                var_collector_value.call_replacer();
+                    Vec<ASR::expr_t**> vars1;
+                    vars1.reserve(al, 1);
+                    ArrayVarAddressCollector var_collector_target(al, vars1);
+                    var_collector_target.current_expr = const_cast<ASR::expr_t**>(&(assignment_t->m_target));
+                    var_collector_target.call_replacer();
+                    ArrayVarAddressCollector var_collector_value(al, vars1);
+                    var_collector_value.current_expr = const_cast<ASR::expr_t**>(&(assignment_t->m_value));
+                    var_collector_value.call_replacer();
 
-                // TODO: Remove the following. Instead directly handle
-                // allocate with source in the backend.
-                if( xx.m_args[i].n_dims == 0 ) {
-                    Vec<ASR::expr_t**> vars2;
-                    vars2.reserve(al, 1);
-                    ArrayVarAddressCollector var_collector2_target(al, vars2);
-                    var_collector2_target.current_expr = const_cast<ASR::expr_t**>(&(assignment_t->m_target));
-                    var_collector2_target.call_replacer();
-                    ArrayVarAddressCollector var_collector2_value(al, vars2);
-                    var_collector2_value.current_expr = const_cast<ASR::expr_t**>(&(assignment_t->m_value));
-                    var_collector2_value.call_replacer();
-                    insert_realloc_for_target(
-                        xx.m_args[i].m_a, xx.m_source, vars2);
+                    // TODO: Remove the following. Instead directly handle
+                    // allocate with source in the backend.
+                    if( xx.m_args[i].n_dims == 0 ) {
+                        Vec<ASR::expr_t**> vars2;
+                        vars2.reserve(al, 1);
+                        ArrayVarAddressCollector var_collector2_target(al, vars2);
+                        var_collector2_target.current_expr = const_cast<ASR::expr_t**>(&(assignment_t->m_target));
+                        var_collector2_target.call_replacer();
+                        ArrayVarAddressCollector var_collector2_value(al, vars2);
+                        var_collector2_value.current_expr = const_cast<ASR::expr_t**>(&(assignment_t->m_value));
+                        var_collector2_value.call_replacer();
+                        insert_realloc_for_target(
+                            xx.m_args[i].m_a, xx.m_source, vars2);
+                    }
+                    generate_loop(*assignment_t, vars1, fix_type_args, x.base.base.loc);
                 }
-                generate_loop(*assignment_t, vars1, fix_type_args, x.base.base.loc);
                 generated_loop = true;
                 // A polymorphic array takes the dynamic type of a
                 // polymorphic source, which the loops do not copy, so it
@@ -3690,11 +3714,6 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
             }
         }
 
-        #define is_array_indexed_with_array_indices_check(expr) \
-            (ASR::is_a<ASR::ArraySection_t>(*expr) || ( \
-            ASR::is_a<ASR::ArrayItem_t>(*expr) && \
-            ASRUtils::is_array_indexed_with_array_indices( \
-                ASR::down_cast<ASR::ArrayItem_t>(expr))))
         // A section target with scalar and triplet subscripts only, such as
         // `a(:, i)`, is assigned element by element through its base array
         // in the general loop below. Any section left in the value by
