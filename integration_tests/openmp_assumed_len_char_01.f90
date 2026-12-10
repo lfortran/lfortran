@@ -14,6 +14,11 @@ program openmp_assumed_len_char_01
     if (buf /= "world") error stop 7
     call test_nonconstant_len(4)
     call test_loop_bound("1234")
+    call test_pointer_string_private()
+    call test_allocatable_string_private()
+    buf = "abcde"
+    call test_nested_assumed_len(buf)
+    if (buf /= "abcde") error stop 22
     print *, "ok"
 contains
     subroutine test_intent_in(t)
@@ -102,4 +107,63 @@ contains
         !$omp end parallel do
         if (s /= 10) error stop 12
     end subroutine test_loop_bound
+
+    subroutine test_pointer_string_private()
+        character(len=5), target :: tgt, tgt2
+        character(len=:), pointer :: p
+        integer :: i, lens(2)
+        tgt = "hello"
+        tgt2 = "world"
+        p => tgt
+        lens = 0
+        !$omp parallel do private(p)
+        do i = 1, 2
+            p => tgt
+            lens(i) = len(p)
+        end do
+        !$omp end parallel do
+        if (any(lens /= 5)) error stop 13
+        if (tgt /= "hello") error stop 14
+
+        lens = 0
+        !$omp parallel do firstprivate(p)
+        do i = 1, 2
+            if (p /= "hello") error stop 15
+            p => tgt2
+            lens(i) = len(p)
+        end do
+        !$omp end parallel do
+        if (any(lens /= 5)) error stop 16
+        if (tgt /= "hello") error stop 17
+        if (tgt2 /= "world") error stop 18
+        if (p /= "hello") error stop 19
+    end subroutine test_pointer_string_private
+
+    subroutine test_allocatable_string_private()
+        character(len=:), allocatable :: s
+        integer :: i, lens(2)
+        lens = 0
+        !$omp parallel do private(s)
+        do i = 1, 2
+            s = "hello"
+            lens(i) = len(s)
+        end do
+        !$omp end parallel do
+        if (any(lens /= 5)) error stop 20
+        if (allocated(s)) error stop 21
+    end subroutine test_allocatable_string_private
+
+    subroutine test_nested_assumed_len(s)
+        character(len=*), intent(inout) :: s
+        !$omp parallel shared(s)
+            !$omp parallel firstprivate(s)
+                if (len(s) /= 5) error stop 23
+                if (s /= "abcde") error stop 24
+                s = "xy"
+                if (len(s) /= 5) error stop 25
+                if (len_trim(s) /= 2) error stop 26
+            !$omp end parallel
+            if (s /= "abcde") error stop 27
+        !$omp end parallel
+    end subroutine test_nested_assumed_len
 end program openmp_assumed_len_char_01

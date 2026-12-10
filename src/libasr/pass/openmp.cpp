@@ -2266,10 +2266,11 @@ class ParallelRegionVisitor :
             return true;
         }
 
-        // Array variables that this pass declared as pointers itself, to
-        // pass them to outlined functions; any other pointer array is a
-        // pointer array of the program
+        // Array and string variables that this pass declared as pointers
+        // itself, to pass them to outlined functions; any other pointer array
+        // or pointer string is one declared by the program
         std::set<ASR::symbol_t*> pass_pointer_arrays;
+        std::set<ASR::symbol_t*> pass_pointer_strings;
 
         bool is_program_pointer_array(SymbolTable* scope, const std::string& name) {
             ASR::symbol_t* sym = scope->resolve_symbol(name);
@@ -2279,6 +2280,16 @@ class ParallelRegionVisitor :
             ASR::ttype_t* sym_type = ASRUtils::symbol_type(ASRUtils::symbol_get_past_external(sym));
             return ASRUtils::is_array(sym_type) && ASRUtils::is_pointer(sym_type)
                 && pass_pointer_arrays.find(sym) == pass_pointer_arrays.end();
+        }
+
+        bool is_program_pointer_string(SymbolTable* scope, const std::string& name) {
+            ASR::symbol_t* sym = scope->resolve_symbol(name);
+            if (sym == nullptr) {
+                return false;
+            }
+            ASR::ttype_t* sym_type = ASRUtils::symbol_type(ASRUtils::symbol_get_past_external(sym));
+            return is_descriptor_string_scalar(sym_type) && ASRUtils::is_pointer(sym_type)
+                && pass_pointer_strings.find(sym) == pass_pointer_strings.end();
         }
 
         // Records the arrays that the private and firstprivate clauses of
@@ -2315,7 +2326,8 @@ class ParallelRegionVisitor :
                         c.private_arrays[var_name] = x.m_clauses[i]->type;
                     } else if (sym != c.symbols.end()
                             && is_descriptor_string_scalar(sym->second.first)
-                            && has_nonconstant_string_length(sym->second.first)) {
+                            && has_nonconstant_string_length(sym->second.first)
+                            && !is_program_pointer_string(current_scope, var_name)) {
                         c.private_strings[var_name] = x.m_clauses[i]->type;
                     }
                 }
@@ -2341,7 +2353,8 @@ class ParallelRegionVisitor :
         }
 
         static bool is_descriptor_string_scalar(ASR::ttype_t* type) {
-            if (ASRUtils::is_array(type) || !ASRUtils::is_string_only(type)) {
+            if (ASRUtils::is_array(type) || ASRUtils::is_allocatable(type)
+                    || !ASRUtils::is_string_only(type)) {
                 return false;
             }
             ASR::String_t* str_type = ASRUtils::get_string_type(type);
@@ -3298,6 +3311,9 @@ class ParallelRegionVisitor :
                 if (ASRUtils::is_array(var_type) && ASRUtils::is_pointer(var_type)
                         && !is_program_pointer_array(current_scope_copy, it.first)) {
                     pass_pointer_arrays.insert(ASR::down_cast<ASR::Var_t>(var)->m_v);
+                } else if (c->descriptor_strings.count(it.first)
+                        && !is_program_pointer_string(current_scope_copy, it.first)) {
+                    pass_pointer_strings.insert(ASR::down_cast<ASR::Var_t>(var)->m_v);
                 }
             }
 
@@ -4408,6 +4424,9 @@ class ParallelRegionVisitor :
                 if (ASRUtils::is_array(var_type) && ASRUtils::is_pointer(var_type)
                         && !is_program_pointer_array(current_scope_copy, it.first)) {
                     pass_pointer_arrays.insert(ASR::down_cast<ASR::Var_t>(var)->m_v);
+                } else if (c->descriptor_strings.count(it.first)
+                        && !is_program_pointer_string(current_scope_copy, it.first)) {
+                    pass_pointer_strings.insert(ASR::down_cast<ASR::Var_t>(var)->m_v);
                 }
             }
             
@@ -4981,6 +5000,9 @@ class ParallelRegionVisitor :
                 if (ASRUtils::is_array(var_type) && ASRUtils::is_pointer(var_type)
                         && !is_program_pointer_array(current_scope_copy, it.first)) {
                     pass_pointer_arrays.insert(ASR::down_cast<ASR::Var_t>(var)->m_v);
+                } else if (c->descriptor_strings.count(it.first)
+                        && !is_program_pointer_string(current_scope_copy, it.first)) {
+                    pass_pointer_strings.insert(ASR::down_cast<ASR::Var_t>(var)->m_v);
                 }
             }
             
