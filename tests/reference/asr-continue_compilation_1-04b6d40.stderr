@@ -7019,6 +7019,24 @@ semantic error: an array section with a vector subscript is not definable, so it
 5855 |         call cc1_dpc_real_inout(z(idx)%re)  ! {Error} an array section with a vector subscript is not definable, so it cannot be the actual argument of the intent(inout) dummy argument 'v'
      |                                 ^^^^^^^^^ 
 
+semantic error: an array constructor value must be of the derived type that the type-spec specifies
+    --> tests/errors/continue_compilation_1.f90:5899:33
+     |
+5899 |     cc1_acsc_x = [cc1_acsc_a :: cc1_acsc_b()]  ! {Error} an array constructor value must be of the derived type that the type-spec specifies
+     |                                 ^^^^^^^^^^^^ 
+     |
+5899 |     cc1_acsc_x = [cc1_acsc_a :: cc1_acsc_b()]  ! {Error} an array constructor value must be of the derived type that the type-spec specifies
+     |                  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~ array constructor
+
+semantic error: an array constructor value must be of the derived type that the type-spec specifies
+    --> tests/errors/continue_compilation_1.f90:5900:33
+     |
+5900 |     cc1_acsc_x = [cc1_acsc_a :: cc1_acsc_c()]  ! {Error} an array constructor value must be of the derived type that the type-spec specifies
+     |                                 ^^^^^^^^^^^^ 
+     |
+5900 |     cc1_acsc_x = [cc1_acsc_a :: cc1_acsc_c()]  ! {Error} an array constructor value must be of the derived type that the type-spec specifies
+     |                  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~ array constructor
+
 semantic error: branch to label 20 enters a DO loop from outside it
     --> tests/errors/continue_compilation_1.f90:4024:9
      |

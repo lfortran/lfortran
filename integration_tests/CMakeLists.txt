@@ -1518,6 +1518,7 @@ RUN(NAME pointer_24 LABELS gfortran llvm)
 RUN(NAME pointer_25 LABELS gfortran llvm) # DIMENSION statement on one of several scalar pointers/allocatables
 RUN(NAME pointer_26 LABELS gfortran llvm) # binary operations with mixed-kind pointer arrays and associate names (#16976)
 RUN(NAME pointer_27 LABELS gfortran llvm) # null(obj%ptr) after pointer => null() in sibling subroutine (#19803)
+RUN(NAME pointer_28 LABELS gfortran llvm) # scalar pointer as the leftmost operand of an actual argument expression (#17051)
 RUN(NAME pointer_section_01 LABELS gfortran llvm)
 RUN(NAME pointer_section_02 LABELS gfortran llvm)
 RUN(NAME pointer_section_03 LABELS gfortran llvm)
@@ -7283,6 +7284,7 @@ RUN(NAME openmp_131 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp)
 RUN(NAME openmp_132 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp)
 RUN(NAME openmp_133 LABELS gfortran llvm_omp GFORTRAN_ARGS -fopenmp)
 RUN(NAME openmp_134 LABELS gfortran llvm_omp GFORTRAN_ARGS -fopenmp)
+RUN(NAME openmp_135 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp) # elemental module function called inside do concurrent (#16128)
 RUN(NAME openmp_optional_end_1 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp)
 RUN(NAME openmp_clause_split_1 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp)
 RUN(NAME openmp_comma_clauses LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp)
@@ -7523,6 +7525,7 @@ RUN(NAME separate_compilation_80 LABELS gfortran llvm EXTRAFILES separate_compil
 RUN(NAME separate_compilation_81 LABELS gfortran llvm EXTRAFILES separate_compilation_81a.f90 EXTRA_ARGS --separate-compilation --fast) # local PARAMETER in .mod procedure under --separate-compilation --fast (#19964)
 RUN(NAME separate_compilation_82 LABELS gfortran llvm EXTRAFILES separate_compilation_82a.f90 EXTRA_ARGS --separate-compilation --module-mangling) # module names do not depend on the unit compiled with --module-mangling (#17306)
 RUN(NAME separate_compilation_83 LABELS gfortran llvm EXTRAFILES separate_compilation_83a.f90 separate_compilation_83b.f90 EXTRA_ARGS --separate-compilation --all-mangling) # global names do not depend on the unit compiled with --all-mangling (#17306)
+RUN(NAME separate_compilation_84 LABELS gfortran llvm llvm_submodule EXTRAFILES separate_compilation_84a.f90 EXTRA_ARGS --separate-compilation) # call through a procedure pointer component with absent optional assumed-shape dummies from another translation unit (#17331)
 
 RUN(NAME no_explicit_return_type_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc
     EXTRA_ARGS --implicit-typing)
