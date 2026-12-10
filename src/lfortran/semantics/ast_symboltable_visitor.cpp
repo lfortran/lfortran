@@ -1080,8 +1080,10 @@ public:
         // Access assigned by name in an earlier module of the same file must
         // not carry over to a same-named entity of this module.
         assgnd_access.clear();
+        access_spec_locs.clear();
         SymbolTable *parent_scope = current_scope;
         current_scope = al.make_new<SymbolTable>(parent_scope);
+        access_spec_scope = current_scope;
         ContainedProcedureScope contained_procedures(*this, x.m_contains, x.n_contains,
             true, x.m_items, x.n_items);
         // Isolate this module's externals from a previous program unit, and

@@ -2276,6 +2276,96 @@ semantic error: type mismatch in pointer initialization of `cc1_pit_q5`: the poi
 5877 | type(cc1_pit_u), target :: cc1_pit_gu(3)
      |                            ~~~~~~~~~~~~~ target declared here
 
+semantic error: access-spec for 'access_twice_t' was already specified
+    --> tests/errors/continue_compilation_1.f90:5910:11
+     |
+5910 |     type, public :: access_twice_t  ! {Error} access-spec for 'access_twice_t' was already specified
+     |           ^^^^^^ access-spec given again here
+     |
+5909 |     public :: access_twice_t
+     |               ~~~~~~~~~~~~~~ first given here
+
+semantic error: access-spec for 'access_twice_u' was already specified
+    --> tests/errors/continue_compilation_1.f90:5916:15
+     |
+5916 |     public :: access_twice_u  ! {Error} access-spec for 'access_twice_u' was already specified
+     |               ^^^^^^^^^^^^^^ access-spec given again here
+     |
+5913 |     type, public :: access_twice_u
+     |           ~~~~~~ first given here
+
+semantic error: access-spec for 'access_twice_x' was already specified
+    --> tests/errors/continue_compilation_1.f90:5918:24
+     |
+5918 |     integer, public :: access_twice_x = 2  ! {Error} access-spec for 'access_twice_x' was already specified
+     |                        ^^^^^^^^^^^^^^^^^^ access-spec given again here
+     |
+5917 |     public :: access_twice_x
+     |               ~~~~~~~~~~~~~~ first given here
+
+semantic error: access-spec for 'access_twice_a' was already specified
+    --> tests/errors/continue_compilation_1.f90:5920:15
+     |
+5920 |     public :: access_twice_a  ! {Error} access-spec for 'access_twice_a' was already specified
+     |               ^^^^^^^^^^^^^^ access-spec given again here
+     |
+5919 |     public :: access_twice_a
+     |               ~~~~~~~~~~~~~~ first given here
+
+semantic error: access-spec for 'access_twice_b' was already specified
+    --> tests/errors/continue_compilation_1.f90:5921:31
+     |
+5921 |     public :: access_twice_b, access_twice_b  ! {Error} access-spec for 'access_twice_b' was already specified
+     |                               ^^^^^^^^^^^^^^ access-spec given again here
+     |
+5921 |     public :: access_twice_b, access_twice_b  ! {Error} access-spec for 'access_twice_b' was already specified
+     |               ~~~~~~~~~~~~~~ first given here
+
+semantic error: access-spec for 'access_twice_c' was already specified
+    --> tests/errors/continue_compilation_1.f90:5923:16
+     |
+5923 |     private :: access_twice_c  ! {Error} access-spec for 'access_twice_c' was already specified
+     |                ^^^^^^^^^^^^^^ access-spec given again here
+     |
+5922 |     public :: access_twice_c
+     |               ~~~~~~~~~~~~~~ first given here
+
+semantic error: access-spec for 'operator(+)' was already specified
+    --> tests/errors/continue_compilation_1.f90:5925:15
+     |
+5925 |     public :: operator(+)  ! {Error} access-spec for 'operator(+)' was already specified
+     |               ^^^^^^^^^^^ access-spec given again here
+     |
+5924 |     public :: operator(+)
+     |               ~~~~~~~~~~~ first given here
+
+semantic error: access-spec for 'assignment(=)' was already specified
+    --> tests/errors/continue_compilation_1.f90:5927:15
+     |
+5927 |     public :: assignment(=)  ! {Error} access-spec for 'assignment(=)' was already specified
+     |               ^^^^^^^^^^^^^ access-spec given again here
+     |
+5926 |     public :: assignment(=)
+     |               ~~~~~~~~~~~~~ first given here
+
+semantic error: access-spec for 'operator(.twice.)' was already specified
+    --> tests/errors/continue_compilation_1.f90:5929:15
+     |
+5929 |     public :: operator(.twice.)  ! {Error} access-spec for 'operator(.twice.)' was already specified
+     |               ^^^^^^^^^^^^^^^^^ access-spec given again here
+     |
+5928 |     public :: operator(.twice.)
+     |               ~~~~~~~~~~~~~~~~~ first given here
+
+semantic error: access-spec for 'write(formatted)' was already specified
+    --> tests/errors/continue_compilation_1.f90:5931:15
+     |
+5931 |     public :: write(formatted)  ! {Error} access-spec for 'write(formatted)' was already specified
+     |               ^^^^^^^^^^^^^^^^ access-spec given again here
+     |
+5930 |     public :: write(formatted), write(unformatted)
+     |               ~~~~~~~~~~~~~~~~ first given here
+
 semantic error: Restriction type mismatch with provided function argument
     --> tests/errors/continue_compilation_1.f90:1832:33
      |
