@@ -863,6 +863,8 @@ RUN(NAME min_02 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc c fortran)
 RUN(NAME min_03 LABELS gfortran llvm)
 RUN(NAME minmax_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc wasm c fortran)
 RUN(NAME minmax_02 LABELS gfortran llvm)
+RUN(NAME minmax_03 LABELS gfortran llvm NO_FAST_MATH) # max/min with NaN argument (#17784); --fast assumes no NaN
+RUN(NAME minmax_04 LABELS llvm NO_FAST_MATH) # symmetric max/min with NaN in any position and real(16) (#17784); gfortran trailing-NaN is target-dependent
 RUN(NAME arithmetic_if_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc c fortran) # arithmetic tests use goto
 RUN(NAME arithmetic_if_02 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc c fortran)
 RUN(NAME arithmetic_if_03 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc c fortran)
