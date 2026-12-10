@@ -179,6 +179,34 @@ Additional backends and modes use the same Pixi task, for example `-b c`,
 `-b llvm_omp`, or `-f` for fast mode. Use `-e <environment>` consistently for
 another Pixi build; reference tests and updates always use `llvm11`.
 
+#### Run coarray programs on multiple images
+
+On Linux and macOS, `--coarray=true` programs link with the
+[Caffeine](https://github.com/BerkeleyLab/caffeine) runtime. Build it once
+with the selected configuration's LFortran, then compile and run a program
+on several images:
+
+```bash
+pixi run -e llvm11 caffeine > caffeine.log 2>&1
+pixi run -e llvm11 caf_run -n 4 integration_tests/coarrays_54.f90 --coarray=true
+pixi run -e llvm11 caf_run integration_tests/coarrays_02.f90 --coarray=false
+```
+
+`caffeine` installs Caffeine, at the commit `ci/test_caffeine.sh` tests, into
+`build/<environment>/caffeine` and does nothing if it is already installed;
+`caffeine --force` rebuilds it, e.g. after changes to the compiler that might
+impact the Fortran code in Caffeine. A rebuild re-uses the GASNet already
+installed there. Other arguments are passed to Caffeine's `install.sh`, for
+example `pixi run caffeine --force --verbose`.
+
+`caf_run [-n images] file.f90 [lfortran args...]` passes the arguments after
+the source file, such as extra source files and `--coarray=true` or
+`--coarray=false`, to LFortran. With `--coarray=true` it links Caffeine and
+GASNet and runs the program with `gasnetrun_smp` on `-n` images (default
+`$CAF_IMAGES`, or 2). Without it, or with `--coarray=false`, LFortran compiles
+coarrays for a single image and the program runs directly; `-n` must then be
+1. Executables are written to `build/<environment>/caffeine/run`.
+
 #### Speed up integration tests on macOS
 
 Integration tests run slowly because Apple checks the hash of each executable online before running.

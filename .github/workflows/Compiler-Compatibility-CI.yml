@@ -198,3 +198,15 @@ jobs:
           LFORTRAN_COARRAY_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
           LFORTRAN_COARRAY_HEAD: ${{ github.sha }}
         run: ci/test_caffeine.sh --verify-all-passes
+
+      # The Pixi tasks for local coarray runs (ci/caffeine_build.sh and
+      # ci/caffeine_run.sh), once with basic arguments.
+      - name: Test Pixi coarray tasks
+        if: ${{ inputs.scope == 'exhaustive' && matrix.llvm-version == '11' && !contains(matrix.os, 'macos') }}
+        shell: bash -e {0}
+        run: |
+            pixi run -e llvm11 caffeine --verbose
+            # Already installed: skips the build.
+            pixi run -e llvm11 caffeine
+            pixi run -e llvm11 caf_run -n 4 integration_tests/coarrays_27.f90 --coarray=true
+            pixi run -e llvm11 caf_run integration_tests/coarrays_02.f90 --coarray=false
