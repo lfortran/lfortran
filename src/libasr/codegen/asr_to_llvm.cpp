@@ -17356,7 +17356,17 @@ public:
                                     llvm::Value* target_dim_ptr = arr_descr->get_pointer_to_dimension_descriptor_array(target_array_desc_type, llvm_target_);
                                     llvm::DataLayout data_layout(module->getDataLayout());
                                     int dim_desc_size = (int)data_layout.getTypeAllocSize(dim_desc_type);
-                                    builder->CreateMemCpy(target_dim_ptr, llvm::MaybeAlign(8), value_dim_ptr, llvm::MaybeAlign(8), dim_desc_size*n_dims);
+                                    llvm::Value* dims_bytes = llvm::ConstantInt::get(
+                                        llvm::Type::getInt64Ty(context), dim_desc_size*n_dims);
+                                    if (ASRUtils::extract_physical_type(value_type) == ASR::AssumedRankArray) {
+                                        // An assumed-rank descriptor only has as many
+                                        // dimensions as its actual rank; copying the
+                                        // maximum would read past a smaller descriptor.
+                                        dims_bytes = builder->CreateMul(
+                                            builder->CreateZExtOrTrunc(value_rank, llvm::Type::getInt64Ty(context)),
+                                            llvm::ConstantInt::get(llvm::Type::getInt64Ty(context), dim_desc_size));
+                                    }
+                                    builder->CreateMemCpy(target_dim_ptr, llvm::MaybeAlign(8), value_dim_ptr, llvm::MaybeAlign(8), dims_bytes);
                                     arr_descr->set_rank(target_array_desc_type, llvm_target_, value_rank);
                                     // Copy offset
                                     llvm::Value* src_offset = arr_descr->get_offset(value_array_desc_type, llvm_value);
