@@ -69,4 +69,12 @@ program continue_compilation_coarrays; use iso_c_binding, only: c_ptr, c_funptr;
     type(c_funptr) :: cfunptr_coarr[*]
     type(team_type) :: cteam_coarr[*]
 
+    ! this_image: argument checks -> ERROR
+    integer :: ti_x, ti_a[*], ti_b[2,*]
+    print *, this_image(ti_x)
+    print *, this_image(ti_b, 3)
+    print *, this_image(ti_a, 1.5)
+    print *, this_image(ti_b, [1, 2])
+    print *, this_image(dim=1)
+
 end program continue_compilation_coarrays

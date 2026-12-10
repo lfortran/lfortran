@@ -2646,8 +2646,9 @@ namespace ThisImage {
                 x.base.base.loc, diagnostics);
         }
         if (x.n_args >= 2) {
-            ASRUtils::require_impl(ASRUtils::is_integer(*ASRUtils::expr_type(x.m_args[1])),
-                "The dim argument of this_image() must be an integer",
+            ASRUtils::require_impl(ASRUtils::is_integer(*ASRUtils::expr_type(x.m_args[1]))
+                              && !ASRUtils::is_array(ASRUtils::expr_type(x.m_args[1])),
+                "The dim argument of this_image() must be a scalar integer",
                 x.base.base.loc, diagnostics);
         }
         if (x.n_args == 3) {
@@ -2689,7 +2690,7 @@ namespace ThisImage {
         if (a0 != nullptr && is_intrinsic_team_expr(a0)) {
             if (a1 != nullptr || a2 != nullptr) {
                 append_error(diag, "`this_image` with a `team` as its first "
-                    "argument takes no other argument", loc);
+                    "positional argument takes no other argument", loc);
                 return nullptr;
             }
             team = a0;
@@ -2725,9 +2726,10 @@ namespace ThisImage {
                 return nullptr;
             }
             if (dim != nullptr) {
-                if (!ASRUtils::is_integer(*ASRUtils::expr_type(dim))) {
+                if (!ASRUtils::is_integer(*ASRUtils::expr_type(dim))
+                        || ASRUtils::is_array(ASRUtils::expr_type(dim))) {
                     append_error(diag, "The `dim` argument of `this_image` "
-                        "must be an integer", loc);
+                        "must be a scalar integer", loc);
                     return nullptr;
                 }
                 ASR::expr_t *dim_value = ASRUtils::expr_value(dim);
@@ -2736,7 +2738,8 @@ namespace ThisImage {
                         && ASRUtils::extract_value(dim_value, dim_const)
                         && (dim_const < 1 || dim_const > corank)) {
                     append_error(diag, "The `dim` argument of `this_image` must be "
-                        "between 1 and the corank of `coarray`", loc);
+                        "between 1 and the corank of `coarray` ("
+                        + std::to_string(corank) + ")", loc);
                     return nullptr;
                 }
             }

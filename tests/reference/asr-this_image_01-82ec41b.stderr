@@ -1,5 +1,0 @@
-semantic error: The first argument of `this_image` must be a coarray or of type team_type
- --> tests/errors/this_image_01.f90:3:14
-  |
-3 |     print *, this_image(x)
-  |              ^^^^^^^^^^^^^ 

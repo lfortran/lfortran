@@ -1,5 +1,0 @@
-semantic error: The `dim` argument of `this_image` must be an integer
- --> tests/errors/this_image_03.f90:3:14
-  |
-3 |     print *, this_image(a, 1.5)
-  |              ^^^^^^^^^^^^^^^^^^ 

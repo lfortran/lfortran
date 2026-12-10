@@ -1,5 +1,0 @@
-semantic error: The `dim` argument of `this_image` requires the `coarray` argument
- --> tests/errors/this_image_04.f90:2:14
-  |
-2 |     print *, this_image(dim=1)
-  |              ^^^^^^^^^^^^^^^^^ 
