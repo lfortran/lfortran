@@ -1010,11 +1010,16 @@ void lex_format(unsigned char *&cur, Location &loc,
                 = 'B' whitespace? ('N' | 'Z')
                 ;
 
+            decimal_edit_desc
+                = 'D' whitespace? ('C' | 'P')
+                ;
+
             control_edit_desc
                 = position_edit_desc
                 | sign_edit_desc
                 | rounding_mode_desc
                 | blank_interp_edit_desc
+                | decimal_edit_desc
                 | (int)? '/'
                 | ':'
                 | '$'
