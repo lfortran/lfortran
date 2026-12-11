@@ -6233,10 +6233,12 @@ namespace Maskr {
         auto result = declare(fn_name, return_type, ReturnVar);
         int bit_size = 8 * ASRUtils::extract_kind_from_ttype_t(return_type);
         ASR::expr_t* x_t = b.i2i_t(args[0], return_type);
+        // not(shiftl(-1, x)) rather than shiftl(1, x) - 1, which overflows
+        // for x = bit_size - 1 (the most negative value minus 1)
         body.push_back(al, b.If(b.Eq(x_t, b.i_t(bit_size, return_type)), {
             b.Assignment(result, b.i_t(-1, return_type))
         }, {
-            b.Assignment(result, b.Sub(b.BitLshift(b.i_t(1, return_type), x_t, return_type), b.i_t(1, return_type)))
+            b.Assignment(result, b.Not(b.BitLshift(b.i_t(-1, return_type), x_t, return_type)))
         }));
         ASR::symbol_t *f_sym = make_ASR_Function_t(fn_name, fn_symtab, dep, args, body, result, ASR::abiType::Source, ASR::deftypeType::Implementation, nullptr);
         scope->add_symbol(fn_name, f_sym);
