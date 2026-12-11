@@ -35,6 +35,7 @@ program coarrays_58
     if (this_image(dim=2, coarray=b) /= d(2)) error stop 13
     if (any(this_image(b, t) /= d)) error stop 14
     if (any(this_image(coarray=b, team=t) /= d)) error stop 15
+    if (any(this_image(team=t, coarray=b) /= d)) error stop 16
 
     sync all
 end program
