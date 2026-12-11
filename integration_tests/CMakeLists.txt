@@ -2623,6 +2623,7 @@ RUN(NAME intrinsics_524 LABELS gfortran llvm) # dconjg, dimag, and specific intr
 RUN(NAME intrinsics_525 LABELS gfortran llvm) # a= keyword for dble, float, and dfloat (#17356)
 RUN(NAME intrinsics_528 LABELS gfortran llvm) # cshift with a run-time DIM (#16910)
 RUN(NAME intrinsics_529 LABELS gfortran llvm) # eoshift with a run-time DIM (#16910)
+RUN(NAME intrinsics_530 LABELS gfortran llvm) # maskr(bit_size - 1) with a run-time argument under --fast
 RUN(NAME intrinsics_isnan_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc) # inline isnan and ieee_is_nan including under --fast
 RUN(NAME intrinsics_elemental_runtime_01 LABELS gfortran llvm cpp) # floor/ceiling/nint/real/int/sqrt/atan2/sign/mod/modulo/merge of run-time arguments in the C++ backend (#16046)
 RUN(NAME trig_degree_reduction_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc) # sind/cosd/tand exact argument reduction (#3912)
