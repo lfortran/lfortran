@@ -1120,6 +1120,17 @@ explicit interface of that procedure in this file is redirected to the twin
 too. A scalar function's twin returns the same result; the original assigns
 that result and then waits.
 
+An internal procedure of a main program, or of a procedure whose body this
+file compiles, gets a twin on the same terms when it reaches nothing of its
+hosts that a module procedure could not. One that uses a host variable takes
+the host's frame (see the `nested_vars` pass) as an argument and gets no
+twin. No internal procedure gets one while a host has a COMMON or
+threadprivate variable, or while a host that is a procedure has a saved
+variable (initialized and `block` variables included), which a recursive
+call could reach; the main program's saved variables do not count. Those
+internal procedures still wait before they return. A procedure value of an
+internal procedure reaches the original, which waits.
+
 Storage that a launch only reads the runtime may hand the kernel in place
 (the unified and managed memory models), and the host must not change it
 under the kernel; in the copy model the runtime keeps its copy in device
