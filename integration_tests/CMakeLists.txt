@@ -9281,6 +9281,7 @@ RUN(NAME derived_types_array_const_item_01 LABELS gfortran llvm)
 RUN(NAME pointer_intent_in_comp_01 LABELS gfortran llvm)
 
 RUN(NAME derived_types_char_array_print_01 LABELS gfortran llvm)
+RUN(NAME derived_types_char_ptr_assign_01 LABELS gfortran llvm)
 
 RUN(NAME char_call_in_dummy_decl_01 LABELS gfortran llvm)
 
