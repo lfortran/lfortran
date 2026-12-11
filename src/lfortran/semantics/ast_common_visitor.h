@@ -30968,6 +30968,15 @@ public:
         std::string module_name = intrinsic_procedures.get_module(remote_sym, loc, diag);
 
         if (module_name == "lfortran_intrinsic_ieee_arithmetic") {
+            if (unmatched_generic) {
+                // The generic is accessible, as it was resolved; it has no
+                // specific procedure for these arguments
+                diag.add(Diagnostic(
+                    "no specific procedure of the generic '" + remote_sym
+                        + "' matches the arguments",
+                    Level::Error, Stage::Semantic, {Label("", {loc})}));
+                throw SemanticAbort();
+            }
             diag.add(Diagnostic(
                 "'" + remote_sym + "' is not accessible in the current scope; "
                 "add 'use, intrinsic :: ieee_arithmetic' to use it",

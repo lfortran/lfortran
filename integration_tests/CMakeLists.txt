@@ -5083,6 +5083,9 @@ RUN(NAME test_ieee_is_normal LABELS gfortran llvm llvm_wasm llvm_wasm_emcc NO_FA
 RUN(NAME test_ieee_is_normal_02 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc NO_FAST_MATH)
 RUN(NAME test_ieee_nan_value LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME test_ieee_value_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc NO_FAST_MATH)
+RUN(NAME test_ieee_value_02 LABELS gfortran llvm NO_FAST_MATH)
+RUN(NAME test_ieee_class_01 LABELS gfortran llvm NO_FAST_MATH)
+RUN(NAME test_ieee_real8_only_01 LABELS gfortran llvm NO_FAST_MATH)
 RUN(NAME test_ieee_is_finite LABELS gfortran llvm llvm_wasm llvm_wasm_emcc NO_FAST)
 RUN(NAME test_ieee_unordered LABELS gfortran llvm llvm_wasm llvm_wasm_emcc NO_FAST)
 RUN(NAME test_ieee_support LABELS gfortran llvm llvm_wasm llvm_wasm_emcc NO_FAST)
@@ -9178,6 +9181,7 @@ if (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "x86_6
     RUN(NAME real10_real16_min_max_01 LABELS gfortran llvm)
     RUN(NAME real10_out_of_range_degrees_powi_fold_01 LABELS gfortran llvm)
     RUN(NAME real10_rank2_constant_kind_conversion_01 LABELS gfortran llvm)
+    RUN(NAME real10_ieee_value_01 LABELS gfortran llvm NO_FAST_MATH)
     # sngl of a real(10) or real(16) scalar constant under -fdefault-real-8
     RUN(NAME default_real_8_11 LABELS gfortran llvm
         EXTRA_ARGS -fdefault-real-8
@@ -9195,6 +9199,7 @@ elseif (APPLE AND CMAKE_SYSTEM_PROCESSOR MATCHES "arm64|aarch64")
     RUN(NAME real_star_02 LABELS llvm EXTRA_ARGS --implicit-typing)
     RUN(NAME real80_literal_01 LABELS llvm)
     RUN(NAME real80_print_01 LABELS llvm)
+    RUN(NAME real10_ieee_value_01 LABELS llvm NO_FAST_MATH)
 endif()
 RUN(NAME equivalence_39 LABELS gfortran llvm)
 RUN(NAME equivalence_40 LABELS gfortran llvm)
