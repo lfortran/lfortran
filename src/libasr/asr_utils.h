@@ -3134,6 +3134,11 @@ class ReplaceFunctionParamWithArg: public ASR::BaseExprReplacer<ReplaceFunctionP
     ASR::ttype_t* replace_type(ASR::ttype_t* t);
 };
 
+// Returns true if `expr` contains an ArrayItem indexing a PointerArray or
+// UnboundedPointerArray whose type lacks the dimensions needed to compute the
+// element address in the caller.
+bool has_unbounded_pointer_array_item(ASR::expr_t* expr);
+
 bool is_dimension_dependent_only_on_arguments(ASR::dimension_t* m_dims, size_t n_dims, bool only_intent_in_args=false,
     bool allow_deferred_shape_members=false);
 
