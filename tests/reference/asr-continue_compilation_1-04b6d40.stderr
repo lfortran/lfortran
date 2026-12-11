@@ -2408,6 +2408,30 @@ semantic error: derived type 'cc1_dt_dup' conflicts with an existing declaration
 6020 |        end type
      | ...~~~~~~~~~~~~~ previous declaration
 
+semantic error: 'cc1_asu_missing' in a public statement is not declared in module 'cc1_access_stmt_undeclared_m'
+    --> tests/errors/continue_compilation_1.f90:6178:15
+     |
+6178 |     public :: cc1_asu_missing  ! {Error} 'cc1_asu_missing' in a public statement is not declared in module 'cc1_access_stmt_undeclared_m'
+     |               ^^^^^^^^^^^^^^^ 'cc1_asu_missing' is undeclared
+
+semantic error: 'cc1_access_stmt_used_m' in a public statement is not declared in module 'cc1_access_stmt_undeclared_m'
+    --> tests/errors/continue_compilation_1.f90:6180:15
+     |
+6180 |     public :: cc1_access_stmt_used_m  ! {Error} 'cc1_access_stmt_used_m' in a public statement is not declared in module 'cc1_access_stmt_undeclared_m'
+     |               ^^^^^^^^^^^^^^^^^^^^^^ 'cc1_access_stmt_used_m' is undeclared
+
+semantic error: 'assign' in a public statement is not declared in module 'cc1_access_stmt_undeclared_m'
+    --> tests/errors/continue_compilation_1.f90:6181:15
+     |
+6181 |     public :: assign  ! {Error} 'assign' in a public statement is not declared in module 'cc1_access_stmt_undeclared_m'
+     |               ^^^^^^ 'assign' is undeclared
+
+semantic error: 'cc1_asu_also_missing' in a private statement is not declared in module 'cc1_access_stmt_undeclared_m'
+    --> tests/errors/continue_compilation_1.f90:6182:16
+     |
+6182 |     private :: cc1_asu_also_missing  ! {Error} 'cc1_asu_also_missing' in a private statement is not declared in module 'cc1_access_stmt_undeclared_m'
+     |                ^^^^^^^^^^^^^^^^^^^^ 'cc1_asu_also_missing' is undeclared
+
 semantic error: Restriction type mismatch with provided function argument
     --> tests/errors/continue_compilation_1.f90:1832:33
      |

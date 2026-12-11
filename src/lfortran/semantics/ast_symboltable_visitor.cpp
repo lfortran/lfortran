@@ -1082,6 +1082,7 @@ public:
         // not carry over to a same-named entity of this module.
         assgnd_access.clear();
         access_spec_locs.clear();
+        size_t n_errors_before = count_errors();
         SymbolTable *parent_scope = current_scope;
         current_scope = al.make_new<SymbolTable>(parent_scope);
         access_spec_scope = current_scope;
@@ -1326,6 +1327,10 @@ public:
         // lookup even while their own accumulator is isolated.
         external_procedures_mapping[get_hash(tmp0)] = external_procedures;
         validate_pending_contiguous();
+        std::map<std::string, ASR::ttype_t*> module_implicit_dictionary;
+        if (compiler_options.implicit_typing) {
+            module_implicit_dictionary = implicit_dictionary;
+        }
         for (size_t i=0; i<x.n_contains; i++) {
             bool current_storage_save = default_storage_save;
             default_storage_save = false;
@@ -1359,6 +1364,13 @@ public:
         } catch (SemanticAbort &) {
             if (!compiler_options.continue_compilation) throw;
         }
+        // An entity of a module with errors may be missing because of them,
+        // so the check runs only for a module without errors.
+        if (x.class_type == AST::modType::Module &&
+                count_errors() == n_errors_before) {
+            check_access_stmt_names(x.m_items, x.n_items, to_lower(x.m_name),
+                module_implicit_dictionary);
+        }
 
         tmp = tmp0;
         // Add module dependencies
@@ -1377,6 +1389,108 @@ public:
         current_scope = parent_scope;
         initialize_has_submodules(m);
         dflt_access = ASR::Public;
+    }
+
+    size_t count_errors() const {
+        size_t n = 0;
+        for (const auto &d : diag.diagnostics) {
+            if (d.level == diag::Level::Error) n++;
+        }
+        return n;
+    }
+
+    // Each name in a PUBLIC or PRIVATE statement of a module shall be the
+    // name of a variable, procedure (including one in an INTRINSIC
+    // statement), derived type, named constant, namelist group or generic of
+    // the module (including entities brought in by USE). Called once the
+    // module, including its contained procedures and generics, is complete.
+    // A name that implicit typing applies to declares an implicitly typed
+    // variable, so it is not reported.
+    void check_access_stmt_names(AST::decl_stmt_t **items, size_t n_items,
+            const std::string &module_name,
+            const std::map<std::string, ASR::ttype_t*> &module_implicit_dictionary) {
+        // Procedures with the INTRINSIC attribute have no symbol of their own
+        // in the module. An intrinsic procedure that a used module makes
+        // public has no symbol here either, so an intrinsic procedure name
+        // that a plain USE statement can bring in is accepted as well.
+        auto is_fortran_intrinsic = [&](const std::string &name) {
+            return !is_non_fortran_registry_intrinsic(name) &&
+                (is_intrinsic_registry_function(name) ||
+                 is_intrinsic_registry_subroutine(name) ||
+                 intrinsic_procedures.is_intrinsic(name) ||
+                 name == "dble" || name == "float" || name == "dfloat");
+        };
+        std::set<std::string> intrinsic_names;
+        bool use_without_only = false;
+        for (size_t i = 0; i < n_items; i++) {
+            if (AST::is_a<AST::Use_t>(*items[i])) {
+                AST::Use_t *u = AST::down_cast<AST::Use_t>(items[i]);
+                if (!u->m_only_present) {
+                    use_without_only = true;
+                }
+            } else if (AST::is_a<AST::Declaration_t>(*items[i])) {
+                AST::Declaration_t *d = AST::down_cast<AST::Declaration_t>(items[i]);
+                for (size_t j = 0; j < d->n_attributes; j++) {
+                    if (AST::is_a<AST::SimpleAttribute_t>(*d->m_attributes[j]) &&
+                            AST::down_cast<AST::SimpleAttribute_t>(
+                                d->m_attributes[j])->m_attr ==
+                                AST::simple_attributeType::AttrIntrinsic) {
+                        for (size_t k = 0; k < d->n_syms; k++) {
+                            if (d->m_syms[k].m_name != nullptr) {
+                                intrinsic_names.insert(to_lower(d->m_syms[k].m_name));
+                            }
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+        bool undeclared = false;
+        for (size_t i = 0; i < n_items; i++) {
+            if (!AST::is_a<AST::Declaration_t>(*items[i])) continue;
+            AST::Declaration_t *d = AST::down_cast<AST::Declaration_t>(items[i]);
+            if (d->m_vartype != nullptr || d->n_attributes != 1 ||
+                    !AST::is_a<AST::SimpleAttribute_t>(*d->m_attributes[0])) {
+                continue;
+            }
+            AST::simple_attributeType attr = AST::down_cast<
+                AST::SimpleAttribute_t>(d->m_attributes[0])->m_attr;
+            if (attr != AST::simple_attributeType::AttrPublic &&
+                    attr != AST::simple_attributeType::AttrPrivate) {
+                continue;
+            }
+            std::string stmt = attr == AST::simple_attributeType::AttrPublic
+                ? "public" : "private";
+            for (size_t j = 0; j < d->n_syms; j++) {
+                if (d->m_syms[j].m_name == nullptr) continue;
+                // A defined input/output generic-spec, such as
+                // write(formatted), is parsed as a name with a dimension; only
+                // names are checked.
+                if (d->m_syms[j].n_dim > 0) continue;
+                std::string name = to_lower(d->m_syms[j].m_name);
+                if (current_scope->get_symbol(name) != nullptr ||
+                        intrinsic_names.count(name) > 0 ||
+                        (use_without_only && is_fortran_intrinsic(name))) {
+                    continue;
+                }
+                auto implicit_type = module_implicit_dictionary.find(
+                    std::string(1, name[0]));
+                if (implicit_type != module_implicit_dictionary.end() &&
+                        implicit_type->second != nullptr) {
+                    continue;
+                }
+                diag.add(diag::Diagnostic(
+                    "'" + name + "' in a " + stmt + " statement is not "
+                    "declared in module '" + module_name + "'",
+                    diag::Level::Error, diag::Stage::Semantic, {
+                        diag::Label("'" + name + "' is undeclared",
+                            {d->m_syms[j].loc})}));
+                undeclared = true;
+            }
+        }
+        if (undeclared && !compiler_options.continue_compilation) {
+            throw SemanticAbort();
+        }
     }
 
     void visit_Module(const AST::Module_t &x) {
