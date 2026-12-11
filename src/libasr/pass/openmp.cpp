@@ -12,6 +12,8 @@
 #include <libasr/pass/nested_vars.h>
 
 #include <algorithm>
+#include <unordered_map>
+#include <unordered_set>
 
 namespace LCompilers {
 
@@ -1933,25 +1935,37 @@ class ParallelRegionVisitor :
             4. Recursively call this function for all the function calls found in step 3
         */
         void recursive_function_call_resolver(SymbolTable* current_scope, std::vector<std::string> array_variables,
-                std::map<int, std::map<std::string, std::vector<ASR::symbol_t*>>> scoped_array_variable_map, bool first_call=false, std::string func_name = "") {
+                std::map<int, std::map<std::string, std::vector<ASR::symbol_t*>>> scoped_array_variable_map,
+                std::unordered_map<unsigned int, std::unordered_set<std::string>>& visited_scope_vars,
+                bool first_call=false, std::string func_name = "") {
+            if (array_variables.empty()) {
+                return;
+            }
             ASR::asr_t* asr_owner = current_scope->asr_owner;
             if (ASR::is_a<ASR::symbol_t>(*asr_owner)) {
                 ASR::symbol_t* sym = ASR::down_cast<ASR::symbol_t>(asr_owner);
                 if (ASR::is_a<ASR::Function_t>(*sym)) {
+                    auto &visited_vars = visited_scope_vars[current_scope->counter];
+                    std::vector<std::string> new_array_variables;
+                    for (const auto &var_name : array_variables) {
+                        if (visited_vars.insert(var_name).second) {
+                            new_array_variables.push_back(var_name);
+                        }
+                    }
                     ASRUtils::ASRBuilder b(al, sym->base.loc);
                     ASR::Function_t* func = ASR::down_cast<ASR::Function_t>(sym);
                     bool is_interface = ASR::down_cast<ASR::FunctionType_t>(func->m_function_signature)->m_deftype == ASR::deftypeType::Interface;
-                    if (!first_call) {
+                    if (!first_call && !new_array_variables.empty()) {
                         Vec<ASR::stmt_t*> new_body; new_body.reserve(al, func->n_body);
-                        for (size_t i = 0; i < array_variables.size(); i++) {
-                            ASR::symbol_t* sym = current_scope->resolve_symbol(array_variables[i]);
+                        for (size_t i = 0; i < new_array_variables.size(); i++) {
+                            ASR::symbol_t* sym = current_scope->resolve_symbol(new_array_variables[i]);
                             if (sym == nullptr) {
                                 continue;
                             }
                             ASR::ttype_t* sym_type = ASRUtils::symbol_type(sym);
                             // look at comment in Program_t case
                             if (ASR::is_a<ASR::Array_t>(*sym_type)) {
-                                ASR::symbol_t* local_sym = current_scope->get_symbol(array_variables[i]);
+                                ASR::symbol_t* local_sym = current_scope->get_symbol(new_array_variables[i]);
                                 if (local_sym == nullptr || ASR::is_a<ASR::ExternalSymbol_t>(*local_sym)) {
                                     continue;
                                 }
@@ -1984,17 +1998,20 @@ class ParallelRegionVisitor :
                         func->m_body = new_body.p;
                         func->n_body = new_body.n;
                     }
-                    // update function body
+                    // update function body (also rematches call sites to newly-updated callees on re-visits)
                     ArrayVisitor v(al, func->m_symtab, array_variables);
                     for (size_t i=0; i<func->n_body; i++) {
                         v.visit_stmt(*func->m_body[i]);
+                    }
+                    if (new_array_variables.empty()) {
+                        return;
                     }
 
                     // update function signature for arrays
                     std::map<std::string, int> array_arg_mapping;
                     for (size_t i = 0; i < func->n_args; i++) {
                         std::string arg_name = ASRUtils::symbol_name(ASR::down_cast<ASR::Var_t>(func->m_args[i])->m_v);
-                        if (std::find(array_variables.begin(), array_variables.end(), arg_name) != array_variables.end()) {
+                        if (std::find(new_array_variables.begin(), new_array_variables.end(), arg_name) != new_array_variables.end()) {
                             array_arg_mapping[arg_name] = checked_integer_cast<int>(i);
                             func->m_args[i] = b.Var(func->m_symtab->resolve_symbol(arg_name));
                         }
@@ -2014,7 +2031,7 @@ class ParallelRegionVisitor :
                     // only dummy arguments have a counterpart at the call sites
                     std::vector<int> array_variables_indices;
                     std::vector<std::string> array_arguments;
-                    for (auto it: array_variables) {
+                    for (auto it: new_array_variables) {
                         if (array_arg_mapping.find(it) != array_arg_mapping.end()) {
                             array_variables_indices.push_back(array_arg_mapping[it]);
                             array_arguments.push_back(it);
@@ -2040,15 +2057,13 @@ class ParallelRegionVisitor :
                         }
                     }
                     for (auto it: unique_scopes ) {
-                        if (it->counter != current_scope->counter) {
-                            std::vector<std::string> new_array_variables;
-                            for (auto it2: scoped_array_variable_map[it->counter]) {
-                                for (auto it3: it2.second) {
-                                    new_array_variables.push_back(ASRUtils::symbol_name(it3));
-                                }
+                        std::vector<std::string> caller_array_variables;
+                        for (auto it2: scoped_array_variable_map[it->counter]) {
+                            for (auto it3: it2.second) {
+                                caller_array_variables.push_back(ASRUtils::symbol_name(it3));
                             }
-                            recursive_function_call_resolver(it, new_array_variables, scoped_array_variable_map, false, func->m_name);
                         }
+                        recursive_function_call_resolver(it, caller_array_variables, scoped_array_variable_map, visited_scope_vars, false, func->m_name);
                     }
                     scopes.clear();
                 } else if (ASR::is_a<ASR::Program_t>(*sym)) {
@@ -3166,10 +3181,11 @@ class ParallelRegionVisitor :
             
             if (array_variables.size() > 0) {
                 std::map<int, std::map<std::string, std::vector<ASR::symbol_t*>>> scoped_array_variable_map;
+                std::unordered_map<unsigned int, std::unordered_set<std::string>> visited_scope_vars;
                 std::string func_name = "";
                 if (current_scope->asr_owner != nullptr && ASR::is_a<ASR::symbol_t>(*current_scope->asr_owner)) {
                     func_name = ASRUtils::symbol_name(ASR::down_cast<ASR::symbol_t>(current_scope->asr_owner));
-                    recursive_function_call_resolver(current_scope, array_variables, scoped_array_variable_map, true, func_name);
+                    recursive_function_call_resolver(current_scope, array_variables, scoped_array_variable_map, visited_scope_vars, true, func_name);
                 }
             }
         }
