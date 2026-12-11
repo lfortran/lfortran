@@ -5,9 +5,9 @@
     "infile_hash": "cd63ac5eac52fe9f6e5499d8102448cc574bb7e4d65b406e9089d32b",
     "outfile": null,
     "outfile_hash": null,
-    "stdout": null,
-    "stdout_hash": null,
-    "stderr": "fortran-coarray_teams_04-8b45178.stderr",
-    "stderr_hash": "30383e566ebfe519d471f2376b22692b256047cfa2d07cd291d4bdef",
-    "returncode": 1
+    "stdout": "fortran-coarray_teams_04-8b45178.f90",
+    "stdout_hash": "80a5a563f2fbe1a38052ad6a3474d0e0f15fccbce828dcaec56ac8d3",
+    "stderr": null,
+    "stderr_hash": null,
+    "returncode": 0
 }
