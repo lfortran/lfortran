@@ -1494,6 +1494,14 @@ namespace LCompilers {
         }
     }
 
+    static uint64_t abi_type_align(const llvm::DataLayout& dl, llvm::Type* t) {
+#if LLVM_VERSION_MAJOR >= 11
+        return dl.getABITypeAlign(t).value();
+#else
+        return dl.getABITypeAlignment(t);
+#endif
+    }
+
     bool LLVMUtils::bindc_value_struct_ptr_is_byval() {
         return get_c_struct_abi() == CStructABI::X86_64_SysV;
     }
@@ -1523,7 +1531,7 @@ namespace LCompilers {
                     return i64;
                 }
                 if (size <= 16) {
-                    if (dl.getABITypeAlign(st).value() == 16) {
+                    if (abi_type_align(dl, st) == 16) {
                         return llvm::Type::getInt128Ty(context);
                     }
                     return llvm::ArrayType::get(i64, 2);
@@ -1655,9 +1663,15 @@ namespace LCompilers {
     }
 
     std::vector<llvm::Attribute> LLVMUtils::get_bindc_byval_attributes(llvm::Type* t) {
-        return {llvm::Attribute::getWithByValType(context, t),
+#if LLVM_VERSION_MAJOR >= 9
+        llvm::Attribute byval = llvm::Attribute::getWithByValType(context, t);
+#else
+        // Before LLVM 9 byval takes its type from the pointer operand
+        llvm::Attribute byval = llvm::Attribute::get(context, llvm::Attribute::ByVal);
+#endif
+        return {byval,
             llvm::Attribute::getWithAlignment(context, llvm::Align(std::max<uint64_t>(8,
-                module->getDataLayout().getABITypeAlign(t).value())))};
+                abi_type_align(module->getDataLayout(), t))))};
     }
 
     void LLVMUtils::add_bindc_byval_call_attributes(llvm::Module& m) {
@@ -1674,11 +1688,22 @@ namespace LCompilers {
                     }
                     // The copy is also the destination of the memcpy
                     // that makes it
+#if LLVM_VERSION_MAJOR >= 8
                     llvm::CallBase* call = llvm::dyn_cast<llvm::CallBase>(&inst);
+#else
+                    // Before LLVM 8 CallBase is a template; LFortran emits
+                    // no invokes
+                    llvm::CallInst* call = llvm::dyn_cast<llvm::CallInst>(&inst);
+#endif
                     if (call == nullptr || llvm::isa<llvm::IntrinsicInst>(call)) {
                         continue;
                     }
-                    for (unsigned i = 0; i < call->arg_size(); i++) {
+#if LLVM_VERSION_MAJOR >= 8
+                    unsigned n_args = call->arg_size();
+#else
+                    unsigned n_args = call->getNumArgOperands();
+#endif
+                    for (unsigned i = 0; i < n_args; i++) {
                         llvm::Value* arg = call->getArgOperand(i);
                         llvm::AllocaInst* a = llvm::dyn_cast<llvm::AllocaInst>(
                             arg->stripPointerCasts());
