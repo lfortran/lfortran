@@ -4173,12 +4173,17 @@ class ParallelRegionVisitor :
                 // Calculate total iterations for collapsed loops
                 CollapsedLoopInfo loop_info = compute_collapsed_loop_info(heads, loc);
                 
-                // Convert chunk_size to long if provided
+                // Convert chunk_size to long if provided; otherwise use the
+                // OpenMP default: 1 for dynamic/guided (libgomp spins forever
+                // on chunk_size == 0) and 0 for static (divide evenly).
                 ASR::expr_t* chunk_long = nullptr;
                 if (chunk_size != nullptr) {
                     chunk_long = cast_to_integer_type(b, chunk_size, long_type);
+                } else if (schedule_kind == ASR::schedule_typeType::Dynamic ||
+                           schedule_kind == ASR::schedule_typeType::Guided) {
+                    chunk_long = b.i64(1);
                 } else {
-                    chunk_long = b.i64(0); // 0 means let runtime decide
+                    chunk_long = b.i64(0);
                 }
                 
                 // schedule(static, chunk) deals the chunks to the threads in
