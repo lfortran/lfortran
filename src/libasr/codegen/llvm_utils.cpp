@@ -4,6 +4,7 @@
 #include <libasr/asr_utils.h>
 #include <libasr/string_utils.h>
 #include <libasr/codegen/llvm_compat.h>
+#include <llvm/Analysis/ValueTracking.h>
 #include <llvm/IR/MDBuilder.h>
 #include <llvm/IR/Operator.h>
 #include <llvm/IR/IntrinsicInst.h>
@@ -32,6 +33,19 @@ namespace LCompilers {
         llvm::MaybeAlign known_underalignment(llvm::Type *type,
                 llvm::Value *address, const llvm::DataLayout &data_layout) {
             if (!type->isSized()) {
+                return llvm::MaybeAlign();
+            }
+            // Only restrict alignment when accessing storage rooted in a local
+            // alloca or global (e.g. COMMON / EQUIVALENCE byte buffers). Normal
+            // heap pointers, loaded data pointers, and dummy arguments carry
+            // natural ABI alignment for their element type.
+#if LLVM_VERSION_MAJOR >= 12
+            const llvm::Value *obj = llvm::getUnderlyingObject(address);
+#else
+            const llvm::Value *obj = llvm::GetUnderlyingObject(address, data_layout);
+#endif
+            if (!llvm::isa<llvm::GlobalVariable>(obj) &&
+                    !llvm::isa<llvm::AllocaInst>(obj)) {
                 return llvm::MaybeAlign();
             }
             // Also for the address of a variable allocated here: it has the

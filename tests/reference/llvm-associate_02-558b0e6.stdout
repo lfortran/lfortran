@@ -63,9 +63,9 @@ define i32 @main(i32 %0, i8** %1) {
   store double* @associate_02.t2, double** %p2, align 8
   store %complex_4* @associate_02.t3, %complex_4** %p3, align 8
   %11 = load i32*, i32** %p1, align 8
-  store i32 1, i32* %11, align 1
+  store i32 1, i32* %11, align 4
   %12 = load double*, double** %p2, align 8
-  store double 4.000000e+00, double* %12, align 1
+  store double 4.000000e+00, double* %12, align 8
   %13 = load i32*, i32** %p1, align 8
   %14 = call i8* (i8*, i8*, i64, i8*, i64*, i32, i32, i32, i32, i32, i32, i32, i32, i8**, ...) @_lcompilers_string_format_fortran(i8* %9, i8* null, i64 0, i8* getelementptr inbounds ([3 x i8], [3 x i8]* @serialization_info, i32 0, i32 0), i64* %10, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i8** null, i32* %13)
   %15 = load i64, i64* %10, align 8
@@ -108,9 +108,9 @@ free_nonnull2:                                    ; preds = %free_done
 
 free_done3:                                       ; preds = %free_nonnull2, %free_done
   %34 = load double*, double** %p2, align 8
-  %35 = load double, double* %34, align 1
+  %35 = load double, double* %34, align 8
   %36 = load i32*, i32** %p1, align 8
-  %37 = load i32, i32* %36, align 1
+  %37 = load i32, i32* %36, align 4
   %38 = sitofp i32 %37 to double
   %39 = fadd double %35, %38
   %40 = fptosi double %39 to i32

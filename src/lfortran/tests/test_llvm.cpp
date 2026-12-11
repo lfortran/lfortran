@@ -13139,3 +13139,49 @@ end module
     CHECK(ir.find("call i32 @__module_m_contig_ptr_by_data_sum_a(")
         != std::string::npos);
 }
+
+TEST_CASE("known_underalignment preserves natural alignment for pointers and arguments") {
+    const std::string source = R"(
+subroutine scale_arr(n, a, x)
+    integer, intent(in) :: n
+    real(8), intent(in) :: a
+    real(8), intent(inout) :: x(n)
+    integer :: i
+    do i = 1, n
+        x(i) = a * x(i)
+    end do
+end subroutine
+
+subroutine common_unaligned(v)
+    real(8), intent(out) :: v
+    integer(4) :: k
+    real(8) :: d
+    common /u_blk/ k, d
+    v = d
+end subroutine
+)";
+    CompilerOptions cu;
+    cu.po.runtime_library_dir = LCompilers::LFortran::get_runtime_library_dir();
+    FortranEvaluator e(cu);
+    LCompilers::LocationManager lm;
+    LCompilers::LocationManager::FileLocations fl;
+    fl.in_filename = "known_underalignment.f90";
+    lm.files.push_back(fl);
+    lm.file_ends.push_back(source.size());
+    LCompilers::PassManager lpm;
+    lpm.use_default_passes();
+    LCompilers::diag::Diagnostics diagnostics;
+    auto llvm_res = e.get_llvm(source, lm, lpm, diagnostics);
+    REQUIRE(llvm_res.ok);
+    const std::string &ir = llvm_res.result;
+    // Array dummy argument loads/stores in scale_arr must not be downgraded to align 1.
+    size_t scale_pos = ir.find("define void @scale_arr(");
+    REQUIRE(scale_pos != std::string::npos);
+    size_t scale_end = ir.find("\n}\n", scale_pos);
+    REQUIRE(scale_end != std::string::npos);
+    std::string scale_ir = ir.substr(scale_pos, scale_end - scale_pos);
+    CHECK(scale_ir.find("load double, ") != std::string::npos);
+    CHECK(scale_ir.find("align 1") == std::string::npos);
+    // COMMON block double at 4-byte offset still keeps align 4.
+    CHECK(ir.find("align 4") != std::string::npos);
+}

@@ -20,7 +20,7 @@ FINALIZE_SYMTABLE___libasr_intent_out_reset_t:    ; preds = %return
 
 define void @__module_module_struct_global_separate_compilation_01_set_targets(i32* %v) {
 .entry:
-  %0 = load i32, i32* %v, align 1
+  %0 = load i32, i32* %v, align 4
   store i32 %0, i32* getelementptr inbounds (%module_struct_global_separate_compilation_01.t.3, %module_struct_global_separate_compilation_01.t.3* @__module_module_struct_global_separate_compilation_01_targets, i32 0, i32 0), align 4
   br label %return
 

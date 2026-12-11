@@ -88,7 +88,7 @@ ifcont2:                                          ; preds = %else, %allocate.end
   br i1 true, label %then3, label %else4
 
 then3:                                            ; preds = %ifcont2
-  store i32 %17, i32* %18, align 1
+  store i32 %17, i32* %18, align 4
   br label %ifcont5
 
 else4:                                            ; preds = %ifcont2
@@ -106,7 +106,7 @@ then6:                                            ; preds = %ifcont5
 
 ifcont7:                                          ; preds = %ifcont5
   %22 = getelementptr %derived_types_45_mod.myint.3, %derived_types_45_mod.myint.3* %19, i32 0, i32 0
-  %23 = load i32, i32* %22, align 1
+  %23 = load i32, i32* %22, align 4
   %24 = icmp ne i32 %23, 44
   br i1 %24, label %then8, label %else9
 

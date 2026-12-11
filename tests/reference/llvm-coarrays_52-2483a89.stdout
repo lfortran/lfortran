@@ -161,7 +161,7 @@ define internal void @__lfortran_coarray_init_coarrays_52_sub() {
   %34 = bitcast void* %33 to i32*
   store i32* %34, i32** @__cac_m__coarray_ptr1, align 8
   %35 = load i32*, i32** @__cac_m__coarray_ptr1, align 8
-  store i32 300, i32* %35, align 1
+  store i32 300, i32* %35, align 4
   br label %return
 
 return:                                           ; preds = %.entry
@@ -195,12 +195,12 @@ define void @coarrays_52_sub(i32* %v) {
 .entry:
   %0 = load i32*, i32** @__cac_m__coarray_ptr1, align 8
   %1 = load i32*, i32** @__cac_m__coarray_ptr1, align 8
-  %2 = load i32, i32* %1, align 1
+  %2 = load i32, i32* %1, align 4
   %3 = add i32 %2, 1
-  store i32 %3, i32* %0, align 1
+  store i32 %3, i32* %0, align 4
   %4 = load i32*, i32** @__cac_m__coarray_ptr1, align 8
-  %5 = load i32, i32* %4, align 1
-  store i32 %5, i32* %v, align 1
+  %5 = load i32, i32* %4, align 4
+  store i32 %5, i32* %v, align 4
   br label %return
 
 return:                                           ; preds = %.entry
@@ -223,7 +223,7 @@ define internal i32 @"lcompilers_prif_get_integer(4)_integer____1"(%prif_coarray
   %__libasr_created_variable_2 = alloca %string_descriptor, align 8
   %offset_value = alloca i64, align 8
   store i64 %offset, i64* %offset_value, align 8
-  %1 = load i32, i32* %__1sub, align 1
+  %1 = load i32, i32* %__1sub, align 4
   %2 = sext i32 %1 to i64
   %3 = mul i64 1, %2
   %sub_value = alloca i64, i64 %3, align 8
@@ -244,7 +244,7 @@ define internal i32 @"lcompilers_prif_get_integer(4)_integer____1"(%prif_coarray
   %result = alloca i32, align 4
   %10 = getelementptr %array.1.0, %array.1.0* %array_descriptor, i32 0, i32 0
   store i64* %sub_value, i64** %10, align 8
-  %11 = load i32, i32* %__1sub, align 1
+  %11 = load i32, i32* %__1sub, align 4
   %12 = getelementptr %array.1.0, %array.1.0* %array_descriptor, i32 0, i32 7
   store i64 0, i64* %12, align 8
   %13 = getelementptr %array.1.0, %array.1.0* %array_descriptor, i32 0, i32 3
@@ -422,7 +422,7 @@ then:                                             ; preds = %.entry
   %40 = bitcast void* %39 to i32*
   store i32* %40, i32** @__module_coarrays_52_m_m, align 8
   %41 = load i32*, i32** @__module_coarrays_52_m_m, align 8
-  store i32 100, i32* %41, align 1
+  store i32 100, i32* %41, align 4
   %42 = getelementptr %array.1.0, %array.1.0* %array_descriptor7, i32 0, i32 0
   store i64* getelementptr inbounds ([1 x i64], [1 x i64]* @global_array_2, i32 0, i32 0), i64** %42, align 8
   %43 = getelementptr %array.1.0, %array.1.0* %array_descriptor7, i32 0, i32 7
@@ -511,10 +511,10 @@ then:                                             ; preds = %.entry
   %94 = getelementptr inbounds %dimension_descriptor, %dimension_descriptor* %93, i32 0
   %95 = getelementptr inbounds %dimension_descriptor, %dimension_descriptor* %93, i32 0
   %96 = getelementptr %dimension_descriptor, %dimension_descriptor* %95, i32 0, i32 1
-  %97 = load i64, i64* %96, align 1
+  %97 = load i64, i64* %96, align 8
   %98 = icmp eq i64 %97, 0
   %99 = getelementptr %dimension_descriptor, %dimension_descriptor* %94, i32 0, i32 0
-  %100 = load i64, i64* %99, align 1
+  %100 = load i64, i64* %99, align 8
   %101 = select i1 %98, i64 1, i64 %100
   %102 = trunc i64 %101 to i32
   store i32 %102, i32* %__libasr_lbound_, align 4
@@ -525,9 +525,9 @@ then:                                             ; preds = %.entry
   %107 = getelementptr [1 x %dimension_descriptor], [1 x %dimension_descriptor]* %106, i32 0, i32 0
   %108 = getelementptr inbounds %dimension_descriptor, %dimension_descriptor* %107, i32 0
   %109 = getelementptr %dimension_descriptor, %dimension_descriptor* %108, i32 0, i32 0
-  %110 = load i64, i64* %109, align 1
+  %110 = load i64, i64* %109, align 8
   %111 = getelementptr %dimension_descriptor, %dimension_descriptor* %108, i32 0, i32 1
-  %112 = load i64, i64* %111, align 1
+  %112 = load i64, i64* %111, align 8
   %113 = sext i32 %104 to i64
   %114 = sub i64 %113, %110
   %115 = add i64 %110, %112
@@ -543,16 +543,16 @@ then9:                                            ; preds = %then
 
 ifcont:                                           ; preds = %then
   %120 = getelementptr %dimension_descriptor, %dimension_descriptor* %108, i32 0, i32 2
-  %121 = load i64, i64* %120, align 1
+  %121 = load i64, i64* %120, align 8
   %122 = mul i64 %121, %114
   %123 = add i64 0, %122
   %124 = getelementptr %array.1, %array.1* %105, i32 0, i32 7
-  %125 = load i64, i64* %124, align 1
+  %125 = load i64, i64* %124, align 8
   %126 = add i64 %123, %125
   %127 = getelementptr %array.1, %array.1* %105, i32 0, i32 0
-  %128 = load i32*, i32** %127, align 1
+  %128 = load i32*, i32** %127, align 8
   %129 = getelementptr inbounds i32, i32* %128, i64 %126
-  store i32 200, i32* %129, align 1
+  store i32 200, i32* %129, align 4
   %130 = load i32, i32* %__libasr_lbound_, align 4
   %131 = add i32 %130, 1
   %132 = load %array.1*, %array.1** @__module_coarrays_52_m_coarrays_52_mod_sub_m__coarray_ptr, align 8
@@ -560,9 +560,9 @@ ifcont:                                           ; preds = %then
   %134 = getelementptr [1 x %dimension_descriptor], [1 x %dimension_descriptor]* %133, i32 0, i32 0
   %135 = getelementptr inbounds %dimension_descriptor, %dimension_descriptor* %134, i32 0
   %136 = getelementptr %dimension_descriptor, %dimension_descriptor* %135, i32 0, i32 0
-  %137 = load i64, i64* %136, align 1
+  %137 = load i64, i64* %136, align 8
   %138 = getelementptr %dimension_descriptor, %dimension_descriptor* %135, i32 0, i32 1
-  %139 = load i64, i64* %138, align 1
+  %139 = load i64, i64* %138, align 8
   %140 = sext i32 %131 to i64
   %141 = sub i64 %140, %137
   %142 = add i64 %137, %139
@@ -578,16 +578,16 @@ then10:                                           ; preds = %ifcont
 
 ifcont11:                                         ; preds = %ifcont
   %147 = getelementptr %dimension_descriptor, %dimension_descriptor* %135, i32 0, i32 2
-  %148 = load i64, i64* %147, align 1
+  %148 = load i64, i64* %147, align 8
   %149 = mul i64 %148, %141
   %150 = add i64 0, %149
   %151 = getelementptr %array.1, %array.1* %132, i32 0, i32 7
-  %152 = load i64, i64* %151, align 1
+  %152 = load i64, i64* %151, align 8
   %153 = add i64 %150, %152
   %154 = getelementptr %array.1, %array.1* %132, i32 0, i32 0
-  %155 = load i32*, i32** %154, align 1
+  %155 = load i32*, i32** %154, align 8
   %156 = getelementptr inbounds i32, i32* %155, i64 %153
-  store i32 200, i32* %156, align 1
+  store i32 200, i32* %156, align 4
   br label %ifcont12
 
 else:                                             ; preds = %.entry
@@ -624,14 +624,14 @@ define void @__module_coarrays_52_m_coarrays_52_mod_sub(i32* %v) {
   %2 = getelementptr [1 x %dimension_descriptor], [1 x %dimension_descriptor]* %1, i32 0, i32 0
   %3 = getelementptr inbounds %dimension_descriptor, %dimension_descriptor* %2, i32 0
   %4 = getelementptr %dimension_descriptor, %dimension_descriptor* %3, i32 0, i32 1
-  %5 = load i64, i64* %4, align 1
+  %5 = load i64, i64* %4, align 8
   %6 = trunc i64 %5 to i32
   %7 = load %array.1*, %array.1** @__module_coarrays_52_m_coarrays_52_mod_sub_m__coarray_ptr, align 8
   %8 = getelementptr %array.1, %array.1* %7, i32 0, i32 9
   %9 = getelementptr [1 x %dimension_descriptor], [1 x %dimension_descriptor]* %8, i32 0, i32 0
   %10 = getelementptr inbounds %dimension_descriptor, %dimension_descriptor* %9, i32 0
   %11 = getelementptr %dimension_descriptor, %dimension_descriptor* %10, i32 0, i32 1
-  %12 = load i64, i64* %11, align 1
+  %12 = load i64, i64* %11, align 8
   %13 = trunc i64 %12 to i32
   %14 = icmp ne i32 %13, %6
   br i1 %14, label %then, label %ifcont
@@ -647,10 +647,10 @@ ifcont:                                           ; preds = %.entry
   %18 = getelementptr inbounds %dimension_descriptor, %dimension_descriptor* %17, i32 0
   %19 = getelementptr inbounds %dimension_descriptor, %dimension_descriptor* %17, i32 0
   %20 = getelementptr %dimension_descriptor, %dimension_descriptor* %19, i32 0, i32 1
-  %21 = load i64, i64* %20, align 1
+  %21 = load i64, i64* %20, align 8
   %22 = icmp eq i64 %21, 0
   %23 = getelementptr %dimension_descriptor, %dimension_descriptor* %18, i32 0, i32 0
-  %24 = load i64, i64* %23, align 1
+  %24 = load i64, i64* %23, align 8
   %25 = select i1 %22, i64 1, i64 %24
   %26 = trunc i64 %25 to i32
   store i32 %26, i32* %__libasr_index_0_1, align 4
@@ -660,10 +660,10 @@ ifcont:                                           ; preds = %.entry
   %30 = getelementptr inbounds %dimension_descriptor, %dimension_descriptor* %29, i32 0
   %31 = getelementptr inbounds %dimension_descriptor, %dimension_descriptor* %29, i32 0
   %32 = getelementptr %dimension_descriptor, %dimension_descriptor* %31, i32 0, i32 1
-  %33 = load i64, i64* %32, align 1
+  %33 = load i64, i64* %32, align 8
   %34 = icmp eq i64 %33, 0
   %35 = getelementptr %dimension_descriptor, %dimension_descriptor* %30, i32 0, i32 0
-  %36 = load i64, i64* %35, align 1
+  %36 = load i64, i64* %35, align 8
   %37 = select i1 %34, i64 1, i64 %36
   %38 = trunc i64 %37 to i32
   %39 = load %array.1*, %array.1** @__module_coarrays_52_m_coarrays_52_mod_sub_m__coarray_ptr, align 8
@@ -672,12 +672,12 @@ ifcont:                                           ; preds = %.entry
   %42 = getelementptr inbounds %dimension_descriptor, %dimension_descriptor* %41, i32 0
   %43 = getelementptr inbounds %dimension_descriptor, %dimension_descriptor* %41, i32 0
   %44 = getelementptr %dimension_descriptor, %dimension_descriptor* %43, i32 0, i32 1
-  %45 = load i64, i64* %44, align 1
+  %45 = load i64, i64* %44, align 8
   %46 = icmp eq i64 %45, 0
   %47 = getelementptr %dimension_descriptor, %dimension_descriptor* %42, i32 0, i32 0
-  %48 = load i64, i64* %47, align 1
+  %48 = load i64, i64* %47, align 8
   %49 = getelementptr %dimension_descriptor, %dimension_descriptor* %42, i32 0, i32 1
-  %50 = load i64, i64* %49, align 1
+  %50 = load i64, i64* %49, align 8
   %51 = add i64 %50, %48
   %52 = sub i64 %51, 1
   %53 = select i1 %46, i64 0, i64 %52
@@ -692,36 +692,36 @@ do_loop.body:                                     ; preds = %do_loop.head, %ifco
   %58 = getelementptr %array.1, %array.1* %57, i32 0, i32 9
   %59 = getelementptr [1 x %dimension_descriptor], [1 x %dimension_descriptor]* %58, i32 0, i32 0
   %60 = getelementptr %array.1, %array.1* %57, i32 0, i32 8
-  %61 = load i64, i64* %60, align 1
+  %61 = load i64, i64* %60, align 8
   %62 = sext i32 %56 to i64
   %63 = getelementptr inbounds %dimension_descriptor, %dimension_descriptor* %59, i32 0
   %64 = getelementptr %dimension_descriptor, %dimension_descriptor* %63, i32 0, i32 2
-  %65 = load i64, i64* %64, align 1
+  %65 = load i64, i64* %64, align 8
   %66 = mul i64 %65, %62
   %67 = add i64 0, %66
   %68 = add i64 %67, %61
   %69 = getelementptr %array.1, %array.1* %57, i32 0, i32 0
-  %70 = load i32*, i32** %69, align 1
+  %70 = load i32*, i32** %69, align 8
   %71 = getelementptr inbounds i32, i32* %70, i64 %68
   %72 = load i32, i32* %__libasr_index_0_1, align 4
   %73 = load %array.1*, %array.1** @__module_coarrays_52_m_coarrays_52_mod_sub_m__coarray_ptr, align 8
   %74 = getelementptr %array.1, %array.1* %73, i32 0, i32 9
   %75 = getelementptr [1 x %dimension_descriptor], [1 x %dimension_descriptor]* %74, i32 0, i32 0
   %76 = getelementptr %array.1, %array.1* %73, i32 0, i32 8
-  %77 = load i64, i64* %76, align 1
+  %77 = load i64, i64* %76, align 8
   %78 = sext i32 %72 to i64
   %79 = getelementptr inbounds %dimension_descriptor, %dimension_descriptor* %75, i32 0
   %80 = getelementptr %dimension_descriptor, %dimension_descriptor* %79, i32 0, i32 2
-  %81 = load i64, i64* %80, align 1
+  %81 = load i64, i64* %80, align 8
   %82 = mul i64 %81, %78
   %83 = add i64 0, %82
   %84 = add i64 %83, %77
   %85 = getelementptr %array.1, %array.1* %73, i32 0, i32 0
-  %86 = load i32*, i32** %85, align 1
+  %86 = load i32*, i32** %85, align 8
   %87 = getelementptr inbounds i32, i32* %86, i64 %84
-  %88 = load i32, i32* %87, align 1
+  %88 = load i32, i32* %87, align 4
   %89 = add i32 %88, 1
-  store i32 %89, i32* %71, align 1
+  store i32 %89, i32* %71, align 4
   %90 = load i32, i32* %__libasr_index_0_1, align 4
   %91 = add i32 %90, 1
   store i32 %91, i32* %__libasr_index_0_1, align 4
@@ -739,34 +739,34 @@ do_loop.end:                                      ; preds = %do_loop.head, %ifco
   %96 = getelementptr %array.1, %array.1* %95, i32 0, i32 9
   %97 = getelementptr [1 x %dimension_descriptor], [1 x %dimension_descriptor]* %96, i32 0, i32 0
   %98 = getelementptr %array.1, %array.1* %95, i32 0, i32 8
-  %99 = load i64, i64* %98, align 1
+  %99 = load i64, i64* %98, align 8
   %100 = getelementptr inbounds %dimension_descriptor, %dimension_descriptor* %97, i32 0
   %101 = getelementptr %dimension_descriptor, %dimension_descriptor* %100, i32 0, i32 2
-  %102 = load i64, i64* %101, align 1
+  %102 = load i64, i64* %101, align 8
   %103 = mul i64 %102, 1
   %104 = add i64 0, %103
   %105 = add i64 %104, %99
   %106 = getelementptr %array.1, %array.1* %95, i32 0, i32 0
-  %107 = load i32*, i32** %106, align 1
+  %107 = load i32*, i32** %106, align 8
   %108 = getelementptr inbounds i32, i32* %107, i64 %105
-  %109 = load i32, i32* %108, align 1
+  %109 = load i32, i32* %108, align 4
   %110 = load %array.1*, %array.1** @__module_coarrays_52_m_coarrays_52_mod_sub_m__coarray_ptr, align 8
   %111 = getelementptr %array.1, %array.1* %110, i32 0, i32 9
   %112 = getelementptr [1 x %dimension_descriptor], [1 x %dimension_descriptor]* %111, i32 0, i32 0
   %113 = getelementptr %array.1, %array.1* %110, i32 0, i32 8
-  %114 = load i64, i64* %113, align 1
+  %114 = load i64, i64* %113, align 8
   %115 = getelementptr inbounds %dimension_descriptor, %dimension_descriptor* %112, i32 0
   %116 = getelementptr %dimension_descriptor, %dimension_descriptor* %115, i32 0, i32 2
-  %117 = load i64, i64* %116, align 1
+  %117 = load i64, i64* %116, align 8
   %118 = mul i64 %117, 2
   %119 = add i64 0, %118
   %120 = add i64 %119, %114
   %121 = getelementptr %array.1, %array.1* %110, i32 0, i32 0
-  %122 = load i32*, i32** %121, align 1
+  %122 = load i32*, i32** %121, align 8
   %123 = getelementptr inbounds i32, i32* %122, i64 %120
-  %124 = load i32, i32* %123, align 1
+  %124 = load i32, i32* %123, align 4
   %125 = add i32 %109, %124
-  store i32 %125, i32* %v, align 1
+  store i32 %125, i32* %v, align 4
   br label %return
 
 return:                                           ; preds = %do_loop.end
@@ -861,7 +861,7 @@ define i32 @main(i32 %0, i8** %1) {
   %28 = load i64, i64* %call_arg_value3, align 8
   call void @__module_prif_prif_sync_all(i32* %__libasr_created_variable_, i32* %call_arg_value, i8* %27, i32* %call_arg_value1, %string_descriptor* %__libasr_created_variable_2, i32* %call_arg_value2, i64 %28)
   %29 = load i32*, i32** @__module_coarrays_52_m_m, align 8
-  %30 = load i32, i32* %29, align 1
+  %30 = load i32, i32* %29, align 4
   %31 = icmp ne i32 %30, 100
   br i1 %31, label %then, label %else
 
@@ -921,7 +921,7 @@ else11:                                           ; preds = %ifcont9
 
 ifcont12:                                         ; preds = %else11, %then10
   %38 = load i32*, i32** @coarrays_52.m, align 8
-  %39 = load i32, i32* %38, align 1
+  %39 = load i32, i32* %38, align 4
   %40 = icmp ne i32 %39, 500
   br i1 %40, label %then13, label %else14
 
@@ -1056,7 +1056,7 @@ define internal void @coarrays_52.__lfortran_global_init_coarrays_52(%__lcompile
   %__libasr_created_variable_2 = alloca %string_descriptor, align 8
   %__libasr_created_variable_1 = alloca %string_descriptor, align 8
   %1 = getelementptr %__lcompilers_frame_coarrays_52.24, %__lcompilers_frame_coarrays_52.24* %__lcompilers_frame, i32 0, i32 0
-  %2 = load i32**, i32*** %1, align 1
+  %2 = load i32**, i32*** %1, align 8
   %__libasr_created_variable_ = alloca i32, align 4
   %__libasr_created_variable_1_buf = alloca [1 x i8], align 1
   %3 = getelementptr [1 x i8], [1 x i8]* %__libasr_created_variable_1_buf, i32 0, i32 0
@@ -1142,8 +1142,8 @@ then:                                             ; preds = %.entry
   %41 = load void*, void** @__cac_m__coarray_data, align 8
   %42 = bitcast void* %41 to i32*
   store i32* %42, i32** %2, align 8
-  %43 = load i32*, i32** %2, align 1
-  store i32 500, i32* %43, align 1
+  %43 = load i32*, i32** %2, align 8
+  store i32 500, i32* %43, align 4
   %44 = getelementptr %array.1.0, %array.1.0* %array_descriptor7, i32 0, i32 0
   store i64* getelementptr inbounds ([1 x i64], [1 x i64]* @global_array_10, i32 0, i32 0), i64** %44, align 8
   %45 = getelementptr %array.1.0, %array.1.0* %array_descriptor7, i32 0, i32 7
@@ -1204,7 +1204,7 @@ then:                                             ; preds = %.entry
   %74 = bitcast void* %73 to i32*
   store i32* %74, i32** @__cac_m__coarray_ptr, align 8
   %75 = load i32*, i32** @__cac_m__coarray_ptr, align 8
-  store i32 400, i32* %75, align 1
+  store i32 400, i32* %75, align 4
   br label %ifcont
 
 else:                                             ; preds = %.entry
@@ -1236,12 +1236,12 @@ define internal void @coarrays_52.coarrays_52_int_sub(i32* %v) {
 .entry:
   %0 = load i32*, i32** @__cac_m__coarray_ptr, align 8
   %1 = load i32*, i32** @__cac_m__coarray_ptr, align 8
-  %2 = load i32, i32* %1, align 1
+  %2 = load i32, i32* %1, align 4
   %3 = add i32 %2, 1
-  store i32 %3, i32* %0, align 1
+  store i32 %3, i32* %0, align 4
   %4 = load i32*, i32** @__cac_m__coarray_ptr, align 8
-  %5 = load i32, i32* %4, align 1
-  store i32 %5, i32* %v, align 1
+  %5 = load i32, i32* %4, align 4
+  store i32 %5, i32* %v, align 4
   br label %return
 
 return:                                           ; preds = %.entry

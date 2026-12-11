@@ -63,7 +63,7 @@ allocate.failed:                                  ; preds = %ifcont
 
 check_data:                                       ; preds = %.entry
   %17 = getelementptr %array.1, %array.1* %13, i32 0, i32 0
-  %18 = load i32*, i32** %17, align 1
+  %18 = load i32*, i32** %17, align 8
   %19 = ptrtoint i32* %18 to i64
   %20 = icmp ne i64 %19, 0
   br label %merge_allocated
@@ -124,7 +124,7 @@ do_loop.body:                                     ; preds = %do_loop.head, %allo
 
 check_data3:                                      ; preds = %do_loop.body
   %39 = getelementptr %array.1, %array.1* %36, i32 0, i32 0
-  %40 = load i32*, i32** %39, align 1
+  %40 = load i32*, i32** %39, align 8
   %41 = ptrtoint i32* %40 to i64
   %42 = icmp ne i64 %41, 0
   br label %merge_allocated4
@@ -135,7 +135,7 @@ merge_allocated4:                                 ; preds = %check_data3, %do_lo
 
 then6:                                            ; preds = %merge_allocated4
   %43 = getelementptr %array.1, %array.1* %36, i32 0, i32 0
-  %44 = load i32*, i32** %43, align 1
+  %44 = load i32*, i32** %43, align 8
   %45 = bitcast i32* %44 to i8*
   call void @_lfortran_free_alloc(i8* %2, i8* %45)
   %46 = getelementptr %array.1, %array.1* %36, i32 0, i32 0
@@ -157,7 +157,7 @@ allocate.failed8:                                 ; preds = %ifcont13
 
 check_data9:                                      ; preds = %ifcont7
   %51 = getelementptr %array.1, %array.1* %47, i32 0, i32 0
-  %52 = load i32*, i32** %51, align 1
+  %52 = load i32*, i32** %51, align 8
   %53 = ptrtoint i32* %52 to i64
   %54 = icmp ne i64 %53, 0
   br label %merge_allocated10

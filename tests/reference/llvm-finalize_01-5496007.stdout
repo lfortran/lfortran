@@ -59,7 +59,7 @@ allocate.failed:                                  ; preds = %ifcont
 
 check_data:                                       ; preds = %.entry
   %14 = getelementptr %array.1, %array.1* %10, i32 0, i32 0
-  %15 = load i32*, i32** %14, align 1
+  %15 = load i32*, i32** %14, align 8
   %16 = ptrtoint i32* %15 to i64
   %17 = icmp ne i64 %16, 0
   br label %merge_allocated
