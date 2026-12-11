@@ -1209,6 +1209,11 @@ class InvolvedSymbolsCollector:
         // Shared arrays accessed directly through tdata%<name> so descriptor mutations
         // (e.g. allocate inside single) are visible to all threads and after the region
         std::set<std::string> shared_descriptor_arrays;
+        // Assumed-size arrays; the region keeps them as UnboundedPointerArray
+        // with explicit bounds for dims 0..n_dims-2 and only lbound for dim n_dims-1
+        std::set<std::string> assumed_size_arrays;
+        std::map<std::string, std::vector<ASR::expr_t*>> assumed_size_lbounds;
+        std::map<std::string, std::vector<ASR::expr_t*>> assumed_size_sizes;
         // Arrays that may be non-contiguous but are passed by address and bounds
         std::set<std::string> contiguity_checked_arrays;
         // Arrays listed in a private, firstprivate, or reduction clause, with that clause
@@ -2617,6 +2622,42 @@ class ParallelRegionVisitor :
                 array_type->m_type, dims.p, dims.n, ASR::array_physical_typeType::DescriptorArray, ASR::memory_spaceType::Global))));
         }
 
+        ASR::ttype_t* build_outlined_assumed_size_type(const Location &loc,
+                const std::string &name, ASR::ttype_t* var_type, InvolvedSymbolsCollector* c) {
+            ASRUtils::ASRBuilder b(al, loc);
+            ASR::Array_t* orig_arr = ASR::down_cast<ASR::Array_t>(
+                ASRUtils::type_get_past_allocatable_pointer(var_type));
+            ASR::ttype_t* int_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
+            Vec<ASR::dimension_t> dims;
+            dims.reserve(al, orig_arr->n_dims);
+            auto& lb_vars = c->assumed_size_lbounds[name];
+            auto& sz_vars = c->assumed_size_sizes[name];
+            lb_vars.clear();
+            sz_vars.clear();
+            for (size_t i = 0; i < orig_arr->n_dims; i++) {
+                ASR::expr_t* lb_var = b.Variable(current_scope,
+                    current_scope->get_unique_name("__lcompilers_omp_lbound_" + name + "_" + std::to_string(i)),
+                    int_type, ASR::intentType::Local, nullptr, ASR::abiType::BindC);
+                lb_vars.push_back(lb_var);
+                ASR::dimension_t dim;
+                dim.loc = loc;
+                dim.m_start = lb_var;
+                if (i + 1 < orig_arr->n_dims) {
+                    ASR::expr_t* sz_var = b.Variable(current_scope,
+                        current_scope->get_unique_name("__lcompilers_omp_size_" + name + "_" + std::to_string(i)),
+                        int_type, ASR::intentType::Local, nullptr, ASR::abiType::BindC);
+                    sz_vars.push_back(sz_var);
+                    dim.m_length = sz_var;
+                } else {
+                    dim.m_length = nullptr;
+                }
+                dims.push_back(al, dim);
+            }
+            return ASRUtils::TYPE(ASR::make_Array_t(al, loc, orig_arr->m_type,
+                dims.p, dims.n, ASR::array_physical_typeType::UnboundedPointerArray,
+                orig_arr->m_memory_space));
+        }
+
         /*
             A deferred task receives the data address and bounds of an array and
             rebuilds a contiguous array from them. That is the same array only if each
@@ -2960,6 +3001,12 @@ class ParallelRegionVisitor :
                 if (is_shared_mutated_array) {
                     c->shared_descriptor_arrays.insert(it.first);
                 }
+                bool is_assumed_size = is_array && !shares_descriptor
+                    && ASRUtils::is_assumed_size_array(var->m_type)
+                    && !ASRUtils::is_character(*var->m_type);
+                if (is_assumed_size) {
+                    c->assumed_size_arrays.insert(it.first);
+                }
                 // A private array is not associated with the original in the task,
                 // so the task never reaches the original's elements through the copy.
                 bool is_private = c->variable_accessibility[it.first] == ASR::omp_clauseType::OMPPrivate;
@@ -3040,11 +3087,13 @@ class ParallelRegionVisitor :
                     ASR::Array_t* arr_type = ASR::down_cast<ASR::Array_t>(ASRUtils::type_get_past_allocatable(ASRUtils::type_get_past_pointer(it.second.first)));
                     for (size_t i = 0; i < arr_type->n_dims; i++) {
                         std::string lbound_name = "lbound_" + it.first + "_" + std::to_string(i);
-                        std::string ubound_name = "ubound_" + it.first + "_" + std::to_string(i);
                         b.VariableDeclaration(current_scope, lbound_name, ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4)), ASR::intentType::Local);
-                        b.VariableDeclaration(current_scope, ubound_name, ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4)), ASR::intentType::Local);
                         involved_symbols_set.push_back(al, s2c(al, lbound_name));
-                        involved_symbols_set.push_back(al, s2c(al, ubound_name));
+                        if (!(is_assumed_size && i + 1 == arr_type->n_dims)) {
+                            std::string ubound_name = "ubound_" + it.first + "_" + std::to_string(i);
+                            b.VariableDeclaration(current_scope, ubound_name, ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4)), ASR::intentType::Local);
+                            involved_symbols_set.push_back(al, s2c(al, ubound_name));
+                        }
                     }
                 }
                 involved_symbols_set.push_back(al, s2c(al, it.first));
@@ -3198,6 +3247,38 @@ class ParallelRegionVisitor :
                     ASR::expr_t* is_associated = ASRUtils::EXPR(ASR::make_PointerAssociated_t(al, loc,
                         original, nullptr, ASRUtils::TYPE(ASR::make_Logical_t(al, loc, 4)), nullptr));
                     body.push_back(al, b.If(is_associated, allocate_copy, {}));
+                } else if (is_array && c->assumed_size_arrays.count(it.first)) {
+                    ASR::Array_t* array_type = ASR::down_cast<ASR::Array_t>(ASRUtils::type_get_past_allocatable_pointer(sym_type));
+                    auto& lb_vars = c->assumed_size_lbounds[it.first];
+                    auto& sz_vars = c->assumed_size_sizes[it.first];
+                    for (size_t i = 0; i < array_type->n_dims; i++) {
+                        std::string lbound_name = std::string(ASRUtils::symbol_name(thread_data_sym)) + "_lbound_" + it.first + "_" + std::to_string(i);
+                        ASR::symbol_t* lbound_sym = ASR::down_cast<ASR::symbol_t>(ASR::make_ExternalSymbol_t(al, loc,
+                            current_scope, s2c(al, lbound_name), thread_data_symtab->resolve_symbol("lbound_" + it.first + "_" + std::to_string(i)), ASRUtils::symbol_name(thread_data_sym), nullptr, 0,
+                            s2c(al, "lbound_" + it.first + "_" + std::to_string(i)), ASR::accessType::Public));
+                        current_scope->add_symbol(lbound_name, lbound_sym);
+                        ASR::expr_t* lbound = ASRUtils::EXPR(ASR::make_StructInstanceMember_t(al, loc, tdata_expr,
+                            lbound_sym, ASRUtils::symbol_type(lbound_sym), nullptr));
+                        body.push_back(al, b.Assignment(lb_vars[i], lbound));
+
+                        if (i + 1 < array_type->n_dims) {
+                            std::string ubound_name = std::string(ASRUtils::symbol_name(thread_data_sym)) + "_ubound_" + it.first + "_" + std::to_string(i);
+                            ASR::symbol_t* ubound_sym = ASR::down_cast<ASR::symbol_t>(ASR::make_ExternalSymbol_t(al, loc,
+                                current_scope, s2c(al, ubound_name), thread_data_symtab->resolve_symbol("ubound_" + it.first + "_" + std::to_string(i)), ASRUtils::symbol_name(thread_data_sym), nullptr, 0,
+                                s2c(al, "ubound_" + it.first + "_" + std::to_string(i)), ASR::accessType::Public));
+                            current_scope->add_symbol(ubound_name, ubound_sym);
+                            ASR::expr_t* ubound = ASRUtils::EXPR(ASR::make_StructInstanceMember_t(al, loc, tdata_expr,
+                                ubound_sym, ASRUtils::symbol_type(ubound_sym), nullptr));
+                            body.push_back(al, b.Assignment(sz_vars[i], b.Add(b.Sub(ubound, lb_vars[i]), b.i32(1))));
+                        }
+                    }
+                    ASR::expr_t* original_data = ASRUtils::EXPR(ASR::make_StructInstanceMember_t(al, loc, tdata_expr,
+                        sym, ASRUtils::symbol_type(sym), nullptr));
+                    body.push_back(al, b.CPtrToPointer(
+                        original_data,
+                        b.Var(current_scope->get_symbol(it.first)),
+                        nullptr
+                    ));
                 } else if (is_array) {
                     // Handle arrays (existing logic)
                     ASR::Array_t* array_type = ASR::down_cast<ASR::Array_t>(ASRUtils::type_get_past_allocatable_pointer(sym_type));
@@ -3342,6 +3423,15 @@ class ParallelRegionVisitor :
                         involved_symbols[it.first].first = scope_type;
                     }
                 }
+                if (c->assumed_size_arrays.count(it.first)) {
+                    ASR::Variable_t* array_variable = ASR::down_cast<ASR::Variable_t>(
+                        ASRUtils::symbol_get_past_external(current_scope->resolve_symbol(it.first)));
+                    ASR::Array_t* orig_arr = ASR::down_cast<ASR::Array_t>(
+                        ASRUtils::type_get_past_allocatable_pointer(array_variable->m_type));
+                    array_variable->m_type = ASRUtils::duplicate_type(al, array_variable->m_type,
+                        nullptr, orig_arr->m_physical_type, true);
+                    continue;
+                }
                 if (c->descriptor_arrays.count(it.first) && !c->shared_descriptor_arrays.count(it.first)) {
                     // The region associates its own pointer with the array's descriptor
                     if (ASR::is_a<ASR::Pointer_t>(*sym_type)) {
@@ -3463,6 +3553,7 @@ class ParallelRegionVisitor :
                             sym, ASRUtils::symbol_type(sym), nullptr)), array_ref, ASR::pointer_bounds_formType::NoPointerBounds)));
                         continue;
                     }
+                    bool is_assumed_size = c->assumed_size_arrays.count(it.first) != 0;
                     ASR::expr_t* array_var = array_ref;
                     ASR::ttype_t* ptr_type = ASR::is_a<ASR::Pointer_t>(*sym_type)
                         ? sym_type : descriptor_pointer_type(sym_type);
@@ -3492,16 +3583,18 @@ class ParallelRegionVisitor :
                             b.ArrayLBound(array_ref, i+1)
                         ));
                         
-                        std::string ubound_name = std::string(ASRUtils::symbol_name(thread_data_sym)) + "_" + "ubound_" + it.first + "_" + std::to_string(i);
-                        ASR::symbol_t* ubound_sym = ASR::down_cast<ASR::symbol_t>(ASR::make_ExternalSymbol_t(al, loc,
-                            current_scope, s2c(al, ubound_name), thread_data_symtab->resolve_symbol("ubound_" + it.first + "_" + std::to_string(i)), ASRUtils::symbol_name(thread_data_sym), nullptr, 0,
-                            s2c(al, "ubound_" + it.first + "_" + std::to_string(i)), ASR::accessType::Public));
-                        current_scope->add_symbol(ubound_name, ubound_sym);
-                        pack_stmts.push_back(b.Assignment(
-                            ASRUtils::EXPR(ASR::make_StructInstanceMember_t(al, loc, data_expr,
-                            ubound_sym, ASRUtils::symbol_type(ubound_sym), nullptr)),
-                            b.ArrayUBound(array_ref, i+1)
-                        ));
+                        if (!(is_assumed_size && i + 1 == array_type->n_dims)) {
+                            std::string ubound_name = std::string(ASRUtils::symbol_name(thread_data_sym)) + "_" + "ubound_" + it.first + "_" + std::to_string(i);
+                            ASR::symbol_t* ubound_sym = ASR::down_cast<ASR::symbol_t>(ASR::make_ExternalSymbol_t(al, loc,
+                                current_scope, s2c(al, ubound_name), thread_data_symtab->resolve_symbol("ubound_" + it.first + "_" + std::to_string(i)), ASRUtils::symbol_name(thread_data_sym), nullptr, 0,
+                                s2c(al, "ubound_" + it.first + "_" + std::to_string(i)), ASR::accessType::Public));
+                            current_scope->add_symbol(ubound_name, ubound_sym);
+                            pack_stmts.push_back(b.Assignment(
+                                ASRUtils::EXPR(ASR::make_StructInstanceMember_t(al, loc, data_expr,
+                                ubound_sym, ASRUtils::symbol_type(ubound_sym), nullptr)),
+                                b.ArrayUBound(array_ref, i+1)
+                            ));
+                        }
                     }
                     if (ASR::is_a<ASR::Allocatable_t>(*ASRUtils::expr_type(array_ref))) {
                         ASR::stmt_t* set_null = b.Assignment(
@@ -3784,7 +3877,9 @@ class ParallelRegionVisitor :
                 bool is_shared = c->variable_accessibility[it.first] == ASR::omp_clauseType::OMPShared
                     || c->passes_struct_address(it.first);
                 ASR::ttype_t* var_type = it.second.first;
-                if (c->descriptor_strings.count(it.first)) {
+                if (c->assumed_size_arrays.count(it.first)) {
+                    var_type = build_outlined_assumed_size_type(loc, it.first, var_type, c);
+                } else if (c->descriptor_strings.count(it.first)) {
                     var_type = descriptor_string_pointer_type(var_type);
                 } else if (is_shared && !ASRUtils::is_array(var_type) && !ASRUtils::is_pointer(var_type)) {
                     // Declare as pointer for shared non-array, non-pointer variables
@@ -5017,7 +5112,9 @@ class ParallelRegionVisitor :
                 ASR::ttype_t* var_type = it.second.first;
                 
                 // For task constructs, shared variables should use pointer approach similar to parallel
-                if (c->descriptor_strings.count(it.first)) {
+                if (c->assumed_size_arrays.count(it.first)) {
+                    var_type = build_outlined_assumed_size_type(loc, it.first, var_type, c);
+                } else if (c->descriptor_strings.count(it.first)) {
                     var_type = descriptor_string_pointer_type(var_type);
                 } else if (is_shared && !ASRUtils::is_array(var_type) && !ASRUtils::is_pointer(var_type)) {
                     // Declare as pointer for shared non-array, non-pointer variables
@@ -5677,7 +5774,9 @@ class ParallelRegionVisitor :
                 bool is_shared = c->variable_accessibility[it.first] == ASR::omp_clauseType::OMPShared
                     || c->passes_struct_address(it.first);
                 ASR::ttype_t* var_type = it.second.first;
-                if (c->descriptor_strings.count(it.first)) {
+                if (c->assumed_size_arrays.count(it.first)) {
+                    var_type = build_outlined_assumed_size_type(loc, it.first, var_type, c);
+                } else if (c->descriptor_strings.count(it.first)) {
                     var_type = descriptor_string_pointer_type(var_type);
                 } else if (is_shared && !ASRUtils::is_array(var_type) && !ASRUtils::is_pointer(var_type)) {
                     var_type = ASRUtils::TYPE(ASR::make_Pointer_t(al, loc,
