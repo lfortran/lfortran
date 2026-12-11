@@ -5538,9 +5538,11 @@ class RemoveArrayProcessingNodeReplacer: public ASR::BaseExprReplacer<RemoveArra
 
     Allocator& al;
     bool preserve_struct_array_broadcast;
+    bool preserve_static_array_broadcast;
 
     RemoveArrayProcessingNodeReplacer(Allocator& al_): al(al_) {
         preserve_struct_array_broadcast = false;
+        preserve_static_array_broadcast = false;
     }
 
     void replace_ArrayBroadcast(ASR::ArrayBroadcast_t* x);
