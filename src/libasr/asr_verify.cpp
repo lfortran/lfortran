@@ -2058,7 +2058,10 @@ public:
         std::string current_name_copy = current_name;
         current_name = x.m_name;
         variable_dependencies.clear();
-        if (check_nested_vars) {
+        ASR::symbol_t *var_host = enclosing_procedure(current_symtab);
+        if (check_nested_vars ||
+                (var_host != nullptr &&
+                 declares_frame_type(ASRUtils::symbol_symtab(var_host)))) {
             verify_no_frame_call_in_declaration(x);
         }
         // An assumed-size dummy `a(n, *)` has no extent in its last
@@ -2556,7 +2559,12 @@ public:
     // which it takes its frame. The nested_vars pass replaces it.
     void visit_FrameAddress(const FrameAddress_t &x) {
         BaseWalkVisitor<VerifyVisitor>::visit_FrameAddress(x);
-        require_id(!check_nested_vars,
+        ASR::symbol_t *proc_host = enclosing_procedure(
+            ASRUtils::symbol_parent_symtab(x.m_procedure));
+        bool host_lowered = check_nested_vars ||
+            (proc_host != nullptr &&
+             declares_frame_type(ASRUtils::symbol_symtab(proc_host)));
+        require_id(!host_lowered,
             "asr.verify.nested_vars.frame_address",
             "the address of the frame of '" + std::string(
                 ASRUtils::symbol_name(x.m_procedure)) + "' remains after the "
@@ -2857,9 +2865,28 @@ public:
         if ( x_mv_name != current_name ) {
             variable_dependencies.push_back(x_mv_name);
         }
-        if (check_nested_vars) {
-            verify_not_host_variable(x);
+        verify_not_host_variable(x);
+    }
+
+    // Whether `scope`, or a scope nested in it, declares the type of a frame,
+    // which only the nested_vars pass makes (see ASRVerifyOptions::nested_vars).
+    static bool declares_frame_type(SymbolTable *scope) {
+        if (scope == nullptr) {
+            return false;
         }
+        for (auto &item: scope->get_scope()) {
+            if (ASR::is_a<ASR::ExternalSymbol_t>(*item.second)) {
+                continue;
+            }
+            if (ASRUtils::is_frame_type(item.second)) {
+                return true;
+            }
+            SymbolTable *nested = ASRUtils::symbol_symtab(item.second);
+            if (nested != nullptr && declares_frame_type(nested)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     // The procedure or main program whose scope `scope` is, or is nested in
@@ -2901,6 +2928,10 @@ public:
                 (ASR::is_a<ASR::Function_t>(*here) &&
                  ASRUtils::get_FunctionType(ASR::down_cast<ASR::Function_t>(
                     here))->m_deftype != ASR::deftypeType::Implementation)) {
+            return;
+        }
+        if (!check_nested_vars &&
+                !declares_frame_type(ASRUtils::symbol_symtab(owner))) {
             return;
         }
         // A template is not code: only its instantiations are
@@ -6632,24 +6663,6 @@ public:
 
 } // namespace ASR
 
-// Whether `scope`, or a scope nested in it, declares the type of a frame,
-// which only the nested_vars pass makes (see ASRVerifyOptions::nested_vars).
-static bool declares_frame_type(SymbolTable *scope) {
-    for (auto &item: scope->get_scope()) {
-        if (ASR::is_a<ASR::ExternalSymbol_t>(*item.second)) {
-            continue;
-        }
-        if (ASRUtils::is_frame_type(item.second)) {
-            return true;
-        }
-        SymbolTable *nested = ASRUtils::symbol_symtab(item.second);
-        if (nested != nullptr && declares_frame_type(nested)) {
-            return true;
-        }
-    }
-    return false;
-}
-
 ASR::Function_t* declared_module_interface(SymbolTable *tu_scope,
         const char *parent_module, const std::string &name) {
     std::set<std::string> seen;
@@ -6682,8 +6695,7 @@ bool asr_verify(const ASR::TranslationUnit_t &unit,
     v.check_string_format_array_args = options.string_format_array_args;
     v.check_intrinsic_function = options.intrinsic_function;
     v.skip_bodies_defined_elsewhere = options.skip_bodies_defined_elsewhere;
-    v.check_nested_vars = options.nested_vars ||
-        declares_frame_type(unit.m_symtab);
+    v.check_nested_vars = options.nested_vars;
     try {
         v.visit_TranslationUnit(unit);
     } catch (const ASRUtils::VerifyAbort &) {

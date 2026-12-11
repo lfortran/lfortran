@@ -7230,6 +7230,11 @@ filename = "errors/openmp_if_08.f90"
 asr_openmp = true
 
 [[test]]
+filename = "errors/openmp_host_proc_value_01.f90"
+pass = "openmp"
+options = "--openmp"
+
+[[test]]
 filename = "errors/intrinsics3.f90"
 asr = true
 

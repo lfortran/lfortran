@@ -9,6 +9,7 @@
 #include <libasr/pass/symbol_expr_substitution.h>
 #include <libasr/pass/replace_openmp.h>
 #include <libasr/pass/function_result_scope.h>
+#include <libasr/pass/nested_vars.h>
 
 #include <algorithm>
 
@@ -390,12 +391,13 @@ class ReductionVariableVisitor: public ASR::CallReplacerOnExpressionsVisitor<Red
         }
 };
 
-// The copies of procedures contained in a program that code moved out of the
-// program uses, keyed by the original procedure (see
-// import_procedure_implementation).
+// The copies of procedures and local derived types contained in a program or
+// procedure that code moved out of it uses, keyed by the original symbol (see
+// import_procedure_implementation and import_struct_declaration).
 struct OpenMPOutlineState {
     diag::Diagnostics &diagnostics;
     std::map<ASR::Function_t*, ASR::symbol_t*> procedure_copies;
+    std::map<ASR::Struct_t*, ASR::symbol_t*> struct_copies;
     bool failed = false;
 
     OpenMPOutlineState(diag::Diagnostics &diagnostics_) :
@@ -404,6 +406,8 @@ struct OpenMPOutlineState {
 
 static ASR::symbol_t* import_procedure_implementation(Allocator &al,
         OpenMPOutlineState &copies, SymbolTable* scope, ASR::symbol_t* proc);
+static ASR::symbol_t* import_struct_declaration(Allocator &al,
+        OpenMPOutlineState &copies, SymbolTable* scope, ASR::symbol_t* decl);
 
 // True if `proc` is a procedure (not a procedure variable) that is a dummy
 // argument of the procedure that declares it.
@@ -533,6 +537,66 @@ class ReplaceExpression: public ASR::BaseExprReplacer<ReplaceExpression> {
                 return;
             }
             *current_expr = ASRUtils::EXPR(ASR::make_Var_t(al, x->base.base.loc, sym));
+        }
+
+        void replace_StructInstanceMember(ASR::StructInstanceMember_t* x) {
+            if (copies.failed) return;
+            ASR::BaseExprReplacer<ReplaceExpression>::replace_StructInstanceMember(x);
+            if (copies.failed || x->m_m == nullptr) return;
+            ASR::symbol_t* orig_member = ASRUtils::symbol_get_past_external(x->m_m);
+            SymbolTable* member_scope = ASRUtils::symbol_parent_symtab(orig_member);
+            if (member_scope != nullptr && member_scope->asr_owner != nullptr &&
+                    ASR::is_a<ASR::symbol_t>(*member_scope->asr_owner) &&
+                    ASR::is_a<ASR::Struct_t>(*ASR::down_cast<ASR::symbol_t>(
+                        member_scope->asr_owner))) {
+                ASR::Struct_t* orig_st = ASR::down_cast<ASR::Struct_t>(
+                    ASR::down_cast<ASR::symbol_t>(member_scope->asr_owner));
+                ASR::symbol_t* mapped_decl = import_struct_declaration(
+                    al, copies, current_scope, &orig_st->base);
+                if (copies.failed || mapped_decl == nullptr) return;
+                ASR::symbol_t* mapped_def = ASRUtils::symbol_get_past_external(mapped_decl);
+                if (mapped_def != &orig_st->base && ASR::is_a<ASR::Struct_t>(*mapped_def)) {
+                    ASR::Struct_t* copied_st = ASR::down_cast<ASR::Struct_t>(mapped_def);
+                    ASR::symbol_t* new_m = copied_st->m_symtab->get_symbol(
+                        ASRUtils::symbol_name(orig_member));
+                    if (new_m != nullptr) {
+                        if (ASR::is_a<ASR::ExternalSymbol_t>(*x->m_m)) {
+                            ASR::ExternalSymbol_t* ext = ASR::down_cast<ASR::ExternalSymbol_t>(x->m_m);
+                            if (resolve_symbol_within(current_scope, outermost_scope,
+                                    ext->m_name) == x->m_m) {
+                                ext->m_external = new_m;
+                                ext->m_module_name = copied_st->m_name;
+                            } else {
+                                std::string ext_name = current_scope->get_unique_name(
+                                    ext->m_name, false);
+                                ASR::symbol_t* new_ext = ASR::down_cast<ASR::symbol_t>(
+                                    ASR::make_ExternalSymbol_t(al, ext->base.base.loc,
+                                        current_scope, s2c(al, ext_name), new_m,
+                                        copied_st->m_name, nullptr, 0,
+                                        ASRUtils::symbol_name(new_m), ext->m_access));
+                                current_scope->add_symbol(ext_name, new_ext);
+                                x->m_m = new_ext;
+                            }
+                        } else {
+                            x->m_m = new_m;
+                        }
+                    }
+                }
+            }
+        }
+
+        void replace_StructConstructor(ASR::StructConstructor_t* x) {
+            if (copies.failed) return;
+            ASR::BaseExprReplacer<ReplaceExpression>::replace_StructConstructor(x);
+            if (copies.failed || x->m_dt_sym == nullptr) return;
+            x->m_dt_sym = import_struct_declaration(al, copies, current_scope, x->m_dt_sym);
+        }
+
+        void replace_StructConstant(ASR::StructConstant_t* x) {
+            if (copies.failed) return;
+            ASR::BaseExprReplacer<ReplaceExpression>::replace_StructConstant(x);
+            if (copies.failed || x->m_dt_sym == nullptr) return;
+            x->m_dt_sym = import_struct_declaration(al, copies, current_scope, x->m_dt_sym);
         }
 
 };
@@ -703,6 +767,148 @@ class DoConcurrentStatementVisitor : public ASR::CallReplacerOnExpressionsVisito
     }
 };
 
+// The symbol in `scope` for `decl`, a derived type referenced by code moved
+// into `scope`. A module type is imported through an ExternalSymbol. A type
+// declared in a program or procedure is copied once into a module at TU scope
+// and imported from there, so outlined regions and copied internal procedures
+// share the exact same Struct_t definition (required e.g. for host frames).
+static ASR::symbol_t* import_struct_declaration(Allocator &al,
+        OpenMPOutlineState &copies, SymbolTable* scope, ASR::symbol_t* decl) {
+    if (copies.failed || decl == nullptr) return decl;
+    if (ASRUtils::is_visible_from(decl, scope)) {
+        return decl;
+    }
+    ASR::symbol_t* definition = ASRUtils::symbol_get_past_external(decl);
+    if (!ASR::is_a<ASR::Struct_t>(*definition)) {
+        return decl;
+    }
+    ASR::Struct_t* st = ASR::down_cast<ASR::Struct_t>(definition);
+    ASR::symbol_t* target = definition;
+    ASR::symbol_t* owner = ASRUtils::get_asr_owner(definition);
+    if (owner == nullptr || !ASR::is_a<ASR::Module_t>(*owner)) {
+        ASR::symbol_t*& copy = copies.struct_copies[st];
+        if (copy == nullptr) {
+            SymbolTable* tu_scope = scope->get_tu_scope();
+            SymbolTable* module_scope = al.make_new<SymbolTable>(tu_scope);
+            char* module_name = s2c(al, tu_scope->get_unique_name(
+                "lcompilers_user_defined_types"));
+            ASR::symbol_t* module = ASR::down_cast<ASR::symbol_t>(ASR::make_Module_t(al,
+                st->base.base.loc, module_scope, module_name, nullptr, nullptr, 0,
+                false, false, false, false, nullptr));
+            tu_scope->add_symbol(module_name, module);
+            ASRUtils::SymbolDuplicator duplicator(al);
+            ASR::symbol_t* moved = duplicator.duplicate_Struct(st, module_scope);
+            if (moved == nullptr) {
+                return decl;
+            }
+            module_scope->add_symbol(st->m_name, moved);
+            copy = moved;
+            ASR::Struct_t* moved_st = ASR::down_cast<ASR::Struct_t>(moved);
+            if (moved_st->m_parent != nullptr &&
+                    !ASRUtils::is_visible_from(moved_st->m_parent, module_scope)) {
+                ASR::symbol_t* parent_decl = import_struct_declaration(al, copies,
+                    module_scope, moved_st->m_parent);
+                if (copies.failed) return nullptr;
+                if (parent_decl != nullptr) {
+                    moved_st->m_parent = parent_decl;
+                }
+            }
+            std::vector<ASR::Variable_t*> members;
+            for (auto &item : moved_st->m_symtab->get_scope()) {
+                if (ASR::is_a<ASR::Variable_t>(*item.second)) {
+                    members.push_back(ASR::down_cast<ASR::Variable_t>(item.second));
+                }
+            }
+            for (ASR::Variable_t* v : members) {
+                if (v->m_type_declaration == nullptr ||
+                        ASRUtils::is_visible_from(v->m_type_declaration, moved_st->m_symtab)) {
+                    continue;
+                }
+                ASR::symbol_t* member_def = ASRUtils::symbol_get_past_external(v->m_type_declaration);
+                ASR::symbol_t* member_decl = ASR::is_a<ASR::Struct_t>(*member_def)
+                    ? import_struct_declaration(al, copies, module_scope, v->m_type_declaration)
+                    : import_procedure_declaration(al, copies, module_scope, v->m_type_declaration);
+                if (copies.failed) return nullptr;
+                if (member_decl != nullptr) {
+                    v->m_type_declaration = member_decl;
+                }
+            }
+            SetChar deps;
+            deps.reserve(al, members.size());
+            for (ASR::Variable_t* v : members) {
+                if (v->m_type_declaration != nullptr) {
+                    deps.push_back(al, s2c(al, ASRUtils::symbol_name(v->m_type_declaration)));
+                }
+                ASR::ttype_t* var_type = ASRUtils::type_get_past_pointer(v->m_type);
+                if (ASR::is_a<ASR::EnumType_t>(*var_type)) {
+                    ASR::symbol_t* enum_sym = ASR::down_cast<ASR::EnumType_t>(var_type)->m_enum_type;
+                    if (enum_sym != nullptr &&
+                            ASRUtils::symbol_parent_symtab(enum_sym) != moved_st->m_symtab) {
+                        deps.push_back(al, s2c(al, ASRUtils::symbol_name(enum_sym)));
+                    }
+                }
+            }
+            moved_st->m_dependencies = deps.p;
+            moved_st->n_dependencies = deps.n;
+        }
+        target = copy;
+        owner = ASRUtils::get_asr_owner(target);
+    }
+    if (owner == nullptr || !ASR::is_a<ASR::Module_t>(*owner)) {
+        return decl;
+    }
+    std::string name = ASRUtils::symbol_name(target);
+    if (ASR::symbol_t* existing = scope->get_symbol(name)) {
+        if (ASRUtils::symbol_get_past_external(existing) == target) {
+            return existing;
+        }
+        name = scope->get_unique_name(name, false);
+    }
+    if (scope->resolve_symbol(name) == target) {
+        return target;
+    }
+    ASR::symbol_t* imported = ASR::down_cast<ASR::symbol_t>(ASR::make_ExternalSymbol_t(al,
+        decl->base.loc, scope, s2c(al, name), target,
+        ASR::down_cast<ASR::Module_t>(owner)->m_name, nullptr, 0,
+        ASRUtils::symbol_name(target), ASR::accessType::Public));
+    scope->add_symbol(name, imported);
+    return imported;
+}
+
+static void import_scope_type_declarations(Allocator &al,
+        OpenMPOutlineState &copies, SymbolTable* symtab) {
+    std::vector<ASR::symbol_t*> syms;
+    syms.reserve(symtab->get_scope().size());
+    for (auto &item : symtab->get_scope()) {
+        syms.push_back(item.second);
+    }
+    for (ASR::symbol_t* sym : syms) {
+        if (ASR::is_a<ASR::Variable_t>(*sym)) {
+            ASR::Variable_t* v = ASR::down_cast<ASR::Variable_t>(sym);
+            if (v->m_type_declaration == nullptr ||
+                    ASRUtils::is_visible_from(v->m_type_declaration, symtab)) {
+                continue;
+            }
+            ASR::symbol_t* def = ASRUtils::symbol_get_past_external(v->m_type_declaration);
+            ASR::symbol_t* decl = ASR::is_a<ASR::Struct_t>(*def)
+                ? import_struct_declaration(al, copies, symtab, v->m_type_declaration)
+                : import_procedure_declaration(al, copies, symtab, v->m_type_declaration);
+            if (copies.failed) return;
+            if (decl != nullptr) {
+                v->m_type_declaration = decl;
+            }
+        } else if (ASR::is_a<ASR::Block_t>(*sym)) {
+            import_scope_type_declarations(al, copies,
+                ASR::down_cast<ASR::Block_t>(sym)->m_symtab);
+            if (copies.failed) return;
+        } else if (ASR::is_a<ASR::Function_t>(*sym)) {
+            import_scope_type_declarations(al, copies,
+                ASR::down_cast<ASR::Function_t>(sym)->m_symtab);
+            if (copies.failed) return;
+        }
+    }
+}
+
 // The symbol in `scope` for `proc`, a procedure with a body used by code moved
 // into `scope`. A module procedure is imported from its module. A procedure
 // contained in a program or in another procedure cannot be imported from
@@ -749,22 +955,8 @@ static ASR::symbol_t* import_procedure_implementation(Allocator &al,
             // the procedure again.
             copy = moved;
             ASR::Function_t* moved_fn = ASR::down_cast<ASR::Function_t>(moved);
-            for (auto &item : moved_fn->m_symtab->get_scope()) {
-                if (!ASR::is_a<ASR::Variable_t>(*item.second)) {
-                    continue;
-                }
-                ASR::Variable_t* v = ASR::down_cast<ASR::Variable_t>(item.second);
-                if (v->m_type_declaration == nullptr || moved_fn->m_symtab->resolve_symbol(
-                        ASRUtils::symbol_name(v->m_type_declaration)) == v->m_type_declaration) {
-                    continue;
-                }
-                ASR::symbol_t* decl = import_procedure_declaration(al, copies,
-                    moved_fn->m_symtab, v->m_type_declaration);
-                if (copies.failed) return nullptr;
-                if (decl != nullptr) {
-                    v->m_type_declaration = decl;
-                }
-            }
+            import_scope_type_declarations(al, copies, moved_fn->m_symtab);
+            if (copies.failed) return nullptr;
             DoConcurrentStatementVisitor moved_visitor(al, moved_fn->m_symtab, copies);
             moved_visitor.visit_Function(*moved_fn);
             if (copies.failed) return nullptr;
@@ -1213,37 +1405,12 @@ class ParallelRegionVisitor :
 
         // A type declared in the procedure that contains the region is not
         // visible from the outline, which lives in the translation unit, and
-        // it cannot be imported from a program. Give the outline its own copy.
-        // Module-defined types can be imported as ExternalSymbols by
-        // `make_Variable_t_util`, so leave them alone instead of duplicating
-        // them into the outline.
+        // it cannot be imported from a program. Share one copy in a module
+        // so outlined regions and copied internal procedures see the same type.
         ASR::symbol_t* outline_type_declaration(ASR::symbol_t* declaration,
                 SymbolTable* scope) {
-            if (declaration == nullptr ||
-                    ASRUtils::is_visible_from(declaration, scope)) {
-                return declaration;
-            }
-            ASR::symbol_t* definition =
-                ASRUtils::symbol_get_past_external(declaration);
-            if (!ASR::is_a<ASR::Struct_t>(*definition)) {
-                return declaration;
-            }
-            ASR::symbol_t* owner = ASRUtils::get_asr_owner(definition);
-            if (owner != nullptr && ASR::is_a<ASR::Module_t>(*owner)) {
-                return declaration;
-            }
-            // Every variable of the type must name the same copy, or the
-            // copies replaced in the scope leave earlier ones orphaned.
-            ASR::symbol_t* existing =
-                scope->get_symbol(ASRUtils::symbol_name(definition));
-            if (existing != nullptr && ASR::is_a<ASR::Struct_t>(*existing)) {
-                return existing;
-            }
-            ASRUtils::SymbolDuplicator duplicator(al);
-            ASR::symbol_t* copy = duplicator.duplicate_Struct(
-                ASR::down_cast<ASR::Struct_t>(definition), scope);
-            scope->add_or_overwrite_symbol(ASRUtils::symbol_name(copy), copy);
-            return copy;
+            return import_struct_declaration(al, program_procedure_copies,
+                scope, declaration);
         }
 
         // `target = value` for a variable passed to a region by value. A
@@ -2174,7 +2341,10 @@ class ParallelRegionVisitor :
             if (ASR::is_a<ASR::Pointer_t>(*type)) {
                 return true;
             }
-            bool is_host_associated = scope->get_symbol(name) == nullptr;
+            ASR::symbol_t* declared_here = scope->get_symbol(name);
+            bool is_host_associated = declared_here == nullptr
+                || (ASR::is_a<ASR::Variable_t>(*declared_here)
+                    && ASRUtils::is_host_associated(*ASR::down_cast<ASR::Variable_t>(declared_here)));
             return is_host_associated
                 && ASRUtils::extract_physical_type(type) == ASR::array_physical_typeType::DescriptorArray;
         }
@@ -2565,7 +2735,9 @@ class ParallelRegionVisitor :
                     // local array. Keep it, as an array of an enclosing scope is kept.
                     ASR::symbol_t* declared_here = current_scope->get_symbol(it.first);
                     bool is_host_associated = declared_here == nullptr
-                            || ASR::is_a<ASR::ExternalSymbol_t>(*declared_here);
+                            || ASR::is_a<ASR::ExternalSymbol_t>(*declared_here)
+                            || (ASR::is_a<ASR::Variable_t>(*declared_here)
+                                && ASRUtils::is_host_associated(*ASR::down_cast<ASR::Variable_t>(declared_here)));
                     if (is_argument || is_host_associated) {
                         /*
                             Changing the type of a dummy array argument would
@@ -5136,10 +5308,229 @@ class RepointCallArguments: public PassUtils::PassVisitor<RepointCallArguments> 
         }
 };
 
+// Checks whether an internal procedure (or any internal procedure of the same
+// enclosing host(s) that it transitively calls) accesses host variables or
+// host named constants, or uses a host-capturing internal procedure as a
+// procedure value.
+class InternalProcHostUseChecker:
+    public ASR::BaseWalkVisitor<InternalProcHostUseChecker> {
+public:
+    std::set<SymbolTable*> enclosing_hosts;
+    std::set<ASR::Function_t*> visited;
+    std::vector<std::pair<ASR::Function_t*, Location>> proc_values;
+    size_t in_interface = 0;
+    bool uses_host_var = false;
+    bool uses_host_const = false;
+
+    explicit InternalProcHostUseChecker(ASR::Function_t* root) {
+        SymbolTable* s = ASRUtils::symbol_parent_symtab(&root->base);
+        while (s != nullptr && s->asr_owner != nullptr &&
+                ASR::is_a<ASR::symbol_t>(*s->asr_owner)) {
+            ASR::symbol_t* owner = ASR::down_cast<ASR::symbol_t>(s->asr_owner);
+            if (!ASR::is_a<ASR::Program_t>(*owner) &&
+                    !ASR::is_a<ASR::Function_t>(*owner)) {
+                break;
+            }
+            enclosing_hosts.insert(s);
+            s = s->parent;
+        }
+    }
+
+    void check_function(ASR::Function_t* fn) {
+        if (fn == nullptr || !visited.insert(fn).second) return;
+        visit_Function(*fn);
+    }
+
+    void note_symbol(ASR::symbol_t* sym, const Location &loc, bool is_call_target) {
+        if (in_interface > 0 || sym == nullptr) return;
+        SymbolTable* parent = ASRUtils::symbol_parent_symtab(sym);
+        if (enclosing_hosts.count(parent) == 0) return;
+        if (ASR::is_a<ASR::Variable_t>(*sym)) {
+            ASR::Variable_t* v = ASR::down_cast<ASR::Variable_t>(sym);
+            if (ASRUtils::is_reached_through_host_frame(*v) &&
+                    !ASRUtils::is_frame_slot(*v)) {
+                if (v->m_storage == ASR::storage_typeType::Parameter) {
+                    uses_host_const = true;
+                } else {
+                    uses_host_var = true;
+                }
+            }
+        } else if (ASR::is_a<ASR::Function_t>(*sym)) {
+            ASR::Function_t* fn = ASR::down_cast<ASR::Function_t>(sym);
+            if (is_dummy_procedure(sym)) {
+                uses_host_var = true;
+            } else if (ASRUtils::get_FunctionType(fn)->m_deftype ==
+                    ASR::deftypeType::Implementation) {
+                if (is_call_target) {
+                    check_function(fn);
+                } else {
+                    proc_values.push_back({fn, loc});
+                }
+            }
+        }
+    }
+
+    void visit_Function(const ASR::Function_t &x) {
+        bool is_iface = ASRUtils::get_FunctionType(x)->m_deftype !=
+            ASR::deftypeType::Implementation;
+        in_interface += is_iface;
+        ASR::BaseWalkVisitor<InternalProcHostUseChecker>::visit_Function(x);
+        in_interface -= is_iface;
+    }
+
+    void visit_Template(const ASR::Template_t &/*x*/) {}
+
+    void visit_Var(const ASR::Var_t &x) {
+        note_symbol(x.m_v, x.base.base.loc, false);
+    }
+
+    void visit_FunctionCall(const ASR::FunctionCall_t &x) {
+        note_symbol(x.m_name, x.base.base.loc, true);
+        ASR::BaseWalkVisitor<InternalProcHostUseChecker>::visit_FunctionCall(x);
+    }
+
+    void visit_SubroutineCall(const ASR::SubroutineCall_t &x) {
+        note_symbol(x.m_name, x.base.base.loc, true);
+        ASR::BaseWalkVisitor<InternalProcHostUseChecker>::visit_SubroutineCall(x);
+    }
+
+    void visit_dtio_binding(const ASR::dtio_binding_t &x) {
+        note_symbol(x.m_callback, x.loc, false);
+        ASR::BaseWalkVisitor<InternalProcHostUseChecker>::visit_dtio_binding(x);
+    }
+};
+
+// Finds top-level hosts (Program_t or non-nested Function_t) whose internal
+// procedures are called from OpenMP regions and access host variables/constants.
+// Only those hosts are lowered with nested_vars before outlining, preserving
+// normal pass-pipeline ordering for unrelated procedures. If an OpenMP region
+// passes an internal procedure that accesses host variables as a procedure
+// value (which would require host-local thunk frame slots), emits a clear
+// located diagnostic instead of crashing in ASR verification.
+class OMPInternalProcedureFinder:
+    public ASRUtils::BlockBodyWalkVisitor<OMPInternalProcedureFinder> {
+public:
+    diag::Diagnostics &diagnostics;
+    std::set<ASR::symbol_t*> hosts_to_lower;
+    bool has_error = false;
+    size_t omp_depth = 0;
+
+    explicit OMPInternalProcedureFinder(diag::Diagnostics &diagnostics_) :
+        diagnostics(diagnostics_) {}
+
+    static ASR::symbol_t* top_level_host(ASR::symbol_t* sym) {
+        ASR::symbol_t* owner = ASRUtils::get_asr_owner(sym);
+        if (owner == nullptr || (!ASR::is_a<ASR::Program_t>(*owner) &&
+                !ASR::is_a<ASR::Function_t>(*owner))) {
+            return nullptr;
+        }
+        while (true) {
+            ASR::symbol_t* next = ASRUtils::get_asr_owner(owner);
+            if (next != nullptr && (ASR::is_a<ASR::Program_t>(*next) ||
+                    ASR::is_a<ASR::Function_t>(*next))) {
+                owner = next;
+            } else {
+                break;
+            }
+        }
+        return owner;
+    }
+
+    void report_unsupported_proc_value(ASR::Function_t* fn, const Location &loc) {
+        has_error = true;
+        diagnostics.message_label(
+            "internal procedure '" + std::string(fn->m_name)
+                + "' accessing host variables cannot be used as a procedure value inside an openmp region yet",
+            {loc},
+            "procedure value of host-associated internal procedure is not supported in openmp regions",
+            diag::Level::Error, diag::Stage::ASRPass);
+    }
+
+    void check_symbol(ASR::symbol_t* sym, const Location &loc, bool is_call_target) {
+        if (omp_depth == 0 || has_error || sym == nullptr) return;
+        ASR::symbol_t* target = ASRUtils::symbol_get_past_external(sym);
+        if (!ASR::is_a<ASR::Function_t>(*target)) return;
+        ASR::Function_t* fn = ASR::down_cast<ASR::Function_t>(target);
+        if (ASRUtils::get_FunctionType(fn)->m_deftype !=
+                ASR::deftypeType::Implementation) {
+            return;
+        }
+        ASR::symbol_t* host = top_level_host(target);
+        if (host == nullptr) return;
+
+        InternalProcHostUseChecker checker(fn);
+        checker.check_function(fn);
+
+        if (!is_call_target && checker.uses_host_var) {
+            report_unsupported_proc_value(fn, loc);
+            return;
+        }
+        for (const auto &pv : checker.proc_values) {
+            InternalProcHostUseChecker pv_checker(pv.first);
+            pv_checker.check_function(pv.first);
+            if (pv_checker.uses_host_var) {
+                report_unsupported_proc_value(pv.first, pv.second);
+                return;
+            }
+            if (pv_checker.uses_host_const) {
+                hosts_to_lower.insert(host);
+            }
+        }
+        if (checker.uses_host_var || checker.uses_host_const) {
+            hosts_to_lower.insert(host);
+        }
+    }
+
+    void visit_OMPRegion(const ASR::OMPRegion_t &x) {
+        if (has_error) return;
+        bool outermost = (omp_depth == 0);
+        omp_depth++;
+        if (outermost) {
+            for (size_t i = 0; i < x.n_clauses; i++) {
+                if (x.m_clauses[i]->type == ASR::omp_clauseType::OMPIf) continue;
+                if (x.m_clauses[i]->type == ASR::omp_clauseType::OMPNumThreads) continue;
+                visit_omp_clause(*x.m_clauses[i]);
+                if (has_error) break;
+            }
+            for (size_t i = 0; i < x.n_body && !has_error; i++) {
+                visit_stmt(*x.m_body[i]);
+            }
+        } else {
+            ASRUtils::BlockBodyWalkVisitor<OMPInternalProcedureFinder>::visit_OMPRegion(x);
+        }
+        omp_depth--;
+    }
+
+    void visit_FunctionCall(const ASR::FunctionCall_t &x) {
+        check_symbol(x.m_name, x.base.base.loc, true);
+        if (!has_error) {
+            ASRUtils::BlockBodyWalkVisitor<OMPInternalProcedureFinder>::visit_FunctionCall(x);
+        }
+    }
+
+    void visit_SubroutineCall(const ASR::SubroutineCall_t &x) {
+        check_symbol(x.m_name, x.base.base.loc, true);
+        if (!has_error) {
+            ASRUtils::BlockBodyWalkVisitor<OMPInternalProcedureFinder>::visit_SubroutineCall(x);
+        }
+    }
+
+    void visit_Var(const ASR::Var_t &x) {
+        check_symbol(x.m_v, x.base.base.loc, false);
+    }
+};
+
 void pass_replace_openmp(Allocator &al, ASR::TranslationUnit_t &unit,
                             const PassOptions &pass_options) {
     if (pass_options.openmp) {
         LCOMPILERS_ASSERT(pass_options.diagnostics != nullptr);
+        OMPInternalProcedureFinder finder(*pass_options.diagnostics);
+        finder.visit_TranslationUnit(unit);
+        if (finder.has_error) return;
+        if (!finder.hosts_to_lower.empty()) {
+            pass_nested_vars_for_hosts(al, unit, pass_options, finder.hosts_to_lower);
+            if (pass_options.diagnostics->has_error()) return;
+        }
         ParallelRegionVisitor v(al, pass_options);
         // The outlined region procedures are reachable only through the
         // function pointers this translation unit passes to the OpenMP
