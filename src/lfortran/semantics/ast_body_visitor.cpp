@@ -4382,11 +4382,13 @@ public:
                                 struct_def->m_symtab->resolve_symbol(std::string(member_name));
 
                             ASR::Variable_t *member_var = ASR::down_cast<ASR::Variable_t>(member_sym);
+                            ASR::symbol_t *member_ext = ASRUtils::import_struct_instance_member(
+                                al, member_sym, current_scope);
 
                             ASR::expr_t *member_expr = ASRUtils::EXPR(
                                 ASR::make_StructInstanceMember_t(
                                     al, struct_expr->base.loc, struct_expr,
-                                    member_sym, member_var->m_type, nullptr));
+                                    member_ext, member_var->m_type, nullptr));
                             // Recursively expand if the member is itself a struct
                             expand_struct_expr(member_expr, expanded);
                         }
