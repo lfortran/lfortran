@@ -4315,16 +4315,43 @@ public:
             }
             // If no overload found, expand any struct-typed values that are
             // not written by a defined output procedure into their member
-            // components (recursively for nested structs).
+            // components (recursively for nested structs). For READ and
+            // unformatted WRITE, derived-type arrays and array sections are
+            // expanded element-wise into implied-do loops in column-major
+            // order so each element's components are transferred in component
+            // order.
             if (overloaded_stmt == nullptr && a_values_vec.size() >= 1) {
-                // Check if any value has struct type
+                bool allow_struct_array_expansion =
+                    (_type == AST::decl_stmtType::Read || !formatted);
+                std::function<bool(ASR::expr_t*)> needs_struct_expansion;
+                needs_struct_expansion = [&](ASR::expr_t* expr) -> bool {
+                    if (has_dtio_binding(expr, dtio_bindings)) {
+                        return false;
+                    }
+                    if (ASR::is_a<ASR::ImpliedDoLoop_t>(*expr)) {
+                        ASR::ImpliedDoLoop_t* idl = ASR::down_cast<ASR::ImpliedDoLoop_t>(expr);
+                        for (size_t iv = 0; iv < idl->n_values; iv++) {
+                            if (needs_struct_expansion(idl->m_values[iv])) {
+                                return true;
+                            }
+                        }
+                        return false;
+                    }
+                    ASR::ttype_t* vtype = ASRUtils::type_get_past_allocatable_pointer(
+                        ASRUtils::expr_type(expr));
+                    if (ASR::is_a<ASR::StructType_t>(*vtype)) {
+                        return true;
+                    }
+                    if (allow_struct_array_expansion && ASR::is_a<ASR::Array_t>(*vtype) &&
+                            ASR::is_a<ASR::StructType_t>(*ASRUtils::type_get_past_array(vtype))) {
+                        return true;
+                    }
+                    return false;
+                };
+                // Check if any value has struct type (or struct array type)
                 bool has_struct = false;
                 for (size_t vi = 0; vi < a_values_vec.size(); vi++) {
-                    ASR::ttype_t* vtype = ASRUtils::expr_type(a_values_vec[vi]);
-                    vtype = ASRUtils::type_get_past_allocatable(
-                        ASRUtils::type_get_past_pointer(vtype));
-                    if (ASR::is_a<ASR::StructType_t>(*vtype) &&
-                            !has_dtio_binding(a_values_vec[vi], dtio_bindings)) {
+                    if (needs_struct_expansion(a_values_vec[vi])) {
                         has_struct = true;
                         break;
                     }
@@ -4366,10 +4393,7 @@ public:
                     };
                     expand_struct_expr = [&](ASR::expr_t* struct_expr,
                                              Vec<ASR::expr_t*>& expanded) {
-                        ASR::ttype_t* stype = ASRUtils::expr_type(struct_expr);
-                        stype = ASRUtils::type_get_past_allocatable(
-                            ASRUtils::type_get_past_pointer(stype));
-                        if (!ASR::is_a<ASR::StructType_t>(*stype)) {
+                        if (has_dtio_binding(struct_expr, dtio_bindings)) {
                             expanded.push_back(al, struct_expr);
                             return;
                         }
@@ -4399,6 +4423,26 @@ public:
                             expanded.push_back(al, new_idl);
                             return;
                         }
+                        ASR::ttype_t* stype = ASRUtils::type_get_past_allocatable_pointer(
+                            ASRUtils::expr_type(struct_expr));
+                        if (allow_struct_array_expansion && ASR::is_a<ASR::Array_t>(*stype) &&
+                                ASR::is_a<ASR::StructType_t>(*ASRUtils::type_get_past_array(stype))) {
+                            ASR::expr_t* loop = nullptr;
+                            if (ASR::is_a<ASR::ArraySection_t>(*struct_expr)) {
+                                loop = read_section_as_implied_do_loop(
+                                    ASR::down_cast<ASR::ArraySection_t>(struct_expr));
+                            } else {
+                                loop = read_whole_array_as_implied_do_loop(struct_expr);
+                            }
+                            if (loop != nullptr) {
+                                expand_struct_expr(loop, expanded);
+                                return;
+                            }
+                        }
+                        if (!ASR::is_a<ASR::StructType_t>(*stype)) {
+                            expanded.push_back(al, struct_expr);
+                            return;
+                        }
                         ASR::symbol_t *struct_sym = ASRUtils::symbol_get_past_external(
                             ASRUtils::get_struct_sym_from_struct_expr(struct_expr));
                         ASR::Struct_t *struct_def = ASR::down_cast<ASR::Struct_t>(struct_sym);
@@ -4414,17 +4458,14 @@ public:
                     new_values_vec.reserve(al, a_values_vec.size() * 4);
                     for (size_t vi = 0; vi < a_values_vec.size(); vi++) {
                         ASR::expr_t* expr = a_values_vec[vi];
-                        ASR::ttype_t* etype = ASRUtils::expr_type(expr);
-                        etype = ASRUtils::type_get_past_allocatable(
-                            ASRUtils::type_get_past_pointer(etype));
-                        if (!ASR::is_a<ASR::StructType_t>(*etype) ||
-                                has_dtio_binding(expr, dtio_bindings)) {
+                        if (!needs_struct_expansion(expr)) {
                             // Non-struct value, or one written by its defined
                             // output procedure: keep as-is
                             new_values_vec.push_back(al, expr);
                         } else {
-                            // Direct struct value or ImpliedDoLoop (including nested)
-                            // with struct values: expand into members.
+                            // Direct struct value, struct array/section, or
+                            // ImpliedDoLoop (including nested) with struct
+                            // values: expand into members.
                             expand_struct_expr(expr, new_values_vec);
                         }
                     }

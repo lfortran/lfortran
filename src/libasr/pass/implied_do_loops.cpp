@@ -2769,7 +2769,8 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
                 ASR::expr_t* value = x.m_values[i];
                 if (ASR::is_a<ASR::ImpliedDoLoop_t>(*value)) {
                     ASR::ImpliedDoLoop_t* idl = ASR::down_cast<ASR::ImpliedDoLoop_t>(value);
-                    if (ASR::is_a<ASR::Tuple_t>(*idl->m_type)) {
+                    if (ASR::is_a<ASR::Tuple_t>(*idl->m_type) ||
+                            (!x.m_is_formatted && ASRUtils::is_array(idl->m_type))) {
                         Vec<ASR::expr_t*> expanded_values;
                         expanded_values.reserve(al, 16);
                         if (expand_implied_do_loop_flat(idl, expanded_values)) {
