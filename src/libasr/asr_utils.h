@@ -3179,6 +3179,10 @@ ASR::symbol_t* import_symbol(Allocator &al, ASR::symbol_t* sym,
         SymbolTable* scope, ASR::accessType access=ASR::accessType::Private,
         const std::string &name_prefix="", const std::string &name_suffix="");
 
+ASR::symbol_t* import_struct_instance_member(Allocator& al,
+                                                           ASR::symbol_t* struct_member,
+                                                           SymbolTable* scope);
+
 // The argument and result types of a procedure type can reference module
 // symbols named only where its interface is declared, for example the getter
 // of a use-associated explicit-shape bound. Imports them into `scope` (with
@@ -3194,8 +3198,15 @@ class ProcedureTypeImporter: public ASR::BaseExprReplacer<ProcedureTypeImporter>
     ASR::symbol_t* named(ASR::symbol_t* sym) {
         if (is_named_from(sym, scope)) return sym;
         needed = true;
-        return do_import ? import_symbol(al, sym, scope,
-            ASR::accessType::Private, "1_") : sym;
+        if (!do_import) return sym;
+        ASR::symbol_t* def = symbol_get_past_external(sym);
+        ASR::symbol_t* owner = def ? get_asr_owner(def) : nullptr;
+        if (owner && ASR::is_a<ASR::Struct_t>(*owner)) {
+            if (ASR::symbol_t* imported = import_struct_instance_member(al, sym, scope)) {
+                return imported;
+            }
+        }
+        return import_symbol(al, sym, scope, ASR::accessType::Private, "1_");
     }
 
 public:
@@ -5667,6 +5678,11 @@ bool binding_overrides(const ASR::StructMethodDeclaration_t *x,
 // binding.
 ASR::StructMethodDeclaration_t* type_bound_specific_binding(
     ASR::symbol_t *specific, ASR::Struct_t *type);
+
+// If `x` calls a type-bound procedure and its receiver `m_dt` has a declared
+// Struct type that overrides that binding, returns the overriding binding;
+// otherwise returns nullptr.
+ASR::symbol_t* resolve_overridden_struct_method(ASR::FunctionCall_t *x);
 
 // Fortran 2018 7.5.7.3: an overriding type-bound procedure and the one it
 // overrides must have the same interface apart from the passed-object dummy

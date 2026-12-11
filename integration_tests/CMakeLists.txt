@@ -3979,6 +3979,7 @@ RUN(NAME type_bound_private_08 LABELS llvm) # GFortran rejects the new same-name
 RUN(NAME type_bound_private_09 LABELS llvm) # GFortran rejects the new same-named binding as an override
 RUN(NAME type_bound_private_10 LABELS gfortran llvm)
 RUN(NAME type_bound_private_11 LABELS llvm) # GFortran rejects the new deferred binding as an override
+RUN(NAME type_bound_result_bound_01 LABELS gfortran llvm EXTRAFILES type_bound_result_bound_01a.f90 type_bound_result_bound_01b.f90) # function result bound calling type-bound procedure on dummy (#18671)
 
 RUN(NAME type_parameter_inquiry_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 

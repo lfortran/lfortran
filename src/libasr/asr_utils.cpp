@@ -7622,6 +7622,27 @@ ASR::StructMethodDeclaration_t* type_bound_specific_binding(
     return binding;
 }
 
+ASR::symbol_t* resolve_overridden_struct_method(ASR::FunctionCall_t *x)
+{
+    ASR::symbol_t *fn = symbol_get_past_external(x->m_name);
+    if (!fn || !ASR::is_a<ASR::StructMethodDeclaration_t>(*fn) || x->m_dt == nullptr) {
+        return nullptr;
+    }
+    ASR::ttype_t *dt_type = type_get_past_array(
+        type_get_past_allocatable_pointer(expr_type(x->m_dt)));
+    if (!dt_type || !ASR::is_a<ASR::StructType_t>(*dt_type)) {
+        return nullptr;
+    }
+    ASR::symbol_t *dt_sym = symbol_get_past_external(
+        get_struct_sym_from_struct_expr(x->m_dt));
+    if (!dt_sym || !ASR::is_a<ASR::Struct_t>(*dt_sym)) {
+        return nullptr;
+    }
+    ASR::StructMethodDeclaration_t *resolved = type_bound_specific_binding(
+        fn, ASR::down_cast<ASR::Struct_t>(dt_sym));
+    return (resolved && &resolved->base != fn) ? &resolved->base : nullptr;
+}
+
 InterfaceMismatch binding_override_mismatch(
     const ASR::StructMethodDeclaration_t &x, ASR::Function_t *proc,
     const std::string &what, bool use_expr_context)
@@ -16297,20 +16318,13 @@ ASR::ttype_t* ReplaceFunctionParamWithArg::replace_type(ASR::ttype_t* t) {
 }
 
 void ReplaceArgVisitor::replace_FunctionCall(ASR::FunctionCall_t* x) {
+    ASR::BaseExprReplacer<ReplaceArgVisitor>::replace_FunctionCall(x);
     ASR::symbol_t* f = ASRUtils::symbol_get_past_external(x->m_name);
     ASR::symbol_t* owner = f ? ASRUtils::get_asr_owner(f) : nullptr;
     if (f && ASR::is_a<ASR::Function_t>(*f)) {
         if (owner && ASR::is_a<ASR::Module_t>(*owner)) {
             // Import a module function as external only if necessary
             ASR::symbol_t* new_es = import_symbol(al, x->m_name, current_scope);
-            // The following substitutes args from the current scope
-            for (size_t i = 0; i < x->n_args; i++) {
-                ASR::expr_t** current_expr_copy_ = current_expr;
-                current_expr = &(x->m_args[i].m_value);
-                replace_expr(x->m_args[i].m_value);
-                current_expr = current_expr_copy_;
-            }
-            replace_ttype(x->m_type);
             if (ASRUtils::symbol_parent_symtab(new_es)->get_counter() != current_scope->get_counter()) {
                 ADD_ASR_DEPENDENCIES(current_scope, new_es, current_function_dependencies);
             }
@@ -16337,19 +16351,48 @@ void ReplaceArgVisitor::replace_FunctionCall(ASR::FunctionCall_t* x) {
             // A function of a program or procedure, or of the translation
             // unit (such as the getter through which a bound reads a
             // use-associated variable): nothing to import
-            ASR::BaseExprReplacer<ReplaceArgVisitor>::replace_FunctionCall(x);
             ADD_ASR_DEPENDENCIES(current_scope, x->m_name, current_function_dependencies);
         }
-        return;
-    }
-    // iterate over the arguments and replace them
-    for (size_t i = 0; i < x->n_args; i++) {
-        ASR::expr_t** current_expr_copy_ = current_expr;
-        current_expr = &(x->m_args[i].m_value);
-        if (x->m_args[i].m_value) {
-            replace_expr(x->m_args[i].m_value);
+    } else if (f && owner && ASR::is_a<ASR::Struct_t>(*owner)) {
+        // Type-bound procedure (StructMethodDeclaration) or procedure-pointer
+        // component owned by a derived type: when substituting a polymorphic
+        // dummy with a more specific derived type, re-resolve any overriding
+        // binding on the substituted receiver, then import the member into the
+        // calling scope (or its enclosing module) so it does not point into
+        // the callee's symbol table.
+        if (ASR::symbol_t* resolved = resolve_overridden_struct_method(x)) {
+            f = resolved;
+            x->m_name = f;
         }
-        current_expr = current_expr_copy_;
+        if (ASRUtils::symbol_parent_symtab(x->m_name)->get_counter() != current_scope->get_counter()) {
+            ASR::symbol_t* new_es = import_struct_instance_member(al, x->m_name, current_scope);
+            if (new_es) {
+                x->m_name = new_es;
+            }
+        }
+        if (ASRUtils::symbol_parent_symtab(x->m_name)->get_counter() != current_scope->get_counter()) {
+            ADD_ASR_DEPENDENCIES(current_scope, x->m_name, current_function_dependencies);
+        }
+        ASRUtils::insert_module_dependency(x->m_name, al, current_module_dependencies);
+        if (x->m_original_name) {
+            ASR::symbol_t* original = ASRUtils::symbol_get_past_external(x->m_original_name);
+            ASR::symbol_t* orig_owner = original ? ASRUtils::get_asr_owner(original) : nullptr;
+            if (orig_owner && ASR::is_a<ASR::Struct_t>(*orig_owner)) {
+                if (ASRUtils::symbol_parent_symtab(x->m_original_name)->get_counter() != current_scope->get_counter()) {
+                    ASR::symbol_t* orig_es = import_struct_instance_member(al, x->m_original_name, current_scope);
+                    if (orig_es) {
+                        x->m_original_name = orig_es;
+                    }
+                }
+            } else {
+                std::string suffix = original && (ASR::is_a<ASR::GenericProcedure_t>(*original) ||
+                    ASR::is_a<ASR::CustomOperator_t>(*original))
+                    ? "@" + std::string(ASRUtils::symbol_name(f)) : "";
+                x->m_original_name = import_symbol(al, x->m_original_name, current_scope,
+                    ASR::accessType::Private, "", suffix);
+            }
+            ASRUtils::insert_module_dependency(x->m_original_name, al, current_module_dependencies);
+        }
     }
 }
 
