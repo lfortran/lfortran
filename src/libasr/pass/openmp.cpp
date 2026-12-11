@@ -1139,14 +1139,13 @@ public:
 };
 
 class ParallelRegionVisitor :
-    public ASR::BaseWalkVisitor<ParallelRegionVisitor>
+    public ASR::ASRPassBaseWalkVisitor<ParallelRegionVisitor>
 {
     private:
         Allocator& al;
         bool remove_original_statement;
         Vec<ASR::stmt_t*> pass_result;
         Vec<ASR::stmt_t*> pass_result_allocatable;
-        SymbolTable* current_scope;
         PassOptions pass_options;
         int current_stmt_index = -1;
         int nesting_lvl = 0;
@@ -1317,6 +1316,15 @@ class ParallelRegionVisitor :
 
         void transform_stmts(ASR::stmt_t **&m_body, size_t &n_body) {
             if (failed()) return;
+            if (nesting_lvl > 0) {
+                Vec<ASR::stmt_t*> body;
+                body.reserve(al, n_body);
+                visit_region_body(m_body, n_body, body);
+                if (failed()) return;
+                m_body = body.p;
+                n_body = body.n;
+                return;
+            }
             bool remove_original_statement_copy = remove_original_statement;
             Vec<ASR::stmt_t*> body;
             body.reserve(al, n_body);
@@ -1831,19 +1839,7 @@ class ParallelRegionVisitor :
             ASR::Block_t* block = ASR::down_cast<ASR::Block_t>(x.m_m);
             SymbolTable* saved_scope = current_scope;
             current_scope = block->m_symtab;
-            if (nesting_lvl == 0) {
-                transform_stmts(block->m_body, block->n_body);
-            } else {
-                Vec<ASR::stmt_t*> body;
-                body.reserve(al, block->n_body);
-                visit_region_body(block->m_body, block->n_body, body);
-                if (failed()) {
-                    current_scope = saved_scope;
-                    return;
-                }
-                block->m_body = body.p;
-                block->n_body = body.n;
-            }
+            transform_stmts(block->m_body, block->n_body);
             current_scope = saved_scope;
         }
 
@@ -1859,56 +1855,30 @@ class ParallelRegionVisitor :
 
         void visit_If(const ASR::If_t &x) {
             if(nesting_lvl) {
-                ASRUtils::ASRBuilder b(al, x.base.base.loc);
-                    std::vector<ASR::stmt_t*> if_body={}, else_body={};
+                nested_lowered_body = {};
+                ASR::If_t& xx = const_cast<ASR::If_t&>(x);
+                if (xx.m_test) {
                     DoConcurrentStatementVisitor stmt_visitor(al, current_scope, program_procedure_copies);
+                    stmt_visitor.current_expr = &xx.m_test;
+                    stmt_visitor.call_replacer();
                     stmt_visitor.current_expr = nullptr;
-                    nested_lowered_body={};
+                    if (failed()) return;
+                    stmt_visitor.visit_expr(*xx.m_test);
+                    if (failed()) return;
+                }
+                Vec<ASR::stmt_t*> if_body, else_body;
+                if_body.reserve(al, x.n_body);
+                else_body.reserve(al, x.n_orelse);
+                visit_region_body(x.m_body, x.n_body, if_body);
+                if (failed()) return;
+                visit_region_body(x.m_orelse, x.n_orelse, else_body);
+                if (failed()) return;
 
-                    ASR::If_t& xx = const_cast<ASR::If_t&>(x);
-                    if (xx.m_test) {
-                        stmt_visitor.current_expr = &xx.m_test;
-                        stmt_visitor.call_replacer();
-                        stmt_visitor.current_expr = nullptr;
-                        if (failed()) return;
-                        stmt_visitor.visit_expr(*xx.m_test);
-                        if (failed()) return;
-                    }
-    
-                    for (size_t i = 0; i < x.n_body; i++) {
-                        if (ASR::is_a<ASR::OMPRegion_t>(*x.m_body[i])) {
-                            std::vector<ASR::stmt_t*> body_copy = nested_lowered_body;
-                            this->visit_stmt(*x.m_body[i]);
-                            if (failed()) return;
-                            for (size_t j = 0; j < nested_lowered_body.size(); j++) {
-                                if_body.push_back(nested_lowered_body[j]);
-                            }
-                            nested_lowered_body = body_copy;
-                        } else {
-                            stmt_visitor.visit_stmt(*x.m_body[i]);
-                            if (failed()) return;
-                            if_body.push_back(x.m_body[i]);
-                        }
-                    }
-                    for (size_t i = 0; i < x.n_orelse; i++) {
-                        if (ASR::is_a<ASR::OMPRegion_t>(*x.m_orelse[i])) {
-                            std::vector<ASR::stmt_t*> body_copy = nested_lowered_body;
-                            this->visit_stmt(*x.m_orelse[i]);
-                            if (failed()) return;
-                            for (size_t j = 0; j < nested_lowered_body.size(); j++) {
-                                else_body.push_back(nested_lowered_body[j]);
-                            }
-                            nested_lowered_body = body_copy;
-                        } else {
-                            stmt_visitor.visit_stmt(*x.m_orelse[i]);
-                            if (failed()) return;
-                            else_body.push_back(x.m_orelse[i]);
-                        }
-                    }
-    
-                    // Create the If statement with the processed body
-                    ASR::stmt_t* if_stmt = b.If(x.m_test, if_body, else_body);
-                    nested_lowered_body.push_back(if_stmt);
+                // Create the If statement with the processed body
+                ASR::stmt_t* if_stmt = ASRUtils::STMT(ASR::make_If_t(al,
+                    x.base.base.loc, x.m_name, x.m_test,
+                    if_body.p, if_body.size(), else_body.p, else_body.size()));
+                nested_lowered_body.push_back(if_stmt);
             } else {
                 ASR::If_t& xx = const_cast<ASR::If_t&>(x);
                 transform_stmts(xx.m_body, xx.n_body);
@@ -1968,39 +1938,23 @@ class ParallelRegionVisitor :
                 if (failed()) return;
                 transform_stmts_do_loop(xx.m_orelse, xx.n_orelse);
             } else {
-                ASRUtils::ASRBuilder b(al, x.base.base.loc);
-                std::vector<ASR::stmt_t*> loop_body={};
                 DoConcurrentStatementVisitor stmt_visitor(al, current_scope, program_procedure_copies);
                 stmt_visitor.current_expr = nullptr;
-                nested_lowered_body={};
+                nested_lowered_body = {};
                 stmt_visitor.visit_do_loop_head(x.m_head);
                 if (failed()) return;
-                for(size_t k = 0; k < x.n_body; k++) {
-                    if(!ASR::is_a<ASR::OMPRegion_t>(*x.m_body[k])) {
-                        stmt_visitor.visit_stmt(*x.m_body[k]);
-                        if (failed()) return;
-                    }
-                }
-
-                for (size_t i = 0; i < x.n_body; i++) {
-                    if (ASR::is_a<ASR::OMPRegion_t>(*x.m_body[i])) {
-                        std::vector<ASR::stmt_t*> body_copy = nested_lowered_body;
-                        this->visit_stmt(*x.m_body[i]);
-                        if (failed()) return;
-                        for (size_t j = 0; j < nested_lowered_body.size(); j++) {
-                            loop_body.push_back(nested_lowered_body[j]);
-                        }
-                        nested_lowered_body = body_copy;
-                    } else {
-                        stmt_visitor.visit_stmt(*x.m_body[i]);
-                        if (failed()) return;
-                        loop_body.push_back(x.m_body[i]);
-                    }
-                }
+                Vec<ASR::stmt_t*> loop_body, loop_orelse;
+                loop_body.reserve(al, x.n_body);
+                loop_orelse.reserve(al, x.n_orelse);
+                visit_region_body(x.m_body, x.n_body, loop_body);
+                if (failed()) return;
+                visit_region_body(x.m_orelse, x.n_orelse, loop_orelse);
+                if (failed()) return;
 
                 // Create the DoLoop with the processed body
-                ASR::stmt_t* do_loop_stmt = b.DoLoop(x.m_head.m_v, x.m_head.m_start, x.m_head.m_end,
-                    loop_body, x.m_head.m_increment);
+                ASR::stmt_t* do_loop_stmt = ASRUtils::STMT(ASR::make_DoLoop_t(al,
+                    x.base.base.loc, x.m_name, x.m_head,
+                    loop_body.p, loop_body.size(), loop_orelse.p, loop_orelse.size()));
                 nested_lowered_body.push_back(do_loop_stmt);
             }
         }
