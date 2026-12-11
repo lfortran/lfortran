@@ -840,8 +840,10 @@ class InvolvedSymbolsCollector:
         std::set<std::string> descriptor_arrays;
         // Arrays that may be non-contiguous but are passed by address and bounds
         std::set<std::string> contiguity_checked_arrays;
-        // Arrays listed in a private or firstprivate clause, with that clause
+        // Arrays listed in a private, firstprivate, or reduction clause, with that clause
         std::map<std::string, ASR::omp_clauseType> private_arrays;
+        // Original shared array pointers inside the outlined procedure for array reductions
+        std::map<std::string, ASR::expr_t*> reduction_original_arrays;
         // Derived-type variables that the region receives by address and refers
         // to (shared), or copies (private or firstprivate clause), see
         // create_thread_data_module_omp
@@ -2028,10 +2030,16 @@ class ParallelRegionVisitor :
                     ASR::OMPFirstPrivate_t* firstprivate_clause = ASR::down_cast<ASR::OMPFirstPrivate_t>(x.m_clauses[i]);
                     vars = firstprivate_clause->m_vars;
                     n_vars = firstprivate_clause->n_vars;
+                } else if (x.m_clauses[i]->type == ASR::omp_clauseType::OMPReduction) {
+                    ASR::OMPReduction_t* reduction_clause = ASR::down_cast<ASR::OMPReduction_t>(x.m_clauses[i]);
+                    vars = reduction_clause->m_vars;
+                    n_vars = reduction_clause->n_vars;
                 }
                 for (size_t j = 0; j < n_vars; j++) {
                     std::string var_name = ASRUtils::symbol_name(ASR::down_cast<ASR::Var_t>(vars[j])->m_v);
-                    c.private_clause_vars.insert(var_name);
+                    if (x.m_clauses[i]->type != ASR::omp_clauseType::OMPReduction) {
+                        c.private_clause_vars.insert(var_name);
+                    }
                     auto sym = c.symbols.find(var_name);
                     if (sym != c.symbols.end() && ASRUtils::is_array(sym->second.first)
                             && !is_program_pointer_array(current_scope, var_name)) {
@@ -2400,6 +2408,8 @@ class ParallelRegionVisitor :
                     std::vector<ASR::stmt_t*> allocate_copy = {b.Allocate(copy, dims.p, dims.n)};
                     if (private_array->second == ASR::omp_clauseType::OMPFirstPrivate) {
                         allocate_copy.push_back(b.Assignment(copy, original));
+                    } else if (private_array->second == ASR::omp_clauseType::OMPReduction) {
+                        c->reduction_original_arrays[it.first] = original;
                     }
                     ASR::expr_t* is_associated = ASRUtils::EXPR(ASR::make_PointerAssociated_t(al, loc,
                         original, nullptr, ASRUtils::TYPE(ASR::make_Logical_t(al, loc, 4)), nullptr));
@@ -2466,7 +2476,8 @@ class ParallelRegionVisitor :
                         dims.push_back(al, dim);
                     }
                     std::vector<ASR::stmt_t*> allocate_copy = {b.Allocate(copy, dims.p, dims.n)};
-                    if (private_array->second == ASR::omp_clauseType::OMPFirstPrivate) {
+                    if (private_array->second == ASR::omp_clauseType::OMPFirstPrivate
+                            || private_array->second == ASR::omp_clauseType::OMPReduction) {
                         ASR::symbol_t* declaration = involved_type_declaration(it.second.second);
                         if (failed()) return;
                         declaration = outline_type_declaration(declaration, current_scope);
@@ -2475,7 +2486,11 @@ class ParallelRegionVisitor :
                             ASR::intentType::Local, declaration,
                             ASR::abiType::BindC);
                         allocate_copy.push_back(b.CPtrToPointer(original_data, original, shape, lbounds_constructor));
-                        allocate_copy.push_back(b.Assignment(copy, original));
+                        if (private_array->second == ASR::omp_clauseType::OMPFirstPrivate) {
+                            allocate_copy.push_back(b.Assignment(copy, original));
+                        } else {
+                            c->reduction_original_arrays[it.first] = original;
+                        }
                     }
                     ASR::expr_t* is_allocated = ASRUtils::EXPR(ASR::make_PointerAssociated_t(al, loc,
                         original_data, nullptr, ASRUtils::TYPE(ASR::make_Logical_t(al, loc, 4)), nullptr));
@@ -2711,10 +2726,45 @@ class ParallelRegionVisitor :
             }
         }
 
+        // Wrap `inner_stmt` in nested DoLoops over every dimension of `bounds_array`
+        // (outermost loop = last dimension for column-major locality), guarded by
+        // `associated(bounds_array)` when `bounds_array` is a pointer.
+        ASR::stmt_t* wrap_array_reduction_loops(ASR::expr_t* bounds_array,
+                const std::vector<ASR::expr_t*>& indices, ASR::stmt_t* inner_stmt,
+                const LCompilers::Location &loc) {
+            ASRUtils::ASRBuilder b(al, loc);
+            ASR::stmt_t* stmt = inner_stmt;
+            for (size_t d = 0; d < indices.size(); d++) {
+                ASR::expr_t* lb = b.ArrayLBound(bounds_array, d + 1);
+                ASR::expr_t* ub = b.ArrayUBound(bounds_array, d + 1);
+                stmt = b.DoLoop(indices[d], lb, ub, {stmt}, nullptr);
+            }
+            if (ASRUtils::is_pointer(ASRUtils::expr_type(bounds_array))) {
+                ASR::expr_t* is_associated = ASRUtils::EXPR(ASR::make_PointerAssociated_t(al, loc,
+                    bounds_array, nullptr, ASRUtils::TYPE(ASR::make_Logical_t(al, loc, 4)), nullptr));
+                stmt = b.If(is_associated, {stmt}, {});
+            }
+            return stmt;
+        }
+
         // `target = <identity of op>`
         ASR::stmt_t* reduction_identity_assignment(ASR::reduction_opType op, ASR::expr_t* target, const LCompilers::Location &loc) {
             ASRUtils::ASRBuilder b(al, loc);
             ASR::ttype_t* red_type = ASRUtils::expr_type(target);
+            if (ASRUtils::is_array(red_type)) {
+                size_t n_dims = ASRUtils::extract_n_dims_from_ttype(red_type);
+                ASR::ttype_t* int_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
+                std::vector<ASR::expr_t*> indices;
+                indices.reserve(n_dims);
+                for (size_t d = 0; d < n_dims; d++) {
+                    indices.push_back(b.Variable(current_scope,
+                        current_scope->get_unique_name("omp_red_idx"), int_type,
+                        ASR::intentType::Local, nullptr, ASR::abiType::BindC));
+                }
+                ASR::expr_t* elem = b.ArrayItem_01(target, indices);
+                ASR::stmt_t* init_elem = reduction_identity_assignment(op, elem, loc);
+                return wrap_array_reduction_loops(target, indices, init_elem, loc);
+            }
             switch (op) {
                 case ASR::reduction_opType::ReduceAdd:
                 case ASR::reduction_opType::ReduceSub:
@@ -2723,16 +2773,28 @@ class ParallelRegionVisitor :
                     return b.Assignment(target, b.constant_t(1.0, red_type));
                 case ASR::reduction_opType::ReduceMAX:
                     if (ASRUtils::is_integer(*red_type)) {
-                        return b.Assignment(target, b.i_t(INT_MIN, red_type));
+                        int kind = ASRUtils::extract_kind_from_ttype_t(red_type);
+                        int64_t val = (kind == 8) ? std::numeric_limits<int64_t>::min()
+                            : static_cast<int64_t>(INT_MIN);
+                        return b.Assignment(target, b.i_t(val, red_type));
                     } else if (ASRUtils::is_real(*red_type)) {
-                        return b.Assignment(target, b.f_t(std::numeric_limits<double>::min(), red_type));
+                        int kind = ASRUtils::extract_kind_from_ttype_t(red_type);
+                        double val = (kind == 4) ? -static_cast<double>(std::numeric_limits<float>::max())
+                            : -std::numeric_limits<double>::max();
+                        return b.Assignment(target, b.f_t(val, red_type));
                     }
                     throw LCompilersException("Unsupported type for MAX reduction");
                 case ASR::reduction_opType::ReduceMIN:
                     if (ASRUtils::is_integer(*red_type)) {
-                        return b.Assignment(target, b.i_t(INT_MAX, red_type));
+                        int kind = ASRUtils::extract_kind_from_ttype_t(red_type);
+                        int64_t val = (kind == 8) ? std::numeric_limits<int64_t>::max()
+                            : static_cast<int64_t>(INT_MAX);
+                        return b.Assignment(target, b.i_t(val, red_type));
                     } else if (ASRUtils::is_real(*red_type)) {
-                        return b.Assignment(target, b.f_t(std::numeric_limits<double>::max(), red_type));
+                        int kind = ASRUtils::extract_kind_from_ttype_t(red_type);
+                        double val = (kind == 4) ? static_cast<double>(std::numeric_limits<float>::max())
+                            : std::numeric_limits<double>::max();
+                        return b.Assignment(target, b.f_t(val, red_type));
                     }
                     throw LCompilersException("Unsupported type for MIN reduction");
                 case ASR::reduction_opType::ReduceAND:
@@ -2749,6 +2811,21 @@ class ParallelRegionVisitor :
         // Combine a thread's partial result `value` into `target`
         ASR::stmt_t* reduction_combine(ASR::reduction_opType op, ASR::expr_t* target, ASR::expr_t* value, const LCompilers::Location &loc) {
             ASRUtils::ASRBuilder b(al, loc);
+            if (ASRUtils::is_array(ASRUtils::expr_type(value))) {
+                size_t n_dims = ASRUtils::extract_n_dims_from_ttype(ASRUtils::expr_type(value));
+                ASR::ttype_t* int_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
+                std::vector<ASR::expr_t*> indices;
+                indices.reserve(n_dims);
+                for (size_t d = 0; d < n_dims; d++) {
+                    indices.push_back(b.Variable(current_scope,
+                        current_scope->get_unique_name("omp_red_idx"), int_type,
+                        ASR::intentType::Local, nullptr, ASR::abiType::BindC));
+                }
+                ASR::expr_t* target_elem = b.ArrayItem_01(target, indices);
+                ASR::expr_t* value_elem = b.ArrayItem_01(value, indices);
+                ASR::stmt_t* combine_elem = reduction_combine(op, target_elem, value_elem, loc);
+                return wrap_array_reduction_loops(value, indices, combine_elem, loc);
+            }
             switch (op) {
                 case ASR::reduction_opType::ReduceAdd:
                     return b.Assignment(target, b.Add(target, value));
@@ -2782,7 +2859,9 @@ class ParallelRegionVisitor :
             for(size_t j=0; j<reduction_clauses.size(); j++) {
                 for (size_t i = 0; i < reduction_clauses[j]->n_vars; i++) {
                     ASR::expr_t* red = reduction_clauses[j]->m_vars[i];
-                    reduction_variables.push_back(ASRUtils::symbol_name(ASR::down_cast<ASR::Var_t>(red)->m_v));
+                    if (!ASRUtils::is_array(ASRUtils::expr_type(red))) {
+                        reduction_variables.push_back(ASRUtils::symbol_name(ASR::down_cast<ASR::Var_t>(red)->m_v));
+                    }
                     nested_lowered_body.push_back(reduction_identity_assignment(reduction_clauses[j]->m_operator, red, loc));
                 }
             }
@@ -2793,14 +2872,22 @@ class ParallelRegionVisitor :
             if (reduction_clauses.size() > 0) {
                 nested_lowered_body.push_back(ASRUtils::STMT(ASR::make_SubroutineCall_t(al, loc,
                     current_scope->get_symbol("gomp_atomic_start"), nullptr, nullptr, 0, nullptr, false)));
+                auto collector_it = involved_symbols_collector_map.find(current_scope);
                 for(size_t j=0; j<reduction_clauses.size(); j++) {
                     for (size_t i = 0; i < reduction_clauses[j]->n_vars; i++) {
-                    ASR::expr_t* red = reduction_clauses[j]->m_vars[i];
-                    std::string red_var_name = ASRUtils::symbol_name(ASR::down_cast<ASR::Var_t>(red)->m_v);
-                    ASR::symbol_t* red_sym = current_scope->get_symbol(std::string(ASRUtils::symbol_name(thread_data_sym_copy)) + "_" + red_var_name);
-                    ASR::expr_t* lhs = ASRUtils::EXPR(ASR::make_StructInstanceMember_t(al, loc, tdata_expr_copy, red_sym, ASRUtils::symbol_type(red_sym), nullptr));
-                    nested_lowered_body.push_back(reduction_combine(reduction_clauses[j]->m_operator, lhs, red, loc));
-                }
+                        ASR::expr_t* red = reduction_clauses[j]->m_vars[i];
+                        std::string red_var_name = ASRUtils::symbol_name(ASR::down_cast<ASR::Var_t>(red)->m_v);
+                        ASR::expr_t* lhs = nullptr;
+                        if (ASRUtils::is_array(ASRUtils::expr_type(red))
+                                && collector_it != involved_symbols_collector_map.end()
+                                && collector_it->second->reduction_original_arrays.count(red_var_name)) {
+                            lhs = collector_it->second->reduction_original_arrays[red_var_name];
+                        } else {
+                            ASR::symbol_t* red_sym = current_scope->get_symbol(std::string(ASRUtils::symbol_name(thread_data_sym_copy)) + "_" + red_var_name);
+                            lhs = ASRUtils::EXPR(ASR::make_StructInstanceMember_t(al, loc, tdata_expr_copy, red_sym, ASRUtils::symbol_type(red_sym), nullptr));
+                        }
+                        nested_lowered_body.push_back(reduction_combine(reduction_clauses[j]->m_operator, lhs, red, loc));
+                    }
                 }
                 nested_lowered_body.push_back(ASRUtils::STMT(ASR::make_SubroutineCall_t(al, loc,
                     current_scope->get_symbol("gomp_atomic_end"), nullptr, nullptr, 0, nullptr, false)));
@@ -3276,13 +3363,41 @@ class ParallelRegionVisitor :
             // pointer in the outlined function) or private to it.
             std::map<ASR::symbol_t*, ASR::expr_t*> private_copies;
             std::vector<ASR::stmt_t*> reduction_combines;
+            std::vector<ASR::expr_t*> reduction_array_copies;
             for (size_t j = 0; j < reduction_clauses.size(); j++) {
                 for (size_t i = 0; i < reduction_clauses[j]->n_vars; i++) {
                     std::string red_var_name = ASRUtils::symbol_name(ASR::down_cast<ASR::Var_t>(reduction_clauses[j]->m_vars[i])->m_v);
                     ASR::symbol_t* original_sym = current_scope->resolve_symbol(red_var_name);
                     LCOMPILERS_ASSERT(original_sym != nullptr);
-                    ASR::expr_t* private_copy = b.Variable(current_scope, current_scope->get_unique_name(red_var_name + "_reduction"),
-                        ASRUtils::type_get_past_pointer(ASRUtils::symbol_type(original_sym)), ASR::intentType::Local, nullptr, ASR::abiType::BindC);
+                    ASR::ttype_t* original_type = ASRUtils::symbol_type(original_sym);
+                    ASR::expr_t* private_copy = nullptr;
+                    if (ASRUtils::is_array(original_type)) {
+                        private_copy = b.Variable(current_scope, current_scope->get_unique_name(red_var_name + "_reduction"),
+                            descriptor_pointer_type(original_type), ASR::intentType::Local, nullptr, ASR::abiType::BindC);
+                        ASR::expr_t* original_var = b.Var(original_sym);
+                        size_t n_dims = ASRUtils::extract_n_dims_from_ttype(original_type);
+                        Vec<ASR::dimension_t> dims; dims.reserve(al, n_dims);
+                        ASR::ttype_t* int_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
+                        for (size_t d = 0; d < n_dims; d++) {
+                            ASR::dimension_t dim;
+                            dim.loc = loc;
+                            dim.m_start = b.ArrayLBound(original_var, d + 1);
+                            dim.m_length = b.ArraySize(original_var, b.i32(d + 1), int_type);
+                            dims.push_back(al, dim);
+                        }
+                        ASR::stmt_t* alloc_stmt = b.Allocate(private_copy, dims.p, dims.n);
+                        if (ASRUtils::is_pointer(original_type)) {
+                            ASR::expr_t* is_associated = ASRUtils::EXPR(ASR::make_PointerAssociated_t(al, loc,
+                                original_var, nullptr, ASRUtils::TYPE(ASR::make_Logical_t(al, loc, 4)), nullptr));
+                            nested_lowered_body.push_back(b.If(is_associated, {alloc_stmt}, {}));
+                        } else {
+                            nested_lowered_body.push_back(alloc_stmt);
+                        }
+                        reduction_array_copies.push_back(private_copy);
+                    } else {
+                        private_copy = b.Variable(current_scope, current_scope->get_unique_name(red_var_name + "_reduction"),
+                            ASRUtils::type_get_past_pointer(original_type), ASR::intentType::Local, nullptr, ASR::abiType::BindC);
+                    }
                     private_copies[original_sym] = private_copy;
                     nested_lowered_body.push_back(reduction_identity_assignment(reduction_clauses[j]->m_operator, private_copy, loc));
                     reduction_combines.push_back(reduction_combine(reduction_clauses[j]->m_operator, b.Var(original_sym), private_copy, loc));
@@ -3327,6 +3442,11 @@ class ParallelRegionVisitor :
                 }
                 nested_lowered_body.push_back(ASRUtils::STMT(ASR::make_SubroutineCall_t(al, loc,
                     current_scope->get_symbol("gomp_atomic_end"), nullptr, nullptr, 0, nullptr, false)));
+            }
+            for (ASR::expr_t* array_copy : reduction_array_copies) {
+                ASR::expr_t* is_associated = ASRUtils::EXPR(ASR::make_PointerAssociated_t(al, loc,
+                    array_copy, nullptr, ASRUtils::TYPE(ASR::make_Logical_t(al, loc, 4)), nullptr));
+                nested_lowered_body.push_back(b.If(is_associated, {b.Deallocate(array_copy)}, {}));
             }
 
             if (is_scheduled_loop) {
