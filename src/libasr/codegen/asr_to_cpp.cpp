@@ -2038,7 +2038,7 @@ static inline std::string::size_type _lfortran_cpp_str_len(int64_t n)
     // resize(n, ' '). Fortran treats negative lengths as 0 (F2018 7.4.4.1),
     // whereas std::string's unsigned size_type would wrap and throw.
     std::string format_string_length(ASR::expr_t *len_expr) {
-        int64_t const_len;
+        int64_t const_len = 0;
         ASR::expr_t *len_val = ASRUtils::expr_value(len_expr);
         if (len_val && ASRUtils::extract_value(len_val, const_len)) {
             if (const_len < 0) const_len = 0;
