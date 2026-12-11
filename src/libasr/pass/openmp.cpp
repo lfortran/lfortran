@@ -15,6 +15,23 @@
 
 namespace LCompilers {
 
+static bool is_block_scope(const SymbolTable* scope) {
+    if (scope == nullptr || scope->asr_owner == nullptr ||
+            !ASR::is_a<ASR::symbol_t>(*scope->asr_owner)) {
+        return false;
+    }
+    ASR::symbol_t* owner = ASR::down_cast<ASR::symbol_t>(scope->asr_owner);
+    return ASR::is_a<ASR::Block_t>(*owner) ||
+           ASR::is_a<ASR::AssociateBlock_t>(*owner);
+}
+
+static SymbolTable* enclosing_non_block_scope(SymbolTable* scope) {
+    while (is_block_scope(scope) && scope->parent != nullptr) {
+        scope = scope->parent;
+    }
+    return scope;
+}
+
 
 class ReplaceArrayPhysicalCast: public ASR::BaseExprReplacer<ReplaceArrayPhysicalCast> {
     private:
@@ -126,8 +143,12 @@ class ArrayVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayVisitor> {
             replacer.replace_expr(*current_expr);
         }
 
-        // A BLOCK's statements live in the Block symbol, not in the body.
+        // A BLOCK or ASSOCIATE's statements live in the block symbol, not in the body.
         void visit_BlockCall(const ASR::BlockCall_t &x) {
+            visit_symbol(*x.m_m);
+        }
+
+        void visit_AssociateBlockCall(const ASR::AssociateBlockCall_t &x) {
             visit_symbol(*x.m_m);
         }
 
@@ -619,12 +640,7 @@ class DoConcurrentStatementVisitor : public ASR::CallReplacerOnExpressionsVisito
             al(al_), copies(copies_), replacer(al_, copies_),
             outermost_scope(current_scope_) {
             current_scope = current_scope_;
-            while (outermost_scope->asr_owner != nullptr &&
-                    ASR::is_a<ASR::symbol_t>(*outermost_scope->asr_owner) &&
-                    ASR::is_a<ASR::Block_t>(*ASR::down_cast<ASR::symbol_t>(
-                        outermost_scope->asr_owner))) {
-                outermost_scope = outermost_scope->parent;
-            }
+            outermost_scope = enclosing_non_block_scope(outermost_scope);
         }
 
     void visit_stmt(const ASR::stmt_t &x) {
@@ -1107,6 +1123,13 @@ class InvolvedSymbolsCollector:
             block_scopes.erase(block->m_symtab);
         }
 
+        void visit_AssociateBlockCall(const ASR::AssociateBlockCall_t &x) {
+            ASR::AssociateBlock_t* block = ASR::down_cast<ASR::AssociateBlock_t>(x.m_m);
+            block_scopes.insert(block->m_symtab);
+            ASRUtils::BlockBodyWalkVisitor<InvolvedSymbolsCollector>::visit_AssociateBlockCall(x);
+            block_scopes.erase(block->m_symtab);
+        }
+
         // Records `sym` if it is a named constant, see `named_constants`.
         bool add_named_constant(ASR::symbol_t* sym) {
             ASR::symbol_t* target = ASRUtils::symbol_get_past_external(sym);
@@ -1533,6 +1556,9 @@ class ParallelRegionVisitor :
                 return;
             }
             bool remove_original_statement_copy = remove_original_statement;
+            ASR::stmt_t **saved_m_body = current_m_body;
+            size_t saved_n_body = current_n_body;
+            int saved_stmt_index = current_stmt_index;
             Vec<ASR::stmt_t*> body;
             body.reserve(al, n_body);
             current_m_body = m_body;
@@ -1545,7 +1571,13 @@ class ParallelRegionVisitor :
                 pass_result_allocatable.reserve(al, 1);
                 remove_original_statement = false;
                 visit_stmt(*m_body[i]);
-                if (failed()) return;
+                if (failed()) {
+                    current_m_body = saved_m_body;
+                    current_n_body = saved_n_body;
+                    current_stmt_index = saved_stmt_index;
+                    remove_original_statement = remove_original_statement_copy;
+                    return;
+                }
                 for (size_t j=0; j < pass_result.size(); j++) {
                     body.push_back(al, pass_result[j]);
                 }
@@ -1558,8 +1590,9 @@ class ParallelRegionVisitor :
             }
             m_body = body.p;
             n_body = body.size();
-            current_m_body = nullptr;
-            current_n_body = 0;
+            current_m_body = saved_m_body;
+            current_n_body = saved_n_body;
+            current_stmt_index = saved_stmt_index;
             pass_result.n = 0;
             pass_result_allocatable.n = 0;
             remove_original_statement = remove_original_statement_copy;
@@ -1777,18 +1810,17 @@ class ParallelRegionVisitor :
 
         ASR::symbol_t* create_interface_lcompilers_function(ASR::Function_t* func) {
             ASRUtils::ASRBuilder b(al, func->base.base.loc);
-            SymbolTable* current_scope_copy = current_scope;
-            current_scope = al.make_new<SymbolTable>(current_scope);
-            ASR::expr_t* data_expr = b.Variable(current_scope, "__lcompilers_omp_data", ASRUtils::TYPE(ASR::make_CPtr_t(al, func->base.base.loc, ASR::cptr_kindType::CPtrUnspecified)), ASR::intentType::Unspecified, nullptr, ASR::abiType::BindC, true);
+            SymbolTable* target_scope = enclosing_non_block_scope(current_scope);
+            SymbolTable* interface_scope = al.make_new<SymbolTable>(target_scope);
+            ASR::expr_t* data_expr = b.Variable(interface_scope, "__lcompilers_omp_data", ASRUtils::TYPE(ASR::make_CPtr_t(al, func->base.base.loc, ASR::cptr_kindType::CPtrUnspecified)), ASR::intentType::Unspecified, nullptr, ASR::abiType::BindC, true);
             Vec<ASR::expr_t*> args; args.reserve(al, 1);
             args.push_back(al, data_expr);
             ASR::symbol_t* interface_function = ASR::down_cast<ASR::symbol_t>(ASRUtils::make_Function_t_util(al, func->base.base.loc,
-                    current_scope, func->m_name, func->m_dependencies, func->n_dependencies,
+                    interface_scope, func->m_name, func->m_dependencies, func->n_dependencies,
                     args.p, args.n, nullptr, 0, nullptr, ASR::abiType::BindC, ASR::accessType::Public,
                     ASR::deftypeType::Interface, nullptr, false, false, false, false, false, nullptr, 0,
                     false, false, false, nullptr));
-            current_scope->parent->add_symbol(ASRUtils::symbol_name(interface_function), interface_function);
-            current_scope = current_scope_copy;
+            target_scope->add_symbol(ASRUtils::symbol_name(interface_function), interface_function);
             return interface_function;
         }
 
@@ -1982,6 +2014,18 @@ class ParallelRegionVisitor :
                         apcv.visit_stmt(*prog->m_body[i]);
                         v.visit_stmt(*prog->m_body[i]);
                     }
+                } else if (ASR::is_a<ASR::Block_t>(*sym)) {
+                    ASR::Block_t* block = ASR::down_cast<ASR::Block_t>(sym);
+                    ArrayVisitor v(al, block->m_symtab, array_variables);
+                    for (size_t i = 0; i < block->n_body; i++) {
+                        v.visit_stmt(*block->m_body[i]);
+                    }
+                } else if (ASR::is_a<ASR::AssociateBlock_t>(*sym)) {
+                    ASR::AssociateBlock_t* block = ASR::down_cast<ASR::AssociateBlock_t>(sym);
+                    ArrayVisitor v(al, block->m_symtab, array_variables);
+                    for (size_t i = 0; i < block->n_body; i++) {
+                        v.visit_stmt(*block->m_body[i]);
+                    }
                 }
             } else {
                 LCOMPILERS_ASSERT(false);
@@ -2044,6 +2088,17 @@ class ParallelRegionVisitor :
         void visit_BlockCall(const ASR::BlockCall_t &x) {
             if (failed()) return;
             ASR::Block_t* block = ASR::down_cast<ASR::Block_t>(x.m_m);
+            SymbolTable* saved_scope = current_scope;
+            current_scope = block->m_symtab;
+            transform_stmts(block->m_body, block->n_body);
+            current_scope = saved_scope;
+        }
+
+        void visit_AssociateBlock(const ASR::AssociateBlock_t & /*x*/) {}
+
+        void visit_AssociateBlockCall(const ASR::AssociateBlockCall_t &x) {
+            if (failed()) return;
+            ASR::AssociateBlock_t* block = ASR::down_cast<ASR::AssociateBlock_t>(x.m_m);
             SymbolTable* saved_scope = current_scope;
             current_scope = block->m_symtab;
             transform_stmts(block->m_body, block->n_body);
@@ -4506,10 +4561,7 @@ class ParallelRegionVisitor :
                     bool shared = false;
                     SymbolTable* region_scope = current_scope;
                     bool block_local = false;
-                    while (region_scope->asr_owner != nullptr &&
-                            ASR::is_a<ASR::symbol_t>(*region_scope->asr_owner) &&
-                            ASR::is_a<ASR::Block_t>(*ASR::down_cast<ASR::symbol_t>(
-                                region_scope->asr_owner))) {
+                    while (is_block_scope(region_scope)) {
                         if (ASRUtils::symbol_parent_symtab(sym) == region_scope) {
                             block_local = true;
                         }
@@ -4535,7 +4587,8 @@ class ParallelRegionVisitor :
                     // main program runs on one thread, except in a parallel
                     // region, which was outlined into a function.
                     ASR::symbol_t* owner = ASRUtils::get_asr_owner(target);
-                    while (owner != nullptr && ASR::is_a<ASR::Block_t>(*owner)) {
+                    while (owner != nullptr && (ASR::is_a<ASR::Block_t>(*owner) ||
+                            ASR::is_a<ASR::AssociateBlock_t>(*owner))) {
                         owner = ASRUtils::get_asr_owner(owner);
                     }
                     ASR::storage_typeType storage
