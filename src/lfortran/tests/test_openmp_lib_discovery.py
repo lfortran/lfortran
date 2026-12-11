@@ -88,8 +88,11 @@ def find_libomp_dir():
 def base_env():
     env = os.environ.copy()
     env.pop("LFORTRAN_OPENMP_LIB_DIR", None)
-    env.pop("LFORTRAN_LINKER", None)
-    env.pop("LFORTRAN_LINKER_PATH", None)
+    # Keep LFORTRAN_LINKER and LFORTRAN_LINKER_PATH: they configure the
+    # platform's linker driver (on macOS, /usr/bin so that Apple's clang
+    # matches the SDK linker; with LLVM 7 and 8 on Linux, gcc, because the
+    # environment's clang cannot find the C runtime). The discovered libomp
+    # directory must work with whichever driver links.
     return env
 
 
