@@ -3701,7 +3701,10 @@ void process_overloaded_assignment_function(ASR::symbol_t* proc, ASR::expr_t* ta
 
 ASR::symbol_t* resolve_struct_assign_symbol(ASR::Struct_t* s) {
     while (s != nullptr) {
-        ASR::symbol_t* result = s->m_symtab->resolve_symbol("~assign");
+        // Look only in the type's own symbol table; `resolve_symbol` would walk
+        // out into the enclosing module and pick up an interface-block
+        // `assignment(=)` that is not bound to the type.
+        ASR::symbol_t* result = s->m_symtab->get_symbol("~assign");
         if (result != nullptr) {
             return result;
         }
@@ -4027,27 +4030,10 @@ bool use_overloaded_assignment(ASR::expr_t* target, ASR::expr_t* value,
     if (is_intrinsic_assignment(target_type, value_type)) {
         return false;
     }
-    ASR::symbol_t* sym = generic != nullptr ? generic
-        : curr_scope->resolve_symbol("~assign");
-    ASR::expr_t* expr_dt = nullptr;
-    if (!sym) {
-        // extract_type peels array/pointer/allocatable so both scalar and
-        // array-of-struct assignments share one lookup path.
-        ASR::ttype_t* target_elem = ASRUtils::extract_type(target_type);
-        ASR::ttype_t* value_elem = ASRUtils::extract_type(value_type);
-        if (ASR::is_a<ASR::StructType_t>(*target_elem)) {
-            sym = resolve_struct_assign_symbol(target);
-            if (sym) {
-                expr_dt = target;
-            }
-        } else if (ASR::is_a<ASR::StructType_t>(*value_elem)) {
-            sym = resolve_struct_assign_symbol(value);
-            if (sym) {
-                expr_dt = value;
-            }
+    auto try_generic = [&](ASR::symbol_t* sym, ASR::expr_t* expr_dt) {
+        if (!sym || found) {
+            return;
         }
-    }
-    if (sym) {
         ASR::symbol_t* orig_sym = ASRUtils::symbol_get_past_external(sym);
         ASR::CustomOperator_t* gen_proc = ASR::down_cast<ASR::CustomOperator_t>(orig_sym);
         // Non-elemental specifics take precedence over elemental ones.
@@ -4112,14 +4098,33 @@ bool use_overloaded_assignment(ASR::expr_t* target, ASR::expr_t* value,
                 }
             }
         }
-        // F2023 15.5.5.2p4: an assignment that matches no specific of the
-        // defined assignment is resolved with the host's defined assignment.
-        ASR::symbol_t* host_sym = !found ? host_generic(sym, "~assign", false)
-            : nullptr;
-        if (host_sym != nullptr) {
-            return use_overloaded_assignment(target, value, curr_scope, asr, al,
-                loc, current_function_dependencies, current_module_dependencies,
-                err, host_sym);
+    };
+
+    ASR::symbol_t* scope_sym = generic != nullptr ? generic
+        : curr_scope->resolve_symbol("~assign");
+    while (scope_sym != nullptr && !found) {
+        try_generic(scope_sym, nullptr);
+        if (!found) {
+            // F2023 15.5.5.2p4: an assignment that matches no specific of the
+            // defined assignment is resolved with the host's defined assignment.
+            scope_sym = host_generic(scope_sym, "~assign", false);
+        }
+    }
+    if (!found && generic == nullptr) {
+        // extract_type peels array/pointer/allocatable so both scalar and
+        // array-of-struct assignments share one lookup path.
+        ASR::ttype_t* target_elem = ASRUtils::extract_type(target_type);
+        ASR::ttype_t* value_elem = ASRUtils::extract_type(value_type);
+        ASR::symbol_t* target_assign = nullptr;
+        if (ASR::is_a<ASR::StructType_t>(*target_elem)) {
+            target_assign = resolve_struct_assign_symbol(target);
+            try_generic(target_assign, target);
+        }
+        if (!found && ASR::is_a<ASR::StructType_t>(*value_elem)) {
+            ASR::symbol_t* value_assign = resolve_struct_assign_symbol(value);
+            if (value_assign != target_assign) {
+                try_generic(value_assign, value);
+            }
         }
     }
     return found;

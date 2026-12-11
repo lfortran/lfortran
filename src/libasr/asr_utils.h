@@ -172,10 +172,10 @@ void set_null_context_from_variable(Allocator& al, const Location& loc,
 ASR::symbol_t* resolve_struct_assign_symbol(ASR::Struct_t* s);
 ASR::symbol_t* resolve_struct_assign_symbol(ASR::expr_t* expression);
 
-// The procedure that an assignment of `s` to `s` is defined by, or nullptr
-// when there is none. `resolve_struct_assign_symbol` alone is not enough: it
-// answers with any `~assign` visible from the type, whose procedures may all
-// take other types, so the procedures are matched against `s` here.
+// The type-bound procedure that an assignment of `s` to `s` is defined by, or
+// nullptr when there is none. `resolve_struct_assign_symbol` alone is not
+// enough: the type's `~assign` procedures may all take other types, so the
+// procedures are matched against `s` here.
 ASR::symbol_t* resolve_struct_defined_assignment_proc(ASR::Struct_t* s);
 
 // An intrinsic assignment whose variable is of derived type does more than
