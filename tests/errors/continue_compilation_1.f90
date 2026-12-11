@@ -5881,3 +5881,32 @@ type(cc1_pit_t), pointer :: cc1_pit_q3(:) => cc1_pit_g([1,2])  ! {Error} the poi
 type(cc1_pit_t), pointer :: cc1_pit_q4 => cc1_pit_g(1:2)  ! {Error} rank mismatch in pointer initialization of `cc1_pit_q4`
 type(cc1_pit_t), pointer :: cc1_pit_q5 => cc1_pit_gu(2)  ! {Error} type mismatch in pointer initialization of `cc1_pit_q5`
 end module cc1_pointer_init_target
+
+subroutine cc1_change_team_branches()
+    use iso_fortran_env, only: team_type
+    implicit none
+    type(team_type) :: t
+    integer :: i
+    form team (1, t)
+    change team (t)
+        return  ! {Error} `return` statement is not allowed in a `change team` construct
+    end team
+    cc1_ct_outer: do i = 1, 2
+        change team (t)
+            exit cc1_ct_outer  ! {Error} `exit` from a construct outside of a `change team` construct is not allowed
+        end team
+    end do cc1_ct_outer
+    do i = 1, 2
+        change team (t)
+            cycle  ! {Error} `cycle` of a loop outside of a `change team` construct is not allowed
+        end team
+    end do
+    change team (t)
+        go to 10  ! {Error} branch to label 10 outside of a `change team` construct is not allowed
+    end team
+10  continue
+    go to 30  ! {Error} branch to label 30 enters a CHANGE TEAM construct from outside it
+    change team (t)
+30      continue
+    end team
+end subroutine cc1_change_team_branches

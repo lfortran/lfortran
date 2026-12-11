@@ -11,9 +11,10 @@ namespace LCompilers::ASRUtils {
 
 // Walks the statements of a procedure body keeping `enclosing`, the
 // constructs that contain the statement being visited, outermost first: the
-// BLOCK and ASSOCIATE constructs (BlockCall, AssociateBlockCall) and the
-// loops (DoLoop, DoConcurrentLoop, WhileLoop), each identified by its
-// statement. A branch may leave these constructs, but not enter them.
+// BLOCK, ASSOCIATE and CHANGE TEAM constructs (BlockCall,
+// AssociateBlockCall, ChangeTeam) and the loops (DoLoop, DoConcurrentLoop,
+// WhileLoop), each identified by its statement. A branch may leave these
+// constructs, but not enter them.
 template <class Derived>
 class ConstructNestingVisitor : public ASR::BaseWalkVisitor<Derived> {
 private:
@@ -31,6 +32,10 @@ public:
         ASR::AssociateBlock_t* block = ASR::down_cast<ASR::AssociateBlock_t>(
             x.m_m);
         visit_construct(&x.base, block->m_body, block->n_body);
+    }
+
+    void visit_ChangeTeam(const ASR::ChangeTeam_t &x) {
+        visit_construct(&x.base, x.m_body, x.n_body);
     }
 
     void visit_DoLoop(const ASR::DoLoop_t &x) {

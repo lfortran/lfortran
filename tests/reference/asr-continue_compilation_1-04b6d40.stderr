@@ -7019,6 +7019,30 @@ semantic error: an array section with a vector subscript is not definable, so it
 5855 |         call cc1_dpc_real_inout(z(idx)%re)  ! {Error} an array section with a vector subscript is not definable, so it cannot be the actual argument of the intent(inout) dummy argument 'v'
      |                                 ^^^^^^^^^ 
 
+semantic error: `return` statement is not allowed in a `change team` construct
+    --> tests/errors/continue_compilation_1.f90:5892:9
+     |
+5892 |         return  ! {Error} `return` statement is not allowed in a `change team` construct
+     |         ^^^^^^ 
+
+semantic error: `exit` from a construct outside of a `change team` construct is not allowed
+    --> tests/errors/continue_compilation_1.f90:5896:13
+     |
+5896 |             exit cc1_ct_outer  ! {Error} `exit` from a construct outside of a `change team` construct is not allowed
+     |             ^^^^^^^^^^^^^^^^^ 
+
+semantic error: `cycle` of a loop outside of a `change team` construct is not allowed
+    --> tests/errors/continue_compilation_1.f90:5901:13
+     |
+5901 |             cycle  ! {Error} `cycle` of a loop outside of a `change team` construct is not allowed
+     |             ^^^^^ 
+
+semantic error: branch to label 10 outside of a `change team` construct is not allowed
+    --> tests/errors/continue_compilation_1.f90:5905:9
+     |
+5905 |         go to 10  ! {Error} branch to label 10 outside of a `change team` construct is not allowed
+     |         ^^^^^^^^ 
+
 semantic error: branch to label 20 enters a DO loop from outside it
     --> tests/errors/continue_compilation_1.f90:4024:9
      |
@@ -7044,3 +7068,16 @@ semantic error: branch to label 30 enters a BLOCK construct from outside it
      |
 4033 |            end block
      | ...~~~~~~~~~~~~~~~~~ label 30 is inside this BLOCK construct
+
+semantic error: branch to label 30 enters a CHANGE TEAM construct from outside it
+    --> tests/errors/continue_compilation_1.f90:5908:5
+     |
+5908 |     go to 30  ! {Error} branch to label 30 enters a CHANGE TEAM construct from outside it
+     |     ^^^^^^^^ 
+     |
+5909 |        change team (t)
+     |        ~~~~~~~~~~~~~~~...
+...
+     |
+5911 |        end team
+     | ...~~~~~~~~~~~~ label 30 is inside this CHANGE TEAM construct
