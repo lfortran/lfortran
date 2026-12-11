@@ -78,6 +78,11 @@ public:
 
     std::map<std::string, std::map<std::string,
              std::map<size_t, std::string>>> eltypedims2arraytype;
+    // Whether the generated code compares character strings (see
+    // visit_StringCompare)
+    bool is_string_compare_present = false;
+    // Whether the generated code clamps dynamic character lengths to >= 0
+    bool is_string_len_clamp_present = false;
 
     struct LoweredSectionDim {
         bool is_slice;
@@ -446,6 +451,24 @@ public:
                 extract_dimensions(v.m_type)
                 dims = convert_dims(n_dims, m_dims, size);
                 sub = format_type(dims, "std::string", v.m_name, use_ref, dummy);
+                ASR::String_t *str_type = ASR::is_a<ASR::String_t>(*v.m_type)
+                    ? ASR::down_cast<ASR::String_t>(v.m_type) : nullptr;
+                ASR::symbol_t *owner = (v.m_parent_symtab && v.m_parent_symtab->asr_owner &&
+                    ASR::is_a<ASR::symbol_t>(*v.m_parent_symtab->asr_owner))
+                    ? ASR::down_cast<ASR::symbol_t>(v.m_parent_symtab->asr_owner)
+                    : nullptr;
+                if (str_type && str_type->m_len && !dummy &&
+                        !v.m_symbolic_value && !v.m_value &&
+                        str_type->m_len_kind == ASR::string_length_kindType::ExpressionLength &&
+                        owner &&
+                        (ASR::is_a<ASR::Function_t>(*owner) ||
+                         ASR::is_a<ASR::Program_t>(*owner) ||
+                         ASR::is_a<ASR::Block_t>(*owner) ||
+                         ASR::is_a<ASR::Module_t>(*owner))) {
+                    // A fixed-length variable has its length (blanks) before
+                    // its first assignment, e.g. as a len=* actual argument
+                    sub += " = std::string(" + format_string_length(str_type->m_len) + ", ' ')";
+                }
             } else if (ASR::is_a<ASR::StructType_t>(*v.m_type)) {
                 std::string der_type_name = ASRUtils::symbol_name(v.m_type_declaration);
                 std::string encoded_type_name = "x" + der_type_name;
@@ -468,6 +491,24 @@ public:
             if (!is_array && dims.size() == 0 && v.m_symbolic_value) {
                 this->visit_expr(*v.m_symbolic_value);
                 std::string init = src;
+                int64_t fixed_len;
+                if (ASR::is_a<ASR::String_t>(*v.m_type) &&
+                        ASRUtils::extract_value(ASR::down_cast<ASR::String_t>(
+                            v.m_type)->m_len, fixed_len)) {
+                    if (fixed_len < 0) fixed_len = 0;
+                    // Blank-pad or truncate the initial value to the length
+                    ASR::expr_t *init_value = ASRUtils::expr_value(v.m_symbolic_value);
+                    if (init_value && ASR::is_a<ASR::StringConstant_t>(*init_value)) {
+                        std::string padded = ASR::down_cast<ASR::StringConstant_t>(
+                            init_value)->m_s;
+                        padded.resize(fixed_len, ' ');
+                        init = "\"" + str_escape_c(padded) + "\"";
+                    } else {
+                        std::string len = std::to_string(fixed_len);
+                        init = "(std::string(" + init + ") + std::string(" + len
+                            + ", ' ')).substr(0, " + len + ")";
+                    }
+                }
                 sub += "=" + init;
             }
         }
@@ -477,6 +518,8 @@ public:
 
     void visit_TranslationUnit(const ASR::TranslationUnit_t &x) {
         global_scope = x.m_symtab;
+        is_string_compare_present = false;
+        is_string_len_clamp_present = false;
         // All loose statements must be converted to a function, so the items
         // must be empty:
         LCOMPILERS_ASSERT(x.n_items == 0);
@@ -585,6 +628,42 @@ Kokkos::View<T*> from_std_vector(const std::vector<T> &v)
             }
         }
 
+        if (is_string_compare_present) {
+            head +=
+R"(// Fortran character comparison: the shorter operand is blank-padded
+static inline int _lfortran_cpp_str_compare(const std::string &a,
+                                            const std::string &b)
+{
+    const std::string::size_type n = a.size() < b.size() ? a.size() : b.size();
+    int cmp = a.compare(0, n, b, 0, n);
+    if (cmp != 0) {
+        return cmp;
+    }
+    for (std::string::size_type i = n; i < a.size(); i++) {
+        if (a[i] != ' ') {
+            return static_cast<unsigned char>(a[i]) - static_cast<unsigned char>(' ');
+        }
+    }
+    for (std::string::size_type i = n; i < b.size(); i++) {
+        if (b[i] != ' ') {
+            return static_cast<unsigned char>(' ') - static_cast<unsigned char>(b[i]);
+        }
+    }
+    return 0;
+}
+
+)";
+        }
+        if (is_string_len_clamp_present) {
+            head +=
+R"(// Fortran treats a negative character length as 0 (F2018 7.4.4.1)
+static inline std::string::size_type _lfortran_cpp_str_len(int64_t n)
+{
+    return n > 0 ? static_cast<std::string::size_type>(n) : 0;
+}
+
+)";
+        }
         src = get_final_combined_src(head, unit_src);
         current_scope = current_scope_copy;
     }
@@ -1656,7 +1735,41 @@ Kokkos::View<T*> from_std_vector(const std::vector<T> &v)
                 "array is not supported by the C++ backend yet",
                 x.base.base.loc);
         }
-        BaseCCPPVisitor<ASRToCPPVisitor>::visit_Assignment(x);
+        // Fortran blank-pads or truncates a value assigned to a fixed-length
+        // character variable to the variable's length; std::string takes the
+        // length of the value, so restore the variable's length afterwards.
+        ASR::ttype_t *target_type = ASRUtils::expr_type(x.m_target);
+        ASR::String_t *str_type = nullptr;
+        if (ASR::is_a<ASR::String_t>(*target_type) &&
+                (ASR::is_a<ASR::Var_t>(*x.m_target) ||
+                 ASR::is_a<ASR::StructInstanceMember_t>(*x.m_target))) {
+            str_type = ASR::down_cast<ASR::String_t>(target_type);
+        }
+        bool expression_length = str_type && str_type->m_len &&
+            str_type->m_len_kind == ASR::string_length_kindType::ExpressionLength;
+        bool assumed_length = str_type &&
+            str_type->m_len_kind == ASR::string_length_kindType::AssumedLength;
+        if (!expression_length && !assumed_length) {
+            BaseCCPPVisitor<ASRToCPPVisitor>::visit_Assignment(x);
+            return;
+        }
+        std::string indent(indentation_level*indentation_spaces, ' ');
+        this->visit_expr(*x.m_target);
+        std::string target = std::move(src);
+        if (expression_length) {
+            std::string len = format_string_length(str_type->m_len);
+            BaseCCPPVisitor<ASRToCPPVisitor>::visit_Assignment(x);
+            src += indent + target + ".resize(" + len + ", ' ');\n";
+        } else {
+            // A len=* dummy argument keeps the length of its actual argument
+            std::string inner_indent = indent + std::string(indentation_spaces, ' ');
+            indentation_level += 1;
+            BaseCCPPVisitor<ASRToCPPVisitor>::visit_Assignment(x);
+            indentation_level -= 1;
+            src = indent + "{\n" + inner_indent + "const std::string::size_type _lfortran_len = "
+                + target + ".length();\n" + src + inner_indent + target
+                + ".resize(_lfortran_len, ' ');\n" + indent + "}\n";
+        }
     }
 
     // The C++ type of the elements of the array value of type `type`, and
@@ -1863,27 +1976,78 @@ Kokkos::View<T*> from_std_vector(const std::vector<T> &v)
         last_expr_precedence = 2;
     }
 
-    void visit_StringConcat(const ASR::StringConcat_t &x) {
-        this->visit_expr(*x.m_left);
+    void emit_string_concat(ASR::expr_t *left_expr, ASR::expr_t *right_expr) {
+        // Wrapping each operand in std::string(...) both selects the
+        // std::string operator+ and parenthesizes operands of any precedence.
+        this->visit_expr(*left_expr);
         std::string left = std::move(src);
-        int left_precedence = last_expr_precedence;
-        this->visit_expr(*x.m_right);
+        this->visit_expr(*right_expr);
         std::string right = std::move(src);
-        int right_precedence = last_expr_precedence;
+        src = "std::string(" + left + ") + std::string(" + right + ")";
         last_expr_precedence = 6;
-        if (left_precedence <= last_expr_precedence) {
-            src += "std::string(" + left + ")";
-        } else {
-            src += left;
-        }
-        src += " + "; // handle only concatenation for now
-        if (right_precedence <= last_expr_precedence) {
-            src += "std::string(" + right + ")";
-        } else {
-            src += right;
-        }
     }
 
+    void visit_StringConcat(const ASR::StringConcat_t &x) {
+        emit_string_concat(x.m_left, x.m_right);
+    }
+
+    void visit_IntrinsicElementalFunction(const ASR::IntrinsicElementalFunction_t &x) {
+        if (x.m_intrinsic_id == static_cast<int64_t>(
+                ASRUtils::IntrinsicElementalFunctions::StringConcat)) {
+            if (compiler_options.po.fast && x.m_value != nullptr) {
+                this->visit_expr(*x.m_value);
+                return;
+            }
+            LCOMPILERS_ASSERT(x.n_args == 2);
+            emit_string_concat(x.m_args[0], x.m_args[1]);
+            return;
+        }
+        BaseCCPPVisitor<ASRToCPPVisitor>::visit_IntrinsicElementalFunction(x);
+    }
+
+    // Fortran compares character strings as if the shorter one were
+    // blank-padded to the length of the longer one, which std::string's
+    // comparison operators do not do.
+    void visit_StringCompare(const ASR::StringCompare_t &x) {
+        if (compiler_options.po.fast && x.m_value != nullptr) {
+            this->visit_expr(*x.m_value);
+            return;
+        }
+        this->visit_expr(*x.m_left);
+        std::string left = std::move(src);
+        this->visit_expr(*x.m_right);
+        std::string right = std::move(src);
+        is_string_compare_present = true;
+        src = "_lfortran_cpp_str_compare(" + left + ", " + right + ")"
+            + ASRUtils::cmpop_to_str(x.m_op) + "0";
+        last_expr_precedence = (x.m_op == ASR::cmpopType::Eq ||
+            x.m_op == ASR::cmpopType::NotEq) ? 10 : 9;
+    }
+
+    // A character selector is compared like a StringCompare
+    std::string select_case_compare(const std::string &lhs, const std::string &op,
+            const std::string &rhs, ASR::ttype_t* t) {
+        if (ASRUtils::is_character(*t)) {
+            is_string_compare_present = true;
+            return "_lfortran_cpp_str_compare(" + lhs + ", " + rhs + ") " + op + " 0";
+        }
+        return BaseCCPPVisitor<ASRToCPPVisitor>::select_case_compare(lhs, op, rhs, t);
+    }
+
+    // Format a Fortran character length expression for std::string(n, ' ') /
+    // resize(n, ' '). Fortran treats negative lengths as 0 (F2018 7.4.4.1),
+    // whereas std::string's unsigned size_type would wrap and throw.
+    std::string format_string_length(ASR::expr_t *len_expr) {
+        int64_t const_len;
+        ASR::expr_t *len_val = ASRUtils::expr_value(len_expr);
+        if (len_val && ASRUtils::extract_value(len_val, const_len)) {
+            if (const_len < 0) const_len = 0;
+            return std::to_string(const_len);
+        }
+        this->visit_expr(*len_expr);
+        is_string_len_clamp_present = true;
+        return "_lfortran_cpp_str_len(" + src + ")";
+    }
     void visit_StringItem(const ASR::StringItem_t& x) {
         this->visit_expr(*x.m_idx);
         std::string idx = std::move(src);
@@ -1896,8 +2060,11 @@ Kokkos::View<T*> from_std_vector(const std::vector<T> &v)
         this->visit_expr(*x.m_arg);
         if (ASR::is_a<ASR::StringConstant_t>(*x.m_arg)) {
             src = "std::string(" + src + ")";
+        } else if (last_expr_precedence > 2) {
+            src = "(" + src + ")";
         }
         src = src + ".length()";
+        last_expr_precedence = 2;
     }
 
     // Lowers an item of list-directed output to an operand of `<<`.
