@@ -181,80 +181,6 @@ class ArrayVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayVisitor> {
         }
 };
 
-class CheckIfAlreadyAllocatedVisitor: public ASR::BaseWalkVisitor<CheckIfAlreadyAllocatedVisitor> {
-    private:
-        bool &already_allocated;
-        int array_variable_index;
-        std::string function_name;
-        SymbolTable* current_scope;
-        std::string array_variable_name;
-
-    public:
-        CheckIfAlreadyAllocatedVisitor(int array_variable_index_, std::string function_name_, std::string array_variable_name_, bool &already_allocated_) :
-            already_allocated(already_allocated_), array_variable_index(array_variable_index_),
-            function_name(function_name_), array_variable_name(array_variable_name_) {}
-
-        void visit_Program(const ASR::Program_t &x) {
-            ASR::Program_t& xx = const_cast<ASR::Program_t&>(x);
-            SymbolTable* current_scope_copy = current_scope;
-            current_scope = xx.m_symtab;
-
-            BaseWalkVisitor::visit_Program(x);
-
-            current_scope = current_scope_copy;
-        }
-
-        void visit_Function(const ASR::Function_t &x) {
-            ASR::Function_t& xx = const_cast<ASR::Function_t&>(x);
-            SymbolTable* current_scope_copy = current_scope;
-            current_scope = xx.m_symtab;
-
-            BaseWalkVisitor::visit_Function(x);
-
-            current_scope = current_scope_copy;
-        }
-
-        void visit_FunctionCall(const ASR::FunctionCall_t &x) {
-            if (ASRUtils::symbol_name(x.m_name) == function_name &&
-                    static_cast<size_t>(array_variable_index) < x.n_args) {
-                ASR::expr_t* arg = x.m_args[array_variable_index].m_value;
-                if (arg != nullptr && ASR::is_a<ASR::ArrayPhysicalCast_t>(*arg)) {
-                    arg = ASR::down_cast<ASR::ArrayPhysicalCast_t>(arg)->m_arg;
-                }
-                if (arg != nullptr && ASR::is_a<ASR::Var_t>(*arg)) {
-                    ASR::Var_t* var = ASR::down_cast<ASR::Var_t>(arg);
-                    ASR::symbol_t* sym = current_scope->resolve_symbol(ASRUtils::symbol_name(var->m_v));
-                    if (sym == nullptr) {
-                        sym = var->m_v;
-                    }
-                    ASR::ttype_t* sym_type = ASRUtils::symbol_type(sym);
-                    already_allocated &= (ASRUtils::is_pointer(sym_type) || ASRUtils::is_allocatable(sym_type));
-                }
-            }
-            BaseWalkVisitor::visit_FunctionCall(x);
-        }
-
-        void visit_SubroutineCall(const ASR::SubroutineCall_t &x) {
-            if (ASRUtils::symbol_name(x.m_name) == function_name &&
-                    static_cast<size_t>(array_variable_index) < x.n_args) {
-                ASR::expr_t* arg = x.m_args[array_variable_index].m_value;
-                if (arg != nullptr && ASR::is_a<ASR::ArrayPhysicalCast_t>(*arg)) {
-                    arg = ASR::down_cast<ASR::ArrayPhysicalCast_t>(arg)->m_arg;
-                }
-                if (arg != nullptr && ASR::is_a<ASR::Var_t>(*arg)) {
-                    ASR::Var_t* var = ASR::down_cast<ASR::Var_t>(arg);
-                    ASR::symbol_t* sym = current_scope->resolve_symbol(ASRUtils::symbol_name(var->m_v));
-                    if (sym == nullptr) {
-                        sym = var->m_v;
-                    }
-                    ASR::ttype_t* sym_type = ASRUtils::symbol_type(sym);
-                    already_allocated &= (ASRUtils::is_pointer(sym_type) || ASRUtils::is_allocatable(sym_type));
-                }
-            }
-            BaseWalkVisitor::visit_SubroutineCall(x);
-        }
-};
-
 class FunctionSubroutineCallVisitor: public ASR::BaseWalkVisitor<FunctionSubroutineCallVisitor> {
     private:
         std::string function_name;
@@ -626,6 +552,7 @@ class ReplaceExpression: public ASR::BaseExprReplacer<ReplaceExpression> {
     public:
         SymbolTable* current_scope;
         SymbolTable* outermost_scope;
+        bool array_physical_changed = false;
 
         ReplaceExpression(Allocator& al_, OpenMPOutlineState& copies_) :
             al(al_), copies(copies_) {}
@@ -646,7 +573,45 @@ class ReplaceExpression: public ASR::BaseExprReplacer<ReplaceExpression> {
                 // is out of scope.
                 return;
             }
+            ASR::symbol_t* old_target = ASRUtils::symbol_get_past_external(x->m_v);
+            ASR::symbol_t* new_target = ASRUtils::symbol_get_past_external(sym);
+            if (ASR::is_a<ASR::Variable_t>(*old_target) && ASR::is_a<ASR::Variable_t>(*new_target)) {
+                ASR::ttype_t* old_type = ASRUtils::symbol_type(old_target);
+                ASR::ttype_t* new_type = ASRUtils::symbol_type(new_target);
+                if (old_type != nullptr && new_type != nullptr &&
+                        ASRUtils::is_array(old_type) && ASRUtils::is_array(new_type) &&
+                        ASRUtils::extract_physical_type(old_type) != ASRUtils::extract_physical_type(new_type)) {
+                    array_physical_changed = true;
+                }
+            }
             *current_expr = ASRUtils::EXPR(ASR::make_Var_t(al, x->base.base.loc, sym));
+        }
+
+        void replace_ArrayPhysicalCast(ASR::ArrayPhysicalCast_t* x) {
+            if (copies.failed) return;
+            ASR::BaseExprReplacer<ReplaceExpression>::replace_ArrayPhysicalCast(x);
+            if (copies.failed) return;
+            ASR::ttype_t* arg_type = ASRUtils::expr_type(x->m_arg);
+            if (!ASRUtils::is_array(arg_type)) return;
+            ASR::array_physical_typeType actual_old = ASRUtils::extract_physical_type(arg_type);
+            if (actual_old == x->m_new) {
+                *current_expr = x->m_arg;
+                array_physical_changed = true;
+            } else if (actual_old != x->m_old) {
+                x->m_old = actual_old;
+                array_physical_changed = true;
+            }
+        }
+
+        void replace_FunctionCall(ASR::FunctionCall_t* x) {
+            if (copies.failed) return;
+            bool changed_before = array_physical_changed;
+            array_physical_changed = false;
+            ASR::BaseExprReplacer<ReplaceExpression>::replace_FunctionCall(x);
+            if (!copies.failed && array_physical_changed) {
+                ASRUtils::rematch_call_args(al, *x);
+            }
+            array_physical_changed = changed_before || array_physical_changed;
         }
 
         void replace_StructInstanceMember(ASR::StructInstanceMember_t* x) {
@@ -890,7 +855,13 @@ class DoConcurrentStatementVisitor : public ASR::CallReplacerOnExpressionsVisito
     void visit_SubroutineCall(const ASR::SubroutineCall_t &x) {
         visit_Call(x);
         if (copies.failed) return;
+        bool changed_before = replacer.array_physical_changed;
+        replacer.array_physical_changed = false;
         CallReplacerOnExpressionsVisitor::visit_SubroutineCall(x);
+        if (!copies.failed && replacer.array_physical_changed) {
+            ASRUtils::rematch_call_args(al, const_cast<ASR::SubroutineCall_t&>(x));
+        }
+        replacer.array_physical_changed = changed_before || replacer.array_physical_changed;
     }
 
     void visit_FunctionPointerCast(const ASR::FunctionPointerCast_t &x) {
@@ -1521,7 +1492,6 @@ class ParallelRegionVisitor :
         Allocator& al;
         bool remove_original_statement;
         Vec<ASR::stmt_t*> pass_result;
-        Vec<ASR::stmt_t*> pass_result_allocatable;
         PassOptions pass_options;
         int current_stmt_index = -1;
         int nesting_lvl = 0;
@@ -1548,7 +1518,6 @@ class ParallelRegionVisitor :
         al(al_), remove_original_statement(false), pass_options(pass_options_),
         program_procedure_copies(*pass_options_.diagnostics) {
             pass_result.n = 0;
-            pass_result_allocatable.n = 0;
         }
 
         bool failed() const {
@@ -1694,10 +1663,8 @@ class ParallelRegionVisitor :
             current_n_body = n_body;
             for (size_t i=0; i<n_body; i++) {
                 pass_result.n = 0;
-                pass_result_allocatable.n = 0;
                 current_stmt_index = checked_integer_cast<int>(i);
                 pass_result.reserve(al, 1);
-                pass_result_allocatable.reserve(al, 1);
                 remove_original_statement = false;
                 visit_stmt(*m_body[i]);
                 if (failed()) {
@@ -1710,9 +1677,6 @@ class ParallelRegionVisitor :
                 for (size_t j=0; j < pass_result.size(); j++) {
                     body.push_back(al, pass_result[j]);
                 }
-                for (size_t j=0; j < pass_result_allocatable.size(); j++) {
-                    body.push_front(al, pass_result_allocatable[j]);
-                }
                 if( !remove_original_statement ) {
                     body.push_back(al, m_body[i]);
                 }
@@ -1723,7 +1687,6 @@ class ParallelRegionVisitor :
             current_n_body = saved_n_body;
             current_stmt_index = saved_stmt_index;
             pass_result.n = 0;
-            pass_result_allocatable.n = 0;
             remove_original_statement = remove_original_statement_copy;
         }
 
@@ -3028,70 +2991,26 @@ class ParallelRegionVisitor :
                     array_variables.push_back(it.first);
                     continue;
                 } else if (ASR::is_a<ASR::Array_t>(*ASRUtils::type_get_past_allocatable(sym_type))) {
-                    bool is_argument = check_is_argument(current_scope, it.first);
-                    bool is_allocatable = ASR::is_a<ASR::Allocatable_t>(*sym_type);
                     ASR::Array_t* array_type = ASR::down_cast<ASR::Array_t>(ASRUtils::type_get_past_allocatable(sym_type));
                     ASR::ttype_t* array_pointer_type = descriptor_pointer_type(sym_type);
-                    // A use-associated name is an ExternalSymbol in this scope, not a
-                    // local array. Keep it, as an array of an enclosing scope is kept.
-                    ASR::symbol_t* declared_here = current_scope->get_symbol(it.first);
-                    bool is_host_associated = declared_here == nullptr
-                            || ASR::is_a<ASR::ExternalSymbol_t>(*declared_here)
-                            || (ASR::is_a<ASR::Variable_t>(*declared_here)
-                                && ASRUtils::is_host_associated(*ASR::down_cast<ASR::Variable_t>(declared_here)));
-                    if (is_argument || is_host_associated) {
-                        /*
-                            Changing the type of a dummy array argument would
-                            change the interface of the procedure, which callers compiled
-                            separately rely on. An array declared in an enclosing scope,
-                            or use-associated from a module, must not be replaced by a
-                            new local array either. Keep the array as it is; its storage
-                            is contiguous, so the outlined region receives its data
-                            address and bounds and associates its own pointer with them.
-                            The region's statements move to the outlined function, which
-                            replaces their variables in place, also in the dimensions of
-                            expression types that share the array's declared type. Give
-                            the declaration a type of its own, so that its dimensions keep
-                            referring to variables of its own scope.
-                        */
-                        ASR::Variable_t* array_variable = ASR::down_cast<ASR::Variable_t>(
-                            ASRUtils::symbol_get_past_external(current_scope->resolve_symbol(it.first)));
-                        array_variable->m_type = ASRUtils::duplicate_type(al, array_variable->m_type,
-                            nullptr, array_type->m_physical_type, true);
-                        involved_symbols[it.first].first = array_pointer_type;
-                        continue;
-                    }
-                    ASR::expr_t* array_expr = b.VariableOverwrite(current_scope, it.first,
-                            array_pointer_type, is_argument ? ASR::intentType::InOut : ASR::intentType::Local);
-                    LCOMPILERS_ASSERT(array_expr != nullptr);
-                    pass_pointer_arrays.insert(ASR::down_cast<ASR::Var_t>(array_expr)->m_v);
-                    
-                    bool already_allocated = true;
-                    if (ASR::is_a<ASR::symbol_t>(*current_scope->asr_owner) && ASR::is_a<ASR::Function_t>(*ASR::down_cast<ASR::symbol_t>(current_scope->asr_owner))) {
-                        ASR::Function_t* func = ASR::down_cast<ASR::Function_t>(ASR::down_cast<ASR::symbol_t>(current_scope->asr_owner));
-                        int arg_index = -1;
-                        for (size_t i = 0; i < func->n_args; i++) {
-                            if (ASRUtils::symbol_name(ASR::down_cast<ASR::Var_t>(func->m_args[i])->m_v) == it.first) {
-                                arg_index = checked_integer_cast<int>(i);
-                                break;
-                            }
-                        }
-                        if (arg_index != -1) {
-                            CheckIfAlreadyAllocatedVisitor v(arg_index, func->m_name, it.first, already_allocated);
-                            SymbolTable* global_scope = current_scope;
-                            while (global_scope->parent != nullptr) {
-                                global_scope = global_scope->parent;
-                            }
-                            v.visit_TranslationUnit(*ASR::down_cast2<ASR::TranslationUnit_t>(global_scope->asr_owner));
-                        }
-                    }
-                    
-                    if (!is_argument && !is_allocatable) {
-                        pass_result_allocatable.push_back(al, b.Allocate(array_expr, array_type->m_dims, array_type->n_dims));
-                    }
-                    involved_symbols[it.first].first = ASRUtils::expr_type(array_expr);
-                    involved_symbols[it.first].second = array_expr;
-                    array_variables.push_back(it.first);
+                    /*
+                        Keep the array variable in the enclosing scope as it is
+                        (whether it is a dummy argument, host/use-associated array,
+                        or local fixed-size/automatic/allocatable array). Its storage
+                        is contiguous, so the outlined region receives its data
+                        address and bounds and associates its own pointer with them.
+                        The region's statements move to the outlined function, which
+                        replaces their variables in place, also in the dimensions of
+                        expression types that share the array's declared type. Give
+                        the declaration a type of its own, so that its dimensions keep
+                        referring to variables of its own scope.
+                    */
+                    ASR::Variable_t* array_variable = ASR::down_cast<ASR::Variable_t>(
+                        ASRUtils::symbol_get_past_external(current_scope->resolve_symbol(it.first)));
+                    array_variable->m_type = ASRUtils::duplicate_type(al, array_variable->m_type,
+                        nullptr, array_type->m_physical_type, true);
+                    involved_symbols[it.first].first = array_pointer_type;
+                    continue;
                 }
             }
 
@@ -3142,7 +3061,7 @@ class ParallelRegionVisitor :
                     }
                     ASR::expr_t* array_var = array_ref;
                     if (!ASR::is_a<ASR::Pointer_t>(*ASRUtils::expr_type(array_var))) {
-                        // explicit-shape dummy and host arrays keep their type, take their address
+                        // non-pointer arrays keep their type in the enclosing scope; take their address
                         array_var = ASRUtils::EXPR(ASR::make_GetPointer_t(al, loc, array_var,
                             sym_type, nullptr));
                     }
