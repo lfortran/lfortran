@@ -3794,7 +3794,8 @@ class ParallelRegionVisitor :
 
             for (const auto &name : c.shared_descriptor_arrays) {
                 ASR::symbol_t* actual_sym = current_scope->resolve_symbol(name);
-                if (actual_sym != nullptr && ASRUtils::is_pointer(ASRUtils::symbol_type(actual_sym))) {
+                if (actual_sym != nullptr && (ASRUtils::is_pointer(ASRUtils::symbol_type(actual_sym))
+                        || ASRUtils::is_allocatable(ASRUtils::symbol_type(actual_sym)))) {
                     ASR::symbol_t* member_sym = current_scope->get_symbol(
                         std::string(ASRUtils::symbol_name(thread_data_sym)) + "_" + name);
                     LCOMPILERS_ASSERT(member_sym != nullptr);
