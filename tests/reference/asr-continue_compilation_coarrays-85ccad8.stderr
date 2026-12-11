@@ -147,3 +147,33 @@ semantic error: The last upper cobound of a coarray must be `*`
    |
 34 |     allocate(acoarr2[2, 2])
    |                         ^ 
+
+semantic error: The first argument of `this_image` must be a coarray or of type team_type
+  --> tests/errors/continue_compilation_coarrays.f90:74:14
+   |
+74 |     print *, this_image(ti_x)
+   |              ^^^^^^^^^^^^^^^^ 
+
+semantic error: The `dim` argument of `this_image` must be between 1 and the corank of `coarray` (2)
+  --> tests/errors/continue_compilation_coarrays.f90:75:14
+   |
+75 |     print *, this_image(ti_b, 3)
+   |              ^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: The `dim` argument of `this_image` must be a scalar integer
+  --> tests/errors/continue_compilation_coarrays.f90:76:14
+   |
+76 |     print *, this_image(ti_a, 1.5)
+   |              ^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: The `dim` argument of `this_image` must be a scalar integer
+  --> tests/errors/continue_compilation_coarrays.f90:77:14
+   |
+77 |     print *, this_image(ti_b, [1, 2])
+   |              ^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: The `dim` argument of `this_image` requires the `coarray` argument
+  --> tests/errors/continue_compilation_coarrays.f90:78:14
+   |
+78 |     print *, this_image(dim=1)
+   |              ^^^^^^^^^^^^^^^^^ 

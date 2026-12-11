@@ -170,10 +170,11 @@ echo "Using CAF_IMAGES=$CAF_IMAGES"
 # coarrays_45, coarrays_46, coarrays_47: gfortran-13/OpenCoarrays lacks support for co_broadcast of PDT/extended/allocatable derived-type arrays (strided section)
 # coarrays_49: gfortran ICEs on the `ptr => co_var` declaration initializer (internal compiler error in record_reference, cgraphbuild.cc:65, with 13.3); per @bonachea 16.2 still does not run this correctly
 # coarrays_54: gfortran rejects the TEAM and TEAM_NUMBER arguments of NUM_IMAGES and the TEAM argument of THIS_IMAGE
-#   (13.3 and 16.2: gcc PR 126781, expected to be fixed in 17.x)
+#   (13.3 and 16.2: gcc issue 126781, expected to be fixed in 17.x)
+# coarrays_58: same reason (THIS_IMAGE(TEAM))
 # coarrays_55: gfortran 13.3 rejects it (CURRENT_TEAM missing from ISO_FORTRAN_ENV, GET_TEAM() mis-typed: gcc PR 97210)
 # coarrays_56, coarrays_57: same reason (GET_TEAM)
-opencoarrays_unsupported="coarrays_06 coarrays_11 coarrays_13 coarrays_21 coarrays_27 coarrays_31 coarrays_32 coarrays_34 coarrays_39 coarrays_45 coarrays_46 coarrays_47 coarrays_49 coarrays_54 coarrays_55 coarrays_56 coarrays_57 coarrays_59"
+opencoarrays_unsupported="coarrays_06 coarrays_11 coarrays_13 coarrays_21 coarrays_27 coarrays_31 coarrays_32 coarrays_34 coarrays_39 coarrays_45 coarrays_46 coarrays_47 coarrays_49 coarrays_54 coarrays_55 coarrays_56 coarrays_57 coarrays_58 coarrays_65"
 
 gasnet_libs=(-lgasnet-smp-seq)
 if [[ $(uname -s) == Linux ]] ; then

@@ -1070,11 +1070,19 @@ public:
     // A type gets the binding in every unit that sees it, whether or not the
     // unit has a polymorphic entity or an intent(out) dummy: any unit can
     // lay out the type's vtable (to copy an object of the type, say), and
-    // all of them have to lay out the same one. Module files are written
-    // before this pass, so the procedure of a module's type is a private
-    // procedure of each unit that sees the type, not a procedure of the
-    // module.
-    void add_reset_bindings(ASR::TranslationUnit_t &unit) {
+    // all of them have to lay out the same one.
+    //
+    // Under separate compilation, each non-runtime module owns the reset
+    // procedures of its own types: the translation unit that compiles the
+    // module defines and exports them in the module's scope, while any unit
+    // that loads the module from its `.mod` file emits only external
+    // declarations in the loaded module's scope so that no duplicate private
+    // bodies are emitted into importing object files. Outside separate
+    // compilation, module files are written before this pass and a module's
+    // own object file is empty, so each unit keeps a private procedure in
+    // its translation unit scope.
+    void add_reset_bindings(ASR::TranslationUnit_t &unit,
+            bool separate_compilation) {
         ResetTypeCollector collector;
         collector.visit_TranslationUnit(unit);
         std::set<ASR::Struct_t*> seen;
@@ -1106,12 +1114,22 @@ public:
                 continue;
             }
             ASR::symbol_t* owner = ASRUtils::get_asr_owner(&st->base);
-            SymbolTable* proc_scope = ASR::is_a<ASR::Module_t>(*owner)
-                ? unit.m_symtab : st->m_symtab->parent;
+            ASR::Module_t* owner_mod = ASR::is_a<ASR::Module_t>(*owner)
+                ? ASR::down_cast<ASR::Module_t>(owner) : nullptr;
+            bool is_separate_mod = owner_mod != nullptr
+                && !ASRUtils::is_header_only_runtime_module(*owner_mod)
+                && (separate_compilation || owner_mod->m_host_only_object);
+            bool defined_elsewhere = is_separate_mod
+                && owner_mod->m_loaded_from_mod;
+            SymbolTable* proc_scope = is_separate_mod
+                ? owner_mod->m_symtab
+                : (owner_mod != nullptr ? unit.m_symtab : st->m_symtab->parent);
             const Location &loc = st->base.base.loc;
-            std::string proc_name = proc_scope->get_unique_name(
-                std::string(intent_out_reset_binding_name) + "_" + st->m_name,
-                false);
+            std::string base_proc_name =
+                std::string(intent_out_reset_binding_name) + "_" + st->m_name;
+            std::string proc_name = is_separate_mod
+                ? base_proc_name
+                : proc_scope->get_unique_name(base_proc_name, false);
             SymbolTable* fn_scope = al.make_new<SymbolTable>(proc_scope);
             ASR::symbol_t* type_decl = ASRUtils::import_type_declaration(al,
                 &st->base, fn_scope);
@@ -1128,27 +1146,33 @@ public:
                 ASR::make_Var_t(al, loc, self));
             Vec<ASR::stmt_t*> body;
             body.reserve(al, 1);
-            if (!st->m_is_abstract) {
-                if (struct_hierarchy_has_finalizer(st)) {
-                    emit_final_calls(self_expr, st, fn_scope, loc, body);
+            if (!defined_elsewhere) {
+                if (!st->m_is_abstract) {
+                    if (struct_hierarchy_has_finalizer(st)) {
+                        emit_final_calls(self_expr, st, fn_scope, loc, body);
+                    }
+                    emit_struct_component_finalize_stmts(self_expr, st, fn_scope,
+                        loc, body, true);
                 }
-                emit_struct_component_finalize_stmts(self_expr, st, fn_scope,
-                    loc, body, true);
+                emit_struct_cleanup_stmts(self_expr, st, fn_scope, loc,
+                    ASRUtils::TYPE(ASR::make_Logical_t(al, loc, 4)), body);
+                emit_struct_default_init_stmts(self_expr, st, fn_scope, loc,
+                    body);
             }
-            emit_struct_cleanup_stmts(self_expr, st, fn_scope, loc,
-                ASRUtils::TYPE(ASR::make_Logical_t(al, loc, 4)), body);
-            emit_struct_default_init_stmts(self_expr, st, fn_scope, loc,
-                body);
             Vec<ASR::expr_t*> args;
             args.reserve(al, 1);
             args.push_back(al, self_expr);
+            ASR::abiType proc_abi = defined_elsewhere
+                ? ASR::abiType::ExternalUndefined : ASR::abiType::Source;
+            ASR::accessType proc_access = is_separate_mod
+                ? ASR::accessType::Public : ASR::accessType::Private;
             ASR::symbol_t* proc = ASR::down_cast<ASR::symbol_t>(
                 ASRUtils::make_Function_t_util(al, loc, fn_scope,
                     s2c(al, proc_name), nullptr, 0, args.p, args.n,
-                    body.p, body.n, nullptr, ASR::abiType::Source,
-                    ASR::accessType::Private,
-                    ASR::deftypeType::Implementation, nullptr, false, false,
-                    false, false, false, nullptr, 0, false, false, false));
+                    body.p, body.n, nullptr, proc_abi,
+                    proc_access, ASR::deftypeType::Implementation, nullptr,
+                    false, false, false, false, false, nullptr, 0, false,
+                    false, false));
             proc_scope->add_symbol(proc_name, proc);
             // Public, so that the binding of an extension declared in
             // another module overrides it.
@@ -1491,10 +1515,10 @@ public:
 
 
 void pass_intent_out_deallocate(Allocator &al, ASR::TranslationUnit_t &unit,
-                                const PassOptions &/*pass_options*/) {
+                                const PassOptions &pass_options) {
     // Deallocate intent(out) allocatable arguments at function entry
     IntentOutDeallocateVisitor iod(al);
-    iod.add_reset_bindings(unit);
+    iod.add_reset_bindings(unit, pass_options.separate_compilation);
     iod.visit_TranslationUnit(unit);
 
     PassUtils::UpdateDependenciesVisitor u(al);

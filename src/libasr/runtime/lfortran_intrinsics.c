@@ -1057,6 +1057,11 @@ static uint64_t dtio_in_flight_alloc_serial(void);
 
 static const char *scratch_prefix = "_lfortran_generated_file";
 
+static bool is_scratch_filename(const char *filename) {
+    return filename != NULL &&
+        strncmp(filename, scratch_prefix, strlen(scratch_prefix)) == 0;
+}
+
 static void _lfortran_close_all_units(void);
 static void lfortran_arena_cleanup_current_thread(void);
 
@@ -12435,21 +12440,21 @@ LFORTRAN_API void _lfortran_inquire(const fchar* f_name_data, int64_t f_name_len
             }
             _lfortran_copy_str_and_pad(access, access_len, access_str, strlen(access_str), 1);
         }
-        if (name != NULL) {
+        if (named != NULL || name != NULL) {
             bool dummy_unit_file_bin;
-            char *unit_name = get_file_name_from_unit(unit_num, &dummy_unit_file_bin);
-            if (!is_connected) {
-                if (named != NULL) {
-                    *named = false;
-                }
-            } else {
-                if (unit_name != NULL) {
+            char *unit_name = is_connected
+                ? get_file_name_from_unit(unit_num, &dummy_unit_file_bin)
+                : NULL;
+            bool is_named = is_connected && unit_name != NULL
+                && !is_scratch_filename(unit_name);
+            if (named != NULL) {
+                *named = is_named;
+            }
+            if (name != NULL && is_connected) {
+                if (is_named) {
                     _lfortran_copy_str_and_pad(name, name_len, unit_name, strlen(unit_name), 1);
                 } else {
                     _lfortran_copy_str_and_pad(name, name_len, "", 0, 1);
-                }
-                if (named != NULL) {
-                    *named = (unit_name != NULL);
                 }
             }
         }
