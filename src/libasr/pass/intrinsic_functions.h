@@ -2686,11 +2686,13 @@ static inline bool is_intrinsic_team_expr(ASR::expr_t *expr) {
 
 namespace ThisImage {
 
-    // Overloads: 0 = this_image(), 1 = this_image(team); COARRAY forms are
-    // not supported yet
+    // Overloads (the overload id is the number of arguments):
+    // 0 = this_image(), 1 = this_image(team),
+    // 2 = this_image(coarray, dim), 3 = this_image(coarray, dim, team).
+    // this_image(coarray [, team]) is the ThisImageCoarray array function.
     static inline void verify_args(const ASR::IntrinsicElementalFunction_t& x, diag::Diagnostics& diagnostics) {
-        ASRUtils::require_impl(x.n_args <= 1,
-            "this_image() takes at most one argument",
+        ASRUtils::require_impl(x.n_args <= 3,
+            "this_image() takes at most three arguments",
             x.base.base.loc, diagnostics);
         ASRUtils::require_impl(x.m_overload_id == static_cast<int64_t>(x.n_args),
             "this_image() overload must match its number of arguments",
@@ -2698,6 +2700,17 @@ namespace ThisImage {
         if (x.n_args == 1) {
             ASRUtils::require_impl(is_intrinsic_team_expr(x.m_args[0]),
                 "The argument of this_image() must be of type team_type",
+                x.base.base.loc, diagnostics);
+        }
+        if (x.n_args >= 2) {
+            ASRUtils::require_impl(ASRUtils::is_integer(*ASRUtils::expr_type(x.m_args[1]))
+                              && !ASRUtils::is_array(ASRUtils::expr_type(x.m_args[1])),
+                "The dim argument of this_image() must be a scalar integer",
+                x.base.base.loc, diagnostics);
+        }
+        if (x.n_args == 3) {
+            ASRUtils::require_impl(is_intrinsic_team_expr(x.m_args[2]),
+                "The team argument of this_image() must be of type team_type",
                 x.base.base.loc, diagnostics);
         }
     }
@@ -2710,32 +2723,109 @@ namespace ThisImage {
         return nullptr;
     }
 
+    static inline int64_t coarray_corank(ASR::expr_t *e) {
+        if (ASR::is_a<ASR::Var_t>(*e)) {
+            return ASRUtils::symbol_corank(ASRUtils::symbol_get_past_external(
+                ASR::down_cast<ASR::Var_t>(e)->m_v));
+        }
+        if (ASR::is_a<ASR::StructInstanceMember_t>(*e)) {
+            return ASRUtils::symbol_corank(ASRUtils::symbol_get_past_external(
+                ASR::down_cast<ASR::StructInstanceMember_t>(e)->m_m));
+        }
+        return ASRUtils::expr_corank(e);
+    }
+
     static inline ASR::asr_t* create_ThisImage(Allocator& al, const Location& loc, Vec<ASR::expr_t*>& args, diag::Diagnostics& diag) {
         ASR::ttype_t *return_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
-        ASR::expr_t *m_value = nullptr;
         return_type = ASRUtils::extract_type(return_type);
-        // Arguments come as (COARRAY, DIM, TEAM); a lone positional argument
-        // is in the COARRAY slot, so its type tells the form
-        ASR::expr_t *team = nullptr;
-        for (size_t i = 0; i < args.size(); i++) {
-            if (args[i] == nullptr) continue;
-            if (i == 1 || team != nullptr || !is_intrinsic_team_expr(args[i])) {
-                if (i == 2) {
-                    append_error(diag, "The `team` argument of `this_image` "
-                        "must be of type team_type", loc);
-                } else {
-                    append_error(diag, "`this_image` with a `coarray` "
-                        "argument is not supported yet", loc);
-                }
+        // Arguments come as (COARRAY, DIM, TEAM). A first argument of type
+        // team_type is the TEAM, and so is a second one: this_image(coarray, team)
+        ASR::expr_t *a0 = args.size() > 0 ? args[0] : nullptr;
+        ASR::expr_t *a1 = args.size() > 1 ? args[1] : nullptr;
+        ASR::expr_t *a2 = args.size() > 2 ? args[2] : nullptr;
+        ASR::expr_t *coarray = nullptr, *dim = nullptr, *team = nullptr;
+        if (a0 != nullptr && is_intrinsic_team_expr(a0)) {
+            if (a1 != nullptr || a2 != nullptr) {
+                append_error(diag, "`this_image` with a `team` as its first "
+                    "positional argument takes no other argument", loc);
                 return nullptr;
             }
-            team = args[i];
+            team = a0;
+        } else {
+            coarray = a0;
+            if (a1 != nullptr && is_intrinsic_team_expr(a1)) {
+                if (a2 != nullptr) {
+                    append_error(diag, "`this_image` has two `team` arguments", loc);
+                    return nullptr;
+                }
+                team = a1;
+            } else {
+                dim = a1;
+                team = a2;
+            }
         }
-        m_value = eval_ThisImage(al, loc, return_type, args, diag);
+        if (coarray == nullptr && dim != nullptr) {
+            append_error(diag, "The `dim` argument of `this_image` requires "
+                "the `coarray` argument", loc);
+            return nullptr;
+        }
+        if (team != nullptr && !is_intrinsic_team_expr(team)) {
+            append_error(diag, "The `team` argument of `this_image` "
+                "must be of type team_type", loc);
+            return nullptr;
+        }
+        int64_t corank = 0;
+        if (coarray != nullptr) {
+            corank = coarray_corank(coarray);
+            if (corank <= 0) {
+                append_error(diag, "The first argument of `this_image` must be "
+                    "a coarray or of type team_type", loc);
+                return nullptr;
+            }
+            if (dim != nullptr) {
+                if (!ASRUtils::is_integer(*ASRUtils::expr_type(dim))
+                        || ASRUtils::is_array(ASRUtils::expr_type(dim))) {
+                    append_error(diag, "The `dim` argument of `this_image` "
+                        "must be a scalar integer", loc);
+                    return nullptr;
+                }
+                ASR::expr_t *dim_value = ASRUtils::expr_value(dim);
+                int64_t dim_const = 0;
+                if (dim_value && ASRUtils::is_value_constant(dim_value)
+                        && ASRUtils::extract_value(dim_value, dim_const)
+                        && (dim_const < 1 || dim_const > corank)) {
+                    append_error(diag, "The `dim` argument of `this_image` must be "
+                        "between 1 and the corank of `coarray` ("
+                        + std::to_string(corank) + ")", loc);
+                    return nullptr;
+                }
+            }
+        }
+        if (coarray != nullptr && dim == nullptr) {
+            ASR::ttype_t *int_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
+            Vec<ASR::expr_t*> arr_args;
+            arr_args.reserve(al, 2);
+            arr_args.push_back(al, coarray);
+            if (team != nullptr) {
+                arr_args.push_back(al, team);
+            }
+            ASR::dimension_t d; d.loc = loc;
+            d.m_start = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, 1, int_type));
+            d.m_length = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, corank, int_type));
+            Vec<ASR::dimension_t> dims; dims.reserve(al, 1);
+            dims.push_back(al, d);
+            ASR::ttype_t *arr_type = ASRUtils::make_Array_t_util(al, loc, return_type, dims.p, dims.n);
+            return ASRUtils::make_ThisImageCoarray_t_util(al, loc, arr_args.p, arr_args.size(), arr_type);
+        }
+        ASR::expr_t *m_value = eval_ThisImage(al, loc, return_type, args, diag);
         if (diag.has_error()) {
             return nullptr;
         }
-        Vec<ASR::expr_t*> m_args; m_args.reserve(al, 1);
+        Vec<ASR::expr_t*> m_args; m_args.reserve(al, 3);
+        if (coarray != nullptr) {
+            m_args.push_back(al, coarray);
+            m_args.push_back(al, dim);
+        }
         if (team != nullptr) {
             m_args.push_back(al, team);
         }

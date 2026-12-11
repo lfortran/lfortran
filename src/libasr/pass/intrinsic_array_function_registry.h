@@ -76,6 +76,7 @@ enum class IntrinsicArrayFunctions : int64_t {
     Eoshift,
     Spread,
     Reduce,
+    ThisImageCoarray,
     // ...
 };
 
@@ -100,6 +101,7 @@ inline std::string get_array_intrinsic_name(int64_t x) {
         ARRAY_INTRINSIC_NAME_CASE(Product)
         ARRAY_INTRINSIC_NAME_CASE(Shape)
         ARRAY_INTRINSIC_NAME_CASE(Coshape)
+        ARRAY_INTRINSIC_NAME_CASE(ThisImageCoarray)
         ARRAY_INTRINSIC_NAME_CASE(Sum)
         ARRAY_INTRINSIC_NAME_CASE(Iparity)
         ARRAY_INTRINSIC_NAME_CASE(Transpose)
@@ -2581,6 +2583,29 @@ namespace Coshape {
         throw LCompilersException("Coshape instantiation without coarrays is not supported yet");
     }
 } // namespace Coshape
+
+namespace ThisImageCoarray {
+    static inline void verify_args(const ASR::IntrinsicArrayFunction_t &x,
+            diag::Diagnostics &diagnostics) {
+        ASRUtils::require_impl(x.n_args >= 1 && x.n_args <= 2,
+            "`this_image` with a coarray takes the coarray and an optional team",
+            x.base.base.loc, diagnostics);
+        ASRUtils::require_impl(x.m_args[0], "`coarray` argument of `this_image` "
+            "cannot be nullptr", x.base.base.loc, diagnostics);
+    }
+
+    static ASR::expr_t *eval_ThisImageCoarray(Allocator &/*al*/, const Location &/*loc*/,
+            ASR::ttype_t */*type*/, Vec<ASR::expr_t*> &/*args*/, diag::Diagnostics& /*diag*/) {
+        return nullptr;
+    }
+
+    static inline ASR::expr_t* instantiate_ThisImageCoarray(Allocator &/*al*/,
+            const Location &/*loc*/, SymbolTable */*scope*/, Vec<ASR::ttype_t*>& /*arg_types*/,
+            ASR::ttype_t */*return_type*/, Vec<ASR::call_arg_t>& /*new_args*/, int64_t,
+            int /*index_kind*/) {
+        throw LCompilersException("this_image(coarray) instantiation without coarrays is not supported yet");
+    }
+} // namespace ThisImageCoarray
 
 namespace Shape {
     static inline void verify_args(const ASR::IntrinsicArrayFunction_t &x,
@@ -9422,6 +9447,8 @@ namespace IntrinsicArrayFunctionRegistry {
             {&Shape::instantiate_Shape, &Shape::verify_args}},
         {static_cast<int64_t>(IntrinsicArrayFunctions::Coshape),
             {&Coshape::instantiate_Coshape, &Coshape::verify_args}},
+        {static_cast<int64_t>(IntrinsicArrayFunctions::ThisImageCoarray),
+            {&ThisImageCoarray::instantiate_ThisImageCoarray, &ThisImageCoarray::verify_args}},
         {static_cast<int64_t>(IntrinsicArrayFunctions::Sum),
             {&Sum::instantiate_Sum, &Sum::verify_args}},
         {static_cast<int64_t>(IntrinsicArrayFunctions::Iparity),
@@ -9556,6 +9583,7 @@ namespace IntrinsicArrayFunctionRegistry {
         // Dim argument is already handled for the following
         if( id == IntrinsicArrayFunctions::Shape  ||
             id == IntrinsicArrayFunctions::Coshape ||
+            id == IntrinsicArrayFunctions::ThisImageCoarray ||
             id == IntrinsicArrayFunctions::MaxLoc ||
             id == IntrinsicArrayFunctions::MinLoc ||
             id == IntrinsicArrayFunctions::FindLoc ) {
@@ -9582,6 +9610,7 @@ namespace IntrinsicArrayFunctionRegistry {
             case IntrinsicArrayFunctions::Product: return &Product::eval_Product;
             case IntrinsicArrayFunctions::Shape: return &Shape::eval_Shape;
             case IntrinsicArrayFunctions::Coshape: return &Coshape::eval_Coshape;
+            case IntrinsicArrayFunctions::ThisImageCoarray: return &ThisImageCoarray::eval_ThisImageCoarray;
             case IntrinsicArrayFunctions::Sum: return &Sum::eval_Sum;
             case IntrinsicArrayFunctions::Iparity: return &Iparity::eval_Iparity;
             case IntrinsicArrayFunctions::Transpose: return &Transpose::eval_Transpose;
