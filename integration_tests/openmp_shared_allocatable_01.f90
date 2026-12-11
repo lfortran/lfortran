@@ -167,8 +167,26 @@ program openmp_shared_allocatable_01
     if (size(d_arr) /= 2 .or. any(d_arr%v /= 13)) error stop 22
     if (size(td_arr) /= 2 .or. any(td_arr%v /= 17)) error stop 23
 
+    ! 11. Parallel region with shared allocatable inside an ASSOCIATE block
+    call test_associate_omp(3)
+
     print *, "ok"
 contains
+    subroutine test_associate_omp(n)
+        integer, intent(in) :: n
+        integer, allocatable :: arr(:)
+        integer :: bad
+        associate (k => n)
+            allocate(arr(k))
+            arr = [10, 20, 30]
+            bad = 0
+            !$omp parallel default(none) shared(arr) reduction(+:bad)
+            if (arr(1) /= 10 .or. arr(2) /= 20 .or. arr(3) /= 30) bad = bad + 1
+            !$omp end parallel
+            if (bad /= 0) error stop 24
+        end associate
+    end subroutine test_associate_omp
+
     subroutine fill_local(a)
         integer, allocatable, intent(inout) :: a(:)
         a = 2

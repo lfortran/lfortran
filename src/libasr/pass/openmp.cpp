@@ -2319,6 +2319,9 @@ class ParallelRegionVisitor :
             SymbolTable* saved_scope = current_scope;
             current_scope = block->m_symtab;
             transform_stmts(block->m_body, block->n_body);
+            if (!failed()) {
+                prepend_frame_bindings(block->m_symtab, block->m_body, block->n_body);
+            }
             current_scope = saved_scope;
         }
 
