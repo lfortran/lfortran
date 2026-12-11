@@ -149,7 +149,25 @@ semantic error: The last upper cobound of a coarray must be `*`
    |                         ^ 
 
 semantic error: The `team` argument of `team_number` must be of type team_type
-  --> tests/errors/continue_compilation_coarrays.f90:73:26
+  --> tests/errors/continue_compilation_coarrays.f90:74:26
    |
-73 |     print *, team_number(1)
+74 |     print *, team_number(1)
    |                          ^ 
+
+semantic error: The `team` argument of `team_number` must be of type team_type
+  --> tests/errors/continue_compilation_coarrays.f90:75:31
+   |
+75 |     print *, team_number(team=1)
+   |                               ^ 
+
+semantic error: Incorrect number of arguments passed to the 'team_number' intrinsic. It accepts at least 0 and at most 1 arguments.
+  --> tests/errors/continue_compilation_coarrays.f90:78:14
+   |
+78 |     print *, team_number(tn_team, tn_team)
+   |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: The `team` argument of `team_number` must be a scalar
+  --> tests/errors/continue_compilation_coarrays.f90:81:26
+   |
+81 |     print *, team_number(tn_team_arr)
+   |                          ^^^^^^^^^^^ 

@@ -1,10 +1,11 @@
 program coarrays_61
     ! TEAM_NUMBER() and TEAM_NUMBER(TEAM), lowered to prif_team_number.
     !
-    ! Requires exactly 4 images. Original images 1 and 2 form team 1 and
-    ! images 3 and 4 form team 2. Inside, every image then forms a team of
-    ! its own, numbered by its index in the first team. Every TEAM argument
-    ! names the current team or an ancestor team, as the standard requires.
+    ! Works with any number of images. Original images 2k-1 and 2k form
+    ! team k (the last team has a single image if the image count is odd).
+    ! Inside, every image then forms a team of its own, numbered by its index
+    ! in the first team. Every TEAM argument names the current team or an
+    ! ancestor team, as the standard requires.
     use iso_fortran_env, only: team_type, initial_team
     implicit none
 
@@ -12,10 +13,12 @@ program coarrays_61
     type(team_type) :: team2
     integer :: team_num
     integer :: team1_image
+    integer :: team1_size
     integer(8) :: tn8
 
-    if (num_images() /= 4) error stop 1
     team_num = (this_image() - 1) / 2 + 1
+    team1_size = min(2, num_images() - 2 * (team_num - 1))
+    if (team1_size < 1) error stop 1
 
     ! The result is a default integer.
     if (kind(team_number()) /= kind(0)) error stop 2
@@ -41,7 +44,7 @@ program coarrays_61
         if (team_number(get_team(initial_team)) /= -1) error stop 11
 
         ! In an expression together with other image queries.
-        if (team_number() * num_images() /= 2 * team_num) error stop 12
+        if (team_number() * num_images() /= team1_size * team_num) error stop 12
 
         team1_image = this_image()
         form team (team1_image, team2)

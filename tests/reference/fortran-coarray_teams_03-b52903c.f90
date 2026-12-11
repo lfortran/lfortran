@@ -123,11 +123,11 @@ interface
 end interface
 
 type(__module_prif_prif_team_type) function lcompilers_prif_get_team()
-    call __module_prif_prif_get_team(lcompilers_prif_get_team)
+    call __module_prif_prif_get_team(team=lcompilers_prif_get_team)
 end function lcompilers_prif_get_team
 
 integer(8) function lcompilers_prif_team_number()
-    call __module_prif_prif_team_number(lcompilers_prif_team_number)
+    call __module_prif_prif_team_number(team_number=lcompilers_prif_team_number)
 end function lcompilers_prif_team_number
 
 integer(8) function lcompilers_prif_team_number_with_team(query_arg)
@@ -136,7 +136,7 @@ integer(8) function lcompilers_prif_team_number_with_team(query_arg)
 end function lcompilers_prif_team_number_with_team
 
 integer(4) function lcompilers_prif_this_image()
-    call __module_prif_prif_this_image_no_coarray(lcompilers_prif_this_image)
+    call __module_prif_prif_this_image_no_coarray(this_image=lcompilers_prif_this_image)
 end function lcompilers_prif_this_image
 
 end program coarray_teams_03

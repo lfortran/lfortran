@@ -2524,10 +2524,25 @@ public:
         r += "(";
         bool is_method = takes_passed_object(x.m_name, x.m_dt);
         size_t start_idx = is_method ? 1 : 0;
+        ASR::symbol_t *callee = ASRUtils::symbol_get_past_external(x.m_name);
+        ASR::Function_t *callee_fn = ASR::is_a<ASR::Function_t>(*callee)
+            ? ASR::down_cast<ASR::Function_t>(callee) : nullptr;
         bool first_arg = true;
+        // Once an optional argument is absent, the arguments after it must be
+        // passed by keyword, or they would bind to the wrong dummy argument.
+        bool skipped_arg = false;
         for (size_t i = start_idx; i < x.n_args; i ++) {
-            if (!x.m_args[i].m_value) continue;
+            if (!x.m_args[i].m_value) {
+                skipped_arg = true;
+                continue;
+            }
             if (!first_arg) r += ", ";
+            if (skipped_arg && callee_fn && i < callee_fn->n_args
+                    && ASR::is_a<ASR::Var_t>(*callee_fn->m_args[i])) {
+                r += ASRUtils::symbol_name(
+                    ASR::down_cast<ASR::Var_t>(callee_fn->m_args[i])->m_v);
+                r += "=";
+            }
             visit_expr(*x.m_args[i].m_value);
             r += src;
             first_arg = false;

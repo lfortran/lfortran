@@ -2942,6 +2942,9 @@ namespace TeamNumber {
             ASRUtils::require_impl(is_intrinsic_team_expr(x.m_args[0]),
                 "The argument of team_number() must be of type team_type",
                 x.base.base.loc, diagnostics);
+            ASRUtils::require_impl(!ASRUtils::is_array(ASRUtils::expr_type(x.m_args[0])),
+                "The argument of team_number() must be a scalar",
+                x.base.base.loc, diagnostics);
         }
     }
 
@@ -2949,7 +2952,7 @@ namespace TeamNumber {
             ASR::ttype_t */*t1*/, Vec<ASR::expr_t*> &/*args*/, diag::Diagnostics& /*diag*/) {
         // Return nullptr so that the value is not constant-folded.
         // For coarray builds, the coarray pass replaces this with a PRIF runtime call.
-        // For non-coarray builds, the LLVM backend emits -1 (the initial team).
+        // Non-coarray builds do not support teams yet: the LLVM backend reports an error.
         return nullptr;
     }
 
@@ -2961,6 +2964,11 @@ namespace TeamNumber {
             if (!is_intrinsic_team_expr(args[i])) {
                 append_error(diag, "The `team` argument of `team_number` "
                     "must be of type team_type", args[i]->base.loc);
+                return nullptr;
+            }
+            if (ASRUtils::is_array(ASRUtils::expr_type(args[i]))) {
+                append_error(diag, "The `team` argument of `team_number` "
+                    "must be a scalar", args[i]->base.loc);
                 return nullptr;
             }
             team = args[i];
