@@ -8,6 +8,7 @@ the discovered prefix's `lib` directory for library search and rpath.
 """
 
 import argparse
+import glob
 import os
 import subprocess
 import sys
@@ -33,6 +34,16 @@ def run_cmd(cmd, cwd, env=None):
     )
 
 
+def has_crtbegin(prefix):
+    gcc_dir = os.path.join(prefix, "lib", "gcc")
+    if not os.path.isdir(gcc_dir):
+        return False
+    for name in ("crtbeginS.o", "crtbegin.o"):
+        if glob.glob(os.path.join(gcc_dir, "*", "*", name)):
+            return True
+    return False
+
+
 def find_gcc_prefix():
     candidates = []
     for var in ("CONDA_PREFIX", "PREFIX"):
@@ -47,7 +58,7 @@ def find_gcc_prefix():
                 candidates.append(parent)
     candidates.extend(["/usr/local", "/usr"])
     for prefix in candidates:
-        if os.path.isdir(os.path.join(prefix, "lib", "gcc")):
+        if has_crtbegin(prefix):
             return prefix
     return None
 
@@ -55,6 +66,7 @@ def find_gcc_prefix():
 def make_fake_prefix(base_dir, real_prefix):
     fake_prefix = os.path.join(base_dir, "path_toolchain_prefix")
     os.makedirs(os.path.join(fake_prefix, "bin"))
+    os.makedirs(os.path.join(fake_prefix, "lib64"))
     os.symlink(os.path.join(real_prefix, "lib"), os.path.join(fake_prefix, "lib"))
     real_gcc_dir = os.path.join(real_prefix, "lib", "gcc")
     for name in os.listdir(real_gcc_dir):
@@ -87,22 +99,24 @@ def check_link_and_run(lfortran, cwd, src, exe_name, env, fake_prefix, label):
 
     expected_gcc = os.path.join(fake_prefix, "lib", "gcc") + os.sep
     expected_lib = os.path.join(fake_prefix, "lib")
+    expected_lib64 = os.path.join(fake_prefix, "lib64")
     if expected_gcc not in p.stdout:
         failures.append(
             f"{label}: expected crtbegin under {expected_gcc} in verbose link output:\n{p.stdout}"
         )
-    if f"-L{expected_lib}" not in p.stdout:
-        failures.append(
-            f"{label}: expected -L{expected_lib} in verbose link output:\n{p.stdout}"
-        )
-    if f"-rpath {expected_lib}" not in p.stdout:
-        failures.append(
-            f"{label}: expected -rpath {expected_lib} in verbose link output:\n{p.stdout}"
-        )
-    if f"-rpath-link {expected_lib}" not in p.stdout:
-        failures.append(
-            f"{label}: expected -rpath-link {expected_lib} in verbose link output:\n{p.stdout}"
-        )
+    for lib_dir in (expected_lib, expected_lib64):
+        if f"-L{lib_dir}" not in p.stdout:
+            failures.append(
+                f"{label}: expected -L{lib_dir} in verbose link output:\n{p.stdout}"
+            )
+        if f"-rpath {lib_dir}" not in p.stdout:
+            failures.append(
+                f"{label}: expected -rpath {lib_dir} in verbose link output:\n{p.stdout}"
+            )
+        if f"-rpath-link {lib_dir}" not in p.stdout:
+            failures.append(
+                f"{label}: expected -rpath-link {lib_dir} in verbose link output:\n{p.stdout}"
+            )
     if "-rpath /lib " in p.stdout:
         failures.append(
             f"{label}: unexpected '-rpath /lib' from empty CONDA_PREFIX:\n{p.stdout}"

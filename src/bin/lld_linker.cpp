@@ -629,9 +629,11 @@ int link_elf(
         std::vector<std::string> rpath_libs;
         if (!toolchain.prefix.empty() && toolchain.prefix != "/usr"
                 && toolchain.prefix != "/usr/local") {
-            std::string prefix_lib = toolchain.prefix + "/lib";
-            if (is_dir(prefix_lib)) {
-                push_unique(rpath_libs, prefix_lib);
+            for (const char *subdir : {"/lib", "/lib64"}) {
+                std::string prefix_lib = toolchain.prefix + subdir;
+                if (is_dir(prefix_lib)) {
+                    push_unique(rpath_libs, prefix_lib);
+                }
             }
         }
         if (const char *conda = std::getenv("CONDA_PREFIX")) {
