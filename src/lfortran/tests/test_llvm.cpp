@@ -13183,5 +13183,9 @@ end subroutine
     CHECK(scale_ir.find("load double, ") != std::string::npos);
     CHECK(scale_ir.find("align 1") == std::string::npos);
     // COMMON block double at 4-byte offset still keeps align 4.
+#if LLVM_VERSION_MAJOR >= 11
+    // Before LLVM 11 loads and stores have no alignment by default, so the
+    // IR need not contain any alignment.
     CHECK(ir.find("align 4") != std::string::npos);
+#endif
 }
