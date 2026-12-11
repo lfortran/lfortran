@@ -1,0 +1,5 @@
+syntax error: Token '(' is unexpected here
+  --> tests/coarray_teams_04.f90:11:21
+   |
+11 |     form team (n, ts(1))
+   |                     ^ 
