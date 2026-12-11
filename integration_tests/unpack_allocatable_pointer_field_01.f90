@@ -16,6 +16,10 @@ program unpack_allocatable_pointer_field_01
 
     integer, allocatable :: iscalar
     real, pointer :: rscalar
+    character(len=:), allocatable :: cscalar
+    character(len=:), pointer :: pcscalar
+    character(len=2), target :: ctarget
+    character(len=2) :: cv(2), cres(3)
 
     ! 1. Allocatable array FIELD with fixed-size MASK (#14450)
     allocate(ia(3), iv(2), ires(3))
@@ -78,6 +82,30 @@ program unpack_allocatable_pointer_field_01
     rres = unpack(rv, pmask, rscalar)
     if (any(abs(rres - [-5.0, 1.0]) > 1e-6)) error stop 13
 
-    deallocate(pf, pv, pmask, rscalar)
+    ! 7. Deferred-length allocatable and pointer character scalar FIELD
+    cv = ["ab", "cd"]
+    cscalar = "xx"
+    cres = unpack(cv, [.true., .false., .true.], cscalar)
+    if (cres(1) /= "ab" .or. cres(2) /= "xx" .or. cres(3) /= "cd") error stop 14
+
+    ctarget = "yy"
+    pcscalar => ctarget
+    cres = unpack(cv, [.false., .true., .true.], pcscalar)
+    if (cres(1) /= "yy" .or. cres(2) /= "ab" .or. cres(3) /= "cd") error stop 15
+
+    ! 8. Non-constant expression-length character scalar FIELD
+    call test_exprlen_char_scalar(2)
+
+    deallocate(pf, pv, pmask, rscalar, cscalar)
     print *, "OK"
+contains
+    subroutine test_exprlen_char_scalar(n)
+        integer, intent(in) :: n
+        character(len=n) :: cfield
+        character(len=n) :: cvec(2), cout(3)
+        cfield = "zz"
+        cvec = ["ab", "cd"]
+        cout = unpack(cvec, [.true., .false., .true.], cfield)
+        if (cout(1) /= "ab" .or. cout(2) /= "zz" .or. cout(3) /= "cd") error stop 16
+    end subroutine
 end program

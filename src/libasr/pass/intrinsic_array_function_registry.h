@@ -8242,7 +8242,8 @@ namespace Unpack {
             fill_func_arg("vector", duplicate_type_with_empty_dims(al, arg_types[0]));
         }
         fill_func_arg("mask", duplicate_type_with_empty_dims(al, arg_types[1]));
-        ASR::ttype_t *field_type = ASRUtils::type_get_past_allocatable_pointer(arg_types[2]);
+        ASR::ttype_t *field_type = ArrIntrinsic::assumed_length_if_not_constant(al,
+            ASRUtils::type_get_past_allocatable_pointer(arg_types[2]));
         if (is_struct_type_field) {
             fill_func_arg_struct_type("field", duplicate_type_with_empty_dims(al, field_type), m_args[2].m_value);
         } else {
