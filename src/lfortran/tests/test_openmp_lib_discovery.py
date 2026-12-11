@@ -89,7 +89,9 @@ def base_env():
     env = os.environ.copy()
     env.pop("LFORTRAN_OPENMP_LIB_DIR", None)
     env.pop("LFORTRAN_LINKER", None)
-    env.pop("LFORTRAN_LINKER_PATH", None)
+    # Keep LFORTRAN_LINKER_PATH: it says where the platform's linker driver
+    # lives (on macOS, /usr/bin, so that Apple's clang matches the SDK
+    # linker), not which linker to use.
     return env
 
 
