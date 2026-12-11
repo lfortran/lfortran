@@ -4239,7 +4239,8 @@ class ParallelRegionVisitor :
                 }
                 
                 // Create the inner loop that processes the assigned chunk
-                ASR::stmt_t* inner_loop = b.DoLoop(I, start_iter, b.Sub(end_iter, b.i64(1)), iteration_body, nullptr);
+                ASR::stmt_t* inner_loop = b.DoLoop(I, start_iter, b.Sub(end_iter, b.i64(1)),
+                    iteration_body, nullptr, innermost_loop->m_name);
                 if (is_static_chunked) {
                     // do while (start_iter < total_iterations)
                     //     end_iter = min(start_iter + chunk, total_iterations)
@@ -4394,7 +4395,8 @@ class ParallelRegionVisitor :
             }
 
             // Create the DoLoop statement (start to end - 1)
-            ASR::stmt_t* do_loop_stmt = b.DoLoop(I, start, b.Sub(end, b.i64(1)), loop_body, nullptr);
+            ASR::stmt_t* do_loop_stmt = b.DoLoop(I, start, b.Sub(end, b.i64(1)),
+                loop_body, nullptr, innermost_loop->m_name);
             nested_lowered_body.push_back(do_loop_stmt);
         }
 
@@ -5145,7 +5147,7 @@ class ParallelRegionVisitor :
             loop_body.push_back(task_region);
 
             ASR::stmt_t* do_loop_stmt = b.DoLoop(taskloop_do->m_head.m_v, taskloop_do->m_head.m_start,
-                taskloop_do->m_head.m_end, loop_body, taskloop_do->m_head.m_increment);
+                taskloop_do->m_head.m_end, loop_body, taskloop_do->m_head.m_increment, taskloop_do->m_name);
 
             // Process the task within the loop
             std::vector<ASR::stmt_t*> body_copy = nested_lowered_body;
@@ -5595,8 +5597,8 @@ class ParallelRegionVisitor :
             }
             
             // Create the distributed DoLoop
-            ASR::stmt_t* do_loop_stmt = b.DoLoop(I, team_start, team_end, 
-                loop_body, nullptr);
+            ASR::stmt_t* do_loop_stmt = b.DoLoop(I, team_start, team_end,
+                loop_body, nullptr, innermost_loop->m_name);
             return do_loop_stmt;
             
         }
