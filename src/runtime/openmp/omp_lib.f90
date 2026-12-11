@@ -216,6 +216,16 @@ function omp_get_ancestor_thread_num(level) bind(c, name="omp_get_ancestor_threa
     integer(c_int) :: omp_get_ancestor_thread_num
 end function omp_get_ancestor_thread_num
 
+subroutine omp_set_max_active_levels(max_levels) bind(c, name="omp_set_max_active_levels")
+    import :: c_int
+    integer(c_int), value :: max_levels
+end subroutine omp_set_max_active_levels
+
+function omp_get_max_active_levels() bind(c, name="omp_get_max_active_levels")
+    import :: c_int
+    integer(c_int) :: omp_get_max_active_levels
+end function omp_get_max_active_levels
+
 subroutine omp_set_schedule(kind, chunk_size) bind(c, name="omp_set_schedule")
     import :: c_int, omp_sched_kind
     integer(omp_sched_kind), value :: kind
