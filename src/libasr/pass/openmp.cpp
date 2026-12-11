@@ -1336,6 +1336,34 @@ class InvolvedSymbolsCollector:
             ASR::BaseWalkVisitor<InvolvedSymbolsCollector>::visit_FunctionCall(x);
         }
 
+        void visit_ImpliedDoLoop(const ASR::ImpliedDoLoop_t &x) {
+            if (x.m_var && ASR::is_a<ASR::Var_t>(*x.m_var) &&
+                    !is_block_local(ASR::down_cast<ASR::Var_t>(x.m_var)->m_v)) {
+                ASR::Var_t* var = ASR::down_cast<ASR::Var_t>(x.m_var);
+                std::string key = ASRUtils::symbol_name(var->m_v);
+                variable_accessibility[key] = ASR::omp_clauseType::OMPPrivate;
+                symbols[key].first = ASRUtils::symbol_type(var->m_v);
+                symbols[key].second = &var->base;
+            }
+            if (x.m_start) {
+                visit_expr(*x.m_start);
+            }
+            if (x.m_end) {
+                visit_expr(*x.m_end);
+            }
+            if (x.m_increment) {
+                visit_expr(*x.m_increment);
+            }
+            for (size_t i = 0; i < x.n_values; i++) {
+                if (x.m_values[i]) {
+                    visit_expr(*x.m_values[i]);
+                }
+            }
+            if (x.m_value) {
+                visit_expr(*x.m_value);
+            }
+        }
+
         void visit_do_loop_head(const ASR::do_loop_head_t &x) {
             ASR::Var_t* var;
             if (ASR::is_a<ASR::Var_t>(*x.m_v) &&
