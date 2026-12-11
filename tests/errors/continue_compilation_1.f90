@@ -6195,3 +6195,97 @@ contains
         a%v = b
     end subroutine
 end module
+
+! Equivalencing local variables with multiple members of a common block is
+! rejected when offsets contradict the block's layout, when two different
+! common blocks are associated, or when the block is extended before its first
+! storage unit (#19481).
+subroutine cc1_equivalence_common_inconsistent()
+    real :: a, b, c, n(3)
+    common /cc1_eq_inc/ a, b, c
+    equivalence (a, n(1)), (c, n(2))  ! {Error} equivalence between two common block variables is not allowed
+end subroutine
+
+subroutine cc1_equivalence_two_different_commons()
+    real :: a, b, n(2)
+    common /cc1_eq_d1/ a
+    common /cc1_eq_d2/ b
+    equivalence (a, n(1)), (b, n(2))  ! {Error} equivalence between two common block variables is not allowed
+end subroutine
+
+subroutine cc1_equivalence_common_same_var_conflict()
+    real :: a, x(2)
+    common /cc1_eq_same/ a
+    equivalence (a, x(1), x(2))  ! {Error} equivalence between two common block variables is not allowed
+end subroutine
+
+subroutine cc1_equivalence_common_before_start_second_member()
+    real :: a, b, arr(3)
+    common /cc1_eq_pre/ a, b
+    equivalence (b, arr(3))  ! {Error} EQUIVALENCE cannot extend common block /cc1_eq_pre/ before its first storage unit
+end subroutine
+
+subroutine cc1_equivalence_common_after_pointer_inconsistent()
+    real, pointer :: ptr
+    real :: x(2), y(2), xy(4)
+    common /cc1_eq_ptr_inc/ ptr, x, y
+    equivalence (xy(1), x(1)), (xy(4), y(1))  ! {Error} equivalence between two common block variables is not allowed
+end subroutine
+
+subroutine cc1_equivalence_common_after_pointer_higher_align()
+    real, pointer :: ptr
+    integer(4) :: a
+    integer(8) :: d
+    integer(4) :: arr(4)
+    common /cc1_eq_ptr_align/ ptr, a, d
+    equivalence (arr(1), a), (arr(3), d)  ! {Error} equivalence between two common block variables is not allowed
+end subroutine
+
+subroutine cc1_equivalence_common_unaligned_complex()
+    real(4) :: a
+    complex(8) :: z
+    common /cc1_eq_cmplx/ a, z
+    real(4) :: arr(5)
+    equivalence (a, arr(1)), (z, arr(2))  ! {Error} equivalence between two common block variables is not allowed
+end subroutine
+
+subroutine cc1_equivalence_common_c_ptr()
+    use iso_c_binding, only: c_ptr
+    type(c_ptr) :: p1
+    integer(4) :: a, arr(4)
+    common /cc1_eq_cptr/ p1, a
+    equivalence (arr(1), p1), (arr(3), a)  ! {Error} equivalence between two common block variables is not allowed
+end subroutine
+
+subroutine cc1_equivalence_common_empty_struct()
+    type :: cc1_empty_t
+        sequence
+    end type
+    type(cc1_empty_t) :: e
+    integer(1) :: a, b, arr(2)
+    common /cc1_eq_empty/ e, a, b
+    equivalence (arr(1), e), (arr(2), a)  ! {Error} equivalence between two common block variables is not allowed
+end subroutine
+
+subroutine cc1_equivalence_common_zero_len_char_struct()
+    type :: cc1_zc_t
+        sequence
+        character(len=0) :: c
+        integer(1) :: k
+    end type
+    type(cc1_zc_t) :: u
+    integer(1) :: a, b, arr(2)
+    common /cc1_eq_zc/ u, a, b
+    equivalence (arr(1), u), (arr(2), a)  ! {Error} equivalence between two common block variables is not allowed
+end subroutine
+
+subroutine cc1_equivalence_common_ptr_comp_struct()
+    type :: cc1_sp_t
+        sequence
+        character(len=4), pointer :: s
+    end type
+    type(cc1_sp_t) :: u
+    integer(8) :: x, y, arr(3)
+    common /cc1_eq_sp/ u, x, y
+    equivalence (arr(1), u), (arr(2), x)  ! {Error} equivalence between two common block variables is not allowed
+end subroutine
