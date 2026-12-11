@@ -174,7 +174,7 @@ echo "Using CAF_IMAGES=$CAF_IMAGES"
 # coarrays_55: gfortran 13.3 rejects it (CURRENT_TEAM missing from ISO_FORTRAN_ENV, GET_TEAM() mis-typed: gcc PR 97210)
 # coarrays_59: gfortran 13.3 rejects it (GET_TEAM() mis-typed: gcc PR 97210)
 # coarrays_56, coarrays_57: same reason (GET_TEAM)
-opencoarrays_unsupported="coarrays_06 coarrays_11 coarrays_13 coarrays_21 coarrays_27 coarrays_31 coarrays_32 coarrays_34 coarrays_39 coarrays_45 coarrays_46 coarrays_47 coarrays_49 coarrays_54 coarrays_55 coarrays_56 coarrays_57"
+opencoarrays_unsupported="coarrays_06 coarrays_11 coarrays_13 coarrays_21 coarrays_27 coarrays_31 coarrays_32 coarrays_34 coarrays_39 coarrays_45 coarrays_46 coarrays_47 coarrays_49 coarrays_54 coarrays_55 coarrays_56 coarrays_57 coarrays_59"
 
 gasnet_libs=(-lgasnet-smp-seq)
 if [[ $(uname -s) == Linux ]] ; then
