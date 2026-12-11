@@ -659,7 +659,28 @@ class UniqueSymbolVisitor: public ASR::BaseWalkVisitor<UniqueSymbolVisitor> {
         if (sym_to_new_name.find(x.m_external) != sym_to_new_name.end()) {
             xx.m_original_name = s2c(al, sym_to_new_name[x.m_external]);
         }
-        if (sym_to_new_name.find(asr_owner) != sym_to_new_name.end()) {
+        if (x.n_scope_names > 0) {
+            // Walk from x.m_external's direct owner up through m_scope_names
+            // (innermost to outermost) to the enclosing module so renamed
+            // nested scopes (e.g. Struct_t, Enum_t) and the owning Module_t
+            // are updated independently without aliasing shared arrays.
+            char **new_scope_names = al.allocate<char*>(x.n_scope_names);
+            ASR::symbol_t *cur = asr_owner;
+            for (size_t i = x.n_scope_names; i > 0; i--) {
+                if (cur != nullptr &&
+                        sym_to_new_name.find(cur) != sym_to_new_name.end()) {
+                    new_scope_names[i - 1] = s2c(al, sym_to_new_name[cur]);
+                } else {
+                    new_scope_names[i - 1] = x.m_scope_names[i - 1];
+                }
+                cur = cur != nullptr ? ASRUtils::get_asr_owner(cur) : nullptr;
+            }
+            xx.m_scope_names = new_scope_names;
+            if (cur != nullptr &&
+                    sym_to_new_name.find(cur) != sym_to_new_name.end()) {
+                xx.m_module_name = s2c(al, sym_to_new_name[cur]);
+            }
+        } else if (sym_to_new_name.find(asr_owner) != sym_to_new_name.end()) {
             xx.m_module_name = s2c(al, sym_to_new_name[asr_owner]);
         }
     }
@@ -787,7 +808,7 @@ public:
         xx.m_original_name = s2c(al, ASRUtils::symbol_name(x.m_external));
         ASR::symbol_t *owner = ASRUtils::get_asr_owner(x.m_external);
         LCOMPILERS_ASSERT(owner != nullptr);
-        if (ASR::is_a<ASR::Struct_t>(*owner)) {
+        if (ASR::is_a<ASR::Struct_t>(*owner) || ASR::is_a<ASR::Enum_t>(*owner)) {
             xx.m_module_name = s2c(al, ASRUtils::symbol_name(owner));
             xx.m_scope_names = nullptr;
             xx.n_scope_names = 0;
